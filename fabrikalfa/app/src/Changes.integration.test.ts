@@ -5,6 +5,7 @@ import { setTimeout } from "node:timers/promises";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Errors } from "@kalfa/codehost";
+import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Commit from "@kalfa/git/Commit";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/memory";
@@ -13,6 +14,8 @@ import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import { EntryId } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
@@ -42,6 +45,7 @@ import {
   pack,
   prepare,
   repository,
+  swapped,
   write,
 } from "./Changes.test-support.ts";
 import { database, read } from "./CI.test-support.ts";
@@ -164,6 +168,27 @@ const chain = Arbitrary.array(
   { minLength: 1, maxLength: 3 },
 );
 const depth = { arbitrary: { seed: 3828, runs: runsFor({ fast: 3, full: 6 }) } };
+
+/** Starts one process and sends it one propose. */
+const proposeOne = Effect.fnUntraced(function* (
+  f: Effect.Success<typeof scene>,
+  app: Effect.Success<ReturnType<Effect.Success<typeof scene>["open"]>>,
+  job: string,
+  first: readonly (readonly string[])[],
+) {
+  const { to, target } = yield* app.start("one", "fabrikalfa/" + job);
+  const asker = { job, turn: "turn" };
+  const commits = commitsOf("first", first);
+  const data = { ...asker, base: f.root, title: "title", description: "", commits };
+  expect((yield* app.submit(to, "d1", { _tag: "propose", data }))._tag).toBe("accepted");
+  const pushed = Effect.gen(function* () {
+    const [only] = yield* app.events(target, 1);
+    expect(only!.event).toMatchObject({ name: "pushed", data: { ...asker, request: "d1" } });
+    const made = yield* f.historyOf("fabrikalfa/" + job, f.root);
+    expect(made.map(({ message }) => message)).toEqual(messages(commits));
+  });
+  return { target, pushed };
+});
 
 const messages = (commits: ReturnType<typeof commitsOf>) => commits.map(({ message }) => message);
 
@@ -391,7 +416,7 @@ for (const at of ["first commit", "later commit", "open"] as const)
   );
 
 it.effect.prop(
-  "A1 the Ledger an installer holds saves no row of the runner's",
+  "A1 a plain append by the installer to a stream of the runner is refused, so none is written by accident",
   {
     stream: Arbitrary.schema(
       Schema.Literals(["os/branch-writes", "os/branch-dispatches", "os/branch-outcomes"]),
@@ -421,7 +446,13 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* scene;
       const handed = new Map<string, Handed>();
-      const app = yield* f.open("caller", (input) => handed.set(input.recipient, input));
+      const app = yield* f.open("caller", {
+        handed: (use, call) => {
+          handed.set(use.recipient, use);
+          // A program that wakes hands its unanswered use over again, with the same token.
+          return Effect.andThen(call(use.input), call(use.input));
+        },
+      });
       const sites = yield* Effect.forEach([first, second], (drawn, n) =>
         Effect.gen(function* () {
           const branch = `fabrikalfa/${job}/${n}`;
@@ -441,30 +472,31 @@ it.effect.prop(
       }
       yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => f.held() >= sites.length });
       const inputs = sites.map(({ to }) => handed.get(to.id)!);
-      const copies = [...inputs.map(({ token }) => token.id), crypto.randomUUID()].flatMap((id) =>
-        ["ask0", "ask1"].map((request) => ({
-          id,
-          message: {
-            _tag: "@published",
-            data: {
-              _tag: "tool_answer",
-              token: { tool: "changerequest.publish", id },
-              result: {
-                _tag: "success",
-                value: {
-                  request,
-                  answer: {
-                    _tag: "pushed",
-                    change: 9,
-                    patchSet: patchSet + 1,
-                    commit: f.root,
-                    account,
+      const copies = [...inputs.map(({ input }) => input.token.id), crypto.randomUUID()].flatMap(
+        (id) =>
+          ["ask0", "ask1"].map((request) => ({
+            id,
+            message: {
+              _tag: "@published",
+              data: {
+                _tag: "tool_answer",
+                token: { tool: "changerequest.publish", id },
+                result: {
+                  _tag: "success",
+                  value: {
+                    request,
+                    answer: {
+                      _tag: "pushed",
+                      change: 9,
+                      patchSet: patchSet + 1,
+                      commit: f.root,
+                      account,
+                    },
                   },
                 },
               },
             },
-          },
-        })),
+          })),
       );
       let serial = 0;
       const spread = Effect.gen(function* () {
@@ -475,7 +507,7 @@ it.effect.prop(
         // The host's own binding for one process carries an answer meant for the other.
         for (const [n, { bound }] of inputs.entries())
           for (const { id, message } of copies)
-            if (id !== inputs[n]!.token.id) yield* Effect.exit(bound.answer(id, message));
+            if (id !== inputs[n]!.input.token.id) yield* Effect.exit(bound.answer(id, message));
       });
       yield* spread;
       for (const { target } of sites) expect(yield* app.events(target, 0)).toEqual([]);
@@ -522,6 +554,204 @@ it.effect.prop(
           },
         ]);
       }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
+for (const at of ["message", "data", "commit", "edit"] as const)
+  it.effect.prop(
+    `A4 a request with a key the program does not know is published once under its asker, and the next job after it (${at})`,
+    {
+      first: chain,
+      second: chain,
+      job: Arbitrary.schema(word),
+      key: Arbitrary.schema(word),
+      value: Arbitrary.schema(Schema.Json),
+    },
+    ({ first, second, job, key, value }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const branch = "fabrikalfa/" + job;
+        const app = yield* f.open("caller");
+        const { to, target } = yield* app.start("one", branch);
+        // No field of a request starts this way, so the program drops it when it reads the message.
+        const more = { ["unknown-" + key]: value };
+        const extra = (place: typeof at) => (at === place ? more : {});
+        const send = Effect.fnUntraced(function* (
+          n: number,
+          tag: string,
+          data: object,
+          drawn: typeof first,
+        ) {
+          const commits = commitsOf("of " + n, drawn).map(({ message, edits }) => ({
+            message,
+            edits: edits.map((edit) => ({ ...edit, ...extra("edit") })),
+            ...extra("commit"),
+          }));
+          const asker = { job: job + n, turn: "turn" + n };
+          const message = {
+            _tag: tag,
+            data: { ...asker, ...data, commits, ...extra("data") },
+            ...extra("message"),
+          };
+          const sent = yield* Schema.decodeUnknownEffect(Schema.Json)(message);
+          expect((yield* app.submit(to, "d" + n, sent))._tag).toBe("accepted");
+          const { event, identity } = (yield* app.events(target, n))[n - 1]!;
+          expect(identity).toEqual({ _tag: "stamped", senders: [f.caller] });
+          const head = (yield* f.historyOf(branch, f.root)).at(-1)?.id;
+          expect(event).toMatchObject({
+            name: "pushed",
+            data: { ...asker, request: "d" + n, commit: head },
+          });
+          return head;
+        });
+        const head = yield* send(
+          1,
+          "propose",
+          { base: f.root, title: "title", description: "" },
+          first,
+        );
+        yield* send(2, "push", { parent: head }, second);
+        const made = yield* f.historyOf(branch, f.root);
+        expect(made.map(({ message }) => message)).toEqual([
+          ...messages(commitsOf("of 1", first)),
+          ...messages(commitsOf("of 2", second)),
+        ]);
+        expect(yield* f.changesOf(branch)).toHaveLength(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
+
+for (const other of ["job", "message", "id", "process"] as const)
+  it.effect.prop(
+    `A5 a use that is not a saved request of its process publishes nothing and stops, and the real one still goes (${other})`,
+    { first: chain, job: Arbitrary.schema(word) },
+    ({ first, job }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller", {
+          handed: ({ input }, call) =>
+            Effect.gen(function* () {
+              const { message } = input;
+              if (message._tag !== "propose") return yield* Effect.die("a propose was sent");
+              const { data } = message;
+              const changed = {
+                ...data,
+                ...(other === "job" ? { job: data.job + "x" } : {}),
+                ...(other === "message"
+                  ? { commits: data.commits.map((commit) => ({ ...commit, message: "theirs" })) }
+                  : {}),
+              };
+              const wrong = call({
+                ...input,
+                ...(other === "id" ? { id: Program.DeliveryId.make("none") } : {}),
+                message: { _tag: "propose", data: changed },
+              });
+              const stranger = Process.Id.make(crypto.randomUUID());
+              yield* other === "process"
+                ? Effect.provideService(wrong, ProcessLedger.Recipient, stranger)
+                : wrong;
+              yield* Effect.sleep(Duration.times(poll, 8));
+              expect(f.writes()).toBe(0);
+              // The token is the same, so this one goes only when the work before it has stopped.
+              yield* call(input);
+            }),
+        });
+        yield* (yield* proposeOne(f, app, job, first)).pushed;
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
+
+for (const why of ["closed", "name", "version"] as const)
+  it.effect.prop(
+    `A5 the work for a process that ended, or runs another program or version, stops (${why})`,
+    { first: chain, job: Arbitrary.schema(word) },
+    ({ first, job }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const rests = Effect.fnUntraced(function* (looks: () => number) {
+          yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => looks() > 0 });
+          yield* Effect.sleep(Duration.times(poll, 8));
+          const before = looks();
+          yield* Effect.sleep(Duration.times(poll, 8));
+          expect(looks()).toBe(before);
+        });
+        f.fail("read");
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller");
+            const { target } = yield* proposeOne(f, app, job, first);
+            yield* f.met;
+            if (why !== "closed") return;
+            yield* app.close(target);
+            yield* rests(app.looks);
+          }),
+        );
+        // The process wakes under a new runner, and hands its unanswered use to an installer that holds something else.
+        if (why !== "closed") yield* rests((yield* f.open("caller", { as: why })).looks);
+        expect(f.writes()).toBe(0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
+
+for (const [at, how] of [
+  ["streams", "fails"],
+  ["streams", "dies"],
+  ["transaction", "fails"],
+  ["transaction", "dies"],
+] as const)
+  it.effect.prop(
+    `A5 a publish goes on once the Ledger can be read again (${at} ${how})`,
+    { first: chain, job: Arbitrary.schema(word) },
+    ({ first, job }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const app = yield* f.open("caller");
+        app.upset({ at, how });
+        const { target, pushed } = yield* proposeOne(f, app, job, first);
+        yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => app.looks() > 4 }).pipe(
+          Effect.timeoutOrElse({
+            duration: "5 seconds",
+            orElse: () => Effect.die("no later look came"),
+          }),
+        );
+        expect(f.writes()).toBe(0);
+        expect(yield* app.events(target, 0)).toEqual([]);
+        app.upset(undefined);
+        yield* pushed;
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
+
+it.effect.prop(
+  "A5 the installer refuses a pack whose program is not the reviewed one",
+  { part: Arbitrary.schema(Schema.Literals(["declaration", "implementation"])) },
+  ({ part }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const other = swapped(yield* pack, { [part]: { ...changerequest[part] } });
+      const answer = yield* Effect.flip(f.select(other));
+      expect(answer).toMatchObject({ _tag: "PackRefused", reason: "mismatch" });
     }).pipe(
       Effect.scoped,
       Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),

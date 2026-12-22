@@ -14,6 +14,8 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
+import * as Identity from "@kalfa/identity/ledger";
+import { EntryId, type Ledger, LedgerMiddleware, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, type ControlAuthority, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -21,7 +23,17 @@ import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import {
+  Context,
+  type Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { Base64 } from "effect/encoding";
 
 import { installChanges } from "./Changes.ts";
@@ -140,12 +152,26 @@ export const changeHost = Effect.fnUntraced(function* (
 });
 
 export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner: Process.Id });
-/** One use of the publish tool as the program hands it over, with the host's own binding for its process. A law that asks for these has
- * each use handed over twice. */
+/** One use of the publish tool as the program hands it over, with the host's own binding for its process. A law that asks for
+ * these makes the call itself. */
 export interface Handed {
-  readonly token: { readonly id: string };
+  readonly input: Parameters<Context.Service.Shape<typeof changerequest.Publish>["call"]>[0];
   readonly recipient: string;
   readonly bound: Effect.Success<ReturnType<Node.ProjectHost["bind"]>>;
+}
+
+type Resolved = Effect.Success<ReturnType<Pack["resolve"]>>;
+/** The pack, with some of what it resolves to replaced. */
+export const swapped = (from: Pack, other: Partial<Resolved>): Pack => ({
+  ...from,
+  resolve: (...args) => Effect.map(from.resolve(...args), (loaded) => ({ ...loaded, ...other })),
+});
+
+const down = new StorageFailed({ cause: Redacted.make("private") });
+/** How a read of the installer's Ledger goes wrong. */
+interface Broken {
+  readonly at: "streams" | "transaction";
+  readonly how: "fails" | "dies";
 }
 
 /** One project file with the reviewed pack mounted. Each `open` is a fresh runner on it, for one of two senders. */
@@ -157,31 +183,64 @@ export const prepare = Effect.fnUntraced(function* (
 ) {
   const people = yield* mounted(file, installed, initial);
   const tree = Tree.layer({ project, computer: place, senders: [people.caller] });
-  const selected = yield* Effect.scoped(
-    Effect.gen(function* () {
-      const db = Sqlite.fromNodeSqlite(yield* database(file));
-      return yield* installChanges(installed, {
-        repository,
-        relationships: [
-          {
-            subject: "program:fabrika/changerequest",
-            relation: "pusher",
-            object: `branches:${repository}/fabrikalfa/**`,
-          },
-        ],
-        poll,
-      }).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
-    }),
-  );
+  /** What the app's installer makes of a pack. */
+  const select = (from: Pack) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const db = Sqlite.fromNodeSqlite(yield* database(file));
+        return yield* installChanges(from, {
+          repository,
+          relationships: [
+            {
+              subject: "program:fabrika/changerequest",
+              relation: "pusher",
+              object: `branches:${repository}/fabrikalfa/**`,
+            },
+          ],
+          poll,
+        }).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+      }),
+    );
+  const selected = yield* select(installed);
+  const others = {
+    name: yield* select(swapped(installed, { name: "/packs/fabrika/other" })),
+    version: yield* select(swapped(installed, { version: ProgramVersion.make("d".repeat(64)) })),
+  };
   const { program } = selected;
   const open = Effect.fnUntraced(function* (
     who: keyof typeof people,
-    handed?: (use: Handed) => void,
+    {
+      handed,
+      as,
+    }: {
+      readonly handed?: (
+        use: Handed,
+        call: (input: Handed["input"]) => Effect.Effect<void>,
+      ) => Effect.Effect<void>;
+      /** The installer holds the program under another name or version than the runner does. */
+      readonly as?: "name" | "version";
+    } = {},
   ) {
     const sender = people[who];
     const senders = [sender] as const;
     const door = SendDoor.bound(project, place, senders);
     let trusted: Node.ProjectHost | undefined;
+    let looks = 0;
+    let broken: Broken | undefined;
+    /** The installer's Ledger, with each of its reads counted, and one of them out of order while a law says so. */
+    const watched = (ledger: Ledger["Service"]): Ledger["Service"] => ({
+      ...ledger,
+      streams: (...args) => {
+        looks++;
+        if (broken?.at !== "streams") return ledger.streams(...args);
+        return broken.how === "fails" ? Stream.fail(down) : Stream.die("private");
+      },
+      transaction: (...args) => {
+        looks++;
+        if (broken?.at !== "transaction") return ledger.transaction(...args);
+        return broken.how === "fails" ? Effect.fail(down) : Effect.die("private");
+      },
+    });
     const runner = yield* Node.openWith(
       {
         file,
@@ -194,24 +253,27 @@ export const prepare = Effect.fnUntraced(function* (
       (host) => {
         trusted = host;
         return Effect.gen(function* () {
-          const provided = yield* selected.services(host);
+          const provided = yield* (as ? others[as] : selected).services({
+            ...host,
+            ledger: watched(host.ledger),
+            bind: (...args) => {
+              looks++;
+              return host.bind(...args);
+            },
+          });
           const real = Context.get(provided, changerequest.Publish);
           return Context.add(provided, changerequest.Publish, {
             ...real,
             call: Effect.fnUntraced(function* (input) {
-              if (handed) {
-                const message = yield* Schema.decodeUnknownEffect(Schema.Json)(input.message);
-                const bound = yield* host.bind(
-                  "/packs/fabrika/changerequest",
-                  version,
-                  input.id,
-                  message,
-                );
-                handed({ token: input.token, recipient: bound.recipient, bound });
-              }
-              yield* real.call(input);
-              // A program that wakes hands its unanswered use over again, with the same token.
-              if (handed) yield* real.call(input);
+              if (!handed) return yield* real.call(input);
+              const message = yield* Schema.decodeUnknownEffect(Schema.Json)(input.message);
+              const bound = yield* host.bind(
+                "/packs/fabrika/changerequest",
+                version,
+                input.id,
+                message,
+              );
+              yield* handed({ input, recipient: bound.recipient, bound }, real.call);
             }, Effect.orDie),
           });
         });
@@ -287,9 +349,39 @@ export const prepare = Effect.fnUntraced(function* (
         to,
         local: Program.DeliveryId.make(crypto.randomUUID()),
       });
-    return { events, start, submit, control, ledger };
+    /** Closes a process for good, by the fact the runner itself writes when it stops one. */
+    const close = Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
+      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+        Effect.provide(Identity.stamp),
+        Effect.provideService(Identity.Senders, Effect.succeed(senders)),
+      );
+      yield* ledger.append(
+        ProcessLedger.streamOf(name),
+        EntryId.make("closing:" + id),
+        stamp({
+          type: "closing",
+          body: { _tag: "closing", process: name, id },
+          metadata: { writer: { _tag: "runner" } },
+        }),
+      );
+    });
+    return {
+      events,
+      start,
+      submit,
+      control,
+      ledger,
+      close,
+      /** How often the installer read its Ledger or asked to bind. */
+      looks: () => looks,
+      /** The installer's Ledger answers no call of this kind until told otherwise. */
+      upset: (how: Broken | undefined) => {
+        broken = how;
+        looks = 0;
+      },
+    };
   });
-  return { open, ...people };
+  return { open, select, ...people };
 });
 
 export const write = (path: string, text: string) =>
