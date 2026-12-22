@@ -81,10 +81,11 @@ function permanent(
       kept = facts.canBeHeld(fact);
     }
     // A crash can leave out the entry that says the job ended. No life can follow `released`, so
-    // the job is over there at the latest.
-    if (active && last && (fact._tag === "released" || (fact._tag === "closing" && parked)))
+    // the job is over there at the latest. After a takeover it can come while the next job of this
+    // name already runs, so it ends only the job it names.
+    const ends = fact._tag === "released" || (fact._tag === "closing" && parked);
+    if (ends && fact.id === id && last)
       return { exit: occurrence(row, id, last, down?.reason ?? { _tag: "shutdown" }) };
-    if (fact._tag === "released") active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
       life = last = fact;
