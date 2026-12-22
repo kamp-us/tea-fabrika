@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
@@ -254,9 +254,9 @@ it.effect.prop(
         gap: true,
       });
       expect(
-        (yield* client.page({ _tag: "history", read, after: Revision.make(0) })).rows.filter(
-          (row) => row.words === draw.text,
-        ),
+        (yield* Stream.runCollect(client.pages({ _tag: "history", read, after: Revision.make(0) })))
+          .flatMap((page) => page.rows)
+          .filter((row) => row.words === draw.text),
       ).toHaveLength(6);
     }).pipe(Effect.scoped),
   depth,
