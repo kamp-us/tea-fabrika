@@ -10,25 +10,19 @@ import { status } from "./Fabsh.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, fileOf, seed } from "./node.test-support.ts";
 import { openWith } from "./node.ts";
-import { depth, lab } from "./ProjectStart.test-support.ts";
+import { depth, kinds, lab, placesOf } from "./ProjectStart.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
-const places = Arbitrary.schema(
-  Schema.NonEmptyArray(Schema.Literals(["file", "room", "both"])).check(Schema.isMaxLength(3)),
-);
 const opens = Arbitrary.schema(Schema.Literals([1, 2, 3]));
 
 it.effect.prop(
   "L1 property: one project has one recovery, so each process has one life for each open, and rooms and start file see the same names",
-  { ...draws, places, opens },
-  ({ places, opens, ...draw }) =>
+  { ...draws, ...kinds, opens },
+  ({ shift, more, opens, ...draw }) =>
     Effect.gen(function* () {
-      const names = ["ci", "board", "notes"].slice(0, places.length);
+      const { names, places, lines } = placesOf(shift, more);
       const f = yield* lab(draw, { names });
-      const lines = names
-        .filter((_, i) => places[i] !== "room")
-        .map((name) => "summon " + name + " as " + name);
       const file = yield* fileOf;
       const { sendDoor } = yield* f.bind([f.guest]);
       let ledger: Ledger["Service"];

@@ -6,7 +6,17 @@ import * as Memory from "@kalfa/ledger/memory";
 import { Journal, Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { type Array as Arrays, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+import {
+  Arbitrary,
+  type Array as Arrays,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Schema,
+  Scope,
+} from "effect";
 
 import { SendDoor } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
@@ -19,6 +29,24 @@ import { fixture } from "./Tree.test-support.ts";
 import { rules, stamped } from "./Writers.ts";
 
 export const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 30 }) } };
+const Kind = Schema.Literals(["file", "room", "both"]);
+/** Where each program is used. Every draw has all three kinds, in a drawn order, and sometimes one twice. */
+export const kinds = {
+  shift: Arbitrary.schema(Schema.Literals([0, 1, 2])),
+  more: Arbitrary.schema(Schema.Array(Kind).check(Schema.isMaxLength(1))),
+};
+export const placesOf = (shift: number, more: readonly (typeof Kind.Type)[]) => {
+  const all = Kind.literals;
+  const places = [...all.slice(shift), ...all.slice(0, shift), ...more];
+  const names = ["ci", "board", "notes", "last"].slice(0, places.length);
+  return {
+    names,
+    places,
+    lines: names
+      .filter((_, i) => places[i] !== "room")
+      .map((name) => "summon " + name + " as " + name),
+  };
+};
 export const nameOf = Process.Name.make;
 export const packed = "/packs/sample/";
 export const leafName = nameOf("leaf-child");
@@ -45,8 +73,15 @@ const contractOf = (role: string) => ({
   events: {},
 });
 type Contract = ReturnType<typeof contractOf>;
-class First extends Context.Service<First, Program.Provider<Contract>>()("test/start/First") {}
-class Second extends Context.Service<Second, Program.Provider<Contract>>()("test/start/Second") {}
+interface Provided {
+  readonly contract: Contract;
+  readonly call: (n: number) => Effect.Effect<void>;
+}
+interface Answers {
+  readonly Answers: unique symbol;
+}
+const First = Context.Service<Answers, Provided>("test/start/First");
+const Second = Context.Service<Answers, Provided>("test/start/Second");
 /** Two needs a program can have. */
 export const needs = [
   { service: First, contract: contractOf("ci") },
@@ -183,7 +218,7 @@ export const lab = Effect.fnUntraced(function* (
     restart: ProcessLedger.restartAfter([0, 0]),
   });
   made.installed.leaf = installation.entries.get(packed + "leaf")!.program;
-  const packs = new Map([["sample", installation.packs?.[0] ?? pack]]);
+  const packs = new Map([["sample", installation.packs[0]!]]);
   const all = [...installation.programs, shared.program];
   const f = yield* fixture(draw, all);
   for (const change of pack.changes)
@@ -204,8 +239,9 @@ export const lab = Effect.fnUntraced(function* (
   const state = { available: true };
   const provider = (by: string, contract: Contract) => ({
     contract,
-    call: (n: number) =>
+    call: (input: unknown) =>
       Effect.gen(function* () {
+        const n = Schema.decodeUnknownSync(Schema.Int)(input);
         const process = yield* ProcessLedger.Recipient;
         seen.calls.push({ by, role: contract.role, process, n });
       }),
@@ -255,15 +291,13 @@ export const lab = Effect.fnUntraced(function* (
         return yield* prompt.line(text, delivery(key)).pipe(allow);
       });
       const work = (to: { name: typeof Process.Name.Type; id: Id; room: string }, n: number) =>
-        Effect.result(
-          p
-            .submit(
-              { name: to.name, id: to.id, room: to.room, computer: f.computer },
-              delivery("work" + n),
-              { _tag: "work", data: { n } },
-            )
-            .pipe(allow),
-        );
+        p
+          .submit(
+            { name: to.name, id: to.id, room: to.room, computer: f.computer },
+            delivery("work" + n),
+            { _tag: "work", data: { n } },
+          )
+          .pipe(allow);
       return { p, line, work };
     });
     const caller = yield* connect(opener);
