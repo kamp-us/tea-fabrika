@@ -363,6 +363,31 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "A7 an older amount whose save was held never lands on a newer one",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const one = yield* w.life({ at: "before spending", only: true });
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const unit = cost(draw.n);
+      w.spend(wire, unit);
+      yield* one.reached;
+      w.spend(wire, 4 * unit);
+      yield* w.answer(wire);
+      yield* w.hears(reference);
+      yield* one.letGo;
+      // Totals are saved in order, so once this one is told the held one was saved too.
+      w.spend(wire, 5 * unit);
+      yield* reach("the last cost", () => w.paid.shown(reference).cost?.amount === 5 * unit);
+      const told = w.paid.reports.flatMap((r) => (r._tag === "cost" ? [r.cost?.amount] : []));
+      expect(told).toEqual([4 * unit, 5 * unit]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
   "A7 one amount that no row takes hides none of the others",
   { ...inputs, refused: Schema.Literals([1, 2, 3]) },
   (draw) =>
