@@ -249,19 +249,25 @@ it.live(
           const told: unknown[] = [];
           const reached = yield* Deferred.make<void>();
           const go = yield* Deferred.make<void>();
-          inStep = (name) =>
-            Effect.gen(function* () {
-              if (name === "owl") {
+          inStep = Effect.fnUntraced(
+            function* (name) {
+              const ask = { name, project, harness: "first", model: none, effort: none } as const;
+              // A tool of the step is refused before it runs, so the late one is a plain summon.
+              const late = name === "owl";
+              if (late) {
                 yield* Deferred.succeed(reached, undefined);
                 yield* Deferred.await(go);
               }
-              const answer = yield* Effect.result(
-                at
-                  .summoner(device)
-                  .summonInStep({ name, project, harness: "first", model: none, effort: none }),
+              const summoner = at.summoner(device);
+              told.push(
+                yield* Effect.result(
+                  late ? summoner.summon(ask, AgentId.make("owl-1")) : summoner.summonInStep(ask),
+                ),
               );
-              told.push(answer);
-            }).pipe(Effect.provideContext(at.services), Effect.orDie);
+            },
+            Effect.provideContext(at.services),
+            Effect.orDie,
+          );
           const name = Process.Name.make("desk");
           const placed = yield* at.runner
             .start({ name, room, id: call("desk") }, { name, program: desk, version: deskVersion })
