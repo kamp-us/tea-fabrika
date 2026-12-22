@@ -416,44 +416,65 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "RP13 the receiver's own catch-up never turns away a post that is on its way",
-  { ...draws, lost: Arbitrary.schema(Schema.Boolean) },
+  "RP13 catch-up leaves a post alone while a prompt sends it, and answers it once nobody does",
+  draws,
   (draw) =>
     Effect.gen(function* () {
       const { A, command, connect, link, posted } = yield* laptop(draw);
-      let caughtUp = 0;
-      connect({
-        _tag: "live",
-        link: {
-          ...link,
-          exchange: (op) =>
-            op._tag === "post"
-              ? Effect.gen(function* () {
-                  // The post is saved here and has not left yet.
-                  yield* A.sync(link);
-                  caughtUp++;
-                  if (draw.lost) return yield* failed("temporary")();
-                  return yield* link.exchange(op);
-                })
-              : link.exchange(op),
-        },
+      /** One catch-up. It says how many posts it asked the project to close. */
+      const catchUp = Effect.gen(function* () {
+        let asked = 0;
+        const exchange: typeof link.exchange = (op) => {
+          if (op._tag === "settle") asked++;
+          return link.exchange(op);
+        };
+        yield* A.sync({ ...link, exchange });
+        return asked;
       });
-      const s = yield* command();
-      yield* s.see("> ");
-      yield* s.send(type("#word" + draw.id), enter);
-      if (draw.lost) {
-        // Once nobody is sending it, catch-up closes the attempt. It never sends the words.
-        yield* Effect.repeat(Effect.yieldNow, { until: () => caughtUp > 0 });
-        yield* Effect.repeat(Effect.yieldNow, { times: 300 });
-        yield* A.sync(link);
-        expect(yield* posted).toEqual([]);
-        yield* TestClock.adjust("10 seconds");
-        yield* s.see("Message not posted.");
-      } else {
-        yield* s.see("#  word" + draw.id);
-        expect(yield* posted).toEqual(["word" + draw.id]);
+      const words: string[] = [];
+      for (const [end, lands] of [
+        ["answered", true],
+        ["lost", false],
+        ["lost", true],
+        ["killed", false],
+        ["killed", true],
+      ] as const) {
+        const at = `${end}, ${lands ? "after" : "before"} it landed`;
+        const during = yield* Deferred.make<number>();
+        connect({
+          _tag: "live",
+          link: {
+            ...link,
+            exchange: (op) =>
+              op._tag === "post"
+                ? Effect.gen(function* () {
+                    // The post is saved here and has not left yet.
+                    const asked = yield* catchUp;
+                    const answer = lands ? yield* link.exchange(op) : undefined;
+                    yield* Deferred.succeed(during, asked);
+                    if (end === "killed") return yield* Effect.never;
+                    return answer && end === "answered" ? answer : yield* failed("temporary")();
+                  })
+                : link.exchange(op),
+          },
+        });
+        const word = `${end}${lands ? "late" : "early"}${draw.id}`;
+        if (lands) words.push(word);
+        const s = yield* command();
+        yield* s.see("> ");
+        yield* s.send(type("#" + word), enter);
+        expect(yield* Deferred.await(during), at).toBe(0);
+        if (end === "answered") yield* s.see("#  " + word);
+        if (end === "lost") yield* s.see("pending");
+        // The tab dies with the post on its way, and its own side in the receiver goes too.
+        if (end === "killed") yield* Fiber.interrupt(s.fiber);
+        if (end === "killed") yield* Fiber.interrupt(s.host);
+        // The next catch-up takes it, and leaves nothing open for the one after.
+        expect(yield* catchUp, at).toBe(end === "answered" ? 0 : 1);
+        expect(yield* catchUp, at).toBe(0);
+        expect(yield* posted, at).toEqual(words);
+        yield* Fiber.interrupt(s.fiber);
       }
-      expect(caughtUp).toBe(1);
     }).pipe(Effect.scoped),
   depth,
 );
