@@ -1,11 +1,14 @@
 // R18, the runner class's constructor (ticket 2146): it refuses to start, naming why, for an object name that is no place, two programs of one
 // name, a supervised program that got past the types, and settings that do not read, before it writes anything. The class runs in Node over the
 // test-only stand-in of the platform's module, with a made-up object state that counts its writes; a good build reaches no Ledger at once.
+import { Worker } from "node:worker_threads";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Schedule, Schema } from "effect";
 
 import { Program } from "../index.ts";
 import { RunnerObject } from "./index.ts";
+import type { Thrown } from "./plain-node.test-support.ts";
 
 const plain = Program.make("plain").pipe(Program.inputs(Schema.Finite, () => Effect.void));
 
@@ -101,3 +104,37 @@ it("R18 scenario: the constructor throws, naming it, for a name that is no place
     expect(made.writes, `${what} writes nothing`).toEqual([]);
   }
 });
+
+// Never called: the thread starts by URL and loads the entry itself, so this tells Vitest that a change to any file it loads must run R27.
+void (() => import("./plain-node.test-support.ts"));
+
+/** What the thread posted. A thread has Node's own loader, where Vitest has replaced it here. One that fails to load ends in its error. */
+const plainNode = Effect.callback<Thrown, unknown>((resume) => {
+  const thread = new Worker(new URL("./plain-node.test-support.ts", import.meta.url));
+
+  thread.once("message", (message: Thrown) => resume(Effect.succeed(message)));
+  thread.once("error", (cause) => resume(Effect.fail(cause)));
+  thread.once("exit", (code) => resume(Effect.fail(new Error(`the thread exited with ${code}`))));
+
+  return Effect.promise(() => thread.terminate());
+});
+
+// R27 (ticket 4096). Plant: import the platform's module statically in `internal/object.ts` (the thread does not load); a stand-in base whose constructor does
+// nothing (the build goes on without the platform).
+it.effect(
+  "R27 scenario: in plain Node the entry point loads and an app's class of each runner is defined, and making an object throws an error whose cause is Node's refusal to load the platform's module",
+  () =>
+    // scenario: there is one module Node does not load; a drawn input says nothing more.
+    Effect.gen(function* () {
+      const thrown = yield* plainNode;
+
+      for (const [kind, [says, ...causes]] of Object.entries(thrown)) {
+        expect(says, `${kind} says where it runs`).toContain("a runner object runs only where");
+        expect(causes.join("\n"), `${kind} keeps why the module did not load`).toContain(
+          "protocol 'cloudflare:'",
+        );
+      }
+
+      expect(Object.keys(thrown)).toEqual(["RunnerObject", "RegisteredRunnerObject"]);
+    }),
+);
