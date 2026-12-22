@@ -28,7 +28,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
-import { arrival, mayAnswer, type Verdict } from "./Answer.ts";
+import { arrival, mayAnswer, plain, type Verdict } from "./Answer.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
@@ -274,7 +274,6 @@ type Mark = Pick<typeof ScriptAction.Type, "origin" | "held">;
 /** Decide a typed line by the question that waits at its input. Undefined when none does, and the line is an ordinary send. */
 type Typed<V> = (
   tx: Transaction,
-  issuer: typeof Process.Id.Type,
   local: Program.DeliveryId,
   place: (from?: Mark["origin"]) => ReturnType<typeof decide>,
 ) => V | ReturnType<typeof decide> | undefined;
@@ -649,7 +648,7 @@ export function commands(
               );
             // A line that was admitted before, or waits for its job, keeps the way it took then.
             const known = [stream, waiting].some((s) => Option.isSome(tx.get(s, keyOf(send))));
-            const verdict = known ? undefined : typed?.(tx, issuer, local, place);
+            const verdict = known ? undefined : typed?.(tx, local, place);
             if (!verdict) return place();
             return Result.isResult(verdict) ? verdict : Result.succeed(verdict);
           }).pipe(Effect.catchIf(() => owned && Schema.is(To)(to), aside));
@@ -894,10 +893,11 @@ export function commands(
         }),
       );
     },
-    answered: (tx, job, id, question) => {
-      const mail = addressed(tx, job, id);
-      return !!mail && Equal.equals(arrival(tx, question), mail.send);
-    },
+    answers: (job, id, questions) =>
+      ledger.transaction((tx) => {
+        const mail = addressed(tx, job, id);
+        return mail && questions.find((q) => Equal.equals(arrival(tx, q), mail.send));
+      }),
     wasSetAside: (tx, job, id) => {
       const mail = addressed(tx, job, id);
       return !!mail && Option.isSome(tx.get(refusals, keyOf(mail.send)));
@@ -913,7 +913,7 @@ export function commands(
           });
         })
         .pipe(Effect.orDie),
-    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata, origin, held }) {
+    dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata, ...mark }) {
       const chain = chainOf(metadata);
       if (!chain || (!raw && !Equal.equals(chain, senders)))
         return yield* Effect.die(failure("unauthenticated"));
@@ -929,7 +929,7 @@ export function commands(
         true,
         "step",
         undefined,
-        { ...(origin ? { origin } : {}), ...(held === undefined ? {} : { held }) },
+        mark,
       ).pipe(Effect.orDie);
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
@@ -971,11 +971,6 @@ export function commands(
   });
   const inspect = inspection(ledger, computer, senders, executable);
   const starts = startReader(ledger, computer, senders, executable);
-  /** The program behind a job, on a host with rooms or without. */
-  const installedFor = (start: ProcessLedger.Starting) =>
-    executable
-      ? executable(start)
-      : programs.find((p) => Program.binding(p).name === start.program);
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
@@ -1020,12 +1015,12 @@ export function commands(
       }),
       send: Effect.fnUntraced(function* (issuer, local, request) {
         const installed = bound ?? (yield* controls(computer, senders));
-        const typed = Option.getOrUndefined(Schema.decodeUnknownOption(Input)(request.message));
+        const { to, question, look = false, message } = request;
         const outcome = yield* execute<Verdict>(
           issuer,
-          request.to,
+          to,
           local,
-          request.message,
+          message,
           yield* SendDoor,
           senders,
           false,
@@ -1034,41 +1029,41 @@ export function commands(
           "normal",
           undefined,
           undefined,
-          request.actor && typed
-            ? (tx, issuer, local, place): ReturnType<Typed<Verdict>> => {
-                const { to, question } = request;
-                const { _tag: input, data } = typed;
-                const name = Process.Name.make(aliasOf(to.name));
-                const ask = { _tag: "answer" as const, name, to, local, input, data };
-                const reply = installed.answer(
-                  { tx, root, executable: installedFor },
+          executable && request.actor && Schema.is(Input)(message)
+            ? (tx, local, place): ReturnType<Typed<Verdict>> => {
+                const reply = installed.answer({
+                  tx,
+                  root,
+                  executable,
                   issuer,
-                  question === undefined ? ask : { ...ask, question },
-                  !!request.look,
+                  look,
                   place,
-                );
+                  request: {
+                    _tag: "answer",
+                    name: Process.Name.make(aliasOf(to.name)),
+                    to,
+                    local,
+                    input: message._tag,
+                    data: message.data,
+                    ...(question ? { question } : {}),
+                  },
+                });
                 return Schema.is(ControlFailed)(reply)
                   ? Result.fail(failure(reply.reason, reply))
                   : reply;
               }
             : undefined,
         );
-        if (outcome._tag === "refused" || outcome._tag === "answerRefused") {
-          const {
-            why,
-            questions,
-          }: Omit<Extract<Verdict, { _tag: "answerRefused" }>, "_tag"> = outcome._tag === "refused"
-            ? {}
-            : outcome;
+        if (outcome._tag === "refused") {
           return {
             _tag: "refused" as const,
             fault: {
-              code: outcome._tag === "refused" ? outcome.reason : "question",
+              code: outcome.reason,
               range: request.range,
-              explanation: why ?? "The accepting computer refused this request.",
+              explanation: "why" in outcome ? outcome.why : plain,
               related: [],
             },
-            ...(questions ? { questions } : {}),
+            ...("questions" in outcome ? { questions: outcome.questions } : {}),
           };
         }
         return outcome;

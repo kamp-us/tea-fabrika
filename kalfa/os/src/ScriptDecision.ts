@@ -2,7 +2,7 @@ import type { inspectScript } from "@kalfa/fabsh";
 import { child, EntryId, EntryName, type Failure, type Refusal } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, type Option, Result, Schema } from "effect";
 
 /**
  * Where a message to a step came from, saved beside it by the runner that sent it: a script's own line, by the event it heard,
@@ -95,14 +95,10 @@ export const local = (prefix: string, turn: Program.DeliveryId) =>
   Program.DeliveryId.make(child(EntryName.make(prefix), EntryId.make(turn)));
 
 /** The name a person types for a job, from the name it is registered under. */
-export const aliasOf = (name: string) =>
-  Option.getOrElse(
-    Option.flatMap(
-      Option.fromNullishOr(/^steps\/[^/]+\/(.+)$/u.exec(name)?.[1]),
-      Schema.decodeOption(Schema.StringFromHex),
-    ),
-    () => name,
-  );
+export const aliasOf = (name: string) => {
+  const [root, , alias] = name.split("/");
+  return root === "steps" && alias ? Schema.decodeSync(Schema.StringFromHex)(alias) : name;
+};
 
 type Place = { readonly slot: number; readonly input: string };
 export const waitingAt = (state: Pick<Saved, "questions">, { slot, input }: Place) =>
@@ -117,14 +113,11 @@ export const stepAlias = ({ slots }: Pick<Inspected, "slots">, slot: number) => 
   const { alias, program } = slots[slot]!.start;
   return (alias ?? program).text;
 };
-export const heardAs = (
-  contract: Inspected,
-  slot: number,
-  event: typeof ProcessLedger.Event.Type,
-) =>
-  stepAlias(contract, slot) +
-  " " +
-  (ProcessLedger.Event.guards.ended(event) ? "ended" : event.name);
+type Event = typeof ProcessLedger.Event.Type;
+export const heardAs = (contract: Inspected, slot: number, event: Event) => {
+  const name = ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
+  return stepAlias(contract, slot) + " " + name;
+};
 
 const recheck = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck;
 
@@ -189,7 +182,7 @@ function decide(
     questions = questions.filter((q) => !over(q));
     for (const q of closed) release(q);
   };
-  const finish = (answer?: typeof ProcessLedger.Event.Type): Saved => ({
+  const finish = (answer?: Event): Saved => ({
     ...state,
     actions,
     reviews: answer ? [] : reviews,
@@ -208,41 +201,46 @@ function decide(
   return { send, ask, close, branches, finish };
 }
 
-/** What the host knows of a message that comes to an input where a question waits. */
-interface Door {
+type Job = Pick<typeof ProcessLedger.Addressed.fields.to.Type, "name" | "id">;
+/** What the host knows of a message that comes to a job. */
+export interface Door {
   /** Which of these questions this message is the saved answer to. */
   readonly answers: (
-    turn: Program.DeliveryId,
+    job: Job,
+    id: Program.DeliveryId,
     questions: readonly Question[],
   ) => Effect.Effect<Question | undefined, Failure | Refusal>;
-  readonly setAside: (turn: Program.DeliveryId, line: string) => Effect.Effect<void>;
+  /**
+   * Put on record that a job set this message aside, and read that record. Its sender may not use the job, or, with a line, that
+   * line waits for an answer and this message is not it.
+   */
+  readonly setAside: (job: Job, id: Program.DeliveryId, line?: string) => Effect.Effect<void>;
 }
 
 export const forward = Effect.fnUntraced(function* (
-  owner: Id,
+  door: Door,
+  job: Job,
   state: Saved,
   contract: Inspected,
   input: string,
   data: Schema.Json,
-  door: Door,
-  line: string,
   /** The delivery and sender of an input held back before this answer, when it is not this step's own. */
-  from?: { readonly turn: Program.DeliveryId; readonly metadata: Program.Metadata },
+  origin?: { readonly turn: Program.DeliveryId; readonly metadata: Program.Metadata },
 ) {
-  const { id: turn, metadata } = from
-    ? { id: from.turn, metadata: from.metadata }
+  const { id: turn, metadata } = origin
+    ? { id: origin.turn, metadata: origin.metadata }
     : yield* Program.Step;
   const target = contract.inputs.get(input)!;
-  const origin: Origin = Schema.is(Origin)(metadata.origin)
+  const mark: Origin = Schema.is(Origin)(metadata.origin)
     ? metadata.origin
-    : { by: "typed", words: line };
+    : { by: "typed", words: "@" + aliasOf(job.name) + " " + input };
   const waiting = waitingAt(state, target);
-  const answer = waiting.length ? yield* door.answers(turn, waiting) : undefined;
-  if (waiting.length && !answer && origin.by === "typed") {
-    yield* door.setAside(turn, origin.words);
+  const answer = waiting.length ? yield* door.answers(job, turn, waiting) : undefined;
+  if (waiting.length && !answer && mark.by === "typed") {
+    yield* door.setAside(job, turn, mark.words);
     return yield* save(state, "keep");
   }
-  const choice = decide(owner, state, contract, turn, { _tag: "input", input, turn });
+  const choice = decide(job.id, state, contract, turn, { _tag: "input", input, turn });
   choice.send(
     target,
     {
@@ -251,7 +249,7 @@ export const forward = Effect.fnUntraced(function* (
       local: local("input-" + target.slot, turn),
       message: { _tag: target.input, data },
       // An answer is used up here. A question deeper down holds it, as it holds what this script's own lines send.
-      origin: answer ? { ...origin, by: "line" } : origin,
+      origin: answer ? { ...mark, by: "line" } : mark,
     },
     !!answer,
   );
@@ -327,25 +325,27 @@ export const choose = Effect.fnUntraced(function* (
   // A step that ended takes no answer. What waited for it goes on to today's saved refusal, which its sender reads.
   if (name === "ended") choice.close((q) => q.slot === slot);
   // An event can ask and send at once. The question comes first, in whatever order the lines stand.
-  for (const { answer, line, otherwise } of selected) {
-    if (!answer) continue;
-    const { slot, input } = answer;
-    const { publicInputs } = contract.questions.find(
-      (q) => !q.path.length && q.line === line && q.otherwise === otherwise,
-    )!;
-    choice.ask({
-      owner,
-      trigger: cause,
-      line,
-      branch: otherwise ? "otherwise" : "take",
-      slot,
-      input,
-      recipient: state.children[slot]!.id,
-      publicInputs,
-    });
-  }
-  for (const [i, route] of selected.entries()) {
-    if (route.answer) continue;
+  const asksFirst = [...selected.entries()].toSorted(
+    ([, a], [, b]) => Number(!!b.answer) - Number(!!a.answer),
+  );
+  for (const [i, route] of asksFirst) {
+    if (route.answer) {
+      const { slot, input } = route.answer;
+      const { publicInputs } = contract.questions.find(
+        (q) => !q.path.length && q.line === route.line && q.otherwise === route.otherwise,
+      )!;
+      choice.ask({
+        owner,
+        trigger: cause,
+        line: route.line,
+        branch: route.otherwise ? "otherwise" : "take",
+        slot,
+        input,
+        recipient: state.children[slot]!.id,
+        publicInputs,
+      });
+      continue;
+    }
     const fields = shape(current, route);
     if (route.send) {
       const { input, schema, slot: target } = route.send;

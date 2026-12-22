@@ -44,15 +44,14 @@ import {
   sliceFor,
 } from "./Bindings.ts";
 import {
-  aliasOf,
   choose,
+  type Door,
   Current,
   forward,
   local,
   save,
   type Inspected,
   type Occurrence,
-  type Question,
   type Saved,
   ScriptAction,
 } from "./ScriptDecision.ts";
@@ -191,7 +190,7 @@ export const shapeOf = (contract: Inspected, steps: readonly Child[]): Shape => 
 });
 export class ScriptHost extends Context.Service<
   ScriptHost,
-  {
+  Door & {
     readonly ledger: Ledger["Service"];
     readonly place: typeof Process.Place.Type;
     readonly resolveChild?: (child: Child) => Child;
@@ -199,19 +198,7 @@ export class ScriptHost extends Context.Service<
       input: Program.Metadata,
       room: string,
     ) => Effect.Effect<boolean, Failure | Refusal>;
-    /**
-     * Put on record that a job set this message aside, and read that record. Its sender may not use the job, or, with a line, that
-     * line waits for an answer and this message is not it.
-     */
-    readonly setAside: (job: Job, id: Program.DeliveryId, line?: string) => Effect.Effect<void>;
     readonly wasSetAside: (tx: Transaction, job: Job, id: Program.DeliveryId) => boolean;
-    /** Whether this message of the job is the saved answer to its question. */
-    readonly answered: (
-      tx: Transaction,
-      job: Job,
-      id: Program.DeliveryId,
-      question: Question,
-    ) => boolean;
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
       action: typeof ScriptAction.Type,
@@ -502,14 +489,6 @@ export function runner(
         if (paused && (message.ref === paused.ends || (yield* clock({})) >= paused.deadline))
           return yield* ProcessLedger.propagate(BindingExpired);
         const job = { name: args.name, id };
-        const door = {
-          answers: (turn: Program.DeliveryId, questions: readonly Question[]) =>
-            host.ledger.transaction((tx) =>
-              questions.find((question) => host.answered(tx, job, turn, question)),
-            ),
-          setAside: (turn: Program.DeliveryId, line: string) => host.setAside(job, turn, line),
-        };
-        const typed = (input: string) => "@" + aliasOf(args.name) + " " + input;
         const waking = timer || message._tag === wake._tag;
         let held = blocked?.held ?? [];
         let kept = false;
@@ -650,16 +629,14 @@ export function runner(
             // This step checked its own sender or the wait's, not the oldest input's. The script's own timer, set at once, acts for that one.
             if (paused || !timer) return yield* save(state, "again");
             yield* Wait.set({ ...blocked, waiting: false, held: rest });
-            const { input, data } = next;
-            yield* forward(id, state, contract, input, data, door, typed(input), next);
+            yield* forward(host, job, state, contract, next.input, next.data, next);
             // The script's own timer may have fired during the wait, so set it again.
             const after = yield* Current;
             if (after) yield* save(after, "again");
             return;
           }
           if (waking) return yield* hear(id, args.name, state, contract, steps);
-          const called = String(message._tag);
-          return yield* forward(id, state, contract, called, message.data!, door, typed(called));
+          return yield* forward(host, job, state, contract, String(message._tag), message.data!);
         });
         return yield* run.pipe(
           // Only a step that ended the wait clears its timers. A failed read keeps them, under the first sender's authority.

@@ -7,7 +7,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { answerKind } from "./Answer.ts";
+import { answerKind, type Asking } from "./Answer.ts";
 import {
   endedJobs,
   sendRisks,
@@ -189,7 +189,6 @@ function door(
   });
 }
 
-type Tail<T extends readonly unknown[]> = T extends readonly [unknown, ...infer R] ? R : never;
 const decode = Schema.decodeUnknownResult(ProcessControl, strict);
 const choices = { programs: new Map(), actors: new Map() };
 export const controls = Effect.fnUntraced(function* (
@@ -243,9 +242,8 @@ export const controls = Effect.fnUntraced(function* (
   ) => prepareJob(ledger, host, issuer, root, input);
   const ended = (tx: Transaction, room: string) => endedJobs(tx, host, room);
   const answer = <Placed extends Result.Result<unknown, unknown>>(
-    on: Omit<Parameters<typeof answerKind<Placed>>[0], "host">,
-    ...rest: Tail<Parameters<typeof answerKind<Placed>>>
-  ) => settle(on.tx, host, answerKind({ ...on, host }, ...rest));
+    ask: Omit<Asking<Placed>, "host">,
+  ) => settle(ask.tx, host, answerKind({ ...ask, host }));
   const risks = (tx: Transaction, id: Claim["issuer"]) => sendRisks(tx, host, id);
   return {
     answer,

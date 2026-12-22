@@ -49,7 +49,7 @@ import {
   type SendFailed,
   stamp,
 } from "./Send.ts";
-import { refusalOf } from "./SendResult.ts";
+import { refuses } from "./SendResult.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { projectOf } from "./Writers.ts";
@@ -312,7 +312,7 @@ export function guardFor(
         if (refused) {
           if (
             refused.type !== "refused" ||
-            !refusalOf(refused.body, fact) ||
+            !refuses(refused.body, fact) ||
             !Equal.equals(refused.metadata.writer, { _tag: "runner" })
           )
             throw new Error("invalid refusal");

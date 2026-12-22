@@ -132,11 +132,9 @@ const faultOf = (
 ): Fault => ({ code, range, related: [], explanation });
 /** The questions a reply shows, to be answered by a line of their own. */
 const asked = (reply: Reply) =>
-  reply._tag === "confirmationRequired" && reply.question
-    ? [reply.question]
-    : reply._tag === "refused"
-      ? (reply.questions ?? [])
-      : [];
+  ("question" in reply && reply.question && [reply.question]) ||
+  ("questions" in reply && reply.questions) ||
+  [];
 const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),

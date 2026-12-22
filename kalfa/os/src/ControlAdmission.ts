@@ -2,7 +2,7 @@ import { type Presence, ProjectId, Sender } from "@kalfa/identity";
 import { ControlRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import type { ProcessLedger } from "@kalfa/program/ledger";
+import { type ProcessLedger } from "@kalfa/program/ledger";
 import { type Effect, Equal, Option, Result, Schema } from "effect";
 
 import { type ControlRules, permits, readersOf } from "./Access.ts";

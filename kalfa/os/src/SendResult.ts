@@ -33,12 +33,14 @@ const Waits = Schema.Struct({ reason: Schema.Literal("question"), line: Schema.N
 /** The line that waits for an answer, when that is why this refusal was saved. */
 export const waitsOn = (row: Option.Option<Entry>) =>
   Option.isSome(row) && Schema.is(Waits)(row.value.body) ? row.value.body.line : undefined;
-/** The body of a saved refusal of this message, and the line that waits for an answer when that is why. */
-export function refusalOf(body: Schema.Json, fact: object) {
-  const line = Schema.is(Waits)(body) ? body.line : undefined;
-  const why = line === undefined ? { reason: "denied" } : { reason: "question", line };
-  return Equal.equals(body, { ...fact, ...why }) ? { line } : undefined;
-}
+/** Whether this is the saved refusal of this message, for either of the two reasons. */
+export const refuses = (body: Schema.Json, fact: object) =>
+  Equal.equals(
+    body,
+    Schema.is(Waits)(body)
+      ? { ...fact, reason: "question", line: body.line }
+      : { ...fact, reason: "denied" },
+  );
 
 /**
  * The runner saves a take or a refusal after the receipt, for the same inbox entry. With both, a script took the message and then set it
@@ -61,7 +63,7 @@ export function admission(
     (refusal &&
       (refusal.position <= (take ?? row).position ||
         refusal.type !== "refused" ||
-        !refusalOf(refusal.body, fact) ||
+        !refuses(refusal.body, fact) ||
         !Equal.equals(refusal.metadata.writer, { _tag: "runner" })))
   )
     throw new Error("invalid take or refusal");

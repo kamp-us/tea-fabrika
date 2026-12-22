@@ -36,7 +36,6 @@ type Id = typeof Process.Id.Type;
 type Reads = Pick<Transaction, "read" | "head" | "get">;
 const { to: To, send: Send } = ProcessLedger.Addressed.fields;
 type To = typeof To.Type;
-type Send = typeof Send.Type;
 type Script = NonNullable<ReturnType<typeof scriptStart>>;
 
 const stream = "os/question-answers";
@@ -93,22 +92,14 @@ const Write = Schema.Struct({
   }),
 });
 const written = Schema.decodeUnknownOption(Write);
-/** What a script saved last. It is close to the end of its journal, so a long history is not read. */
+/** What a script saved last. It is close to the end of its journal, so this reads from there. */
 export function savedState(tx: Reads, journal: string) {
-  const { revision: head } = tx.head(journal);
-  for (let back = 32; ; back *= 4) {
-    let after = Revision.make(Math.max(0, head - back));
-    const from = after;
-    let found: Saved | undefined;
-    for (;;) {
-      const page = tx.read(journal, after);
-      for (const { body } of page.entries)
-        found = Option.getOrUndefined(written(body))?.record.msg.value.writes.script ?? found;
-      if (Option.isNone(page.next)) break;
-      after = page.next.value;
-    }
-    if (found || from === 0) return found;
+  for (let at = tx.head(journal).revision - 1; at >= 0; at--) {
+    const [row] = tx.read(journal, Revision.make(at), { limit: 1 }).entries;
+    const found = Option.getOrUndefined(written(row?.body));
+    if (found) return found.record.msg.value.writes.script;
   }
+  return;
 }
 
 export interface Machines {
@@ -123,7 +114,8 @@ interface Level {
   readonly script: Script;
   readonly state: Saved;
   readonly launch: typeof Launch.Type;
-  readonly parent?: { readonly level: Level; readonly slot: number };
+  /** The step of the script around it that this job is. */
+  readonly parent: Omit<Place, "input"> | undefined;
 }
 type Place = { readonly level: Level; readonly slot: number; readonly input: string };
 const holderOf = ({ tx }: Machines, { name, id }: To) => {
@@ -136,40 +128,25 @@ function levelOf(on: Machines, job: To, parent?: Level["parent"]): Level | undef
   const script = program && scriptStart(program);
   const state = script && savedState(on.tx, "journal/" + holder.journal);
   const launch = holder && Option.getOrUndefined(Schema.decodeUnknownOption(Launch)(holder.args));
-  return script && state && launch
-    ? { job, script, state, launch, ...(parent ? { parent } : {}) }
-    : undefined;
+  return script && state && launch ? { job, script, state, launch, parent } : undefined;
 }
 const childOf = (level: Level, slot: number) => level.state.children[slot]!;
-/** The job inside a step, when the step is a script. */
-const inside = (on: Machines, { level, slot }: Place) =>
+const enter = (level: Level | undefined, name: string): Place | undefined => {
+  const to = level?.script.contract.inputs.get(name);
+  return level && to && { level, slot: to.slot, input: to.input };
+};
+/** Where a step that is a script itself sends this input on. */
+const inside = (on: Machines, { level, slot, input }: Place) =>
   scriptStart(level.script.children[slot]!.program)
-    ? levelOf(on, childOf(level, slot), { level, slot })
+    ? enter(levelOf(on, childOf(level, slot), { level, slot }), input)
     : undefined;
-/** Where a typed input goes, from the job it names down to the step that takes it. */
-function route(on: Machines, top: Level, input: string) {
-  const places: Place[] = [];
-  let at: Level | undefined = top;
-  let name = input;
-  while (at) {
-    const next: { slot: number; input: string } | undefined = at.script.contract.inputs.get(name);
-    if (!next) break;
-    const place: Place = { level: at, slot: next.slot, input: next.input };
-    places.push(place);
-    name = next.input;
-    at = inside(on, place);
-  }
-  return places;
-}
-const aliasAt = ({ level, slot }: Pick<Place, "level" | "slot">) =>
-  stepAlias(level.script.contract, slot);
+const aliasAt = ({ level, slot }: Omit<Place, "input">) => stepAlias(level.script.contract, slot);
 const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
-const plural = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 
 /** Every step this answer can start before a person is asked again, by the script's checked lines and by nothing else. */
 function reach(on: Machines, start: Place, asked: string) {
   const steps: (Place & { readonly script: boolean; readonly typed: boolean })[] = [];
-  const caps: (Pick<Place, "level" | "slot"> & { route: Inspected["routes"][number] })[] = [];
+  const caps: (Omit<Place, "input"> & { route: Inspected["routes"][number] })[] = [];
   const done = new Set<string>();
   const once = (key: string) => !done.has(key) && !!done.add(key);
   const heard = ({ job }: Level, slot: number, event: string) =>
@@ -193,10 +170,9 @@ function reach(on: Machines, start: Place, asked: string) {
     // What a line sends to a waiting input is held there, so nothing starts beyond it.
     if (place !== start && waitingAt(level.state, place).some((q) => questionId(q) !== asked))
       return;
-    const inner = inside(on, place);
-    const next = inner?.script.contract.inputs.get(input);
-    steps.push({ level, slot, input, script: !!next, typed });
-    if (inner && next) return takes({ level: inner, slot: next.slot, input: next.input }, typed);
+    const next = inside(on, place);
+    steps.push({ ...place, script: !!next, typed });
+    if (next) return takes(next, typed);
     const events = level.script.contract.routes.filter((r) => r.source === slot);
     for (const event of ["ended", ...events.map((r) => r.event)]) says(level, slot, event);
   };
@@ -217,24 +193,9 @@ const money = ({ payer, amount, budget }: Cost) =>
 const hidden = "This answer can do something you may not see, so you cannot give it.";
 
 /** Everything this answer can do, in the words its person reads, or why nobody can give it yet. */
-function effects(
-  on: Machines,
-  state: State,
-  {
-    place,
-    places,
-    question,
-    data,
-    line,
-  }: {
-    readonly place: Place;
-    readonly places: readonly Place[];
-    readonly question: Question;
-    readonly data: Schema.Json;
-    readonly line: string;
-  },
-) {
-  const { tx, host } = on;
+function effects(on: Here, way: readonly Place[], question: Question) {
+  const { tx, host, state, line } = on;
+  const place = way.at(-1)!;
   const readers = readersOf(host.senders);
   const { steps, caps } = reach(on, place, questionId(question));
   const rooms = new Set<string>();
@@ -248,8 +209,7 @@ function effects(
     rooms.add(level.job.room).add(room ?? level.job.room);
   };
   at(place.level, asker(place.level, question));
-  for (const { level, slot } of places) at(level, slot);
-  for (const { level, slot } of caps) at(level, slot);
+  for (const { level, slot } of [...way, ...caps]) at(level, slot);
   for (const { level, slot, input, script, typed } of steps) {
     at(level, slot);
     const step = childOf(level, slot);
@@ -269,7 +229,7 @@ function effects(
       missing ??= `${alias} does not say what ${input} does. This cannot be answered yet.`;
     if (actions.length) texts.push(`${alias} may ${lower(says ?? "")}`);
     if (!actions.includes("turn")) continue;
-    const cost = host.authority?.cost?.(step, input, typed ? data : undefined, tx);
+    const cost = host.authority?.cost?.(step, input, typed ? on.request.data : undefined, tx);
     if (cost?.room) rooms.add(cost.room);
     if (cost) costs.push(cost);
     else unpaid = true;
@@ -284,17 +244,11 @@ function effects(
   const another = waitingAt(place.level.state, place).some(
     (q) => !Equal.equals(q, question) && !answerTo(tx, place.level.job.id, questionId(q)),
   );
-  const alias = aliasAt(place);
-  const held = !waiting.length
-    ? []
-    : another
-      ? [
-          `${plural(waiting.length, "held message")} ${waiting.length === 1 ? "stays" : "stay"}: another question about ${line} is still open.`,
-        ]
-      : [
-          `Then ${alias} also gets ${plural(waiting.length, "held message")}: ${waiting.map((h) => h.origin?.words).join(", ")}.` +
-            (costs.length ? " It may start another paid turn." : ""),
-        ];
+  const messages = waiting.length + " held message" + (waiting.length === 1 ? "" : "s");
+  const held = another
+    ? `${messages} ${waiting.length === 1 ? "stays" : "stay"}: another question about ${line} is still open.`
+    : `Then ${aliasAt(place)} also gets ${messages}: ${waiting.map((h) => h.origin?.words).join(", ")}.` +
+      (costs.length ? " It may start another paid turn." : "");
   const rounds = caps.map(({ level, slot, route, unknown }) => {
     const left = level.state.counts.find((c) => c.line === route.line)?.remaining ?? 0;
     return (
@@ -306,7 +260,7 @@ function effects(
   });
   const details = missing
     ? [missing]
-    : [...new Set([...costs.map(money), ...texts]), ...rounds, ...held];
+    : [...new Set([...costs.map(money), ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
   return {
     blocked: !!missing,
     hidden: false,
@@ -318,27 +272,22 @@ function effects(
 const Accepted = Schema.Struct({ _tag: Schema.Literal("accepted"), entry: EntryId });
 const Work = Schema.Struct({ data: Schema.JsonObject });
 /** The commit a question is about, when the event that asked names one. */
-const workOf = ({ trigger }: Question) => {
+const workOf = ({ trigger }: Question): { readonly work?: string } => {
   const data = Schema.is(Work)(trigger.event) ? trigger.event.data : {};
   const commit = data.commit ?? data.head;
-  return typeof commit === "string" ? commit : undefined;
+  return typeof commit === "string" ? { work: commit } : {};
 };
 const asker = ({ state }: Level, { trigger }: Question) =>
   state.children.findIndex((c) => c.id === trigger.source);
+const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 /** What is asked, about what, and who may answer. The question's own id already stands for all of it but the last. */
-function header(
-  on: Machines,
-  state: State,
-  to: To,
-  { level }: Place,
-  question: Question,
-  line: string,
-): Shown["details"] {
-  const starter = starterOf(on.tx, on.host, to);
-  const work = workOf(question);
-  const { script } = level;
-  const heard = heardAs(script.contract, asker(level, question), question.trigger.event);
-  const me = on.host.senders[0].actsFor;
+function header(on: Here, { level }: Place, question: Question): Shown["details"] {
+  const { tx, host, state, line } = on;
+  const { to } = on.request;
+  const starter = starterOf(tx, host, to);
+  const { work } = workOf(question);
+  const heard = heardAs(level.script.contract, asker(level, question), question.trigger.event);
+  const me = host.senders[0].actsFor;
   const { humans, keys } = state.project;
   const others = humans.flatMap(({ id }) =>
     id !== me &&
@@ -347,8 +296,6 @@ function header(
       ? [id]
       : [],
   );
-  const people = ["You", ...others];
-  const last = people.pop()!;
   return [
     [
       "Answer " + line,
@@ -356,7 +303,7 @@ function header(
       "started by " + (starter?.actsFor ?? "the start file"),
     ].join(" · "),
     "Job " + to.id.slice(0, 8) + " · asked by " + heard.replace(/ (?=[^ ]*$)/u, ", "),
-    others.length ? people.join(", ") + " or " + last + " may answer." : "Only you may answer.",
+    others.length ? either.format(["You", ...others]) + " may answer." : "Only you may answer.",
   ];
 }
 
@@ -368,15 +315,14 @@ type Shown = {
 export type Verdict =
   | { readonly _tag: "confirmationRequired"; readonly question: Shown }
   | {
-      readonly _tag: "answerRefused";
-      readonly why?: string;
+      readonly _tag: "refused";
+      readonly reason: "question";
+      readonly why: string;
       readonly questions?: readonly [Shown, ...Shown[]];
     };
-const refused = (why?: string, questions?: readonly [Shown, ...Shown[]]): Verdict => ({
-  _tag: "answerRefused",
-  ...(why === undefined ? {} : { why }),
-  ...(questions ? { questions } : {}),
-});
+const refused = (why: string) => ({ _tag: "refused", reason: "question", why }) as const;
+/** What a sender reads who may not know more. */
+export const plain = "The accepting computer refused this request.";
 interface Asked {
   readonly facts: string;
   /** What the person who answers had read. Undefined when nobody answers yet. */
@@ -384,32 +330,41 @@ interface Asked {
   readonly blocked: boolean;
   readonly shown: Shown;
   readonly question: Question;
-  readonly places: readonly Place[];
+  /** From the job that the line names down to the one that asked. */
+  readonly way: readonly Place[];
 }
 
-/**
- * A script's question to people. `place` puts the message in the job's inbox. Undefined means that no question waits here, so the line is
- * an ordinary send.
- */
-export function answerKind<Placed extends Result.Result<unknown, unknown>>(
-  on: Machines & { readonly tx: Transaction },
-  issuer: Id,
-  { name, to, local: id, input, data, question: given }: AnswerRequest,
+export interface Asking<Placed> extends Machines {
+  readonly tx: Transaction;
+  readonly issuer: Id;
+  readonly request: AnswerRequest;
   /** Only read the question again. Nothing is sent, whatever is true now. */
-  look: boolean,
-  place: (origin?: typeof Origin.Type) => Placed,
+  readonly look: boolean;
+  /** Put the message in the job's inbox. */
+  readonly place: (origin?: typeof Origin.Type) => Placed;
+}
+
+type Here = Asking<unknown> & { readonly state: State; readonly line: string };
+
+/** A script's question to people. Undefined means that no question waits here, so the line is an ordinary send. */
+export function answerKind<Placed extends Result.Result<unknown, unknown>>(
+  on: Asking<Placed>,
 ): Kind<Asked, Verdict | Placed | undefined> {
-  const { tx, host } = on;
+  const { tx, host, issuer, look, place } = on;
+  const { name, to, local: id, input, question: given } = on.request;
   const line = "@" + name + " " + input;
   const [want, seen] = given?.split(".") ?? [];
   const now = (state: State): Asked | Verdict | undefined => {
-    if (Result.isFailure(state.gate.check(to.room, "use"))) return given ? refused() : undefined;
+    if (Result.isFailure(state.gate.check(to.room, "use")))
+      return given ? refused(plain) : undefined;
     const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
     const ended = refused(`@${name} ended. Your notes weren't sent.`);
     if (life.holder?.id !== to.id || life.closing || life.stopping)
       return given ? ended : undefined;
     const top = levelOf(on, to);
-    const places = top ? route(on, top, input) : [];
+    // From the job that the line names down to the step that takes it.
+    const places: Place[] = [];
+    for (let at = enter(top, input); at; at = inside(on, at)) places.push(at);
     const won = (question: string) =>
       places.map(({ level }) => answerTo(tx, level.job.id, question)).find((a) => a);
     const depth = places.findIndex((p) => waitingAt(p.level.state, p).length);
@@ -430,7 +385,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
       return refused(`@${name} is restarting. Nothing was sent.`);
     const answer = want && won(want);
     if (answer) {
-      const work = answer.work === undefined ? "" : " for " + answer.work;
+      const work = answer.work ? " for " + answer.work : "";
       return refused(`${answer.senders[0].id} answered ${line}${work}. Your notes weren't sent.`);
     }
     const chosen = open.filter((question) => !want || questionId(question) === want);
@@ -439,47 +394,42 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
       const own = places.find(({ level }) => want?.startsWith(ownerTag(level.job.id)));
       return own ? refused(`${aliasAt(own)} ended. Your notes weren't sent.`) : ended;
     }
+    const way = places.slice(0, depth + 1);
+    const here = { ...on, state, line };
     const shape = (question: Question): Asked => {
       const id = questionId(question);
-      const { blocked, ...found } = effects(on, state, {
-        place: at,
-        places,
-        question,
-        data,
-        line,
-      });
+      const { blocked, ...found } = effects(here, way, question);
       const facts = short([to.id, id, found.facts], 16);
       const details: Shown["details"] = found.hidden
         ? [hidden]
-        : [...header(on, state, to, at, question, line), ...found.details];
+        : [...header(here, at, question), ...found.details];
       const shown = { id: id + "." + facts, line, details };
-      return { facts, seen, blocked, shown, question, places: places.slice(0, depth + 1) };
+      return { facts, seen, blocked, shown, question, way };
     };
     const [first, ...others] = chosen.map(shape);
     return others.length
-      ? refused(`${chosen.length} questions take ${line}. Press Tab to choose one.`, [
-          first!.shown,
-          ...others.map(({ shown }) => shown),
-        ])
+      ? {
+          ...refused(`${chosen.length} questions take ${line}. Press Tab to choose one.`),
+          questions: [first!.shown, ...others.map(({ shown }) => shown)],
+        }
       : first;
   };
   return {
     now,
     shown: ({ seen, blocked }) => (look || blocked || seen === undefined ? undefined : [seen]),
     display: ({ shown }) => ({ _tag: "confirmationRequired", question: shown }),
-    commit: ({ facts, question, places }) => {
+    commit: ({ facts, question, way }) => {
       // A question that opens on the way, in a script around the one that asked, holds this message like one of its own lines.
       const placed = place({ by: "line", words: line });
       if (Result.isFailure(placed) || !Schema.is(Accepted)(placed.success)) return placed;
-      const { level } = places.at(-1)!;
+      const { level } = way.at(-1)!;
       const send = { issuer, local: id };
       let arrives = send;
       let turn = Program.DeliveryId.make(placed.success.entry);
-      for (const { level, slot } of places.slice(0, -1)) {
+      for (const { level, slot } of way.slice(0, -1)) {
         turn = local("input-" + slot, turn);
         arrives = { issuer: level.job.id, local: turn };
       }
-      const work = workOf(question);
       const body: typeof Row.Type = {
         question: questionId(question),
         seen: facts,
@@ -488,7 +438,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
         send,
         senders: readersOf(host.senders),
         arrives,
-        ...(work === undefined ? {} : { work }),
+        ...workOf(question),
       };
       const saved = tx.append(stream, keyOf(level.job.id, body.question), { type, body });
       if (Result.isFailure(saved)) throw saved.failure;

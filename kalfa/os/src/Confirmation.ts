@@ -233,7 +233,106 @@ export function settle<Now extends { readonly facts: unknown }, Out>(
 
 type Attempt = { choice: Choice; details: readonly string[] };
 type Asked = { facts: unknown; choice: Choice; shown: readonly unknown[] };
+const record = (tx: Transaction, claim: JobClaim) => {
+  const keep = (decision: ReturnType<typeof saved>["decision"]) => {
+    const body = { claim, decision };
+    Result.getOrThrow(tx.append(controls, keyOf(claim), { type: "job", body }));
+    return decision;
+  };
+  const refuse = (outcome: Extract<ControlOutcome, { _tag: "refused" }>) => {
+    keep(outcome);
+    return outcome;
+  };
+  return { keep, refuse };
+};
 /** Whether a job ends. What a person was shown is a saved row here, and the answer names it by its id. */
+function ending(
+  tx: Transaction,
+  host: Host,
+  root: Id,
+  claim: JobClaim,
+  state: State,
+): ControlOutcome | ControlFailed | Asked {
+  const { project, request } = claim;
+  const { keep, refuse } = record(tx, claim);
+  const key = keyOf(claim);
+  const prior = Option.getOrUndefined(tx.get(controls, key));
+  const { to, choice: input } = request;
+  const active = questions(tx, claim);
+  const canRead = Result.isSuccess(state.gate.check(to.room, "read"));
+  const winner = Option.getOrUndefined(tx.get(endings, EntryId.make(to.id)));
+  const valid = winner && validate(tx, winner);
+  if (prior) {
+    if (prior.type !== "job") return conflict;
+    const kept = saved(prior.body);
+    if (!Equal.equals(stable(kept.claim), stable(claim))) return conflict;
+    if (!canRead) return denied;
+    if (kept.decision._tag === "refused") return kept.decision;
+    if (kept.decision._tag === "ending") {
+      if (!valid || !Equal.equals(kept.decision, { ...valid.decision, _tag: "ending" }))
+        throw new Error("missing ending");
+      return projectEnding(tx, host, state, valid.choice, valid.decision);
+    }
+    const question = active.get(kept.decision.id);
+    if (valid || !question) return missing;
+    const read = proof(state, to.room, project, host.computer, readersOf(host.senders));
+    if (Result.isFailure(read) || !Equal.equals(read.success, question.read)) return denied;
+    return {
+      _tag: "confirmationRequired",
+      question: { ...display(question, state), id: kept.decision.id },
+    };
+  }
+  if (!canRead) return refuse(denied);
+  const asked = input._tag === "answer" ? active.get(EntryId.make(input.question)) : undefined;
+  if (valid) {
+    if (
+      !permits(
+        state.view,
+        state.grants,
+        readersOf(host.senders),
+        to.room,
+        request.action,
+        (room) =>
+          host.authority?.policy(room, request.action, {
+            get: tx.get,
+            read: tx.read,
+            head: tx.head,
+          }) ?? {},
+      )
+    )
+      return refuse(denied);
+    if (
+      !Equal.equals(valid.choice.claim.request.to, to) ||
+      request.name !== valid.choice.claim.request.name ||
+      (input._tag !== "fresh" && asked?.target.id !== to.id)
+    )
+      return refuse(missing);
+    keep({ ...valid.decision, _tag: "ending" });
+    return projectEnding(tx, host, state, valid.choice, valid.decision);
+  }
+  const current = inspect(tx, host, root, claim);
+  if (typeof current === "string") return refuse(current === "denied" ? denied : missing);
+  if (input._tag === "answer" && (!asked || asked.target.id !== to.id)) return refuse(missing);
+  const before = Option.getOrUndefined(tx.get(confirmations, key));
+  const choice = before ? choiceOf(before.body) : current;
+  if (
+    before &&
+    (before.type !== "choice" ||
+      !Equal.equals(before.metadata, { ...metadata(choice.claim), ...buildOf(before.metadata) }))
+  )
+    throw new Error("invalid prepared choice");
+  if (!Equal.equals(stable(claim), stable(choice.claim))) return conflict;
+  if (!before) Result.getOrThrow(tx.append(confirmations, key, { type: "choice", body: choice }));
+  if (!Equal.equals(subject(current), subject(choice))) {
+    const id = revised(key);
+    Result.getOrThrow(tx.append(confirmations, id, { type: "choice", body: current }));
+    keep({ _tag: "question", id });
+    return { _tag: "confirmationRequired", question: { ...display(current, state), id } };
+  }
+  // An unqualified yes stands only while every question its people read says the same.
+  const shown = (asked ? [asked] : [...active.values()]).map(subject);
+  return { facts: subject(current), choice, shown };
+}
 function decide(
   ledger: Ledger["Service"],
   tx: Transaction,
@@ -242,100 +341,13 @@ function decide(
   claim: JobClaim,
   answer?: { choice: Choice; assertion: Assertion },
   preparing = false,
-): ControlOutcome | ControlFailed | Attempt {
-  const { project, request } = claim;
-  const key = keyOf(claim);
-  const { to, choice: input } = request;
-  const keep = (decision: ReturnType<typeof saved>["decision"]) => {
-    Result.getOrThrow(tx.append(controls, key, { type: "job", body: { claim, decision } }));
-    return decision;
-  };
-  const refuse = (outcome: typeof denied) => {
-    keep(outcome);
-    return outcome;
-  };
-  const now = (state: State): ControlOutcome | ControlFailed | Asked => {
-    const prior = Option.getOrUndefined(tx.get(controls, key));
-    const active = questions(tx, claim);
-    const canRead = Result.isSuccess(state.gate.check(to.room, "read"));
-    const winner = Option.getOrUndefined(tx.get(endings, EntryId.make(to.id)));
-    const valid = winner && validate(tx, winner);
-    if (prior) {
-      if (prior.type !== "job") return conflict;
-      const kept = saved(prior.body);
-      if (!Equal.equals(stable(kept.claim), stable(claim))) return conflict;
-      if (!canRead) return denied;
-      if (kept.decision._tag === "refused") return kept.decision;
-      if (kept.decision._tag === "ending") {
-        if (!valid || !Equal.equals(kept.decision, { ...valid.decision, _tag: "ending" }))
-          throw new Error("missing ending");
-        return projectEnding(tx, host, state, valid.choice, valid.decision);
-      }
-      const question = active.get(kept.decision.id);
-      if (valid || !question) return missing;
-      const read = proof(state, to.room, project, host.computer, readersOf(host.senders));
-      if (Result.isFailure(read) || !Equal.equals(read.success, question.read)) return denied;
-      return {
-        _tag: "confirmationRequired",
-        question: { ...display(question, state), id: kept.decision.id },
-      };
-    }
-    if (!canRead) return refuse(denied);
-    const asked = input._tag === "answer" ? active.get(EntryId.make(input.question)) : undefined;
-    if (valid) {
-      if (
-        !permits(
-          state.view,
-          state.grants,
-          readersOf(host.senders),
-          to.room,
-          request.action,
-          (room) =>
-            host.authority?.policy(room, request.action, {
-              get: tx.get,
-              read: tx.read,
-              head: tx.head,
-            }) ?? {},
-        )
-      )
-        return refuse(denied);
-      if (
-        !Equal.equals(valid.choice.claim.request.to, to) ||
-        request.name !== valid.choice.claim.request.name ||
-        (input._tag !== "fresh" && asked?.target.id !== to.id)
-      )
-        return refuse(missing);
-      keep({ ...valid.decision, _tag: "ending" });
-      return projectEnding(tx, host, state, valid.choice, valid.decision);
-    }
-    const current = inspect(tx, host, root, claim);
-    if (typeof current === "string") return refuse(current === "denied" ? denied : missing);
-    if (input._tag === "answer" && (!asked || asked.target.id !== to.id)) return refuse(missing);
-    const before = Option.getOrUndefined(tx.get(confirmations, key));
-    const choice = before ? choiceOf(before.body) : current;
-    if (
-      before &&
-      (before.type !== "choice" ||
-        !Equal.equals(before.metadata, { ...metadata(choice.claim), ...buildOf(before.metadata) }))
-    )
-      throw new Error("invalid prepared choice");
-    if (!Equal.equals(stable(claim), stable(choice.claim))) return conflict;
-    if (!before) Result.getOrThrow(tx.append(confirmations, key, { type: "choice", body: choice }));
-    if (!Equal.equals(subject(current), subject(choice))) {
-      const id = revised(key);
-      Result.getOrThrow(tx.append(confirmations, id, { type: "choice", body: current }));
-      keep({ _tag: "question", id });
-      return { _tag: "confirmationRequired", question: { ...display(current, state), id } };
-    }
-    // An unqualified yes stands only while every question its people read says the same.
-    const shown = (asked ? [asked] : [...active.values()]).map(subject);
-    return { facts: subject(current), choice, shown };
-  };
+) {
+  const { keep, refuse } = record(tx, claim);
   return settle<Asked, ControlOutcome | ControlFailed | Attempt>(tx, host, {
-    now,
-    shown: ({ shown }) => (input._tag === "ask" ? undefined : shown),
+    now: (state) => ending(tx, host, root, claim, state),
+    shown: ({ shown }) => (claim.request.choice._tag === "ask" ? undefined : shown),
     display: ({ choice }, state) => {
-      keep({ _tag: "question", id: key });
+      keep({ _tag: "question", id: keyOf(claim) });
       return { _tag: "confirmationRequired", question: display(choice, state) };
     },
     commit: ({ choice }, state) => {

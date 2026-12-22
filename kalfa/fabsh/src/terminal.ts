@@ -704,6 +704,12 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       render({ ...fields, _tag: "refusal", text: why, reader }),
     );
   };
+  /** The same for the draft, which stays in the prompt. */
+  const say = Effect.fnUntraced(function* (why: string, question?: string) {
+    const id = Program.DeliveryId.make(SecureRandom.uuidV4Unsafe());
+    const at = yield* Clock.currentTimeMillis;
+    explain({ id, source: edit.text, at, ...(question ? { question } : {}) }, why);
+  });
   /** Read the question behind this answer once more. Only what the last frame showed in full may be sent. */
   const lookAgain = Effect.fnUntraced(function* (binding: Binding, at: number) {
     const was = painted && keyOf(painted) === binding.id && at >= shownAt ? painted : undefined;
@@ -740,7 +746,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     const over = reply._tag === "refused" && reply.fault.code !== "offline";
     if (over) drop(binding.id);
     const why = reply._tag === "refused" ? reply.fault.explanation : "Offline · nothing sent";
-    explain({ id, source, at: yield* Clock.currentTimeMillis, question: binding.question }, why);
+    yield* say(why, binding.question);
     failed = true;
   });
   yield* recheck();
@@ -1135,10 +1141,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             if (offers.has(keyOf(undecided))) {
               selected = undefined;
               changed = undefined;
-              const id = Program.DeliveryId.make(SecureRandom.uuidV4Unsafe());
-              const at = yield* Clock.currentTimeMillis;
-              const why = same.length + " questions take " + line + ". Press Tab to choose one.";
-              explain({ id, source: edit.text, at }, why);
+              yield* say(same.length + " questions take " + line + ". Press Tab to choose one.");
             } else selected = bind(undecided);
           }
           if (answering || undecided) {
