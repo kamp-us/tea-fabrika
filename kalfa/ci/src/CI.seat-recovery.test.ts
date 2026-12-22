@@ -553,6 +553,38 @@ it.effect.prop(
   RUNS,
 );
 
+// C23 when that ending cannot be saved. Plant: owe a round only after a start beside that worked: "next" never starts.
+it.effect.prop(
+  "C23 the save of that ending fails, or lands and its answer is lost: its slot still goes to the next one",
+  { drawn: texture },
+  ({ drawn }) =>
+    withMicrotasks(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const test = yield* scene(drawn, 1, true);
+          yield* test.keep(test.waiting("over"));
+          yield* test.keep(test.waiting("next"));
+          test.plan.over = test.build("over");
+          test.plan.failures = drawn.failures;
+          yield* test.open;
+
+          while (test.tries() < drawn.failures) {
+            yield* pass("1 second");
+          }
+
+          expect(test.starts, "no seat is saved yet").toEqual([]);
+          test.plan.type = "Ended";
+          test.plan.lands = drawn.again;
+          test.plan.failures = drawn.again ? 1 : drawn.failures;
+          yield* minutes(4);
+          expect(test.plan.failures, "every planned failure happened").toBe(0);
+          expect(test.starts).toEqual(["over", "next"].map(test.build));
+        }),
+      ),
+    ),
+  RUNS,
+);
+
 // C23 on the Ledger. Plant: start an unanswered seat without a look at where its build stands: "over" starts.
 it.effect.prop(
   "C23 a build whose seat was unanswered and that is over by the next try is not started, and its slot goes to the next one",
