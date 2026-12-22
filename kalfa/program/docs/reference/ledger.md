@@ -29,9 +29,10 @@ never a Ledger layer: the app picks one. The streams it writes are listed in [St
 - **A failed Ledger ends the process** with the defect `ProgramUnavailable`: when the Ledger cannot be reached, its
   storage fails, it hands back a row it cannot read, or a save meets the bound. Nothing inside tries again: a supervised
   program restarts on the defect, by its restart policy.
-- **A checkpoint that does not fit is skipped, and the next record tries again.** Now and then a save also carries a
-  checkpoint, a copy of the state that shortens the next read. When the save goes over the Ledger's size limit only with
-  its checkpoint, it is kept without it. While none fits, an open works through the whole log.
+- **A checkpoint that does not fit is skipped, and the next record tries again.** Now and then a save that
+  keeps the state also carries a checkpoint, a copy an open can rebuild the state from. When the save goes over the
+  Ledger's size limit only with its checkpoint, it is kept without it, and the next save that keeps the state tries
+  again. Every open reads the whole log; while no checkpoint fits, it also rebuilds the state from the first record.
 - Any other save the Ledger refuses, such as one past its size limit by itself, ends the process with that refusal as
   the defect.
 - **A second open takes the key over.** A second open of a key still open, in the same layer or in another app on the

@@ -1,18 +1,21 @@
-// L18 and L19: a checkpoint that does not fit in one Ledger entry. The engine keeps a checkpoint inside the record it appends, so a record can
+// L18 to L20: a checkpoint that does not fit in one Ledger entry. The engine keeps a checkpoint inside the record it appends, so a record can
 // fit while the record with its checkpoint does not. The record is then kept without it, and the next record tries again. They run in memory
 // on every pull request, on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
-import type { RemoteLedger } from "@kalfa/ledger";
-import { Arbitrary, Effect, Exit, Option, Schema } from "effect";
-
 import {
-  entriesOf,
-  failures,
-  journalOn,
-  memoryLedger,
-  standIn,
-  unavailable,
-} from "./JournalLedger.test-support.ts";
+  AdmissionRefused,
+  BadEntry,
+  BadRow,
+  IdReused,
+  RemoteLedger,
+  Revision,
+  RevisionConflict,
+  StorageFailed,
+  Unreachable,
+} from "@kalfa/ledger";
+import { Arbitrary, Effect, Exit, Option, Redacted, Schema } from "effect";
+
+import { entriesOf, journalOn, memoryLedger, unavailable } from "./JournalLedger.test-support.ts";
 import { between, defectOf, live, pick, SEED } from "./laws/support.test-support.ts";
 import * as Program from "./Program.ts";
 import * as State from "./State.ts";
@@ -112,45 +115,136 @@ it.effect.prop(
   check(10),
 );
 
-// L19. Plant: write the record again without its checkpoint after any refusal or failure, and it is red on the count of appends.
+/** The answers a Ledger gives an append besides `TooBig`: what it refused, and what failed. */
+const answers = {
+  AdmissionRefused: () => new AdmissionRefused({ admission: "test", reason: "no" }),
+  IdReused: () => new IdReused({}),
+  BadEntry: () => new BadEntry({ part: "entry" }),
+  RevisionConflict: () =>
+    new RevisionConflict({ expected: Revision.make(0), actual: Revision.make(1) }),
+  Unreachable: () => new Unreachable({ cause: Redacted.make("down") }),
+  StorageFailed: () => new StorageFailed({ cause: Redacted.make("down") }),
+  BadRow: () => new BadRow({ cause: Redacted.make("down") }),
+};
+const answer = pick([
+  "AdmissionRefused",
+  "IdReused",
+  "BadEntry",
+  "RevisionConflict",
+  "Unreachable",
+  "StorageFailed",
+  "BadRow",
+] as const);
+const failed = (tag: keyof typeof answers) =>
+  tag === "Unreachable" || tag === "StorageFailed" || tag === "BadRow";
+
+/**
+ * `ledger` with one wrong answer: to the first append that carries a checkpoint, or to the first append after a `TooBig`. `kept` keeps the
+ * entry and loses its answer. `sent` has the id of the append answered so and each send of that id, with or without its checkpoint.
+ */
+const answering = (
+  ledger: RemoteLedger["Service"],
+  where: "with a checkpoint" | "after a TooBig",
+  tag: keyof typeof answers,
+  kept: boolean,
+) => {
+  const appends: Array<{ readonly id: string; readonly checkpoint: boolean }> = [];
+  let tooBig = false;
+  let id: string | undefined;
+  const service = RemoteLedger.of({
+    ...ledger,
+    append: (stream, key, entry, options) =>
+      Effect.suspend(() => {
+        const checkpoint = Schema.decodeUnknownSync(Frame)(entry.body).anchor !== undefined;
+        const real = ledger.append(stream, key, entry, options);
+
+        appends.push({ id: key, checkpoint });
+        if (id === undefined && (where === "with a checkpoint" ? checkpoint : tooBig)) {
+          id = key;
+          return Effect.andThen(kept ? real : Effect.void, Effect.fail(answers[tag]()));
+        }
+        return Effect.tapError(real, (error) =>
+          Effect.sync(() => {
+            tooBig ||= error._tag === "TooBig";
+          }),
+        );
+      }),
+  });
+  return { service, sent: () => appends.filter((append) => append.id === id) };
+};
+
+/** A life ends as the Ledger answered: a failure as unavailable, a refusal as itself. A conflict is read again and the life goes on. */
+const endsAs = (tag: keyof typeof answers, exit: Exit.Exit<unknown, unknown>) => {
+  if (tag === "RevisionConflict")
+    return expect(Exit.isSuccess(exit), "a conflict is decided again").toBe(true);
+  const defect = defectOf(exit);
+  const reason = Option.getOrUndefined(unavailable(defect))?.reason;
+  expect(failed(tag) ? reason : defect, "the life ends with the answer").toMatchObject({
+    _tag: tag,
+  });
+};
+
+/** The next life has every message the first one took. */
+const goesOn = Effect.fnUntraced(function* (ledger: RemoteLedger["Service"], shown: number) {
+  const next = yield* live(pages(), journalOn(ledger), ["last"]);
+
+  expect(Exit.isSuccess(next.exit), "the next life ends well").toBe(true);
+  return expect(next.outputs.at(-1), "with every message it had taken").toEqual({
+    page: "last",
+    pages: shown,
+  });
+});
+
+// L19. Plant: write the record again without its checkpoint after any other refusal or failure, and it is red on how the life ends; after a
+// conflict, and it is red on the record that goes out without its checkpoint.
 it.effect.prop(
-  "L19 property: only a record the Ledger called too big is written again without its checkpoint: when the append that carries the checkpoint fails, kept or not, it is sent once and the life ends unavailable; the next life goes on with every message the first one took",
-  { failure: failures, size: pick([0, 7_000]), kept: pick([true, false]) },
-  ({ failure: { failure }, size, kept }) =>
+  "L19 property: only a record the Ledger called too big is written again without its checkpoint: after any other answer to the append that carries the checkpoint, kept or not, the record never goes out without it; a conflict is decided again and every other answer ends the life, and the next life goes on with every message the first one took",
+  { tag: answer, size: pick([0, 100]), kept: pick([true, false]) },
+  ({ tag, size, kept }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const [wide, ledger] = yield* Effect.all([memoryLedger(), narrow]);
-        const sent = Array.from({ length: 60 }, () => "x".repeat(size));
-        const room = yield* live(pages(), journalOn(wide), sent);
-        const at = checkpoints(yield* frames(wide))[0]!;
-        const id = (yield* frames(wide))[at]!.id;
-        // A record that does not fit was never kept, so only one that fits can be kept and lose its answer.
-        const stand = standIn(ledger, {
-          _tag: "Fails",
-          kind: "append",
-          at,
-          failure,
-          kept: kept && size === 0,
-        });
+        const ledger = yield* narrow;
+        const sent = Array.from({ length: 52 }, () => "x".repeat(size));
+        const stand = answering(ledger, "with a checkpoint", tag, kept && failed(tag));
         const first = yield* live(pages(), journalOn(stand.service), sent);
 
-        expect(Option.isSome(unavailable(defectOf(first.exit))), "the life ends unavailable").toBe(
-          true,
-        );
+        endsAs(tag, first.exit);
         expect(
-          stand.calls.filter((call) => call.kind === "append" && call.id === id).length,
-          "the record was sent once",
-        ).toBe(1);
-
-        const next = yield* live(pages(), journalOn(ledger), ["last"]);
-
-        expect(Exit.isSuccess(next.exit), "the next life ends well").toBe(true);
-        expect(next.outputs.at(-1), "with every message it had taken").toEqual({
-          page: "last",
-          pages: first.outputs.length + 2,
-        });
-        expect(room.outputs.slice(0, first.outputs.length)).toEqual(first.outputs);
+          stand.sent().every(({ checkpoint }) => checkpoint),
+          "it never goes out without its checkpoint",
+        ).toBe(true);
+        if (tag !== "RevisionConflict") expect(stand.sent().length, "it is sent once").toBe(1);
+        yield* goesOn(ledger, tag === "RevisionConflict" ? 53 : first.outputs.length + 2);
       }),
     ),
-  check(8),
+  check(20),
+);
+
+// L20. Plant: send the record without its checkpoint again when it fails, or answer that failure as an unknown error, and it is red on how
+// the life ends.
+it.effect.prop(
+  "L20 property: the record written without its checkpoint is a save like any other: when it fails, kept or not, or is refused, it is sent once and the life ends with that answer; a conflict is read and decided again; the next life goes on with every message the first one took",
+  { tag: answer, kept: pick([true, false]) },
+  ({ tag, kept }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ledger = yield* narrow;
+        const sent = Array.from({ length: 52 }, () => "x".repeat(7_000));
+        const stand = answering(
+          ledger,
+          "after a TooBig",
+          tag,
+          kept && (failed(tag) || tag === "RevisionConflict"),
+        );
+        const first = yield* live(pages(), journalOn(stand.service), sent);
+
+        endsAs(tag, first.exit);
+        expect(
+          stand.sent().filter(({ checkpoint }) => !checkpoint).length,
+          "it is sent once, and once more only after a conflict that kept nothing",
+        ).toBe(tag === "RevisionConflict" && !kept ? 2 : 1);
+        yield* goesOn(ledger, tag === "RevisionConflict" ? 53 : first.outputs.length + 2);
+      }),
+    ),
+  check(20),
 );
