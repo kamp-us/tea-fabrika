@@ -76,7 +76,7 @@ export const setup = Effect.fnUntraced(function* (
       undefined,
       content,
     );
-    const take = host.bindShares(provider, targets);
+    const take = host.bindShares(provider, targets, () => [reference]);
     return { host, take };
   });
   const { host, take } = yield* install();

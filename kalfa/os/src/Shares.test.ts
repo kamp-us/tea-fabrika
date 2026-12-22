@@ -637,3 +637,74 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "S9 discovery filters the exact requester, room and contributors before disclosure",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { state, original, session, binding, link, run } = s;
+      const read = (room = original.room) => run(session.questions(link, binding, room).read);
+      for (const patch of [
+        { requester: s.f.owner },
+        { issuer: id() },
+        { project: ProjectId.make("other") },
+        { senders: [s.f.host, ...original.senders] },
+        { start: id() },
+      ]) {
+        state.current = Object.assign({}, original, patch);
+        expect(yield* read()).toEqual([]);
+      }
+      state.current = undefined;
+      expect(yield* read()).toEqual([]);
+      state.current = original;
+      expect(yield* read("program")).toEqual([]);
+      const [question] = yield* read();
+      expect(question).toMatchObject({
+        text: draw.text,
+        revision: s.saved.revision,
+        reference: s.reference,
+      });
+      expect(yield* read()).toEqual([question]);
+      expect(s.sent.filter((op) => op._tag === "pendingShares").length).toBeGreaterThan(0);
+      const detached = { ...link, binding: { ...binding, issuer: id() } };
+      expect(yield* run(session.questions(detached, binding, original.room).read)).toEqual([]);
+      expect(JSON.stringify(yield* history(s.f.ledger))).not.toContain("unique-sentinel");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S11 redraw pins a choice across reconnection and settles lost acknowledgement without replay",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { original, session, binding, link, run } = s;
+      const ui = (transport = link) => session.questions(transport, binding, original.room);
+      const [old] = yield* run(ui().read);
+      yield* s.save(edit(s.saved, draw.text + " changed"));
+      expect(yield* run(ui().answer(old!.offer, "share"))).toBe("Closed");
+      const [next] = yield* run(ui().read);
+      expect(next?.offer).not.toBe(old!.offer);
+      expect(next?.text).toBe(draw.text + " changed");
+      yield* run(ui().answer(next!.offer, "cancel"));
+      expect((yield* run(ui().read)).some((q) => q.text)).toBe(false);
+      s.state.current = { ...original, session: "second" };
+      const [last] = yield* run(ui().read);
+      expect(last?.session).toBe("second");
+      const lost = interrupt(link, "transferShare", true);
+      expect(yield* run(ui(lost.link).answer(last!.offer, "share"))).toBe("Waiting");
+      const again = yield* s.open();
+      const records = yield* run(again.questions(link, binding, original.room).read);
+      expect(records).toContainEqual(
+        expect.objectContaining({ offer: last!.offer, status: "In inbox" }),
+      );
+      expect(s.sent.filter((op) => op._tag === "transferShare")).toHaveLength(1);
+      expect(yield* s.take(s.reference, "second", original.turn)).toMatchObject({
+        text: draw.text + " changed",
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);

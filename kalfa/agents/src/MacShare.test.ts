@@ -132,3 +132,46 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+it.effect.prop(
+  "S12 a worker can request only its admitted script until the turn ends",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const wait = hold();
+      const f = yield* fixture(draw, [...handshake(draw.n), wait.receive], 2, "computer");
+      const { host, origin, prompt } = f;
+      const received: string[] = [];
+      host.bindPickup((reference) =>
+        Effect.sync(() => {
+          received.push(reference);
+          return { name: "land", text: draw.text, receipt: "one" };
+        }),
+      );
+      const data = yield* host.issue(origin, {
+        ...prompt,
+        script: {
+          name: "land",
+          issuer: Process.Id.make(crypto.randomUUID()),
+          senders: [f.current(origin).senders[0]!],
+        },
+      });
+      f.origins.set(data.reference, origin);
+      expect(host.pending()).toEqual([]);
+      yield* f.process.send(f.address, { _tag: "prompt", data }, { id: data.reference });
+      const wire = yield* wait.wire;
+      expect(host.pending()).toEqual([data.reference]);
+      const tool = f.clients[0]!.callTool({ name: "take_shared_script", arguments: {} });
+      expect((yield* tool).structuredContent).toMatchObject({
+        name: "land",
+        text: draw.text,
+        receipt: "one",
+      });
+      wire.respond(normal);
+      yield* until(() => f.replies.length > 0);
+      expect(host.pending()).toEqual([]);
+      expect((yield* tool).structuredContent).toMatchObject({ available: false });
+      expect(received).toEqual([data.reference]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);

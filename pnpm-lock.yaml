@@ -1765,6 +1765,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kalfa/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality

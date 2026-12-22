@@ -42,3 +42,16 @@ it("S1 type: attached shares require the file door and take only the offer and a
   >();
   expectTypeOf<keyof Shares>().toEqualTypeOf<"preview" | "choose" | "lookup">();
 });
+
+it("S8 existing terminal shells require no worker, private operations or new failure", () => {
+  type Shell = Parameters<typeof import("./node.ts").terminal>[0];
+  type Prompt = Effect.Success<ReturnType<Shell["prompt"]>>;
+  type Display = Effect.Success<Prompt["display"]>;
+  expectTypeOf<Omit<Display, "questions">>().toExtend<Display>();
+  expectTypeOf<Parameters<typeof import("./node.ts").terminal>["length"]>().toEqualTypeOf<3>();
+  expectTypeOf<keyof Runner<[]>>().not.toExtend<"installShares" | "take">();
+  expectTypeOf<Extract<"installShares" | "take" | "bindShares", keyof Runner<[]>>>().toBeNever();
+  expectTypeOf<Effect.Error<ReturnType<typeof import("./node.ts").terminal>>>().toEqualTypeOf<
+    import("./Send.ts").SendFailed | import("effect").PlatformError.PlatformError
+  >();
+});
