@@ -112,29 +112,33 @@ function fitting(all: readonly Missing[], most: number): Look {
 type Change = ChangeRequest.ChangeRequest;
 const isOpen = Schema.is(ChangeRequest.Open);
 const isMerged = Schema.is(ChangeRequest.Merged);
+const numberOf = ({ id }: Change) => id.number;
 const idOf = ({ b }: Run, number: Change["id"]["number"]) =>
   new ChangeRequest.ChangeRequestId({ repository: b.repository, number });
 
-/** The one change this delivery follows: the open one with the commit as its newest, else one the host merged. */
+/** The change this delivery follows: the one open change with the commit as its newest, else the one merged from it. */
 const find = Effect.fnUntraced(function* (run: Run) {
   const { b, ask } = run;
   const hosts = yield* QueueHosts;
   const live = yield* hosts.holding(b.repository, ask.commit, "live");
   const [only, ...others] = live.filter((each) => isOpen(each) && each.newest === ask.commit);
-  let found = others.length > 0 ? undefined : only;
-  if (live.length === 0) {
-    // So long a list hides only a change that is over: no open one holds the commit, which is what the look then says.
-    const ended = yield* hosts
-      .holding(b.repository, ask.commit, "merged")
-      .pipe(Effect.catchTag("TooMany", () => Effect.succeed([])));
-    for (const change of ended) {
+  if (others.length > 0) return Option.none();
+  let found = only;
+  let rest: Change | undefined;
+  if (!found)
+    for (const change of yield* hosts.holding(b.repository, ask.commit, "merged")) {
       const place = yield* hosts.place(change.id);
-      if (Option.exists(place, ({ merged }) => Option.contains(merged, ask.commit))) found = change;
+      // A host that does not name the commit it merged leaves the change's newest one, and the files decide.
+      const from = Option.getOrElse(
+        Option.flatMap(place, ({ merged }) => merged),
+        () => change.newest,
+      );
+      if (from === ask.commit) found = change;
+      else rest = change;
     }
-    found ??= ended.find((each) => each.newest === ask.commit) ?? ended[0];
-  }
-  if (!found) return Option.none();
-  const { number } = found.id;
+  // A merge of another commit is shown and not followed for good: a new change may still hold this one.
+  if (!found) return Option.map(Option.fromUndefinedOr(live.length ? undefined : rest), numberOf);
+  const number = numberOf(found);
   yield* save(run, { _tag: "found", ...rowOf(run), change: number });
   return Option.some(number);
 });
@@ -204,14 +208,14 @@ const see = Effect.fnUntraced(function* (run: Run, now: Saved) {
     const end = yield* landing(run, place.value, change.mergedAs);
     return { look: "_tag" in end ? end : waiting(end), send: undefined };
   }
-  if (Option.isSome(entry)) {
-    const { value } = entry;
-    const look: Look =
-      value === ask.commit
-        ? { _tag: "queued", commit: value, missing: [] }
-        : waiting([{ _tag: "other", commit: value, merged: false }]);
-    return { look, send: undefined };
-  }
+  if (Option.isSome(entry) && entry.value !== ask.commit)
+    return {
+      look: waiting([{ _tag: "other", commit: entry.value, merged: false }]),
+      send: undefined,
+    };
+  // After a push the host never merges this entry, so what is judged below says that the commit is not the change's any more.
+  if (Option.isSome(entry) && isOpen(change) && change.newest === ask.commit)
+    return { look: { _tag: "queued", commit: ask.commit, missing: [] } as const, send: undefined };
   const { missing, terms } = yield* judge(run, change);
   const mayAsk =
     ask.kind === "ready" && missing.length === 0 && !(now.open && hosts.repeats === "unknown");
@@ -288,7 +292,8 @@ const send = Effect.fnUntraced(function* (
   // It says nothing of an earlier try.
   const alone = ({ _tag }: { readonly _tag: string }) => settle(_tag, false);
   yield* Result.match(reply, {
-    onSuccess: () => settle("QueueEntry", hosts.repeats === "same"),
+    // Without the promise the try stays open: should the entry not show, a second request could make another.
+    onSuccess: () => (hosts.repeats === "same" ? settle("QueueEntry", true) : Effect.void),
     onFailure: Match.valueTags({
       NotReady: clear,
       AlreadyQueued: clear,
