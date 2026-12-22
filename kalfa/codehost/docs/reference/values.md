@@ -162,12 +162,15 @@ yet: the caller supplies it.
 | `missing` | `(facts) => ReadonlyArray<Missing>`. The empty list is the only yes.                                       |
 
 - `paths` holds at least one pattern, as Effect's `Glob` reads one. A wildcard also matches a name that starts with a
-  dot, so `.github/**` covers `.github/.hidden`.
+  dot, so `.github/**` covers `.github/.hidden`. A pattern that can match no path is refused as it is decoded: one that
+  ends in `/`, or steps up with `..`. Write `.github/**`, not `.github/`. A leading `/` changes nothing, and a leading
+  `!` is a plain character of the name.
 - `from` is `"any"`, or a list of at least one `AccountId`. `person: true` counts only an account whose `kind` is
   `"person"`.
 - A need applies when the change touches one of its patterns. Each account counts by its newest review. An approval
-  counts when it is of this commit and not by the change request's author. An ask for changes from an account the need
-  names holds the change back, on any commit.
+  counts when it is of this commit and not by the change request's author. A ghost is no account, so for its change a
+  listed person's approval is enough. An account's `kind` is the one its newest review holds. An ask for changes from an
+  account the need names holds the change back, on any commit.
 - `ci` holds the patterns the rule must protect. Each changed path they match needs a need with `person: true`,
   `approvals` of 1 or more and a list in `from`, else `rule` names the path, whatever the reviews say.
 - `rule` with no paths: `rule` is none, or `paths` is none because the changed paths could not be read.
