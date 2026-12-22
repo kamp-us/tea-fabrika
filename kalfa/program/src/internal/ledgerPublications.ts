@@ -356,15 +356,21 @@ function capture(copy: Copy, name: Name, id: Id) {
   return { start, exit, parked, settled, read };
 }
 
-/** Check a delivery against the exact saved command, including a reply saved
- * before its application. A cursor says nothing about whether a handler ran. */
-export function deliveryResult(
-  tx: Pick<Transaction, "read">,
-  name: Name,
-  id: Id,
-  entry: Entry,
-  message: Schema.Json,
-) {
+const byId = <A>(items: readonly A[], id: (item: A) => string) => {
+  const found = new Map<string, A[]>();
+  for (const item of items) {
+    const same = found.get(id(item));
+    if (same) same.push(item);
+    else found.set(id(item), [item]);
+  }
+  return (id: string): readonly A[] => found.get(id) ?? [];
+};
+
+/**
+ * Check deliveries to one process against the exact saved commands, including a reply saved before its application. A cursor says nothing about
+ * whether a handler ran. The process's history is read and checked once, and the answer tells what became of each delivery asked about.
+ */
+export function deliveryResults(tx: Pick<Transaction, "read">, name: Name, id: Id) {
   const snapshot = capture((stream) => rows(tx, stream), name, id);
   if (!snapshot) return Effect.succeedNone;
   const { start, exit, settled } = snapshot;
@@ -372,43 +378,63 @@ export function deliveryResult(
   const shown = ({ position }: { position: Position }) => !settled || position < settled;
   return Effect.map(
     snapshot.read,
-    Option.flatMap(({ applied, pending, failures, inputs }) => {
-      const same = (input: Pick<Input, "id" | "message" | "metadata">, position: Position) => {
-        if (String(input.id) !== entry.id) return false;
-        if (
-          position <= entry.position ||
-          !Equal.equals(input.message, message) ||
-          !Equal.equals(input.metadata, entry.metadata)
-        )
-          throw new Error("invalid delivery evidence");
-        return true;
+    Option.map(({ applied, pending, failures, inputs }) => {
+      const takings = byId(inputs, ({ input }) => String(input.id));
+      const answered = byId([...applied, ...pending.values()], ({ answer }) =>
+        String(answer.cmd.id),
+      );
+      const failed = byId(failures, ({ input }) => String(input.id));
+      return (entry: Entry, message: Schema.Json) => {
+        const check = (
+          input: Pick<Input, "id" | "message" | "metadata">,
+          { position }: { position: Position },
+        ) => {
+          if (
+            position <= entry.position ||
+            !Equal.equals(input.message, message) ||
+            !Equal.equals(input.metadata, entry.metadata)
+          )
+            throw new Error("invalid delivery evidence");
+          return true;
+        };
+        const taking = takings(entry.id).find(
+          (taking) =>
+            check(taking.input, taking) &&
+            shown(taking) &&
+            (taking.input.inbox === undefined || taking.input.inbox === entry.revision),
+        );
+        const answers = answered(entry.id).filter((saved) => check(saved.answer.cmd, saved));
+        const rejected = failed(entry.id).filter((failure) => check(failure.input, failure));
+        if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
+        const saved = answers.find(shown);
+        // A refusal that ended its program is saved as an answer. To its sender it is a refusal, with the reason.
+        const refusal = saved?.answer.value.refused;
+        return {
+          taken: !!taking,
+          takenAt: taking?.position,
+          answered: refusal ? undefined : saved?.position,
+          refused: refusal ? saved?.position : rejected.find(shown)?.position,
+          refusal: refusal && { program: start.program, ...refusal },
+          exited: !!exit,
+          ending: exit?.position ?? settled,
+        };
       };
-      const taking = inputs.find(
-        (taking) =>
-          same(taking.input, taking.position) &&
-          shown(taking) &&
-          (taking.input.inbox === undefined || taking.input.inbox === entry.revision),
-      );
-      const answers = [...applied, ...pending.values()].filter(({ answer, position }) =>
-        same(answer.cmd, position),
-      );
-      const rejected = failures.filter(({ input, position }) => same(input, position));
-      if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
-      const saved = answers.find(shown);
-      // A refusal that ended its program is saved as an answer. To its sender it is a refusal, with the reason.
-      const refusal = saved?.answer.value.refused;
-      return Option.some({
-        taken: !!taking,
-        takenAt: taking?.position,
-        answered: refusal ? undefined : saved?.position,
-        refused: refusal ? saved?.position : rejected.find(shown)?.position,
-        refusal: refusal && { program: start.program, ...refusal },
-        exited: !!exit,
-        ending: exit?.position ?? settled,
-      });
     }),
   );
 }
+
+/** What became of one delivery. */
+export const deliveryResult = (
+  tx: Pick<Transaction, "read">,
+  name: Name,
+  id: Id,
+  entry: Entry,
+  message: Schema.Json,
+) =>
+  Effect.map(
+    deliveryResults(tx, name, id),
+    Option.map((resultOf) => resultOf(entry, message)),
+  );
 
 /** The position of the successful answer, including a quiet step. Its application only confirms it. */
 export function readStepPosition(

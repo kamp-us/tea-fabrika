@@ -229,6 +229,7 @@ it.effect.prop(
         "os/endings",
         "os/children",
         "os/lives",
+        "os/restarts",
         "os/takes",
       ])
         yield* Effect.flip(

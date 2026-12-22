@@ -10,7 +10,18 @@ import {
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
+import {
+  Context,
+  type Duration,
+  Effect,
+  Equal,
+  Exit,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { BindingRecheck, BindingWait, type Borrowed, KnownPrograms } from "./Bindings.ts";
@@ -22,6 +33,7 @@ import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
+import { recoverAfter, recovering } from "./Restart.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, ScriptHost, type SendFailed } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
@@ -205,6 +217,10 @@ interface Installation<P extends readonly Program.Any[]> {
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
   readonly flow?: typeof shared;
   readonly rootAvailable?: Effect.Effect<boolean>;
+  /** The wait before each life the project gives a room's flow that gets nothing done. No wait: it stays down. */
+  readonly recover?: readonly Duration.Input[];
+  /** The version of the runner that is open. A new one gives a flow that stayed down its lives again. */
+  readonly build?: string;
 }
 
 export function roomHost<P extends readonly Program.Any[]>(
@@ -291,13 +307,15 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   };
-  /** The first of these project names that a script cannot count on, and why. */
+  /** The first of these project names that a script cannot count on, why, and the room of the process that has it. */
   const unsupplied = (names: readonly (typeof Process.Name.Type)[]) =>
     ledger
       .transaction((tx) => {
         for (const name of names) {
           const why = summoned(tx, { computer: options.computer, root }, name);
-          if (why !== "ready") return { name, why };
+          if (why === "ready") continue;
+          const room = Result.getOrThrow(ProcessLedger.registration(tx, name)).holder?.room;
+          return { lacking: { name, why }, ...(room === undefined ? {} : { room }) };
         }
         return undefined;
       })
@@ -489,15 +507,18 @@ export function roomHost<P extends readonly Program.Any[]>(
         programs: programs as readonly Program.Any[],
         versions,
         root,
-        guard: guardFor(
-          ledger,
-          options.computer,
-          root,
-          Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
-          doors,
-          saved,
-          startup?.starts,
-        ),
+        guard: {
+          ...guardFor(
+            ledger,
+            options.computer,
+            root,
+            Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+            doors,
+            saved,
+            startup?.starts,
+          ),
+          exhausted: recovering(ledger, options.recover ?? recoverAfter, options.build),
+        },
         sendFrom,
         installation: {
           ...(startup?.installation ?? installed),
