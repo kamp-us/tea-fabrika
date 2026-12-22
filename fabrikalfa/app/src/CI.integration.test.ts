@@ -1783,38 +1783,38 @@ it.effect.prop(
   whole,
 );
 
-it.effect.prop(
-  "GG5 a damaged build that CI's record names holds no observe of another commit",
-  {
-    commit: CommitId,
-    // (each leaves a row that cannot say its commit, so the host names the build for every commit)
-    evidence: Schema.Literals([
-      "'{'",
-      "json_set(evidence,'$.request.build','another')",
-      "json_set(evidence,'$.request.commit',5)",
-    ]),
-  },
-  ({ commit: drawn, evidence }) =>
-    Effect.gen(function* () {
-      const [commit, other] = commitsFrom(drawn, 2);
-      const f = yield* scene(commit!, quick, [other!]);
-      const watch = looks("observe");
-      const app = yield* f.openProject(false, false, false, watch.wrap);
-      yield* passing.serve(f.db, jobs);
-      const asker = yield* app.begin();
-      yield* ask(f, app, asker, "check", commit!);
-      expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit!));
-      const build = f.starts[0]!;
-      f.db.run("UPDATE builds SET evidence=" + evidence + " WHERE id=?", [build]);
-      expect(yield* app.builds.ofCommit(other!), "the host names it").toEqual([build]);
-      const watcher = yield* app.begin("watcher");
-      const id = yield* ask(f, app, watcher, "observe", other!);
-      expect(yield* answersOf(app, watcher, 1, watch.once(id))).toEqual(
-        only(f, "unchecked", other!),
-      );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
-  whole,
-);
+// Each leaves a row that cannot say its commit, so the host names the build for every commit.
+for (const [damage, evidence] of [
+  ["its row is not JSON", "'{'"],
+  ["its row names another build", "json_set(evidence,'$.request.build','another')"],
+  ["its commit is not a string", "json_set(evidence,'$.request.commit',5)"],
+] as const)
+  it.effect.prop(
+    "GG5 a damaged build that CI's record names holds no observe of another commit (" +
+      damage +
+      ")",
+    { commit: CommitId },
+    ({ commit: drawn }) =>
+      Effect.gen(function* () {
+        const [commit, other] = commitsFrom(drawn, 2);
+        const f = yield* scene(commit!, quick, [other!]);
+        const watch = looks("observe");
+        const app = yield* f.openProject(false, false, false, watch.wrap);
+        yield* passing.serve(f.db, jobs);
+        const asker = yield* app.begin();
+        yield* ask(f, app, asker, "check", commit!);
+        expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit!));
+        const build = f.starts[0]!;
+        f.db.run("UPDATE builds SET evidence=" + evidence + " WHERE id=?", [build]);
+        expect(yield* app.builds.ofCommit(other!), "the host names it").toEqual([build]);
+        const watcher = yield* app.begin("watcher");
+        const id = yield* ask(f, app, watcher, "observe", other!);
+        expect(yield* answersOf(app, watcher, 1, watch.once(id))).toEqual(
+          only(f, "unchecked", other!),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+    whole,
+  );
 
 it.effect.prop(
   "GG7 an observe follows a request that lands while it asks the build host",
