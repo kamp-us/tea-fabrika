@@ -7,7 +7,8 @@ import { Effect } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { build as bundle } from "esbuild";
 
-import { companion, scan } from "./build-states.ts";
+import { hash } from "./build-proof.ts";
+import { bindings, companion, scan } from "./build-states.ts";
 import { checkout, services } from "./build.test-support.ts";
 
 for (const variant of ["current", "duplicate"])
@@ -104,5 +105,27 @@ it.effect(
       ).toEqual([]);
       yield* tree.write("bundled.mjs", output.outputFiles[0]!.text);
       expect(createRequire(import.meta.url)(tree.file("bundled.mjs")).checked).toBe(true);
+    }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect(
+  "U2b scenario: a changed entry or dependency withholds proof even with the same module path",
+  () =>
+    Effect.gen(function* () {
+      const tree = yield* checkout("age");
+      const entry = join(import.meta.dirname, "../../../.kalfa/packs/fabrika/listener.fab.ts");
+      const bytes = yield* tree.fs.readFile(entry);
+      const digest = yield* hash(bytes);
+      const check = (file: string, expected: string, dependency?: string) => {
+        const inputs = new Map([[file, expected]]);
+        if (dependency) inputs.set(dependency, digest);
+        return bindings(file, inputs);
+      };
+      expect((yield* check(entry, digest))?.get("listening")).toBe("Listening");
+      expect(yield* check(entry, "different")).toBeUndefined();
+      const copy = tree.file("listener.fab.ts");
+      yield* tree.fs.writeFile(copy, bytes);
+      expect(yield* check(copy, digest)).toBeUndefined();
+      expect(yield* check(entry, digest, copy)).toBeUndefined();
     }).pipe(Effect.provide(services), Effect.scoped),
 );

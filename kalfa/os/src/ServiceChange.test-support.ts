@@ -68,7 +68,20 @@ export const service = Effect.fnUntraced(function* (
   const install = Effect.fnUntraced(function* (kind: string, index: number) {
     const digest = version(n + index);
     const count = State.make("count", {
-      schema: Schema.Int,
+      schema:
+        kind === "negative"
+          ? Schema.Int.check(Schema.isLessThan(0))
+          : kind === "encoding" || kind === "broken"
+            ? Schema.Int.pipe(
+                Schema.decodeTo(Schema.Int, {
+                  decode: SchemaGetter.transform((value) => {
+                    if (kind === "broken") throw new Error("bad codec");
+                    return value;
+                  }),
+                  encode: SchemaGetter.transform((value) => value + 1),
+                }),
+              )
+            : Schema.Int,
       defaultValue: () => {
         hooks.defaults++;
         return 0;

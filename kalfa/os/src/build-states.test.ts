@@ -40,6 +40,9 @@ it.prop(
       good.replace("add:()=>a", "add:()=>" + make),
       ...[
         "const alias = State;",
+        'export const other = Program.make("other", spec);',
+        "const second = () => Program.implement(declaration, {});",
+        'const indirect = Program["make"];',
         "function shadow(State){return State;}",
         "export * from './other.ts';",
         "export { State } from '@kalfa/program';",

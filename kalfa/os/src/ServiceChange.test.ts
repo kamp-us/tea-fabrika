@@ -52,7 +52,17 @@ it.effect.prop(
   draws,
   ({ id, order }) =>
     Effect.gen(function* () {
-      const invalid = ["lazy", "missing", "wrong", "lossy", "args", "noTimer"];
+      const invalid = [
+        "lazy",
+        "missing",
+        "wrong",
+        "lossy",
+        "negative",
+        "encoding",
+        "broken",
+        "args",
+        "noTimer",
+      ];
       const f = yield* service(id, order, invalid);
       f.hooks.timer = true;
       f.hooks.output = Effect.never;
