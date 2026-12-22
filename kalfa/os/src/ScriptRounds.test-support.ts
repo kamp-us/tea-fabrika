@@ -532,12 +532,16 @@ const native = ({ name, events }: Native) =>
     startup: { actions: [] },
     needs: [],
   });
-const declared = new Map<string, Program.Declaration>();
+// Kept by the program itself: two laws may give one name to programs with different events.
+const declared = new WeakMap<Native, Program.Declaration>();
 export function declarationOf(step: Native) {
-  const declaration = declared.get(step.name) ?? native(step);
-  declared.set(step.name, declaration);
+  const declaration = declared.get(step) ?? native(step);
+  declared.set(step, declaration);
   return declaration;
 }
+/** How many scripts deep a drawn job goes, itself included. */
+export const depthOf = ({ slots }: Draft): number =>
+  1 + Math.max(0, ...slots.filter(isDraft).map(depthOf));
 /** Every distinct step of a drawn script, itself first and each child after its caller. */
 export function stepsOf(draft: Draft) {
   const all = new Map<string, Draft | Native>([[draft.name, draft]]);
@@ -573,13 +577,12 @@ export function read(name: string, source: string, library: Library) {
 export const inspect = (draft: Draft) =>
   Result.gen(function* () {
     const library = new Map<string, Step>();
-    for (const step of stepsOf(draft).toReversed())
-      library.set(
-        step.name,
-        isDraft(step)
-          ? yield* read(step.name, textOf(step), library)
-          : { declaration: declarationOf(step), steps: [] },
-      );
+    const steps = stepsOf(draft);
+    // A script two levels down can use a native that its caller's caller also uses, so the natives come first.
+    for (const step of steps)
+      if (!isDraft(step)) library.set(step.name, { declaration: declarationOf(step), steps: [] });
+    for (const step of steps.toReversed())
+      if (isDraft(step)) library.set(step.name, yield* read(step.name, textOf(step), library));
     return library.get(draft.name) as Script;
   });
 
