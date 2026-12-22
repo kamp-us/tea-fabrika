@@ -9,6 +9,7 @@ import {
   calls,
   changes,
   first,
+  homeOf,
   inputs,
   rows,
   runs,
@@ -120,7 +121,10 @@ it.effect.prop(
         yield* setup(draw);
       yield* addOther;
       const original = yield* summon(request, draw.id);
-      const wrongOwner = calls(first, { name: "other", pid: Process.Pid.make("wrong") });
+      const wrongOwner = calls(
+        first,
+        homeOf({ name: "other", pid: Process.Pid.make("0d0b7a7e-55a4-4d55-9f55-0b1f8d2c7e02") }),
+      );
       for (const end of ["stop", "kill"] as const) {
         expect(yield* Effect.flip(wrongOwner[end](draw.id))).toMatchObject({ _tag: "NotChild" });
         expect(yield* Effect.flip(calls(second)[end](draw.id))).toMatchObject({

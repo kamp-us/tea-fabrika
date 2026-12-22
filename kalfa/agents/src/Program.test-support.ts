@@ -73,10 +73,18 @@ export const view = Effect.flatMap(Membership, (service) =>
   service.view.pipe(Effect.map(Option.getOrThrow)),
 );
 export const program = supervise(Schedule.spaced("1 second"));
-export const calls = (
-  who = first,
-  caller?: Parameters<Process["Service"]["startChild"]>[1]["caller"],
-) => make({ signer: who, error: Schema.Never, program, caller });
+type Home = Parameters<typeof make>[0]["home"];
+/** What a project gives a summon: whose start it is, and the room of each agent. */
+export const homeOf = (caller: Home["caller"], room: Home["room"] = roomed): Home => ({
+  caller,
+  root: Process.Id.make(caller.pid),
+  room,
+});
+export const roomed: Home["room"] = (agent) => Effect.succeed("room-of-" + agent);
+export const root = { name: "root", pid: Process.Pid.make("6f1d8a52-9f0c-4e1b-8a53-1c1f7f2f9a01") };
+const top = homeOf(root);
+export const calls = (who = first, home = top) =>
+  make({ signer: who, error: Schema.Never, program, home });
 
 type Project = Parameters<typeof makeTurns>[1]["project"];
 type Ask = Parameters<Project["admit"]>[0];
