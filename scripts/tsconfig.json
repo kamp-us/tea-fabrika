@@ -4,5 +4,10 @@
   // duplicate-package allowance: the base's one is `.agents/**` alone
   // (oxlint-plugins/duplicate-packages.repo.test.ts).
   "extends": "@kalfa/quality/tsconfig",
-  "include": ["vitest.config.ts", "vitest.integration.config.ts", "code-graph-*.ts"]
+  "include": [
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    "code-graph-*.ts",
+    "integration-reuse.integration.test.ts"
+  ]
 }
