@@ -185,6 +185,8 @@ interface Options {
   readonly start?: string;
   readonly work?: Work;
   readonly authority?: () => ControlAuthority;
+  /** A program whose version this host does not have, for the people who read here. */
+  readonly absent?: { program?: string };
 }
 
 /** One project in memory with a started script, and a prompt for each person or chain that asks for one. */
@@ -234,15 +236,15 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       f.root,
       raw,
       rooms,
-      rooms.executable,
-      (options) =>
+      (start) => (start.program === options.absent?.program ? undefined : rooms.executable(start)),
+      (shell) =>
         projectPosts(
           runner,
           f.computer,
           { _tag: "project", project: f.project, root: f.root },
           chain,
           content,
-          options,
+          shell,
           rooms,
         ).client,
       yield* controls(computer, chain, authority),
@@ -282,16 +284,24 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   });
   const ada = yield* as([f.host]);
   const noor = yield* as([f.guest]);
-  const recover = Effect.gen(function* () {
-    return yield* rooms
-      .recover(noor.p.sendFrom, noor.p.scripts)
+  /** Run the project's jobs from a ledger, until the scope closes. */
+  const runs = Effect.fnUntraced(function* (source: Ledger["Service"], open?: typeof rooms) {
+    const raw = Context.make(Ledger, source);
+    const { runner } = yield* stamped(raw, [f.guest]);
+    const own =
+      open ??
+      roomHost({ programs: plan.programs, versions: plan.versions, computer }, runner, f.root, raw);
+    const { p } = yield* as([f.guest], source);
+    return yield* own
+      .recover(p.sendFrom, p.scripts)
       .pipe(
-        Effect.provideService(ScriptHost, noor.p.scripts),
+        Effect.provideService(ScriptHost, p.scripts),
         Effect.provideService(Tree, yield* f.browser()),
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-        Effect.provideService(RemoteLedger, f.runner),
+        Effect.provideService(RemoteLedger, runner),
       );
   });
+  const recover = runs(f.ledger, rooms);
   const parent = yield* Effect.scope;
   let scope = yield* Scope.fork(parent);
   yield* recover.pipe(Scope.provide(scope));
@@ -416,6 +426,9 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     released,
     crash,
     tick,
+    runs,
+    /** Stop every job, as a host that goes away does. */
+    close: Effect.suspend(() => Scope.close(scope, Exit.void)),
     reopen: Effect.gen(function* () {
       yield* Scope.close(scope, Exit.void);
       scope = yield* Scope.fork(parent);

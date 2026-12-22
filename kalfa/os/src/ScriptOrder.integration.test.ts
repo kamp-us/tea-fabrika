@@ -150,7 +150,7 @@ it.effect.prop(
       );
       const file = yield* fileOf;
       let ledger: Ledger["Service"];
-      const open = (senders: (typeof f.installed)["senders"] = f.chain) =>
+      const open = (senders: Parameters<typeof openWith>[0]["senders"] = f.chain) =>
         openWith(
           { ...f.installed, senders, file, programs: plan.programs, versions: plan.versions },
           (active) => {

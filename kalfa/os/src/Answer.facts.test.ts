@@ -342,6 +342,46 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "Q6 a version that is not installed is named, and the question it blocks stays open",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const absent: { program?: string } = {};
+      const f = yield* answers(draw, { absent });
+      const { ada, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      const ready = yield* ada.question(fix);
+      const says = (step: string) =>
+        `The version of ${step} this job uses is not installed, so @t7 fix cannot be answered.`;
+      for (const [program, step] of [
+        ["deliver", "deliver"],
+        ["build", "builder"],
+      ] as const) {
+        absent.program = "/packs/sample/" + program;
+        const shown = yield* ada.question(fix);
+        expect(shown.details.slice(3)).toEqual([says(step)]);
+        for (const { id } of [ready, shown])
+          expect(yield* ada.answer(fix, id)).toEqual({
+            _tag: "confirmationRequired",
+            question: shown,
+          });
+      }
+      absent.program = "/packs/sample/land";
+      expect(yield* ada.answer(fix, ready.id)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "question", explanation: says("t7") },
+      });
+      yield* f.quiet;
+      expect(f.calls).toEqual([]);
+      expect(yield* f.rows).toEqual([]);
+      delete absent.program;
+      expect(yield* ada.question(fix)).toEqual(ready);
+      expect((yield* ada.answer(fix, ready.id))._tag).toBe("accepted");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "Q7 nobody answers through an agent, and a person who lost the room before the save does not answer",
   { ...draws, place: between(0, 2) },
   (draw) =>
