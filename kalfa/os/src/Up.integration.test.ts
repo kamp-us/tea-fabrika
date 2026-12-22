@@ -368,7 +368,7 @@ it.live(
       );
       const line = Effect.raceFirst(Queue.take(lines), Fiber.join(worker));
       const ready = `Connected to sample as ${f.member}.`;
-      const hint = "Check the local network and the mini’s local name.";
+      const hint = "Check the local network and the project computer’s local name.";
       const past = Effect.repeat(line, { while: (seen) => seen === hint });
       expect(yield* line).toBe(ready);
 
