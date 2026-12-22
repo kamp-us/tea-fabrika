@@ -62,7 +62,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
       );
-    return { runner, client, act, submit, control, inspect, send, open };
+    return { runner, client, act, submit, control, inspect, send, open, commands: p };
   });
   const api = yield* connect();
   const caller = { name: "root", pid: Process.Pid.make("root") };
@@ -71,8 +71,8 @@ export const lab = Effect.fnUntraced(function* (
     name: To["name"],
     program: Program.Any,
     room = "public",
+    version = versions.get(program),
   ) {
-    const version = versions.get(program);
     const spec = { program, name, room, role: "flow" as const, ...(version ? { version } : {}) };
     const answer = started(yield* registry.start(spec, { id: name, caller, root }));
     return { name, id: answer.id, room, computer: f.computer };

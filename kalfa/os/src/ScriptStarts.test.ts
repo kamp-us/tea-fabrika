@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { type Entry, type Ledger } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { expectTypeOf } from "vitest";
 
 import { connect, type Link } from "./Connection.ts";
@@ -14,8 +15,8 @@ import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { Operation } from "./RoutingLedger.ts";
 import { known, startLines, startsHost, unknown } from "./ScriptStarts.test-support.ts";
-import { wrap } from "./Send.test-support.ts";
-import { enter, screen, type } from "./Terminal.test-support.ts";
+import { read, wrap } from "./Send.test-support.ts";
+import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const Receipt = Schema.Struct({
@@ -81,6 +82,54 @@ it.effect.prop(
         unknown("next"),
       ]);
       expect(f.calls).toEqual([]);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+// Plants: count the script's own timers as outside work, or as new work, and the question changes before a person can answer it.
+it.effect.prop(
+  "F27 a prompt that printed a script's limit asks before it ends that script, names its step, and prints each line once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* startsHost(draw);
+      const name = "a" + draw.id;
+      const action = draw.order ? "stop" : "kill";
+      const tab = yield* screen(f, f.p.fabsh(f.options), "/public", true, 30);
+      yield* submit(tab, f.use, "task as " + name);
+      yield* f.decided(1);
+      const job = yield* f.job(name);
+      yield* tab.wake();
+      yield* printed(tab, 1);
+      yield* submit(tab, `${action} @${name}`);
+      yield* shows(tab, (last) => last.includes(`? Tab  ${action} @${name} --yes`));
+      const question = yield* tab.latest;
+      expect(question, "its step").toContain("Step flow/" + job.id + "/0");
+      expect(question).not.toContain("Admitted work");
+      const endings = read(f.ledger, "os/endings");
+      expect(yield* endings).toEqual([]);
+      // A person takes a while to read. The script looks at its step several times meanwhile.
+      const looks = Effect.map(
+        read(f.ledger, "journal/" + job.name + "#" + job.id),
+        (rows) => rows.length,
+      );
+      const before = yield* looks;
+      for (let round = 0; round < 6; round++) {
+        yield* TestClock.adjust("10 seconds");
+        yield* tab.latest;
+      }
+      expect(yield* looks).toBeGreaterThan(before);
+      yield* tab.send(key("tab"), enter);
+      yield* f.released(job);
+      const [ending, ...more] = yield* endings;
+      expect(more).toEqual([]);
+      expect(ending).toMatchObject({ id: job.id, body: { choice: { owned: [{}] } } });
+      yield* tab.wake();
+      const told = Effect.sync(() => tab.log.filter((row) => row.includes("Ended @" + name)));
+      yield* shows(tab, () => tab.log.some((row) => row.includes("Ended @" + name)));
+      yield* close(tab);
+      expect(yield* told).toHaveLength(1);
+      expect(startLines(tab.log)).toEqual([known(name, f.count)]);
     }).pipe(Effect.scoped),
   slow,
 );
