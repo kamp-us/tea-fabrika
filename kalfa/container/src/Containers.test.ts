@@ -11,6 +11,7 @@ import {
   closes,
   DIGEST,
   GATEWAY,
+  GONE,
   inTime,
   PUBLIC,
   refusal,
@@ -19,6 +20,7 @@ import {
   spec,
   STEPS,
   type Step,
+  THERE,
   world,
 } from "./Tool.test-support.ts";
 import { SETUP, Spec } from "./values.ts";
@@ -68,9 +70,16 @@ const MISSING: Bad = ["cannot start", () => "cannot start", "missing"];
 const errs = (reason: string, ...codes: ReadonlyArray<number>): ReadonlyArray<Bad> =>
   [1, 126, 127, ...codes].map((code): Bad => [
     `ends with ${code}`,
-    () => ({ code }),
-    code === 97 ? "rules" : reason,
+    () => ({ code, by: "tool" }),
+    reason,
   ]);
+/** Our check before the program found no rules, or something else ended with the same code. */
+const UNCHECKED: ReadonlyArray<Bad> = [
+  ...errs("failed", 97),
+  ["does not find the rules", () => ({ code: 97, by: "check" }), "rules"],
+  ["ends with 1, after a line like the check's", () => ({ code: 1, by: "check" }), "failed"],
+  ["ends with 97 after the check", () => ({ code: 97, err: GONE }), "failed"],
+];
 const babbles = (reason: string): ReadonlyArray<Bad> => [
   ["babbles", says("}{ no\n"), reason],
   ["says nothing", says(""), reason],
@@ -124,7 +133,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
   own: [...errs("failed"), ["does nothing", says(""), "failed"]],
   home: [...errs("failed")],
   rights: [
-    ...errs("failed"),
+    ...errs("failed", 97),
     ...babbles("rights"),
     ["is root", changed(/Uid:\t1000/, "Uid:\t0"), "rights"],
     ["can become root", changed(/(Uid:.*)1000$/m, "$10"), "rights"],
@@ -153,7 +162,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ]),
   ],
   reach: [
-    ...errs("failed"),
+    ...errs("failed", 97),
     ...babbles("unproven"),
     ["finds a dead port", says(`${GATEWAY} connect: Connection refused\n`), "unproven"],
     ["finds no way", says(`${GATEWAY} connect: No route to host\n`), "unproven"],
@@ -172,8 +181,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
   ],
   load: [...errs("rules"), ["loads nothing", says(""), "rules"]],
   unload: [
-    // With 97 our own start says that the rules are gone.
-    ...errs("failed", 97),
+    ...UNCHECKED,
     ...babbles("failed"),
     ["removes the rules", says("ended 0\n"), "rights"],
     ["ends well with an error", says("Error: Operation not permitted\nended 0\n"), "rights"],
@@ -183,7 +191,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ["does not say how nft ended", says("Error: Operation not permitted\n"), "failed"],
   ],
   refused: [
-    ...errs("failed", 97),
+    ...UNCHECKED,
     ...babbles("reachable"),
     ...[GATEWAY, PUBLIC, "2001:db8::1", "2600::7"].flatMap((address): ReadonlyArray<Bad> => {
       const line = new RegExp(`^${address.replaceAll(".", "\\.")} .*$`, "m");
@@ -212,7 +220,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ],
   ],
   count: [
-    ...errs("failed"),
+    ...errs("failed", 97),
     ...babbles("rules"),
     ["counted nothing", changed(/packets \d+/, "packets 0"), "rules"],
     ["counted too few", changed(/packets \d+/, "packets 1"), "rules"],
@@ -366,9 +374,58 @@ it.effect("C3 a guest's program does not start once the tested rules are gone", 
     const limit = { bytes: 100, time: Duration.seconds(1) };
     expect(yield* guest.read(["cat"], limit, Stream.make(bytes("in")))).toEqual(bytes("in"));
     expect(yield* guest.spawner.string(ChildProcess.make("cat"))).toBe("");
+    // A program's own error output is its own: our check adds nothing to it.
+    const err = Effect.scoped(
+      guest.spawner
+        .spawn(ChildProcess.make("cat"))
+        .pipe(Effect.flatMap(({ stderr }) => Stream.mkString(Stream.decodeText(stderr)))),
+    );
+    w.breakAt((step) => (step === "program" ? { code: 0, err: "mine" } : undefined));
+    expect(yield* err).toBe("mine");
+    w.breakAt(undefined);
     w.restart(s.name);
     expect((yield* Effect.flip(guest.read(["cat"], limit))).reason).toBe("rules");
     expect(yield* guest.spawner.exitCode(ChildProcess.make("cat"))).toBe(97);
+  }).pipe(Effect.scoped),
+);
+
+const CODES = Array.from({ length: 255 }, (_, at) => at + 1);
+it.effect("C3 a program that ran is never told as one that the rules kept from starting", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    const guest = yield* containers.open(s);
+    const read = guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
+    // It may know every line of ours, and say it.
+    for (const code of CODES)
+      for (const err of ["", GONE, `${GONE}${THERE}`, `x\n${GONE}`]) {
+        w.calls.length = 0;
+        w.breakAt((step) => (step === "program" ? { code, err } : undefined));
+        expect((yield* Effect.flip(read)).reason, `${code} ${err}`).toBe("failed");
+        expect(w.steps()).toEqual(["program"]);
+      }
+    // The tool itself may end so too, and then nothing is known of the rules.
+    for (const code of CODES) {
+      w.breakAt((step) => (step === "program" ? { code, by: "tool" } : undefined));
+      expect((yield* Effect.flip(read)).reason, `the tool: ${code}`).toBe("failed");
+    }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("C3 rules that are gone are told, however much the check's own program says", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    const guest = yield* containers.open(s);
+    const read = guest.read(["job"], { bytes: 100, time: Duration.seconds(1) });
+    for (const err of ["", "Error: No such file or directory\n", "e".repeat(5000)]) {
+      w.breakAt((step) => (step === "program" ? { code: 97, by: "check", err } : undefined));
+      expect((yield* Effect.flip(read)).reason).toBe("rules");
+    }
   }).pipe(Effect.scoped),
 );
 

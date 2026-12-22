@@ -50,9 +50,19 @@ export type Step =
   | "other";
 
 export type Reply =
-  | { readonly code: number; readonly out?: string | Stream.Stream<Uint8Array> }
+  | {
+      readonly code: number;
+      readonly out?: string | Stream.Stream<Uint8Array>;
+      readonly err?: string;
+      /** Who ended: the program, or our check before it, or the tool before either. */
+      readonly by?: "check" | "tool";
+    }
   | "hang"
   | "cannot start";
+
+/** What our check before a program says on its error output, first of all: the rules are gone, or they are there. */
+export const GONE = "kalfa: the rules are gone, so no program was started\n";
+export const THERE = "kalfa: the rules are there\n";
 
 type Kind = "container" | "volume" | "network";
 interface Thing {
@@ -293,7 +303,8 @@ export const world = () => {
     // Everything else is an `exec`.
     if (!one?.running) return { code: 1 };
     const table = gated(args);
-    if (table !== undefined && table !== one.table?.name) return { code: 97 };
+    if (table !== undefined && table !== one.table?.name)
+      return { code: 97, by: "check", err: "Error: No such table\n" };
     const to = args.slice(args.indexOf("connect") + 2);
     switch (step) {
       case "own":
@@ -354,6 +365,13 @@ export const world = () => {
     }
   };
 
+  /** What comes on error output. The check speaks before the program does, if it is asked to say that it passed. */
+  const heard = (args: ReadonlyArray<string>, { err = "", by }: Exclude<Reply, string>) => {
+    if (by === "tool" || gated(args) === undefined) return err;
+    if (by === "check") return GONE + err;
+    return args.some((arg) => arg.includes(THERE.trim())) ? THERE + err : err;
+  };
+
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
       if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("a pipe");
@@ -369,7 +387,8 @@ export const world = () => {
       // A real command takes a moment, so two at once can meet.
       yield* Effect.yieldNow;
       const normal = () => usual(step, args, input);
-      const reply = fault?.(step, normal) ?? normal();
+      const answer = fault?.(step, normal) ?? normal();
+      const reply = typeof answer === "string" ? answer : { ...answer, err: heard(args, answer) };
       if (reply === "cannot start")
         return yield* PlatformError.badArgument({ module: "Tool", method: "spawn" });
       children += 1;
@@ -390,7 +409,7 @@ export const world = () => {
         kill: () => Effect.void,
         stdin: Sink.drain,
         stdout,
-        stderr: Stream.empty,
+        stderr: hangs || !reply.err ? Stream.empty : Stream.make(bytes(reply.err)),
         all: stdout,
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,

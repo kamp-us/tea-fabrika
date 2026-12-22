@@ -16,6 +16,7 @@ import { type Guest, make, type Refused, Spec } from "./index.ts";
 import { refused } from "./internal/rules.ts";
 
 const exec = promisify(execFile);
+const GONE = "kalfa: the rules are gone, so no program was started";
 const law = it.live.runIf(able);
 /** The two laws that need what one of the tools alone does. */
 const standInLaw = it.live.runIf(able && !real);
@@ -149,6 +150,10 @@ law("C3 the rules go with a restart, so a program is refused until an open tests
       const old = yield* Effect.gen(function* () {
         const guest = yield* containers.open(spec);
         expect(yield* said(guest, "/usr/bin/bash", "-c", "echo here")).toBe("here\n");
+        // A program that ran, ended as our check does and says the check's own line is no lack of rules.
+        const work = `echo ran >> work; echo "${GONE}" >&2; exit 97`;
+        expect(yield* reason(said(guest, "/usr/bin/bash", "-c", work))).toBe("failed");
+        expect(yield* said(guest, "/usr/bin/cat", "work")).toBe("ran\n");
         const gateway = /"ipv4Gateway"\s*:\s*"([\d.]+)"/.exec(
           (yield* by("inspect", name)).out,
         )![1]!;
@@ -157,7 +162,10 @@ law("C3 the rules go with a restart, so a program is refused until an open tests
         expect((yield* by("start", name)).ok).toBe(true);
         expect((yield* root(name, TRY, "try", gateway, String(port))).out).toContain("a service");
         expect(yield* reason(said(guest, "/usr/bin/cat", "/dev/null"))).toBe("rules");
-        expect(yield* guest.spawner.exitCode(ChildProcess.make("/usr/bin/cat"))).toBe(97);
+        const cat = ChildProcess.make("/usr/bin/cat");
+        expect(yield* guest.spawner.exitCode(cat)).toBe(97);
+        const { stderr } = yield* guest.spawner.spawn(cat);
+        expect(yield* Stream.mkString(Stream.decodeText(stderr))).toContain(GONE);
         return guest;
       }).pipe(Effect.scoped);
       const guest = yield* containers.open(spec);
