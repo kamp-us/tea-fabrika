@@ -76,9 +76,10 @@ jobs:
   # task and what it depends on, so no list of packages lives here: a new package lands in a job the day it appears. The
   # split (split.ts) weighs each task that misses the cache 1 and a hit nothing, heaviest unit first, and refuses a dry
   # run it cannot read, so no test job runs on nothing. A pull request and the merge queue also plan integration tests
-  # their change reaches (INTEGRATION below). The `fast-times` label lists every task, to measure the whole repo. TURBO_API, TURBO_TEAM and TURBO_TOKEN are Turborepo's own variables; a
-  # wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
-  # commit: a pull request's base, a merge queue group's base, or what main held before a push.
+  # their change reaches (INTEGRATION below). The `fast-times` label lists every task, to measure the whole repo.
+  # TURBO_API, TURBO_TEAM and TURBO_TOKEN are Turborepo's own variables; a wrong or missing token gets 401, and turbo
+  # then runs every task with no hit. TURBO_SCM_BASE is the event's base commit: a pull request's base, a merge queue
+  # group's base, or what main held before a push.
   plan:
     needs: [freeze]
     runs-on: ubuntu-latest
