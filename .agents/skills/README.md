@@ -1,7 +1,7 @@
 # Step skills
 
 The hand-run pipeline's steps, as [Agent Skills](https://agentskills.io). Codex reads them here.
-They are today's hand-run tools, used for work in either version: `fabrika/` or today's.
+Use them for work in the root workspace and the project pack. The [root map](../../AGENTS.md) points to both.
 Each `.claude/skills/<name>` is a link to the same folder, so Claude Code loads them too. One copy,
 both tools.
 

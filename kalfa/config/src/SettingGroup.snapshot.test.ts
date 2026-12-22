@@ -14,7 +14,7 @@
 // The oracle of SN1 and SN2 is a start of the same group on the same files: what a snapshot says must be what a start
 // gives. Every start runs on a live disk in memory (MemoryFiles.test-support.ts), and time is Effect's `TestClock`.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, Option, Schema } from "effect";
 
 import { fits } from "./internal/snapshot.ts";

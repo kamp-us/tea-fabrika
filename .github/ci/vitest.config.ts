@@ -1,6 +1,6 @@
-// The shared test settings (@kalfa/quality/vitest), whose exclude leaves integration laws out (ticket 3275); this
-// package has none. Its laws start the folder's scripts and read its settings as files, which no import reaches, so a
-// change to one runs every test here.
+// The shared test settings (@kalfa/quality/vitest), whose exclude leaves integration laws out (ticket 3275). Its laws
+// start the folder's scripts and read its settings, check.yaml and every tracked oxlint config.
+// A change to any of these files runs every test here.
 import { join } from "node:path";
 
 import { base } from "@kalfa/quality/vitest";
@@ -13,6 +13,8 @@ export default defineConfig({
     forceRerunTriggers: [
       ...(base.test?.forceRerunTriggers ?? []),
       join(import.meta.dirname, "*.json"),
+      join(import.meta.dirname, "..", "workflows", "check.yaml"),
+      "**/.oxlintrc.json",
     ],
   },
 });

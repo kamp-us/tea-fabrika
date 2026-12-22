@@ -1,5 +1,4 @@
-# The root workspace: kalfa/, fabrika/, fabrikalfa/ and the tooling. Today's version is frozen/, its own workspace (ADR-3519).
-# fabrika/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
+# The root workspace: kalfa/, fabrikalfa/, project packs and tooling.
 packages:
   - kalfa/*
   - .github/ci
@@ -14,12 +13,7 @@ packages:
   # imports resolve from the root's; it names the workspace packages it imports, as the root names no
   # workspace package.
   - scripts
-  # fabrika/: the new version (tier 1 of the plan). Real packages, one lockfile, this catalog.
-  - fabrika/packages/*
-  - fabrika/programs/*
-  - fabrika/apps/*
-  # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 2626).
+  # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare (decision 2626).
   - fabrikalfa/*
   # Project packages supply the reviewed rooms under /packs.
   - .kalfa/packs/*
@@ -34,13 +28,13 @@ catalog:
   ajv: 8.20.0
   "@demlik/code-graph": 0.17.0
   "@demlik/structure-sweep": 0.4.1
-  # fabrika/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
+  # The root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
   # (demlik#966); 0.40.0 peers effect ^4.2.0 (demlik#1059) and keeps a cell's answers mid-run with `Cmd.answers`
   # (demlik#1060).
   "@demlik/tea": 0.40.1
   # The platform's types: the Cloudflare half of @kalfa/transport and the tests that type its workers.
   "@cloudflare/workers-types": 5.20261027.1
-  # Held at effect's own version: the browser runner for the page (fabrika/apps/fabrika/src/entry/browser.tsx).
+  # The visual transport test runs a browser page with this platform.
   "@effect/platform-browser": 4.2.1
   "@effect/platform-node": 4.2.1
   "@effect/tsgo": 0.74.2
@@ -51,26 +45,19 @@ catalog:
   # GitHub's own login for an App and its installations (kalfa/github, decision 2655). Held exact: the client hands it
   # its own `request`, and the adapter's cast names what this version calls.
   "@octokit/auth-app": 8.3.1
-  # The app's UI (fabrika/apps/fabrika, fabrika/programs/*/window): Manti UI, Zag.js state machines and a token
-  # contract of CSS custom properties, set from our own values.
-  # MIT. Held exact: 0.x, a minor can break.
-  "@manti-ui/react": 0.13.0
+  # Design checks our tokens against Manti styles. Held exact because 0.x minors can break.
   "@manti-ui/styles": 0.13.0
   # Lint and format. Held exact: a new version can change what fires or how a file prints,
-  # and oxfmt is 0.x. oxlint moves with oxc-transform-react: both come from one oxc release.
+  # and oxfmt is 0.x.
   oxfmt: 0.81.0
   oxlint: 1.98.0
   stylelint: 18.2.0
   postcss-value-parser: 4.2.0
-  # The React Compiler without Babel, for fabrika/'s build (fabrika/packages/libfabrika/src/node/build/compiler.ts), and a parser for tests. oxc's Rust port and its parser, from oxlint's own repository.
-  # Held exact: 0.x and weekly, and the port is "experimental".
+  # The parser for tests. Held exact because oxc releases weekly.
   oxc-parser: 0.161.0
-  oxc-transform-react: 0.163.0
   rolldown: 1.2.13
-  # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
-  lightningcss: 1.33.0
-  # Radix Colors, MIT: the steps the token build reads (fabrika/packages/fabrika-design/src/build/tokens.ts).
-  # Only that build imports it. Held exact: a new version changes the steps.
+  # Radix Colors, MIT: the steps the token build reads (kalfa/design/src/build/tokens.ts).
+  # Only that build and its tests import it. Held exact: a new version changes the steps.
   "@radix-ui/colors": 3.0.0
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
   "@types/better-sqlite3": 9.6.0
@@ -90,14 +77,11 @@ catalog:
   pkg-pr-new: 0.0.95
   # The mutation step (.github/workflows/mutation.yaml), held exact: a 0.x tool; benchmark 3620 ran 0.5.8.
   "@mizchi/mutator": 0.5.9
-  # Follows the major of the Node we run (`volta` in package.json, 26), not npm's latest. Electron's main
-  # process runs its own Node, older than that.
+  # Follows the major of the Node we run (`volta` in package.json, 26), not npm's latest.
   "@types/node": 26.6.6
   "@types/ws": 8.18.2
   selfsigned: 5.5.0
   ws: 8.23.1
-  "@types/react": 19.3.0
-  "@types/react-dom": 19.3.0
   # wterm, Apache-2.0, a Vercel Labs experiment: rows in the DOM, libghostty's core opt-in.
   "@wterm/dom": 0.5.7
   "@wterm/ghostty": 0.5.7
@@ -112,7 +96,6 @@ catalog:
   # Read esbuild source maps in the OS compiler check.
   "@jridgewell/trace-mapping": 0.3.31
   fast-check: 4.10.2
-  pure-rand: 8.4.2
   # The markdown reader (kalfa/markdown): micromark, the CommonMark parser remark
   # uses, with GitHub's tables, into mdast. MIT. No HTML is made: the window draws the tree itself.
   "@types/mdast": 4.0.4
@@ -122,8 +105,6 @@ catalog:
   mdast-util-to-string: 4.0.0
   micromark-extension-gfm: 3.0.0
   playwright: 1.64.1
-  react: 19.3.1
-  react-dom: 19.3.1
   # Experiment 142: libghostty-vt on WebGPU. MIT.
   restty: 0.3.0
   smol-toml: 1.9.1
@@ -192,7 +173,6 @@ patchedDependencies:
   # resolution finds; under our NodeNext none of its parts is seen. The patch adds the `.js`
   # (`./components` becomes `./components/index.js`) and changes no code. Drop it when Manti
   # ships full paths.
-  "@manti-ui/react@0.13.0": patches/@manti-ui__react@0.13.0.patch
   "@manti-ui/styles@0.13.0": patches/@manti-ui__styles@0.13.0.patch
   # demlik#905: a non-exported const beside an exported type of its name is not an unused export.
   # demlik#913 and #915: a row's `layer`, and a package import read by its subpath. demlik#947 and
@@ -202,7 +182,7 @@ patchedDependencies:
   # tea-fabrika#2758: a dead tsgo server is one line with its signal, not an EPIPE stack.
   # tea-fabrika#2780: once Node has reaped it, no request is sent, since its fd numbers may
   # belong to another file.
-  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
+  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml is another workspace, so
   # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
   # kamp-us/demlik#1045: configFiles and configImports, a package's config files may import what
   # its src/ may not (lint:boundaries).

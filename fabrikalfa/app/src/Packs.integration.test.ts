@@ -81,6 +81,12 @@ it.effect("P8 R1 scenario: mounted pickup uses read_ticket and reserve", () =>
       _tag: "native",
       description: { name: "ci", inputs: { check: {}, observe: {} } },
     });
+    const change = yield* inspect(root, "changerequest");
+    const writer = yield* pack.resolve(change).pipe(Effect.provideService(Tree, tree));
+    expect(writer.name).toBe(root + "/changerequest");
+    expect(writer.declaration).toBe(
+      load(fileURLToPath(new URL("changerequest.fab.ts", source))).declaration,
+    );
     const actual = yield* pack.resolve(ci).pipe(Effect.provideService(Tree, tree));
     expect(actual.name).toBe(root + "/ci");
     expect(actual.version).toBe(ci.version);

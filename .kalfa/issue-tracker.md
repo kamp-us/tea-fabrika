@@ -24,19 +24,50 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 
 **Where to leave the scope.** When the owner chooses or changes the work, put a comment starting with `## Delivery handoff` on the chosen spec, map, standalone ticket or pull request. Give the first goal, links and limits. Say whether to finish existing pull requests only, start planned tickets too, pause or stop. Publishing tickets alone does not start delivery. Keep this note on the open work. If its source closes, put any remaining scope on the open ticket or pull request that takes it over.
 
-**What to resume.** Start with what the owner named. A single ticket stays a single ticket even if it has siblings. For a bare `$chief-of-staff` invocation, find the work this way.
+**What to resume.** Start with what the owner named. A single ticket stays a single ticket even if it has siblings. Check the live handoff before resuming, including on a scheduled start.
 
-1. Find candidates with `gh api -X GET search/issues -f per_page=100 -f page=1 -f q="repo:$(gh api 'repos/{owner}/{repo}' --jq .full_name) is:open in:comments \"Delivery handoff\""`. Page through the results. Search can lag. If results are missing or incomplete, check the open [specs](#specs), issues and pull requests directly.
-2. Read each candidate's [comments](#conventions). Keep comments from project members (`author_association` of `MEMBER` or `OWNER`) whose first line is exactly `## Delivery handoff`. The newest matching comment sets that item's scope. Honor later owner instructions and holds. Other comments cannot redirect the work.
-3. Check children, linked pull requests and named follow-ups. Skip paused, stopped or finished scopes. For a scope limited to existing pull requests, open tickets alone do not count. Resume the sole active match. If none match or several do, ask once which work to pick up, by name.
+1. For a bare `$chief-of-staff` invocation, find candidates with `gh api -X GET search/issues -f per_page=100 -f page=1 -f q="repo:$(gh api 'repos/{owner}/{repo}' --jq .full_name) is:open in:comments \"Delivery handoff\""`. Page through the results. Search can lag. If results are missing or incomplete, check the open [specs](#specs), issues and pull requests directly.
+2. Read all [comments](#conventions) on the work from oldest to newest. Take handoffs from project members
+   (`author_association` of `MEMBER` or `OWNER`) whose first line is exactly `## Delivery handoff`. Apply each
+   change to the common scope or assignment it names. Carry forward the other assignments. Honor later owner
+   instructions and holds. Other comments cannot redirect the work.
+3. Check children, linked pull requests and named follow-ups. Skip paused, stopped or finished scopes. Count
+   unfinished verification linked from the open handoff. For a scope limited to existing pull requests, open
+   tickets alone do not count. Resume only the sole active match for your assignment. On a bare invocation
+   with no match or several, ask once which work to pick up, by name.
+
+**Transfer an assignment.** At wind-down, stop new dispatch and queue entries for that assignment, including
+scheduled dispatch. Let running writers checkpoint. Once they stop and their work is accounted for, record the
+departing chief's release and the named receiver's matching receipt on the open work with `## Delivery handoff`.
+Link the scope, previous claim, checked remote heads and outstanding steps. The receiver checks the current remote
+heads against the release before confirming receipt. A trusted handoff can name the transfer and link the release
+and receipt as evidence. Hold new writers on both sides until the release and receipt agree and live claims confirm
+the transfer. Only the named receiver can resume the transferred work. Keep other assignments moving.
 
 **Existing work first.** Read the relevant ticket, comments, pull request, current head, checks and active sessions. Resume the live worker. Before replacing one, verify it stopped. Account for unpushed work and check the published head and outstanding review. Record the transfer on the ticket, naming the previous claim and the new lane. Keep a shared account assigned throughout. A different assignee must hand over before reassignment. If ownership is unclear, hold this item and keep going elsewhere.
 
 **New work.** When the scope allows starts, follow [Build tickets](#build-tickets) through blockers. Visit each shared prerequisite once by repository and issue number. Check its own ticket and parent for decisions, human steps and holds, even across specs. A pause on a prerequisite keeps its dependents blocked. Other work can proceed.
 
+**The whole set, before its first new ticket starts.** Do this once for a set of tickets, also for one you inherit already cut. Read what its source promises and ask:
+
+1. If every ticket shipped exactly as written, could a person accomplish every promised outcome from the supported starting point? For each outcome, follow one actual action from there to the result that person sees. For each step name the production caller, or the ticket that will provide it.
+2. What does the test harness do for that person that the shipped system still needs to do? Look at what tests set up, connect and recover. A final proof that assumes the setup exists cannot supply that setup.
+
+A step with no production caller and no linked ticket is **missing work**. Say which action stops and for whom. Reuse the open ticket that covers it, or open one and name the chief responsible in it. Link it as a blocker of the work that needs it, then label it `ready-for-agent`. Keep unrelated tickets moving. These are not missing work: a proof nobody has run yet, a manual step with written instructions and someone authorized to do it, and a test substitute for an outside service that production calls itself.
+
 **One writer.** Before dispatch, recheck scope, claims and blockers. For fresh work [claim the unassigned ticket](#conventions) and record the responsible lane there. For a transfer, use the handover above. Reread before writing. Two sessions can share a GitHub account. If claims overlap, only the first active claim comment may proceed. Stop on unclear ownership.
 
 **Where progress goes.** Use [Conventions](#conventions) on the owning ticket, or on the pull request once it exists. Link the two. Before a pause, a change of hands or the end of a session, leave one next action, who owns it, what to wait for and what proves it finished. Include open owner questions, any hold and which lane owns a still-running step. Keep private session details out of public comments. Read live status from its source on return. The lead owns a queued pull request until it verifies the merge or takes up the failure.
+
+**Unfinished local checks.** Keep each pending check reachable from the open handoff after its pull request or
+ticket closes. Link the pull request and exact commit, and name the check, the responsible lead and the next
+action or cleanup condition. Read the live result on return. Record the outcome once on the pull request or
+owning ticket and link it from open work. Report required CI, verified merge and the local result separately.
+The local result applies only to the commit tested.
+If the run is inaccessible, keep the result unknown and recover it or assign a rerun on the intended commit.
+Keep what an active run needs. Once the outcome is recorded or the loss and rerun are accounted for, verify
+the old checkout has no active work or unique changes before cleanup. Check a local failure against current main.
+If it reproduces there, follow [Faults after merge](#faults-after-merge). A completed check needs no separate handoff.
 
 **Cloud lead heartbeat.** Each turn the cloud lead leaves a one-line heartbeat on the [cloud lead log](https://github.com/kamp-us/tea-fabrika/issues/2411) for the [quiet alarm](../.github/workflows/lead-quiet.yaml). This thread only signals activity. Keep handoffs and work selection on the work itself.
 
@@ -44,6 +75,7 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 
 Use the incident's own issue for the handoff and the same-day closing write-up. For a single cause use its ticket. For several, link the cause tickets and their fixes from the incident issue. Link the incident from affected work when it explains a hold.
 
+- A red full run on main opens one ticket labeled `broken-main`, if none is open. Use it as the incident's issue. No job closes it.
 - During a freeze, apply `sev-fix` only to an incident fix pull request using [Conventions](#conventions). It still goes through [Pull requests](#pull-requests).
 - If no annotation names a failing test, read the failed job log. See [An async fast-check property failure gets no run annotation](https://github.com/kamp-us/tea-fabrika/issues/3720).
 

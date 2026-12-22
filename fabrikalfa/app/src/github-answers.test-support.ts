@@ -121,6 +121,8 @@ export const answers = (options: {
   readonly repository: string;
   readonly installationToken: string;
   readonly host: Host;
+  /** GitHub's own id for the repository, 1 when left out. */
+  readonly repositoryId?: number;
 }): ReadonlyArray<GitHubTest.Answer> => [
   { route: APP_ROUTE, reply: () => json({ id: options.appId, slug: "fabrikalfa" }) },
   {
@@ -168,7 +170,11 @@ export const answers = (options: {
           permissions: { ...narrowed, metadata: "read" },
           repository_selection: "selected",
           repositories: [
-            { id: 1, name: repository.split("/")[1] ?? repository, full_name: repository },
+            {
+              id: options.repositoryId ?? 1,
+              name: repository.split("/")[1] ?? repository,
+              full_name: repository,
+            },
           ],
         },
         201,

@@ -1,3 +1,6 @@
+import { join } from "node:path";
+
+import type { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { type Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -6,6 +9,7 @@ import { Context, Effect, Equal, Option, Redacted, Result, Schema } from "effect
 
 import { Computer } from "./Computer.ts";
 import { type Binding } from "./Gateway.ts";
+import { settings } from "./HostSettings.ts";
 import { pin, saved, Setup } from "./MiniMember.ts";
 import { openWith, type Runner } from "./node.ts";
 import { type Prepared } from "./Preparation.ts";
@@ -89,15 +93,41 @@ export const start = Effect.fnUntraced(function* (
     return yield* access();
   return { name, room: target.room, computer: place, id: answer.id };
 });
+/** Opens the mini's project in its folder, under this computer's settings. */
+export const host = Effect.fnUntraced(function* (
+  computer: typeof Computer.cases.project.Type,
+  sender: Sender,
+  folder: string,
+) {
+  let ledger: Ledger["Service"] | undefined;
+  const { messageBytes } = yield* settings;
+  const { gateway } = yield* openWith(
+    {
+      computer,
+      file: join(folder, "history.db"),
+      messageBytes,
+      authorityHome: join(folder, "authorities"),
+      senders: [sender],
+      programs: [],
+    },
+    (opened) => {
+      ledger = opened.ledger;
+      return Effect.succeed(Context.empty());
+    },
+  );
+  if (!ledger || !gateway) return yield* storage();
+  return { gateway, ledger };
+});
 const mount = (binding: Binding) => ({
   binding,
   path: "/users/" + binding.sender.actsFor + "/computers/" + binding.issuer,
 });
 export const receiver = Effect.fnUntraced(function* (file: string, p: Prepared, binding: Binding) {
   let ledger: Ledger["Service"] | undefined;
+  const { messageBytes } = yield* settings;
   const computer = Computer.cases.personal.make({ project: p.project, place, owner: p.human });
   const runner = yield* openWith(
-    { computer, file, senders: [binding.sender], programs: [remember] },
+    { computer, file, messageBytes, senders: [binding.sender], programs: [remember] },
     (host) => {
       ledger = host.ledger;
       return Effect.succeed(Context.empty());

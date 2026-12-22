@@ -1,23 +1,30 @@
 // RQ2, LW4's shell half, LW8, LW9 and LW10: the real listener, bound as the start file summons it, on one memory journal and Effect's
-// TestClock, with a recording stand-in Reader. A life is one run of a finite input on the same opened journal; the next run is the
-// restart. The memory journal keeps a step's events out of a law's sight, so LW8's events are held in listener.watches.test.ts.
+// TestClock, with a recording stand-in Reader. A life is one run of a finite input on the same journal; the next run is the restart. The
+// laws of a webhook delivery, LW13 to LW20, are in listener.deliveries.test.ts.
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Journal, Program, Tool } from "@kalfa/program";
+import { Journal, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Duration, Effect, Layer, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as listener from "./listener.fab.ts";
 import {
+  argsOf,
+  type Asked,
   at,
   between,
   everies,
+  lab,
   MINUTE,
   pick,
+  program,
+  replyOf,
   REPO,
   requestOf,
   SEED,
   subjectIn,
+  tokens,
+  watchOf,
 } from "./listener.test-support.ts";
 import pack from "./package.json" with { type: "json" };
 
@@ -25,66 +32,9 @@ const check = (fast: number, full: number) => ({
   arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
 });
 
-const program = Result.getOrThrow(
-  Program.bind(
-    { declaration: listener.declaration, implementation: listener.implementation },
-    { name: "/packs/fabrika/listener" },
-  ),
-);
-
-type Call = typeof listener.read.input.Type;
-type Input = Stream.Success<Parameters<ReturnType<typeof program>>[0]>;
-type Shown = {
-  readonly watches: Record<string, { readonly checked?: unknown; readonly due?: unknown }>;
-};
-
-const argsOf = (minimum: Duration.Duration, catchUp: Duration.Duration) => ({
-  repo: REPO,
-  "min-watch-interval": minimum,
-  "catch-up-every": catchUp,
-});
-
-/** One opened memory journal, a recording Reader, and lives run on both. */
-const lab = (args: ReturnType<typeof argsOf>) =>
-  Effect.gen(function* () {
-    const opened = yield* Journal.use((journal) => journal.open("listener")).pipe(
-      Effect.provide(Journal.layerMemory),
-    );
-    const journal = Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
-    const calls: Array<Call> = [];
-    const reader = listener.Reader.of({
-      contract: listener.read,
-      call: (input) =>
-        Effect.sync(() => {
-          calls.push(input);
-        }),
-    });
-    /** One life: its outputs, after its late timers and its messages. */
-    const life = (messages: ReadonlyArray<Input>) =>
-      Stream.fromIterable(messages).pipe(
-        program(args),
-        Stream.runCollect,
-        Effect.provide(journal),
-        Effect.provideService(listener.Reader, reader),
-        Effect.map((outputs): Shown | undefined => outputs.at(-1)),
-      );
-    return { calls, life };
-  });
-
-const watchOf = (id: string, data: typeof listener.WatchRequest.Type) =>
-  Program.deliver({ _tag: "watch", data } as const, { id: Program.DeliveryId.make(id) });
-
-const replyOf = (call: Call, answer: Schema.Json) => ({
-  _tag: "@read" as const,
-  data: Tool.succeed(call.token, { read: call.read, answer }),
-});
-
-/** The distinct reads asked, by token: a read sent again after a restart keeps its token. */
-const tokens = (calls: ReadonlyArray<Call>) => [...new Set(calls.map((call) => call.token.id))];
-
 // LW10. Plant: rename `min-watch-interval` to `minWatchInterval`, and the start file's line no longer fits.
 it.effect(
-  "LW10 scenario: the declaration has the start file's three args, `watch`, `cancel` and `catch_up` with their actions, `@read` with none, the events `answered`, `refused` and `canceled`, and one need, the Reader; the pack exports it and uses `process`; a missing or wrong Reader fails `service` before any read",
+  "LW10 scenario: the declaration has the start file's three args, `watch`, `cancel`, `catch_up` and `delivered` with their actions, `@read` with none, the events `answered`, `refused`, `canceled` and `tooMany`, and one need, the Reader; the pack exports it and uses `process`; a missing or wrong Reader fails `service` before any read",
   () =>
     Effect.gen(function* () {
       const description = yield* Effect.fromResult(Program.inspect(listener.declaration));
@@ -100,11 +50,18 @@ it.effect(
         Object.fromEntries(
           Object.entries(description.inputs).map(([name, input]) => [name, input.actions]),
         ),
-      ).toEqual({ watch: ["watch"], cancel: ["watch"], catch_up: ["catch_up"], "@read": [] });
+      ).toEqual({
+        watch: ["watch"],
+        cancel: ["watch"],
+        catch_up: ["catch_up"],
+        delivered: ["deliver"],
+        "@read": [],
+      });
       expect(Object.keys(description.events).toSorted()).toEqual([
         "answered",
         "canceled",
         "refused",
+        "tooMany",
       ]);
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "read"],
@@ -121,32 +78,37 @@ it.effect(
             calls.push(input);
           }),
       });
-      const run = Stream.make(
-        watchOf("w", { subject: { _tag: "checks", repository: REPO, commit: "a1" } }),
-      ).pipe(program(args), Stream.runDrain, Effect.provide(Journal.layerMemory));
-      for (const provider of [
+      const run = (reads: unknown) =>
+        Stream.make(
+          watchOf("w", { subject: { _tag: "checks", repository: REPO, commit: "a1" } }),
+        ).pipe(
+          program(args),
+          Stream.runDrain,
+          Effect.provide(
+            Layer.mergeAll(
+              Journal.layerMemory,
+              Layer.succeed(Context.Service<listener.Reader, unknown>(listener.Reader.key), reads),
+            ),
+          ),
+        );
+      for (const reads of [
         undefined,
         { ...good, contract: { ...good.contract } },
         { ...good, contract: { ...good.contract, input: Schema.Int } },
       ]) {
-        const answer = yield* Effect.result(
-          Effect.provide(
-            run,
-            Layer.succeed(Context.Service<listener.Reader, unknown>(listener.Reader.key), provider),
-          ),
-        );
+        const answer = yield* Effect.result(run(reads));
         expect(Result.isFailure(answer) && answer.failure.reason).toBe("service");
         expect(calls).toEqual([]);
       }
-      yield* run.pipe(Effect.provideService(listener.Reader, good));
+      yield* run(good);
       expect(calls.length, "the good Reader is asked once").toBe(1);
     }).pipe(Effect.scoped),
 );
 
 // RQ2. Plant: keep `subject` beside `request` in the read's parameters, and the message has a fourth key.
 it("RQ2 type: a read message is exactly `read`, `request` and `token`, and `request` is a whole watch request", () => {
-  expectTypeOf<keyof Call>().toEqualTypeOf<"read" | "request" | "token">();
-  expectTypeOf<Call["request"]>().toEqualTypeOf<listener.WatchRequest>();
+  expectTypeOf<keyof Asked>().toEqualTypeOf<"read" | "request" | "token">();
+  expectTypeOf<Asked["request"]>().toEqualTypeOf<listener.WatchRequest>();
   expect(Object.keys(listener.read.input.fields).toSorted()).toEqual(["read", "request", "token"]);
 });
 

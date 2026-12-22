@@ -16,7 +16,7 @@
 // The files are in memory (MemoryFiles.test-support.ts) and the clock is Effect's `TestClock`. The oracle is written from
 // what a draw wrote into each file, never from the code under test.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Cause, Effect, Exit, Schema } from "effect";
 
 import {

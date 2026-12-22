@@ -22,7 +22,7 @@ import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { ConfigProvider, Effect, Exit, Option, Schema, Layer } from "effect";
 
 import {

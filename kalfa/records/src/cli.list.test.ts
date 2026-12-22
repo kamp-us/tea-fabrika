@@ -5,7 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import type * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Cause, Effect, Exit, Layer, Predicate, Tracer } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";

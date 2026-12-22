@@ -1,4 +1,4 @@
-// Today's CI, serving both versions. The plan job's split of turbo's test tasks over parallel test jobs (ticket 3552).
+// The plan job's split of turbo's test tasks over parallel test jobs (ticket 3552).
 // Turbo's own dry run says which tasks a change reaches and what each depends on, so the list of tasks is never kept
 // by hand: a new package lands in a job the day it appears. Each task that misses the cache weighs 1 and a cache hit
 // weighs nothing (ticket 3663: no task time was ever kept, so every task weighed the same guess). The heaviest unit goes

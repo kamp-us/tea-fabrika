@@ -1,26 +1,24 @@
 ---
-status: amended by ADR-3549
+status: amended by ADR-3549 and tickets 4129 and 4124
 ---
 
-# One top folder per domain, frozen in its own workspace, and kalfa as a thin host
+# One top folder per domain and kalfa as a thin host
 
-The root's one pnpm workspace held every package, today's version included. A turbo graph of 77 tasks reran in full for
-an edit in one package, and CI kept today's 15 packages out only by hand-written filters. We decided that each domain
-gets one top folder and that today's version leaves the root's workspace:
+The root's pnpm workspace once held every package. A Turbo graph of 77 tasks reran in full for an edit in one package.
+CI used hand-written filters to omit the 15 packages that people ran daily. We gave each domain one top folder and
+moved the daily-use version to a separate workspace. Its [pinned sources](https://github.com/kamp-us/tea-fabrika/tree/996c7f9449aeda07c080b0a077be8238ee0c3867/frozen) remain available after
+[its retirement](https://github.com/kamp-us/tea-fabrika/issues/4129#issuecomment-7937479171).
+The later [fabrika/ tree](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika)
+(earlier `next/`) retired when [Fabrika became a Kalfa pack](https://github.com/kamp-us/tea-fabrika/issues/3686#issuecomment-7835362634).
+The root workspace holds these folders:
 
 ```text
 kalfa/          @kalfa/* libraries, and the kalfa command's host
-fabrika/        the new version (named next/ until its own move): apps/ packages/ programs/
-fabrikalfa/     a folder of packages: app/ is today's fabrikalfa
-frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtures/; its own pnpm workspace and lockfile,
-                still installed and run every day, with no new features
+fabrikalfa/     a folder of packages, including app/ for this repo's work
+.kalfa/packs/   the project's reviewed programs
 .agents/  .github/  scripts/  patches/      tooling
 ```
 
-- `frozen/` is installed with `pnpm --dir frozen install` and started with `pnpm --dir frozen fabrika`. The root's graph,
-  lockfile, catalog and checks never see it. Nothing new is built there.
-- The new version keeps its own copy of `@kampus/fabrika-design`, the one tie from new code to frozen code, until
-  `@kalfa/design` replaces it (3431).
 - `@kalfa/cli` is a thin host that rarely changes, as eslint, oxlint and turbo are. Every feature is a plugin package. The
   host takes commands from the nearest `package.json`, takes config from the nearest `.kalfa/kalfa.toml` merged with
   every parent up to the repo root (the nearer file wins), starts a command at the repo root, and defers to the nearest
@@ -33,16 +31,9 @@ frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtur
 
 ## Considered Options
 
-- Freeze today's version on a branch or in its own repository, as Vue 2 lives apart from Vue 3: rejected. The daily app
-  must run from this checkout.
-- Keep it in the one workspace behind turbo filters, as 0002 did: rejected. Root tasks and the lockfile still carried it,
-  and every filter was one more thing to forget.
-- Delete today's version now: rejected. `next/` does not replace it yet.
+- Keep the former app in the root workspace behind Turbo filters, as 0002 did. Rejected because the root graph and
+  lockfile still carried it, and each filter was one more thing to maintain.
 
 ## Consequences
 
-- Two lockfiles and two catalogs. Frozen's pins drift from the root's, by design (0051 holds inside each workspace).
-- The root's custom checks (lint, layers, boundaries, dead exports, stylelint) no longer read frozen.
-- oxlint is the exception: since ticket 3660 it runs on its own defaults over the whole repo, `frozen/` included
-  (spec https://github.com/kamp-us/tea-fabrika/issues/3649).
 - This replaces 0002, which is deleted. Git keeps it.

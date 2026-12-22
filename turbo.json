@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
   "futureFlags": { "affectedUsingTaskInputs": true },
-  "globalEnv": ["FABRIKA_TEST_DEPTH", "KALFA_QUALITY_VITEST_DEPTH"],
+  "globalEnv": ["KALFA_QUALITY_VITEST_DEPTH"],
   "globalPassThroughEnv": [
     "CI",
     "PLAYWRIGHT_BROWSERS_PATH",
@@ -13,7 +13,40 @@
     "transit": { "dependsOn": ["^transit"] },
     "typecheck": { "dependsOn": ["transit"], "outputs": [] },
     "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] },
-    "test:integration": { "dependsOn": ["transit"], "cache": false },
+    "test:integration": {
+      "dependsOn": ["transit"],
+      "cache": false,
+      "passThroughEnv": ["!TURBO_TOKEN"]
+    },
+    "test:integration:reuse": {
+      "dependsOn": ["transit"],
+      "cache": false,
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/pnpm-lock.yaml",
+        "$TURBO_ROOT$/pnpm-workspace.yaml",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/tsconfig*.json",
+        "$TURBO_ROOT$/turbo.json",
+        "$TURBO_ROOT$/.github/actions/pnpm/action.yml",
+        "$TURBO_ROOT$/.github/workflows/scheduled.yaml"
+      ],
+      "env": [
+        "INTEGRATION_RUNTIME",
+        "CI",
+        "VITEST_MAX_WORKERS",
+        "TMPDIR",
+        "TMP",
+        "TEMP",
+        "TZ",
+        "LANG",
+        "LC_ALL"
+      ],
+      "passThroughEnv": ["!TURBO_TOKEN"],
+      "outputs": [".turbo/integration-reuse.json"],
+      "outputLogs": "new-only"
+    },
     "test:visual": { "dependsOn": ["transit"], "cache": false },
     "//#lint:dead": {
       "inputs": [
@@ -26,8 +59,7 @@
         "!**/*.yaml",
         "!**/*.toml",
         "!**/*.txt",
-        "!.claude/skills/**",
-        "!frozen/**"
+        "!.claude/skills/**"
       ],
       "outputs": ["unreachable-ledger.json"]
     }

@@ -13,6 +13,7 @@ import { version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import {
   both,
+  contract,
   file,
   flow,
   key,
@@ -664,7 +665,7 @@ it.effect.prop(
             args: {
               name: tracker,
               version: actual.version,
-              borrowed: [{ name: board, id: provider.id, room: provider.room }],
+              borrowed: [{ role: "provider", name: board, id: provider.id, room: provider.room }],
             },
           });
           const client = Sender.cases.command.make({
@@ -740,5 +741,143 @@ it.effect.prop(
         expect(row.metadata.build).toMatchObject({ registration: "/bin/runner" });
       expect(loaded[0]?.body).toMatchObject({ registration: "/bin/runner" });
     }).pipe(Effect.scoped),
+  depth,
+);
+
+// O7. Plants: in fabsh `inspectScript`, derive the script's needs from its own `use` lines only (drop the outstanding operation uses), and
+// every part is red; drop the `serves` check of a script's provider in `ProjectStart`, and the part with a program that does not
+// serve the role is red.
+it.effect.prop(
+  "O7 property: a start file's with reaches a role only a nested step needs, and a start line missing that role, or naming a program that does not serve it, refuses before anything starts",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, ledger, calls } = yield* lab(id, 0, "relay", order);
+      const p = yield* open;
+      const relay = name("relay");
+      const prefix = "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\n";
+      const missing = yield* p.deploy(file("missing", prefix + "summon relay as relay"));
+      expect(missing.at(-1)).toMatchObject({ status: "refused" });
+      expect(missing.at(-1)).not.toMatchObject({ reason: "Startup denied." });
+      expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
+      const wrong = yield* p.deploy(
+        file(
+          "wrong",
+          "from /packs/fabrika use relay\nfrom /packs/fabrika/tickets/providers use local\n" +
+            "summon local as spare\nsummon relay with { provider: @spare } as relay",
+        ),
+      );
+      const answer = wrong.find((r) => r.name === relay);
+      expect(answer).toMatchObject({ status: "refused" });
+      // The reason names the role, the operation and what about it did not fit.
+      for (const word of [
+        "provider",
+        contract.operation,
+        "differs: " + (order ? "version" : "operation"),
+      ])
+        expect(answer?.reason).toContain(word);
+      expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
+      const reports = yield* p.deploy(
+        file("bound", prefix + "summon relay with { provider: @board } as relay"),
+      );
+      // `spare` left the file, and `removed` only reports that it still runs.
+      expect(reports.map((r) => [r.name, r.status])).toEqual([
+        [name("board"), "running"],
+        [relay, "started"],
+        [name("spare"), "removed"],
+      ]);
+      const board = reports[0]!.actual!;
+      const rows = yield* read(ledger, ProcessLedger.streamOf(relay));
+      expect(rows.find((e) => e.type === "starting")?.body).toMatchObject({
+        args: {
+          borrowed: [{ role: "provider", name: name("board"), id: board.id, room: board.room }],
+        },
+      });
+      expect(calls.filter((c) => typeof c === "string" && c.startsWith("flow/"))).toEqual([]);
+      // With no `with`, a script's own `use @provider` means the project's program, and another one of that name is refused.
+      const own = yield* lab(id, 0, "script", order);
+      const [, other] = yield* (yield* own.open).deploy(
+        file(
+          "other",
+          "from /packs/fabrika use sync_tickets\nfrom . use config\n" +
+            "summon config as provider\nsummon sync_tickets as mine",
+        ),
+      );
+      expect(other).toMatchObject({ name: name("mine"), status: "refused" });
+      for (const word of ["provider", "differs: program"]) expect(other?.reason).toContain(word);
+    }),
+  depth,
+);
+
+// O39. Plant: start the project's programs without what each installed version serves, and the job waits for its provider for good.
+it.effect.prop(
+  "O39 property: in an opened project a script job knows what its running provider serves, and starts the step that needs it",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, ledger, raw } = yield* lab(id, 0, "relay");
+      const p = yield* open;
+      const [, relay] = yield* p.deploy(
+        file(
+          "bound",
+          "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\nsummon relay with { provider: @board } as relay",
+        ),
+      );
+      const client = Sender.cases.command.make({
+        actsFor: HumanId.make("member"),
+        key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+      });
+      yield* (yield* stamped(raw, [client])).runner.append(
+        "inbox/" + relay!.actual!.name,
+        key("wake"),
+        { type: "message", body: { _tag: "@wake" } },
+      );
+      const leaf = Script.childName(relay!.actual!.id, 0);
+      // Real time, for a step that should have started and did not.
+      const pause = Effect.promise(() => new Promise((done) => setTimeout(done, 20)));
+      const rows = read(ledger, ProcessLedger.streamOf(leaf));
+      let found = yield* rows;
+      for (let n = 0; found.length === 0 && n < 150; n++) {
+        yield* pause;
+        found = yield* rows;
+      }
+      expect(found[0]?.type, "the step's start").toBe("starting");
+    }),
+  depth,
+);
+
+// O42. Plants: compare the program of an explicit `with` with the project's; leave the choice out of the launch, and the run refuses it;
+// leave a role the project does not name out of what a line must bind.
+it.effect.prop(
+  "O42 property: a start file's with chooses the program for a script's own use @provider, whatever the project names for it or when it names none, and the script runs with it",
+  draws,
+  ({ id, order }) =>
+    Effect.forEach(
+      ["script", "unmapped"],
+      (mode) =>
+        Effect.gen(function* () {
+          const { open, raw, calls } = yield* lab(id, 0, mode, order);
+          const p = yield* open;
+          const board =
+            "from . use config\nfrom /packs/fabrika use sync_tickets\nsummon config as board\n";
+          const alone = yield* p.deploy(file("alone", board + "summon sync_tickets as mine"));
+          expect(alone.at(-1), mode).toMatchObject({ name: name("mine"), status: "refused" });
+          const [, mine] = yield* p.deploy(
+            file("with", board + "summon sync_tickets with { provider: @board } as mine"),
+          );
+          expect(mine, mode).toMatchObject({ name: name("mine"), status: "started" });
+          const client = Sender.cases.command.make({
+            actsFor: HumanId.make("member"),
+            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+          });
+          yield* (yield* stamped(raw, [client])).runner.append("inbox/mine", key("wake"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          const started = yield* Effect.exit(waitFor(() => calls.includes("tick")));
+          expect(started._tag, mode + ": its step started").toBe("Success");
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
   depth,
 );

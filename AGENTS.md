@@ -14,17 +14,11 @@ git). Custom tooling is added only as a kalfa package or part of one, and only w
 ([2602](./.kalfa/decisions/2602-skills-say-what-good-looks-like.md)). Each package owns its own config, scripts and
 tests ([2563](./.kalfa/decisions/2563-each-package-owns-its-own-parts.md)).
 
-**Two versions.** `fabrika/` is what we build; read [`fabrika/AGENTS.md`](./fabrika/AGENTS.md) before you touch it.
-Older records call it `next/`. `frozen/` is today's version: its own pnpm workspace
-(`pnpm --dir frozen install --frozen-lockfile`), kept running for daily use, and nothing builds on it; the root's checks
-and CI never read it, except oxlint, which lints it too
-([3519](./.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md),
-[3649](https://github.com/kamp-us/tea-fabrika/issues/3649)). A search
-finds both, so check each file's path and say which version a claim is about. If your brief does not say which version,
-new work is `fabrika/`. Until `fabrika/`'s Electron window is back, a small visual tryout in today's app is allowed; its
-lesson goes into `fabrika/`, rethought. `fabrikalfa/` is a folder of packages, neither version: `app/` runs this repo's own work
-([2626](./.kalfa/decisions/2626-fabrikalfa-exists-so-we-can-leave-github.md)); its words are in
-[`fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md).
+**Kalfa and the Fabrika pack.** Read [`kalfa/AGENTS.md`](./kalfa/AGENTS.md) for library and OS work.
+Project programs live in [`.kalfa/packs/fabrika/`](./.kalfa/packs/fabrika/). The service in `fabrikalfa/app` loads the pack.
+Its programs act on GitHub as the [fabrikalfa bot](./fabrikalfa/GLOSSARY.md). See the
+[pinned sources](./README.md#retired-app-and-pipeline) for the retired `frozen/` and `fabrika/` apps. Earlier records
+call the latter `next/`.
 
 ## Finish your task
 
@@ -60,13 +54,13 @@ nice -n 15 pnpm exec turbo run test typecheck --affected     # once at the end: 
 Every machine runs these same commands; its limits and its cache come from its own environment. The laptop sets
 `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS` and `PNPM_CONFIG_CONCURRENCY_GROUPS='{"tsc":1}'` (one compiler at a time).
 A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
-its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
+its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md#runbook).
 A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked `node_modules` is not enough.
 `pnpm lint` and `pnpm lint-prose` run lychee, which is not on npm: install the version `check.yaml`'s lychee step
 pins, once per machine (its release binary, or `cargo install lychee@<version> --locked`).
 Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, which runs
 lychee's link check and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
-the laptop that sends a real signal, calls `launchctl` or starts Electron.
+the laptop that sends a real signal.
 
 On a pull request and in the merge queue, CI's lint runs every pass but `lint:dead`, which reads the whole repo and
 runs after merge in main's scheduled run.

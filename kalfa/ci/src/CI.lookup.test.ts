@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Context, DateTime, Effect, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -139,4 +139,64 @@ it.effect.prop(
       }),
     ),
   { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } },
+);
+
+it.effect.prop(
+  "CI1 a request whose build the host already ended or canceled is on record as over without a reopen",
+  {
+    commit: CommitId,
+    id: Schema.Int,
+    ending: Schema.Literals(["passed", "failed", "canceled"]),
+    faults: Schema.Literals([0, 1, 2]),
+  },
+  ({ commit, id, ending, faults }) =>
+    withMicrotasks(
+      Effect.gen(function* () {
+        const request = Build.RequestId.make("r" + id);
+        const build = Build.buildFor(request);
+        const at = DateTime.makeUnsafe(id % 10000);
+        const over =
+          ending === "canceled"
+            ? new BuildHost.HostCanceled({ build, at })
+            : new BuildHost.HostEnded({ build, at, jobs: { [job]: ending } });
+        const starts: Build.BuildId[] = [];
+        let looks = 0;
+        const host = BuildHost.BuildHost.of({
+          // The host held this build before CI asked, so its start changes nothing and it sends no change.
+          lookup: () =>
+            Effect.suspend(() =>
+              looks++ < faults ? Effect.fail(new Errors.HostError()) : Effect.succeedSome(over),
+            ),
+          holds: () => Effect.succeed(true),
+          list: () => Effect.succeed([]),
+          changes: Stream.never,
+          cancel: () => Effect.die("cancel"),
+          start: (id) => Effect.sync(() => void starts.push(id)),
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const ci = Context.get(
+              yield* Layer.build(
+                CI.layer(values, REPOSITORY).pipe(
+                  Layer.provide(
+                    Layer.merge(Memory.layer(), Layer.succeed(BuildHost.BuildHost, host)),
+                  ),
+                ),
+              ),
+              CI.CI,
+            );
+            // A failed look may fail the request. The build is on record all the same.
+            yield* Effect.result(
+              ci.request(new Build.BuildRequest({ commit, class: normal }), request),
+            );
+            yield* TestClock.adjust("30 seconds");
+            expect((yield* ci.get(Read.Read.build(build)))._tag).toBe(
+              { passed: "Passed", failed: "Failed", canceled: "Canceled" }[ending],
+            );
+            expect(starts).toEqual([build]);
+          }),
+        );
+      }),
+    ),
+  { arbitrary: { runs: runsFor({ fast: 9, full: 18 }) } },
 );

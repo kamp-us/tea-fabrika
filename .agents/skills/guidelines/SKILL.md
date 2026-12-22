@@ -36,9 +36,9 @@ Every design, prototype and page in the study follows them.
   follow it, and ask nobody about it again.
 - Find open pull requests on the same area following [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests). Name
   each one and what it already leans.
-- **Look at the baseline:** shoot today's screens for the area, or read the shots of its last
-  guideline round, and write what they already do well. A design that is weaker than today's
-  screens on any point fails, however new it looks.
+- **Look at the baseline:** shoot the current screens or read the last guideline round's shots
+  and what they already do well. When the screen's app has retired, use its pinned evidence from the
+  project's records. A design weaker on any of those points fails.
 - **List the real programs** in the area, each with its path: its job, what it reads, what it
   emits, whether it pipes, and what a person can do in it. Add the real pipes found in tests or
   docs. Every later step draws from this list.
@@ -117,20 +117,19 @@ top of that skill:
   design needs that does not exist yet is marked **new**, with a one-line case and an output an
   existing program's input takes. Then ask Linear as the builder of the design: which program owns
   each part?
-- **The real tokens and chassis.** Each design takes its tokens from the design package
-  (`@kampus/fabrika-design`) and sits in the real chassis, with as few boxes as "No extra
-  containers" asks.
+- **The real tokens and chassis.** Each design takes the tokens from the project's design package.
+  Set it in the real chassis when one exists. For a design without a running chassis, use the chassis
+  in the approved design records and say what the prototype stands in for. Follow "No extra containers" in both cases.
 - **Shots at five layouts.** Shoot each design as "Show it running" says, at the five layouts of
-  "Shoot more than one layout", dark mode first, as the owner runs it. Set each shot beside the
-  app as it runs now and beside the closest Linear screen, from Linear's public docs or changelog.
+  "Shoot more than one layout", dark mode first. Set each shot beside the baseline from step 1 and beside the closest Linear screen, from Linear's public docs or changelog.
 
-**Done when** each design has its pipe line, runs in the real chassis, and has shots at all five
-layouts, each beside today's app and Linear.
+**Done when** each design has its pipe line, runs in the chassis from step 5, and has shots at all five
+layouts, each beside the baseline and Linear.
 
 ### 6. The owner picks one, then refine it in rounds
 
 - Show the owner the designs: each one's pipe line, its variant in the prototype skill's switcher,
-  and its shots beside the current app's and Linear's. **The owner picks one.**
+  and its shots beside the baseline and Linear's. **The owner picks one.**
 - Each design that lost gets one or two plain lines on why, tied to a principle or a shot ("lost on
   T2: the rec sits under the question, see the 2x2 shot").
 - Refine the pick in rounds. For each shot, one line: would Linear's team ship this? Name what looks
@@ -145,7 +144,7 @@ again.
 Build the pick's prototype with the prototype skill's logic path. Its question: do the pick's keys,
 clicks and states do what the principles say? Our layer on top:
 
-- It uses the real tokens and draws the real chassis around the window, so it looks like the
+- It uses the real tokens and draws the same chassis around the window, so it looks like the
   pick's shots. Its words, names and keys are the pick's own.
 - Every key and click the principles name is an action: a free-play button, and its key while the
   window has focus. A press the app ignores is an action that says why.

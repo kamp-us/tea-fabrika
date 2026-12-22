@@ -3,7 +3,7 @@ name: mutation
 # The mutation score of what a pull request changes: @mizchi/mutator, once per changed package, each on its own tests.
 # pnpm's own filter picks the packages: a change since the merge commit's first parent, less the files that are no
 # source (docs, data, tests, test support, type declarations, configs, fixtures). The root is left out (its Vitest
-# config is every package's tests at once), and `frozen/` is its own workspace, so it is never picked. mutator's
+# config is every package's tests at once). mutator's
 # sources are each package's TypeScript and JavaScript, less test support, configs, fixtures and built files (it leaves
 # out tests, type declarations and node_modules by itself). Each package's tests run with its own Vitest config less its
 # integration and visual laws (kalfa/quality's vitest.mutation.config.ts), even where its `test` script runs an

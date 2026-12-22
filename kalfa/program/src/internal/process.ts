@@ -37,7 +37,7 @@ import {
 } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { Pid } from "./schemas.ts";
-import { type Hooks, rawHooks, type Self } from "./self.ts";
+import { type Hooks, rawHooks, type Self, SelfKey } from "./self.ts";
 import {
   bufferContext,
   isTyped,
@@ -522,7 +522,11 @@ export const bootLife = (
       ended = undefined;
 
       if (last === undefined) {
-        return Effect.die(new Error(`program ${parts.name}: a message ended no step`));
+        // A newer open can finish the step before this life starts it, and then the engine runs nothing here.
+        return Effect.andThen(
+          Effect.sync(life.check),
+          Effect.die(new Error(`program ${parts.name}: a message ended no step`)),
+        );
       }
 
       switch (last._tag) {
@@ -651,10 +655,13 @@ export const bootLife = (
           id,
           message: json,
           metadata: timer.metadata ?? source ?? {},
+          due: { ref: timer.ref, states: live.getState().states },
         });
         if (
           live.getState().finished !== undefined ||
-          !live.getState().timers?.some((t) => t.ref === timer.ref)
+          !live.getState().timers?.some((t) => t.ref === timer.ref) ||
+          // The guard may have held it for long, and the clock may have been set back since. A timer comes once, so it stays set.
+          (yield* Clock.currentTimeMillis) < timer.at
         )
           return shown;
         const skip = !allowed;
@@ -716,9 +723,18 @@ export const bootLife = (
           }
           const retry = retries.shift();
           if (retry !== undefined) {
-            if (guard && !(yield* guard.handoff(retry.cmd.request, retry.cmd.request.source)))
-              continue;
-            const failure = yield* retry.run;
+            const { request } = retry.cmd;
+            const { id, source } = request;
+            if (guard && !(yield* guard.handoff(request, source))) continue;
+            // The step that handed this off is over, so its delivery and its sender come from the request.
+            const failure = yield* retry.run.pipe(
+              Effect.provideService(Step, { id, metadata: source ?? {} }),
+              Effect.provideService(SelfKey, {
+                ...lived.self,
+                ...(source && { source }),
+                delivery: id,
+              }),
+            );
             if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
             continue;
           }

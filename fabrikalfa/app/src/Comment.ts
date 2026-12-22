@@ -5,7 +5,6 @@ import { Effect, type Layer, Match, Schema } from "effect";
 import * as BotWrite from "./BotWrite.ts";
 import { CommentWritten, type Record } from "./Record.ts";
 import { RequestId } from "./RequestId.ts";
-import * as Target from "./Target.ts";
 
 export const Wanted = Schema.TaggedStruct("CommentOnIssue", {
   request: RequestId,
@@ -31,6 +30,13 @@ export type Response =
     };
 
 /**
+ * The status of a comment's answer, from its kept result.
+ *
+ * @category models
+ */
+export const codeOf = (result: Result) => (result._tag === "Posted" ? 200 : 502);
+
+/**
  * Posts one issue comment through `BotWrite.run`: its start kept on the issue's target stream, then the post over `host`, then its result.
  *
  * @category writes
@@ -44,10 +50,6 @@ export const post = <R>(
   BotWrite.run({
     asking,
     operation: "comment",
-    target: Target.Target.cases.Numbered.make({
-      repository: asking.repository,
-      number: wanted.on.number,
-    }),
     host,
     call: CodeHost.CommentWriter.use((writer) =>
       writer.write(Write.Write.comment(new Comment.OnIssue({ id: wanted.on }), wanted.text)),
@@ -84,7 +86,7 @@ export const post = <R>(
         Unsaved: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Unrecorded: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Done: ({ result, records: kept }): Response => ({
-          code: result._tag === "Posted" ? 200 : 502,
+          code: codeOf(result),
           records: kept,
         }),
       }),

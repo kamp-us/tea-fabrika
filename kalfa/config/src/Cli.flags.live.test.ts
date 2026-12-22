@@ -2,7 +2,7 @@
 // reads `flags` from `@kalfa/config/Cli` (ticket 2055), so it lives beside the other flag laws; V1 to V17 are in
 // SettingGroup.live.test.ts and draw the same groups, from SettingGroup.live.test-support.ts.
 import { describe, expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Option, Schema } from "effect";
 import * as Command from "effect/cli/Command";
 import * as CommandSpec from "effect/cli/CommandSpec";
