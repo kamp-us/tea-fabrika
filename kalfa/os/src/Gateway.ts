@@ -12,7 +12,7 @@ import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
-import { access, storage, strict } from "./ProjectFile.ts";
+import { access, type ConnectionFailed, storage, strict } from "./ProjectFile.ts";
 import { projectShares } from "./ProjectShares.ts";
 import { access as permissions } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -130,6 +130,8 @@ export const projectHost = Effect.fnUntraced(function* (
       .pipe(Effect.mapError(storage));
     return ready;
   });
+  const prepared = (_key: Prepared["key"]): Effect.Effect<Prepared, ConnectionFailed> =>
+    Effect.die(new Error("prepared is not built"));
   const current = Effect.fnUntraced(function* (key: Prepared["key"]) {
     const row = (yield* history(registry)).find((entry) => entry.id === EntryId.make(key));
     if (!row) return yield* access();
@@ -398,6 +400,7 @@ export const projectHost = Effect.fnUntraced(function* (
     root,
     project,
     register,
+    prepared,
     current,
     authenticate,
     submit,
