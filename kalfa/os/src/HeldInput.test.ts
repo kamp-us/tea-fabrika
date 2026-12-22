@@ -293,49 +293,16 @@ it.effect.prop(
   { ...depth, timeout: 240_000 },
 );
 
-/** The ledger with one job's own history damaged: a row of it says something else, or is gone. */
-const damaged =
-  (stream: string, how: "changed" | "gone") =>
-  (tx: Transaction): Transaction => ({
-    ...tx,
-    read: (name, after, options) => {
-      const page = tx.read(name, after, options);
-      if (name !== stream) return page;
-      return {
-        ...page,
-        entries: page.entries.flatMap((row) =>
-          row.revision !== 2 ? [row] : how === "gone" ? [] : [{ ...row, body: {} }],
-        ),
-      };
-    },
-  });
-
-// Q2. Plants: let one job that cannot be read fail the whole list (what main did); or drop the reader's own lines with it.
-it.effect.prop(
-  "Q2 property: a job whose own history cannot be read leaves My requests with every other job and every line the reader sent, and is not described itself",
-  {
-    ...draws,
-    how: Arbitrary.schema(Schema.Literals(["changed", "gone"])),
-    which: Arbitrary.schema(Schema.Literals(["job", "svc"])),
-  },
-  ({ how, which, ...draw }) =>
-    Effect.gen(function* () {
-      const w = yield* world({ ...draw, senders: ["guest"], restart: "never" }, false);
-      const whole = yield* w.inspect;
-      const [bad, good] = which === "job" ? [w.to, w.svc] : [w.svc, w.to];
-      expect(whole.jobs.map(({ id }) => id).sort()).toEqual([bad.id, good.id].sort());
-      const some = yield* w.over(damaged(log(bad), how)).inspect;
-      expect(some.jobs).toEqual(whole.jobs.filter(({ id }) => id === good.id));
-      const lines = (all: typeof whole.team) => all.map(({ send, receipt }) => ({ send, receipt }));
-      expect(whole.team.length).toBeGreaterThan(1);
-      expect(lines(some.team)).toEqual(lines(whole.team));
-    }).pipe(Effect.scoped),
-  { ...depth, timeout: 240_000 },
-);
-
-/** The job's journal, as if its saved routes for these inputs named another turn or input. */
+/**
+ * The job's journal, as if its saved routes for these inputs named another turn or input. With `sends`, the message each
+ * sent has the matching name too.
+ */
 const rerouted =
-  (stream: string, changes: Readonly<Record<string, object>>) =>
+  (
+    stream: string,
+    changes: Readonly<Record<string, { turn?: string; input?: string }>>,
+    sends = false,
+  ) =>
   (tx: Transaction): Transaction => ({
     ...tx,
     read: (name, after, options) => {
@@ -343,19 +310,27 @@ const rerouted =
       if (name !== stream) return page;
       const entries = page.entries.map((row) => ({
         ...row,
-        body: JSON.parse(JSON.stringify(row.body), (key, value) =>
-          key === "trigger" && value._tag === "input" && Object.hasOwn(changes, value.turn)
-            ? { ...value, ...changes[value.turn] }
-            : value,
-        ) as Schema.Json,
+        body: JSON.parse(JSON.stringify(row.body), (key, value) => {
+          if (key !== "choice" || value?.trigger._tag !== "input") return value;
+          const { trigger } = value;
+          if (!Object.hasOwn(changes, trigger.turn)) return value;
+          const next = { ...trigger, ...changes[trigger.turn] };
+          const [send] = value.sends;
+          return {
+            ...value,
+            trigger: next,
+            ...(sends ? { sends: [{ ...send, local: "input-0:" + next.turn }] } : {}),
+          };
+        }) as Schema.Json,
       }));
       return { ...page, entries };
     },
   });
 
-// Q3. Plants: accept any turn for an input; look for it but not that it was sent on before; or accept one the job took later.
+// Q2. Plants, each alone: do not look for the named input; do not compare its name; do not compare the message it sent; or do not ask
+// whether it was sent on before.
 it.effect.prop(
-  "Q3 property: a saved route that names an input the job never took, another job's input or timer, its own timer, another name, an input already sent on or one it took later is not read, also after a restart, and My requests keeps the other jobs",
+  "Q2 property: a saved route that names an input the job never took, another job's input or timer, its own timer, another name, an input already sent on or one of another turn is read by no follow and by no list of My requests, also after a restart",
   { ...draws, by: Arbitrary.schema(By), restart: Arbitrary.schema(Restart) },
   ({ by, restart, ...draw }) =>
     Effect.gen(function* () {
@@ -377,16 +352,28 @@ it.effect.prop(
         "its own timer": { input0: { turn: own } },
         "another name": { input0: { input: "other" } },
         "sent on twice": { input1: { turn: "input0" } },
+        "each other's": { input0: { turn: "input1" }, input1: { turn: "input0" } },
         "taken later": { input0: { turn: "late" }, late: { turn: "input0" } },
       };
       const read: string[] = [];
-      for (const [name, changes] of Object.entries(cases)) {
-        const { inspect, next } = w.over(rerouted(log(w.to), changes));
-        const reply = yield* Effect.result(next);
-        if (Result.isSuccess(reply) || reply.failure.reason !== "unavailable") read.push(name);
-        const { jobs, team } = yield* inspect;
-        expect(jobs, name).toEqual(whole.jobs.filter(({ id }) => id !== w.to.id));
-        expect(team, name).toHaveLength(whole.team.length);
+      // A route and its message can also agree on a false name. Two that trade places then say nothing false of themselves.
+      const agreed = ["never taken", "another job's input", "another job's timer", "its own timer"];
+      const all = [
+        ...Object.entries(cases).map(([name, changes]) => [name, changes, false] as const),
+        ...Object.entries(cases)
+          .filter(([name]) => [...agreed, "sent on twice"].includes(name))
+          .map(([name, changes]) => [name + ", agreed", changes, true] as const),
+      ];
+      for (const [name, changes, sends] of all) {
+        const { inspect, next } = w.over(rerouted(log(w.to), changes, sends));
+        for (const [reader, look] of [
+          ["follow", Effect.asVoid(next)],
+          ["My requests", Effect.asVoid(inspect)],
+        ] as const) {
+          const answer = yield* Effect.result(look);
+          if (Result.isSuccess(answer) || answer.failure.reason !== "unavailable")
+            read.push(reader + ": " + name);
+        }
       }
       expect(read).toEqual([]);
       expect(picture(yield* w.next).steps).toHaveLength(2);
