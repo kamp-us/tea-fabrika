@@ -32,7 +32,7 @@ const oneOf = <const A extends readonly string[]>(...all: A) =>
 
 const project = ProjectId.make("7c0c8a5e-6a5e-4a37-9a51-a2d35e3f0b11");
 const day = 86_400_000;
-const path = "/Users/ada/Library/Keychains/login.keychain-db";
+const path = "/Users/<name>/Library/Keychains/login.keychain-db";
 const made = async (hostname: string, days = 728, id: string = project) =>
   (await makeAuthority({ project: id, hostname, expires: Date.now() + days * day })).cert;
 
