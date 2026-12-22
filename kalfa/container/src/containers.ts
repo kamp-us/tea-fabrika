@@ -3,7 +3,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as Answers from "./internal/answers.ts";
 import type { Computer } from "./internal/computer.ts";
-import { asRoot, guest, prove } from "./internal/guest.ts";
+import { asAgent, asRoot, guest, prove } from "./internal/guest.ts";
 import { runner } from "./internal/tool.ts";
 import {
   type Containers,
@@ -161,10 +161,17 @@ export const makeWith = (
         )
       )
         return yield* no("mounted", "what the container was created with");
-      // The first program may come before the container is ready for one.
+      // The first program may come before the container is ready for one. All its tries share one limit of time.
       yield* ran(asRoot(name, ["/usr/bin/chown", "--no-dereference", "1000:1000", HOME])).pipe(
         Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 20 }),
+        Effect.timeoutOrElse({
+          duration: time,
+          orElse: () => no("failed", "the container's first program took too long"),
+        }),
       );
+      // A program may have closed its home, and that stays on the volume. Only the owner may open it, which root is not.
+      // The mode of the folder itself does not matter for that: only the way to it has to be open, and that is `/`.
+      yield* ran(asRoot(name, asAgent("/", ["/usr/bin/chmod", "u+rwx", HOME])));
       return yield* prove(name, network.ipv4Gateway, run, computer);
     });
 

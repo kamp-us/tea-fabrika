@@ -25,7 +25,7 @@ export const asRoot = (name: string, args: ReadonlyArray<string>) => [
 ];
 
 /** The one way to the agent's user. `exec --user` alone would leave a way back to root's rights. */
-const asAgent = (folder: string, args: ReadonlyArray<string>) => [
+export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
   "/usr/bin/setpriv",
   "--reuid=1000",
   "--regid=1000",
@@ -71,7 +71,7 @@ const SHARED = /^\S+ \S+ (?:virtiofs|9p|fuse\S*) /m;
  */
 const CONNECT = `port=$1; shift
 for a; do
-  { m=$(/usr/bin/timeout 4 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$0/$1" && read -r -t 1 x <&3 && echo "$x"' "$a" "$port" 2>&1)
+  { m=$(/usr/bin/timeout 4 /usr/bin/bash --norc -c 'exec 3<>"/dev/tcp/$0/$1" && read -r -t 1 x <&3 && echo "$x"' "$a" "$port" 2>&1)
     printf '%s %s\\n' "$a" "\${m//$'\\n'/ }"; } &
 done
 wait`;
@@ -108,10 +108,12 @@ export const prove = Effect.fn("container.prove")(function* (
           : no(code === GONE ? "rules" : "failed", `a probe of the start test ended with ${code}`),
       ),
     );
-  const agent = (...args: ReadonlyArray<string>) => asAgent("/", args);
+  // Bash reads `~/.bashrc` even for one command, if its input is a socket, and a program may have left one.
+  const shell = (...args: ReadonlyArray<string>) =>
+    asAgent("/", ["/usr/bin/bash", "--norc", "-c", ...args]);
   const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
 
-  const rights = yield* probe(asRoot(name, agent("/usr/bin/bash", "-c", LOOK)));
+  const rights = yield* probe(asRoot(name, shell(LOOK)));
   if (!RIGHTS.every((line) => line.test(rights)) || SHARED.test(rights))
     return yield* no("rights", "read as the agent's user");
   const writable = [...rights.matchAll(/^writable (.*)$/gm)].map(([, place = ""]) => place);
@@ -130,10 +132,7 @@ export const prove = Effect.fn("container.prove")(function* (
     to: ReadonlyArray<string>,
   ) {
     const out = yield* probe(
-      asRoot(name, [
-        ...first,
-        ...agent("/usr/bin/bash", "-c", CONNECT, "connect", String(port), ...to),
-      ]),
+      asRoot(name, [...first, ...shell(CONNECT, "connect", String(port), ...to)]),
     );
     return new Map(
       out.split("\n").map((line) => {
@@ -155,7 +154,7 @@ export const prove = Effect.fn("container.prove")(function* (
   if (load.code !== 0) return yield* no("rules", `not loaded: ${load.stderr}`);
 
   const remove = `/usr/sbin/nft delete table inet ${table} 2>&1; echo "ended $?"`;
-  const removed = yield* probe(asRoot(name, [...gate, ...agent("/usr/bin/bash", "-c", remove)]));
+  const removed = yield* probe(asRoot(name, [...gate, ...shell(remove)]));
   if (/^ended 0$/m.test(removed)) return yield* no("rights", "the agent's user removed the rules");
   // A program that did not start ends with 126 or 127. nft 1.0.9 says "Operation not permitted" and ends with 1. Of nft
   // 1.1.3 in Apple's guest only an end other than 0 is known, so any other end and a few more words count too.
@@ -182,6 +181,9 @@ export const prove = Effect.fn("container.prove")(function* (
 /** The options of a command that mean the same inside a guest. */
 const CARRIED = new Set(["stdin", "stdout", "stderr", "killSignal", "forceKillAfter"]);
 
+/** `env`, which starts every program, takes such a name for a variable, and the next word for the program. */
+const NAMED = "a guest's program cannot have = in its name";
+
 /** A guest, for a start whose rules `prove` tested. */
 export const guest = (
   name: string,
@@ -194,31 +196,36 @@ export const guest = (
   const start = (folder: string, args: ReadonlyArray<string>) =>
     asRoot(name, ["/usr/bin/bash", "-c", GATE, table, ...asAgent(folder, args)]);
   return {
-    spawner: ChildProcessSpawner.make((command) => {
-      const refuse = (description: string) =>
-        PlatformError.badArgument({ module: "Guest", method: "spawn", description });
-      if (closed()) return refuse("the guest's scope has closed");
-      if (!ChildProcess.isStandardCommand(command))
-        return refuse("a guest starts one program at a time, not a pipe");
-      const { cwd, ...options } = command.options;
-      const other = Object.entries(options).find(
-        ([key, value]) => value !== undefined && !CARRIED.has(key),
-      );
-      if (other) return refuse(`a guest's program cannot be given ${other[0]}`);
-      if (!command.args.every(Predicate.isString))
-        return refuse("a guest's program cannot be given a secret argument");
-      return outer.spawn(
-        ChildProcess.make(tool, start(cwd ?? HOME, [command.command, ...command.args]), {
-          forceKillAfter,
-          ...options,
-        }),
-      );
-    }),
+    spawner: ChildProcessSpawner.make((command) =>
+      Effect.suspend(() => {
+        const refuse = (description: string) =>
+          PlatformError.badArgument({ module: "Guest", method: "spawn", description });
+        if (closed()) return refuse("the guest's scope has closed");
+        if (!ChildProcess.isStandardCommand(command))
+          return refuse("a guest starts one program at a time, not a pipe");
+        if (command.command.includes("=")) return refuse(NAMED);
+        const { cwd, ...options } = command.options;
+        const other = Object.entries(options).find(
+          ([key, value]) => value !== undefined && !CARRIED.has(key),
+        );
+        if (other) return refuse(`a guest's program cannot be given ${other[0]}`);
+        if (!command.args.every(Predicate.isString))
+          return refuse("a guest's program cannot be given a secret argument");
+        return outer.spawn(
+          ChildProcess.make(tool, start(cwd ?? HOME, [command.command, ...command.args]), {
+            forceKillAfter,
+            ...options,
+          }),
+        );
+      }),
+    ),
     read: (args, limit, stdin) =>
       Effect.suspend(() =>
         closed()
           ? new Refused({ reason: "failed", detail: "the guest's scope has closed" })
-          : run(start(HOME, args), stdin ? { limit, stdin } : { limit }),
+          : args[0].includes("=")
+            ? new Refused({ reason: "failed", detail: NAMED })
+            : run(start(HOME, args), stdin ? { limit, stdin } : { limit }),
       ).pipe(
         Effect.flatMap(({ code, stdout }) =>
           code === 0

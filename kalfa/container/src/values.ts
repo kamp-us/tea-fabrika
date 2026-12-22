@@ -9,18 +9,28 @@ export const HOME = "/session";
 
 const pattern = (regex: RegExp) => Schema.String.check(Schema.isPattern(regex));
 
+/** A key that a network's label may have, up to 63 characters, but none of the tool's own marks. */
+const KEY =
+  /^(?=.{1,63}$)(?!com\.apple\.container\.)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+
 /** What one container is made from. Its container, volume and network all have the one name and the same labels. */
 export const Spec = Schema.Struct({
-  /** Also the container's host name, so at most 63 characters. */
-  name: pattern(/^[a-z0-9][a-z0-9-]{0,62}$/),
-  /** What marks the three as ours. A name in use without every one of these is never touched. */
-  labels: Schema.Record(
-    pattern(/^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$/),
-    pattern(/^\P{Cc}{0,512}$/u),
-  ).check(
-    Schema.makeFilter((labels) => Object.keys(labels).length > 0 && !(SETUP in labels), {
-      expected: `at least one label, and none named ${SETUP}`,
-    }),
+  /** Also the container's host name, so at most 63 characters. The tool takes no shorter name than this for all three. */
+  name: pattern(/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/),
+  /**
+   * What marks the three as ours. A name in use without every one of these is never touched, so each has to come back
+   * from the tool as it was given. The tool cuts a container's label at every `=`, even at the end, and may not see one
+   * with an accent on it. So a value is printable ASCII without `=`, and never empty.
+   */
+  labels: Schema.Record(Schema.String, pattern(/^[ -<>-~]{1,512}$/)).check(
+    // The keys are checked here, since a record passes over a key that its own schema of keys does not take.
+    Schema.makeFilter(
+      (labels) => {
+        const keys = Object.keys(labels);
+        return keys.length > 0 && keys.every((key) => KEY.test(key) && key !== SETUP);
+      },
+      { expected: `at least one label, each with a key the tool takes, and none named ${SETUP}` },
+    ),
   ),
   /** The image's local name and its digest, as `name@sha256:...`. An image is never pulled. */
   image: pattern(/^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$/),
@@ -36,7 +46,7 @@ export type Spec = typeof Spec.Type;
 /** How the container tool is run. */
 export interface Settings {
   readonly tool: string;
-  /** The longest one command of the tool may take. */
+  /** The longest one command of the tool may take, and the longest wait for a started container's first program. */
   readonly time: Duration.Duration;
   /** The most bytes one answer of the tool may hold. */
   readonly bytes: number;
@@ -99,7 +109,7 @@ export interface Guest {
   readonly [tested]: true;
   /**
    * Starts a program inside. It takes `cwd`, the standard streams and the kill options, and refuses any other option:
-   * an environment variable would show in the process list. Ending the program's scope ends this computer's side
+   * an environment variable would show in the process list. So a program's name has no `=` in it. Ending the program's scope ends this computer's side
    * alone. The program inside may go on until the guest's own scope closes, and so may one a read gave up on.
    */
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];

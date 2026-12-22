@@ -34,7 +34,23 @@ const program = Effect.gen(function* () {
 | `remove(spec)` | Deletes the container, then the volume with its files, then the network. Run it again after a crash.    |
 
 In one process these wait for each other on one name, and an open guest holds its name until its scope closes. So do not
-open one name twice in one scope. Two processes do not wait: the later open stops the earlier one's guest.
+open one name twice in one scope. Two processes do not wait. The later open stops the earlier one's guest, and when the
+earlier guest's scope closes, that stops the later one's container.
+
+A label marks what is yours, so it has to come back from the tool as you gave it. A value is printable ASCII without `=`
+and is not empty. A key has up to 63 lowercase letters, digits and dashes, in parts with dots between them, and does not
+start with `com.apple.container.`. A spec with any other label is refused with `failed` before a command runs.
+
+### How long a call takes
+
+Each command of the tool has the `time` setting, 30 seconds unless you give another, and then up to 3 seconds to be
+killed. A started container's first program is tried again until it runs, for the same time in all.
+
+- **On a tool that hangs,** `find`, `make` and `remove` end within 33 seconds of the hang. An `open` ends within 66, since
+  it then stops the container, which may hang too. So may the stop when a guest's scope closes: 33 seconds.
+- **On a tool that is slow but answers,** the limits add up. An open runs at most 30 commands, and that many only where it
+  makes the container twice: 15 minutes if each takes just under its time. `make` runs at most 8, and `remove` 6.
+- **Waiting for a name has no limit.** It ends when the guest that holds it ends.
 
 ## The image
 
@@ -48,7 +64,8 @@ container image inspect example/agent:1
 ## What a refusal means
 
 A refused open started no program of yours. If it had started the container, it stopped it again. The error's `detail`
-says what was seen.
+says what was seen. The files stay on the volume through every refusal but `lost`, so never `remove` a container to get
+past another one.
 
 | Reason      | What to do                                                                                                                  |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -85,20 +102,30 @@ that time, says one random word and reads nothing. An open takes a few seconds, 
   other and from this computer's files. They hide nothing from that account.
 - **Where a program can write:** `/session`, `/tmp` and `/dev/shm`, and Linux's message queues in `/dev/mqueue`. Only
   `/session` is kept. Everything else is read-only, `/run` too, since root's programs ask a socket there who a user is.
-  Each open looks for any other place and refuses with `rights` if there is one.
+  Each open looks for any other file or folder and refuses with `rights` if there is one. It does not look in `/proc`, or
+  at character devices such as `/dev/null`.
+- **What a program leaves in `/session` does not stop the next open.** If it took its own right to write there, the open
+  gives that back and leaves the files alone. A full volume opens too, and the next program can delete something.
 - **Ending a program's caller does not end the program.** It may run on inside until the guest's scope closes, which
   stops the container.
 - **A stop can fail when a guest's scope closes.** That is a warning in the log, not an error to the caller. Programs that
   run may then go on inside, behind the same rules, until the next `open` or `remove` of that name. The guest starts no
   new one.
-- **Give a secret over stdin.** An argument shows in the process list, so the package refuses environment variables.
+- **Give a secret over stdin.** An argument shows in the process list, so the package refuses environment variables, and a
+  program with `=` in its name, which would become one.
 
 ## Tests
 
 The plain tests run a scripted command. They prove order, refusals and arguments. The integration file runs the
 package's own code in a real Linux container, through a stand-in that turns the tool's arguments into Docker's. That says
-nothing about Apple's tool. On a Mac, run the same file with the real one:
+nothing about Apple's tool. On a Mac, run the same file with the real one. 11 laws pass there and 1 is skipped, whose
+title says that it is for the stand-in alone:
 
 ```sh
 KALFA_CONTAINER_TOOL=container pnpm exec vitest run --config vitest.integration.config.ts
 ```
+
+- **For the stand-in alone:** a network taken from under a stopped container. Docker allows that and Apple's tool refuses
+  it, which the law beside it checks. What can happen there runs on both: the container is gone, then the network is gone or
+  made anew.
+- **For Apple's tool alone:** a full volume. Docker's volumes have no size.
