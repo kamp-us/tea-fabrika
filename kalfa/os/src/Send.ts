@@ -41,6 +41,7 @@ import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
 export { ScriptHost };
+import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { isMention, stamped } from "./Writers.ts";
@@ -853,11 +854,13 @@ export function commands(
     }),
   });
   const inspect = inspection(ledger, computer, senders, executable);
+  const starts = startReader(ledger, computer, senders, executable);
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       limit: computer.messageBytes,
       rooms,
       inspect,
+      starts,
       control: rooms
         ? (issuer, line, mode, ask) =>
             Effect.flatMap(
@@ -1020,6 +1023,7 @@ export function commands(
     sendFrom,
     find,
     inspect,
+    starts,
     lookup,
     step,
     follow,

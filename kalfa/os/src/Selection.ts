@@ -1,4 +1,11 @@
-import { check, type Fault, type LineHost, type Range, type Selected } from "@kalfa/fabsh";
+import {
+  check,
+  type checkPaths,
+  type Fault,
+  type LineHost,
+  type Range,
+  type Selected,
+} from "@kalfa/fabsh";
 import type { Visible } from "@kalfa/fabsh/terminal";
 import { Entry, TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
@@ -20,7 +27,13 @@ const Source = Schema.Struct({
   version: ProgramVersion,
 });
 export const Evidence = Schema.Struct({ source: Source, read: Read });
-type Resolved = Selected & typeof Evidence.Type & { readonly program?: Program.Any };
+type Resolved = Selected &
+  typeof Evidence.Type & {
+    readonly program?: Program.Any;
+    readonly paths?: Parameters<typeof checkPaths>[0];
+    /** This pack entry is a script, even when its checked paths did not arrive. */
+    readonly script?: true;
+  };
 const valid = Schema.is(Entry.fields.name);
 const invalid = () => new TreeRefused({ reason: "invalid" });
 
@@ -114,7 +127,7 @@ const inspect = Effect.fnUntraced(function* (
   if (!current || current.room !== read.room || current.version !== entry.id)
     return yield* mismatch();
 
-  return { source, read, declaration: current.declaration };
+  return { source, read, declaration: current.declaration, paths: current.paths };
 });
 export function selection(options: Fabsh, tree: Tree["Service"], base: string, line: Submission) {
   const programs = new Map<string, Resolved>();
@@ -132,11 +145,14 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
       const { source, read } = choice;
       let program: Program.Any | undefined;
       let declaration: Program.Declaration;
+      let paths: Resolved["paths"];
       if (choice.inspection) {
         const { pack, inspection } = choice;
         if (inspection._tag === "script") {
           if (!options.script) return yield* mismatch();
-          declaration = yield* options.script(inspection);
+          const described = yield* options.script(inspection);
+          if ("paths" in described) ({ declaration, paths } = described);
+          else declaration = described;
         } else {
           const loaded = yield* pack.resolve(inspection).pipe(Effect.provideService(Tree, tree));
           if (loaded.name !== source.registration || loaded.version !== source.version)
@@ -145,7 +161,7 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
           declaration = loaded.declaration;
         }
       } else {
-        declaration = choice.declaration;
+        ({ declaration, paths } = choice);
       }
       const inspected = Program.inspect(declaration);
       if (Result.isFailure(inspected) || inspected.success.name !== name)
@@ -156,6 +172,8 @@ export function selection(options: Fabsh, tree: Tree["Service"], base: string, l
         read,
         declaration,
         ...(program ? { program } : {}),
+        ...(paths ? { paths } : {}),
+        ...(choice.inspection?._tag === "script" ? { script: true } : {}),
         version: source.version,
         ...(origin ? { origin } : {}),
       });

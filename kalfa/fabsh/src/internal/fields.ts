@@ -2,6 +2,7 @@ import { Duration, Option, Predicate, Result, Schema, SchemaAST } from "effect";
 
 import { Value } from "../Syntax.ts";
 import { fault } from "./location.ts";
+import { once } from "./programs.ts";
 
 export type Field = Schema.Codec<unknown, unknown>;
 
@@ -38,9 +39,10 @@ export type Step = typeof Step.Type;
 
 type Shape = "actor" | "program" | "step" | "duration" | "number" | "text";
 
-export function shapesOf(field: Field): ReadonlySet<Shape> {
+export const shapesOf = (field: Field) => shapes(SchemaAST.toType(field.ast));
+const shapes = once((type: SchemaAST.AST): ReadonlySet<Shape> => {
   const shapes = new Set<Shape>();
-  const pending = [SchemaAST.toType(field.ast)];
+  const pending = [type];
   const seen = new Set<SchemaAST.AST>();
   while (pending.length > 0) {
     const ast = pending.pop();
@@ -69,7 +71,7 @@ export function shapesOf(field: Field): ReadonlySet<Shape> {
     }
   }
   return shapes;
-}
+});
 
 const DurationSchema = Schema.Duration.ast.run;
 const durationWord = /^(\d+)(sec|min)$/u;

@@ -470,6 +470,11 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   The program declares events and final answers separately. Accepting a fix does not promise a push
   ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
   [3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
+  The checker refuses a script when it finds no route from its `fix` input to the promised result. A route
+  whose steps can each happen, but not all in one run, can still pass. So an
+  accepted fix does not always work. In drawn scripts of one and two levels, 10 of 87,850 accepted fixes were dead.
+  At three levels it was 8 of 2,845, a small sample. [4183](https://github.com/kamp-us/tea-fabrika/issues/4183) closes
+  this gap.
 - Landing names a planner, builder and reviewer. Review requires an independent reviewer identity and refuses
   an agent that builds in that room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
 
@@ -593,6 +598,13 @@ a project ticket and need no provider argument. An outside issue is brought into
 - fabsh prints a flow's worst case in one line when the flow starts. It counts automatic rounds before the next
   question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask.
   The count must include loops inside the called scripts.
+- One check of a script does a fixed amount of work, counted in steps and not in time, so a script passes or fails
+  alike on every computer. A script that needs more is refused as too large. The proof of the worst case has a part of
+  its own: when that runs out, only the printed count is `unknown`, and everything else is still checked.
+- The prompt makes the same check as the room before it saves a start, with the roles the line names. What the room
+  would refuse is answered there. If a saved line is still refused later, the start is refused and the room goes on.
+  The runner cannot deliver a line on a borrowed process yet, so a start with such a line, in its own script or in any
+  script it calls, is refused there too, before its worst case is printed.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.
