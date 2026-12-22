@@ -2,8 +2,9 @@ import type { Process, Program } from "@kalfa/program";
 import { Result, Schema, SchemaAST } from "effect";
 
 import { Target, type Range, type SourceHandle, type Start, type Text } from "../Syntax.ts";
-import { limits, samePublishers, type Allowance, type Hop } from "./cycles.ts";
+import { type Answer, limits, samePublishers, type Allowance, type Hop } from "./cycles.ts";
 import { fault } from "./location.ts";
+import { attains, type Flow, type Trigger } from "./replay.ts";
 import {
   conflict,
   fits,
@@ -340,8 +341,13 @@ function answerCount(answers: Answers) {
   return count;
 }
 
-function finalAnswer(id: string, name: string, final: boolean, emission?: Emission) {
-  if (final) return { producer: id, turns: new Map([[event(id, name), 1]]) };
+function finalAnswer(
+  id: string,
+  name: string,
+  final: boolean,
+  emission?: Emission,
+): Answer | undefined {
+  if (final && !emission) return { producer: id, turns: new Map([[event(id, name), 1]]) };
   // Keep a winning turn only when its producer accounts for the whole event.
   if (emission?.answers.size === 1 && emission.total === answerCount(emission.answers)) {
     for (const [producer, turns] of emission.answers) return { producer, turns };
@@ -355,13 +361,66 @@ interface Emission {
   readonly publishers: readonly string[] | undefined;
 }
 type Emissions = Map<string, Map<string, Emission>>;
+// The most times a script can say one event while it has said an earlier one at most `most` times.
+// With `again`, count only between two sayings of the earlier one, when any cap may already be spent.
+type Within = (earlier: string, event: string, most: number, again?: boolean) => number;
+type Orders = Map<string, Within>;
+
+function orderOf(active: readonly Active[], ids: readonly string[], orders: Orders): Within {
+  const saying = (name: string) =>
+    active.filter(({ route: { target } }) => "event" in target && target.event.text === name);
+  return (earlier, event, most, again = false) => {
+    // How often a source can speak before some line of it has said the earlier event too often.
+    const turnsOf = (trigger: Pick<Route, "source" | "event">, to?: Route) => {
+      let turns = Infinity;
+      for (const { route: from } of saying(earlier)) {
+        if (from.source !== trigger.source || Target.guards.ending(from.target)) continue;
+        const { limit, otherwise } = from;
+        let before = most;
+        if (limit && refillKey(from) !== keyOf(from)) {
+          if (again) before = otherwise && !limit.refill ? most : Infinity;
+          else if (!otherwise) before = most < limit.remaining ? most : Infinity;
+          else before = limit.refill ? Infinity : most + limit.remaining;
+        }
+        if (from.event !== trigger.event)
+          before =
+            orders.get(ids[trigger.source]!)?.(from.event, trigger.event, before, again) ??
+            Infinity;
+        // In the turn that says it once too often, the lines above still speak first.
+        else if (to && (again || (!Target.guards.ending(to.target) && to.line < from.line)))
+          before++;
+        turns = Math.min(turns, before);
+      }
+      return turns;
+    };
+    let times = 0;
+    for (const { route: to, maximum } of saying(event)) {
+      let turns = turnsOf(to, to);
+      const { limit, otherwise } = to;
+      if (limit && otherwise) turns -= again ? 0 : limit.remaining;
+      else if (limit && refillKey(to) !== keyOf(to)) {
+        const refills = limit.refill ? turnsOf(limit.refill) : 0;
+        const cap = (again ? limit.count : limit.remaining) + refills * limit.count;
+        turns = Math.min(turns, cap);
+      }
+      times += Math.max(0, Math.min(turns, maximum));
+    }
+    return times;
+  };
+}
+interface Active {
+  readonly route: Route;
+  readonly maximum: number;
+}
+
 interface Contribution extends Emission {
   readonly live: number;
   readonly from: string;
   readonly range: Range;
+  readonly cause: Answer | undefined;
 }
 
-function summarize(owner: string, lines: readonly Contribution[]): Emission {
+function summarize(owner: string, last: string, lines: readonly Contribution[]): Emission {
   const before = new Map<string, Prefix>();
   const answers: Answers = new Map();
   let ordinary = 0;
@@ -369,8 +428,15 @@ function summarize(owner: string, lines: readonly Contribution[]): Emission {
     ordinary += line.live - answerCount(line.answers);
     for (const [producer, turns] of line.answers)
       for (const [turn, count] of turns) addAnswer(answers, producer, turn, count);
-    if (line.total > line.live) addAnswer(answers, owner, line.from, line.total - line.live);
     for (const [key, prefix] of line.before) before.set(key, prefix);
+  }
+  const live = ordinary + answerCount(answers);
+  const terminal = lines.filter((line) => line.total > line.live);
+  // One name for this last turn, whichever event of it a caller hears.
+  for (const { cause, from, live, total } of terminal) {
+    const [turn, ...rivals] = cause?.turns.keys() ?? [];
+    const known = cause && turn !== undefined && !rivals.length;
+    addAnswer(answers, known ? cause.producer : last, known ? turn : from, total - live);
   }
   const total = ordinary + answerCount(answers);
   for (const [key, prefix] of before) {
@@ -378,11 +444,7 @@ function summarize(owner: string, lines: readonly Contribution[]): Emission {
     for (const line of lines) count += line.before.get(key)?.count ?? line.total;
     before.set(key, { count: Math.min(total, count), range: prefix.range });
   }
-  const terminal = lines.find((line) => line.total > line.live);
-  if (terminal) {
-    const live = total - Math.max(...answers.get(owner)!.values());
-    before.set(owner, { count: live, range: terminal.range });
-  }
+  if (terminal[0]) before.set(owner, { count: live, range: terminal[0].range });
   const first = lines[0]?.publishers;
   const publishers =
     first && lines.every((line) => samePublishers(first, line.publishers))
@@ -429,16 +491,22 @@ function activeRoutes(
   ids: readonly string[],
   saved: ReadonlyMap<number, number> | undefined,
   emissions: Emissions,
+  orders: Orders,
 ) {
   const slot = (i: number) => ids.indexOf(ids[i]!);
   const bound = routes.map((r) => {
-    const refill = r.limit?.refill;
-    const limit = r.limit && {
-      ...r.limit,
-      remaining: saved?.get(r.line) ?? r.limit.count,
-      ...(refill ? { refill: { ...refill, source: slot(refill.source) } } : {}),
+    const source = slot(r.source);
+    if (!r.limit) return { ...r, source };
+    const { count, refill: named } = r.limit;
+    const refill = named && { ...named, source: slot(named.source) };
+    // A producer says nothing after its final answer, so that answer never refills a line on another of its events.
+    const spent = refill?.final && refill.source === source && refill.event !== r.event;
+    const limit = {
+      count,
+      remaining: saved?.get(r.line) ?? count,
+      ...(refill && !spent ? { refill } : {}),
     };
-    return { ...r, source: slot(r.source), ...(limit ? { limit } : {}) };
+    return { ...r, source, limit };
   });
   const endings = endingsOf(bound);
   const available = new Map<string, number>();
@@ -450,11 +518,35 @@ function activeRoutes(
     supply(r, singleUse(r));
     if (r.limit?.refill) supply(r.limit.refill, r.limit.refill.final);
   }
+  // A child's own earlier event can end this script before it hears a later one.
+  const first = survivingRefills(bound, endings, available);
+  for (const { source, event } of bound.flatMap((r) => [
+    r,
+    ...(r.limit?.refill ? [r.limit.refill] : []),
+  ])) {
+    const within = orders.get(ids[source]!);
+    if (!within) continue;
+    for (const { source: other, event: earlier } of bound) {
+      if (other !== source || earlier === event) continue;
+      const trigger = keyOf({ source, event: earlier });
+      if (!endings.has(trigger)) continue;
+      const heard = within(earlier, event, latestEnding(trigger, endings, first.total));
+      const key = keyOf({ source, event });
+      available.set(key, Math.min(available.get(key)!, heard));
+    }
+  }
   const surviving = survivingRefills(bound, endings, available);
-  return bound.flatMap((route) => {
+  // The child that spends a cap may also refill it too often for the fallback ever to be reached.
+  const outlasts = ({ source, event, limit, otherwise }: Route) => {
+    const within = orders.get(ids[source]!);
+    if (!otherwise || !within || limit?.refill?.source !== source) return true;
+    const spent = (again: boolean) => within(limit.refill!.event, event, 0, again);
+    return spent(false) > limit.remaining || spent(true) > limit.count;
+  };
+  const active = bound.flatMap((route) => {
     const source = available.get(keyOf(route))!;
     const status = lifetime(route, endings, surviving, source);
-    if (!status) return [];
+    if (!status || !outlasts(route)) return [];
     const refills = surviving.total.get(refillKey(route)) ?? 0;
     const occurrences = occurrencesOf(route, endings, surviving.total, source);
     const { limit, otherwise } = route;
@@ -494,7 +586,13 @@ function activeRoutes(
     const clock = refill ? ids[refill.source]! : "";
     const clockEvent = refill && emissions.get(clock)?.get(refill.event);
     const finalClock = refill && finalAnswer(clock, refill.event, refill.final, clockEvent);
-    const clockIndex = finalClock && publishers ? publishers.indexOf(finalClock.producer) : -1;
+    const retired = refill?.final
+      ? [clock]
+      : [
+          finalClock?.producer,
+          ...[...(clockEvent?.before ?? [])].flatMap(([id, prefix]) => (prefix.count ? [] : [id])),
+        ];
+    const clockIndex = publishers ? publishers.findIndex((id) => retired.includes(id)) : -1;
     // A child cannot publish a new ordinary event after its final one.
     // Compare the relays too, since two routes can deliver in a different order.
     const retiresSource =
@@ -517,10 +615,12 @@ function activeRoutes(
         before,
         refills,
         occurrences,
+        spares:
+          occurrences.total === occurrences.live &&
+          (Number.isFinite(occurrences.total) || !endings.has(keyOf(route))),
         savedOccurrences,
         finalSource,
         finalClock,
-        mixedClock: !finalClock && !!clockEvent?.answers.size,
         mixedSource:
           !finalSource &&
           (!!sourceEvent?.answers.size || !publishers || (clockIndex >= 0 && !retiresSource)),
@@ -529,6 +629,13 @@ function activeRoutes(
       },
     ];
   });
+  const fatal = new Map(
+    bound.map((r) => [
+      event(ids[r.source]!, r.event),
+      latestEnding(keyOf(r), endings, surviving.total) + 1,
+    ]),
+  );
+  return { active, fatal, order: orderOf(active, ids, orders) };
 }
 
 function expand(
@@ -537,7 +644,11 @@ function expand(
   hops: Hop[],
   caps: Allowance[],
   emissions: Emissions,
+  orders: Orders,
+  certain: Certain,
   counts: Saved,
+  flows: Flow[],
+  triggers: Trigger[],
 ) {
   const { canAnswer } = connection;
   let clash: ReturnType<typeof invalid> | undefined;
@@ -560,6 +671,14 @@ function expand(
       );
     const add = (child: Selection, id: string, range: Range, owner?: string) => {
       ids.push(id);
+      if (!emissions.has(id)) triggers.push({ producer: id, event: "ended", final: true });
+      if (!child.paths && !emissions.has(id))
+        for (const [name, schema] of Object.entries(child.declaration.events))
+          triggers.push({
+            producer: id,
+            event: name,
+            final: Schema.resolveAnnotations(schema)?.final === true,
+          });
       if (child.paths) visit(child.paths, [...path, ids.length - 1], id, owner);
       else
         for (const name of Object.keys(child.declaration.inputs)) {
@@ -598,21 +717,39 @@ function expand(
       });
     const origin = (source: number, name: string) => event(ids[source]!, name);
     const saved = counts.get(key);
-    const active = activeRoutes(paths.routes, ids, saved, emissions);
+    flows.push({ key, ids, routes: paths.routes, saved, asks: question });
+    const { active, order, fatal } = activeRoutes(paths.routes, ids, saved, emissions, orders);
+    orders.set(key, order);
+    for (const { route } of active) {
+      if (!("event" in route.target)) continue;
+      const from = origin(route.source, route.event);
+      const said = { owner: key, route, to: event(key, route.target.event.text) };
+      certain.says.set(from, [...(certain.says.get(from) ?? []), said]);
+    }
+    for (const [trigger, by] of fatal)
+      certain.ends.set(trigger, [...(certain.ends.get(trigger) ?? []), { owner: key, by }]);
+    // One native child alone can bring this script to its last turn. That turn is then rival to the child's own answers.
+    // A script's events do not name its turns, so one turn of it could look like two rivals.
+    const enders = new Set(
+      active.flatMap((a) => (a.occurrences.total > a.occurrences.live ? [a.route.source] : [])),
+    );
+    const [ender = -1] = enders;
+    const last =
+      enders.size === 1 && paths.slots[ender] && !paths.slots[ender].paths ? ids[ender]! : key;
     const seen: Route[] = [];
     for (const {
       route: r,
-      last,
+      last: ends,
       maximum,
       answers,
       live,
       before,
       refills,
       occurrences,
+      spares,
       savedOccurrences,
       finalSource,
       finalClock,
-      mixedClock,
       mixedSource,
       retiresSource,
       publishers,
@@ -633,7 +770,16 @@ function expand(
             overlap(route, r),
         );
         const range = ending?.route.target.range ?? target.range;
-        lines.push({ from, live, total: maximum, range, before, answers, publishers });
+        lines.push({
+          from,
+          live,
+          total: maximum,
+          range,
+          before,
+          answers,
+          publishers,
+          cause: finalSource,
+        });
         contributions.set(name, lines);
       }
       const to = r.send ?? answer;
@@ -654,16 +800,13 @@ function expand(
           owner: key,
           ...(parent ? { parent } : {}),
           producer: ids[source]!,
-          ...(finalSource ? { finalSource: finalSource.producer } : {}),
-          ...(finalSource && !singleUse(r) ? { forwarded: finalSource.turns } : {}),
-          ...(finalClock ? { finalClock: finalClock.producer } : {}),
-          ...(finalClock && !refill?.final ? { forwardedRefill: finalClock.turns } : {}),
-          ...(mixedClock ? { mixedClock } : {}),
+          ...(finalSource ? { answer: finalSource } : {}),
+          ...(finalClock ? { clock: finalClock } : {}),
           ...(mixedSource ? { mixedSource } : {}),
           ...(retiresSource ? { retiresSource } : {}),
           finalRefill: refill?.final ?? false,
           ...(Number.isFinite(occurrences.total) ? { occurrences: occurrences.total } : {}),
-          ...(occurrences.total > occurrences.live ? { terminalOwner: key } : {}),
+          ...(occurrences.total > occurrences.live ? { last } : {}),
           ...(savedOccurrences ? { savedOccurrences } : {}),
           ...(Number.isFinite(refills) ? { survivingRefills: refills } : {}),
           count: limit.count,
@@ -674,39 +817,29 @@ function expand(
         caps.push(allowance);
       }
       // Count a send on the last turn, but its owner cannot hear the reply.
-      if (r.send && last) continue;
+      if (r.send && ends) continue;
       hops.push({
         owner: key,
         from,
         to: destination,
         range: target.range,
+        route: r,
+        notice: "event" in target,
+        spares,
         question: question(r),
         answer: !!answer,
         finite: Number.isFinite(maximum),
-        terminal: last,
-        // Forwarded events keep the live prefix until the caller selects
-        // its branch. At an input, even one stranded question is invalid.
-        closed: to
-          ? [...before].map(([owner, prefix]) => ({
-              owner,
-              range: prefix.range,
-              always: prefix.count === 0,
-            }))
-          : [],
-        ...(Target.guards.ending(target)
-          ? {
-              ending: {
-                final: singleUse(r),
-                fixed: !limit,
-                ...(finalSource ? { finalSource } : {}),
-              },
-            }
-          : {}),
+        terminal: ends,
+        // At an input, even one stranded question is invalid. A forwarded event keeps
+        // the live prefix until its caller selects a branch, unless none is left.
+        closed: [...before]
+          .filter(([, prefix]) => to || !prefix.count)
+          .map(([owner, { range, count }]) => ({ owner, range, always: !count })),
         ...(allowance ? { allowance } : {}),
       });
     }
     for (const name of Object.keys(paths.declaration.events))
-      emitted.set(name, summarize(key, contributions.get(name) ?? []));
+      emitted.set(name, summarize(key, last, contributions.get(name) ?? []));
   };
   visit(connection.paths, [], root(index));
   return clash ?? Result.void;
@@ -730,8 +863,41 @@ function carriesCommit(schema: Program.Declaration["events"][string]) {
   });
 }
 
+interface Saying {
+  readonly owner: string;
+  readonly route: Route;
+  readonly to: string;
+}
+// What each occurrence of an event makes a listener say, and the occurrence that surely ends that listener.
+interface Certain {
+  readonly says: Map<string, Saying[]>;
+  readonly ends: Map<string, { readonly owner: string; readonly by: number }[]>;
+}
+
+// How often a line has surely taken this branch once its source has spoken n times.
+function timesTaken(route: Route, n: number) {
+  const { limit, otherwise } = route;
+  if (!limit || refillKey(route) === keyOf(route)) return n;
+  if (!otherwise) return Math.min(n, limit.remaining);
+  return limit.refill ? 0 : Math.max(0, n - limit.remaining);
+}
+// Two caps with one refill run down together, so the smaller is spent whenever the larger is.
+const spentWith = (a: Route, b?: Route) =>
+  !!a.otherwise &&
+  !!b?.otherwise &&
+  !!a.limit?.refill &&
+  refillKey(a) === refillKey(b) &&
+  a.limit.remaining <= b.limit!.remaining &&
+  a.limit.count <= b.limit!.count;
+
+type Said = ReadonlyMap<string, number>;
 interface Trace {
   readonly at: string;
+  // How often each event has surely been said by now, this one included, and by the end of its turn.
+  readonly said: Said;
+  readonly turn: Said;
+  // Scripts that said this event, or an event behind it, in a turn that cannot be their last.
+  readonly spared: readonly string[];
   readonly ended: readonly string[];
   readonly via: readonly Range[];
   readonly unverified: readonly Range[];
@@ -751,7 +917,49 @@ function recipients(at: string, hops: readonly Hop[]) {
   return owners;
 }
 
-function tracesFrom(first: Trace, hops: readonly Hop[], followAnswers = false) {
+const covers = (a: Said, b: Said) => [...a].every(([event, n]) => n <= (b.get(event) ?? 0));
+const start = (at: string) => ({
+  at,
+  said: new Map([[at, 1]]),
+  turn: new Map([[at, 1]]),
+  spared: [],
+});
+
+function follow({ says }: Certain, prior: Trace, { owner, from, to, route, notice }: Hop) {
+  // A fallback waits for the turn after its last allowed one.
+  const wait = route?.otherwise ? route.limit!.remaining + 1 : 1;
+  const at = Math.max(prior.said.get(from)!, wait);
+  const relay = (events: Said, all: boolean) => {
+    const next = new Map(events);
+    for (const [event, n] of events) {
+      const sums = new Map<string, number>();
+      for (const s of says.get(event) ?? []) {
+        if (s.owner !== owner) continue;
+        let times = timesTaken(s.route, n);
+        if (event === from) {
+          // Notices go in line order and an ending goes last.
+          const ending = !!route && Target.guards.ending(route.target);
+          const below = !!route && s.route.line > route.line;
+          const later =
+            s.route !== route && !ending && (below || Target.guards.ending(s.route.target));
+          if (!all && later) times = timesTaken(s.route, n - 1);
+          else if (spentWith(s.route, route)) times = Math.max(times, 1);
+        }
+        sums.set(s.to, (sums.get(s.to) ?? 0) + times);
+      }
+      for (const [out, n] of sums) if (n) next.set(out, Math.max(n, next.get(out) ?? 0));
+    }
+    return next;
+  };
+  const turn = relay(new Map(prior.turn).set(from, Math.max(at, prior.turn.get(from)!)), true);
+  // A reply can only come back once the whole turn has been heard.
+  const said = notice ? relay(new Map(prior.said).set(from, at), false) : new Map(turn);
+  said.set(to, notice ? Math.max(1, said.get(to) ?? 0) : (said.get(to) ?? 0) + 1);
+  turn.set(to, Math.max(said.get(to)!, turn.get(to) ?? 0));
+  return { said, turn };
+}
+
+function tracesFrom(first: Trace, hops: readonly Hop[], certain: Certain, followAnswers = false) {
   const reached = new Map<string, Trace[]>([[first.at, [first]]]);
   const pending = [first];
   const related: Range[] = [];
@@ -760,7 +968,9 @@ function tracesFrom(first: Trace, hops: readonly Hop[], followAnswers = false) {
       if (
         hop.from !== prior.at ||
         (hop.question && !followAnswers) ||
-        prior.ended.includes(hop.owner)
+        prior.ended.includes(hop.owner) ||
+        // This branch waits until a script has said its last, and that script has not.
+        hop.closed?.some((c) => c.always && prior.spared.includes(c.owner))
       )
         continue;
       related.push(hop.range);
@@ -769,13 +979,30 @@ function tracesFrom(first: Trace, hops: readonly Hop[], followAnswers = false) {
         ...(hop.closed ?? []).filter((c) => c.always).map((c) => c.owner),
       ];
       if (hop.terminal) ended.push(hop.owner);
+      const order = follow(certain, prior, hop);
+      for (const [event, n] of order.said)
+        for (const { owner, by } of certain.ends.get(event) ?? [])
+          // Its own listener still takes the turn that hears this one.
+          if (n - (event === hop.to ? 1 : 0) >= by) ended.push(owner);
+      const spared = hop.notice ? [...prior.spared, ...(hop.spares ? [hop.owner] : [])] : [];
       const seen = reached.get(hop.to) ?? [];
       // Two routes can meet here with different children still alive.
       // A prior visit covers this one only if it could take every remaining step.
-      if (seen.some((t) => t.ended.every((id) => ended.includes(id)))) continue;
+      if (
+        seen.some(
+          (t) =>
+            t.ended.every((id) => ended.includes(id)) &&
+            covers(t.said, order.said) &&
+            covers(t.turn, order.turn) &&
+            t.spared.every((id) => spared.includes(id)),
+        )
+      )
+        continue;
       const next = {
         at: hop.to,
         ended,
+        ...order,
+        spared,
         via: [...prior.via, hop.range],
         unverified: hop.opaque ? [...prior.unverified, hop.range] : prior.unverified,
       };
@@ -789,7 +1016,7 @@ function tracesFrom(first: Trace, hops: readonly Hop[], followAnswers = false) {
 
 // A relay does not revive the step that reported an ending. Follow each
 // closing event forward, even if it came from startup rather than an input.
-function liveAnswers(hops: readonly Hop[]) {
+function liveAnswers(hops: readonly Hop[], certain: Certain) {
   const answers = hops
     .filter((h) => h.answer)
     .map((hop) => ({ hop, needed: recipients(hop.to, hops) }));
@@ -799,8 +1026,8 @@ function liveAnswers(hops: readonly Hop[]) {
       : end.closed;
     for (const { owner, range } of closed ?? []) {
       if (!answers.some((a) => a.needed.has(owner))) continue;
-      const first = { at: end.to, ended: [owner], via: [range], unverified: [] };
-      const { reached } = tracesFrom(first, hops, true);
+      const first = { ...start(end.to), ended: [owner], via: [range], unverified: [] };
+      const { reached } = tracesFrom(first, hops, certain, true);
       for (const { hop, needed } of answers) {
         if (!needed.has(owner)) continue;
         if (hop === end) return invalid(hop.range, [range]);
@@ -812,13 +1039,13 @@ function liveAnswers(hops: readonly Hop[]) {
   return Result.void;
 }
 
-function outcomesOf(paths: Paths, hops: readonly Hop[]) {
+function outcomesOf(paths: Paths, hops: readonly Hop[], certain: Certain) {
   return Result.gen(function* () {
     const outcomes = new Map<string, readonly Outcome[]>();
     const { events, outputs } = paths.declaration;
     for (const [name, send] of paths.inputs) {
-      const first: Trace = { at: input(root(0), name), via: [], unverified: [], ended: [] };
-      const { reached, related } = tracesFrom(first, hops);
+      const first: Trace = { ...start(input(root(0), name)), via: [], unverified: [], ended: [] };
+      const { reached, related } = tracesFrom(first, hops, certain);
       const possible = Object.keys(events).flatMap((out) => {
         const trace = reached.get(event(root(0), out))?.[0];
         if (!trace) return [];
@@ -855,18 +1082,49 @@ export function checkPaths(paths: Paths, options: Options = {}) {
   return Result.gen(function* () {
     const hops: Hop[] = [];
     const caps: Allowance[] = [];
+    const flows: Flow[] = [];
+    const triggers: Trigger[] = [];
     const emissions: Emissions = new Map();
+    const orders: Orders = new Map();
+    const certain: Certain = { says: new Map(), ends: new Map() };
     const connections = [{ paths, ...options }, ...(options.existing ?? [])];
     const counts = yield* savedCounts(connections);
     for (const [index, connection] of connections.entries())
-      yield* expand(connection, index, hops, caps, emissions, counts);
-    yield* liveAnswers(hops);
-    const publications = new Map<string, readonly string[]>();
-    for (const [owner, events] of emissions)
-      for (const [name, { publishers }] of events)
-        if (publishers) publications.set(event(owner, name), publishers);
-    const worstCase = yield* limits(hops, caps, publications);
-    const outcomes = yield* outcomesOf(paths, hops);
+      yield* expand(
+        connection,
+        index,
+        hops,
+        caps,
+        emissions,
+        orders,
+        certain,
+        counts,
+        flows,
+        triggers,
+      );
+    yield* liveAnswers(hops, certain);
+    let worstCase = yield* limits(hops, caps);
+    if (worstCase._tag === "known") {
+      const heard = new Set(
+        flows.flatMap(({ ids, routes }) =>
+          routes.filter((r) => r.event === "ended").map((r) => ids[r.source]!),
+        ),
+      );
+      const used = [
+        ...new Map(
+          triggers
+            .filter((t) => t.event !== "ended" || heard.has(t.producer))
+            .map((t) => [t.producer + "/" + t.event, t]),
+        ).values(),
+      ];
+      if (
+        worstCase.rounds &&
+        !(globalThis as any).process?.env.RAW &&
+        !attains(flows, used, worstCase.rounds)
+      )
+        worstCase = { _tag: "unknown" };
+    }
+    const outcomes = yield* outcomesOf(paths, hops, certain);
     return { worstCase, outcomes, caps };
   });
 }
