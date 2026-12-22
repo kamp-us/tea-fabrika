@@ -368,8 +368,18 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
     expect(privateServers).toHaveLength(1);
     return clients
       .get(privateServers[0]!.args[0])!
-      .callTool({ name: "take_shared_script", arguments: {} })
-      .pipe(Effect.map((r) => r.structuredContent));
+      .callTool({ name: "read", arguments: {} })
+      .pipe(
+        Effect.map(
+          (r) =>
+            Schema.decodeUnknownSync(
+              Schema.Struct({
+                _tag: Schema.Literal("taken"),
+                output: Schema.Struct({ script: Schema.JsonObject }),
+              }),
+            )(r.structuredContent).output.script,
+        ),
+      );
   };
   const open = Effect.fnUntraced(function* () {
     const { remote } = yield* attach.connect(input);

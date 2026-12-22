@@ -164,23 +164,25 @@ it.effect.prop(
       expect(f.clients).toHaveLength(2);
       expect((yield* f.clients[0]!.listTools()).tools.map((t) => t.name)).toEqual(["note"]);
       const worker = f.clients[1]!;
+      expect((yield* worker.listTools()).tools.map((t) => t.name)).toEqual(["read"]);
       expect(
         (yield* worker.callTool({
-          name: "take_shared_script",
+          name: "read",
           arguments: { reference: data.reference },
         })).structuredContent,
       ).toMatchObject({ reason: "bad_input" });
       expect(received).toEqual([]);
-      const tool = worker.callTool({ name: "take_shared_script", arguments: {} });
+      const tool = worker.callTool({ name: "read", arguments: {} });
       expect((yield* tool).structuredContent).toMatchObject({
-        name: "land",
-        text: draw.text,
-        receipt: "one",
+        _tag: "taken",
+        output: { script: { name: "land", text: draw.text, receipt: "one" } },
       });
       wire.respond(normal);
       yield* until(() => f.replies.length > 0);
       expect(host.pending()).toEqual([]);
-      expect((yield* tool).structuredContent).toMatchObject({ available: false });
+      expect((yield* tool).structuredContent).toMatchObject({
+        output: { script: { available: false } },
+      });
       expect(received).toEqual([data.reference]);
     }).pipe(Effect.provide(services)),
   runs,
@@ -221,8 +223,10 @@ for (const opened of [
           arguments: { data: { line: draw.text } },
         });
         expect((yield* ordinary).structuredContent).toMatchObject({ _tag: "taken" });
-        const pickup = f.clients[1]!.callTool({ name: "take_shared_script", arguments: {} });
-        expect((yield* pickup).structuredContent).toMatchObject({ available: false });
+        const pickup = f.clients[1]!.callTool({ name: "read", arguments: {} });
+        expect((yield* pickup).structuredContent).toMatchObject({
+          output: { script: { available: false } },
+        });
         const data = yield* f.host.issue(f.origin, {
           ...f.prompt,
           script: {
@@ -236,7 +240,9 @@ for (const opened of [
         yield* wait.wire;
         expect((yield* ordinary).structuredContent).toMatchObject({ _tag: "taken" });
         expect(calls).toEqual([]);
-        expect((yield* pickup).structuredContent).toMatchObject({ text: draw.text });
+        expect((yield* pickup).structuredContent).toMatchObject({
+          output: { script: { text: draw.text } },
+        });
         expect(calls).toEqual([data.reference]);
       }).pipe(Effect.provide(services)),
     runs,
