@@ -4,7 +4,7 @@ import { Equal, Result, Schema } from "effect";
 import { checkCall, inspectCall, type Selected } from "./Check.ts";
 import { type Field } from "./internal/fields.ts";
 import { locate } from "./internal/location.ts";
-import { checkWithin, inspectPaths, type Paths } from "./internal/paths.ts";
+import { inspectPaths, type Paths } from "./internal/paths.ts";
 import { read } from "./internal/read.ts";
 import {
   connections,
@@ -255,19 +255,11 @@ function inspectFile(file: ScriptFile, range: Range, work: Work) {
   });
 }
 
-/**
- * Substitute typed values in the checked calls and freeze their wire representations before launch. With `options`, also
- * check the paths of the real start. The whole check draws on one amount of work.
- */
-export function checkScript(
-  file: ScriptFile,
-  args: unknown,
-  options?: Parameters<typeof checkWithin>[1],
-  work: Work = allWork(),
-) {
+type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
+
+/** Substitute typed values in the checked calls and freeze their wire representations before launch. */
+export function checkArgs(inspected: Inspected, args: unknown) {
   return Result.gen(function* () {
-    const inspected = yield* inspectWithin(file, work);
-    if (options) yield* checkWithin(inspected.paths, options, work);
     const schema = Schema.Struct(inspected.declaration.args);
     const supplied = Schema.decodeUnknownResult(Schema.toType(schema), strict)(args);
     if (Result.isFailure(supplied)) return yield* invalid(inspected.range);
@@ -281,3 +273,7 @@ export function checkScript(
     return { ...inspected, steps, encoded };
   });
 }
+
+/** Inspect a file and check the values of one start of it. */
+export const checkScript = (file: ScriptFile, args: unknown) =>
+  Result.flatMap(inspectScript(file), (inspected) => checkArgs(inspected, args));

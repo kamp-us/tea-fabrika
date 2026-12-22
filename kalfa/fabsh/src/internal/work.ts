@@ -14,7 +14,7 @@ export interface Work extends Purse {
 
 // Together they take about a second to use up, however long, wide or deep the script is. They count work and not time, and are
 // no setting: a script must pass or fail alike on every computer.
-export const allWork = (): Work => ({ left: 6_000_000, proof: 4_000_000 });
+export const allWork = (): Work => ({ left: 450_000, proof: 1_600_000 });
 /** For a comparison outside the check of a script. */
 export const uncounted = (): Purse => ({ left: Infinity });
 

@@ -16,7 +16,7 @@ import {
   type Route,
   type Send,
 } from "./routes.ts";
-import { allWork, spend, tooLarge, within, type Purse, type Work } from "./work.ts";
+import { spend, tooLarge, within, type Purse, type Work } from "./work.ts";
 
 interface Selection {
   readonly version: string;
@@ -47,6 +47,8 @@ interface Question {
 }
 export interface Paths extends Script {
   readonly questions: readonly Question[];
+  /** What the check of the file left of its work. A later check of these paths has only this. */
+  readonly rest: Work;
 }
 interface Connection {
   readonly paths: Paths;
@@ -1313,9 +1315,9 @@ function proved(work: Work, flows: readonly Flow[], triggers: readonly Trigger[]
   return answer;
 }
 
-/** Recheck the selected calls with the actual bindings, saved counts and answer policy. */
+/** Recheck the selected calls with the actual bindings, saved counts and answer policy, on the work their file left. */
 export const checkPaths = (paths: Paths, options: Options = {}) =>
-  checkWithin(paths, options, allWork());
+  checkWithin(paths, options, { ...paths.rest });
 
 /** The same, drawing on the work it is given. */
 export function checkWithin(paths: Paths, options: Options, work: Work) {
@@ -1380,8 +1382,10 @@ export function inspectPaths(script: Script, work: Work) {
     for (const slot of script.slots) if (!sameChoice(slot)) return yield* invalid(slot.start.range);
     for (const role of script.roles) if (!sameChoice(role)) return yield* invalid(role.alias.range);
     const questions = yield* questionsOf(work, script);
-    const paths = { ...script, questions };
+    const rest = { ...work };
+    const paths: Paths = { ...script, questions, rest };
     const checked = yield* checkWithin(paths, {}, work);
+    Object.assign(rest, work);
     scripts.set(script.declaration, paths);
     return { paths, questions, ...checked };
   });

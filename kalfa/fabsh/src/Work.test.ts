@@ -3,10 +3,10 @@ import { Program } from "@kalfa/program";
 import { Arbitrary, Schema } from "effect";
 
 import type { ScriptFile } from "./index.ts";
-import { checkWithin } from "./internal/paths.ts";
+import { checkPaths, checkWithin } from "./internal/paths.ts";
 import { allWork } from "./internal/work.ts";
 import { checks, from, integer, refusal, success } from "./Line.test-support.ts";
-import { checkScript, inspectWithin } from "./Script.ts";
+import { inspectWithin } from "./Script.ts";
 
 const blank = {
   args: {},
@@ -280,22 +280,26 @@ ${levels(doubled, 2).child.declaration.name} as p0
   }
 });
 
-it("the check of a start with its real roles draws on the work left by the rest", () => {
+it("the check of a start draws on the work that the check of its file left", () => {
   const { spent, proof } = inspect(looped);
   const bindings = new Map<string, string>();
-  const start = (left: number) => {
-    const work = { left, proof: all.proof };
-    return { result: checkScript(looped, {}, { bindings }, work), work };
+  const started = (left: number, share = all.proof) => {
+    const { paths } = success(inspectWithin(looped, { left, proof: share }));
+    expect(paths.rest).toEqual({ left: left - spent, proof: share - proof });
+    return checkPaths(paths, { bindings });
   };
-  const whole = start(all.left);
-  success(whole.result);
-  const took = all.left - whole.work.left;
+  const work = allWork();
+  const { paths } = success(inspectWithin(looped, work));
+  const whole = success(checkWithin(paths, { bindings }, work));
+  const took = all.left - work.left;
   expect(took).toBeGreaterThan(spent);
-  expect(all.proof - whole.work.proof).toBeGreaterThan(proof);
-  // Enough for the script alone, and one step short of enough for its start.
+  expect(whole.worstCase._tag).toBe("known");
+  // Enough for the file alone, and one step short of enough for its start.
   for (const left of [spent, took - 1])
-    expect(refusal(start(left).result)).toMatchObject(tooLarge(looped));
-  success(start(took).result);
+    expect(refusal(started(left))).toMatchObject(tooLarge(looped));
+  // A start takes nothing from the next one.
+  for (const _ of [1, 2]) expect(success(started(took))).toEqual(whole);
+  expect(success(started(took, proof)).worstCase).toEqual({ _tag: "unknown" });
 });
 
 it("a total whose own proof runs out is unknown, and the rest of the script is still checked", () => {

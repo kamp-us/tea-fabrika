@@ -1,6 +1,6 @@
 import {
-  type checkPaths,
-  checkScript,
+  checkPaths,
+  checkArgs,
   importPath,
   inspectScript,
   type Fault,
@@ -200,6 +200,15 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         if (nested) yield* nested.fresh;
       }
     }).pipe(Effect.provideService(Tree, preparedTree));
+    // One start asks this at the prompt, in the room and in its runner. The file was checked once above, and nothing about it
+    // can change here, so only its roles are new. The last answer is kept, since one start asks with the same roles each time.
+    let last: { readonly roles: string; readonly paths: ReturnType<typeof checkPaths> } | undefined;
+    const check = (args: unknown, borrowed: readonly Lent[]) => {
+      const bindings = bindingsOf(borrowed);
+      const roles = JSON.stringify([...bindings]);
+      if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
+      return Result.flatMap(last.paths, () => checkArgs(contract, args));
+    };
     const validate = Effect.fnUntraced(function* (
       children: readonly Child[],
       launch: typeof Launch.Type,
@@ -220,9 +229,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
       )(launch.args);
-      const checked = yield* Effect.fromResult(
-        checkScript(file, args, { bindings: bindingsOf(launch.borrowed) }),
-      );
+      const checked = yield* Effect.fromResult(check(args, launch.borrowed));
       // Borrowed publications need their own delivery path. Never poll them
       // as owned children or silently ignore an installed connection.
       const borrowed = checked.routes.find(
@@ -268,7 +275,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         throw new Error("invalid supervised script binding");
       const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
         Result.gen(function* () {
-          const checked = yield* checkScript(file, args, { bindings: bindingsOf(borrowed) });
+          const checked = yield* check(args, borrowed);
           return {
             name,
             room,
@@ -286,7 +293,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
             },
           };
         });
-      const check: NonNullable<Child["validate"]> = (launch, metadata) =>
+      const checkLaunch: NonNullable<Child["validate"]> = (launch, metadata) =>
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
         );
@@ -294,7 +301,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         registration,
         contract,
         children,
-        check,
+        checkLaunch,
         (program, at) =>
           [...actors.values()].find((a) => a.registration === program && a.version === at)
             ?.declaration,
@@ -308,7 +315,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         matches,
         fresh,
         children,
-        validate: check,
+        validate: checkLaunch,
       });
       return {
         paths: contract.paths,
@@ -330,7 +337,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         declaration: contract.declaration,
         spec,
         nested: spec,
-        validate: check,
+        validate: checkLaunch,
         bind,
         imports,
         children: children.map((child) => ({ ...child })),
