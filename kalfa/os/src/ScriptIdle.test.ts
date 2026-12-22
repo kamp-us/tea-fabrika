@@ -232,12 +232,10 @@ const talk = Effect.fnUntraced(function* (
     })),
   );
   yield* settle;
-  let count = 0;
   /** One step says a word, told by the host's owner. */
   const says = Effect.fnUntraced(function* (slot: 0 | 1, word: string) {
     const to = steps[slot]!;
     const before = yield* f.steps(to);
-    count++;
     expect(yield* f.tell(to, { _tag: "say", data: { text: word } })).toMatchObject({
       _tag: "accepted",
     });
