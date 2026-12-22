@@ -322,32 +322,6 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "S5 a program whose provider has ended is refused for that, and one the project may not start for that",
-  draws,
-  ({ id }) =>
-    Effect.gen(function* () {
-      const { open, root, denied } = yield* lab(id);
-      const p = yield* open;
-      const reports = yield* p.deploy(file("x", both("x")));
-      denied.add(listener);
-      expect(yield* p.use(key("right"), one)).toMatchObject({
-        _tag: "refused",
-        name: changes,
-        reason: "The project may not start this program here.",
-      });
-      denied.clear();
-      yield* stop(p, root, reports.find((report) => report.name === board)!.actual!);
-      expect(yield* p.use(key("ended"), one)).toMatchObject({
-        _tag: "refused",
-        name: changes,
-        reason:
-          'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.',
-      });
-    }),
-  depth,
-);
-
-it.effect.prop(
   "S5 check the full requirement set before starting any missing service",
   draws,
   ({ id }) =>
@@ -360,6 +334,7 @@ it.effect.prop(
       expect(yield* p.use(key("lastDenied"), two)).toMatchObject({
         _tag: "refused",
         name: changes,
+        reason: "The project may not start this program here.",
       });
       expect(calls).toHaveLength(2);
       denied.clear();
@@ -370,7 +345,10 @@ it.effect.prop(
       expect(yield* p.use(key("await"), [board])).toEqual({ _tag: "pending", name: board });
       state.root = true;
       denied.add("/etc/config");
-      expect((yield* p.use(key("unauthorized"), [board]))._tag).toBe("refused");
+      expect(yield* p.use(key("unauthorized"), [board])).toMatchObject({
+        _tag: "refused",
+        reason: "The project may not start this program here.",
+      });
       expect(calls).toHaveLength(2);
       denied.clear();
       expect((yield* p.use(key("await"), [board]))._tag).toBe("ready");

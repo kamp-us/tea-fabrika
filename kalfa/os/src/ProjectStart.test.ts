@@ -449,3 +449,33 @@ it.effect.prop(
   }, Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "L17 property: a program whose provider has ended is refused for that, and never as if the project lacked the right",
+  { ...draws, more: Arbitrary.schema(Schema.Boolean) },
+  Effect.fnUntraced(function* ({ more, ...draw }) {
+    const f = yield* lab(draw, {
+      names: ["ci", "good"],
+      needs: more ? needs : [needs[0]],
+      serving: ["good", "ended"],
+    });
+    const p = yield* f.open([f.host]);
+    const roles = more ? "ci: @good, board: @ended" : "ci: @ended";
+    const reports = yield* p.deploy(
+      f.file("one", [
+        "summon good as good",
+        "summon good as ended",
+        "summon ci with { " + roles + " } as ci",
+      ]),
+    );
+    expect(reports.map((r) => r.status)).toEqual(["started", "started", "started"]);
+    yield* p.stop(reports[1]!.actual!);
+    expect(yield* p.use(EntryId.make("ended"), [nameOf("ci")])).toMatchObject({
+      _tag: "refused",
+      name: "ci",
+      reason:
+        'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.',
+    });
+  }, Effect.scoped),
+  depth,
+);
