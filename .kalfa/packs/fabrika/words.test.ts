@@ -1,9 +1,5 @@
 // W3 to W5: what each program of this pack says in the room. The lines below are written by hand, from the ticket's approved table. They are
 // never worked out by a program's own words, so a changed line fails here first.
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -218,26 +214,24 @@ const events = Object.entries(tables).flatMap(([path, { declaration, lines }]) =
 const saved = (schema: Schema.Codec<unknown, unknown>, data: unknown): Schema.Json =>
   Schema.encodeUnknownSync(Schema.toCodecJson(schema))(data);
 
-/** Every native program of the pack, read from its folder, so that a new file is one more case. */
-const files = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" })
-  .filter((path) => path.endsWith(".fab.ts") && !/(?:^|\/)(?:node_modules|dist)\//u.test(path))
-  .map((path) => path.slice(0, -".fab.ts".length))
-  .toSorted();
+/** Every native program of the pack, found by Vite in its folder, so that a new file is one more case. */
+const modules = new Map(
+  Object.entries(import.meta.glob(["./**/*.fab.ts", "!**/node_modules/**", "!**/dist/**"]))
+    .map(([path, load]) => [path.slice("./".length, -".fab.ts".length), load] as const)
+    .toSorted(([a], [b]) => (a < b ? -1 : 1)),
+);
 
 it("W3 the table below has every native program of the pack, and every event of each", () => {
-  expect(files).toEqual(Object.keys(tables).toSorted());
+  expect([...modules.keys()]).toEqual(Object.keys(tables).toSorted());
   for (const [path, { declaration, lines }] of Object.entries(tables))
     expect(Object.keys(lines).toSorted(), path).toEqual(Object.keys(declaration.events).toSorted());
 });
 
 // Plant: remove one `say`, and that event's case is red. A new program with no words is red before it is in the table.
-for (const path of files)
+for (const [path, load] of modules)
   it.effect("W3 every event of " + path + " has words or is quiet", () =>
     Effect.gen(function* () {
-      const url = pathToFileURL(join(import.meta.dirname, path + ".fab.ts")).href;
-      const module: { readonly declaration: Program.Declaration } = yield* Effect.promise(
-        () => import(/* @vite-ignore */ url),
-      );
+      const module = yield* Effect.promise(load);
       for (const [name, schema] of Object.entries(module.declaration.events)) {
         const all = yield* Arbitrary.sampleEffect(Arbitrary.schema(schema), {
           count: runsFor({ fast: 5, full: 50 }),

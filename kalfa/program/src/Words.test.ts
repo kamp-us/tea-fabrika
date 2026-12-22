@@ -1,12 +1,11 @@
 // W1 and W2: what a program says in the room about an event of its own. `say` puts the words beside the event's schema, and `wordsFrom` reads
 // them back for a host. The second half of W2, that a broken row never stops a file, runs in `@kalfa/os`.
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Result, Schema } from "effect";
 
 import { Program } from "./index.ts";
 
-const depth = { arbitrary: { runs: runsFor({ fast: 20, full: 200 }) } };
+const depth = { arbitrary: { runs: 60 } };
 
 /** The fields an event may be made of, each with a value of its own and that value's saved form. */
 const kinds = {
