@@ -17,3 +17,13 @@ it("P1 type: pause and resume use the installed door and leave exits confirmed",
     Effect.Effect<ControlOutcome, ControlFailed, ControlDoor>
   >();
 });
+
+it("F14 type: a job answer is bound and still needs the installed door", () => {
+  type Ask = import("./Control.ts").JobRequest;
+  expectTypeOf<Ask>().toExtend<Parameters<typeof control>[0]>();
+  expectTypeOf<Omit<Ask, "to">>().not.toExtend<Parameters<typeof control>[0]>();
+  expectTypeOf<{ _tag: "answer" }>().not.toExtend<Ask["choice"]>();
+  expectTypeOf(control).returns.toEqualTypeOf<
+    Effect.Effect<ControlOutcome, ControlFailed, ControlDoor>
+  >();
+});

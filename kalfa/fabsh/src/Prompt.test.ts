@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { expectTypeOf } from "vitest";
 
 import { LineHost, openPrompt } from "./index.ts";
-import { identifier, checks } from "./Line.test-support.ts";
+import { identifier, checks, from, gap } from "./Line.test-support.ts";
 
 it("L10 type: the program requires its installed line host", () => {
   expectTypeOf<Effect.Services<ReturnType<typeof openPrompt>>>().toEqualTypeOf<
@@ -95,6 +95,70 @@ it.effect.prop(
       const [a, b] = calls;
       expect(a).toMatchObject({ words: " " + name });
       expect(b).toEqual({ ...a, words: undefined });
+    }).pipe(Effect.scoped),
+  checks,
+);
+
+it.effect.prop(
+  "F17 a direct question is read again under its original request before display",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const ids: string[] = [];
+      const prompt = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: ({ id }) =>
+            Effect.sync(() => {
+              ids.push(id);
+              return ids.length === 1
+                ? ({
+                    _tag: "confirmationRequired",
+                    question: { id: "q", details: [name], line: "kill @job --yes" },
+                  } as const)
+                : ({ _tag: "confirmationRequired" } as const);
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      const query = prompt.line("kill @job", Program.DeliveryId.make(name));
+      expect(yield* query).toHaveProperty("question.id", "q");
+      expect(yield* query).toEqual({ _tag: "confirmationRequired" });
+      expect(ids).toEqual([ids[0], ids[0]]);
+    }).pipe(Effect.scoped),
+  checks,
+);
+
+it.effect.prop(
+  "F3 equivalent spellings and retries keep the original question",
+  { name: identifier, gap, action: from("stop", "kill") },
+  ({ name, gap, action }) =>
+    Effect.gen(function* () {
+      const offered = action + " @" + name;
+      const seen: (string | undefined)[] = [];
+      const p = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: ({ source, question }) =>
+            Effect.sync(() => {
+              if (source === offered)
+                return {
+                  _tag: "confirmationRequired",
+                  question: { id: name, line: offered + " --yes", details: ["ends"] },
+                } as const;
+              seen.push(question);
+              return { _tag: "pending" } as const;
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      yield* p.line(offered);
+      const answer = p.line(
+        gap + action + gap + "@" + name + gap + "--yes" + gap,
+        Program.DeliveryId.make(name),
+      );
+      yield* answer;
+      yield* answer;
+      yield* p.line((action === "stop" ? "kill" : "stop") + " @" + name + " --yes");
+      expect(seen).toEqual([name, name, undefined]);
     }).pipe(Effect.scoped),
   checks,
 );

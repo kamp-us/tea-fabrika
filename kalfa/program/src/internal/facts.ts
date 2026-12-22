@@ -59,6 +59,14 @@ export type Starting = typeof Starting.Type;
 export const keepOnExhaustion = (start: Starting, hold?: (name: Name) => boolean) =>
   start.role === "root" || (start.role === "flow" && !!hold?.(start.process));
 
+/** A room's shared flow. Its registry must hold it when its restarts run out. */
+export const isShared = (name: Name) => name.startsWith("rooms/");
+
+/** Whether an `ended` fact leaves this job waiting for another life under the same id. Only
+ * `closing` or `released` ends such a job. */
+export const canBeHeld = (start: Starting) =>
+  start.restart ? start.restart.exhaustion !== "end" : keepOnExhaustion(start, isShared);
+
 /** The first ready fact answers a successful start. Other requests need their own answer. */
 export const Answered = Schema.TaggedStruct("answered", {
   process: Name,

@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Deferred, Effect, Fiber, Schema, type Terminal } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Schema, type Terminal } from "effect";
 
 import { ActorName, ProgramSelection, read, Step } from "./index.ts";
 import {
@@ -608,3 +608,295 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "C6 F15 Tab completes an edit beside a question and Enter requires its visible details",
+  { name: identifier, action: from("stop", "kill"), place: from("below", "above", "over") },
+  ({ name, action, place }) =>
+    Effect.gen(function* () {
+      const command = action + " @" + name;
+      const line = command + "job --yes";
+      const offer = { id: name, line, details: ["cannot resume"] } as const;
+      const sent: [string, string | undefined][] = [];
+      const s = yield* open(
+        (source, _id, question) =>
+          Effect.sync(() => {
+            sent.push([source, question]);
+            return { _tag: "local" } as const;
+          }),
+        { size: { columns: 100, rows: 3 } },
+        { open: "at", place },
+        Effect.succeed([offer]),
+      );
+      const press = Effect.fnUntraced(function* (...keys: Terminal.UserInput[]) {
+        yield* s.send(...keys);
+        yield* Effect.repeat(Effect.yieldNow, { times: 100 + 40 * keys.length });
+        return strip(s.output.at(-1) ?? "");
+      });
+      yield* s.show({ refresh: Effect.succeed(visible([name + "job"])) });
+      yield* press();
+      expect(yield* press(tab)).toContain("> " + line);
+      const erase = Array.from("job --yes", () => key("backspace"));
+      expect(yield* press(...erase, tab)).toContain("> " + command + "job");
+      yield* press(type(" --yes"));
+      const hidden = yield* press(...Array.from(" --yes", () => left));
+      expect(hidden).toContain("(1)");
+      expect(hidden).not.toContain("cannot resume");
+      expect(yield* press(enter)).toContain("cannot resume");
+      expect(sent).toEqual([]);
+      yield* s.send(enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(sent).toEqual([[line, name]]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C7 F15 undo keeps the original question across an erased or rewritten answer",
+  { name: identifier, action: from("stop", "kill"), draft: from("", "z") },
+  ({ name, action, draft }) =>
+    Effect.gen(function* () {
+      for (const recovered of [true, false]) {
+        for (const removed of [true, false]) {
+          const command = action + " @" + name;
+          const line = command + " --yes";
+          let changed = false;
+          const offer = () => ({
+            id: "original",
+            line,
+            details: [changed ? "new cost" : "old cost"] as const,
+          });
+          const question = () =>
+            ({
+              _tag: "confirmationRequired",
+              ...(changed && removed ? {} : { question: offer() }),
+            }) as const;
+          const sent: [string, string | undefined][] = [];
+          const s = yield* open(
+            (source, _id, id) =>
+              Effect.sync(() => {
+                if (source === command) return question();
+                sent.push([source, id]);
+                return { _tag: "local" } as const;
+              }),
+            { size: large },
+            () => Effect.sync(question),
+            recovered ? Effect.sync(() => (changed && removed ? [] : [offer()])) : undefined,
+          );
+          yield* s.show({ refresh: Effect.succeed(visible([name])) });
+          yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+          if (!recovered) {
+            yield* s.send(type(command), enter);
+            yield* s.until("old cost");
+          }
+          yield* s.send(tab, type(" "), tab);
+          yield* s.until("> " + line + " ");
+          yield* s.send(
+            ...Array.from(line + " ", () => key("backspace")),
+            ...(draft ? [type(draft)] : []),
+          );
+          // Wait for the erasure itself, including the blank draft.
+          let frame: string;
+          do {
+            frame = strip(yield* s.next);
+          } while (!frame.split("\r\n").some((line) => line.endsWith("> " + draft)));
+          expect(strip(s.output.at(-1) ?? "")).toContain("> " + draft);
+          changed = true;
+          yield* s.send(escape, enter);
+          if (!removed) {
+            yield* s.until("new cost");
+            yield* s.send(enter);
+          }
+          yield* s.end;
+          yield* Fiber.join(s.fiber);
+          expect(sent.filter(([source]) => source.startsWith(command))).toEqual(
+            removed ? [] : [[line + " ", "original"]],
+          );
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C5 F15 a held question read hides details and lets a draft change before reconnect",
+  { name: identifier, action: from("stop", "kill") },
+  ({ name, action }) =>
+    Effect.gen(function* () {
+      const command = action + " @" + name;
+      const line = command + " --yes";
+      const sent: (string | undefined)[] = [];
+      const gate = yield* Deferred.make<void>();
+      const ready = yield* Deferred.make<void>();
+      let status: "online" | "waiting" | "changed" = "online";
+      const offer = () =>
+        ({
+          _tag: "confirmationRequired",
+          question: { id: name, line, details: [status === "changed" ? "new cost" : "old cost"] },
+        }) as const;
+      const s = yield* open(
+        (source, _id, question) =>
+          Effect.sync(() => {
+            if (source === command) return offer();
+            sent.push(question);
+            return { _tag: "local" } as const;
+          }),
+        { size: large },
+        () =>
+          Effect.gen(function* () {
+            if (status !== "waiting") return offer();
+            yield* Deferred.succeed(ready, undefined);
+            yield* Deferred.await(gate);
+            return { _tag: "pending" } as const;
+          }),
+      );
+      yield* s.send(type(command), enter);
+      yield* s.until("old cost");
+      yield* s.send(tab);
+      yield* s.until("> " + line);
+      status = "waiting";
+      yield* s.show({ invalidate: true });
+      yield* Deferred.await(ready);
+      yield* s.send(type("  "), enter);
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+      const frame = strip(s.output.at(-1) ?? "");
+      expect(frame).toContain("> " + line + "  ");
+      expect(frame).not.toContain("old cost");
+      expect(sent).toEqual([]);
+      yield* Deferred.succeed(gate, undefined);
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+      expect(sent).toEqual([]);
+      status = "changed";
+      yield* s.show({ invalidate: true });
+      expect(strip(yield* s.until("new cost"))).toContain("> " + line + "  ");
+      yield* s.send(enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(sent).toEqual([name]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C7 F15 an edit from one job cannot answer a successor through undo",
+  {
+    name: identifier,
+    action: from("stop", "kill"),
+    source: from("direct", "recovered"),
+    moves: Arbitrary.array(from("history", "resize", "retry", "undo"), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+  },
+  ({ name, action, source, moves }) =>
+    Effect.gen(function* () {
+      for (const partial of [true, false]) {
+        const command = action + " @" + name;
+        const line = command + " --yes";
+        const first = { id: "first", line, details: ["original cost"] } as const;
+        const second = { id: "second", line, details: ["successor cost"] } as const;
+        let stage: "first" | "withdrawn" | "offline" | "second" = "first";
+        const read = Effect.sync(() =>
+          stage === "offline"
+            ? undefined
+            : stage === "second"
+              ? [second]
+              : stage === "first" && source === "recovered"
+                ? [first]
+                : [],
+        );
+        const direct = Effect.sync(() =>
+          stage === "offline"
+            ? ({ _tag: "pending" } as const)
+            : ({
+                _tag: "confirmationRequired",
+                ...(stage === "first" ? { question: first } : {}),
+              } as const),
+        );
+        const sent: [string, string | undefined][] = [];
+        const s = yield* open(
+          (text, _id, question) =>
+            text === command
+              ? direct
+              : Effect.sync(() => {
+                  sent.push([text, question]);
+                  return { _tag: "local" } as const;
+                }),
+          { size: large },
+          () => direct,
+          read,
+        );
+        const wake = Effect.gen(function* () {
+          yield* s.show({ invalidate: true }, { refresh: Effect.succeed(visible([name])) });
+          yield* Effect.repeat(Effect.yieldNow, { times: 120 });
+        });
+        const latest = () => strip(s.output.at(-1) ?? "");
+        yield* wake;
+        if (source === "direct") {
+          yield* s.send(type(command), enter);
+          yield* s.until("original cost");
+        }
+        yield* s.send(tab);
+        yield* s.until("> " + line);
+        if (partial) {
+          yield* s.send(key("backspace"));
+          yield* s.until("> " + line.slice(0, -1));
+          stage = "withdrawn";
+          yield* wake;
+          expect(latest()).not.toContain("original cost");
+          yield* s.send(type("s"));
+        } else yield* s.send(type(" "));
+        const erase = Array.from(partial ? line : line + " ", () => key("backspace"));
+        yield* s.send(tab, ...erase, type("z"));
+        yield* s.until("> z");
+        stage = "withdrawn";
+        yield* wake;
+        expect(latest()).not.toContain("original cost");
+        yield* s.send(escape);
+        yield* Effect.repeat(Effect.yieldNow, { times: 60 });
+        for (const move of moves) {
+          if (move === "history") yield* s.send(back, enter, escape);
+          if (move === "resize") yield* s.resize(small);
+          if (move === "retry") {
+            stage = "offline";
+            yield* wake;
+            yield* s.send(enter);
+            stage = "withdrawn";
+            yield* wake;
+          }
+          if (move === "undo" && latest().includes("> " + line)) {
+            yield* s.send(tab, ...erase, type("z"), escape);
+          }
+        }
+        stage = "second";
+        yield* wake;
+        yield* s.send(enter, clear, type("help"), enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(sent.filter(([text]) => text.includes("--yes"))).toEqual([]);
+        expect(sent.at(-1)).toEqual(["help", undefined]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const via of ["reuse", "guess"])
+  it.effect.prop(
+    "C6 F15 a line without a question cannot supply a final answer through " + via,
+    { name: identifier, action: from("stop", "kill"), gap },
+    ({ name, action, gap }) =>
+      Effect.gen(function* () {
+        const source = action + " @" + name;
+        const yes = source + gap + "--yes";
+        const s = yield* session(visible([name]));
+        yield* s.show(line("earlier", yes));
+        yield* s.until(name);
+        if (via === "reuse") yield* s.press(back, type("r"), enter);
+        else yield* s.press(type(source), right, enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(s.sent).toEqual(via === "reuse" ? [] : [source]);
+      }).pipe(Effect.scoped),
+    depth,
+  );

@@ -71,7 +71,7 @@ export const inspectHost = ({
         const at = recipient && landing(tx, recipient);
         const seen = senders && access(tx, project, senders);
         if (at === undefined || !seen || Result.isFailure(seen)) return step(undefined);
-        const { view, grants, gate, members } = seen.success;
+        const { view, grants, gate, project: members } = seen.success;
         // The answer becomes an event in the program's own room, so each person and agent who reads that room reads the answer.
         const readers = members.humans.flatMap(({ id }) =>
           [
