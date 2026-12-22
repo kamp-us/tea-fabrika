@@ -214,9 +214,12 @@ const opened = (
   return Option.isSome(sent) && sameRequest(sent.value.data, request) ? message : undefined;
 };
 
-/** One answer's id: the read's token and the message's hash, so a read answered differently after a restart is a new send, not a conflict. */
-const keyOf = (token: string, message: Schema.Json) =>
-  Effect.map(sha256(JSON.stringify(message)), (hash) =>
+/**
+ * One answer's id: the read's token, and a hash of the message and the watch whose asker it goes through. So a read answered differently after a
+ * restart, or in the same words through somebody else, is a new send, not a conflict.
+ */
+const keyOf = (token: string, watch: string, message: Schema.Json) =>
+  Effect.map(sha256(JSON.stringify([watch, message])), (hash) =>
     child(EntryName.make(token), EntryId.make(hash)),
   );
 
@@ -258,10 +261,10 @@ export const jointRead = (
 /**
  * The message that brings a joint read's replies to the listener, at most `limit` bytes with everything around the answers. It takes the changed
  * answers from the smallest up while they fit. A watch it has no reply for, or no room for, is to be read alone. When there is no room for the ids
- * of the watches either, it names none and says so of them all.
+ * of the watches either, it gives their numbers and says so of them all.
  */
 export const jointMessage = (
-  { step, asker, watches, token }: JointAsked,
+  { step, watches, token }: JointAsked,
   replies: ReadonlyArray<Told>,
   limit = jointBytes,
 ): Schema.Json => {
@@ -285,7 +288,9 @@ export const jointMessage = (
     const rest = watches.flatMap(({ watch }) => (ended.has(watch) ? [] : [watch]));
     return json(Tool.succeed(token, { step, same, changed: inIt, failed, rest }));
   };
-  let message = json(Tool.fail(token, { step, ...(asker === undefined ? {} : { asker }) }));
+  let message = json(
+    Tool.fail(token, { step, watches: watches.map(({ watch }) => listener.numberOf(watch)) }),
+  );
   for (let count = 0; count <= fitting.length; count += 1) {
     const larger = messageWith(count);
     if (bytesOf(larger) > limit) break;
@@ -536,16 +541,25 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
         return true;
       }
       const original = yield* bind(registration, version, watch, stored);
-      return yield* original.answer(yield* keyOf(token, message), message);
+      return yield* original.answer(yield* keyOf(token, watch, message), message);
     });
 
-    /** Tries until it is done: a failed or refused try is said, and tried again. */
-    const insist = <E>(tried: Effect.Effect<boolean, E>) =>
-      tried.pipe(
-        Effect.tap((done) => (done ? Effect.void : Effect.logWarning("A listener's answer waits"))),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("A listener's answer was not taken", cause).pipe(Effect.as(false)),
-        ),
+    /** Tries each of these in turn until one is done, and then all of them again: a failed or refused try is said, and the next one follows. */
+    const insist = <E>(...ways: ReadonlyArray<Effect.Effect<boolean, E>>) =>
+      Effect.gen(function* () {
+        for (const way of ways) {
+          const done = yield* way.pipe(
+            Effect.tap((done) =>
+              done ? Effect.void : Effect.logWarning("A listener's answer waits"),
+            ),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A listener's answer was not taken", cause).pipe(Effect.as(false)),
+            ),
+          );
+          if (done) return true;
+        }
+        return false;
+      }).pipe(
         Effect.repeat({
           until: (done) => done,
           schedule: Schedule.spaced(span(values.answerRetry)),
@@ -565,10 +579,10 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     });
 
     /**
-     * The watches of a joint read that its first one's asker asked for. The reply goes to the listener under that asker's access, so a watch of
-     * another's, or one this process holds no request of, is not read here.
+     * The watches of a joint read by who asked for them, each asker's together. A reply goes to the listener under one asker's access, so it holds
+     * the answers of that one's watches only. A watch this process holds no request of is in no group, and is not read here.
      */
-    const ofOneAsker = Effect.fnUntraced(function* (watches: ReadonlyArray<One>) {
+    const byAsker = Effect.fnUntraced(function* (watches: ReadonlyArray<One>) {
       const id = yield* ProcessLedger.Recipient;
       const name = id && (yield* nameOf(id));
       if (!name) return [];
@@ -577,31 +591,42 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
           Option.getOrUndefined(tx.get(InboxLedger.streamOf(name), EntryId.make(watch))),
         ),
       );
-      const known = watches.flatMap((one, n) => {
+      const groups: Array<{ readonly identity: unknown; readonly own: Array<One> }> = [];
+      for (const [n, one] of watches.entries()) {
         const entry = entries[n];
-        return entry && opened(entry, id, one.request)
-          ? [{ one, identity: entry.metadata["identity"] }]
-          : [];
-      });
-      return known.flatMap(({ one, identity }) =>
-        Equal.equals(identity, known[0]?.identity) ? [one] : [],
-      );
+        if (!entry || !opened(entry, id, one.request)) continue;
+        const identity = entry.metadata["identity"];
+        const group = groups.find((each) => Equal.equals(each.identity, identity));
+        if (group === undefined) groups.push({ identity, own: [one] });
+        else group.own.push(one);
+      }
+      return groups.map(({ own }) => own);
     });
 
+    /**
+     * Answers a joint read once, through the first of its askers that the project host takes it from. There is more than one only for watches saved
+     * before a watch had a number, or when two numbers are equal. One asker who lost access, or whose offer fails in any other way, holds back no
+     * other: the token takes one answer, so an offer that was saved after all does no harm.
+     */
     const workJoint = Effect.fnUntraced(function* (asked: JointAsked) {
-      let own: ReadonlyArray<One> = [];
+      let askers: ReadonlyArray<ReadonlyArray<One>> = [];
       yield* insist(
-        Effect.map(ofOneAsker(asked.watches), (found) => {
-          own = found;
+        Effect.map(byAsker(asked.watches), (found) => {
+          askers = found;
           return true;
         }),
       );
-      const [first] = own;
-      if (first === undefined)
+      if (askers.length === 0)
         return yield* Effect.logWarning("A listener's joint read matches no watch request");
       const limit = Math.min(jointBytes, messageBytes);
-      const message = jointMessage(asked, yield* jointRead(own, values), limit);
-      yield* insist(offer(asked.token.id, first, message));
+      const all = yield* jointRead(askers.flat(), values);
+      yield* insist(
+        ...askers.map((own) => {
+          const names = new Set(own.map(({ watch }) => watch));
+          const told = all.filter(({ watch }) => names.has(watch));
+          return offer(asked.token.id, own[0]!, jointMessage(asked, told, limit));
+        }),
+      );
     });
 
     /** Does the work of a read here, once for each token, and does not wait for it. */

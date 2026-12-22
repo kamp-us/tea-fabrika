@@ -1088,7 +1088,7 @@ it.effect.each(["with no number", "with equal numbers"] as const)(
           const people = yield* Effect.forEach(yield* lookalikes, (chosen, n) =>
             app.joined("person" + n, chosen),
           );
-          const watches = yield* Effect.forEach([0, 1, 2, 3], (n) =>
+          const watches: ReadonlyArray<string> = yield* Effect.forEach([0, 1, 2, 3], (n) =>
             app.sendAs(
               people[n % 2]!.sender,
               listener,
@@ -1103,7 +1103,12 @@ it.effect.each(["with no number", "with equal numbers"] as const)(
           const reads = f.reads.length;
           faults = 2;
           yield* app.send(listener, "again", CATCH_UP);
-          yield* when(() => f.reads.length > reads + 1);
+          yield* when(() => f.reads.length > reads + 1).pipe(
+            Effect.timeoutOrElse({
+              duration: "10 seconds",
+              orElse: () => Effect.die(new Error("nothing was read for the joint read")),
+            }),
+          );
           expect(faults, "the Ledger failed twice").toBe(0);
           expect(
             app.joints.map((joint) => joint.watches.length),

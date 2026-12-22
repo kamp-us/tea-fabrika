@@ -289,8 +289,19 @@ const Ended = Schema.Struct({
   rest: Schema.Array(WatchId),
 });
 export type Ends = typeof Ended.Type;
-/** The short reply, when even the ids are too long for one message: each watch of the joint read is to be read alone. */
-const Alone = Schema.Struct({ step: Program.DeliveryId, asker: Schema.optionalKey(Schema.Int) });
+/**
+ * A 32-bit number for a text, far shorter than an id. Two texts may have the same one, so it may only say what costs a read, never whose an answer
+ * is.
+ */
+export const numberOf = (text: string): number =>
+  [...text].reduce((hash, letter) => (Math.imul(hash, 31) + letter.codePointAt(0)!) | 0, 0);
+
+/**
+ * The short reply, when even the ids are too long for one message: each watch of the joint read is to be read alone. It has the number of each
+ * watch's id, since its step may have asked other reads, and those go on. Were two ids of one step to have the same number, a reply for one would
+ * end both reads: one read more, or a canceled watch's place given back before its read ends.
+ */
+const Alone = Schema.Struct({ step: Program.DeliveryId, watches: Schema.Array(Schema.Int) });
 
 /** How the last read of one watch ended. */
 type End =
@@ -867,10 +878,11 @@ export const step = <R>(
     }
     case "Alone": {
       const { reads } = msg;
-      // (it names no watch, and a canceled one has no asker any more: its step alone frees its place)
-      const own = everyWatch(model).filter((id) => model.watches[id]!.asker === reads.asker);
+      const numbers = new Set(reads.watches);
       const canceled = Object.keys(model.closing ?? {}) as Array<WatchId>;
-      const all = [...own, ...canceled].map((watch) => ({ _tag: "rest", watch }) as const);
+      const all = [...everyWatch(model), ...canceled].flatMap((watch) =>
+        numbers.has(numberOf(watch)) ? [{ _tag: "rest", watch } as const] : [],
+      );
       return ended(ports, limits, model, reads.step, all, msg);
     }
   }
@@ -1125,18 +1137,12 @@ const here = Program.gen(function* () {
 });
 
 /**
- * Who asked, as a number: a 32-bit hash of the identity the host stamped on the message, and nothing without one. Two askers with the same number
- * only cost a read: the host answers a joint read for its first watch's asker alone and says of the others' watches that they are to be read alone.
+ * Who asked, as a number, from the identity the host stamped on the message, and nothing without one. Two askers with the same number only cost a
+ * read: the host answers a joint read for one of its askers who may still use the room, and says of the others' watches that they are to be read
+ * alone.
  */
 const askerOf = ({ identity }: typeof Schema.JsonObject.Type): { readonly asker?: number } =>
-  identity === undefined
-    ? {}
-    : {
-        asker: [...JSON.stringify(identity)].reduce(
-          (hash, letter) => (Math.imul(hash, 31) + letter.codePointAt(0)!) | 0,
-          0,
-        ),
-      };
+  identity === undefined ? {} : { asker: numberOf(JSON.stringify(identity)) };
 
 export const implementation = Program.implement(declaration, {
   init: ({ args }) =>
