@@ -914,3 +914,134 @@ for (const paged of [false, true])
       }).pipe(Effect.scoped),
     depth,
   );
+for (const ended of [false, true])
+  it.effect.prop(
+    "F18 a slow display rechecks the " + (ended ? "release" : "ending") + " before printing it",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const {
+          n: { f },
+          source,
+          remote,
+          query,
+          registration,
+          pid,
+        } = yield* privateQuestion(draw, false);
+        const held = yield* Deferred.make<void>();
+        const done = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let active = false;
+        const shell = f.p.fabsh({
+          remote: {
+            ...remote,
+            admit: (id, request) =>
+              Effect.gen(function* () {
+                const reply = yield* remote.admit(id, request);
+                expect(reply._tag).toBe("ending");
+                let result = reply;
+                if (ended) {
+                  yield* f.fact({ _tag: "exited", pid, reason: { _tag: "shutdown" } });
+                  yield* f.fact({ _tag: "released", process: f.name, id: registration });
+                  result = yield* remote.admit(id, request);
+                  expect(result._tag).toBe("ended");
+                }
+                yield* Deferred.succeed(done, undefined);
+                return result;
+              }),
+          },
+        });
+        const tab = yield* screen(f, shell, f.path, true, 13, (frame) =>
+          active && frame.includes("> ") && !frame.includes("--yes")
+            ? Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Effect.void,
+        );
+        yield* tab.send(type(source + " --yes"));
+        yield* tab.see("> " + source + " --yes");
+        active = true;
+        yield* tab.send(enter);
+        yield* Deferred.await(held);
+        yield* Deferred.await(done);
+        yield* tab.latest;
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        expect(yield* Effect.flip(remote.notices!(query.pin))).toMatchObject({ reason: "denied" });
+        yield* Deferred.succeed(release, undefined);
+        yield* tab.wake();
+        expect(yield* Effect.flip(Fiber.join(tab.fiber))).toMatchObject({ reason: "denied" });
+        expect(tab.log.join("")).not.toContain(ended ? "The name is free." : "Ending @");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "F18 the redirected prompt prints the checked question once at EOF",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        n: { f },
+        source,
+        remote,
+      } = yield* privateQuestion(draw, false);
+      const tab = yield* screen(f, f.p.fabsh({ remote }), f.path, false);
+      yield* tab.send(type(source), enter);
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(tab.log.filter((row) => row.includes(source + " --yes"))).toHaveLength(1);
+      expect(yield* read(f.ledger, signals)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+it.effect.prop(
+  "F18 a question waiting for another write must still be current",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const {
+        n: { f },
+        source,
+        remote,
+        query,
+      } = yield* privateQuestion(draw, false);
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const refreshed = yield* Deferred.make<void>();
+      let active = false;
+      const shell = f.p.fabsh({
+        remote: {
+          ...remote,
+          prepare: (...args) =>
+            remote
+              .prepare(...args)
+              .pipe(
+                Effect.tap((reply) =>
+                  active && reply._tag === "confirmationRequired"
+                    ? Deferred.succeed(refreshed, undefined)
+                    : Effect.void,
+                ),
+              ),
+        },
+      });
+      const tab = yield* screen(f, shell, f.path, true, 13, () =>
+        active
+          ? Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(release)))
+          : Effect.void,
+      );
+      yield* tab.send(type(source), enter);
+      yield* tab.see("? Tab");
+      yield* tab.latest;
+      active = true;
+      yield* tab.wake();
+      yield* Deferred.await(held);
+      yield* Deferred.await(refreshed);
+      yield* tab.latest;
+      const start = tab.log.length;
+      yield* f.grant(f.room, "reader", f.them, "Delete");
+      expect(yield* Effect.flip(remote.notices!(query.pin))).toMatchObject({ reason: "denied" });
+      yield* Deferred.succeed(release, undefined);
+      yield* tab.wake();
+      expect(yield* Effect.flip(Fiber.join(tab.fiber))).toMatchObject({ reason: "denied" });
+      expect(tab.log.slice(start).join("")).not.toContain("? Tab");
+    }).pipe(Effect.scoped),
+  depth,
+);
