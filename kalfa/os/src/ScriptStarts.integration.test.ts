@@ -5,7 +5,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import type { Ledger } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import os from "../package.json" with { type: "json" };
@@ -13,6 +13,7 @@ import { SendDoor, Tree } from "./index.ts";
 import { fileOf, seed } from "./node.test-support.ts";
 import { progress } from "./Progress.test-support.ts";
 import { setup } from "./RoomFlow.test-support.ts";
+import { comes } from "./ScriptOrder.test-support.ts";
 import { known, startLines, startsPack, unknown } from "./ScriptStarts.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { enter, screen, type } from "./Terminal.test-support.ts";
@@ -85,16 +86,10 @@ it.effect.prop(
       yield* seed(file, f.ledger);
       const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
       const rows = (stream: string) => read(ledger!, stream);
-      const until = Effect.fnUntraced(function* (done: () => Effect.Effect<boolean, unknown>) {
-        for (let turn = 0; turn < 25; turn++) {
-          if (yield* done()) return;
-          yield* TestClock.adjust(recheck);
-          yield* Effect.repeat(Effect.yieldNow, { times: 100 });
-        }
-        return yield* Effect.die("the installed host never got there");
-      });
+      const until = (what: string, done: Effect.Effect<boolean, unknown>) =>
+        comes(what, Effect.map(done, Option.liftPredicate(Boolean)), TestClock.adjust(recheck));
       const saved = (total: number) =>
-        until(() => rows("os/steps").pipe(Effect.map((all) => all.length === total)));
+        until(total + " answers", rows("os/steps").pipe(Effect.map((all) => all.length === total)));
 
       // Spend the whole cap before the prompt may read its starts.
       yield* session(
@@ -113,7 +108,10 @@ it.effect.prop(
           for (let spent = 1; spent <= count; spent++) {
             at(`spend ${spent} of ${count}`);
             yield* tab.send(type("@job fail"), enter);
-            yield* until(() => Effect.succeed(calls.length === spent));
+            yield* until(
+              "call " + spent,
+              Effect.sync(() => calls.length === spent),
+            );
           }
           at("print the starts");
           yield* tab.send(type("draft"));
@@ -122,7 +120,10 @@ it.effect.prop(
           expect(startLines(tab.log)).toEqual([]);
           open = true;
           yield* tab.wake();
-          yield* until(() => Effect.succeed(!draw.order || startLines(tab.log).length === 2));
+          yield* until(
+            "both start lines",
+            Effect.sync(() => !draw.order || startLines(tab.log).length === 2),
+          );
           expect(!draw.order || (yield* tab.latest).includes("> draft")).toBe(true);
           yield* tab.end;
           yield* Fiber.join(tab.fiber);
@@ -144,7 +145,10 @@ it.effect.prop(
           yield* saved(3);
           at("print the new start");
           yield* tab.wake();
-          yield* until(() => Effect.succeed(startLines(tab.log).length === 1));
+          yield* until(
+            "the start line",
+            Effect.sync(() => startLines(tab.log).length === 1),
+          );
           yield* tab.end;
           yield* Fiber.join(tab.fiber);
           expect(startLines(tab.log)).toEqual([known("last", 1)]);

@@ -353,10 +353,38 @@ args --reviewMaxAge = @config.reviewMaxAge
 ```
 
 The project supplies `/etc/config` as `@config`. Its approved setting in `.kalfa/kalfa.toml` is
-`review-max-age = "5 minutes"` under `[delivery]`. Save the first permitted value and its source together for the
-job. Order activations by project history, so a later approved setting affects future jobs and running jobs keep
-their saved value. An explicit `--reviewMaxAge 30sec` skips the read. The declared role must still be compatible
+`review-max-age = "5 minutes"` under `[delivery]`. A start file's flag comes first, then the project's environment,
+the project file and the declared default. A person's own settings file is never opened. The job reads the project's
+latest [activation](../../../kalfa/os/GLOSSARY.md) once, before its first step, and saves the first permitted value
+with its source. A later activation affects future jobs, and running jobs keep their saved value. Once a job has its
+value, it no longer needs `@config` if nothing else uses it.
+An explicit `--reviewMaxAge 30sec` skips the read. The declared role must still be compatible
 and the actual listener's minimum interval must fit before any paid work.
+
+An argument can have a type and a default together: `args --age review.age = @config.reviewMaxAge`. The operation must
+take no input, send no events and answer in the argument's own type.
+
+An argument with no default must be given, also when the script passes it only to one that has a default of its own.
+
+Two called scripts that both leave the argument out ask apart, so they may get different values. A caller that wants
+one value for both passes it.
+
+- A sender who may not use `@config`'s room gets no value and no sign of whether there is one. Their input is set
+  aside, as for any service, and the log says `Cannot get the default for --reviewMaxAge. Supply --reviewMaxAge or
+  ask for access.`
+- `land with { config: @other }` asks the program of `@other` for this job alone. The project must have accepted an answer
+  of that program. Without one the line is refused before anything starts: `@other has no accepted answer for
+  reviewMaxAge, so --reviewMaxAge cannot ask it. Supply --reviewMaxAge.` A line that gives the value is not refused
+  for this. When a called script left the argument out, the line names that step instead: `so --reviewMaxAge of land cannot
+  ask it.`
+- If the project has accepted no answer, or none for the version the script was checked with, the job ends with
+  `DefaultRefused` before any step starts. It never fills in a value of its own. The log says to supply the argument.
+- If `/etc/config` changes version while it runs, a job that has not asked yet still asks for the version its script was
+  checked with. It does not wait for that version to come back.
+- `help --program land` says whom an omitted argument asks. `help --process @land` shows it as pending until the job's
+  first step starts, then the value and one of four sources: start flag, project environment, project file or declared
+  default. It names no file, line, activation or person.
+
 The age measures time since the last successful observation. It does not expire review verdicts every five minutes.
 See the [adopted setting design](https://github.com/kamp-us/tea-fabrika/blob/647853a2c8ffb0b7613acae70e4682cee899877a/kalfa/fabsh/prototype/fabrika/PLAN.md#3-the-project-supplies-review-freshness).
 

@@ -100,13 +100,13 @@ const Cap = Schema.Struct({
 });
 export type Cap = typeof Cap.Type;
 
-export const ArgSource = Schema.TaggedUnion({
-  type: { program: Text, field: Text, range: Range },
-  default: { actor: Text, field: Text, range: Range },
+const Arg = Schema.Struct({
+  name: Text,
+  /** The program's argument whose type it takes, when a person wrote one. */
+  type: Schema.optionalKey(Schema.Struct({ program: Text, field: Text, range: Range })),
+  /** Whom to ask, and for what, when a start leaves the argument out. */
+  default: Schema.optionalKey(Schema.Struct({ actor: Text, field: Text, range: Range })),
 });
-export type ArgSource = typeof ArgSource.Type;
-
-const Arg = Schema.Struct({ name: Text, source: Schema.optionalKey(ArgSource) });
 export type Arg = typeof Arg.Type;
 
 const Input = Schema.Struct({ name: Text, step: Text, input: Text, range: Range });

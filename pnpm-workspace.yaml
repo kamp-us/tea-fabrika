@@ -17,6 +17,8 @@ packages:
   - fabrikalfa/*
   # Project packages supply the reviewed rooms under /packs.
   - .kalfa/packs/*
+  # The project's own programs under /etc and the settings they answer from.
+  - .kalfa/etc
 
 catalog:
   "@agentclientprotocol/sdk": 2.15.0

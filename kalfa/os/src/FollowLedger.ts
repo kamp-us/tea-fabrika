@@ -1,5 +1,5 @@
 import { ProjectId, type Sender } from "@kalfa/identity";
-import { type RoomDoor } from "@kalfa/kernel";
+import { Directory, type RoomDoor } from "@kalfa/kernel";
 import { type Entry, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -11,7 +11,7 @@ import type { Rooms } from "./RoomFlow.ts";
 import { scriptStart } from "./Script.ts";
 import { childName, type Child } from "./ScriptRunner.ts";
 import { failure, keyOf } from "./Send.ts";
-import { rows, strict } from "./TreeLedger.ts";
+import { apply, rows, stream as tree, strict } from "./TreeLedger.ts";
 import { choiceOf, readChoice } from "./Versions.ts";
 
 const Point = Schema.Struct({
@@ -123,6 +123,39 @@ export const frozen = (facts: readonly Entry[], journal: readonly Entry[] = []) 
 });
 
 type Start = ProcessLedger.Starting;
+const { to, send } = ProcessLedger.Addressed.fields;
+const Asked = Schema.Struct({ flow: Schema.Struct({ to, send }) });
+
+/**
+ * The folder the program's path named when the job was asked for. A room's job was asked for by
+ * the accepted line its start names. Any other job was asked for by its start.
+ */
+function folderOf(
+  tx: Transaction,
+  data: readonly Entry[],
+  { parent, program }: Start,
+  { metadata, position }: Entry,
+) {
+  let through = position;
+  if (parent?.process.startsWith("rooms/")) {
+    const { flow } = Schema.decodeUnknownSync(Asked)(metadata.initiator);
+    const line = Option.getOrThrow(tx.get("os/sends", keyOf(flow.send)));
+    if (flow.to.id !== parent.id || line.position >= position) throw failure("unavailable");
+    through = line.position;
+  }
+  const view = new Directory();
+  for (const row of data) {
+    if (row.position > through) break;
+    if (row.stream === tree) Result.getOrThrow(apply(view, row));
+  }
+  let room = "root";
+  for (const part of program.slice(1).split("/").slice(0, -1)) {
+    const item = view.rooms.get(room)?.entries.get(part);
+    if (item?.kind !== "room") return;
+    room = item.id;
+  }
+  return room;
+}
 type Binding = {
   owner: Start;
   choice: Child["choice"];
@@ -239,13 +272,8 @@ export function capture(
       // A native program has no script launch.
       let direct: Read | undefined;
       if (!binding && !launch && start.program.startsWith("/")) {
-        let room = "root";
-        for (const part of start.program.slice(1).split("/").slice(0, -1)) {
-          const item = state.view.rooms.get(room)?.entries.get(part);
-          if (item?.kind !== "room") throw new Revoked();
-          room = item.id;
-        }
-        direct = permitted(room);
+        const folder = folderOf(tx, state.data, start, facts[revision - 1]!);
+        direct = folder === undefined ? undefined : permitted(folder);
         if (!direct) throw new Revoked();
       }
       if (selection && !source) {

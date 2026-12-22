@@ -110,6 +110,23 @@ export function settle(
     return { _tag: admitted || taken ? "interrupted" : "untouched", position: ending } as const;
 }
 
+/** What the sender hears, from what became of the delivery and what the runner saved for the same inbox entry. */
+export function told(
+  entry: EntryId,
+  result: Parameters<typeof settle>[0] | undefined,
+  take: Entry | undefined,
+  refusal: Entry | undefined,
+): SendResult | undefined {
+  const refused = inTime(refusal, result?.ending);
+  if (refused) return { _tag: "refused", entry: refused.id };
+  const settled = result && settle(result, !!inTime(take, result.ending));
+  if (!settled) return;
+  if (settled._tag === "answered") return settled;
+  if (settled._tag !== "refused") return { _tag: settled._tag };
+  const { position: _, ...rest } = settled;
+  return { ...rest, entry };
+}
+
 export const outcomeOf = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   send: Parameters<typeof keyOf>[0],
@@ -134,13 +151,5 @@ export const outcomeOf = Effect.fnUntraced(function* (
       };
     })
     .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
-  const result = Option.getOrUndefined(yield* read);
-  const refused = inTime(refusal, result?.ending);
-  if (refused) return { _tag: "refused", entry: refused.id };
-  const settled = result && settle(result, !!inTime(take, result.ending));
-  if (!settled) return;
-  if (settled._tag === "answered") return settled;
-  if (settled._tag !== "refused") return { _tag: settled._tag };
-  const { position: _, ...rest } = settled;
-  return { ...rest, entry: decision.entry };
+  return told(decision.entry, Option.getOrUndefined(yield* read), take, refusal);
 });
