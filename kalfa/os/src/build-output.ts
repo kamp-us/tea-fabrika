@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Effect, FileSystem, Path } from "effect";
 
+import type { installed } from "./build-injection.ts";
 import { input } from "./build-proof.ts";
 import { failure } from "./BuildError.ts";
 
@@ -39,7 +40,7 @@ export const checkBindings = Effect.fnUntraced(function* (
     readonly runner: unknown;
     readonly startup: unknown;
   },
-  versions: Effect.Success<typeof import("./Installed.ts").installed>,
+  versions: Effect.Success<typeof installed>,
 ) {
   if (
     packed.interpreter.version !== versions.interpreter ||
