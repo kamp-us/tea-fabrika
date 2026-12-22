@@ -98,14 +98,12 @@ const strict = { onExcessProperty: "error" } as const;
 
 /** Private to the installer. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
+  /** A summoned worker must write through the project's stamped process ledger
+   * so the project can verify its start. Only project installers receive it. */
   readonly agentLedger?: Ledger["Service"];
-  readonly contribution:
-    | Effect.Success<ReturnType<typeof installFiles>>["contribution"]
-    | undefined;
-  readonly installShares:
-    | Effect.Success<ReturnType<typeof projectHost>>["installShares"]
-    | undefined;
-  readonly bindShares: Effect.Success<ReturnType<typeof projectHost>>["bindShares"] | undefined;
+  readonly contribution?: Effect.Success<ReturnType<typeof installFiles>>["contribution"];
+  readonly installShares?: Effect.Success<ReturnType<typeof projectHost>>["installShares"];
+  readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
 }
@@ -250,10 +248,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       yield* provide({
         ledger,
         bind,
-        ...(host ? { agentLedger: runner } : {}),
-        bindShares: host?.bindShares,
-        installShares: host?.installShares,
-        contribution: personal?.contribution,
+        ...(host
+          ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
+          : {}),
+        ...(personal ? { contribution: personal.contribution } : {}),
       }).pipe(
         Effect.provideService(ScriptHost, scripts),
         Effect.provideService(Program.Follow, observer),

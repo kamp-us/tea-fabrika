@@ -60,9 +60,9 @@ const published = (subpath: "." | "./node") =>
     manifest.publishConfig.exports[subpath].default,
     import.meta.resolve("@kalfa/os/package.json"),
   ).href;
-const installed =
-  "env" in import.meta &&
-  Schema.is(Schema.Struct({ MODE: Schema.Literal("production") }))(import.meta.env);
+const installed = Schema.is(
+  Schema.Struct({ env: Schema.Struct({ MODE: Schema.Literal("production") }) }),
+)(import.meta);
 const consumer = Effect.promise(async (): Promise<typeof import("@kalfa/os/node")> =>
   installed ? import(published("./node")) : import("@kalfa/os/node"),
 );
