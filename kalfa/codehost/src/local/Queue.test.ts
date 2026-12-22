@@ -1,0 +1,1118 @@
+// The laws of the local host's queue: Q3 to Q6, Q8, Q9, Q15 and R3, and Q7's in-process half, over real host records: `node:sqlite` rows and Git
+// refs, held in memory. The host judges a commit as it queues it and again as it merges it. What must be missing comes from what the law did
+// to a commit its rule allowed, never from `missing`. Q7 with a killed process is in `LocalHost.integration.test.ts`; the judge alone is in
+// `../RefRule.test.ts`.
+import { describe, expect, it } from "@effect/vitest";
+import { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
+import { Effect, Layer, Option, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import * as ChangeRequest from "../ChangeRequest.ts";
+import { SEED, withMost } from "../CodeHost.test-support.ts";
+import type { Seed } from "../HostCommit.test-support.ts";
+import * as HostCommit from "../HostCommit.ts";
+import type { Need } from "../RefRule.ts";
+import * as Local from "./index.ts";
+import {
+  bot,
+  commitIn,
+  gitSettings,
+  host,
+  hostAndWorld,
+  localSettings,
+  pointBranch,
+  snapshot,
+  sql,
+  World,
+  world as worldOf,
+} from "./LocalHost.test-support.ts";
+import {
+  after,
+  allowed,
+  approve,
+  askOf,
+  breaks,
+  BREAKS,
+  bytes,
+  change,
+  CI,
+  commitOn,
+  dismiss,
+  entry,
+  filePath,
+  merge,
+  mergedEntry,
+  notReady,
+  onRecord,
+  openOn,
+  post,
+  queue,
+  queueScene,
+  queueWorld,
+  rowsOf,
+  setRule,
+  targetAt,
+  wordOf,
+} from "./Queue.test-support.ts";
+
+// As many drawn scenes as every other suite of this package: its tests read no depth setting.
+const run = { arbitrary: { runs: 100, seed: SEED }, timeout: 120_000 };
+const settings = localSettings(withMost(1000));
+
+/** The one scene of the fixed cases. */
+const fixed = queueWorld({
+  change: {
+    parts: ["here", "there"],
+    branch: "fixed",
+    nested: false,
+    title: "Fixed",
+    description: "",
+    draft: false,
+    edits: ["new file"],
+    noise: [],
+    hexes: ["0".repeat(39), "1".repeat(39), "2".repeat(39)],
+    reviewer: 2_000,
+    moves: [],
+  },
+  approvals: 1,
+  checks: 1,
+  wide: true,
+  at: 0,
+});
+
+/** How often each class of a law was reached, by the law's name. */
+const tallies = new Map<string, Map<string, number>>();
+const count = (law: string, name: string) => {
+  const tally = tallies.get(law) ?? new Map<string, number>();
+  tallies.set(law, tally.set(name, (tally.get(name) ?? 0) + 1));
+};
+const reached = (law: string) => [...(tallies.get(law)?.keys() ?? [])].toSorted();
+
+/** The Git calls one clean ask, or one clean merge, makes on a scene: where something can happen in the middle of it. */
+const callsOf = (scene: typeof fixed, step: "queue" | "merge") =>
+  Effect.gen(function* () {
+    const held = yield* World;
+    const at = yield* allowed(scene);
+    const asked = yield* queue(askOf(at));
+    const queued = yield* held.calls;
+    expect(wordOf(asked), "a clean ask is queued").toBe("answered");
+
+    if (step === "queue") {
+      return queued;
+    }
+
+    const merged = yield* merge(at.world);
+    expect(Option.isSome(Result.getOrThrow(merged)), "a clean merge merges").toBe(true);
+
+    return yield* held.calls;
+  }).pipe(Effect.provide(hostAndWorld(scene.world.seed, settings)));
+
+/** Where the host's merge moves the target branch: every call before it comes before the merge is on record. */
+const moveIndex = (calls: ReadonlyArray<string>) =>
+  calls.findIndex((each) => each.startsWith("moveRef refs/heads/"));
+
+// ---------------------------------------------------------------------------------------------------------
+// Queueing
+// ---------------------------------------------------------------------------------------------------------
+
+describe("the local host's queue: asking for it", () => {
+  const RENAMES = ["out of CI", "into CI", "outside CI"] as const;
+
+  // Q3. Plant: read only the new path.
+  it.effect.prop(
+    "Q3 a file renamed out of a CI path or into one is a change to CI and waits for a person's review, and one renamed outside CI is not",
+    { drawn: queueScene },
+    ({ drawn }) =>
+      Effect.forEach(
+        RENAMES,
+        (rename) => {
+          const scene = queueWorld(drawn);
+          const { world, robot, ada, bo, rule, terms } = scene;
+          const ciFile = filePath(`.github/${world.scene.nested ? "workflows/" : ""}check.yaml`);
+          const [from, to] = (
+            {
+              "out of CI": [ciFile, filePath("docs/check.yaml")],
+              "into CI": [filePath("docs/check.yaml"), ciFile],
+              "outside CI": [filePath("docs/check.yaml"), filePath("docs/other.yaml")],
+            } as const
+          )[rename];
+
+          return Effect.gen(function* () {
+            yield* setRule(world, rule);
+            const p = yield* commitOn(
+              world,
+              new HostCommit.OnBranch({ branch: world.target, parent: world.base }),
+              new Map([[from, bytes("on: push\n")]]),
+            );
+            const c1 = yield* commitOn(
+              world,
+              new HostCommit.NewBranch({ branch: world.source, parent: p }),
+              new Map<typeof from, Uint8Array | "absent">([
+                [from, "absent"],
+                [to, bytes("on: push\n")],
+              ]),
+            );
+            const { id } = yield* openOn(world, world.source);
+
+            for (const name of rule.checks) {
+              yield* post(world, c1, name, "Passed");
+            }
+
+            yield* approve(id, robot, c1);
+            const ask = { request: "ask-1", change: id, expected: c1, terms };
+
+            if (rename !== "outside CI") {
+              expect(wordOf(yield* queue(ask)), `${rename}: a bot's yes`).toEqual(
+                notReady({ _tag: "review", paths: CI, person: true }),
+              );
+              yield* approve(id, ada, c1);
+              yield* approve(id, bo, c1);
+            }
+
+            expect(wordOf(yield* queue(ask)), `${rename}: allowed`).toBe("answered");
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        },
+        { discard: true },
+      ),
+    run,
+  );
+
+  // Q3, the diff nobody can read. Plant: read a diff that fails as no path.
+  it.effect(
+    "Q3 scenario: a change whose paths cannot be read waits for a rule, whoever approved it",
+    () =>
+      Effect.gen(function* () {
+        const { world, ada, robot, rule, terms } = fixed;
+        const file = { mode: "100644", bytes: bytes("x\n") } as const;
+        const [root, left, right, crossed, theirs] = ["d", "e", "f", "7", "8"].map((digit) =>
+          Schema.decodeUnknownSync(ChangeRequest.Merged.fields.mergedAs)(digit.repeat(40)),
+        );
+
+        if (!root || !left || !right || !crossed || !theirs) {
+          return yield* Effect.die("five ids");
+        }
+
+        const commit = (id: typeof root, parents: ReadonlyArray<typeof root>, name: string) => ({
+          id,
+          parents,
+          message: `${name}\n`,
+          files: new Map([[filePath(name), file]]),
+        });
+        const [own] = world.seed.repositories;
+
+        if (own === undefined) {
+          return yield* Effect.die("the world holds its repository");
+        }
+
+        /** The repository with more commits, the target at one of them and the source at another. */
+        const seedOf = (
+          commits: Seed["repositories"][number]["commits"],
+          target: typeof root,
+          source: typeof root,
+        ): Seed => ({
+          repositories: [
+            {
+              ...own,
+              commits: [...own.commits, ...commits],
+              branches: [
+                [world.target, target],
+                [world.source, source],
+              ],
+            },
+          ],
+        });
+        const cases = [
+          [
+            "no merge base",
+            seedOf([commit(root, [], "other.md")], world.base, root),
+            root,
+            gitSettings,
+          ],
+          [
+            "two merge bases",
+            seedOf(
+              [
+                commit(left, [world.base], "left.md"),
+                commit(right, [world.base], "right.md"),
+                commit(crossed, [left, right], "both.md"),
+                commit(theirs, [right, left], "both.md"),
+              ],
+              crossed,
+              theirs,
+            ),
+            theirs,
+            gitSettings,
+          ],
+          [
+            "a diff too large",
+            seedOf([commit(left, [world.base], "left.md")], world.base, left),
+            left,
+            { ...gitSettings, limits: { ...gitSettings.limits, diff: 1 } },
+          ],
+        ] as const;
+
+        for (const [name, seed, c1, git] of cases) {
+          yield* Effect.gen(function* () {
+            yield* setRule(world, rule);
+            const { id } = yield* openOn(world, world.source);
+
+            for (const check of rule.checks) {
+              yield* post(world, c1, check, "Passed");
+            }
+
+            yield* approve(id, robot, c1);
+            yield* approve(id, ada, c1);
+            const before = yield* snapshot;
+            expect(
+              wordOf(yield* queue({ request: "ask-1", change: id, expected: c1, terms })),
+              name,
+            ).toEqual(notReady({ _tag: "rule", paths: [] }));
+            expect(yield* snapshot, `${name}: nothing written`).toEqual(before);
+          }).pipe(Effect.provide(hostAndWorld(seed, settings, git)));
+        }
+      }),
+  );
+
+  // Q4. Plant: drop the host's second `missing` call; for the push, drop the `expected` check.
+  it.effect.prop(
+    "Q4 after a good reading a dismissed review, a red check, a tighter rule or a push, before the ask or in the middle of it, adds no entry and says what is missing; undone, the same ask is queued",
+    { drawn: queueScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const scene = queueWorld(drawn);
+        const calls = yield* callsOf(scene, "queue");
+
+        for (const name of BREAKS) {
+          // A push in the middle of the ask is Q5's.
+          const cut = name === "push" ? 0 : drawn.at % (calls.length + 1);
+          count("Q4", `${name}, ${cut === 0 ? "before" : "in the middle"}`);
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(scene);
+            yield* after(cut, breaks[name].run(at));
+            expect(wordOf(yield* queue(askOf(at))), `${name}, after call ${cut}`).toEqual(
+              notReady(breaks[name].missing),
+            );
+            expect(yield* entry(at.id), `${name}: no entry`).toBe(undefined);
+            expect(yield* rowsOf(at.id), `${name}: no row`).toBe(0);
+            yield* breaks[name].undo(at);
+            expect(wordOf(yield* queue(askOf(at))), `${name}, undone`).toBe("answered");
+          }).pipe(Effect.provide(hostAndWorld(scene.world.seed, settings)));
+        }
+      }),
+    run,
+  );
+
+  it("Q4 scenario: every break was drawn before the ask and in the middle of it", () => {
+    expect(reached("Q4")).toEqual(
+      BREAKS.flatMap((name) =>
+        name === "push" ? [`${name}, before`] : [`${name}, before`, `${name}, in the middle`],
+      ).toSorted(),
+    );
+  });
+
+  // Q4, what cannot be queued at all. Plant: queue a draft; answer an ended change as ready.
+  it.effect(
+    "Q4 scenario: an unknown or an ended change, a draft and a repository the host lacks are refused, and nothing is written",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* allowed(fixed);
+        const { world } = at;
+        const refused = Effect.fnUntraced(function* (
+          name: string,
+          over: Partial<ReturnType<typeof askOf>>,
+          word: unknown,
+        ) {
+          const before = yield* snapshot;
+          expect(wordOf(yield* queue({ ...askOf(at, "ask-2"), ...over })), name).toEqual(word);
+          expect(yield* snapshot, `${name}: nothing written`).toEqual(before);
+        });
+        const none = new ChangeRequest.ChangeRequestId({
+          repository: world.repository,
+          number: ChangeRequest.ChangeNumber.make(99),
+        });
+        const elsewhere = new ChangeRequest.ChangeRequestId({
+          repository: Schema.decodeUnknownSync(ChangeRequest.ChangeRequestId.fields.repository)(
+            "no/where",
+          ),
+          number: at.id.number,
+        });
+        yield* refused("unknown", { change: none }, "NoSuchChangeRequest");
+        yield* refused("elsewhere", { change: elsewhere }, "HostRefused");
+
+        const draft = yield* openOn(world, world.second, true);
+        yield* approve(draft.id, at.ada, at.c2);
+        yield* refused(
+          "a draft",
+          { change: draft.id, expected: at.c2 },
+          notReady({ _tag: "commit" }),
+        );
+        yield* queue(askOf(at));
+        expect(Option.isSome(Result.getOrThrow(yield* merge(world)))).toBe(true);
+        yield* refused("merged", {}, "ChangeRequestEnded");
+      }).pipe(Effect.provide(hostAndWorld(fixed.world.seed, settings))),
+  );
+
+  // R3. Plant: the host judges its current rule alone.
+  it.effect.prop(
+    "R3 a rule loosened and a review dismissed together, before the ask or in the middle of it, add no entry, since the host judges by the ask's terms too; the rule loosened alone still queues, and terms whose rule does not cover CI never do",
+    { drawn: queueScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const scene = queueWorld(drawn);
+        const calls = yield* callsOf(scene, "queue");
+        const cut = drawn.at % (calls.length + 1);
+
+        yield* Effect.gen(function* () {
+          const at = yield* allowed(scene);
+          yield* after(cut, breaks["loosen the rule and dismiss"].run(at));
+          expect(wordOf(yield* queue(askOf(at))), `loosened and dismissed, after ${cut}`).toEqual(
+            notReady({ _tag: "review", paths: CI, person: true }),
+          );
+          expect(yield* rowsOf(at.id), "no entry").toBe(0);
+          yield* approve(at.id, at.ada, at.c1);
+          expect(
+            wordOf(yield* queue({ ...askOf(at), terms: { rule: at.loose, ci: CI } })),
+            "terms whose rule does not cover CI",
+          ).toEqual(notReady({ _tag: "rule", paths: [".github/workflows/check.yaml"] }));
+          expect(wordOf(yield* queue(askOf(at))), "the rule loosened alone").toBe("answered");
+        }).pipe(Effect.provide(hostAndWorld(scene.world.seed, settings)));
+      }),
+    run,
+  );
+
+  // Q5. Plant: merge the branch head instead of the entry's commit.
+  it.effect(
+    "Q5 scenario: a push at any point of an ask or of a merge never merges the pushed commit, though it would be allowed, and one that wins the instant before the entry leaves an entry of the reviewed commit that does not merge",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const asking = yield* callsOf(fixed, "queue");
+        const merging = yield* callsOf(fixed, "merge");
+        let raced = 0;
+
+        for (let cut = 0; cut <= asking.length; cut += 1) {
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(fixed);
+            yield* after(cut, breaks.push.run(at));
+            const asked = yield* queue(askOf(at));
+
+            if (Result.isSuccess(asked)) {
+              raced += 1;
+              expect(asked.success.commit, `after ${cut}: the entry holds c1`).toBe(at.c1);
+            } else {
+              expect(wordOf(asked), `after ${cut}`).toEqual(notReady({ _tag: "commit" }));
+            }
+
+            // c2 would be allowed too, so only the entry's own commit holds it back.
+            yield* approve(at.id, at.robot, at.c2);
+            yield* approve(at.id, at.ada, at.c2);
+            expect(Result.getOrThrow(yield* merge(world)), `after ${cut}: no merge`).toEqual(
+              Option.none(),
+            );
+            expect(yield* targetAt(world), `after ${cut}: the target did not move`).toBe(
+              world.base,
+            );
+            expect((yield* entry(at.id))?.commit, `after ${cut}: the entry stays`).toBe(
+              Result.isSuccess(asked) ? at.c1 : undefined,
+            );
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+
+        expect(raced, "a push won that instant").toBeGreaterThan(0);
+
+        for (let cut = 0; cut <= merging.length; cut += 1) {
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(fixed);
+            yield* queue(askOf(at));
+            yield* after(cut, breaks.push.run(at));
+            const merged = Result.getOrThrow(yield* merge(world));
+            const now = yield* targetAt(world);
+
+            if (Option.isNone(merged)) {
+              expect(now, `merge after ${cut}: nothing moved`).toBe(world.base);
+            } else {
+              expect(merged.value.mergedAs).toBe(now);
+              expect(
+                Option.getOrThrow(yield* commitIn(world.repository, merged.value.mergedAs)).parents,
+                `merge after ${cut}: it merged c1`,
+              ).toEqual([world.base, at.c1]);
+            }
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+      }),
+  );
+
+  // Q6. Plant: drop the uniqueness check; then drop the saved request id; then compare the change of a used id and not its commit.
+  it.effect.prop(
+    "Q6 of two asks at once for one change one is queued and the other told its entry; an ask sent again, twice at once or after the change merged, answers its first entry and adds none; an ask for another commit or another change under its request id is refused; and of merges at once one merges, with one merge commit",
+    { drawn: queueScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const held = yield* World;
+        const at = yield* allowed(queueWorld(drawn));
+        const { world } = at;
+        yield* held.hook({ turns: true });
+        const both = yield* Effect.all([queue(askOf(at, "ask-1")), queue(askOf(at, "ask-2"))], {
+          concurrency: "unbounded",
+        });
+        expect(both.map(wordOf).toSorted(), "one of two").toEqual(["AlreadyQueued", "answered"]);
+        const first = Option.getOrThrow(Result.getSuccess(both.find(Result.isSuccess) ?? both[0]));
+        const lost = Option.getOrThrow(Result.getFailure(both.find(Result.isFailure) ?? both[0]));
+        expect(first.commit).toBe(at.c1);
+        expect(first.change).toEqual(at.id);
+        expect(lost._tag === "AlreadyQueued" ? lost.entry : lost, "told the entry").toEqual(first);
+        expect(yield* rowsOf(at.id), "one entry").toBe(1);
+        expect(yield* entry(at.id)).toEqual(first);
+
+        const again = askOf(at, first.request);
+        const repeated = yield* Effect.all([queue(again), queue(again)], {
+          concurrency: "unbounded",
+        });
+        expect(repeated, "sent again").toEqual([Result.succeed(first), Result.succeed(first)]);
+        expect(
+          wordOf(yield* queue({ ...again, expected: at.c2 })),
+          "the id is the first ask's, for its commit alone",
+        ).toBe("HostRefused");
+        expect(yield* rowsOf(at.id), "still one entry").toBe(1);
+
+        const other = yield* openOn(world, world.second);
+        expect(
+          wordOf(yield* queue({ ...again, change: other.id, expected: at.c2 })),
+          "the id is the first ask's",
+        ).toBe("HostRefused");
+        expect(yield* rowsOf(other.id)).toBe(0);
+
+        const merges = yield* Effect.all([merge(world), merge(world)], {
+          concurrency: "unbounded",
+        });
+        const done = yield* change(at.id);
+        expect(done._tag === "Merged" ? done.mergedAs : done._tag).toBe(yield* targetAt(world));
+        expect(
+          merges.map((each) => Result.getOrThrow(each)).filter(Option.isSome).length,
+          "a merge answers the change",
+        ).toBeGreaterThan(0);
+        const m1 = (yield* targetAt(world)) ?? world.base;
+        expect(
+          Option.getOrThrow(yield* commitIn(world.repository, m1)).parents,
+          "one merge commit",
+        ).toEqual([world.base, at.c1]);
+
+        expect(yield* entry(at.id), "the entry left the queue").toBe(undefined);
+        expect(yield* mergedEntry(at.id), "and the host still says what it merged").toEqual(first);
+        expect(yield* queue(again), "sent again after the merge").toEqual(Result.succeed(first));
+        expect(yield* rowsOf(at.id), "no second entry").toBe(1);
+        expect(Result.getOrThrow(yield* merge(world)), "nothing left").toEqual(Option.none());
+        expect(yield* targetAt(world)).toBe(m1);
+      }).pipe(Effect.provide(hostAndWorld(queueWorld(drawn).world.seed, settings))),
+    run,
+  );
+
+  // Q6, two merges of one entry at once. Plant: make a new commit though the entry has one on this very target.
+  it.effect(
+    "Q6 scenario: a merge under way whose move lands at any point of a second merge leaves one merge commit, the one on record, and the change merged as it",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const calls = yield* callsOf(fixed, "merge");
+
+        for (let cut = 0; cut <= calls.length + 1; cut += 1) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(fixed);
+            yield* queue(askOf(at));
+            // The first merge has saved its commit and not yet moved the target.
+            yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+            yield* merge(world);
+            yield* held.hook({ trouble: Option.none() });
+            const { made } = yield* onRecord(at.id);
+            const m1 = Schema.decodeUnknownSync(CommitId)(made);
+            // A commit made later is another commit, though it merges the same two.
+            yield* TestClock.adjust("1 minute");
+            yield* after(
+              cut,
+              Effect.gen(function* () {
+                // Its move holds the lease every move does.
+                if ((yield* targetAt(world)) === world.base) {
+                  yield* pointBranch(world.repository, world.target, Option.some(m1));
+                }
+              }),
+            );
+            yield* merge(world);
+            yield* merge(world);
+            expect(yield* targetAt(world), `after ${cut}: one merge commit`).toBe(m1);
+            const done = yield* change(at.id);
+            expect(done._tag === "Merged" ? done.mergedAs : done._tag, `after ${cut}`).toBe(m1);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+      }),
+  );
+
+  // Q6, an ask against a merge. Plant: judge the change as it was before the transaction; then look for `Queued` entries alone.
+  it.effect(
+    "Q6 scenario: a second ask adds no entry when the change merges at any point of it, nor after a merge ended between its two writes, whether or not the target moved",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const calls = yield* callsOf(fixed, "queue");
+
+        for (let cut = 0; cut <= calls.length; cut += 1) {
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(fixed);
+            yield* queue(askOf(at, "ask-1"));
+            yield* after(cut, Effect.asVoid(merge(world)));
+            expect(wordOf(yield* queue(askOf(at, "ask-2"))), `merged after ${cut}`).toBe(
+              "ChangeRequestEnded",
+            );
+            expect((yield* change(at.id))._tag, `after ${cut}: it merged`).toBe("Merged");
+            expect(yield* rowsOf(at.id), `after ${cut}: one entry`).toBe(1);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+
+        for (const applies of [true, false]) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(fixed);
+            const first = Result.getOrThrow(yield* queue(askOf(at, "ask-1")));
+            yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies }) });
+            yield* merge(world);
+            yield* held.hook({ trouble: Option.none() });
+            expect((yield* onRecord(at.id)).state, "between its two writes").toBe("Merging");
+            const second = Result.getFailure(yield* queue(askOf(at, "ask-2")));
+            expect(
+              Option.map(second, (lost) => (lost._tag === "AlreadyQueued" ? lost.entry : lost)),
+              `moved: ${applies}`,
+            ).toEqual(Option.some(first));
+            expect(yield* rowsOf(at.id), `moved: ${applies}: one entry`).toBe(1);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+      }),
+  );
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Merging
+// ---------------------------------------------------------------------------------------------------------
+
+describe("the local host's queue: the host's own merge", () => {
+  // Q9. Plant: drop the merge's second judgment; then judge it by the current rule alone; then judge it only as it is saved.
+  it.effect.prop(
+    "Q9 after the entry a dismissed review, a red check, a tighter rule, a looser rule with a dismissal or a push stops the merge, up to the row that holds its commit: nothing moves, the entry stays and one held back from the start makes no commit; undone, but for the push, the same entry merges once; after that row it does not stop it",
+    { drawn: queueScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const scene = queueWorld(drawn);
+        const calls = yield* callsOf(scene, "merge");
+        const move = moveIndex(calls);
+        expect(move, "a merge moves the target").toBeGreaterThan(0);
+
+        for (const name of BREAKS) {
+          // A push in the middle of a merge is Q5's.
+          const cut = name === "push" ? 0 : drawn.at % (move + 1);
+          count("Q9", `${name}, ${cut === 0 ? "before" : "in the middle"}`);
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(scene);
+            const { world } = at;
+            const queued = Result.getOrThrow(yield* queue(askOf(at)));
+            const held = yield* World;
+            yield* held.calls;
+            yield* after(cut, breaks[name].run(at));
+            const label = `${name}, after call ${cut}`;
+            expect(Result.getOrThrow(yield* merge(world)), label).toEqual(Option.none());
+
+            if (cut === 0) {
+              expect(yield* held.calls, `${label}: it makes no commit`).not.toContain(
+                "writeCommit",
+              );
+            }
+
+            expect(yield* targetAt(world), `${label}: nothing moves`).toBe(world.base);
+            expect((yield* change(at.id))._tag, `${label}: still open`).toBe("Open");
+            expect(yield* entry(at.id), `${label}: the entry stays`).toEqual(queued);
+
+            if (name === "push") {
+              return;
+            }
+
+            yield* breaks[name].undo(at);
+            const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+            expect(yield* targetAt(world), `${name}, undone: merged`).toBe(merged.mergedAs);
+            expect(yield* change(at.id)).toEqual(merged);
+            expect(Result.getOrThrow(yield* merge(world)), "once").toEqual(Option.none());
+            expect(yield* targetAt(world)).toBe(merged.mergedAs);
+          }).pipe(Effect.provide(hostAndWorld(scene.world.seed, settings)));
+        }
+      }),
+    run,
+  );
+
+  // Q9, a merge that ends between its two writes. Plant: take an entry that has its commit on record as judged for good.
+  it.effect.prop(
+    "Q9 a merge lost after its commit is on record and before the target moves has merged nothing: each break since then stops the next merge, which moves nothing; undone, but for the push, the same entry merges once",
+    { drawn: queueScene },
+    ({ drawn }) =>
+      Effect.forEach(
+        BREAKS,
+        (name) => {
+          const scene = queueWorld(drawn);
+          const { world } = scene;
+
+          return Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(scene);
+            const queued = Result.getOrThrow(yield* queue(askOf(at)));
+            yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+            expect(wordOf(yield* merge(world)), name).toBe("WriteMayHaveApplied");
+            yield* held.hook({ trouble: Option.none() });
+            expect((yield* onRecord(at.id)).state, `${name}: its commit is on record`).toBe(
+              "Merging",
+            );
+            expect(yield* targetAt(world), `${name}: the target did not move`).toBe(world.base);
+
+            yield* breaks[name].run(at);
+            expect(Result.getOrThrow(yield* merge(world)), `${name}: judged again`).toEqual(
+              Option.none(),
+            );
+            expect(yield* targetAt(world), `${name}: nothing moves`).toBe(world.base);
+            expect((yield* change(at.id))._tag, `${name}: still open`).toBe("Open");
+            expect(yield* entry(at.id), `${name}: the entry stays`).toEqual(queued);
+
+            if (name === "push") {
+              return;
+            }
+
+            yield* breaks[name].undo(at);
+            const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+            expect(yield* targetAt(world), `${name}, undone: merged`).toBe(merged.mergedAs);
+            expect(Result.getOrThrow(yield* merge(world)), "once").toEqual(Option.none());
+            expect(yield* targetAt(world)).toBe(merged.mergedAs);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        },
+        { discard: true },
+      ),
+    run,
+  );
+
+  it("Q9 scenario: every break was drawn before the merge and in the middle of it", () => {
+    expect(reached("Q9")).toEqual(
+      BREAKS.flatMap((name) =>
+        name === "push" ? [`${name}, before`] : [`${name}, before`, `${name}, in the middle`],
+      ).toSorted(),
+    );
+  });
+
+  // Q5, the target pushed to. Plant: read a refused move of the target as a move.
+  it.effect(
+    "Q5 scenario: a push to the target at any point of a merge loses nothing: a change is merged only as a commit the target holds, and this merge or the next lands it on the pushed commit, once",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const calls = yield* callsOf(fixed, "merge");
+        let refused = 0;
+
+        for (let cut = 0; cut <= calls.length; cut += 1) {
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(fixed);
+            const pushed = yield* commitOn(
+              world,
+              new HostCommit.NewBranch({ branch: world.racers[0], parent: world.base }),
+              new Map([[filePath("notes/pushed.md"), bytes("pushed\n")]]),
+            );
+            yield* queue(askOf(at));
+            yield* after(
+              cut,
+              Effect.gen(function* () {
+                // A push holds the lease too, so it is lost once the merge has moved the target.
+                if ((yield* targetAt(world)) === world.base) {
+                  yield* pointBranch(world.repository, world.target, Option.some(pushed));
+                }
+              }),
+            );
+            const first = Result.getOrThrow(yield* merge(world));
+            const now = yield* targetAt(world);
+            const seen = yield* change(at.id);
+            expect(seen._tag, `after ${cut}: it says what it did`).toBe(
+              Option.isSome(first) ? "Merged" : "Open",
+            );
+
+            if (Option.isNone(first)) {
+              refused += 1;
+              expect(now, `after ${cut}: the push stands`).toBe(pushed);
+              yield* merge(world);
+            }
+
+            const done = yield* change(at.id);
+            const m1 = (yield* targetAt(world)) ?? world.base;
+            expect(done._tag === "Merged" ? done.mergedAs : done._tag, `after ${cut}`).toBe(m1);
+            expect(
+              Option.getOrThrow(yield* commitIn(world.repository, m1)).parents,
+              `after ${cut}: on the target as it was then`,
+            ).toEqual([cut <= moveIndex(calls) ? pushed : world.base, at.c1]);
+            expect(yield* rowsOf(at.id), `after ${cut}: one entry`).toBe(1);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+
+        expect(refused, "a push won that instant").toBeGreaterThan(0);
+      }),
+  );
+
+  // Q7 in one process, and the end of Q9: the row with the merge's commit is the point of no return. Plant: save m1 only after the move.
+  it.effect(
+    "Q7 scenario: a merge whose move or whose last write is lost says it may have merged, and the next merge finishes it with the same m1 and no second commit, a review dismissed since then included; a move that never happened is judged again",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+
+        for (const [name, hooks] of [
+          ["the last write is lost", { storeFailing: true }],
+          [
+            "the move's answer is lost",
+            { trouble: Option.some({ _tag: "Unclear", applies: true } as const) },
+          ],
+        ] as const) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(fixed);
+            const queued = Result.getOrThrow(yield* queue(askOf(at)));
+            const calls = yield* callsOf(fixed, "merge");
+
+            if ("storeFailing" in hooks) {
+              yield* after(moveIndex(calls) + 1, held.hook(hooks));
+            } else {
+              yield* held.hook(hooks);
+            }
+
+            expect(wordOf(yield* merge(world)), name).toBe("WriteMayHaveApplied");
+            yield* held.hook({ storeFailing: false, trouble: Option.none() });
+            const m1 = yield* targetAt(world);
+            expect(m1, `${name}: the target moved`).not.toBe(world.base);
+            expect((yield* change(at.id))._tag, `${name}: not yet on record`).toBe("Open");
+            yield* dismiss(at.id, at.ada);
+            const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+            expect(merged.mergedAs, `${name}: the same m1`).toBe(m1);
+            expect(yield* targetAt(world), `${name}: no second commit`).toBe(m1);
+            expect(yield* mergedEntry(at.id)).toEqual(queued);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+
+        yield* Effect.gen(function* () {
+          const held = yield* World;
+          const at = yield* allowed(fixed);
+          yield* queue(askOf(at));
+          yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+          expect(wordOf(yield* merge(world)), "a move that never happened").toBe(
+            "WriteMayHaveApplied",
+          );
+          yield* held.hook({ trouble: Option.none() });
+          yield* dismiss(at.id, at.ada);
+          expect(Result.getOrThrow(yield* merge(world)), "judged again").toEqual(Option.none());
+          expect(yield* targetAt(world)).toBe(world.base);
+          yield* approve(at.id, at.ada, at.c1);
+          const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+          expect(yield* targetAt(world)).toBe(merged.mergedAs);
+        }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+      }),
+  );
+
+  // Q15. A stand-in for Git following a rename, which the memory adapter does not: `LocalHost.integration.test.ts` has the real ones. Plant:
+  // judge the change's own paths alone, at the ask and then at the merge.
+  it.effect(
+    "Q15 scenario: a change that touches no CI file, whose merge changes one, waits for the person at the ask and at the merge",
+    () =>
+      Effect.gen(function* () {
+        const { world, robot, ada, rule, terms } = fixed;
+        const alsoMerged = Option.some(filePath(".github/workflows/check.yaml"));
+
+        for (const at of ["the ask", "the merge"] as const) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            yield* setRule(world, rule);
+            const c1 = yield* commitOn(
+              world,
+              new HostCommit.NewBranch({ branch: world.source, parent: world.base }),
+              new Map([[filePath("notes/one.md"), bytes("one\n")]]),
+            );
+            const { id } = yield* openOn(world, world.source);
+
+            for (const name of rule.checks) {
+              yield* post(world, c1, name, "Passed");
+            }
+
+            yield* approve(id, robot, c1);
+            const asked = queue({ request: "ask-1", change: id, expected: c1, terms });
+
+            if (at === "the merge") {
+              expect(wordOf(yield* asked), "a merge of its own file alone").toBe("answered");
+            }
+
+            yield* held.hook({ alsoMerged });
+
+            if (at === "the ask") {
+              expect(wordOf(yield* asked), at).toEqual(
+                notReady({ _tag: "review", paths: CI, person: true }),
+              );
+              expect(yield* rowsOf(id), `${at}: no entry`).toBe(0);
+              yield* approve(id, ada, c1);
+              expect(wordOf(yield* asked), "the person's yes").toBe("answered");
+            } else {
+              expect(Result.getOrThrow(yield* merge(world)), at).toEqual(Option.none());
+              expect(yield* targetAt(world), `${at}: nothing moves`).toBe(world.base);
+              expect((yield* entry(id))?.commit, `${at}: the entry stays`).toBe(c1);
+              yield* approve(id, ada, c1);
+            }
+
+            const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+            expect(yield* targetAt(world), `${at}: the person's yes merges it`).toBe(
+              merged.mergedAs,
+            );
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+      }),
+  );
+
+  // Plant: stop at the first entry that may not merge; take the newest entry first.
+  it.effect(
+    "Q9 scenario: the oldest entry that may merge goes first, one held back or in conflict keeps no later one waiting, and each merge is on the target as it is then",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* allowed(fixed);
+        const { world, robot } = at;
+        const [third, fourth] = world.racers;
+        const wide: Need = { paths: ["**"], approvals: 1, from: "any", person: false };
+        const open = Effect.fnUntraced(function* (
+          branch: Ref.BranchName,
+          file: string,
+          text: string,
+        ) {
+          const commit = yield* commitOn(
+            world,
+            new HostCommit.NewBranch({ branch, parent: world.base }),
+            new Map([[filePath(file), bytes(text)]]),
+          );
+          const { id } = yield* openOn(world, branch);
+          yield* approve(id, robot, commit);
+          yield* queue({
+            request: branch,
+            change: id,
+            expected: commit,
+            terms: { rule: { checks: [], needs: [wide] }, ci: CI },
+          });
+
+          return { id, commit };
+        });
+        yield* queue(askOf(at));
+        yield* setRule(world, { checks: [], needs: [wide] });
+        yield* dismiss(at.id, at.ada);
+        const two = yield* open(third, "notes/one.md", "another one\n");
+        const three = yield* open(fourth, "notes/three.md", "three\n");
+
+        const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+        expect(merged.id, "the held one is passed over").toEqual(two.id);
+        const m1 = merged.mergedAs;
+
+        // The first change writes the same new file as the second, so it is now in conflict, though it is allowed again.
+        yield* approve(at.id, at.ada, at.c1);
+        const last = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+        expect(last.id).toEqual(three.id);
+        expect(Option.getOrThrow(yield* commitIn(world.repository, last.mergedAs)).parents).toEqual(
+          [m1, three.commit],
+        );
+        expect(Result.getOrThrow(yield* merge(world)), "in conflict").toEqual(Option.none());
+        expect((yield* entry(at.id))?.commit, "the entry stays").toBe(at.c1);
+
+        // A target that is gone merges nothing.
+        yield* pointBranch(world.repository, world.target, Option.none());
+        expect(Result.getOrThrow(yield* merge(world))).toEqual(Option.none());
+      }).pipe(Effect.provide(hostAndWorld(fixed.world.seed, settings))),
+  );
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// The store
+// ---------------------------------------------------------------------------------------------------------
+
+describe("the local host's queue: its rows", () => {
+  /** The tables a host made before it held rules and a queue, as it made them. */
+  const OLD = [
+    "CREATE TABLE changes(repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL, PRIMARY KEY(repository, number)) STRICT",
+    "CREATE TABLE reviews(position INTEGER PRIMARY KEY, repository TEXT NOT NULL, number INTEGER NOT NULL, row TEXT NOT NULL) STRICT",
+    "CREATE INDEX reviews_by_change ON reviews(repository, number)",
+    "CREATE TABLE checks(position INTEGER PRIMARY KEY, repository TEXT NOT NULL, revision TEXT NOT NULL, name TEXT NOT NULL, row TEXT NOT NULL, UNIQUE(repository, revision, name)) STRICT",
+  ];
+  const opened = Effect.gen(function* () {
+    const held = yield* World;
+
+    return yield* Effect.scoped(
+      Effect.result(
+        Layer.build(
+          Local.layer({
+            database: held.database,
+            repositories: new Map(
+              [...held.repositories].map(([path, each]) => [path, each.repository]),
+            ),
+            writer: bot,
+            settings,
+          }),
+        ),
+      ),
+    );
+  });
+
+  // Q8. Plant: require all five tables.
+  it.effect(
+    "Q8 format: a file with the three old tables opens, gains the new ones, keeps its rows and can queue; one that holds only one of the new tables, with or without the old, is unreadable; an app's own table named `rules` is no part of it",
+    () =>
+      Effect.gen(function* () {
+        const { world, rule, terms } = fixed;
+
+        // Rows as an old host left them, made by this one and copied into the old tables.
+        yield* Effect.gen(function* () {
+          const held = yield* World;
+          const at = yield* allowed(fixed).pipe(Effect.provide(host(settings)));
+          const before = yield* snapshot;
+
+          for (const table of ["changes", "reviews", "checks"]) {
+            held.db.exec(`ALTER TABLE ${table} RENAME TO made_${table}`);
+          }
+
+          held.db.exec("DROP INDEX reviews_by_change");
+          held.db.exec("DROP TABLE ref_rules");
+          held.db.exec("DROP TABLE queue_entries");
+
+          for (const statement of [...OLD, "CREATE TABLE rules(text TEXT)"]) {
+            held.db.exec(statement);
+          }
+
+          for (const table of ["changes", "reviews", "checks"]) {
+            held.db.exec(`INSERT INTO ${table} SELECT * FROM made_${table}`);
+            held.db.exec(`DROP TABLE made_${table}`);
+          }
+
+          yield* Effect.gen(function* () {
+            const after = yield* snapshot;
+            expect(after, "every old row is there, and no rule and no entry").toEqual({
+              refs: before.refs,
+              rows: { ...before.rows, rules: [], entries: [] },
+            });
+            expect(wordOf(yield* queue(askOf(at))), "a branch with no rule").toEqual(
+              notReady({ _tag: "rule", paths: [] }),
+            );
+            yield* setRule(world, rule);
+            expect(wordOf(yield* queue({ ...askOf(at), terms }))).toBe("answered");
+          }).pipe(Effect.provide(host(settings)));
+          yield* entry(at.id).pipe(
+            Effect.map((found) => {
+              expect(found?.commit, "reopened").toBe(at.c1);
+            }),
+            Effect.provide(host(settings)),
+          );
+        }).pipe(Effect.provide(worldOf(world.seed)));
+
+        for (const [name, statements] of [
+          ["the old three and one new", ["DROP TABLE ref_rules"]],
+          ["the old three and the other new", ["DROP TABLE queue_entries"]],
+          [
+            "one new alone",
+            ["changes", "reviews", "checks", "ref_rules"].map((t) => `DROP TABLE ${t}`),
+          ],
+          ["the two new alone", ["changes", "reviews", "checks"].map((t) => `DROP TABLE ${t}`)],
+        ] as const) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            expect(Result.isSuccess(yield* opened), "a host's file").toBe(true);
+
+            for (const statement of statements) {
+              held.db.exec(statement);
+            }
+
+            const again = yield* opened;
+            expect(Result.isSuccess(again) ? "opened" : again.failure._tag, name).toBe(
+              "HostUnreadable",
+            );
+          }).pipe(Effect.provide(worldOf(world.seed)));
+        }
+      }),
+  );
+
+  // Plant: skip the key check of a rule or an entry; read a decode error as none.
+  it.effect(
+    "Q8 scenario: a rule or an entry whose row is broken, holds more than it should or is another key's is unreadable, never absent, and nothing queues or merges over it",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const other = "main-two";
+        const rule = Local.RefRules.use((rules) => rules.read(world.repository, world.target));
+        const queued = (id: ChangeRequest.ChangeRequestId) =>
+          Local.Queue.use((queue) => queue.read(id));
+        const cases: ReadonlyArray<
+          readonly [name: string, table: "ref_rules" | "queue_entries", fault: string]
+        > = [
+          ["a broken rule", "ref_rules", "UPDATE ref_rules SET row = '{'"],
+          [
+            "a rule with an extra field",
+            "ref_rules",
+            "UPDATE ref_rules SET row = json_set(row, '$.extra', 1)",
+          ],
+          [
+            "a rule of another branch",
+            "ref_rules",
+            `UPDATE ref_rules SET row = json_set(row, '$.target', '${other}')`,
+          ],
+          ["a broken entry", "queue_entries", "UPDATE queue_entries SET row = '{'"],
+          [
+            "an entry with an extra field",
+            "queue_entries",
+            "UPDATE queue_entries SET row = json_set(row, '$.extra', 1)",
+          ],
+          [
+            "an entry of another change",
+            "queue_entries",
+            "UPDATE queue_entries SET row = json_set(row, '$.entry.change.number', 9)",
+          ],
+          [
+            "an entry of another request",
+            "queue_entries",
+            "UPDATE queue_entries SET request = 'other'",
+          ],
+        ];
+
+        for (const [name, table, fault] of cases) {
+          yield* Effect.gen(function* () {
+            const at = yield* allowed(fixed);
+            yield* queue(askOf(at));
+            expect(Option.getOrUndefined(yield* rule), "the rule as set").toEqual(at.rule);
+            yield* sql(fault);
+            const read =
+              table === "ref_rules"
+                ? wordOf(yield* Effect.result(rule))
+                : wordOf(yield* Effect.result(queued(at.id)));
+            expect(read, name).toBe("HostUnreadable");
+            expect(wordOf(yield* merge(world)), `${name}: no merge`).not.toBe("answered");
+            expect(yield* targetAt(world)).toBe(world.base);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+
+        // Taking a review back: only what is there, and only while the change is live.
+        yield* Effect.gen(function* () {
+          const at = yield* allowed(fixed);
+          const back = (id: ChangeRequest.ChangeRequestId, who = at.ada) =>
+            Effect.map(
+              Effect.result(Local.Reviews.use((reviews) => reviews.dismiss(id, who.id))),
+              wordOf,
+            );
+          const before = yield* snapshot;
+          expect(yield* back(at.id, at.bo), "no answer of theirs").toBe("HostRefused");
+          expect(yield* snapshot).toEqual(before);
+          yield* approve(at.id, at.ada, at.c1);
+          expect(yield* back(at.id)).toBe("answered");
+          expect(wordOf(yield* queue(askOf(at))), "every answer of theirs is gone").toEqual(
+            notReady({ _tag: "review", paths: CI, person: true }),
+          );
+          yield* approve(at.id, at.ada, at.c1);
+          yield* queue(askOf(at));
+          yield* merge(world);
+          expect(yield* back(at.id), "ended").toBe("ChangeRequestEnded");
+        }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+      }),
+  );
+});
