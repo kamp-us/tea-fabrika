@@ -24,8 +24,6 @@ type Part = {
   at?: readonly number[];
   start?: string;
   end?: string;
-  /** The row goes on here, so the terminal's own wrapping makes the break. */
-  joined?: boolean;
 };
 const width = CliOutput.displayWidth;
 function wrapped(text: string, columns: number) {
@@ -55,7 +53,7 @@ function parts(row: Printed, columns: number): Part[] {
   let used = 0;
   let at: number[] = [];
   let index = 0;
-  const cut = () => lines.push({ text, row, at, start, end: style, joined: lines.length > 0 });
+  const cut = () => lines.push({ text, row, at, start, end: style });
   for (const [i, token] of row.display.split(color).entries()) {
     if (i % 2) {
       style = token.endsWith("[0m") ? "" : token;
@@ -86,7 +84,8 @@ function parts(row: Printed, columns: number): Part[] {
 function join(lines: readonly Part[]) {
   let bytes = "";
   for (const [i, line] of lines.entries()) {
-    const goesOn = i > 0 && line.joined && lines[i - 1]?.row === line.row;
+    // A row that goes on leaves the break to the terminal's own wrapping.
+    const goesOn = line.row && lines[i - 1]?.row === line.row;
     if (!goesOn) {
       if (lines[i - 1]?.end) bytes += "\x1b[0m";
       bytes += (i ? "\r\n" : "") + (line.start ?? "");
@@ -106,7 +105,6 @@ export function lookBack(log: Printed[]) {
   let page = 0;
   let filter: string | undefined;
   let job = "";
-  let pages = 1;
   // The nearest row that the last view did not show whole.
   let above: Printed | undefined;
   // What the last view would show counts only once that view has reached the screen.
@@ -180,7 +178,7 @@ export function lookBack(log: Printed[]) {
         reset();
       }
     }
-    if (!requests && command === "]") page = Math.min(pages - 1, page + 1);
+    if (!requests && command === "]") page++;
     if (!requests && command === "[") page = Math.max(0, page - 1);
     if (command === "c" && cursor !== anchor) return "copy";
     if (command === "r" && item.source !== undefined) return "reuse";
@@ -195,21 +193,18 @@ export function lookBack(log: Printed[]) {
     let first = rows.length - 1;
     const last = rows[first];
     let lines = last ? parts(last, columns) : [];
-    pages = 1;
     if (lines.length > available) {
       const space = Math.max(1, available - 1);
-      pages = Math.ceil(lines.length / space);
+      const pages = Math.ceil(lines.length / space);
       page = Math.min(page, pages - 1);
       lines = lines.slice(page * space, (page + 1) * space);
       const cue = "Part " + (page + 1) + "/" + pages + "   ] Next   [ Back";
       if (available > 1) lines.push({ text: wrapped(cue, Math.max(1, columns - 1))[0]! });
     } else {
       page = 0;
-      while (first > 0 && lines.length < available) {
-        const room = available - lines.length;
-        const more = parts(rows[first - 1]!, columns);
-        lines = [...more.slice(-room), ...lines];
-        if (more.length > room) break;
+      while (first > 0) {
+        lines = [...parts(rows[first - 1]!, columns), ...lines];
+        if (lines.length > available) break;
         first--;
       }
     }
@@ -254,13 +249,14 @@ export function lookBack(log: Printed[]) {
         ...whole.slice(from, from + available).map((text) => ({ text })),
       ];
     }
+    // Whatever the view drew, only the lines that fit may count as shown.
     lines = lines.slice(-available);
     const text = (value: string): Part => ({ text: value });
     const all: Part[] = room
       ? [...controls.map(text), ...lines]
       : [text(wrapped(header, limit)[0]!), ...lines, text(wrapped(help, limit)[0]!)].slice(0, rows);
     const bytes = join(all);
-    staged = requests || filter !== undefined ? undefined : { bytes, lines: all };
+    staged = { bytes, lines: all };
     return bytes;
   };
   // Tell the view what reached the screen. Any frame that does not end in it covers it.
