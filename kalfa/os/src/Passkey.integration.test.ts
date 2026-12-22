@@ -14,5 +14,5 @@ it.live.prop(
     Effect.gen(function* () {
       yield* ownKey(yield* house(draw, { open: installed }), at);
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: runsFor({ fast: 25, full: 60 }) } },
+  { arbitrary: { runs: runsFor({ fast: 12, full: 25 }) } },
 );

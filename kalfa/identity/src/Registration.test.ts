@@ -23,7 +23,8 @@ it.effect.prop(
     Effect.sync(() => {
       const fresh = newPasskey({ size, synced });
       const good = fresh.answer({});
-      const read = (answer: Presence.New) => Presence.registered(policy, fresh.challenge, answer);
+      const read = (answer: Presence.RegistrationResponse) =>
+        Presence.registered(policy, fresh.challenge, answer);
       expect(Result.getOrThrow(read(good))).toEqual({
         key: fresh.key,
         passkey: { credential: good.credential, backupEligible: synced, backedUp: synced },

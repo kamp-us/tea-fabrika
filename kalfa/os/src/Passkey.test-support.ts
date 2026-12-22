@@ -204,7 +204,7 @@ export const drive = Effect.fnUntraced(function* <A, E>(
 ) {
   const fiber = yield* Effect.forkChild(running);
   let seen = opened.length;
-  const end = (yield* Clock.currentTimeMillis) + seconds * 1000;
+  const start = yield* Clock.currentTimeMillis;
   for (;;) {
     for (let i = 0; i < 20 && fiber.pollUnsafe() === undefined; i++) yield* settle;
     if (fiber.pollUnsafe() !== undefined) return yield* Fiber.join(fiber);
@@ -214,8 +214,10 @@ export const drive = Effect.fnUntraced(function* <A, E>(
       yield* browser(next);
       continue;
     }
-    if ((yield* Clock.currentTimeMillis) > end) return expect.fail("the prompt never came back");
-    yield* TestClock.adjust("1 second");
+    const passed = (yield* Clock.currentTimeMillis) - start;
+    if (passed > seconds * 1000) return expect.fail("the prompt never came back");
+    // A prompt that waits this long only waits for time to pass.
+    yield* TestClock.adjust(passed < 10_000 ? "1 second" : "20 seconds");
   }
 });
 

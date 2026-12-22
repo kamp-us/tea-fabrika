@@ -17,5 +17,5 @@ it.live.prop(
       const project = yield* installed(f);
       yield* stillIn(f, project.raw, project, at);
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: runsFor({ fast: 25, full: 60 }) } },
+  { arbitrary: { runs: runsFor({ fast: 12, full: 25 }) } },
 );

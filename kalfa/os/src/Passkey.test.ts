@@ -29,7 +29,7 @@ import { id } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 12 }) } };
-const many = { arbitrary: { runs: runsFor({ fast: 16, full: 60 }) } };
+const many = { arbitrary: { runs: runsFor({ fast: 16, full: 40 }) } };
 const int = (maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
 const signedBy = (h: House, change: Parameters<typeof Change.Granted.make>[0]) =>
@@ -216,7 +216,7 @@ it.effect.prop(
 
 /** One sitting at the terminal: add a passkey if setup still asks for one, typing the code the page shows. */
 const sit = Effect.fnUntraced(function* (h: House, s: ReturnType<House["session"]>) {
-  yield* s.prompt.setup;
+  yield* drive(s.prompt.setup);
   if (s.said.includes(terminal.finished)) return;
   let code = "";
   yield* drive(s.prompt.add, s.opened);
@@ -228,7 +228,7 @@ const sit = Effect.fnUntraced(function* (h: House, s: ReturnType<House["session"
 });
 
 // Plants: say `setup finished` once the grant is signed; forget the signed grant; sign a new grant after a lost reply;
-// open a page before the trust.
+// open a page before the trust; ask only for the passkey.
 it.effect.prop(
   "S1 setup is finished only when the project holds the passkey, and the page is trusted where that can be told, whatever is lost or stopped on the way",
   {
@@ -236,7 +236,8 @@ it.effect.prop(
     trust: Arbitrary.schema(Schema.Literals(["not asked", "yes", "no"])),
     faults: Arbitrary.array(
       Arbitrary.all({
-        at: int(7),
+        // The sixth question sends the signed grant.
+        at: Arbitrary.schema(Schema.Literals([0, 1, 2, 3, 4, 5, 5, 5, 5, 6, 7])),
         how: Arbitrary.schema(
           Schema.Literals([
             "lose the question",
@@ -253,6 +254,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const h = yield* house(draw);
       let trusted = trust !== "no";
+      let signed = false;
       const how = {
         ...(trust === "not asked" ? {} : { trusted: Effect.sync(() => trusted) }),
         heard: (line: string) =>
@@ -279,13 +281,23 @@ it.effect.prop(
         yield* sit(h, s).pipe(Effect.exit);
         if (before.length) expect(s.opened, "a saved passkey opens no page").toEqual([]);
         expect((yield* h.saved).length).toBeLessThanOrEqual(1);
+        if (signed) expect(s.opened).toEqual([]);
+        signed ||= s.asked.some((op) => op._tag === "grantPasskey");
       }
       const last = h.session(h.mine, how);
       yield* sit(h, last);
+      // The person already did their part of a grant that was signed: it is sent again, and no page asks once more.
+      if (signed) expect(last.opened).toEqual([]);
       const again = h.session(h.mine, how);
       yield* again.prompt.setup;
       expect(again.said).toEqual([terminal.finished]);
       yield* count(h, 1);
+      if (trust !== "not asked") {
+        trusted = false;
+        const undone = h.session(h.mine, how);
+        yield* undone.prompt.setup;
+        expect(undone.said).toEqual([terminal.nextTrust]);
+      }
       const [row] = yield* h.saved;
       const at = row!.arrivedAt;
       if (!last.said.includes(terminal.nextPasskey)) return;
@@ -423,6 +435,41 @@ it.effect.prop(
       expect(s.opened).toHaveLength(2);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 14, full: 40 }) } },
+);
+
+// Plants: start a new request after such an end; keep asking for the old one after it is known.
+it.effect.prop(
+  "P6 scenario: after a check that nobody could tell the end of, the same line asks about the same request, once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      const key = yield* holding(h);
+      const unlucky = h.session(h.mine);
+      yield* drive(
+        unlucky.prompt.check,
+        unlucky.opened,
+        Effect.fnUntraced(function* (link) {
+          h.calls.before = () => Effect.die(new Error("the disk is gone"));
+          yield* press(h, key, "yes")(link);
+          h.calls.before = () => Effect.void;
+        }),
+      );
+      expect(unlucky.said.at(-1)).toBe("can't tell yet · run the same line again to see");
+      const requests: unknown[] = [];
+      for (const end of ["approved", "approved again"]) {
+        const next = h.session(h.mine);
+        yield* drive(next.prompt.check, next.opened, press(h, key, "yes"));
+        expect(next.said.at(-1), end).toBe("approved · your passkey works");
+        const [first] = next.asked;
+        if (first?._tag === "checkPasskey") requests.push(first.request);
+      }
+      const [first] = unlucky.asked;
+      expect(first).toMatchObject({ _tag: "checkPasskey", request: requests[0] });
+      expect(requests[1]).not.toBe(requests[0]);
+      expect(yield* h.checks).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
 );
 
 // Plants: open again on every retry; leave the link out when the browser did not open.

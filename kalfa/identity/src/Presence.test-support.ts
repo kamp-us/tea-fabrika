@@ -136,7 +136,11 @@ export const newPasskey = ({
     Buffer.from("225820", "hex"),
     point.subarray(33),
   ]);
-  const answer = (parts: { client?: Buffer; auth?: Buffer; spki?: Buffer }): Presence.New => ({
+  const answer = (parts: {
+    client?: Buffer;
+    auth?: Buffer;
+    spki?: Buffer;
+  }): Presence.RegistrationResponse => ({
     credential: id.toString("base64url"),
     publicKey: (parts.spki ?? spki).toString("base64url"),
     authenticatorData: (parts.auth ?? auth).toString("base64url"),
