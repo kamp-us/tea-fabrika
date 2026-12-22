@@ -1,0 +1,435 @@
+// The queue process: what it copies from the build host to the code host, and when it merges (ticket 4192). The build host's file and the
+// code host are real. The expected checks come from a list of what the test told, never from the process, `select` or `judge`.
+import { expect, it } from "@effect/vitest";
+import { Build, Fact, Settings, Slots } from "@kalfa/ci";
+import * as Local from "@kalfa/ci/local";
+import type { RefRule } from "@kalfa/codehost";
+import * as Ref from "@kalfa/git/Ref";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Effect, Exit, Option, Result, Schema } from "effect";
+
+import {
+  between,
+  build,
+  commands,
+  histories,
+  LISTS,
+  lint,
+  main,
+  pick,
+  repository,
+  rows,
+  rule,
+  tests,
+  type Told,
+  world,
+} from "./QueueProcess.test-support.ts";
+import { judge, select } from "./Verdict.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 25, full: 250 }) } };
+const at = (build: number, state: Told["state"], commit = 0): Told => ({
+  build,
+  commit,
+  list: "equal",
+  state,
+});
+const pending = { lint: "Pending", tests: "Pending" };
+const none = { lint: "None", tests: "None" };
+const passed = { lint: "Passed", tests: "Passed" };
+
+// Plants: the build that ends last wins; jobs of two builds put together; a canceled build read as passed, or passed over for an older one;
+// commits with the same files take each other's checks; every job copied.
+it.effect.prop(
+  "K1 and K4: every commit's checks are those of its newest build asked for every job that counts, and no other commit or job gets one",
+  { pieces: histories },
+  ({ pieces }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      const queue = yield* w.start();
+      expect(yield* w.all).toEqual([{}, {}, {}]);
+      for (const piece of pieces) {
+        for (const row of piece) w.tell(row);
+        expect(yield* queue.step).toBe("waits");
+        expect(yield* w.all).toEqual(w.expected());
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.each([
+  { why: "is canceled", state: "canceled", says: none },
+  { why: "never ends", state: "running", says: pending },
+] as const)(
+  "K1 scenario: a passed commit is checked again and that build $why: the old pass does not come back, and one more pass frees it",
+  ({ state, says }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      const queue = yield* w.start();
+      const seen = [];
+      for (const row of [
+        at(0, "running"),
+        at(0, "passed"),
+        at(1, "running"),
+        at(1, state),
+        at(2, "running"),
+        at(2, "passed"),
+      ]) {
+        if (row.state !== "running" || !w.told.some(({ build }) => build === row.build))
+          w.tell(row);
+        yield* queue.step;
+        seen.push((yield* w.all)[0]);
+      }
+      expect(seen).toEqual([pending, passed, pending, says, pending, passed]);
+    }).pipe(Effect.scoped),
+);
+
+const normal = Build.PriorityClass.make("normal");
+const today = [
+  { name: lint, counts: true },
+  { name: tests, counts: true },
+] as const;
+
+// Plant: copy a build that was not asked for every job that counts.
+it.effect.prop(
+  "K2: the checks say what `ci` itself answers for the same builds",
+  { pieces: histories },
+  ({ pieces }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      const queue = yield* w.start();
+      let slots = Slots.Slots.empty({
+        classes: [normal],
+        slots: Settings.SlotCount.make(100),
+        jobs: today,
+        conflicts: Settings.ConflictLimit.make(1),
+      });
+      const evidence = new Map<string, typeof Local.Evidence.Type>();
+      const keep = (fact: unknown) => {
+        slots = Result.getOrThrow(slots.apply(Schema.decodeUnknownSync(Fact.Fact)(fact))).slots;
+      };
+      for (const row of pieces.flat()) {
+        const raw = w.tell(row);
+        const id = build(row.build);
+        evidence.set(id, Schema.decodeUnknownSync(Schema.toCodecJson(Local.Evidence))(raw));
+        if (row.state === "running") {
+          keep({
+            _tag: "Requested",
+            request: "build" + row.build,
+            commit: w.commits[row.commit],
+            class: normal,
+            jobs: LISTS[row.list].map((name) => ({
+              name,
+              counts: row.list === "other" || name !== "review",
+            })),
+          });
+          keep({ _tag: "Seated", build: id });
+        } else if (row.state === "canceled")
+          keep({ _tag: "Canceled", build: id, canceler: "person" });
+        else keep({ _tag: "Ended", build: id, jobs: raw.state.jobs });
+      }
+      yield* queue.step;
+      const checks = yield* w.all;
+      for (const [index, commit] of w.commits.entries()) {
+        const found = Option.getOrUndefined(select(slots, commit, today));
+        const words = Object.values(checks[index]!);
+        if (!found) {
+          expect(words).toEqual([]);
+          continue;
+        }
+        const judged = judge({
+          build: Option.getOrThrow(slots.build(found.build)),
+          evidence: Result.succeed(Option.fromUndefinedOr(evidence.get(found.build))),
+          jobs: found.jobs,
+          bytes: 1000,
+        });
+        const says = words.includes("Pending")
+          ? "Pending"
+          : words.includes("None")
+            ? "canceled"
+            : words.includes("Failed")
+              ? "failed"
+              : "passed";
+        expect(says).toBe(judged._tag === "Settled" ? judged.outcome._tag : judged._tag);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const cuts = Arbitrary.array(
+  Arbitrary.all({
+    how: pick(["none", "lose", "before", "after"]),
+    at: between(0, 9),
+  }),
+  { minLength: 9, maxLength: 9 },
+);
+
+// Plants: write each row as it is read; write without a look at what is there; move the position on before the last write.
+it.effect.prop(
+  "K3: whatever call the process dies at or loses the reply of, the next turn has every check right, writes none twice and never shows an older verdict",
+  { pieces: histories, cuts },
+  ({ pieces, cuts }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      let queue = yield* w.start();
+      w.take();
+      for (const [index, piece] of pieces.entries()) {
+        for (const row of piece) w.tell(row);
+        const wanted = w.expected();
+        const { how, at } = cuts[index]!;
+        w.meet(how === "none" ? {} : how === "lose" ? { lose: at } : { kill: { at, when: how } });
+        const ended = yield* queue.step;
+        w.meet({});
+        if (ended === "dies") {
+          yield* queue.stop;
+          queue = yield* w.start();
+        } else yield* queue.step;
+        expect(yield* w.all).toEqual(wanted);
+        for (const write of w.take().landed) {
+          // A write that changes nothing is a second one of the same result.
+          expect(write).toHaveLength(1);
+          for (const { commit, name, state } of write) expect(state).toBe(wanted[commit]![name]);
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect(
+  "K3 scenario: a red check is written before a green one, so no cut leaves all of them green",
+  () =>
+    Effect.gen(function* () {
+      for (const [first, second] of [
+        ["lint red", "tests red"],
+        ["tests red", "lint red"],
+      ] as const) {
+        const w = yield* world;
+        w.serves(commands);
+        for (const row of [at(0, "running"), at(0, first)]) w.tell(row);
+        const queue = yield* w.start();
+        w.take();
+        for (const row of [at(1, "running"), at(1, second)]) w.tell(row);
+        yield* queue.step;
+        expect(
+          w
+            .take()
+            .landed.flat()
+            .map(({ state }) => state),
+        ).toEqual(["Failed", "Passed"]);
+      }
+    }).pipe(Effect.scoped),
+);
+
+const steps = Arbitrary.array(
+  Arbitrary.all({
+    event: pick(["start", "passed", "lint red", "tests red", "canceled", "nothing", "passed"]),
+    down: pick(["no", "history", "checks", "post", "no", "no"]),
+  }),
+  { minLength: 1, maxLength: 8 },
+);
+
+// Plants: go on to the merge after a failed copy; keep a canceled commit out for good; fall back to the older pass.
+it.effect.prop(
+  "K5: a queued change merges once, at the first turn that copied everything and found every check passed, and never before",
+  { steps },
+  ({ steps }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      const queue = yield* w.start();
+      for (const row of [at(0, "running"), at(0, "passed")]) w.tell(row);
+      yield* queue.step;
+      yield* w.enqueue(0);
+      let newest = 0;
+      let state: Told["state"] = "passed";
+      let copied: object = passed;
+      let owed = false;
+      let merged = false;
+      const words = { running: pending, canceled: none, passed } as const;
+      const last = [
+        { event: "start", down: "no" },
+        { event: "passed", down: "no" },
+        { event: "nothing", down: "no" },
+      ] as const;
+      for (const { event, down } of [...steps, ...last]) {
+        if (event === "start" || (event !== "nothing" && state !== "running")) {
+          w.tell(at(++newest, "running"));
+          owed = true;
+          state = "running";
+        }
+        if (event !== "start" && event !== "nothing") {
+          w.tell(at(newest, event));
+          owed = true;
+          state = event;
+        }
+        const wanted =
+          state === "lint red"
+            ? { ...passed, lint: "Failed" }
+            : state === "tests red"
+              ? { ...passed, tests: "Failed" }
+              : words[state as keyof typeof words];
+        const differs = JSON.stringify(wanted) !== JSON.stringify(copied);
+        const fails =
+          down === "history" || (down === "checks" && owed) || (down === "post" && owed && differs);
+        w.meet(down === "no" ? {} : { down });
+        yield* queue.step;
+        w.meet({});
+        if (!fails) {
+          copied = wanted;
+          owed = false;
+          merged ||= state === "passed";
+        }
+        expect((yield* w.head) !== w.base, event + ", down: " + down).toBe(merged);
+      }
+      const head = yield* w.head;
+      expect(merged).toBe(true);
+      expect((yield* w.git.readCommit(head)).parents, "one merge, on what was there").toEqual([
+        w.base,
+        w.commits[0],
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect(
+  "K5 scenario: one row that cannot be read holds every merge back, and each new trouble is said once",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      const queue = yield* w.start();
+      for (const row of [at(0, "running"), at(0, "passed")]) w.tell(row);
+      yield* queue.step;
+      yield* w.enqueue(0);
+      w.take();
+      for (const down of ["merge", "merge", "history", "history", "merge"] as const) {
+        w.meet({ down });
+        yield* queue.step;
+      }
+      expect(w.take().logs).toHaveLength(3);
+      w.meet({});
+      yield* queue.stop;
+      w.damage();
+      const next = yield* w.start();
+      for (let turn = 0; turn < 3; turn++) expect(yield* next.step).toBe("waits");
+      expect(w.take()).toMatchObject({ calls: expect.not.arrayContaining(["merge"]) });
+      expect(yield* w.head).toBe(w.base);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("K5 scenario: several waiting changes merge in one go, without a wait between them", () =>
+  Effect.gen(function* () {
+    const w = yield* world;
+    w.serves(commands);
+    // The two hold the same files, so they do not conflict.
+    for (const commit of [0, 1])
+      for (const state of ["running", "passed"] as const) w.tell(at(commit, state, commit));
+    const queue = yield* w.start();
+    for (const commit of [0, 1]) yield* w.enqueue(commit);
+    yield* queue.step;
+    const second = yield* w.git.readCommit(yield* w.head);
+    expect(second.parents[1]).toBe(w.commits[1]);
+    expect((yield* w.git.readCommit(second.parents[0]!)).parents).toEqual([w.base, w.commits[0]]);
+  }).pipe(Effect.scoped),
+);
+
+const strict: RefRule.RefRule = {
+  checks: rule.checks,
+  needs: [{ paths: ["**"], approvals: 1, from: "any", person: true }],
+};
+const other = Ref.BranchName.make("release/1");
+
+// Plants: take a turn first; write an equal rule; leave out the second branch.
+it.effect.prop(
+  "K6: the file's rule of every target branch is in place before the first merge, and an equal one is not written",
+  { before: pick([undefined, rule, strict]), wants: pick([rule, strict]) },
+  ({ before, wants }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      if (before) yield* w.rules.set(repository, main, before);
+      yield* w.start({
+        ...rows,
+        rules: new Map([
+          [main, wants],
+          [other, wants],
+        ]),
+      });
+      for (const target of [main, other])
+        expect(yield* w.rules.read(repository, target)).toEqual(Option.some(wants));
+      const { calls } = w.take();
+      expect(calls.filter((call) => call === "set rule")).toHaveLength(before === wants ? 1 : 2);
+      expect(calls.indexOf("merge")).toBeGreaterThan(calls.lastIndexOf("set rule"));
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 12 } },
+);
+
+type Runs = readonly (readonly [string, readonly string[]])[];
+// Plants: skip the comparison; wait for good; take turns before the build host said what it runs.
+it.effect.prop(
+  "F2: a build host that runs something else than the file stops the queue process, which names both, and one that never ran is waited for",
+  {
+    runs: pick<Runs>([
+      [[lint, ["pnpm", "lint"]]],
+      [...commands, ["extra", ["x"]]],
+      [
+        [lint, ["pnpm", "lint", "--fix"]],
+        [tests, ["pnpm", "test"]],
+      ],
+      [
+        [lint, ["pnpm lint"]],
+        [tests, ["pnpm", "test"]],
+      ],
+    ]),
+    waits: Schema.Boolean,
+  },
+  ({ runs, waits }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      let stopped;
+      if (waits) {
+        for (const row of [at(0, "running"), at(0, "passed")]) w.tell(row);
+        const queue = yield* w.start();
+        yield* queue.step;
+        expect(queue.first).toBe("waits");
+        expect(yield* w.all).toEqual([{}, {}, {}]);
+        const { calls, logs } = w.take();
+        expect(calls).not.toContain("merge");
+        expect(logs).toHaveLength(1);
+        w.serves(new Map(runs));
+        stopped = yield* queue.step;
+      } else {
+        w.serves(new Map(runs));
+        stopped = (yield* w.start()).first;
+      }
+      if (typeof stopped === "string") return expect(stopped).toBe("an end");
+      const error = Option.getOrThrow(Exit.findErrorOption(stopped.ended));
+      expect(error._tag).toBe("HostsRefused");
+      if (error._tag !== "HostsRefused") return;
+      for (const [name, words] of [...runs, ...commands])
+        expect(error.message).toContain(`${name} = ${JSON.stringify(words)}`);
+      expect(yield* w.rules.read(repository, main)).toEqual(Option.none());
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 24 } },
+);
+
+it.effect("a build of a commit the repository lacks is named and holds nothing back", () =>
+  Effect.gen(function* () {
+    const w = yield* world;
+    w.serves(commands);
+    const gone = w.commits[2];
+    Object.assign(w.commits, { 2: "f".repeat(40) });
+    for (const row of [at(0, "passed", 2), at(1, "passed", 0)]) w.tell(row);
+    Object.assign(w.commits, { 2: gone });
+    const queue = yield* w.start();
+    expect(queue.first).toBe("waits");
+    const { calls, logs } = w.take();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("f".repeat(40));
+    expect(calls).toContain("merge");
+    expect(yield* w.all).toEqual([passed, {}, {}]);
+  }).pipe(Effect.scoped),
+);
