@@ -85,6 +85,8 @@ that time, says one random word and reads nothing. An open takes a few seconds, 
   other and from this computer's files. They hide nothing from that account.
 - **Ending a program's caller does not end the program.** It may run on inside until the guest's scope closes, which
   stops the container.
+- **A stop can fail when a guest's scope closes.** That is a warning in the log, not an error to the caller. Programs may
+  then run on inside, behind the same rules, until the next `open` or `remove` of that name.
 - **Give a secret over stdin.** An argument shows in the process list, so the package refuses environment variables.
 
 ## Tests
