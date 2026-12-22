@@ -1,13 +1,14 @@
 import { EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Duration, Effect, Logger, Schema } from "effect";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Duration, Effect, Logger, Result, Schema } from "effect";
 
 import { blank, world } from "./Bindings.test-support.ts";
 import { native, version } from "./Pack.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import type { Answers } from "./StartLedger.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
+import { projectWriter } from "./Writers.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
 type Draw = Parameters<typeof world>[0];
@@ -132,8 +133,9 @@ const bed = Effect.fnUntraced(function* (
       provides: [maxAge, { ...maxAge, operation: second }],
     });
     const implementation = Program.implement(declaration, { inputs: { note: () => Effect.void } });
-    return Effect.runSync(
-      Effect.fromResult(Program.bind({ declaration, implementation }, { name: registration })),
+    return Program.supervise(
+      Result.getOrThrow(Program.bind({ declaration, implementation }, { name: registration })),
+      { restart: ProcessLedger.restartAfter([]) },
     );
   });
   const f: World = yield* world(draw, {
@@ -170,9 +172,29 @@ const bed = Effect.fnUntraced(function* (
     const program = configs[at === A ? 0 : 1]!;
     if (installed !== at) yield* f.reinstall(program, at);
     installed = at;
-    return yield* f.start("config", program, f.room);
+    return yield* f.start("config", program, f.room, true);
   });
   const service = yield* config();
+  let changes = 0;
+  /** Save that `@config` runs another version from here on, under the id it has, as the project's runner does between messages. */
+  const change = Effect.fnUntraced(function* (from: typeof A, to: typeof A) {
+    const { name, id } = service;
+    const writer = yield* projectWriter(f.ledger, f.project, { registration: "/bin/runner" });
+    const at = "change" + changes++;
+    yield* writer.transaction((tx) =>
+      Result.getOrThrow(
+        tx.append(ProcessLedger.streamOf(name), EntryId.make("selected:" + at), {
+          type: "selected",
+          body: ProcessLedger.Selected.make({
+            ...{ process: name, id, program: registration, change: at, from, version: to },
+            waits: [],
+            journalRevision: tx.head("journal/" + name + "#" + id).revision,
+            inboxRevision: tx.head(InboxLedger.streamOf(name)).revision,
+          }),
+        }),
+      ),
+    );
+  });
   const borrowed = [{ _tag: "process", role: "config", to: service }] as const;
   const activate = yield* accepting(f);
   /** The saved defaults, oldest first. */
@@ -203,6 +225,7 @@ const bed = Effect.fnUntraced(function* (
   return {
     ...f,
     config,
+    change,
     service,
     borrowed,
     activate,

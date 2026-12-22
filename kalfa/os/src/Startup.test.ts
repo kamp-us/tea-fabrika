@@ -1126,3 +1126,37 @@ it.effect.prop(
     }),
   depth,
 );
+
+// Plants: let a start with a launch change version, or one whose new build is a script.
+it.effect.prop(
+  "D14 property: a script's job never changes version, so no version can bring an argument it was never asked for",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const registration = "/packs/fabrika/land";
+      const builds: NonNullable<StartupHost["Service"]["replacements"]>[number][] = [];
+      const { open, host } = yield* lab(id, 0, "default", false, { builds });
+      const land = host.installation.entries.get(registration)!;
+      const { plan, ...native } = land;
+      const p = yield* open;
+      const lines = `from . use config
+from /packs/fabrika use land
+summon config as config
+summon land as t7`;
+      const [, job] = yield* p.deploy({ ...file("x", lines), answers: [] });
+      const start = job!.actual!;
+      expect(plan?.defaults.map(({ arg }) => arg)).toEqual(["age"]);
+      // One build of the same name is a script too, the other is not.
+      for (const [i, entry] of [land, native].entries()) {
+        const to = version(20 + i);
+        builds.push({ ...entry, version: to });
+        const change = { name: start.name, id: start.id, registration, from: start.version, to };
+        const answer = yield* p.changeService({ request: key("change" + i), ...change });
+        expect(answer).toMatchObject({
+          _tag: "refused",
+          reason: "Service or replacement unavailable.",
+        });
+      }
+    }),
+  depth,
+);

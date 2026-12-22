@@ -319,6 +319,11 @@ it.effect.prop(
         expect(yield* shown({ process: given.to.name })).toEqual([
           `--age   ${minutes * 60 + 1}sec   given at launch`,
         ]);
+        // A job that ended with no value is not a running process, so nothing is shown as pending.
+        yield* f.activate("none", []);
+        const over = yield* f.launch(f.borrowed, undefined, { name: "over" });
+        expect(yield* f.settled(over.to)).toBe("ended");
+        expect(yield* shown({ process: over.to.name })).toBe("unknown");
         // Its lines name `@config`, so a reader who may not read that room gets none of them, as one who may not read the job.
         for (closed of [room, f.service.room])
           for (const target of [{ program: chosen("land") }, { process: job.to.name }])

@@ -24,6 +24,7 @@ import {
 } from "./Defaults.test-support.ts";
 import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
+import { until } from "./StartActs.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 import { projectWriter } from "./Writers.ts";
 
@@ -900,6 +901,42 @@ it.effect.prop(
         }),
       );
     }),
+  depth,
+);
+
+// D14. Plants: wait for the version the script was checked with; ask for the version that runs now; ask again in a job that has started.
+it.effect.prop(
+  "D14 property: when `@config` changes version between messages, a job still asks once, for the version its script was checked with, and never waits for it",
+  draws,
+  (draw) =>
+    on(draw, {}, (f) =>
+      Effect.gen(function* () {
+        yield* f.activate("x", [answer(10)]);
+        const started = yield* f.launch(f.borrowed);
+        expect(yield* f.settled(started.to)).toBe("started");
+        const job = yield* f.register(f.borrowed, undefined, { name: "later" });
+        const late = yield* f.register(f.borrowed, undefined, { name: "late" });
+        yield* f.change(A, B);
+        const both = [answer(20, "start flag"), answer(40, "project file", B)];
+        yield* f.activate("y", draw.order ? both : both.toReversed());
+        yield* job.submit(wake);
+        expect(yield* f.settled(job.to)).toBe("started");
+        expect(yield* f.ages(job.to.id)).toEqual([wire(20)]);
+        yield* started.submit({ _tag: "go", data: { n: 3 } });
+        yield* until(Effect.sync(() => f.heard.length === 1));
+        expect(f.heard).toEqual([3]);
+        expect(yield* f.ages(started.to.id)).toEqual([wire(10)]);
+        // The project accepts the new version alone. Its answer is not the script's.
+        yield* f.activate("z", [answer(60, "project file", B)]);
+        yield* late.submit(wake);
+        yield* refused(f, late, unfit);
+        expect(yield* f.pins).toMatchObject([
+          { request: { from: { id: started.to.id }, version: A }, activation: "x" },
+          { request: { from: { id: job.to.id }, version: A }, activation: "y" },
+        ]);
+        expect(yield* read(f.ledger, "os/binding-deadlines")).toEqual([]);
+      }),
+    ),
   depth,
 );
 

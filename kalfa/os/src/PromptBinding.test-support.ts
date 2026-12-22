@@ -314,6 +314,7 @@ export const lab = Effect.fnUntraced(function* (
   return {
     ...f,
     root: top,
+    candidates: known.candidates,
     ledger,
     role,
     use,
