@@ -1,0 +1,640 @@
+import { expect, it } from "@effect/vitest";
+import { type Entry, EntryId, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
+import { Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Option, Schedule, Schema } from "effect";
+
+import { setup as mentions } from "./Mentions.test-support.ts";
+import { delivery } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { nameOf } from "./Pause.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
+import { Input } from "./programs/Flow.ts";
+import { setup as rooms } from "./RoomFlow.test-support.ts";
+import { id, read } from "./Send.test-support.ts";
+import {
+  type Chain,
+  check,
+  formats,
+  type Item,
+  rig,
+  rowsOf,
+  secret,
+  until,
+} from "./SendExport.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
+
+type Rig = Effect.Success<ReturnType<typeof rig>>;
+const refused = (key: string) => "Your input " + key + " was refused.";
+const interrupted = (key: string) =>
+  "Your input " + key + " was interrupted. Its result is unknown.";
+const untouched = (key: string) => "Your input " + key + " was never taken.";
+
+// One registration, from its first input to its end. Each settled send leaves one item,
+// placed at the entry this fixture saw saved for it.
+const story = Effect.fnUntraced(function* (
+  f: Rig,
+  how: "stop" | "kill" | "normal",
+  chain: Chain = [f.guest],
+) {
+  yield* f.fresh;
+  const items: Item[] = [];
+  const waits: number[] = [];
+  const to = yield* f.begin();
+  const mine = yield* f.sender(chain);
+  const second = yield* f.sender(chain);
+  // The keys sort against the order they are sent in.
+  const quiet = yield* mine.send(to, "z");
+  items.push(yield* f.settled(to, "z", quiet));
+  const wrong = yield* mine.send(to, "y", "fail");
+  items.push({
+    ...(yield* f.settled(to, "y", wrong, "step_err")),
+    text: refused("y"),
+  });
+  const again = yield* mine.send(to, "x", "die");
+  items.push(yield* f.settled(to, "x", again));
+  for (const row of yield* read(f.ledger, "processes/" + to.name))
+    if (row.type === "owed" || (row.type === "exited" && row.position > again.position))
+      waits.push(row.position);
+  expect(waits.length).toBeGreaterThanOrEqual(2);
+
+  yield* f.operator.control(to, "pause");
+  const blocked = yield* mine.send(to, "w");
+  yield* f.grant(f.room, "user", undefined, "Delete");
+  yield* f.operator.control(to, "resume");
+  const [denial] = (yield* Effect.repeat(
+    Effect.andThen(Effect.yieldNow, read(f.ledger, "os/refusals")),
+    { until: (rows) => rows.some((r) => r.position > blocked.position), times: 5000 },
+  )).filter((r) => r.position > blocked.position);
+  items.push(f.place(refused("w"), blocked, denial));
+  yield* f.grant(f.room, "user");
+
+  yield* f.operator.control(to, "pause");
+  const last = yield* mine.send(to, "v", how === "normal" ? "finish" : "block");
+  // Two issuers use one label, and the last two results share one ending.
+  const waiting = [yield* second.send(to, "v"), yield* mine.send(to, "a")];
+  yield* f.operator.control(to, "resume");
+  if (how !== "normal") yield* f.blocked;
+  const ending = yield* f.end(to, how);
+  if (how === "normal") items.push(yield* f.settled(to, "v", last));
+  else items.push(f.place(interrupted("v"), last, ending));
+  items.push(f.place(untouched("v"), waiting[0]!, ending));
+  items.push(f.place(untouched("a"), waiting[1]!, ending));
+  return { to, items, waits, issuers: [mine.issuer, second.issuer] };
+});
+
+/** A post between two results keeps its own place in the same order. */
+const post = Effect.fnUntraced(function* (f: Rig, key: string, words: string, chain?: Chain) {
+  const { posts, run } = yield* f.reader(chain);
+  const pin = yield* run(posts.open(f.path));
+  yield* run(posts.submit(pin, delivery(key), words));
+  const row = (yield* read(f.ledger, "os/rooms/" + f.room)).at(-1)!;
+  const { sentAt } = Schema.decodeUnknownSync(Schema.Struct({ sentAt: Schema.Int }))(row.body);
+  const item: Item = { text: words, position: row.position, at: sentAt, accepted: 0 };
+  return item;
+});
+
+const ends = ["normal", "stop", "kill"] as const;
+
+for (const how of ends)
+  it.effect.prop(
+    "F10 E2 every cut of a job that ends by " + how + " exports exactly the results saved by then",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* rig(draw);
+        const items: Item[] = [];
+        const cuts = new Set<number>();
+        const first = yield* story(f, how);
+        items.push(...first.items, yield* post(f, "between", "between words"));
+        // The next job owns the same name. Its results never answer for the first.
+        yield* f.fresh;
+        const next = yield* f.begin();
+        const { send } = yield* f.sender([f.guest]);
+        const ok = yield* send(next, "z");
+        items.push(yield* f.settled(next, "z", ok));
+        const open = yield* send(next, "open", "block");
+        yield* f.blocked;
+        const queued = yield* send(next, "queued");
+        // These words come after both inputs and before their results.
+        items.push(yield* post(f, "last", "last words"));
+        const ending = yield* f.end(next, how === "kill" ? "stop" : "kill");
+        items.push(f.place(interrupted("open"), open, ending));
+        items.push(f.place(untouched("queued"), queued, ending));
+        for (const p of [...items.map((i) => i.position), ...first.waits]) cuts.add(p - 1).add(p);
+        let cut = Infinity;
+        const reader = yield* f.reader(
+          [f.guest],
+          until(f.ledger, () => cut),
+        );
+        const posts = items.filter((i) => i.accepted === 0);
+        for (cut of [...cuts, Infinity]) {
+          // A cut inside one post has saved its words but not its decision yet.
+          if (posts.some((p) => p.position === cut)) continue;
+          check(
+            yield* reader.files(),
+            items.filter((i) => i.position <= cut),
+          );
+          check(
+            yield* reader.files(f.path, false, [draw.order ? "text" : "jsonl"]),
+            posts.filter((i) => i.position <= cut),
+          );
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "F10 a room job held after its restarts run out exports one unknown result across reopen",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const flow = {
+        version: version(7),
+        program: Program.supervise(
+          Program.make("/bin/flow").pipe(
+            Program.inputs(Input, () => Effect.die("receiver failed")),
+          ),
+          { restart: Schedule.recurs(1) },
+        ),
+      };
+      const f = yield* rooms(draw, Effect.void, flow);
+      const files = Effect.fnUntraced(function* (
+        host: Effect.Success<ReturnType<typeof f.memory>>,
+      ) {
+        const { runner } = yield* stamped(Context.make(Ledger, f.ledger), f.chain);
+        const { client } = projectPosts(
+          runner,
+          f.computer,
+          { _tag: "project", project: f.project, root: f.root },
+          f.chain,
+          memoryContent(),
+          f.options,
+          host.rooms,
+        );
+        const pin = yield* host.run(client.open(f.path));
+        return yield* Effect.forEach(formats, (format) =>
+          host.run(client.exportRoom(pin, { format, includeMine: true })),
+        );
+      });
+      const items = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* f.memory();
+          expect((yield* (yield* host.prompt()).line(f.first))._tag).toBe("accepted");
+          const [receipt] = yield* host.run(host.p.find());
+          const facts = yield* Effect.repeat(
+            read(f.ledger, ProcessLedger.streamOf(receipt!.to.name)),
+            { until: (rows) => rows.some((r) => r.type === "ended") },
+          );
+          const { position, arrivedAt: at } = facts.find((r) => r.type === "ended")!;
+          const items = [{ text: interrupted(receipt!.send.local), position, at, accepted: 1 }];
+          check(yield* files(host), items);
+          return items;
+        }),
+      );
+      check(yield* files(yield* f.memory()), items);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E3 E4 each result reaches its own sender in its own room and no other file changes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const agent = yield* f.summon;
+      const device = yield* f.neighbor;
+      const crew: Chain = [agent, f.guest];
+      const room = yield* post(f, "opening", "opening words");
+      for (const relation of ["agentReader", "agentWriter", "agentUser"])
+        yield* f.grant(f.room, relation, "agent:" + encodeURIComponent(agent.id));
+      const readers = {
+        host: yield* f.reader([f.host]),
+        agent: yield* f.reader(crew),
+        guest: yield* f.reader([f.guest]),
+        device: yield* f.reader([device]),
+      };
+      const all = Effect.fnUntraced(function* (path = f.path) {
+        return {
+          host: yield* readers.host.files(path),
+          agent: yield* readers.agent.files(path),
+          guest: yield* readers.guest.files(path),
+          device: yield* readers.device.files(path),
+          room: yield* readers.guest.files(path, false),
+        };
+      });
+      const before = yield* all();
+      check(before.guest, [room]);
+      const { items, to, issuers } = yield* story(f, draw.order ? "kill" : "stop");
+      const own = yield* all();
+      const mine = [room, ...items];
+      check(own.guest, mine);
+      // Another device of the same person reads the same file.
+      expect(own.device).toEqual(own.guest);
+      for (const other of ["host", "agent", "room"] as const)
+        expect(own[other]).toEqual(before[other]);
+
+      // The agent and the other person repeat the sender's own labels on the same name.
+      yield* f.fresh;
+      const next = yield* f.begin();
+      const theirs = { host: [room], agent: [room] };
+      for (const [who, chain] of [
+        ["host", [f.host]],
+        ["agent", crew],
+      ] as const) {
+        const { send } = yield* f.sender(chain);
+        const accepted = yield* send(next, "z");
+        theirs[who].push(yield* f.settled(next, "z", accepted));
+      }
+      const each = yield* all();
+      check(each.host, theirs.host);
+      check(each.agent, theirs.agent);
+      expect(each.guest).toEqual(own.guest);
+
+      // A program sends for the person who asked it to. Only that issuer reads it as itself.
+      const public_ = yield* all("/public");
+      const relay = yield* f.begin("public", nameOf("relay"));
+      const asked = yield* f.send(relay, "ask", secret);
+      if (asked._tag !== "accepted") return yield* Effect.die("relay refused");
+      const ask = yield* f.settled(relay, "ask", asked);
+      const passed = (yield* read(f.ledger)).at(-1)!;
+      const receipt = Schema.decodeUnknownSync(Receipt)(passed.body);
+      expect(receipt.send.issuer).toBe(relay.id);
+      const relayed = yield* f.settled(next, receipt.send.local, receipt.decision);
+      const after = yield* all();
+      check(after.guest, [...mine, relayed]);
+      const through = readers.guest.files();
+      check(yield* through.pipe(Effect.provideService(ProcessLedger.Recipient, relay.id)), [
+        room,
+        relayed,
+      ]);
+      expect(yield* through.pipe(Effect.provideService(ProcessLedger.Recipient, id()))).toEqual(
+        before.guest,
+      );
+      // The two rooms never share a row.
+      const outside = yield* all("/public");
+      check(outside.guest, [ask]);
+      for (const other of ["host", "agent", "room"] as const)
+        expect(outside[other]).toEqual(public_[other]);
+      for (const files of [after, outside])
+        for (const file of Object.values(files).flat()) {
+          for (const hidden of [
+            secret,
+            to.id,
+            next.id,
+            relay.id,
+            "worker",
+            "typed refusal",
+            ...issuers,
+            f.root,
+          ])
+            expect(file.body).not.toContain(hidden);
+          for (const row of rowsOf(file).filter((r) => r._tag === "reply"))
+            expect(Object.keys(row).toSorted()).toEqual(["_tag", "at", "occurrence", "text"]);
+        }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const Receipt = Schema.Struct({
+  send: ProcessLedger.Addressed.fields.send,
+  decision: Schema.Struct({ entry: EntryId, position: Position }),
+});
+
+it.effect.prop(
+  "E4 a settled mention keeps its one reply and gains no second row from its send",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw);
+      yield* f.start("open");
+      const { request } = yield* f.post("@open hello");
+      const files = f.run(
+        Effect.gen(function* () {
+          const pin = yield* f.client.open("/public");
+          return yield* Effect.forEach(formats, (format) =>
+            f.client.exportRoom(pin, { format, includeMine: true }),
+          );
+        }),
+      );
+      yield* f.settle(request);
+      const sent = (yield* read(f.ledger)).map((row) =>
+        Schema.decodeUnknownSync(
+          Schema.Struct({ decision: Schema.Struct({ _tag: Schema.String }) }),
+        )(row.body),
+      );
+      expect(sent).toMatchObject([{ decision: { _tag: "accepted" } }]);
+      for (const file of yield* files) {
+        const rows = rowsOf(file);
+        expect(rows.map((row) => row._tag)).toEqual(["post", "reply"]);
+        expect(rows[1]!.text).toContain("@open");
+        expect(file.body).not.toContain("Your input");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** Run `change` once, after the file is built and before the release check. */
+const between = (ledger: Ledger["Service"], change: Effect.Effect<unknown, unknown>) => {
+  let checks = 0;
+  return Ledger.of({
+    ...ledger,
+    transaction: (step) =>
+      Effect.suspend(() => (checks++ === 1 ? Effect.orDie(change) : Effect.void)).pipe(
+        Effect.andThen(ledger.transaction(step)),
+      ),
+  });
+};
+
+for (const format of formats)
+  it.effect.prop(
+    "E5 E6 a " + format + " file with results releases only for the same uninterrupted reader",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* rig(draw);
+        const role = "role:" + f.room + "/team";
+        const team = (relation: string, subject: string, type: Permissions.Change["type"]) =>
+          f.fact(role, relation, subject, type);
+        yield* team("owner", f.me, "First");
+        yield* f.grant(f.room, "readRole", role);
+        yield* f.fresh;
+        const to = yield* f.begin();
+        const { send } = yield* f.sender([f.guest]);
+        const first = yield* send(to, "first");
+        const items = [yield* post(f, "stays", "stays"), yield* f.settled(to, "first", first)];
+        const open = yield* send(to, "open", "block");
+        yield* f.blocked;
+        const file = Effect.fnUntraced(function* (change: Effect.Effect<unknown, unknown>) {
+          const steady = yield* f.reader();
+          const pin = yield* steady.run(steady.posts.open(f.path));
+          const { posts, run } = yield* f.reader([f.guest], between(f.ledger, change));
+          return yield* run(posts.exportRoom(pin, { format, includeMine: true }));
+        });
+        const original = yield* file(Effect.void);
+        check([original], items);
+        const revoke = f.grant(f.room, "reader", undefined, "Delete");
+        const restore = f.grant(f.room, "reader");
+        // Another grant keeps the person reading, so the access never stopped.
+        expect(
+          yield* file(
+            team("member", f.them, "Write").pipe(
+              Effect.andThen(revoke),
+              Effect.andThen(restore),
+              Effect.andThen(team("member", f.them, "Delete")),
+            ),
+          ),
+        ).toEqual(original);
+        // An earlier send settles after the point. It waits for the next file.
+        let ending: Entry | undefined;
+        expect(
+          yield* file(
+            Effect.gen(function* () {
+              ending = yield* f.end(to, draw.order ? "stop" : "kill");
+              yield* f.fresh;
+              yield* send(yield* f.begin(), "after");
+            }),
+          ),
+        ).toEqual(original);
+        items.push(f.place(interrupted("open"), open, ending));
+        const next = yield* file(Effect.void);
+        expect(rowsOf(next).slice(0, items.length)).toMatchObject(
+          items.toSorted((a, b) => a.position - b.position).map(({ text, at }) => ({ text, at })),
+        );
+        const { posts, run } = yield* f.reader();
+        const denied = Effect.fnUntraced(function* (change: Effect.Effect<unknown, unknown>) {
+          const error = yield* Effect.flip(file(change));
+          expect(JSON.stringify(error)).not.toMatch(/Your input|sentinel/u);
+        });
+        yield* denied(Effect.andThen(revoke, restore));
+        yield* denied(revoke);
+        yield* restore;
+        yield* denied(run(posts.remove(f.room, { issuer: f.root, local: delivery("stays") })));
+        yield* denied(f.revoke);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+type Change = (tx: Transaction) => Transaction;
+/** Change saved rows on every read path alike, so only the link itself can give the fault away. */
+const edit =
+  (stream: string, change: (row: Entry) => Entry | undefined): Change =>
+  (tx) => ({
+    ...tx,
+    get: (name, key) =>
+      name === stream
+        ? Option.flatMap(tx.get(name, key), (row) => Option.fromUndefinedOr(change(row)))
+        : tx.get(name, key),
+    read: (name, after, options) => {
+      const page = tx.read(name, after, options);
+      if (name !== stream) return page;
+      return { ...page, entries: page.entries.flatMap((row) => change(row) ?? []) };
+    },
+  });
+const json = Schema.decodeUnknownSync(Schema.JsonObject);
+
+const links = {
+  "receipt or inbox": /^(receipt|inbox)/u,
+  "take or refusal": /^(take|refusal)/u,
+  "journal or registration": /^(journal|facts)/u,
+};
+for (const [link, group] of Object.entries(links))
+  it.effect.prop(
+    "E3 a broken " + link + " stops its sender's file and leaves other readers alone",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* rig(draw);
+        const { items, to } = yield* story(f, "kill");
+        const { posts, run, files } = yield* f.reader();
+        check(yield* files(), items);
+        const other = yield* f.reader([f.host]);
+        const baseline = yield* other.files();
+        const receipts = yield* read(f.ledger);
+        const pin = yield* run(posts.open(f.path));
+        const takes = yield* read(f.ledger, "os/takes");
+        const taken = takes[0]!;
+        const lost = takes.at(-1)!;
+        const denial = (yield* read(f.ledger, "os/refusals"))[0]!;
+        const inbox = "inbox/" + to.name;
+        const journal = "journal/" + to.name + "#" + to.id;
+        const facts = "processes/" + to.name;
+        // The shortest draw takes the last receipt: with no take or result, the fewest links vouch for it.
+        const receipt = receipts.at(-1 - (draw.id % receipts.length))!;
+        const accepted = Schema.decodeUnknownSync(Receipt)(receipt.body).decision;
+        const patch = (stream: string, key: string, change: (row: Entry) => Entry | undefined) =>
+          edit(stream, (row) => (row.id === key ? change(row) : row));
+        const body = (row: Entry, fields: Schema.JsonObject) => ({
+          ...row,
+          body: { ...json(row.body), ...fields },
+        });
+        // Neither the sender nor the person whose file is compared below.
+        const nobody = { ...f.host, actsFor: "nobody" };
+        const stranger = { _tag: "stamped", senders: [nobody] };
+        const restamp = (row: Entry) => ({
+          ...row,
+          metadata: { ...row.metadata, identity: stranger },
+        });
+        const client = (row: Entry) => ({
+          ...row,
+          metadata: { ...row.metadata, writer: { _tag: "client" } },
+        });
+        const later = (row: Entry) => ({ ...row, position: Position.make(row.position + 1) });
+        const tail = (stream: string): Change => {
+          return (tx) => ({
+            ...tx,
+            read: (name, after, options) => {
+              const page = tx.read(name, after, options);
+              if (name !== stream) return page;
+              const last = tx.head(stream).revision;
+              return { ...page, entries: page.entries.filter((row) => row.revision !== last) };
+            },
+          });
+        };
+        // As if the stream had stopped after `kept` rows, so not even its head hints at a loss.
+        const stop =
+          (stream: string, kept: number): Change =>
+          (tx) => {
+            const page: Transaction["read"] = (name, after, options) => {
+              const found = tx.read(name, after, options);
+              if (name !== stream) return found;
+              return {
+                entries: found.entries.filter((row) => row.revision <= kept),
+                next: Option.filter(found.next, (at) => at < kept),
+              };
+            };
+            const last = kept ? page(stream, Revision.make(kept - 1)).entries[0] : undefined;
+            const end = {
+              revision: Revision.make(kept),
+              position: last?.position ?? Position.make(0),
+            };
+            return {
+              ...tx,
+              read: page,
+              head: (name) => (name === stream ? end : tx.head(name)),
+              get: (name, key) =>
+                Option.filter(tx.get(name, key), (row) => name !== stream || row.revision <= kept),
+            };
+          };
+        const both =
+          (...changes: Change[]): Change =>
+          (tx) =>
+            changes.reduce((now, change) => change(now), tx);
+        const place = (at: (row: Entry) => number): Change =>
+          both(
+            edit(facts, (row) => ({ ...row, position: Position.make(at(row)) })),
+            (tx) => ({
+              ...tx,
+              head: (name) => {
+                const head = tx.head(name);
+                if (name !== facts) return head;
+                const [last] = tx.read(facts, Revision.make(head.revision - 1)).entries;
+                return { ...head, position: last!.position };
+              },
+            }),
+          );
+        const [first] = yield* read(f.ledger, facts);
+        const faults: Record<string, Change> = {
+          "receipt type": patch("os/sends", receipt.id, (row) => ({ ...row, type: "other" })),
+          "receipt stamp": patch("os/sends", receipt.id, restamp),
+          "receipt writer": patch("os/sends", receipt.id, client),
+          "receipt fingerprint": patch("os/sends", receipt.id, (row) =>
+            body(row, { fingerprint: "0".repeat(64) }),
+          ),
+          "receipt gap": edit("os/sends", (row) => (row.id === receipt.id ? undefined : row)),
+          "inbox entry missing": patch(inbox, accepted.entry, () => undefined),
+          "inbox position": patch(inbox, accepted.entry, later),
+          "inbox gone": stop(inbox, 0),
+          "inbox writer": patch(inbox, accepted.entry, client),
+          "receipt and inbox stamps": both(
+            patch("os/sends", receipt.id, restamp),
+            patch(inbox, accepted.entry, restamp),
+          ),
+          "inbox stamp": patch(inbox, accepted.entry, restamp),
+          "inbox message": patch(inbox, accepted.entry, (row) =>
+            body(row, { message: { act: "ok", note: "changed" } }),
+          ),
+          "take missing": edit("os/takes", (row) => (row.id === taken.id ? undefined : row)),
+          "take target": patch("os/takes", taken.id, (row) => body(row, { revision: 99 })),
+          "take writer": patch("os/takes", taken.id, client),
+          "take end": tail("os/takes"),
+          "refusal target": patch("os/refusals", denial.id, (row) => body(row, { entry: "other" })),
+          "refusal writer": patch("os/refusals", denial.id, client),
+          // The refusal now names a send that the journal shows was taken.
+          "refusal of a taken send": both(
+            stop("os/takes", takes.length - 1),
+            patch("os/refusals", denial.id, (row) => ({
+              ...row,
+              id: lost.id,
+              body: { ...json(lost.body), reason: "denied" },
+            })),
+          ),
+          "refusal end": tail("os/refusals"),
+          "journal missing": edit(journal, () => undefined),
+          "journal gone": stop(journal, 0),
+          "facts gone": stop(facts, 0),
+          // The job must start before the send it took, and end after it.
+          "facts late": place((row) => row.position + 100_000),
+          "facts early": place((row) => first!.position + row.revision - 1),
+          "journal gap": edit(journal, (row) =>
+            row.revision === 3 ? { ...row, revision: Revision.make(4) } : row,
+          ),
+          "journal end": tail(journal),
+          "journal message": edit(journal, (row) => ({
+            ...row,
+            body: JSON.parse(JSON.stringify(row.body).replaceAll(secret, "changed")) as Schema.Json,
+          })),
+          "facts missing": edit(facts, () => undefined),
+          "facts end": tail(facts),
+          "facts room": edit(facts, (row) =>
+            row.type === "starting" ? body(row, { room: "public" }) : row,
+          ),
+          "facts place": edit(facts, (row) =>
+            row.type === "starting" || row.type === "started" ? body(row, { place: "other" }) : row,
+          ),
+        };
+        let fault: Change = (tx) => tx;
+        let sound = 0;
+        const source = Ledger.of({
+          ...f.ledger,
+          transaction: (step) =>
+            Effect.suspend(() => {
+              const active = sound-- <= 0;
+              return f.ledger.transaction((tx) => step(active ? fault(tx) : tx));
+            }),
+        });
+        const broken = yield* f.reader([f.guest], source);
+        const beside = yield* f.reader([f.host], source);
+        const room = yield* files(f.path, false);
+        const chosen = Object.entries(faults).filter(([name]) => group.test(name));
+        expect(chosen.length).toBeGreaterThan(5);
+        const released: string[] = [];
+        for (const [index, [name, change]] of chosen.entries()) {
+          // Both formats meet each fault kind. Which one meets which fault changes with the draw.
+          const nth = (index + Number(draw.order)) % 2;
+          const only = [formats[nth]!];
+          fault = change;
+          // The late fault appears only at the release check, after a sound first read.
+          for (const late of [0, 1]) {
+            sound = late;
+            const { posts } = broken;
+            const format = formats[(nth + late) % 2]!;
+            const result = yield* Effect.result(
+              broken.run(posts.exportRoom(pin, { format, includeMine: true })),
+            );
+            if (result._tag === "Success") released.push([name, late, format].join(" "));
+            else expect(JSON.stringify(result.failure)).not.toMatch(/Your input|sentinel/u);
+          }
+          // Everyone's receipts share one stream. With a row gone, no one can show theirs are whole.
+          if (name === "receipt gap") yield* Effect.flip(beside.files(f.path, true, only));
+          else expect(yield* beside.files(f.path, true, only), name).toEqual([baseline[nth]]);
+          expect(yield* broken.files(f.path, false, only), name).toEqual([room[nth]]);
+        }
+        expect(released).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
