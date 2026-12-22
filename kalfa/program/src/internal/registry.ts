@@ -685,7 +685,12 @@ export const makeRegistry = (
           broke: (cause) => {
             broke = cause;
           },
-          spared: (cause) => exclusive && !isOwnFault(broke, cause),
+          // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
+          spared: (cause) => {
+            const spared = exclusive && !isOwnFault(broke, cause);
+            broke = undefined;
+            return spared;
+          },
           ...(local ? { local } : {}),
           name: child.name,
           journal,
@@ -700,7 +705,10 @@ export const makeRegistry = (
                 return Effect.void;
               }),
             ).pipe(Effect.andThen(Effect.uninterruptible(receive(pid)))),
-          stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
+          stopping: (cause) =>
+            detaching ||
+            entry.closed ||
+            (saved !== undefined && !ready && !isOwnFault(broke, cause)),
           resume: exclusive
             ? (revision) => {
                 cursor = revision;

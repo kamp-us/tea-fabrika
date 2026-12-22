@@ -174,7 +174,7 @@ export const runSupervised = (
                   return takenOver(cause, pid);
                 }
 
-                if (!Cause.hasDies(cause) || feed.failed() || hooks.stopping?.()) {
+                if (!Cause.hasDies(cause) || feed.failed() || hooks.stopping?.(cause)) {
                   return Stream.failCause(cause);
                 }
 

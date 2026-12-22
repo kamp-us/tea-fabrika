@@ -1,8 +1,15 @@
-// DE1 to DE11: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
+// DE1 to DE17: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
 // the next open. They run on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
-import { RemoteLedger, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
-import { Arbitrary, Cause, Effect, Exit, Redacted, Schema } from "effect";
+import {
+  AdmissionRefused,
+  IdReused,
+  RemoteLedger,
+  StorageFailed,
+  TooBig,
+  Unreachable,
+} from "@kalfa/ledger";
+import { Arbitrary, Cause, Effect, Exit, Layer, Redacted, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
@@ -11,8 +18,17 @@ import type { Guard } from "./internal/guard.ts";
 import { isHostTrouble } from "./internal/hostWork.ts";
 import type { Registry } from "./internal/registry.ts";
 import { memoryLedger } from "./JournalLedger.test-support.ts";
-import { ProcessLedger } from "./ledger.ts";
-import { between, nameOf, pick, policyOf, settle, untilEffect } from "./Process.test-support.ts";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "./ledger.ts";
+import {
+  between,
+  nameOf,
+  pick,
+  policyOf,
+  SEED,
+  settle,
+  until,
+  untilEffect,
+} from "./Process.test-support.ts";
 import { serviceOver } from "./Process.ts";
 import { draw, on, place, ready, recover, rows } from "./ProcessLedger.recover.test-support.ts";
 
@@ -421,6 +437,10 @@ for (const at of ["a later try", "the first use"] as const)
     depth,
   );
 
+/** The same open for a program of an installed version, whose restarts are saved. */
+const installed = (program: Program.Any) =>
+  ProcessLedger.recover({ place, programs: [program], versions: new Map([[program, "v"]]) });
+
 // DE11. Plants: save the end whoever is at fault; or forget the program's fault when the host's trouble comes last.
 it.effect.prop(
   "DE11 property: a program with a restart policy ends once its restarts run out only if one of its deaths was its own fault; when each was the host's trouble it is saved no end and goes on at a later open",
@@ -428,8 +448,10 @@ it.effect.prop(
     ...draw,
     deaths: Arbitrary.array(pick(["own", "host"] as const), { minLength: 1, maxLength: 4 }),
     inInit: pick([false, true]),
+    // A root of an installed version saves each restart. Any other counts them for one open.
+    root: pick([false, true]),
   },
-  ({ drawn, deaths, inInit }) =>
+  ({ drawn, deaths, inInit, root }) =>
     Effect.gen(function* () {
       const ledger = yield* memoryLedger();
       const name = nameOf(drawn);
@@ -452,14 +474,22 @@ it.effect.prop(
             Effect.sync(() => void (took += 1)),
           ),
         ),
-        Program.supervise({ restart: policyOf(deaths.length - 1) }),
+        Program.supervise({
+          restart: root
+            ? ProcessLedger.restartAfter(deaths.slice(1).map(() => 0))
+            : policyOf(deaths.length - 1),
+        }),
       );
       opens = 1;
       yield* on(
         ledger,
         Effect.gen(function* () {
-          const p = yield* recover(program);
-          yield* Effect.exit(p.startChild({ name, program }, { id: "start" }));
+          const p = yield* root ? installed(program) : recover(program);
+          yield* Effect.exit(
+            p.startChild(root ? { name, program, role: "root", version: "v" } : { name, program }, {
+              id: "start",
+            }),
+          );
           yield* Effect.exit(p.send(name, 1, { id: "go" }));
           yield* settle(1_000);
         }),
@@ -471,13 +501,15 @@ it.effect.prop(
       const own = deaths.includes("own");
       expect(yield* ended).toBe(own);
       opens = 2;
-      yield* Effect.exit(reopen(ledger, program));
+      yield* Effect.exit(
+        on(ledger, Effect.andThen(root ? installed(program) : recover(program), settle(500))),
+      );
       expect(yield* ended).toBe(own);
       opens = 3;
       yield* on(
         ledger,
         Effect.gen(function* () {
-          const p = yield* recover(program);
+          const p = yield* root ? installed(program) : recover(program);
           if (inInit) yield* Effect.exit(p.send(name, 1, { id: "go" }));
           yield* settle(1_000);
         }),
@@ -487,3 +519,270 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   check(12),
 );
+
+/** One open of a host whose step sends itself nothing: it starts `program`, sends one message, and closes. */
+const opened = (ledger: Ledger, program: Program.Any, name: typeof Process.Name.Type) =>
+  on(
+    ledger,
+    Effect.gen(function* () {
+      const p = yield* recover(program);
+      yield* Effect.exit(p.startChild({ name, program }, { id: "start" }));
+      yield* Effect.exit(p.send(name, 1, { id: "go" }));
+      yield* settle(500);
+    }),
+  );
+
+// DE12. Plant: take the mark off the uses of a tool, quick or deferred.
+for (const change of ["tool", "answer", "deferred"] as const)
+  it.effect.prop(
+    "DE12 property: a saved step the host refuses to run again, by a changed " +
+      change +
+      ", saves no end, and the version that made it goes on",
+    draw,
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+        const name = nameOf(drawn);
+        let hold = true;
+        let took = 0;
+        const versionOf = (tool: string, success: Schema.Codec<any, any>) => {
+          const quick = Tool.make(tool, {
+            parameters: Schema.Void,
+            success,
+            execute: () => Effect.succeed("kept"),
+          });
+          const later = Tool.deferred(tool, {
+            parameters: Schema.Void,
+            success,
+            execute: () => Effect.void,
+          });
+          const rest = Effect.suspend(() =>
+            hold ? Effect.never : Effect.sync(() => void (took += 1)),
+          );
+          return change === "deferred"
+            ? Program.make("changes").pipe(
+                Program.inputs(Schema.Union([Schema.Int, later.answer]), (message) =>
+                  typeof message === "number"
+                    ? Effect.andThen(later(undefined), rest)
+                    : Effect.void,
+                ),
+              )
+            : Program.make("changes").pipe(
+                Program.inputs(Schema.Int, () => Effect.andThen(quick(undefined), rest)),
+              );
+        };
+        const old = versionOf("a", Schema.String);
+        const newer =
+          change === "answer" ? versionOf("a", Schema.Int) : versionOf("b", Schema.String);
+        yield* opened(ledger, old, name);
+        hold = false;
+        yield* Effect.exit(reopen(ledger, newer));
+        expect(yield* kinds(ledger, name)).not.toContain("released");
+        yield* reopen(ledger, old);
+        expect(took).toBe(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// DE13. Plant: take the mark off the save of a tool's answer.
+it.effect.prop(
+  "DE13 property: a tool's answer the Ledger does not keep saves no end, whatever the reason, unless it is too large to keep",
+  { ...draw, why: pick(["refused", "reused", "plain", "size"] as const) },
+  ({ drawn, why }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      const { program } = troubled(() => Effect.void, Effect.void);
+      const answers = {
+        refused: Effect.fail(new AdmissionRefused({ admission: "law", reason: "no" })),
+        reused: Effect.fail(new IdReused({})),
+        plain: Effect.die(new Error("the connection broke")),
+        size: Effect.fail(new TooBig({ bytes: 2, limit: 1 })),
+      };
+      const broken = RemoteLedger.of({
+        ...ledger,
+        append: (stream, id, entry, options) =>
+          stream.startsWith("journal/") && JSON.stringify(entry.body).includes('"answered"')
+            ? answers[why]
+            : ledger.append(stream, id, entry, options),
+      });
+      yield* opened(broken, program, name);
+      expect(yield* kinds(ledger, name)).toEqual(
+        why === "size" ? ["starting", "started", "exited", "released"] : ["starting", "started"],
+      );
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 12, seed: SEED } },
+);
+
+class Desk extends Program.Service<
+  Desk,
+  { readonly contract: unknown; readonly call: (input: number) => Effect.Effect<void> }
+>()("law/Desk") {}
+
+// DE14. Plant: give the program its providers as they are.
+it.effect.prop(
+  "DE14 property: a provider the program calls by itself, with no tool, is behind the border on every host, also when the program catches its death and dies of it again",
+  { ...draw, again: pick([false, true]), inInit: pick([false, true]) },
+  ({ drawn, again, inInit }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      let over = false;
+      let took = 0;
+      const ask = Effect.gen(function* () {
+        const call = (yield* Desk).call(1);
+        yield* again ? Effect.catchDefect(call, (defect) => Effect.die(defect)) : call;
+        took += 1;
+      });
+      const program = Program.make("asks").pipe(
+        Program.init(() => (inInit ? ask : Effect.void)),
+        Program.inputs(Schema.Int, () => (inInit ? Effect.void : ask)),
+      );
+      const desk = Desk.of({
+        contract: {},
+        call: () => (over ? Effect.void : Effect.die(new Error("trouble"))),
+      });
+      yield* opened(ledger, program, name).pipe(Effect.provideService(Desk, desk));
+      for (const type of ["exited", "answered", "released"])
+        expect(yield* kinds(ledger, name)).not.toContain(type);
+      over = true;
+      yield* reopen(ledger, program).pipe(Effect.provideService(Desk, desk));
+      expect(took).toBe(1);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 8, seed: SEED } },
+);
+
+// DE15. Plant: do not ask the policy before the first ready life of a reopened start.
+it.effect.prop(
+  "DE15 property: a program whose init was cut by a stop asks its restart policy as a fresh one does when that init then dies",
+  { ...draw, deaths: pick([1, 2, 3] as const) },
+  ({ drawn, deaths }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      let hold = true;
+      let died = 0;
+      const program = Program.make("cut").pipe(
+        Program.init(() =>
+          Effect.suspend(() => {
+            if (hold) return Effect.never;
+            if (died === deaths) return Effect.void;
+            died += 1;
+            return Effect.die(new TypeError("boom"));
+          }),
+        ),
+        Program.inputs(Schema.Int, () => Effect.void),
+        Program.supervise({ restart: policyOf(2) }),
+      );
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* recover(program);
+          yield* Effect.forkChild(p.startChild({ name, program }, { id: "start" }));
+          yield* settle(500);
+        }),
+      );
+      expect(yield* kinds(ledger, name)).toEqual(["starting"]);
+      hold = false;
+      yield* Effect.exit(reopen(ledger, program));
+      const found = yield* kinds(ledger, name);
+      if (deaths <= 2) {
+        expect(found).toContain("started");
+        expect(found).not.toContain("released");
+      } else expect(found.slice(-2)).toEqual(["answered", "released"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// DE16. Plant: keep the last death after the policy was asked, and the first host ends what the second one runs.
+it.effect.prop(
+  "DE16 property: a host that fails while a restart waits saves no end, so a host that took the program over keeps it",
+  draw,
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      let ran = 0;
+      const program = Program.make("waits").pipe(
+        Program.inputs(Schema.Int, () =>
+          Effect.suspend(() => {
+            ran += 1;
+            return ran === 1 ? Effect.die(new TypeError("boom")) : Effect.void;
+          }),
+        ),
+        Program.supervise({ restart: ProcessLedger.restartAfter([1_000]) }),
+      );
+      let late = false;
+      const slow = RemoteLedger.of({
+        ...ledger,
+        read: (stream, after, options) =>
+          late
+            ? Stream.fromEffect(Effect.sleep("5 seconds")).pipe(
+                Stream.drain,
+                Stream.concat(ledger.read(stream, after, options)),
+              )
+            : ledger.read(stream, after, options),
+      });
+      const first = yield* Scope.make();
+      const services = Layer.merge(JournalLedger.layer(), SupervisorLedger.layer);
+      yield* Effect.gen(function* () {
+        const p = yield* installed(program);
+        yield* p.startChild({ name, program, role: "root", version: "v" }, { id: "start" });
+        yield* p.send(name, 1, { id: "go" });
+        yield* has(ledger, name, "exited");
+      }).pipe(
+        Effect.provide(services),
+        Effect.provideService(RemoteLedger, slow),
+        Scope.provide(first),
+      );
+      late = true;
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* installed(program);
+          for (let i = 0; i < 20; i += 1) {
+            yield* TestClock.adjust("1 second");
+            yield* settle(50);
+          }
+          const found = yield* kinds(ledger, name);
+          expect(found).not.toContain("released");
+          expect(found).not.toContain("ended");
+          yield* p.send(name, 2, { id: "next" });
+          yield* until(() => ran >= 3, "it goes on");
+        }),
+      );
+      yield* Scope.close(first, Exit.void);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// DE17. Plants: do not look for a storage failure inside a death; count a step that only stopped itself; or count a parameter that cannot be
+// saved as the host's.
+for (const [how, ends] of [
+  ["turns a storage failure it was told of into a death", false],
+  ["only stops itself", false],
+  ["gives a tool a parameter that cannot be saved", true],
+] as const)
+  it.effect.prop(
+    `DE17 property: a program that ${how} is saved ${ends ? "its" : "no"} end`,
+    draw,
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+        const name = nameOf(drawn);
+        const tool = Tool.make("narrow", { parameters: Schema.Int, execute: () => Effect.void });
+        const step = {
+          "turns a storage failure it was told of into a death": Effect.orDie(
+            Effect.fail(new StorageFailed({ cause: Redacted.make("down") })),
+          ),
+          "only stops itself": Effect.interrupt,
+          "gives a tool a parameter that cannot be saved": Effect.suspend(() => tool(0.5)),
+        }[how];
+        const program = Program.make("steps").pipe(Program.inputs(Schema.Int, () => step));
+        yield* opened(ledger, program, name);
+        expect(yield* kinds(ledger, name)).toEqual(
+          ends ? ["starting", "started", "exited", "released"] : ["starting", "started"],
+        );
+      }).pipe(Effect.scoped),
+    depth,
+  );

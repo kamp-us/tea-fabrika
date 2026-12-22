@@ -43,10 +43,8 @@ export const isOwnFault = (
   broke: Cause.Cause<unknown> | undefined,
   end: Cause.Cause<unknown>,
 ): boolean =>
-  (broke !== undefined || tooLarge(end)) &&
-  [broke ?? end, end].every(
-    (cause) => !isHostTrouble(cause) && !isTakenOver(cause) && !holdsFailure(cause),
-  );
+  ((broke !== undefined && Cause.hasDies(broke)) || tooLarge(end)) &&
+  [broke ?? end, end].every((cause) => !isHostTrouble(cause) && !holdsFailure(cause));
 
 /**
  * Why a pid ended, from how its run ended and whether a terminate asked it to stop: the one place an exit reason is made. A die of `TakenOver`

@@ -55,7 +55,7 @@ export interface Hooks {
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly resume?: ((revision: number) => void) | undefined;
-  readonly stopping?: () => boolean;
+  readonly stopping?: (cause: Cause.Cause<unknown>) => boolean;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /** The program's own code died, on an input or in its init, with this `Cause`. A tool that cannot save its answer dies there too. */
   readonly broke?: (cause: Cause.Cause<unknown>) => void;

@@ -407,6 +407,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     scripts: ScriptHost["Service"],
   ) {
     yield* installed.load(ledger);
+    const chosen = steps(scripts);
     const registry = yield* ProcessLedger.recoverOn(
       protectedLedger(ledger, options.mentions, options.computer, installed, root),
       {
@@ -425,7 +426,9 @@ export function roomHost<P extends readonly Program.Any[]>(
         installation: installed,
         holdOnExhaustion: (name) => name.startsWith("rooms/"),
       },
-    ).pipe(Effect.provideService(FlowSteps, steps(scripts)));
+    ).pipe(
+      Effect.provideService(FlowSteps, (...asked) => ProcessLedger.hostWork(chosen(...asked))),
+    );
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
     launch = (room) =>
       registry

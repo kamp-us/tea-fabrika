@@ -5,7 +5,7 @@ import { Base64Url } from "effect/encoding";
 import { type DeliveryId } from "../Step.ts";
 import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
 import { Guard } from "./guard.ts";
-import { HandoffDenied, hostWork } from "./hostWork.ts";
+import { HandoffDenied, hostSave, hostWork, ownWork } from "./hostWork.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
 import { SelfKey } from "./self.ts";
 import type { Link } from "./timers.ts";
@@ -69,7 +69,7 @@ export class Uses {
     this.delivery = delivery;
     this.saved = saved;
     this.definitions = definitions;
-    this.keep = keep;
+    this.keep = (answered, part) => hostSave(keep(answered, part));
   }
 
   /** The next use's number, taken when the use starts, so it never depends on when the use answers. */
@@ -193,7 +193,7 @@ const runUse = (
         if (!Equal.equals(paramsNow, saved.params))
           return yield* Effect.die(new Error("quick use changed during replay: " + tool.name));
       }
-      if (tool[verifySend]) yield* hostWork(tool[verifySend](key));
+      if (tool[verifySend]) yield* tool[verifySend](key);
       yield* uses.keep(saved, part);
 
       return yield* fromSaved(tool, saved.answer);
@@ -202,6 +202,7 @@ const runUse = (
     // The parameters go to their JSON form first, so one the schema cannot save is a defect before any outside work.
     const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(
       Effect.orDie,
+      ownWork,
     );
     const guard = yield* Guard;
     if (
@@ -212,7 +213,7 @@ const runUse = (
       ))
     )
       return yield* new HandoffDenied({});
-    const exit = yield* Effect.exit(hostWork(Effect.suspend(() => tool.execute(params, key))));
+    const exit = yield* Effect.exit(Effect.suspend(() => tool.execute(params, key)));
     const answer = yield* answerOf(tool, exit);
 
     if (Option.isSome(answer)) {
@@ -231,6 +232,7 @@ const runUse = (
 
     return yield* exit;
   }).pipe(
+    hostWork,
     Effect.withSpan(tool.name, {
       attributes: {
         "kalfa.program.name": uses.program,
@@ -270,6 +272,7 @@ export const handOff = (tool: Definition, params: unknown) =>
       const saved = uses.saved.find((one) => one.use === n && one._tag !== "returned");
       const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(
         Effect.orDie,
+        ownWork,
       );
       if (
         saved !== undefined &&
@@ -305,5 +308,5 @@ export const handOff = (tool: Definition, params: unknown) =>
         },
         part + 1,
       );
-    }),
+    }).pipe(hostWork),
   );
