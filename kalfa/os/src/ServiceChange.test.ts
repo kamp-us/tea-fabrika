@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Fiber, Option, Result, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { frozen } from "./FollowLedger.ts";
@@ -764,3 +764,54 @@ it.effect.prop(
     }),
   depth,
 );
+
+// Which version runs in the end: the one that reads, or the plain one the project's files name.
+const ways = {
+  "after a reopen": "reader",
+  "after it switched back": "a",
+  "after it switched back and a reopen": "a",
+  "after a stop and a new start": "a",
+} as const;
+for (const [way, running] of Object.entries(ways))
+  // U8. Plant: ask for the actions of the version the project's files name, not of the one that runs.
+  it.effect.prop(
+    `U8 ${way}, a service works by itself exactly while the project has the grants of the version that runs`,
+    draws,
+    ({ id, order }) =>
+      Effect.forEach(["all", "no read", "none"] as const, (left) =>
+        Effect.gen(function* () {
+          const f = yield* service(id, order, ["reader"]);
+          f.hooks.timer = true;
+          f.hooks.granted.add("read");
+          const outer = yield* Effect.scope;
+          let scope = yield* Scope.fork(outer);
+          let p = yield* f.open().pipe(Scope.provide(scope));
+          const { change } = yield* f.start(p);
+          const to = version(id + 3);
+          expect((yield* p.changeService({ ...change, to }))._tag).toBe("selected");
+          if (way.includes("back")) {
+            const back = { ...change, request: key("back"), from: to, to: change.from };
+            expect((yield* p.changeService(back))._tag).toBe("selected");
+          }
+          if (way.includes("reopen")) {
+            yield* Scope.close(scope, Exit.void);
+            scope = yield* Scope.fork(outer);
+            p = yield* f.open().pipe(Scope.provide(scope));
+          }
+          if (way.includes("stop")) {
+            yield* stop(p, f.root, change);
+            const again = yield* p.use(key("again"), [change.name]);
+            expect(again).toMatchObject({ _tag: "ready", starts: [{ version: change.from }] });
+            expect(again).not.toMatchObject({ starts: [{ id: change.id }] });
+          }
+          if (left !== "all") f.hooks.granted.delete("read");
+          if (left === "none") f.denied.add(change.registration);
+          const works = left === "all" || (left === "no read" && running === "a");
+          yield* TestClock.adjust("2 seconds");
+          const timers = () => f.events.filter((e) => Array.isArray(e) && e[0] === "timer");
+          yield* works ? until(Effect.sync(() => timers().length > 0)) : quiet;
+          expect(timers(), left).toEqual(works ? [["timer", running]] : []);
+        }).pipe(Effect.scoped),
+      ),
+    depth,
+  );

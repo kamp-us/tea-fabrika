@@ -5,9 +5,11 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Schema, Scope } from "effect";
 
 import { copy, delivery } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { read } from "./Send.test-support.ts";
-import { askers, commands } from "./Send.ts";
+import { acceptedOn, askers, commands } from "./Send.ts";
 import { arrived, service } from "./ServiceChange.test-support.ts";
+import { until } from "./StartActs.test-support.ts";
 import { key } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
@@ -116,3 +118,65 @@ for (const held of [false, true])
       }),
     depth,
   );
+
+// U2. Plant: judge a message by the version its process started with, not by the one that runs.
+it.effect.prop(
+  "U2 a message the first version finished is listed for the version that runs and no other, also when that one would refuse it now; a failed one stays out",
+  draws,
+  ({ id, order, word }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, ["narrow"], "events");
+      const outer = yield* Effect.scope;
+      let scope = yield* Scope.fork(outer);
+      let p = yield* f.open().pipe(Scope.provide(scope));
+      const { change } = yield* f.start(p);
+      const { registration, from } = change;
+      const to = version(id + 3);
+      const entries = [f.a.entries.get(registration)!, ...f.revisions];
+      const listed = Effect.fnUntraced(function* (version: string) {
+        const { program } = entries.find((e) => e.version === version)!;
+        const list = acceptedOn(f.ledger, { name: registration, version, program });
+        const ask = askers(f.ledger, f.host.computer, { name: registration, version });
+        const found = yield* list(() => true);
+        const asked = yield* Effect.forEach(found, (m) =>
+          ask(m.id).pipe(Effect.provideService(ProcessLedger.Recipient, m.recipient)),
+        );
+        return found.map((m, index) => [m.process, m.recipient, m.id, asked[index]!._tag]);
+      });
+      const asker = (local: string, version: string) =>
+        askers(f.ledger, f.host.computer, { name: registration, version })(delivery(local)).pipe(
+          Effect.provideService(ProcessLedger.Recipient, change.id),
+          Effect.map(({ _tag }) => _tag),
+        );
+      const live = (local: string) => [change.name, change.id, delivery(local), "Live"];
+      const refusable = -(word * 2 + 1);
+      const sends = [
+        ["finished", refusable],
+        ["failed", -2],
+      ] as const;
+      for (const [local, value] of order ? sends : sends.toReversed())
+        yield* f.addressed(change.id, value, local);
+      yield* arrived(() => f.events.length === 4);
+      // The failure is saved a moment after its step ran.
+      yield* until(Effect.map(listed(from), (rows) => rows.length === 1));
+      expect(yield* listed(from)).toEqual([live("finished")]);
+      expect(yield* listed(to)).toEqual([]);
+      expect((yield* p.changeService({ ...change, to }))._tag).toBe("selected");
+      yield* Effect.flip(f.addressed(change.id, refusable, "late"));
+      for (const reopened of [false, true]) {
+        if (reopened) {
+          yield* Scope.close(scope, Exit.void);
+          scope = yield* Scope.fork(outer);
+          p = yield* f.open().pipe(Scope.provide(scope));
+        }
+        expect(yield* listed(to)).toEqual([live("finished")]);
+        expect(yield* listed(from)).toEqual([]);
+        expect(yield* asker("finished", to)).toBe("Live");
+        expect(yield* asker("finished", from)).toBe("Gone");
+      }
+      yield* f.addressed(change.id, word, "next");
+      expect(yield* listed(to)).toEqual([live("finished"), live("next")]);
+      expect(yield* listed(from)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
