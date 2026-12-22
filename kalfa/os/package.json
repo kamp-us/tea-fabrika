@@ -79,6 +79,7 @@
     "@kalfa/secrets": "workspace:*",
     "@kalfa/transport": "workspace:*",
     "esbuild": "catalog:",
+    "oxc-parser": "catalog:",
     "selfsigned": "catalog:",
     "ws": "catalog:"
   },

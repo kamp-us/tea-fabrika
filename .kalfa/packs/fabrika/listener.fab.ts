@@ -478,7 +478,6 @@ const here = Program.gen(function* () {
 });
 
 export const implementation = Program.implement(declaration, {
-  states: [Saved],
   init: ({ args }) =>
     Program.gen(function* () {
       const now = yield* DateTime.now;

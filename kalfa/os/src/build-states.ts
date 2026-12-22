@@ -1,0 +1,163 @@
+import { Effect, FileSystem } from "effect";
+import { parseSync, Visitor } from "oxc-parser";
+
+import { unchanged } from "./build-external.ts";
+import { hash, input } from "./build-proof.ts";
+import { reexportFrom, versionExport } from "./build.ts";
+import type { ProgramVersion } from "./version.ts";
+
+// A proof covers the whole entry or none of it. A second State in an input
+// could otherwise hide behind the declaration used by the output.
+export function scan(file: string, source: string) {
+  const { program, errors } = parseSync(file, source, { showSemanticErrors: true });
+  if (errors.length || program.sourceType !== "module") return;
+  const declared = new Set<number>();
+  const names = new Map<string, string>();
+  const exported = new Set<string>();
+  const imports = new Set<string>();
+  let rejected = false;
+  let declaration = false;
+  let pair = false;
+  for (const statement of program.body) {
+    if (statement.type === "ImportDeclaration") {
+      if (statement.source.value !== "@kalfa/program" || statement.importKind === "type") return;
+      for (const spec of statement.specifiers) {
+        if (
+          spec.type !== "ImportSpecifier" ||
+          spec.imported.type !== "Identifier" ||
+          spec.imported.name !== spec.local.name ||
+          spec.importKind === "type"
+        )
+          return;
+        if (spec.local.name === "State") declared.add(spec.local.start);
+        imports.add(spec.local.name);
+      }
+      continue;
+    }
+    if (statement.type === "ExportAllDeclaration" || statement.type === "ExportDefaultDeclaration")
+      return;
+    const isExport = statement.type === "ExportNamedDeclaration";
+    if (isExport && (statement.source || statement.specifiers.length)) return;
+    const node = isExport ? statement.declaration : statement;
+    if (node?.type !== "VariableDeclaration" || node.kind !== "const") continue;
+    for (const decl of node.declarations) {
+      const init = decl.init;
+      if (decl.id.type !== "Identifier" || !init) continue;
+      if (
+        init.type === "CallExpression" &&
+        !init.optional &&
+        init.callee.type === "MemberExpression" &&
+        !init.callee.computed &&
+        !init.callee.optional &&
+        init.callee.object.type === "Identifier" &&
+        init.callee.property.type === "Identifier"
+      ) {
+        const { object, property } = init.callee;
+        const [key, options] = init.arguments;
+        if (
+          object.name === "Program" &&
+          decl.id.name === "declaration" &&
+          isExport &&
+          property.name === "make"
+        )
+          declaration = true;
+        if (
+          object.name === "Program" &&
+          decl.id.name === "implementation" &&
+          isExport &&
+          property.name === "implement" &&
+          declaration &&
+          key?.type === "Identifier" &&
+          key.name === "declaration" &&
+          init.arguments.length === 2 &&
+          options?.type === "ObjectExpression"
+        )
+          pair = true;
+        if (object.name === "State") {
+          if (
+            property.name !== "make" ||
+            init.arguments.length !== 2 ||
+            key?.type !== "Literal" ||
+            typeof key.value !== "string" ||
+            names.has(key.value) ||
+            options?.type !== "ObjectExpression" ||
+            options.properties.length !== 2
+          )
+            return;
+          let schema: string | undefined;
+          let initial = false;
+          for (const field of options.properties) {
+            if (
+              field.type !== "Property" ||
+              field.kind !== "init" ||
+              field.computed ||
+              field.shorthand ||
+              field.method ||
+              field.key.type !== "Identifier"
+            )
+              return;
+            if (field.key.name === "defaultValue") initial = true;
+            if (field.key.name === "schema" && field.value.type === "Identifier")
+              schema = field.value.name;
+          }
+          if (!initial || !schema || !exported.has(schema)) return;
+          names.set(key.value, schema);
+          declared.add(object.start);
+        }
+      }
+      if (isExport) exported.add(decl.id.name);
+    }
+  }
+  new Visitor({
+    Identifier(n) {
+      if (n.name === "State" && !declared.has(n.start)) rejected = true;
+      if (n.name === "require") rejected = true;
+    },
+    ImportExpression() {
+      rejected = true;
+    },
+    TSImportEqualsDeclaration() {
+      rejected = true;
+    },
+  }).visit(program);
+  if (rejected || !pair || !imports.has("State") || !imports.has("Program")) return;
+  return names;
+}
+
+export const bindings = Effect.fnUntraced(function* (
+  entry: string,
+  inputs: ReadonlyMap<string, string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const bytes = yield* fs.readFile(entry).pipe(Effect.mapError(input));
+  if ((yield* hash(bytes)) !== inputs.get(entry)) return;
+  const names = yield* Effect.try({
+    try: () => scan(entry, new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+    catch: input,
+  });
+  if (!names?.size) return;
+  const files = [...inputs.keys()].filter((k) => !k.startsWith("graph:"));
+  if (yield* unchanged(files)) return names;
+});
+
+// Both the Node and neutral graphs import the original bindings statically.
+// This private module is separate from the three public wrapper exports.
+export function companion(
+  entry: string,
+  version: ProgramVersion,
+  names: ReadonlyMap<string, string>,
+) {
+  const fields = Array.from(names, ([key, name], i) => ({
+    key: JSON.stringify(key),
+    name,
+    local: "s" + i,
+  }));
+  return (
+    reexportFrom(entry) +
+    versionExport(version) +
+    `import { ${fields.map((f) => f.name + " as " + f.local).join(",")} } from ${JSON.stringify(entry)};
+` +
+    `export const states = [${fields.map((f) => "[" + f.key + "," + f.local + "]").join(",")}];
+`
+  );
+}

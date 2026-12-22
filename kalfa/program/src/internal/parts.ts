@@ -1,6 +1,5 @@
 import { Effect, type Result, Schema } from "effect";
 
-import type * as State from "../State.ts";
 import type { Declaration, Fields, InvalidProgram } from "./declaration.ts";
 import type { Start } from "./process.ts";
 import type { Body, Message } from "./step.ts";
@@ -8,7 +7,6 @@ import type { Policy } from "./supervise.ts";
 
 /** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
 export interface Parts {
-  readonly states?: ReadonlyMap<string, State.Any>;
   readonly declaration?: Declaration;
   readonly committed?: Effect.Effect<void, unknown, unknown>;
   readonly name: string;

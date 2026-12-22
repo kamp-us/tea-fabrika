@@ -1749,6 +1749,9 @@ importers:
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.161.0
       selfsigned:
         specifier: 'catalog:'
         version: 5.5.0

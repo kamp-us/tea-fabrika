@@ -9,9 +9,6 @@ import { InTool, type Self, SelfKey } from "./self.ts";
 import type { Changes, Link, Timer } from "./timers.ts";
 import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
-/** A state list may contain only declarations made by State.make. */
-export const declaredStates = new WeakSet<State.Any>();
-
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
 
@@ -40,13 +37,7 @@ export class Names {
 
   readonly declaration: Declaration | undefined;
   readonly flow: boolean;
-  constructor(
-    program: string,
-    declaration?: Declaration,
-    flow = false,
-    states?: ReadonlyMap<string, State.Any>,
-  ) {
-    if (states) for (const [name, state] of states) this.owners.set(name, state);
+  constructor(program: string, declaration?: Declaration, flow = false) {
     this.declaration = declaration;
     this.flow = flow;
     this.program = program;

@@ -39,12 +39,17 @@ interface InboxEntry {
   readonly type: string;
   readonly body: Schema.Json;
 }
+type Lookup = (key: string) => Schema.Top | undefined;
 interface Check {
   readonly waits: readonly number[];
   readonly current: () => boolean;
   readonly pid: Pid;
   readonly open: { readonly count: number; readonly id: string };
-  readonly fits: (entries: readonly InboxEntry[], first: number) => Effect.Effect<boolean>;
+  readonly fits: (
+    entries: readonly InboxEntry[],
+    first: number,
+    lookup?: Lookup,
+  ) => Effect.Effect<boolean>;
 }
 export interface Change {
   readonly name: Name;
@@ -107,18 +112,18 @@ const fits = Effect.fnUntraced(function* (
   entries: readonly InboxEntry[],
   first: number,
   id: Id,
+  lookup?: Lookup,
 ) {
   if (
-    !b.states ||
     !a.declaration ||
     !b.declaration ||
     !Equal.equals(eventsOf(a.declaration.events), eventsOf(b.declaration.events))
   )
     return false;
   for (const [key, value] of Object.entries(model.states)) {
-    const state = b.states.get(key);
+    const state = lookup?.(key);
     if (!state) return false;
-    const codec = Schema.toCodecJson(state.schema);
+    const codec = Schema.toCodecJson(state);
     const decoded = yield* Schema.decodeUnknownEffect(codec)(structuredClone(value));
     if (!Equal.equals(yield* Schema.encodeUnknownEffect(codec)(decoded), value)) return false;
   }
@@ -166,12 +171,16 @@ export const turn = Effect.fnUntraced(function* (
   const restore = argumentsOf(start, change.program).pipe(Effect.provideContext(providers));
   const runtime = yield* Effect.context<unknown>();
   let replacement: Replacement | undefined;
-  const check = Effect.fnUntraced(function* (entries: readonly InboxEntry[], first: number) {
+  const check = Effect.fnUntraced(function* (
+    entries: readonly InboxEntry[],
+    first: number,
+    lookup?: Lookup,
+  ) {
     const checked = yield* Effect.exit(
       Effect.gen(function* () {
         if (!policy || spentRetry) return;
         const args = yield* restore;
-        if (!(yield* fits(parts, next, opened, model, entries, first, start.id))) return;
+        if (!(yield* fits(parts, next, opened, model, entries, first, start.id, lookup))) return;
         return { args, parts: { ...next, init: undefined }, policy, build, restore, providers };
       }).pipe(Effect.provideContext(runtime)),
     );

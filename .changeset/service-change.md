@@ -2,6 +2,7 @@
 "@kalfa/program": minor
 ---
 
-A native implementation can list its named states in `Program.implement`. The trusted project
-runner can then check every saved key before switching a shared service between messages.
-The process keeps its id, inbox and journal.
+The trusted project runner can switch a shared service between messages. The process keeps
+its id, inbox and journal. If it has saved state, the pack build must identify each key's
+schema and the replacement must read and write those values unchanged. A private schema,
+duplicate key or unsupported declaration keeps the current version running.

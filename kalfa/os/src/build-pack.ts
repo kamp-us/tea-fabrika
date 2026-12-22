@@ -5,6 +5,7 @@ import { Effect, FileSystem, Path, Predicate, Redacted, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { type BuildError, failure } from "./BuildError.ts";
+import { transfer } from "./BuiltProof.ts";
 import { type Checked, mismatch, mount, PackRefused } from "./Pack.ts";
 import { TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -47,8 +48,8 @@ export const native = Effect.fnUntraced(function* (
   name: string,
   file: Native,
 ): Effect.fn.Return<Checked, PackRefused> {
-  const { version } = file;
-  const load = file.load.pipe(Effect.catchDefect((cause) => Effect.fail(mismatch(cause))));
+  const { version, load: original } = file;
+  const load = original.pipe(Effect.catchDefect((cause) => Effect.fail(mismatch(cause))));
   const module = yield* load;
   if (!Predicate.isObject(module) || module.version !== version) return yield* mismatch();
   // The two exports are opaque until Program checks their identities and all the callbacks.
@@ -71,8 +72,11 @@ export const native = Effect.fnUntraced(function* (
         current.implementation !== implementation
       )
         return yield* mismatch();
-      const supervise = (options: Program.SuperviseOptions<never>) =>
-        Program.supervise(program, options);
+      const supervise = (options: Program.SuperviseOptions<never>) => {
+        const supervised = Program.supervise(program, options);
+        transfer(original, { declaration, implementation, version }, path, supervised);
+        return supervised;
+      };
       return Object.freeze({
         name: path,
         version,

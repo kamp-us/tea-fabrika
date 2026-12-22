@@ -249,12 +249,7 @@ export const bootLife = (
   Effect.gen(function* () {
     yield* parts.prepare?.(options) ?? Effect.void;
     const guard = yield* Guard;
-    const names = new Names(
-      parts.name,
-      parts.declaration,
-      parts.committed !== undefined,
-      parts.states,
-    );
+    const names = new Names(parts.name, parts.declaration, parts.committed !== undefined);
     const life = lifeOn(opened, lived.checkOwner);
     const extras = given(options.args, options.hasArgs);
     const definitions = definitionsOf(parts);

@@ -10,7 +10,7 @@
 import type { Context } from "effect";
 import { Effect, Effectable, type Schema, type Types } from "effect";
 
-import { declaredStates, readState, updateState, writeState } from "./internal/step.ts";
+import { readState, updateState, writeState } from "./internal/step.ts";
 
 /** Marks a declaration, with its name and value type as invariants, so two declarations of one name and different types stay two. */
 declare const StateTypeId: unique symbol;
@@ -75,7 +75,6 @@ class Declaration<Name extends string, A>
 
   constructor(name: Name, schema: Schema.Codec<A, unknown, never, never>, defaultValue: () => A) {
     super();
-    declaredStates.add(this);
     this.name = name;
     this.schema = schema;
     this.defaultValue = defaultValue;

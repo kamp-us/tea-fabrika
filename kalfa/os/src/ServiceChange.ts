@@ -2,6 +2,7 @@ import { child, EntryName, type Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
+import { lookup } from "./BuiltProof.ts";
 import { Change, ChangeResult, fail, type Start, type StartupHost } from "./Start.ts";
 import { book, history, refusalOf, registration, transaction } from "./StartLedger.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -104,7 +105,9 @@ export const changeService = (
         if (!Equal.equals(open?.body, { record: { _tag: "opened", ...check.open } })) return;
         return { first, heads: heads(tx), entries: Result.getOrThrow(rows(tx, inbox)) };
       });
-      const fits = snapshot && (yield* check.fits(snapshot.entries, snapshot.first));
+      const fits =
+        snapshot &&
+        (yield* check.fits(snapshot.entries, snapshot.first, lookup(entry!.program, program, to)));
       return yield* run((tx, saved) => {
         if (prior(saved, change)) return "refused" as const;
         if (

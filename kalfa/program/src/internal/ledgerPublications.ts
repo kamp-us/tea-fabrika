@@ -161,11 +161,7 @@ const projection = Effect.fnUntraced(function* (
         Schema.make<Schema.Codec<unknown, Schema.Json>>(Schema.toCodecJson(parts.args).ast),
       )(start.args).pipe(Effect.orDie)
     : undefined;
-  const buffer = new StepBuffer(
-    new Names(parts.name, parts.declaration, parts.committed !== undefined, parts.states),
-    states,
-    "outputs",
-  );
+  const buffer = new StepBuffer(new Names(parts.name), states, "outputs");
   const shown = yield* parts
     .output(given(args, !!parts.args))
     .pipe(Effect.provideContext(bufferContext(buffer)), Effect.orDie);
