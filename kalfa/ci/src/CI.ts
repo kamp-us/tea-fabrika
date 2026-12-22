@@ -351,8 +351,13 @@ export const layer = (
 
       const startSeated = (work: Start) =>
         start(work).pipe(
-          Effect.tapError(() => recoverStart(work).pipe(Effect.forkIn(scope))),
+          // A build that was over before this start sends no change again, so its seat is read once.
+          Effect.andThen(host.lookup ? host.lookup(work) : Effect.succeedNone),
           Effect.mapError(unavailableHost),
+          Effect.flatMap(
+            Option.match({ onNone: () => Effect.void, onSome: (now) => keepSeat(work, now) }),
+          ),
+          Effect.tapError(() => recoverStart(work).pipe(Effect.forkIn(scope))),
         );
 
       // Seating rounds: read, fold, seat one, start it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row.
@@ -570,6 +575,17 @@ export const layer = (
           return yield* write(fact);
         });
 
+      // Keeps what the host says of one seat, once it names that seat's build and says it is over.
+      const keepSeat = (
+        work: Start,
+        now: HostBuild,
+      ): Effect.Effect<void, CiUnavailable | CiRefused> =>
+        now.build !== work.build
+          ? Effect.fail(unavailableHost(new HostError()))
+          : isHostEnding(now)
+            ? Effect.asVoid(keep(now, keepEnding))
+            : Effect.void;
+
       // Live notifications are hints. A contradictory or unreadable seat cannot authorize
       // a new start. The retry reads the seat again independently of the stream.
       function reconcile(
@@ -583,9 +599,9 @@ export const layer = (
             return yield* start(work).pipe(Effect.mapError(unavailableHost));
           }
           const change = result.value;
-          if (change.build !== work.build || (notification && !Equal.equals(change, notification)))
+          if (notification && !Equal.equals(change, notification))
             return yield* unavailableHost(new HostError());
-          if (isHostEnding(change)) yield* keep(change, keepEnding);
+          yield* keepSeat(work, change);
         });
       }
       const retrySeat = (work: Start, notification?: HostEnded | HostCanceled) =>
