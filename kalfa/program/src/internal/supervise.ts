@@ -148,6 +148,8 @@ export const runSupervised = (
       });
 
       let first = true;
+      // Whether the program itself is at fault in any death since its restarts were last counted from zero.
+      let own = false;
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -205,7 +207,9 @@ export const runSupervised = (
             step = yield* Schedule.toStep(local ? bounded(local.waits) : policy);
             unknown = false;
             restarts = 0;
+            own = false;
           }
+          own ||= !hooks.spared?.(cause);
 
           const at = yield* DateTime.now;
           const last = watch.last;
@@ -257,8 +261,10 @@ export const runSupervised = (
               },
               onFailure: (failed) =>
                 Effect.andThen(hooks.decided(pid, false), Effect.failCause(failed)),
-              onDone: () =>
-                commit(pid, reason, DateTime.toEpochMillis(at)).pipe(
+              onDone: () => {
+                // The restart stays owed, so the next open runs it.
+                if (!own) return Effect.as(hooks.decided(pid, true), Stream.failCause(cause));
+                return commit(pid, reason, DateTime.toEpochMillis(at)).pipe(
                   Effect.andThen(hooks.decided(pid, false)),
                   Effect.andThen(
                     supervisor.record(
@@ -273,7 +279,8 @@ export const runSupervised = (
                     ),
                   ),
                   Effect.as(Stream.failCause(cause)),
-                ),
+                );
+              },
             }),
           );
         });

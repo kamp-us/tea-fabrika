@@ -679,10 +679,13 @@ export const makeRegistry = (
         const owed = local?.remaining?.pending;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
         let broke: Cause.Cause<unknown> | undefined;
+        // Its restarts ran out, and one of its deaths was its own fault.
+        let spent = false;
         const hooks: Hooks = {
           broke: (cause) => {
             broke = cause;
           },
+          spared: (cause) => exclusive && !isOwnFault(broke, cause),
           ...(local ? { local } : {}),
           name: child.name,
           journal,
@@ -778,6 +781,7 @@ export const makeRegistry = (
           decided: (pid, owed) =>
             locked(
               Effect.gen(function* () {
+                if (!owed) spent = true;
                 const life = entry.life;
 
                 if (life._tag !== "down" || life.last !== pid) {
@@ -844,6 +848,7 @@ export const makeRegistry = (
                   !entry.exhausted &&
                   Exit.isFailure(exit) &&
                   ((saved !== undefined && !ready) || Cause.hasDies(exit.cause)) &&
+                  !spent &&
                   !isOwnFault(broke, exit.cause)))
             ) {
               entry.closed = true;

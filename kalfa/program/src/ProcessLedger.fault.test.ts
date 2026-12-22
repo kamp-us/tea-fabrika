@@ -1,8 +1,8 @@
-// DE1 to DE10: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
+// DE1 to DE11: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
 // the next open. They run on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
-import { Cause, Effect, Exit, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
@@ -420,3 +420,70 @@ for (const at of ["a later try", "the first use"] as const)
       }).pipe(Effect.scoped),
     depth,
   );
+
+// DE11. Plants: save the end whoever is at fault; or forget the program's fault when the host's trouble comes last.
+it.effect.prop(
+  "DE11 property: a program with a restart policy ends once its restarts run out only if one of its deaths was its own fault; when each was the host's trouble it is saved no end and goes on at a later open",
+  {
+    ...draw,
+    deaths: Arbitrary.array(pick(["own", "host"] as const), { minLength: 1, maxLength: 4 }),
+    inInit: pick([false, true]),
+  },
+  ({ drawn, deaths, inInit }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      let died = 0;
+      let took = 0;
+      let opens = 0;
+      const reach = Effect.suspend(() => {
+        // The first open meets every drawn death, and a second one meets trouble again.
+        const next = opens === 1 ? deaths[died] : opens === 2 ? "host" : undefined;
+        if (next === undefined) return Effect.void;
+        died += 1;
+        const death = Effect.die(new TypeError("boom"));
+        return next === "own" ? death : ProcessLedger.hostWork(death);
+      });
+      const program = Program.make("mixed").pipe(
+        Program.init(() => (inInit ? reach : Effect.void)),
+        Program.inputs(Schema.Int, () =>
+          Effect.andThen(
+            inInit ? Effect.void : reach,
+            Effect.sync(() => void (took += 1)),
+          ),
+        ),
+        Program.supervise({ restart: policyOf(deaths.length - 1) }),
+      );
+      opens = 1;
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* recover(program);
+          yield* Effect.exit(p.startChild({ name, program }, { id: "start" }));
+          yield* Effect.exit(p.send(name, 1, { id: "go" }));
+          yield* settle(1_000);
+        }),
+      );
+      expect(died, "every restart ran").toBe(deaths.length);
+      const ended = Effect.map(kinds(ledger, name), (found) =>
+        ["ended", "answered", "released"].some((type) => found.includes(type)),
+      );
+      const own = deaths.includes("own");
+      expect(yield* ended).toBe(own);
+      opens = 2;
+      yield* Effect.exit(reopen(ledger, program));
+      expect(yield* ended).toBe(own);
+      opens = 3;
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* recover(program);
+          if (inInit) yield* Effect.exit(p.send(name, 1, { id: "go" }));
+          yield* settle(1_000);
+        }),
+      );
+      expect(took).toBe(own ? 0 : 1);
+      expect(yield* ended).toBe(own);
+    }).pipe(Effect.scoped),
+  check(12),
+);
