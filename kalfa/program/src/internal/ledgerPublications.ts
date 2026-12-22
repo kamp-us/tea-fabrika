@@ -57,7 +57,7 @@ function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
   for (const row of entries) {
     const fact = Option.getOrThrow(facts.decode(row.body));
     if ("request" in fact && "journal" in fact) active = fact.id === id;
-    if (fact._tag === "released") active = false;
+    if (fact._tag === "released" && fact.id === id) active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
       life = fact;
