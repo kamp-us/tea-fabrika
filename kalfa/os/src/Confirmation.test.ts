@@ -7,12 +7,17 @@ import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 
 import { actions, job, line, released } from "./Confirmation.test-support.ts";
+import { connect } from "./Connection.ts";
 import { decisions as receipts, denied, signals } from "./Control.test-support.ts";
+import { projectHost } from "./Gateway.ts";
 import { delivery } from "./node.test-support.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
-import { decisions, setup } from "./RoomFlow.test-support.ts";
+import { laptop } from "./Project.test-support.ts";
+import { decisions, setup, setupOwner } from "./RoomFlow.test-support.ts";
+import { place, wire } from "./Routing.test-support.ts";
+import { routing } from "./Routing.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { screen, type, key, enter } from "./Terminal.test-support.ts";
@@ -330,6 +335,78 @@ it.effect.prop(
       yield* Fiber.join(term.fiber);
       expect(yield* read(f.ledger, signals)).toHaveLength(1);
       expect((yield* rooms.local(f.room, "after"))?.to).toEqual(next);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: hold the saved choice of a stop to the limit, or refuse its record from a connected computer, and it is red.
+it.effect.prop(
+  "F1 a stop or kill gets through at the smallest message size, at the project's own prompt and from a connected computer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const limit = { messageBytes: 1_000 };
+      const f = yield* setupOwner(draw);
+      const { prompt, rooms, runner, run } = yield* f.memory();
+      const computer = { ...f.installed.computer, ...limit };
+      const p = commands(
+        runner,
+        computer,
+        f.chain,
+        rooms.programs,
+        f.root,
+        undefined,
+        rooms,
+        rooms.executable,
+      );
+      const host = yield* projectHost(f.ledger, computer, f.root, rooms.programs, {
+        rooms,
+        options: f.options,
+      });
+      const { home, ledger } = yield* laptop(f.owner);
+      const prepared = yield* home.prepare(f.project, f.owner, f.device);
+      const binding = yield* host.register(prepared);
+      const { remote } = routing({
+        ledger,
+        computer: { project: f.project, place, ...limit },
+        root: binding.issuer,
+        binding,
+        programs: [],
+        senders: [binding.sender],
+        outgoingOnly: true,
+      });
+      const link = yield* connect(yield* wire(host), prepared, yield* home.signer(prepared));
+      const starter = yield* prompt();
+      let index = 0;
+      for (const way of ["project", "laptop"])
+        for (const action of actions)
+          for (const asks of [true, false]) {
+            const alias = "job" + ++index;
+            expect((yield* starter.line(f.line(draw.id, alias)))._tag).toBe("accepted");
+            yield* decisions(f.ledger, index);
+            const { to } = (yield* rooms.local(f.room, alias))!;
+            const shell = p.fabsh(way === "laptop" ? { remote: remote(link) } : f.options);
+            const q = yield* run(shell.prompt(f.path));
+            const source = action + " @" + alias;
+            const yes = source + " --yes";
+            const label = [way, action, asks].join(" ");
+            if (asks) {
+              const offer = yield* run(q.line(source));
+              expect(offer, label).toMatchObject({ _tag: "confirmationRequired" });
+              if (offer._tag !== "confirmationRequired" || !offer.question)
+                return yield* Effect.die("no question");
+              const answer = { source: yes, question: offer.question.id };
+              expect((yield* run(q.submit(answer, delivery("yes" + alias))))._tag, label).toBe(
+                "ending",
+              );
+            } else expect((yield* run(q.line(yes)))._tag, label).toBe("ending");
+            yield* released(f.ledger, to.name);
+          }
+      // The limit is on: a message that is too large is refused at the same prompt.
+      const q = yield* run(p.fabsh(f.options).prompt(f.path));
+      expect(yield* run(q.line("@job1 check --commit " + "x".repeat(1_000)))).toMatchObject({
+        fault: { code: "too-large" },
+      });
     }).pipe(Effect.scoped),
   depth,
 );

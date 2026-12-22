@@ -191,6 +191,8 @@ const scripted = Effect.fnUntraced(function* (
   return { f, computer, options, file, shell, without };
 });
 
+const receipt = (row: Schema.JsonObject) => String(row.text).startsWith("Your input ");
+
 /** Save both formats, check that they agree, and return the rows. */
 const rowsIn = Effect.fnUntraced(function* (
   posts: ReturnType<typeof projectPosts>["client"],
@@ -255,21 +257,36 @@ it.effect.prop(
       const job = { starter: f.owner, author: "job", job: child };
       const gap = { ...job, _tag: "gap", text: lost };
       const whole = yield* files(f.host, programs);
-      const [first, , last] = whole;
-      expect(whole).toMatchObject([
+      // The starter's file also holds a receipt for each input, theirs and the ones sent for them.
+      const Sent = Schema.Struct({ send: Schema.Struct({ local: Schema.String }) });
+      const texts = (yield* read(ledger, "os/sends")).map(
+        ({ body }) =>
+          "Your input " + Schema.decodeUnknownSync(Sent)(body).send.local + " was answered.",
+      );
+      const receipts = whole.filter(receipt);
+      expect(receipts.map((row) => row.text).sort()).toEqual(texts.sort());
+      expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(4);
+      const mine = Effect.fnUntraced(function* (held: typeof programs) {
+        const rows = yield* files(f.host, held);
+        expect(rows.filter(receipt)).toEqual(receipts);
+        return rows.filter((row) => !receipt(row));
+      });
+      const shared = whole.filter((row) => !receipt(row));
+      const [first, , last] = shared;
+      expect(shared).toMatchObject([
         { text: "first" },
         { ...job, text: "nested-words" },
         { text: "last" },
       ]);
       const worker = root + "/tools/worker";
-      expect(yield* files(f.host, without(worker))).toEqual([
+      expect(yield* mine(without(worker))).toEqual([
         first,
         { ...gap, at: inner!.arrivedAt, occurrence: expect.any(String) },
         last,
       ]);
       const covered = { ...gap, author: "after", job: outer.id, at: started!.arrivedAt };
       for (const held of [without(root + "/task"), without(root + "/task", worker)])
-        expect(yield* files(f.host, held)).toEqual([
+        expect(yield* mine(held)).toEqual([
           first,
           { ...covered, occurrence: expect.any(String) },
           last,
@@ -318,6 +335,10 @@ it.effect.prop(
       const gap = (name: keyof typeof words) => ({ _tag: "gap", author: jobOf[name], text: lost });
       const [first, last] = [{ text: "first" }, { text: "last" }];
       const tools = (name: string) => root + "/tools/" + name;
+      // The start reaches the room's flow and the script. Each input reaches the script and its step.
+      const receipts = (yield* reopened(f.host, options.programs)).filter(receipt);
+      expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(6);
+      expect(receipts.every((row) => String(row.text).endsWith(" was answered."))).toBe(true);
       for (const [programs, rows] of [
         [without(tools("worker")), [gap("worker"), row("helper")]],
         [without(tools("helper")), [gap("helper"), row("worker")]],
@@ -326,7 +347,9 @@ it.effect.prop(
         [options.programs, [row("worker"), row("helper")]],
       ] as const) {
         expect(yield* reopened(f.guest, programs)).toMatchObject([first, last]);
-        const seen = yield* reopened(f.host, programs);
+        const whole = yield* reopened(f.host, programs);
+        expect(whole.filter(receipt)).toEqual(receipts);
+        const seen = whole.filter((row) => !receipt(row));
         expect(seen).toMatchObject([first, ...rows, last]);
         expect(seen).toHaveLength(rows.length + 2);
       }

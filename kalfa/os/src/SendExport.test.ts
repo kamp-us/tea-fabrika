@@ -14,6 +14,7 @@ import { projectPosts } from "./Posts.ts";
 import { Input } from "./programs/Flow.ts";
 import { setup as rooms } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
 import {
   answer,
   type Chain,
@@ -250,6 +251,55 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "F10 a held room job stopped by its own host ends at its release, for ps, the file and the room",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* shared(draw, () => Effect.die("receiver failed"));
+      const host = yield* f.memory();
+      const { local, to, stream } = yield* f.send(host);
+      const held = (yield* f.facts(stream, "ended")).at(-1)!.position;
+      const caller = { name: "root", pid: Process.Pid.make("root") };
+      yield* host.registry.terminateChild(to.name, { root: f.root, id: "stop", caller });
+      const rows = yield* f.facts(stream, "released");
+      const released = rows.at(-1)!;
+      // This host still knew the job, so nothing says that it was closing.
+      expect(rows.filter((r) => r.position >= held).map((r) => r.type)).toEqual([
+        "ended",
+        "released",
+      ]);
+      const text = interrupted(local);
+      for (const cut of [held, released.position - 1, released.position]) {
+        const source = until(f.ledger, () => cut);
+        const { runner } = yield* stamped(Context.make(Ledger, source), f.chain);
+        const p = commands(
+          runner,
+          { project: f.project, place: f.computer },
+          f.chain,
+          host.rooms.programs,
+          f.root,
+          undefined,
+          host.rooms,
+        );
+        const over = cut === released.position;
+        const item = { text, accepted: 1, position: cut, at: released.arrivedAt };
+        check(yield* f.files(host, source), over ? [item] : []);
+        const { tree } = yield* f.bind(f.chain);
+        const pin = (yield* tree.open(f.path)).read;
+        const told = (yield* host.run(p.notices(pin))).map((notice) => notice.text);
+        expect(told.filter((line) => line.startsWith("Your input"))).toEqual(over ? [text] : []);
+        // The room's own flow is no job of its own to ps. The request it never placed stays unknown.
+        const { jobs, team } = yield* host.run(p.inspect({ read: pin }));
+        expect(jobs).toEqual([]);
+        expect(team).toMatchObject([
+          { send: { local }, receipt: { _tag: "placed" }, work: { _tag: "unknown" } },
+        ]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "F10 a held room job that resumes and answers exports that one answer",
   draws,
   (draw) =>
@@ -463,7 +513,10 @@ for (const role of ["flow", "root"] as const)
           expect(yield* reader.notices, label).toEqual(texts);
           expect(yield* reader.results, label).toEqual(over ? ["interrupted", "untouched"] : []);
           const [job] = yield* ps.jobs;
-          expect(job?.state === "ended", label).toBe(over);
+          // A stopped flow's inputs are over at its exit. The flow itself is over once it is released.
+          if (over && !has("released"))
+            expect([job?.state, job?.next], label).toEqual(["stopping", "wait"]);
+          else expect(job?.state === "ended", label).toBe(over);
         }
       }).pipe(Effect.scoped),
     depth,
