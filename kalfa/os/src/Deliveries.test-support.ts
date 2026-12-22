@@ -35,7 +35,7 @@ import { branch, cases, lab } from "./BranchWrites.test-support.ts";
 import { controls } from "./Control.ts";
 import { Deliveries, QueueHosts } from "./index.ts";
 import { command, request as control } from "./Pause.test-support.ts";
-import { read, wrap } from "./Send.test-support.ts";
+import { read } from "./Send.test-support.ts";
 
 export const depth = { arbitrary: { seed: 3840, runs: runsFor({ fast: 3, full: 6 }) } };
 export const draws = cases;
@@ -57,7 +57,7 @@ export const gitSettings = Schema.decodeUnknownSync(GitSettings.Settings)({
   },
   committer: { name: "local host", email: "host@local.invalid" },
 });
-export const seeder = new Commit.Signature({
+const seeder = new Commit.Signature({
   name: "seed",
   email: "seed@local.invalid",
   at: { seconds: 1_700_000_000, offset: "+0000" },
@@ -112,6 +112,8 @@ interface Plan {
   readonly before?: (call: Call, nth: number) => Effect.Effect<void>;
   readonly after?: (call: Call, nth: number) => Effect.Effect<void>;
   readonly repeats?: Local["repeats"];
+  /** The newest commit of a merged change: a push that the host recorded just before it merged. */
+  readonly newest?: CommitId;
   /** Puts other answers in place of the host's own. */
   readonly over?: (hosts: Local) => Partial<Local>;
 }
@@ -190,10 +192,23 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
     reviews: "reviews",
     checks: "checks",
   };
+  const pushed = <A>(found: A): A => {
+    if (plan.newest && Option.isOption(found) && Option.isSome(found)) {
+      const { value } = found;
+      if (Schema.is(ChangeRequest.Merged)(value))
+        Object.assign(found, {
+          value: new ChangeRequest.Merged({ ...value, newest: plan.newest }),
+        });
+    }
+    return found;
+  };
   /** A host as a process that just started makes it. */
   const hosts = () => {
     const made = QueueHosts.local(repository, git, {
-      host: { ...host, get: (asked) => around(names[asked.name]!, host.get(asked)) },
+      host: {
+        ...host,
+        get: (asked) => around(names[asked.name]!, Effect.map(host.get(asked), pushed)),
+      },
       patchSets: { read: (id) => around("sets", patchSets.read(id)) },
       queue: {
         read: (id) => around("entry", queue.read(id)),
@@ -386,6 +401,12 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
           Write.Write.queue({ request, change, expected, terms: { rule, ci: [".github/**"] } }),
         )
         .pipe(Effect.orDie),
+    /** The request id of the entry that waits for a change. */
+    requestOf: (change: Id) =>
+      Effect.map(
+        Effect.orDie(queue.read(change)),
+        (found) => Option.getOrUndefined(found)?.request,
+      ),
     /** Every entry the host keeps of a change, waiting or merged, as its file says. */
     entries: (change: Id) =>
       db.prepare("SELECT row FROM queue_entries WHERE number = ?").all(change.number).length,

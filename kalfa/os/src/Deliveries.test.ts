@@ -145,7 +145,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: send before the saved try is looked at; take the request id from the try's number.
+// Plants: save the try after the request is sent, or never; show an entry as landed.
 it.effect.prop(
   "D1 a kill at any call, with or without a lost reply, leaves one entry at most and ends landed",
   {
@@ -167,7 +167,13 @@ it.effect.prop(
         for (let kill = cut; kill < points; kill += 6) {
           const at = yield* allowed(w);
           const b = w.bindingOf(at);
-          w.meet({ kill, ...(lose ? { lose } : {}) });
+          const tries = yield* w.tries;
+          // The try is on record before its request leaves.
+          const before = (call: string) =>
+            call === "send"
+              ? Effect.map(w.tries, (now) => expect(now).toBe(tries + 1))
+              : Effect.void;
+          w.meet({ kill, before, ...(lose ? { lose } : {}) });
           if (pending(yield* Effect.exit(w.look(b)))) cuts++;
           const m1 = yield* w.merge;
           const end = yield* settle(w, b);
@@ -575,48 +581,55 @@ it.effect.prop(
   depth,
 );
 
-// Plants: read the merged entry before the waiting one; take the change's newest commit as the merged one.
+// Plants: read the merged entry before the change; take the change's newest commit as the merged one.
 it.effect.prop(
-  "D13 a merge between any two reads of a look, and a push after it, never hides the merge or names another commit",
+  "D13 a merge between any two reads of a look, and a push beside it, never hides the merge or names another commit",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const w = yield* world(draw);
-      const reads = ["entry", "merged", "change"] as const;
+      // The entry is there from the start, or comes and merges between the same two reads. It is ours, or of a later commit with our files.
       for (const late of [false, true])
-        for (const read of reads)
-          for (const side of ["before", "after"] as const) {
+        for (const ours of late ? [true, false] : [true])
+          for (const [read, side] of [
+            ["entry", "before"],
+            ["entry", "after"],
+            ["change", "before"],
+            ["change", "after"],
+          ] as const) {
             const at = yield* allowed(w);
-            const b = w.bindingOf(at);
-            // Asked for after the waiting entry is read, so that this look sees no waiting entry at all.
-            if (!late) yield* w.enqueue(at.change, at.c1);
-            const c2 = yield* w.commit([at.c1], { [`later${at.n}`]: "later\n" });
+            const queue = ours ? at.c1 : yield* w.commit([at.c1], {});
+            const later = yield* w.commit([queue], { [`later${at.n}`]: "later\n" });
+            const b = w.bindingOf(at, "observe");
+            // The first look finds the change, so each later one reads its place.
+            w.meet({});
+            yield* w.look(b);
+            if (!late) yield* w.enqueue(at.change, queue);
+            if (!ours) {
+              yield* w.push(at.source, queue);
+              yield* w.check(queue);
+              yield* w.approve(at.change, queue);
+            }
             let m1: CommitId | undefined;
             const step = Effect.gen(function* () {
-              if (late) yield* w.enqueue(at.change, at.c1);
+              if (late) yield* w.enqueue(at.change, queue);
               m1 = yield* w.merge;
-              yield* w.push(at.source, c2);
             });
+            const before = yield* w.look(b);
             w.meet({
+              newest: later,
               [side]: (call: string, nth: number) =>
                 call === read && nth === 1 ? step : Effect.void,
             });
-            const name = `${side} ${read}${late ? ", queued late" : ""}`;
-            const shown = yield* w.look(w.bindingOf(at, "observe"));
+            const name = `${side} ${read}, ${late ? "late" : "early"}, ${ours ? "ours" : "other"}`;
+            const after = ours ? landed : () => waiting(other(queue, true));
+            const shown = yield* w.look(b);
             expect(m1, name).toBeDefined();
-            // A look that read the change before its merge may show what was true then.
-            const before = read === "change" && side === "after";
-            expect(shown, name).toEqual(
-              before
-                ? late
-                  ? waiting()
-                  : queued(at.c1)
-                : shown._tag === "queued"
-                  ? queued(at.c1)
-                  : landed(m1),
-            );
-            w.meet({});
-            expect(yield* w.look(b), name).toEqual(landed(m1));
+            // A look that read the change before its merge shows what was true then.
+            const past = read === "change" && side === "after";
+            expect(shown, name).toEqual(past ? before : after(m1));
+            expect(yield* w.look(b), name).toEqual(after(m1));
+            expect(yield* w.look(w.bindingOf(at)), name).toEqual(after(m1));
             expect(w.sends(), name).toBe(0);
           }
     }),
@@ -725,6 +738,35 @@ it.effect.prop(
       const b = w.bindingOf(at, "ready", { most: 1 });
       expect(yield* w.look(b)).toEqual(queued(at.c1));
       expect(yield* settle(w, b)).toMatchObject({ _tag: "landed" });
+    }),
+  depth,
+);
+
+// Plant: take the request id from the try's number.
+it.effect.prop(
+  "D1 every try of one delivery asks under one name, and no two deliveries share it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const names = new Set<string | undefined>();
+      for (const request of ["one", "two"]) {
+        const b = w.bindingOf(at, "ready", { request: EntryId.make(request) });
+        w.meet({ lose: "never" });
+        for (const _again of [1, 2, 3]) expect(yield* w.look(b)).toEqual(waiting(proof));
+      }
+      const Asked = Schema.Struct({ request: Schema.String, ask: Schema.String });
+      const asked = (yield* w.rows)
+        .filter(({ type }) => type === "asked")
+        .map(({ body }) => Schema.decodeUnknownSync(Asked)(body));
+      expect(asked).toHaveLength(6);
+      for (const { request, ask } of asked) names.add(request + ask);
+      expect(names.size).toBe(2);
+      expect(new Set(asked.map(({ ask }) => ask)).size).toBe(2);
+      w.meet({});
+      yield* w.look(w.bindingOf(at, "ready", { request: EntryId.make("two") }));
+      expect(yield* w.requestOf(at.change)).toBe(asked.at(-1)!.ask);
     }),
   depth,
 );
