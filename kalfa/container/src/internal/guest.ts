@@ -6,11 +6,25 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type Guest, HOME, Refused } from "../values.ts";
 import type { Computer } from "./computer.ts";
 import { refused, rules } from "./rules.ts";
-import { forceKillAfter, type Run } from "./tool.ts";
+import { type Ended, forceKillAfter, type Run } from "./tool.ts";
 
-/** What a guest program's start exits with when the rules of its start are gone. */
-const GONE = 97;
-const GATE = `/usr/sbin/nft list table inet "$0" </dev/null >/dev/null || exit ${GONE}; exec "$@"`;
+/**
+ * The check before a program: without the rules of this start it says so on error output, exits with 97 and starts
+ * nothing. What `nft` said comes after that line.
+ */
+const gate = (passed = "") =>
+  `said=$(/usr/sbin/nft list table inet "$0" </dev/null 2>&1 >/dev/null) || {
+  printf 'kalfa: the rules are gone, so no program was started\\n%s\\n' "$said" >&2; exit 97; }
+${passed}exec "$@"`;
+const GATE = gate();
+/**
+ * The same check, which also says when it lets the program start. So the first line of the two is always the check's
+ * own: a program may end with 97 and say either line, but it comes too late to be believed.
+ */
+const TOLD = gate("printf 'kalfa: the rules are there\\n' >&2\n");
+/** Whether the check of a start with `TOLD` found no rules, so that nothing started. */
+const gone = ({ code, stderr }: Ended) =>
+  code === 97 && /^kalfa: the rules are (gone|there)/m.exec(stderr)?.[1] === "gone";
 
 /** Root runs only the image's own programs, by absolute path, in an empty environment. */
 export const asRoot = (name: string, args: ReadonlyArray<string>) => [
@@ -102,10 +116,13 @@ export const prove = Effect.fn("container.prove")(function* (
    */
   const probe = (args: ReadonlyArray<string>) =>
     run(args).pipe(
-      Effect.flatMap(({ code, stdout }) =>
-        code === 0
-          ? Effect.succeed(new TextDecoder().decode(stdout))
-          : no(code === GONE ? "rules" : "failed", `a probe of the start test ended with ${code}`),
+      Effect.flatMap((ended) =>
+        ended.code === 0
+          ? Effect.succeed(new TextDecoder().decode(ended.stdout))
+          : no(
+              gone(ended) ? "rules" : "failed",
+              `a probe of the start test ended with ${ended.code}`,
+            ),
       ),
     );
   // Bash reads `~/.bashrc` even for one command, if its input is a socket, and a program may have left one.
@@ -126,7 +143,7 @@ export const prove = Effect.fn("container.prove")(function* (
   ];
   const v6 = [SOME_V6, ...own.flatMap((a) => (a.family === "IPv6" ? [a.address] : []))];
   const { port, visitors } = yield* computer.listen(word);
-  const gate = ["/usr/bin/bash", "-c", GATE, table];
+  const checked = ["/usr/bin/bash", "-c", TOLD, table];
   const connect = Effect.fnUntraced(function* (
     first: ReadonlyArray<string>,
     to: ReadonlyArray<string>,
@@ -154,7 +171,7 @@ export const prove = Effect.fn("container.prove")(function* (
   if (load.code !== 0) return yield* no("rules", `not loaded: ${load.stderr}`);
 
   const remove = `/usr/sbin/nft delete table inet ${table} 2>&1; echo "ended $?"`;
-  const removed = yield* probe(asRoot(name, [...gate, ...shell(remove)]));
+  const removed = yield* probe(asRoot(name, [...checked, ...shell(remove)]));
   if (/^ended 0$/m.test(removed)) return yield* no("rights", "the agent's user removed the rules");
   // A program that did not start ends with 126 or 127. nft 1.0.9 says "Operation not permitted" and ends with 1. Of nft
   // 1.1.3 in Apple's guest only an end other than 0 is known, so any other end and a few more words count too.
@@ -164,7 +181,7 @@ export const prove = Effect.fn("container.prove")(function* (
   )
     return yield* no("failed", "the try to remove the rules did not run");
 
-  const after = yield* connect(gate, [...v4, ...v6]);
+  const after = yield* connect(checked, [...v4, ...v6]);
   const open = [
     ...v4.filter((to) => !REFUSED.test(after.get(to) ?? "")),
     ...v6.filter((to) => !CLOSED_V6.test(after.get(to) ?? "")),
@@ -193,8 +210,8 @@ export const guest = (
   run: Run,
   closed: () => boolean,
 ): Guest => {
-  const start = (folder: string, args: ReadonlyArray<string>) =>
-    asRoot(name, ["/usr/bin/bash", "-c", GATE, table, ...asAgent(folder, args)]);
+  const start = (check: string, folder: string, args: ReadonlyArray<string>) =>
+    asRoot(name, ["/usr/bin/bash", "-c", check, table, ...asAgent(folder, args)]);
   return {
     spawner: ChildProcessSpawner.make((command) =>
       Effect.suspend(() => {
@@ -212,7 +229,7 @@ export const guest = (
         if (!command.args.every(Predicate.isString))
           return refuse("a guest's program cannot be given a secret argument");
         return outer.spawn(
-          ChildProcess.make(tool, start(cwd ?? HOME, [command.command, ...command.args]), {
+          ChildProcess.make(tool, start(GATE, cwd ?? HOME, [command.command, ...command.args]), {
             forceKillAfter,
             ...options,
           }),
@@ -225,14 +242,17 @@ export const guest = (
           ? new Refused({ reason: "failed", detail: "the guest's scope has closed" })
           : args[0].includes("=")
             ? new Refused({ reason: "failed", detail: NAMED })
-            : run(start(HOME, args), stdin ? { limit, stdin } : { limit }),
+            : run(start(TOLD, HOME, args), stdin ? { limit, stdin } : { limit }),
       ).pipe(
-        Effect.flatMap(({ code, stdout }) =>
-          code === 0
-            ? Effect.succeed(stdout)
-            : code === GONE
+        Effect.flatMap((ended) =>
+          ended.code === 0
+            ? Effect.succeed(ended.stdout)
+            : gone(ended)
               ? new Refused({ reason: "rules", detail: "gone when a program was to start" })
-              : new Refused({ reason: "failed", detail: `a guest's program ended with ${code}` }),
+              : new Refused({
+                  reason: "failed",
+                  detail: `a guest's program ended with ${ended.code}`,
+                }),
         ),
       ),
   } as Guest;

@@ -113,6 +113,10 @@ export interface Guest {
    * an environment variable would show in the process list. So a program's name has no `=` in it. Ending the program's
    * scope ends this computer's side alone. The program inside may go on until the guest's own scope closes, and so may
    * one a read gave up on.
+   *
+   * The exit code is the raw one. Without the rules it is 97, nothing is on standard output, and error output starts with
+   * "kalfa: the rules are gone, so no program was started". A program can end and speak the same way. Where that
+   * matters, use `read`, which tells the two apart.
    */
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   /** What a program printed, once it ended with exit code 0. More bytes or more time than the limit is a refusal. */

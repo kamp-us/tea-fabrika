@@ -15,7 +15,7 @@ interface Limit {
   readonly time: Duration.Duration;
 }
 
-interface Ended {
+export interface Ended {
   readonly code: number;
   readonly stdout: Uint8Array;
   readonly stderr: string;

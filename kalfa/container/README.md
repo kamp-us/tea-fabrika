@@ -26,6 +26,11 @@ const program = Effect.gen(function* () {
 `guest.spawner` is a `ChildProcessSpawner` for programs that talk while they run. A program runs as the agent's user, in
 `/session`, the one folder that is kept.
 
+Right before each program the package checks that the rules are still there. If they are gone, `read` refuses with `rules`,
+and that program was not started. A program that ran is `failed` with any exit code but 0. `spawner` gives the raw exit
+code: 97 with "kalfa: the rules are gone, so no program was started" as the first line of error output. A program could
+end and say the same, so use `read` where running it twice would do harm.
+
 | Call           | What it does                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------- |
 | `find(labels)` | The containers that have all of these labels.                                                           |
