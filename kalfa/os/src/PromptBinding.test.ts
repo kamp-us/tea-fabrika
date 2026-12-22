@@ -173,7 +173,7 @@ it.effect.prop(
 );
 
 // D15 at the prompt. Plants: leave the check out; ask it of the project's own program too; ask it although the line, or the calling script, gives a value;
-// answer it before the sender's access to the chosen service.
+// answer it before the sender's access to the chosen service; name no called script.
 it.effect.prop(
   "D15 property: a prompt line whose `with` chooses a program with no accepted answer is refused at that `with` and saves nothing, unless a value is given or an answer accepted",
   draws,
@@ -183,10 +183,13 @@ it.effect.prop(
 from . use pull
 args --age = @config.maxAge
 pull --age $age as p`;
-      for (const [source, called, value] of [
-        [inner, {}, " --age 45sec"],
-        ["from . use inner\ninner as i", { inner }, undefined],
-        ["from . use inner\ninner --age 45sec as i", { inner }, ""],
+      const own = "so --age cannot ask it. Supply --age.";
+      for (const [source, called, value, ending] of [
+        [inner, {}, " --age 45sec", own],
+        // The line has no such argument, so it names the called script that left it out, as its line does.
+        ["from . use inner\ninner as i", { inner }, undefined, "so --age of i cannot ask it."],
+        ["from . use inner\ninner", { inner }, undefined, "so --age of inner cannot ask it."],
+        ["from . use inner\ninner --age 45sec as i", { inner }, "", own],
       ] as const) {
         const f = yield* lab(draw, { source, called, roles: ["config"], ages: true });
         const accept = yield* accepting(f);
@@ -225,8 +228,7 @@ pull --age $age as p`;
               _tag: "refused",
               fault: {
                 code: "binding",
-                explanation:
-                  "@spare has no accepted answer for maxAge, so --age cannot ask it. Supply --age.",
+                explanation: "@spare has no accepted answer for maxAge, " + ending,
               },
             });
             const { start, end } = (reply as { fault: { range: { start: number; end: number } } })
