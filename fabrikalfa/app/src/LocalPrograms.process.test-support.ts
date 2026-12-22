@@ -43,7 +43,15 @@ export const Seen = Schema.fromJsonString(
   }),
 );
 /** Every line a person may send to the three programs once the build of a commit failed, and one that only a program may say. */
-export const LINES = ["check", "observe build", "ready", "observe", "push", "forged"] as const;
+export const LINES = [
+  "check",
+  "observe build",
+  "ready",
+  "observe",
+  "propose",
+  "push",
+  "forged",
+] as const;
 export const Order = Schema.fromJsonString(Schema.Array(Schema.Literals(LINES)));
 export const BRANCH = "fabrikalfa/tea";
 // The reviewed programs themselves, under a fixed version, so every process of one law installs the same ones.
@@ -179,6 +187,10 @@ const run = Effect.fnUntraced(function* (
       }),
       ready: lander.submit(to, "ready-again", { _tag: "ready", data: about }),
       observe: lander.submit(to, "observe", { _tag: "observe", data: about }),
+      propose: writer.submit(change.to, "propose-again", {
+        _tag: "propose",
+        data: { job: "tea", turn: "2", base, commits: [] },
+      }),
       push: writer.submit(change.to, "push", {
         _tag: "push",
         data: {
@@ -206,9 +218,9 @@ const run = Effect.fnUntraced(function* (
         if (_tag !== "accepted") return yield* Effect.die(`${name}: ${_tag}`);
       }
     }
-    // The answers to `check` and `observe`, beside the first one, and the second push.
+    // The answers to `check` and `observe`, beside the first one, then the push and the refused `propose`.
     yield* eventsOf("ci", builds.target, 3);
-    yield* eventsOf("changerequest", change.target, 2);
+    yield* eventsOf("changerequest", change.target, 3);
   }
   return yield* tell({
     built,

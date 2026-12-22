@@ -143,5 +143,7 @@ it.live.prop(
         expect(yield* checks(pushed), "nobody asked for its build").toEqual({});
       }),
     ),
-  { arbitrary: { seed: 4192, runs: runsFor({ fast: 3, full: 5 }) } },
+  // The second of these orders has `check`, then `ready`, then `push`: the commit is still the newest when `ready` comes. Each order starts
+  // three processes of its own, so together they need more than one test's usual minute.
+  { arbitrary: { seed: 4192, runs: runsFor({ fast: 3, full: 5 }) }, timeout: 180_000 },
 );
