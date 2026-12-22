@@ -26,6 +26,17 @@ const annotation = "@kalfa/program/words";
 const strict = { onExcessProperty: "error" } as const;
 
 /**
+ * A schema's or a check's annotations as they are without room words, which are no part of an event's contract. Nothing left is the same as none:
+ * a schema nobody said anything about has no annotations at all.
+ */
+export const withoutWords = (
+  annotations: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined => {
+  const { [annotation]: _words, ...rest } = annotations ?? {};
+  return Object.keys(rest).length === 0 ? undefined : rest;
+};
+
+/**
  * Puts a program's own words on one of its events, or `"quiet"` for an event that leaves no row. The event's type, saved data and description
  * stay the same.
  */
