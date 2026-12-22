@@ -710,6 +710,25 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         run.endedAt = yield* Clock.currentTimeMillis;
       });
     let index = 0;
+    let dropped = false;
+    /** Save one update. One that no row can hold is left out, and costs the turn nothing else. */
+    const keep = (item: Parameters<typeof own.update>[3]) =>
+      persist(own.update(id, rows, index, item)).pipe(
+        Effect.andThen(Effect.sync(() => index++)),
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+          if (dropped) return Effect.void;
+          dropped = true;
+          // Say it once, and never with the update in it.
+          const error = Option.filter(
+            Cause.findErrorOption(cause),
+            (e) => e._tag === "AgentsRefused",
+          );
+          return host.failure(
+            Cause.fail(Option.getOrElse(error, () => bad("no row can hold this update"))),
+          );
+        }),
+      );
     let tokens: Tokens | null = null;
     live.receiving = b.turn;
     if (b.request._tag === "prompt" && b.request.script) live.request = b.reference;
@@ -721,7 +740,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
             tokens = item.usage.tokens;
             return yield* finish(item, true);
           }
-          yield* persist(own.update(id, rows, index++, item));
+          yield* keep(item);
           if (item._tag === "permission_request") live.questions.add(item.request);
           if (item._tag === "permission_answered") live.questions.delete(item.request);
         }),
@@ -872,8 +891,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       yield* reports;
       const view = yield* own.view;
       if (!view.newest) return "older" as const;
-      const last = view.attempts.get(b.reference);
-      if (last && view.told(last.id).end === undefined) return "retry" as const;
+      if (!view.knows(b.reference)) return "retry" as const;
     }
     const reason: StopReason | undefined = result.how === "ended" ? result.reason : undefined;
     yield* send(state, yield* log.finish(b, result.how, reason));
@@ -952,7 +970,14 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         return yield* conclude(state, b, fate);
       }
       if (yield* own.closed(b)) return yield* refuse(state, b);
-      yield* checked(b);
+      const access = yield* Effect.result(checked(b));
+      if (Result.isFailure(access)) {
+        // Lost access is final for a turn that never started. Anything else can pass.
+        if (access.failure._tag !== "NoSession") return yield* access.failure;
+        yield* host.failure(Cause.fail(access.failure));
+        return yield* refuse(state, b);
+      }
+      if (yield* owing(b.start)) return "retry";
       const live = yield* worker;
       const result = yield* Effect.result(attempt(state, b, live, selection, link));
       if (Result.isFailure(result)) {
@@ -962,6 +987,20 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       if (result.success === "refused") return yield* refuse(state, b);
       if (result.success !== "again") return result.success;
     }
+  });
+  /** The project hears how the last turn went, and what it cost, before it is asked for another. */
+  const owing = Effect.fnUntraced(function* (start: Origin["start"]) {
+    if (!(yield* own.view).owes(start)) return false;
+    yield* reports;
+    return (yield* own.view).owes(start);
+  });
+  /** Whether a prompt that has to wait its turn can never start: it was canceled, or its access is
+   * gone. A failed read says neither. */
+  const hopeless = Effect.fnUntraced(function* (b: Binding) {
+    if (b.request._tag !== "prompt" || (yield* log.dispatched(b.reference))) return false;
+    if (yield* own.closed(b)) return true;
+    const access = yield* Effect.result(checked(b));
+    return Result.isFailure(access) && access.failure._tag === "NoSession";
   });
   type HarnessError = Effect.Error<ReturnType<typeof open>>;
   /** Tell a refusal from a failure that says nothing about the request. */
@@ -1008,20 +1047,26 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         }
         continue;
       }
-      if (blocked.has(name)) continue;
       const before = held.get(reference);
       // A call tries everything again but a wait, which has news of its own.
       const skip = again ? before && !again.has(before) : before === "wait";
-      if (skip && reference !== asked) {
+      const behind = blocked.has(name) || (skip && reference !== asked);
+      if (behind) {
         blocked.add(name);
-        continue;
+        const over = yield* hopeless(b).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(false),
+          ),
+        );
+        if (!over) continue;
       }
       const hold = Effect.fnUntraced(function* (why: Hold) {
         blocked.add(name);
         held.set(reference, why);
         if (before !== why) yield* wake;
       });
-      yield* step(state, b, link, selection, prior.has(name)).pipe(
+      const go = behind ? refuse(state, b) : step(state, b, link, selection, prior.has(name));
+      yield* go.pipe(
         Effect.flatMap((result) => {
           if (result !== "done") return hold(result);
           held.delete(reference);
@@ -1083,16 +1128,22 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     // A restarted worker takes over at its first request, or at the first tick.
     let tick = false;
     let open = true;
+    let failing = false;
     for (;;) {
       const news = Queue.take(nudge).pipe(
         Effect.raceFirst(book.wait(Attempts.costs, seen).pipe(Effect.catch(() => Effect.never))),
         Effect.as(false),
       );
-      tick = yield* open ? Effect.raceFirst(news, Effect.as(Effect.sleep(recheck), true)) : news;
+      // After a failed pass only the clock wakes this. The news it missed is still there.
+      if (failing) tick = yield* Effect.as(Effect.sleep(recheck), true);
+      else
+        tick = yield* open ? Effect.raceFirst(news, Effect.as(Effect.sleep(recheck), true)) : news;
       if (!tick && !own.begun()) continue;
       const pass = yield* own.begin.pipe(Effect.andThen(reports), Effect.exit);
       if (Exit.isFailure(pass) && Cause.hasInterruptsOnly(pass.cause)) return;
       open = true;
+      if (Exit.isFailure(pass) && !failing) yield* host.failure(pass.cause);
+      failing = Exit.isFailure(pass);
       if (Exit.isSuccess(pass)) {
         ({ seen } = pass.value);
         open = !pass.value.settled;
@@ -1103,12 +1154,10 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         const why = Array.from(state.held.values()).filter(
           (h) => h === "unknown" || (tick && h === "retry"),
         );
-        if (tick && state.owed.size) why.push("retry");
+        // A waiting turn is not asked for again here, but it is refused once its access is gone.
+        if (tick && (state.owed.size || state.held.size)) why.push("retry");
         if (why.length) yield* sweep(state, start, why);
-        const waiting = Array.from(state.held.values()).some(
-          (h) => h === "unknown" || h === "retry",
-        );
-        open ||= waiting || state.owed.size > 0;
+        open ||= state.held.size > 0 || state.owed.size > 0;
       }
     }
   });
@@ -1176,11 +1225,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     yield* log.bindControl(reference, delivery);
     const live = state.workers.get(key(saved));
     if (request._tag === "cancel") {
-      // The row comes first. A claim either sees it, or is already in this worker's hands.
-      yield* own.cancel(saved, request.turn);
+      // A claim either sees the saved cancel, or is already in this worker's hands.
       const waiting = (yield* log.admissions(saved.start)).find(
         ({ binding }) => binding.turn === request.turn && key(binding) === key(saved),
       );
+      yield* own.cancel(saved, request.turn, waiting?.binding.reference);
       if (live?.turn === request.turn && live.run) live.run.cancel = true;
       else if (waiting) {
         yield* sweep(state, saved.start, ["wait", "retry"], waiting.binding.reference);

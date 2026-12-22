@@ -17,7 +17,9 @@ import { type Ended, SessionId, TurnId, type Update } from "../values.ts";
 import { type Binding, Dispatch, key, type Origin } from "./work.ts";
 
 const Uuid = Schema.String.check(Schema.isUUID(4));
-export const Cost = Schema.Struct({ amount: Schema.Finite, currency: Schema.NonEmptyString });
+// A harness names the currency. Anything longer than a short code is no currency.
+const Currency = Schema.NonEmptyString.check(Schema.isMaxLength(32));
+export const Cost = Schema.Struct({ amount: Schema.Finite, currency: Currency });
 export type Cost = typeof Cost.Type;
 
 const Ready = Schema.Struct({
@@ -56,8 +58,6 @@ export const costs = "agents/costs";
 
 const zero = Revision.make(0);
 const strict = { onExcessProperty: "error" } as const;
-const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
-  Schema.decodeUnknownEffect(schema)(value, strict).pipe(Effect.mapError(bad));
 // A refusal thrown inside a step keeps none of its rows.
 const put = (tx: Transaction, name: string, id: EntryId, type: string, body: Entry["body"]) => {
   const placed = tx.append(name, id, { type, body });
@@ -80,9 +80,11 @@ const open = (tx: Transaction) => {
   const over = new Set(rows.filter((r) => r.type === "retired").map((r) => r.id));
   return rows.flatMap((row) => {
     if (row.type !== "ready" || over.has(retiredId(row.id))) return [];
-    const body = Schema.decodeUnknownSync(Ready)(row.body);
-    if (has(tx, dispatches, EntryId.make(body.reference))) return [];
-    return [{ id: row.id.toString(), ...body }];
+    // Nobody can use an attempt that cannot be read, so its turn gets another one.
+    const body = Schema.decodeUnknownOption(Ready)(row.body);
+    if (Option.isNone(body)) return [];
+    if (has(tx, dispatches, EntryId.make(body.value.reference))) return [];
+    return [{ id: row.id.toString(), ...body.value }];
   });
 };
 const retire = (tx: Transaction, attempt: string) =>
@@ -98,6 +100,7 @@ export interface Attempt {
   readonly reference: string;
   readonly turn: TurnId;
   readonly session: SessionId;
+  readonly start: Origin["start"];
 }
 
 /** The Mac's own rows about attempts. Each step below reads and writes in one Ledger transaction. */
@@ -118,7 +121,10 @@ export const store = (book: Ledger["Service"], now: number) => {
     const rows = every(tx, lives, before);
     const mine = rows.find((row) => row.id === life)?.revision;
     return rows.some((row) => {
-      const other = Schema.decodeUnknownSync(Life)(row.body);
+      const read = Schema.decodeUnknownOption(Life)(row.body);
+      // Nobody can say who is newest then, so nobody starts anything.
+      if (Option.isNone(read)) throw bad("unreadable row " + row.stream + "#" + row.id);
+      const other = read.value;
       if (other.seen !== null) {
         if (mine !== undefined && other.seen >= mine) return true;
         if (before !== undefined && other.seen !== before) return other.seen > before;
@@ -191,7 +197,8 @@ export const store = (book: Ledger["Service"], now: number) => {
         has(tx, stops, EntryId.make(b.start))
       )
         return "closed";
-      if (!open(tx).some((a) => a.id === attempt)) return "older";
+      // Taken back. The newest life asks again, and any other one leaves the turn alone.
+      if (!open(tx).some((a) => a.id === attempt)) return newest(tx) ? "moved" : "older";
       if (tx.head(stream(session)).revision !== revision) return "moved";
       const { id, entry } = rows.claim(body);
       put(tx, stream(session), id, entry.type, entry.body);
@@ -227,13 +234,18 @@ export const store = (book: Ledger["Service"], now: number) => {
       ),
     );
 
-  /** Remember a cancel, whatever the turn is doing. A ready attempt is taken back with it. */
-  const cancel = Effect.fnUntraced(function* (origin: Origin, turn: TurnId) {
+  /** Remember a cancel, whatever the turn is doing. A ready attempt is taken back with it. The
+   * reference is the canceling job's own turn: a turn id alone does not say whose turn it is. */
+  const cancel = Effect.fnUntraced(function* (
+    origin: Origin,
+    turn: TurnId,
+    reference: string | undefined,
+  ) {
     const id = yield* cancelId(origin, turn);
     yield* step((tx) => {
       if (has(tx, cancels, id)) return;
       put(tx, cancels, id, "cancel", {});
-      const ready = open(tx).find((a) => a.turn === turn && a.start === origin.start);
+      const ready = open(tx).find((a) => a.reference === reference);
       if (ready) retire(tx, ready.id);
     });
   });
@@ -308,46 +320,87 @@ export const store = (book: Ledger["Service"], now: number) => {
       costs: every(tx, costs),
       seen: tx.head(costs).revision,
     }));
+    // A row nobody can read is left out and told. The ids still say which turn is claimed or closed.
+    const unread: string[] = [];
+    const each = <S extends Schema.ConstraintDecoder<unknown>>(
+      schema: S,
+      rows: readonly Entry[],
+      use: (body: S["Type"], id: string) => void,
+      lost?: (id: string) => void,
+    ) => {
+      for (const row of rows) {
+        const id = row.id.toString();
+        const body = Schema.decodeUnknownOption(schema)(row.body, strict);
+        if (Option.isSome(body)) use(body.value, id);
+        else {
+          unread.push(row.stream + "#" + id);
+          lost?.(id);
+        }
+      }
+    };
     const claims = new Map<string, string | undefined>();
-    for (const row of raw.dispatches) {
-      const { reference, attempt } = yield* decode(Dispatch, row.body);
-      claims.set(reference, attempt);
-    }
+    each(
+      Dispatch,
+      raw.dispatches,
+      (row) => claims.set(row.reference, row.attempt),
+      (id) => claims.set(id, undefined),
+    );
     const closed = new Set<string>();
-    for (const row of raw.closings) closed.add((yield* decode(Closed, row.body)).reference);
+    each(
+      Closed,
+      raw.closings,
+      (row) => closed.add(row.reference),
+      (id) => closed.add(id),
+    );
     const stopped = new Set<string>();
-    for (const row of raw.stops) stopped.add((yield* decode(Stopped, row.body)).start);
+    each(
+      Stopped,
+      raw.stops,
+      (row) => stopped.add(row.start),
+      (id) => stopped.add(id),
+    );
     const heard = new Map<string, Partial<Record<typeof Told.Type.what, number>>>();
-    for (const row of raw.told) {
-      const { attempt, what, count } = yield* decode(Told, row.body);
+    each(Told, raw.told, ({ attempt, what, count }) => {
       const known = heard.get(attempt) ?? {};
       heard.set(attempt, { ...known, [what]: Math.max(count, known[what] ?? 0) });
-    }
+    });
     const spent = new Map<string, typeof Spent.Type>();
-    for (const row of raw.costs) {
-      const body = yield* decode(Spent, row.body);
+    each(Spent, raw.costs, (body) => {
       const id = JSON.stringify([body.session, body.turn]);
       if (body.count >= (spent.get(id)?.count ?? 0)) spent.set(id, body);
-    }
+    });
     // Only the last attempt of a turn stands for it. The ones before it started nothing.
     const last = new Map<string, Attempt & { readonly state: "claimed" | "refused" | "open" }>();
-    for (const row of raw.attempts) {
-      const { reference, turn, session, start } = yield* decode(Ready, row.body);
-      const id = row.id.toString();
+    each(Ready, raw.attempts, ({ reference, turn, session, start }, id) => {
       const state = claims.has(reference)
         ? "claimed"
         : closed.has(reference) || stopped.has(start)
           ? "refused"
           : "open";
-      if (claims.get(reference) !== undefined && claims.get(reference) !== id) continue;
-      last.set(reference, { id, reference, turn, session, state });
-    }
+      if (claims.get(reference) !== undefined && claims.get(reference) !== id) return;
+      last.set(reference, { id, reference, turn, session, start, state });
+    });
+    const knownOf = (attempt: string) => heard.get(attempt) ?? {};
+    const cost = ({ session, turn }: Attempt) => spent.get(JSON.stringify([session, turn]));
+    /** An ending the project does not have yet, or a cost saved with it. */
+    const owed = (a: Attempt) =>
+      knownOf(a.id).end === undefined ||
+      (cost(a) !== undefined && knownOf(a.id).cost === undefined);
     return {
       newest: raw.newest,
       seen: raw.seen,
+      unread,
       attempts: last,
-      told: (attempt: string) => heard.get(attempt) ?? {},
-      cost: ({ session, turn }: Attempt) => spent.get(JSON.stringify([session, turn])),
+      told: knownOf,
+      cost,
+      /** Whether the project knows all a step may hear about this turn. */
+      knows: (reference: string) => {
+        const a = last.get(reference);
+        return a ? !owed(a) : claims.get(reference) === undefined;
+      },
+      /** Whether an ended turn of this start still has something to tell the project. */
+      owes: (start: Origin["start"]) =>
+        Array.from(last.values()).some((a) => a.start === start && cost(a) && owed(a)),
     };
   });
   return {

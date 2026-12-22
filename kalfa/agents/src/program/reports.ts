@@ -1,7 +1,7 @@
 import type { Ledger, Revision } from "@kalfa/ledger";
 import { Cause, Effect, Semaphore } from "effect";
 
-import { type AgentsUnavailable, read } from "../ledger/history.ts";
+import { type AgentsUnavailable, bad, read } from "../ledger/history.ts";
 import type { SessionId, StopReason, TurnId } from "../values.ts";
 import type { Attempt, Cost, store } from "./attempts.ts";
 
@@ -50,6 +50,7 @@ export const make = Effect.fnUntraced(function* (
 ) {
   const turns = yield* Semaphore.make(1);
   const failing = new Set<string>();
+  const unread = new Set<string>();
   type View = Effect.Success<typeof log.view>;
   const one = Effect.fnUntraced(function* (
     view: View,
@@ -61,9 +62,12 @@ export const make = Effect.fnUntraced(function* (
     if (told.end === undefined) {
       let fate: Fate | undefined = { how: "refused" };
       if (a.state === "claimed") {
+        // Asked before the rows are read. The other way round, a turn that ends in between is in
+        // neither, and looks lost.
+        const running = host.running(a.session, a.turn);
         fate = yield* fateOf(book, a.session, a.turn);
         if (!fate) {
-          if (host.running(a.session, a.turn)) return true;
+          if (running) return true;
           if (told.unknown === undefined) {
             yield* host.record({ _tag: "unknown", ...ids });
             yield* log.tell(a.id, "unknown");
@@ -93,6 +97,11 @@ export const make = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       let settled = true;
       const view = yield* log.view;
+      for (const row of view.unread) {
+        if (unread.has(row)) continue;
+        unread.add(row);
+        yield* host.failure(Cause.fail(bad("unreadable row " + row)));
+      }
       // The newest life reports for all of them.
       if (view.newest)
         for (const attempt of view.attempts.values())

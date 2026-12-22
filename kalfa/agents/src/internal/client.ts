@@ -1,4 +1,5 @@
 import {
+  type AnyMessage,
   client,
   methods,
   ndJsonStream,
@@ -189,6 +190,25 @@ export const connect = Effect.fnUntraced(function* (
   const value = "input" in setup ? setup.input : setup.session;
   const rule = value.permissions;
   const { input, output } = yield* row.start(value.folder);
+  const wire = ndJsonStream(output, input);
+  const messages = new WeakSet<object>();
+  // The library raises one kind of error for an error answer and for a reply it cannot read. Only
+  // the second carries the whole message, the very object that came in here.
+  const reader = wire.readable.getReader();
+  const readable = new ReadableStream<AnyMessage>(
+    {
+      pull: async (controller) => {
+        const { done, value } = await reader.read();
+        if (done) return controller.close();
+        messages.add(value);
+        controller.enqueue(value);
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+  const unfit = ({ data }: RequestError) =>
+    typeof data === "object" && data !== null && messages.has(data);
   let configure: ((params: SessionNotification) => void) | undefined;
   let observer: Observer | undefined;
   let receive: ((params: SessionNotification) => void) | undefined;
@@ -217,7 +237,7 @@ export const connect = Effect.fnUntraced(function* (
             configure?.(params);
             receive?.(params);
           })
-          .connect(ndJsonStream(output, input)),
+          .connect({ readable, writable: wire.writable }),
       catch: () => new HarnessFailed({ operation: "start" }),
     }),
     (connection) =>
@@ -418,7 +438,11 @@ export const connect = Effect.fnUntraced(function* (
             (cause: unknown) =>
               settle(
                 Exit.fail(failed()),
-                cause instanceof RequestError ? "interrupted" : undefined,
+                cause instanceof RequestError
+                  ? unfit(cause)
+                    ? "malformed"
+                    : "interrupted"
+                  : undefined,
               ),
           );
         entry.reply = reply;

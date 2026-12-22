@@ -150,11 +150,16 @@ export const rowsOf = Effect.fnUntraced(function* (turn: TurnId) {
     parent,
     over: [ended(parent), over(parent)],
     claim: (body: Claim) => ({ id: claimed(parent), entry: { type: "claimed", body } }),
+    /** Fails when the update is not JSON, or is one `read` could not take back. */
     update: (index: number, item: Update) =>
-      Result.map(Schema.decodeUnknownResult(Schema.Json)(item), (json) => ({
-        id: updated(parent, index),
-        entry: { type: "updated", body: Changed.make({ turn, index, item: json }) },
-      })),
+      Schema.decodeUnknownOption(Schema.Json)(item).pipe(
+        Option.filter(Schema.is(Envelope)),
+        Option.map((json) => ({
+          id: updated(parent, index),
+          entry: { type: "updated", body: Changed.make({ turn, index, item: json }) },
+        })),
+        Result.fromOption(() => "no row can hold this update"),
+      ),
     end: (body: Ended | Over) => ({
       id: body._tag === "ended" ? ended(parent) : over(parent),
       entry: { type: body._tag, body },
