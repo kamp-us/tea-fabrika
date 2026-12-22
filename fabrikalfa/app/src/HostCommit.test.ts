@@ -226,8 +226,9 @@ it.effect.prop(
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
         expect(new Set(saved(run).map(({ body }) => readAsk(body).ask)).size).toBe(1);
         // L5: the commit's reads and writes follow its kept start.
-        expect(events.slice(-6)).toEqual([
+        expect(events.slice(-7)).toEqual([
           "Granted",
+          "Permitted",
           "WriteStarted",
           "read commit",
           "CommitWritten",

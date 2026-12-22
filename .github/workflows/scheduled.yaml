@@ -42,8 +42,9 @@ env:
   TURBO_RUN_TIMEOUT_MINUTES: 90
 
 jobs:
-  # The plain and integration tests, in one matrix of two legs, so one `fail-fast` stops both: `test` runs every
-  # package's plain tests, `integration` every package's `test:integration`. Turbo runs each package's own script,
+  # The plain and integration tests, in one matrix of two legs: `test` runs every package's plain tests, `integration`
+  # every package's `test:integration`. `fail-fast` is off, so a red leg never cancels the other and one run shows both
+  # legs' failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo runs each package's own script,
   # nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is not installed here, as in
   # check.yaml. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
   # test file prints an annotation that names it on the run's page. A failure from inside an async fast-check property
@@ -53,7 +54,7 @@ jobs:
     # A backstop past the test step's own limit (TURBO_RUN_TIMEOUT_MINUTES), which ends the step `failure`.
     timeout-minutes: 120
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         shard: [test, integration]
     env:
@@ -94,7 +95,7 @@ jobs:
   # they differ. The image names its browsers' folder in PLAYWRIGHT_BROWSERS_PATH, which turbo.json passes to every
   # task. `--user 1001` is the runner's own user, as Playwright's CI guide runs it, so the checkout and the home stay
   # the runner's; `--ipc=host` (Chromium's shared memory) and `--init` (a PID 1 that reaps children) are its Docker
-  # guide's advice. Its own job, since a container is per job: a red visual job no longer stops the other legs.
+  # guide's advice. Its own job, since a container is per job.
   visual:
     runs-on: ubuntu-latest
     # A backstop past the test step's own limit (TURBO_RUN_TIMEOUT_MINUTES), which ends the step `failure`.
