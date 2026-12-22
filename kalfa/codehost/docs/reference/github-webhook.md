@@ -29,7 +29,8 @@ for, `delivery` is what `Webhook.verify` gave, and `body` is the exact bytes it 
 - **`account`** is GitHub's `sender`, an account or the ghost. A `sender` that is missing or does not decode leaves the
   key out.
 - **`shows`** is a few JSON fields. Some object inside `Subject.read`'s answer holds all of them once the answer shows
-  the change. A detail that does not decode leaves the key out.
+  the change. GitHub sends the whole object with every action, so only an action that changed one of those fields gives
+  them. Any other action, a missing one, or a detail that does not decode leaves the key out, and `touches` still stands.
 
 | Event                 | `touches`                            | `shows`                                                                               |
 | --------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
@@ -39,6 +40,15 @@ for, `delivery` is what `Webhook.verify` gave, and `body` is the exact bytes it 
 | `status`              | the `checks` of `sha`                | `{ name, state }`, by the same table                                                  |
 | `repository`          | the repository                       | no key                                                                                |
 | `repository_ruleset`  | nothing: `describe` gives none       |                                                                                       |
+
+These actions give `shows`:
+
+| Event                 | Actions                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `pull_request`        | `opened`, `synchronize`, `closed`, `reopened`, `converted_to_draft`, `ready_for_review`, and `edited` when its `changes` hold `title` |
+| `pull_request_review` | `submitted`                                                                                                                           |
+| `check_run`           | `created`, `completed`                                                                                                                |
+| `status`              | every delivery: it has no action                                                                                                      |
 
 A review's state is read in either letter case, since webhooks write it in lower case and the read's route in upper
 case. A number or commit id that no `Subject` can hold gives none too.

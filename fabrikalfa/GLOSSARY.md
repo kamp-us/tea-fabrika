@@ -95,7 +95,7 @@ The **record** (`WriteStarted`) kept before a **bot write** leaves, naming the a
 _Avoid_: intent, claim, reservation (a flow's word here), lock
 
 **Webhook receiver**:
-The part that takes GitHub's webhook deliveries over HTTP, checks each one's signature, and hands it to its repository's listener. It answers GitHub that a delivery was accepted only once it is saved.
+The part that takes GitHub's webhook deliveries over HTTP, checks each one's signature, and hands it to its repository's listener. It answers GitHub that a delivery was accepted only once it is saved, or when there is nothing in it to save, as in a repository's own ruleset, which no read shows.
 _Avoid_: listener (the program that reads the host), hook handler, endpoint, ingress
 
 **Target**:

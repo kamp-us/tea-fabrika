@@ -4,9 +4,10 @@
  *
  * **Details**
  *
- * It replies 202 only once the listener saved the delivery, so a delivery GitHub counts as accepted is never lost. A reply has no body, and
- * the log names only why a delivery was not accepted: never its body, its id or the secret. A delivery nobody here wants is 204, not a
- * refusal, since GitHub lists a refused one as failed and it would be asked for again.
+ * It replies 202 only once the listener saved the delivery or found nothing in it to save, as in a repository's own ruleset, which no read
+ * shows. So a delivery GitHub counts as accepted is never lost. A reply has no body, and the log names only why a delivery was not
+ * accepted: never its body, its id or the secret. A delivery nobody here wants is 204, not a refusal, since GitHub lists a refused one as
+ * failed and it would be asked for again.
  */
 import type { RepositoryPath } from "@kalfa/codehost";
 import { type Delivery, events } from "@kalfa/codehost/github/webhook";
