@@ -6,7 +6,7 @@ import { type Array, Context, type Duration, Effect, Equal, Fiber, Result, Schem
 
 import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
-import type { Fabsh } from "./Fabsh.ts";
+import { type Fabsh, lacks } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { oversize } from "./MessageSize.ts";
 import { postClient } from "./Posts.ts";
@@ -584,6 +584,7 @@ export function routing(settings: Settings) {
           const result = yield* link.exchange({
             _tag: "prepare",
             keep: true,
+            reasons: true,
             prompt,
             path,
             line,
@@ -595,6 +596,7 @@ export function routing(settings: Settings) {
             result._tag === "confirmationRequired"
           )
             return result;
+          if (result._tag === "launchRefused" && node) return lacks(result.lacking, node.range);
           if (
             result._tag !== "prepared" ||
             !own(result.call) ||

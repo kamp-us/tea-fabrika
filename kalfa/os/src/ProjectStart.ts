@@ -3,7 +3,7 @@ import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "effect";
+import { Context, Effect, Equal, Predicate, Result, Schema, type Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
@@ -636,6 +636,10 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       starts,
     })
     .pipe(
+      // A program inherits what is around it when it starts, and this host is not for programs.
+      Effect.updateContext((around: Context.Context<Scope.Scope>) =>
+        Context.omit(StartupHost)(around),
+      ),
       Effect.mapError(history),
       Effect.catchDefect((cause) => Effect.fail(history(cause))),
     );

@@ -145,6 +145,7 @@ export const lab = Effect.fnUntraced(function* (
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
       canStart: () => true,
+      unsupplied: () => Effect.succeed(undefined),
       matches: (...of) => {
         const found = rooms.matches(...of);
         return found?.script
@@ -173,7 +174,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
-    return { p, unchecked, down, lacking, registry, scope };
+    return { p, unchecked, down, lacking, registry, rooms, scope };
   });
   let live = yield* open;
   const reopen = Effect.fnUntraced(function* () {
@@ -337,6 +338,12 @@ export const lab = Effect.fnUntraced(function* (
     get lacking() {
       return live.lacking;
     },
+    get rooms() {
+      return live.rooms;
+    },
+    root: top,
+    programs,
+    options,
     host,
     prompt,
     serve,
