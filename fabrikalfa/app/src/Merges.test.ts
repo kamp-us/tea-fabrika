@@ -37,20 +37,28 @@ const landed = Effect.fnUntraced(function* (s: Scene) {
 const move = Arbitrary.schema(
   Schema.Struct({
     does: Schema.Literals(["push", "push again", "reword", "read"]),
-    who: Schema.Literals(["own", "same", "other", "both", "translate", "none"]),
+    // Our own job most of the time: any push of another ticket's job hides what the openings do.
+    who: Schema.Literals([0, 1, 2, 3, 4, 5, 6, 7, "other", "both", "translate", "none"]),
     from: Schema.Literals(["job", "deep", "prompt"]),
   }),
 );
-// Plants: leave out the job, the asking process, the kind of work or the ticket, each in turn; take the oldest push; take the newest brief.
+// Plants: leave out the job, the asking process, the kind of work or the ticket, each in turn; let a later reading count for any commit;
+// let it count for none.
 it.effect.prop(
-  "V1 property: a merge is evidence exactly when the pushes up to the landed commit prove one ticket, and the last of them the wording and opening",
+  "V1 property: a merge is evidence exactly when the pushes up to the landed commit prove one ticket, for the opening read before the change or before the job made that commit",
   {
     moves: Arbitrary.array(move, { minLength: 1, maxLength: 7 }),
+    again: flag,
     // Which push the host landed, counted from the newest, or none of them: a commit pushed by hand.
     lands: Arbitrary.schema(Schema.Literals([0, 1, 2, "by hand"])),
   },
-  ({ moves, lands }) =>
+  ({ moves: drawn, lands, again }) =>
     Effect.gen(function* () {
+      // Half the histories end as a reopened criterion does: a rewording, a new reading and one more push.
+      const [one] = drawn;
+      const moves = again
+        ? [...drawn, ...(["reword", "read", "push"] as const).map((does) => ({ ...one!, does }))]
+        : drawn;
       const s = yield* scene;
       const ticket = yield* s.file();
       const others = [yield* s.file(), yield* s.file(), yield* s.file()] as const;
@@ -69,9 +77,11 @@ it.effect.prop(
       yield* s.take(jobs.both, yield* s.brief(others[1]));
       yield* s.take(jobs.both, yield* s.brief(others[2]));
       yield* s.take(jobs.translate, yield* s.brief(ticket));
-      const proves = { own: [ticket], same: [ticket], other: [others[0]], both: others.slice(1) };
-      const since = new Map<string, number>();
-      const pushes: { commit: string; tickets: readonly number[]; read: number | undefined }[] = [];
+      const proves = { own: [ticket], other: [others[0]], both: others.slice(1) };
+      // The opening our job had read when the change was first published, and when it made each commit itself.
+      let began: number | undefined;
+      const madeAt = new Map<string, number | undefined>();
+      const pushes: { commit: string; tickets: readonly number[] }[] = [];
       for (const next of moves) {
         if (next.does === "reword") {
           yield* s.edit("reword" + ++opening, {
@@ -84,32 +94,27 @@ it.effect.prop(
           yield* s.take(jobs.own, yield* s.brief(ticket));
           read = opening;
         } else {
-          const job = jobs[next.who === "same" ? "own" : next.who];
+          const who = typeof next.who === "number" ? "own" : next.who;
+          const job = jobs[who];
           const issuer = { job: job.owner.id, deep: job.deep.id, prompt: jobs.none.owner.id };
           const again = next.does === "push again" ? pushes.at(-1)?.commit : undefined;
           const commit = again ?? commitOf(0xc100 + pushes.length);
           yield* s.push(change, commit, { job: job.owner.id, issuer: issuer[next.from] });
-          const linked = next.from !== "prompt" && next.who !== "translate" && next.who !== "none";
-          const holds = linked ? proves[next.who] : [];
-          // A commit is as old as its first push, whoever made it.
-          if (!since.has(commit)) since.set(commit, read);
-          pushes.push({
-            commit,
-            tickets: holds,
-            read: holds.length === 1 ? since.get(commit) : undefined,
-          });
+          const linked = next.from !== "prompt" && who !== "translate" && who !== "none";
+          const holds = linked ? proves[who] : [];
+          began ??= read;
+          if (!madeAt.has(commit)) madeAt.set(commit, holds[0] === ticket ? read : undefined);
+          pushes.push({ commit, tickets: holds });
         }
       }
       const named = lands === "by hand" ? undefined : pushes.at(-1 - lands)?.commit;
       yield* s.deliver(change, named ?? commitOf(0xb1), m1);
-      // Only what was pushed up to the landed commit is in it. Nobody knows what a commit pushed by hand holds, so its oldest push counts.
-      const ages = [...since.keys()];
+      const ages = [...madeAt.keys()];
       const counted = named
         ? pushes.filter(({ commit }) => ages.indexOf(commit) <= ages.indexOf(named))
         : pushes;
       const tickets = new Set(counted.flatMap((push) => push.tickets));
-      const reads = counted.flatMap((push) => push.read ?? []);
-      const last = named ? Math.max(...reads) : Math.min(...reads);
+      const last = (named && madeAt.get(named)) ?? began;
       const target = code(ticket, opening);
       const evidence = s.evidence(target, m1, opening);
       const fits = tickets.size === 1 && tickets.has(ticket);
@@ -124,7 +129,7 @@ it.effect.prop(
       expect(answer._tag).toBe(expected._tag === "checked" ? "remaining" : "rejected");
       expect(yield* s.rows).toHaveLength(before.length + (expected._tag === "checked" ? 1 : 0));
     }),
-  { arbitrary: { seed: 3858, runs: runsFor({ fast: 25, full: 120 }) } },
+  { arbitrary: { seed: 3858, runs: runsFor({ fast: 60, full: 200 }) } },
 );
 
 const prompt = "00000000-0000-4000-8000-00000000ffff";
@@ -310,7 +315,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: date a commit by its own push, not by its first; take the oldest reading.
+// Plants: let no later reading count; let it count for a commit that was only found.
 for (const rewords of [true, false])
   for (const second of [true, false])
     it.effect(
@@ -375,7 +380,6 @@ const older: Record<
   "a commit whose first request was refused after it was made": (s, job, again) =>
     Effect.gen(function* () {
       yield* s.push(change, c1, own(job), {
-        settled: true,
         answer: { _tag: "refused", why: "host", head: c1 },
       });
       yield* again;
@@ -387,9 +391,39 @@ const older: Record<
       yield* again;
       yield* s.push(change, commitOf(0xc4), own(job));
     }),
+  "a commit from a prompt on a branch put back by hand": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change, commitOf(0xc3), own(job));
+      yield* again;
+      yield* s.push(change, commitOf(0xc4), own(job));
+      yield* s.push(change, c1, { job: job.owner.id, issuer: prompt });
+    }),
+  "a commit made by hand that the job published after": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change, commitOf(0xc3), own(job));
+      yield* again;
+      yield* s.push(change, c1, own(job), { found: true });
+    }),
+  "a commit by hand on a change whose first publish ended as moved": (s, job, again) =>
+    Effect.gen(function* () {
+      const c3 = commitOf(0xc3);
+      yield* s.push(change, c3, own(job), {
+        opened: true,
+        answer: { _tag: "moved", expected: c3, found: null, head: c3 },
+      });
+      yield* again;
+      yield* s.push(change, c1, own(job), { found: true });
+    }),
+  "a commit by hand on a change that began with another change's commit": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change + 1, commitOf(0xc3), own(job));
+      yield* again;
+      yield* s.push(change, commitOf(0xc3), own(job));
+    }),
 };
 for (const [name, publish] of Object.entries(older))
-  // Plants: date a push by when the host took it; date a commit by the job's own push; date it by its own change alone.
+  // Plants: leave out the first publication, the landed commit's date or the pushed commits' dates; take a commit that was found as made;
+  // take one from anywhere as the job's.
   it.effect(`V3 ${name} before the line was reworded is no evidence, and new work is`, () =>
     Effect.gen(function* () {
       const s = yield* scene;
@@ -421,7 +455,6 @@ it.effect("V3 a refused request that is asked again with no rewording between st
     const job = yield* s.job();
     yield* s.take(job, yield* s.brief(ticket));
     yield* s.push(change, c1, own(job), {
-      settled: true,
       answer: { _tag: "refused", why: "host", head: c1 },
     });
     yield* s.take(job, yield* s.brief(ticket));

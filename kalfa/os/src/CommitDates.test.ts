@@ -27,7 +27,7 @@ const move = Arbitrary.schema(
     publish: {
       side,
       commits: Schema.Literals([0, 1, 2]),
-      fate: Schema.Literals(["ends", "no open", "no commit", "no reply"]),
+      fate: Schema.Literals(["ends", "no open", "no commit", "no reply", "bad path"]),
       waits: Schema.Boolean,
       onHand: Schema.Boolean,
     },
@@ -38,13 +38,32 @@ const move = Arbitrary.schema(
 
 // Plants: name no commit for one kind of row at a time; date by the row where the request is older; take the last row that names it.
 it.effect.prop(
-  "CD1 property: a commit is newer than exactly the readings before the project first asked for it, made it or found it",
+  "CD1 property: a commit is newer than exactly the readings before the project first asked for it, made it or found it, and its maker is the request that made it",
   {
     ...draws,
-    moves: Arbitrary.array(move, { minLength: 5, maxLength: 12 }),
+    moves: Arbitrary.array(move, { minLength: 3, maxLength: 9 }),
+    hand: Arbitrary.schema(Schema.Literals(["", "found", "refused"])),
   },
-  ({ moves, ...draw }) =>
+  ({ moves: drawn, hand, ...draw }) =>
     Effect.gen(function* () {
+      const publish = {
+        _tag: "publish",
+        side: 0,
+        commits: 1,
+        waits: false,
+        onHand: false,
+      } as const;
+      // Most histories end with a commit somebody else put on a branch: a push finds it, or goes on from it and is refused.
+      const moves = hand
+        ? [
+            ...drawn,
+            { ...publish, fate: "ends" } as const,
+            { _tag: "byHand", side: 0, other: false } as const,
+            hand === "found"
+              ? ({ ...publish, fate: "ends" } as const)
+              : ({ ...publish, onHand: true, fate: "bad path" } as const),
+          ]
+        : drawn;
       const w = yield* world(draw);
       let now = 0;
       // The model: the moment each commit first came up, and the moment of each reading.
@@ -65,6 +84,9 @@ it.effect.prop(
         change: undefined as number | undefined,
       }));
       const handMade: CommitId[] = [];
+      // The model: when the request that made each commit was sent.
+      const makers = new Map<CommitId, number>();
+      const sentAt = new Map<number, number>();
       for (const next of moves) {
         if (next._tag === "read") yield* read;
         else if (next._tag === "byHand") {
@@ -81,19 +103,33 @@ it.effect.prop(
           const { at } = mine;
           const b = w.bindingOf(at, w.request());
           const sent = ++now;
-          yield* w.runner.append(asksOf(InboxLedger.streamOf(at.name)), b.request, {
-            type: "ask",
-            body: {},
-          });
+          const { position } = yield* w.runner.append(
+            asksOf(InboxLedger.streamOf(at.name)),
+            b.request,
+            {
+              type: "addressed",
+              body: {
+                to: { name: at.name, id: at.id, computer: w.computer, room: w.room },
+                send: { issuer: w.issuer, local: b.request },
+                senders: [{ _tag: "human", id: "author" }],
+                message: { _tag: "propose" },
+              },
+            },
+          );
+          sentAt.set(position, sent);
           if (next.waits) yield* read;
           const moment = ++now;
           // Only a propose may ask for no commits: it opens the change for what is on the branch.
-          const count = mine.change === undefined ? next.commits : Math.max(1, next.commits);
+          const bad = next.fate === "bad path";
+          const count =
+            mine.change === undefined && !bad ? next.commits : Math.max(1, next.commits);
           const commits = Array.from({ length: count }, (_, n) => ({
             message: "commit " + moment + n,
-            edit: write("made", moment + "-" + n),
+            edit: write(bad ? "made/../x" : "made", moment + "-" + n),
           }));
-          const own = mine.head;
+          const stood = yield* w.headOf(at.branch);
+          // A job may go on from what somebody else put on its branch.
+          const own = (next.onHand && mine.head && stood) || mine.head;
           const base =
             own ??
             (next.onHand
@@ -104,17 +140,8 @@ it.effect.prop(
               ? w.push(commits, mine.change, own)
               : w.propose(commits, base);
           const before = w.movesOf(at.branch).length;
-          const stood = yield* w.headOf(at.branch);
-          const asks = () => w.rowsOf(outcomes);
-          const askedOf = (rows: Effect.Success<ReturnType<typeof asks>>) =>
-            rows.some(
-              ({ type, body }) =>
-                type === "asked" &&
-                Schema.decodeUnknownSync(Schema.Struct({ request: Schema.String }))(body)
-                  .request === b.request,
-            );
           w.meet(
-            next.fate === "ends"
+            next.fate === "ends" || bad
               ? {}
               : next.fate === "no reply"
                 ? { lose: { at: 0, how: "landed" } }
@@ -124,9 +151,10 @@ it.effect.prop(
           const answer = Exit.isSuccess(exit) ? exit.value : yield* w.settle(b, ask);
           const made = w.movesOf(at.branch).slice(before);
           cameUp(sent, ...made);
-          // A request that was never taken up names nothing by itself.
-          if (askedOf(yield* asks())) cameUp(sent, base);
-          if (answer._tag === "moved") cameUp(moment, stood, own);
+          for (const commit of made) makers.set(commit, sent);
+          // Every request names what it goes on from, but a first propose that is refused before anything is saved.
+          if (own || (count && !bad)) cameUp(sent, base);
+          if (answer._tag === "moved") cameUp(moment, stood);
           if (answer._tag === "pushed") mine.change = answer.change;
           mine.head = made.at(-1) ?? (answer._tag === "moved" ? stood : own);
           if (answer._tag === "pushed" && !made.length) mine.head = base;
@@ -139,6 +167,14 @@ it.effect.prop(
       for (const [commit, moment] of first)
         for (const reading of readings)
           expect(reading.position < dates.get(commit)!, commit).toBe(reading.moment < moment);
+      for (const commit of [...first.keys(), ...handMade]) {
+        const by = { project: w.project, repository: w.repository, commit };
+        const found = yield* w.runner
+          .transaction((tx) => Publications.makers(withMail(tx), by))
+          .pipe(Effect.flatMap(Effect.fromResult));
+        const maker = makers.get(commit);
+        expect(found.map((from) => sentAt.get(from.sent))).toEqual(maker ? [maker] : []);
+      }
       for (const commit of handMade) expect(dates.has(commit)).toBe(first.has(commit));
     }),
   { arbitrary: { seed: 3858, runs: runsFor({ fast: 30, full: 120 }) } },
@@ -205,15 +241,14 @@ const kinds: readonly (readonly [
     outcomes,
     "answered",
     { ...answered({ _tag: "refused", why: "host", head: at(1) }), branch },
-    [],
     [at(1)],
   ],
   [
     outcomes,
     "answered",
     { ...answered({ _tag: "moved", expected: at(1), found: at(2), head: at(3) }), branch },
-    [],
-    [at(1), at(2), at(3)],
+    [at(1), at(3)],
+    [at(2)],
   ],
   [outcomes, "outcome", { _tag: "RefMoved", at: at(1) }, [], [at(1)]],
   [outcomes, "outcome", { _tag: "Deleted" }],

@@ -28,6 +28,7 @@ export const scene = Effect.gen(function* () {
   const found = mergesOf(repository);
   const source = yield* EvidenceSource.pipe(Effect.provideContext(found));
   let serial = 100;
+  const made = new Set<string>();
   const append = (stream: string, id: string, type: string, body: Schema.Json) =>
     ledger.append(stream, EntryId.make(id), { type, body });
   /** Files a ticket whose first line is about code and whose second is about a screenshot. Ticket 1 is `setup`'s own. */
@@ -87,8 +88,10 @@ export const scene = Effect.gen(function* () {
       readonly to?: string;
       /** A request that was sent before and waited for the host until now. */
       readonly request?: string;
-      /** Whether the commit was made and saved before the answer. */
-      readonly settled?: boolean;
+      /** Whether the request only found the commit, as an empty propose does, and made none. */
+      readonly found?: boolean;
+      /** Whether the request opened the change, whatever its answer was then. */
+      readonly opened?: boolean;
     } = {},
   ) {
     const request = other.request ?? (yield* send(change, from, other.to));
@@ -116,12 +119,22 @@ export const scene = Effect.gen(function* () {
       parent: commitOf(1),
       commits: [],
     });
-    if (other.settled)
+    // A commit is made once. Whoever publishes it again, or publishes one from elsewhere, makes nothing.
+    if (!other.found && !made.has(commit)) {
+      made.add(commit);
       yield* append("os/branch-outcomes", "settled" + n, "settled", {
         _tag: "settled",
         ...at,
         step: 1,
         commit,
+        recovered: false,
+      });
+    }
+    if (other.opened)
+      yield* append("os/branch-outcomes", "opened" + n, "opened", {
+        _tag: "opened",
+        ...at,
+        change,
         recovered: false,
       });
     yield* append("os/branch-outcomes", "answered" + n, "answered", {
