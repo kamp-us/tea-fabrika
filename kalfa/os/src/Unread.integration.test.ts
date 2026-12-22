@@ -347,9 +347,10 @@ it.live(
           yield* print("warm-up", a, b);
           // In order, over the same line: one deliberate mark clears a shown post in both prompts.
           yield* b.send(back);
-          const shown = yield* b.see("Joined for updates");
+          const shown = yield* b.see("M Mark read");
+          expect(shown).toContain("Joined for updates");
           expect(shown).toContain("warm-up");
-          expect(shown).toContain("M Mark read");
+          expect(shown).toContain("m My requests");
           yield* b.see("1 unread");
           yield* b.send(press("M"));
           yield* b.see("0 unread");
@@ -377,6 +378,8 @@ it.live(
 
           link.restore();
           expect(yield* b.see("1 unread")).not.toContain(four);
+          // Posts three and four reached the project while this line was down.
+          yield* b.wake;
           for (const tab of [a, b]) {
             // Only the released row proves that everything before it has settled.
             yield* tab.send(escape);
@@ -395,6 +398,8 @@ it.live(
       );
       const again = yield* laptop;
       const tab = yield* open(again, again.input);
+      // A history view holds the rows that were printed when it opened.
+      yield* tab.see(four);
       yield* tab.send(back);
       expect(yield* tab.see("1 unread")).toContain(four);
       yield* tab.close;

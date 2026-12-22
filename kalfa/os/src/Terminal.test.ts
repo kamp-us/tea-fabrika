@@ -1761,15 +1761,20 @@ it.effect.prop(
       expect(yield* other.see("Joined for updates")).toContain(first);
       yield* tab.resize(columns, 6);
       yield* tab.send(back);
-      const history = yield* tab.see("Joined for updates");
-      expect(history).toContain("M Mark read");
+      // The first count can arrive after the view opens. One frame then holds every control.
+      const history = yield* tab.see("M Mark read");
+      expect(history).toContain("Joined for updates");
+      expect(history).toContain("m My requests");
       expect(history).toContain(last);
       expect(history).not.toContain(first);
       expect(yield* check).toMatchObject({ unread: 3 });
       yield* tab.send(mark);
-      yield* TestClock.adjust("100 millis");
+      yield* tab.see("Unread posts above");
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* tab.latest).toContain("Unread posts above");
       expect(yield* check).toMatchObject({ unread: 3 });
       yield* tab.send(key("up"), key("up"));
+      expect(yield* tab.latest).not.toContain("Unread posts above");
       yield* tab.see(first);
       yield* tab.send(key("down"));
       const beginning = yield* tab.see("middle");
@@ -1793,6 +1798,66 @@ it.effect.prop(
       yield* tab.see("0 unread");
       expect(yield* check).toMatchObject({ unread: 0 });
       for (const t of [tab, other]) {
+        yield* t.end;
+        yield* Fiber.join(t.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U6 the setting decides which prompt line and single bell a new post gets, never the count",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, shell, post, check } = yield* reminder(draw);
+      const bells = (...tabs: Screen[]) =>
+        tabs.flatMap((t) => t.output).filter((frame) => frame.includes("\x07")).length;
+      const a = yield* screen(f, shell);
+      const b = yield* screen(f, shell);
+      const pipe = yield* screen(f, shell, "/public", false);
+      const tabs = draw.order ? [pipe, a, b] : [b, pipe, a];
+      const deliver = Effect.fnUntraced(function* (id: string) {
+        yield* post(id, id + draw.word);
+        for (const t of tabs) {
+          yield* t.wake();
+          yield* t.see(id + draw.word);
+          yield* t.latest;
+        }
+      });
+      const choose = Effect.fnUntraced(function* (mode: string) {
+        yield* a.send(back, type("A"));
+        const frame = yield* a.see("A " + mode);
+        yield* a.send(key("escape"));
+        yield* TestClock.adjust("11 seconds");
+        yield* b.latest;
+        return frame;
+      });
+      yield* deliver("plain");
+      for (const t of [a, b]) expect(yield* t.latest).not.toContain("unread");
+      expect(bells(a, b)).toBe(0);
+      expect(yield* choose("All")).toContain("1 unread · 0 mentions");
+      for (const t of [a, b]) expect(yield* t.latest).toContain("1 unread · 0 mentions\r\n");
+      expect(bells(a, b)).toBe(0);
+      yield* deliver("loud");
+      for (const t of [a, b]) expect(yield* t.latest).toContain("2 unread · 0 mentions\r\n");
+      expect(bells(a, b)).toBe(1);
+      yield* choose("Quiet");
+      yield* deliver("silent");
+      for (const t of [a, b]) expect(yield* t.latest).not.toContain("unread");
+      expect(bells(a, b)).toBe(1);
+      expect(yield* choose("Mentions")).toContain("3 unread");
+      expect(yield* choose("All")).toContain("3 unread");
+      const late = yield* screen(f, shell);
+      expect(yield* late.latest).toContain("3 unread");
+      expect(bells(a, b, late)).toBe(1);
+      expect(yield* check).toMatchObject({ unread: 3 });
+      yield* a.send(back, type("l"));
+      yield* a.see("Join for updates");
+      expect(yield* a.latest).not.toMatch(/unread|Mark read/u);
+      expect(bells(pipe)).toBe(0);
+      expect(pipe.output.join("")).not.toContain("unread");
+      for (const t of [a, b, pipe, late]) {
         yield* t.end;
         yield* Fiber.join(t.fiber);
       }
@@ -1871,7 +1936,7 @@ it.effect.prop(
       const tab = yield* screen(f, shell);
       yield* tab.resize(100, 20);
       yield* tab.send(type("# draft"), key("left"), back);
-      expect(yield* tab.see("Joined for updates")).toContain("Mentions");
+      expect(yield* tab.see("Mentions")).toContain("Joined for updates");
       yield* tab.send(type("A"));
       yield* tab.see("All");
       yield* tab.send(key("escape"));
