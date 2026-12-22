@@ -975,6 +975,67 @@ it.effect.prop(
   depth,
 );
 it.effect.prop(
+  "E25 a job's rows need the program's recorded folder and the folder now at its path",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      const { member, reader, job } = f;
+      yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "old" });
+      yield* f.add("public", "vault2", "vault", "own");
+      yield* f.setup("vault2");
+      const drop = (room: string) => f.grant(room, "reader", f.them, "Delete");
+      const files = Effect.fnUntraced(function* () {
+        const both = yield* Effect.forEach(["installed", "updated"], (build) =>
+          reader.files(f.builds[build]!),
+        );
+        return both.map((pair) => pair.map((file) => rowsOf(file).map((row) => row.text)));
+      });
+      const same = (rows: readonly string[]) => [rows, rows];
+      const posts = ["first", "second", "third"];
+      const without = [same(posts), same(posts)];
+      const whole = [
+        same(["first", "second", "job-words", "third"]),
+        same(["first", lost, ...posts.slice(1)]),
+      ];
+      const kept: string[] = [];
+      for (const state of ["running", "finished"]) {
+        if (state === "finished") {
+          expect((yield* member.exec("@after finish"))._tag).toBe("accepted");
+          yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
+            until: (rows) => rows.some((row) => row.type === "released"),
+          });
+        }
+        expect(yield* files(), state + ", neither").toEqual(without);
+        for (const room of ["vault", "vault2"]) {
+          yield* f.grant(room, "reader");
+          expect(yield* files(), state + ", only " + room).toEqual(without);
+          yield* drop(room);
+        }
+        for (const room of ["vault", "vault2"]) yield* f.grant(room, "reader");
+        expect(yield* files(), state + ", both").toEqual(whole);
+        for (const [i] of formats.entries())
+          for (const room of ["vault", "vault2"]) {
+            let checks = 0;
+            const again = Effect.andThen(drop(room), f.grant(room, "reader"));
+            const ledger = Ledger.of({
+              ...reader.runner,
+              transaction: (step) =>
+                Effect.suspend(() => (checks++ === 1 ? Effect.orDie(again) : Effect.void)).pipe(
+                  Effect.andThen(reader.runner.transaction(step)),
+                ),
+            });
+            const file = yield* one(reader, f.path, f.memory.rooms, ledger, i);
+            if (Result.isSuccess(file)) kept.push([state, room, formats[i]].join(" "));
+          }
+        for (const room of ["vault", "vault2"]) yield* drop(room);
+      }
+      expect(kept).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "E19 a missing version hides no contradiction in the job's records",
   inputs,
   (draw) =>

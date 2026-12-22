@@ -227,9 +227,11 @@ export function capture(
       }
       const program = executable?.(start);
       const missing = !program && !!launched;
-      const rooms = missing
-        ? [...(binding ? [] : launched.rooms), ...(launch?.selections ?? []).map((s) => s.room)]
-        : [];
+      const chosen = missing ? (launch?.selections ?? []).map((s) => s.room) : [];
+      // The first room of a launch holds the program itself. A gap needs the others too.
+      const rooms = binding
+        ? chosen
+        : [...(launched?.rooms.slice(0, missing ? undefined : 1) ?? []), ...chosen];
       const recorded = rooms.map(permitted);
       if (recorded.some((read) => !read)) {
         if (!binding) throw new Revoked();
