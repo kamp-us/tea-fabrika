@@ -21,9 +21,10 @@ import { TestClock } from "effect/testing";
 
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { failed } from "./ProjectFile.ts";
-import { type Line, prompts } from "./RoomPrompt.ts";
+import { type Line, prompts, share } from "./RoomPrompt.ts";
 import { answer, show } from "./RoomSocket.ts";
 import { network } from "./Routing.test-support.ts";
+import type { Operation } from "./RoutingLedger.ts";
 import { depth } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 
@@ -134,7 +135,7 @@ const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
       row._tag === "posted" && row.words !== undefined ? [row.words] : [],
     );
   });
-  return { ...net, link, command, posted, connect: (next: Line) => (line = next) };
+  return { ...net, link, command, other, posted, connect: (next: Line) => (line = next) };
 });
 
 it.effect.prop(
@@ -319,6 +320,45 @@ it.effect.prop(
       );
       yield* kept.send(type("#still here"), enter);
       yield* kept.see("#  still here");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "RP9 only a canceled export tells the shared connection to stop",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { link, other } = yield* laptop(draw);
+      const read = yield* other.open("/public");
+      const choice = { format: "text", includeMine: draw.order } as const;
+      const ops: readonly (readonly [Operation, boolean])[] = [
+        [{ _tag: "exportRoom", read, choice, attempt: "one" }, true],
+        [{ _tag: "openRoom", path: "/public" }, false],
+        [{ _tag: "readPosts", room: read.room }, false],
+        [{ _tag: "receive" }, false],
+      ];
+      for (const [op, stops] of ops) {
+        const begun = yield* Deferred.make<void>();
+        let stopped = false;
+        const held: typeof link = {
+          ...link,
+          exchange: () =>
+            Deferred.succeed(begun, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  stopped = true;
+                }),
+              ),
+            ),
+        };
+        const exchange = share(() => ({ _tag: "live", link: held }), yield* Effect.scope);
+        const fiber = yield* Effect.forkScoped(exchange(op));
+        yield* Deferred.await(begun);
+        yield* Fiber.interrupt(fiber);
+        expect(stopped, op._tag).toBe(stops);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
