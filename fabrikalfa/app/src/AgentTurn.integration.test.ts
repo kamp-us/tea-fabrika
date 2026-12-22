@@ -575,11 +575,18 @@ it.live(
           "$1.50 of $1 is spent. No further turn starts until member raises the budget, or someone stops the job.",
         );
         expect(w.sent()).toEqual([1]);
-        const { budget, mixed } = yield* at.turns.facts(job.target.id);
+        const { budget, mixed, missing, unpriced } = yield* at.turns.facts(job.target.id);
         yield* w.put(at, job, {
           worker: 0,
           version: 1,
-          raise: () => ({ job: job.target.id, from: budget!.row, mixed: mixed.at, amount: 3 }),
+          raise: () => ({
+            job: job.target.id,
+            from: budget!.row,
+            amount: 3,
+            mixed: mixed.at,
+            missing,
+            unpriced: unpriced.at,
+          }),
         });
         const wire = yield* w.prompted();
         const asked = yield* at.runner.control("stop @after", "prompt", {

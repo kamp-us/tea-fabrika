@@ -305,7 +305,7 @@ _Avoid_: price, estimate, usage
 **Turn budget**:
 The dollars one job, with every script it calls, may spend on paid turns before its person is asked. It starts at the
 project's `turns.budget`, 30 dollars unless the project sets another amount, and only the person who started the job
-raises it.
+raises it. That person is also asked after ten turns with no cost in dollars that they have not looked at yet.
 _Avoid_: limit, quota, allowance
 
 **Ask wait**:
