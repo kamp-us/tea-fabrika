@@ -137,19 +137,19 @@ export function unread<R>(
         ([, p]) => !p.mine && !p.removed && p.revision > after,
       );
       let gap = false;
-      // Only the chosen post itself was cut off. Nothing above it was skipped.
-      let cut = false;
+      // Where the unread part is. A choice can also be refused with nothing left to read.
+      let missed: "above" | "below" | undefined;
       if (action && "through" in action) {
         const end = posts.get(action.through);
         const shown = new Set(action.displayed);
-        if (
-          action.revision !== state.revision ||
-          !end ||
-          remaining.some(([id, p]) => p.revision < end.revision && !shown.has(id))
-        )
+        if (action.revision !== state.revision || !end) gap = true;
+        else if (remaining.some(([id, p]) => p.revision < end.revision && !shown.has(id))) {
           gap = true;
-        else if (!shown.has(action.through)) gap = cut = true;
-        else if (end.revision > after) mark = { entry: end.entry, revision: end.revision };
+          missed = "above";
+        } else if (!shown.has(action.through)) {
+          gap = true;
+          if (end.revision > after) missed = "below";
+        } else if (end.revision > after) mark = { entry: end.entry, revision: end.revision };
       }
       const prior = saved?.mode ?? "mentions";
       const mode = action && "mode" in action ? action.mode : prior;
@@ -185,7 +185,7 @@ export function unread<R>(
         )
           alerts++;
       }
-      return Result.succeed({ unread, mentions, mode, flags, alerts, gap, cut });
+      return Result.succeed({ unread, mentions, mode, flags, alerts, gap, missed });
     });
     live = true;
     heard = head;

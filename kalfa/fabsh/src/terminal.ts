@@ -115,7 +115,6 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       Stream.concat(questions.changes),
       Stream.mapEffect(() => questions.read.pipe(Effect.map((items) => ({ items })))),
     );
-  // A prompt that cannot show or ring an alert must not use one up.
   const reminders = canPrompt ? options.reminders : undefined;
   let reminder: Reminder | undefined;
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
@@ -390,7 +389,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           // The reason stays until the next key, whatever the count does meanwhile.
           reminder = event.reminder && {
             ...event.reminder,
-            gap: event.reminder.gap || (old?.gap ?? false),
+            gap: event.reminder.gap ?? old?.gap,
           };
           if (!ended && (reminder?.alert || !Equal.equals(old, reminder)))
             yield* paint(false, false, reminder?.alert);
@@ -487,7 +486,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
-          if (reminder?.gap && !Change.guards.resize(event)) reminder = { ...reminder, gap: false };
+          if (reminder?.gap && !Change.guards.resize(event))
+            reminder = { ...reminder, gap: undefined };
           if (
             "offset" in edit.focus &&
             !look.filtering() &&
@@ -528,10 +528,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               const now = reminding();
               if (reminders && now && (event.text === "A" || event.text === "M")) {
                 const choice = look.choice();
-                if (event.text === "A") yield* reminders.act({ mode: after(now.mode) });
+                const mode = event.text === "A" ? after(now.mode) : now.mode;
+                if (event.text === "A") yield* reminders.act({ mode });
                 else if (choice) yield* reminders.act({ ...choice, revision });
                 else return true;
-                reminder = { ...now, alert: false, waiting: true, gap: false };
+                reminder = { ...now, mode, alert: false, waiting: true, gap: undefined };
                 yield* paint(false);
                 return true;
               }

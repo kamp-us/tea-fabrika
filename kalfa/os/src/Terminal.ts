@@ -24,6 +24,7 @@ import {
   Stream,
   Terminal,
 } from "effect";
+import { TerminalCapabilities } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
@@ -250,59 +251,44 @@ function next(
 type Unread = NonNullable<Display["unread"]>;
 type Action = NonNullable<Parameters<Unread>[0]>;
 // A choice waits here, unchanged, until the project confirms or refuses it.
-const remind = Effect.fnUntraced(function* (unread: Unread) {
-  const due = yield* Queue.sliding<void>(1);
+const remind = Effect.fnUntraced(function* (unread: Unread, wake: Effect.Effect<unknown>) {
+  const shown = yield* Queue.unbounded<Reminder | undefined>();
   const actions: Action[] = [];
   let recovering = false;
   let last: Reminder | undefined;
-  const proof = yield* Effect.context<SendDoor>();
-  const look = Effect.suspend(() => {
+  const ask = Effect.fnUntraced(function* () {
     const action = actions[0];
-    const after = recovering;
+    const now = yield* unread(action, recovering);
     recovering = false;
-    return unread(action, after).pipe(
-      Effect.map((now) => {
-        if (action) actions.shift();
-        if (!now) actions.length = 0;
-        last = now && {
-          unread: now.unread,
-          mentions: now.mentions,
-          mode: now.mode,
-          flagged: now.flags.length > 0,
-          alert: now.alerts > 0,
-          waiting: actions.length > 0,
-          gap: now.cut ? "below" : now.gap && "above",
-        };
-      }),
-      Effect.andThen(() => (actions.length ? Queue.offer(due, undefined) : Effect.void)),
-      Effect.catchTag("SendFailed", (cause) =>
-        Effect.sync(() => {
-          if (temporary(cause)) {
-            recovering = after;
-            last = last && { ...last, alert: false, gap: false, waiting: actions.length > 0 };
-          } else {
-            actions.length = 0;
-            last = undefined;
-          }
-        }),
-      ),
-      Effect.map(() => last),
-      Effect.provideContext(proof),
-    );
+    if (action) actions.shift();
+    if (!now) actions.length = 0;
+    last = now && {
+      unread: now.unread,
+      mentions: now.mentions,
+      mode: now.mode,
+      flagged: now.flags.length > 0,
+      alert: now.alerts > 0,
+      waiting: actions.length > 0,
+      gap: now.missed,
+    };
+    yield* Queue.offer(shown, last);
   });
   return {
-    changes: Stream.fromQueue(due).pipe(Stream.mapEffect(() => look)),
+    changes: Stream.fromQueue(shown),
     act: (action: Action) =>
       Effect.suspend(() => {
-        if (!actions.some((waiting) => Equal.equals(waiting, action))) actions.push(action);
-        return Effect.asVoid(Queue.offer(due, undefined));
+        if (!Equal.equals(actions.at(-1), action)) actions.push(action);
+        return Effect.asVoid(wake);
       }),
-    // A lost connection ends the live view. What it missed is catch-up, not news.
-    check: (connected: boolean) =>
-      Effect.suspend(() => {
-        if (!connected) recovering = true;
-        return Effect.asVoid(Queue.offer(due, undefined));
-      }),
+    /** Part of each checked refresh, so this never adds a second request to a slow line. */
+    check: Effect.gen(function* () {
+      do yield* ask();
+      while (actions.length);
+    }),
+    /** What a lost connection missed is catch-up, not news. */
+    lost: Effect.sync(() => {
+      recovering = true;
+    }),
   };
 });
 
@@ -448,7 +434,10 @@ export const inTerminal = Effect.fnUntraced(function* (
       temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
     ),
   );
-  const reminders = unread && (yield* remind(unread));
+  const { canPrompt } = yield* TerminalCapabilities.TerminalCapabilities;
+  // Piped output shows no count and must not use up an alert.
+  const reminders =
+    unread && canPrompt ? yield* remind(unread, Queue.offer(refresh, undefined)) : undefined;
   type Frame = RoomFrame<SendFailed, SendDoor>;
   type Completion = { invalidate: true } | { refresh: ReturnType<Display["refresh"]> };
   const frames = yield* Queue.unbounded<Frame | Completion>();
@@ -604,12 +593,11 @@ export const inTerminal = Effect.fnUntraced(function* (
     Stream.mapEffect((update) =>
       Queue.offer(frames, { invalidate: true }).pipe(
         Effect.andThen(refreshRows(update, false)),
-        Effect.as(true),
-        Effect.catchTag("SendFailed", (cause) =>
-          temporary(cause) ? Effect.succeed(false) : Effect.fail(cause),
-        ),
         // A join or leave is settled by now, so the count follows it.
-        Effect.tap((held) => reminders?.check(held) ?? Effect.void),
+        Effect.andThen(reminders?.check ?? Effect.void),
+        Effect.catchTag("SendFailed", (cause) =>
+          temporary(cause) ? (reminders?.lost ?? Effect.void) : Effect.fail(cause),
+        ),
       ),
     ),
     Stream.drain,

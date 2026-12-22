@@ -14,7 +14,7 @@ export interface Reminder {
   /** A choice that the project has not confirmed yet. */
   readonly waiting: boolean;
   /** Where the last choice left something unread that this view has not shown. */
-  readonly gap: "above" | "below" | false;
+  readonly gap: "above" | "below" | undefined;
 }
 type Reminding =
   | { readonly mode: Mode }

@@ -117,7 +117,6 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
               ? "Posting in " + pin(destination, columns - width("Posting in "))
               : pin(destination, columns),
             fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
-            ...(reminder ? reminders(reminder).map((line) => fit(graphemes(line), columns)) : []),
           ];
     // A narrow window cuts the end, so the way out comes first.
     const actions = [
@@ -131,6 +130,9 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       "r reuse",
     ];
     if (files || joined !== undefined) lines.push(fit(graphemes(actions.join("  ")), columns));
+    // A low window drops the end, so these come after the controls that were here first.
+    if (joined !== undefined && reminder)
+      lines.push(...reminders(reminder).map((line) => fit(graphemes(line), columns)));
     const notice = files?.dialogue ?? [
       ...(files?.message ? [files.message] : []),
       ...(reminder?.gap ? [skipped[reminder.gap]] : []),
