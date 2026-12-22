@@ -21,7 +21,10 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 type Part = keyof typeof parts;
 type Provider = Program.Provider<Program.Operation>;
+type Good = Provider & Record<string, unknown>;
 const all = Object.keys(parts) as ReadonlyArray<Part>;
+const without = (good: Good, key: string) =>
+  Object.fromEntries(Object.entries(good).filter(([each]) => each !== key));
 const between = (minimum: number, maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 /** Any of the members, none and all among them, and a turn that picks one. */
@@ -61,7 +64,7 @@ const project = Effect.fnUntraced(function* (
   const { host } = made;
   const seen: Array<readonly [who: string, by: string | undefined, input: number]> = [];
   const state = {
-    supplying: (good: Provider & Record<string, unknown>, _choice: Choice): unknown => good,
+    supplying: (good: Good, _choice: Choice): unknown => good,
   };
   let services: Context.Context<never> | undefined;
   const open = openStartup.pipe(
@@ -173,7 +176,7 @@ it.effect.prop(
       if (how === "stopped") yield* stop(started, p.root, tracker!);
       if (how === "no grant") p.denied.add(tracker!.program);
       if (how === "no provider") p.state.supplying = () => undefined;
-      if (how === "less") p.state.supplying = ({ [all[turn % all.length]!]: _, ...rest }) => rest;
+      if (how === "less") p.state.supplying = (good) => without(good, all[turn % all.length]!);
       if (how === "stranger") who = newId();
       if (how === "nobody") who = undefined;
       if (how === "needless") who = first!.id;
@@ -185,11 +188,8 @@ it.effect.prop(
   depth,
 );
 
-type Good = Provider & Record<string, unknown>;
 /** The same provider with this member put in place of the one it has, if any. */
 const put = (good: Good, key: string, value: unknown) => ({ ...good, [key]: value });
-const without = (good: Good, key: string) =>
-  Object.fromEntries(Object.entries(good).filter(([each]) => each !== key));
 /** What can be wrong with one member of a provider, each alone, with the member the reason names. The other members are good. */
 const faults = {
   unlisted: (good: Good, key: Part) => [put(good, "my_" + key, good[key]), "my_" + key],
@@ -249,7 +249,7 @@ it.effect.prop(
       expect(tracker!.reason).toContain('"provider"');
       expect(tracker!.reason).toContain(JSON.stringify(named));
       expect(tracker!.reason).toContain(
-        how === "missing" || how === "undefined" ? "is missing" : "cannot be passed on",
+        how === "missing" || how === "undefined" ? "is missing" : "does not know",
       );
       // The other line's provider is good, unless the host's offer itself is wrong.
       expect(copy!.status).toBe(how in faults ? "started" : "refused");

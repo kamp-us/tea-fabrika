@@ -81,14 +81,14 @@ function misfit(host: Host, { service, contract, optional }: Need, provider: Pro
     const member = memberOf(provider, key);
     const wanted = offered.get(key);
     if (member === undefined && !wanted) continue;
-    if (member === undefined) return told(key, "is missing a part that this project offers");
+    if (member === undefined) return told(key, "is missing a part this project offers");
     if (
       !wanted ||
       listed.get(key) !== wanted ||
       !serving(member, wanted) ||
       membersOf(member).size > 0
     )
-      return told(key, "has a part that cannot be passed on");
+      return told(key, "has a part this project does not know");
   }
   return undefined;
 }
