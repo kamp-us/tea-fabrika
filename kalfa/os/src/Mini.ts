@@ -32,6 +32,7 @@ import {
   recall,
 } from "./MiniHome.ts";
 import {
+  Bindings,
   checkChain,
   join as register,
   membership,
@@ -104,7 +105,17 @@ const serve = Effect.fnUntraced(function* (importing: boolean) {
   const { sender, computer, first, second, options } = yield* bootstrap(importing);
   const { gateway, ledger } = yield* host(computer, sender, folder);
   const members = yield* membership(ledger);
-  const bindings = yield* register(gateway, first, second);
+  const old = yield* saved(ledger, "bindings");
+  const earlier = Option.isSome(old)
+    ? {
+        members,
+        bindings: yield* Schema.decodeUnknownEffect(
+          Bindings,
+          strict,
+        )(old.value).pipe(Effect.mapError(storage)),
+      }
+    : undefined;
+  const bindings = yield* register(gateway, first, second, earlier);
   yield* pin(ledger, "bindings", bindings);
   const prior = yield* saved(ledger, "published");
   // An installed project keeps the name it saved: laptops hold it, and `published` refuses another.

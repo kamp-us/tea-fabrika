@@ -278,6 +278,20 @@ export type { Starting } from "./internal/facts.ts";
 /** A blocked host action releases the opening registry without releasing this process. */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 
+/**
+ * Inside a step: end these children of the step's own process, last first, as `Process.terminateChild` does, but as the host's own work and
+ * no tool, so a guard that refuses the step's sender does not stop it. A name that is no child of this process changes nothing.
+ */
+export const endChildren = Effect.fnUntraced(function* (names: ReadonlyArray<Name>) {
+  const caller = selfIn(yield* Effect.context<never>());
+  if (!caller) return yield* Effect.die(new Error("a process call was used outside a step"));
+  const service = yield* Process;
+  for (const name of names.toReversed())
+    yield* service
+      .terminateChild(name, { id: "end:" + caller.delivery + ":" + name, caller })
+      .pipe(Effect.catchTag("NotChild", () => Effect.void));
+});
+
 /** Read the build of the process making a Ledger write. Only the host binds it. */
 export const writerBuild = Effect.map(Writer, (build) => build);
 
