@@ -1,13 +1,16 @@
 import { expect, it } from "@effect/vitest";
 import { rowOf } from "@kalfa/fabsh";
-import { Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Schema } from "effect";
 
+import { status } from "./Fabsh.test-support.ts";
 import { Script, Tree } from "./index.ts";
 import { answers } from "./Inspect.ts";
 import { inspectHost } from "./InspectHost.ts";
 import { build, install, native, root, script, version } from "./Pack.test-support.ts";
+import { lab as promptLab, line } from "./PromptBinding.test-support.ts";
+import { decisions } from "./RoomFlow.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
@@ -132,6 +135,142 @@ it.effect.prop(
             _tag: "refused",
             reason: "unknown",
           });
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I6. Plants: leave out the borrowed service's room, check only the person who asks, or leave agents out, and this is red.
+it.effect.prop(
+  "I6 property: help --process names a borrowed service only when the asker, every other reader of the answer and each of their agents may read its room",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* promptLab(draw);
+      const at = "closed" + draw.id;
+      yield* f.add("public", at, at, "own");
+      yield* f.grant(at, "user");
+      const svc = yield* f.serve("svc", "listener", at);
+      const p = yield* f.prompt({ chosen: svc });
+      status(yield* p.line(line(f.role, "chosen")), "accepted");
+      const [decision] = (yield* decisions(f.ledger, 1)) as { result: { to: typeof svc.to } }[];
+      const job = decision!.result.to;
+      // The room's flow stands for a `help` started there: its messages come from the same person and land in the same room.
+      const [saved] = yield* f.run(f.p.find());
+      const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
+      const { help } = answers(
+        inspectHost({ ledger: f.ledger, project: f.project, candidates: () => [] }),
+      );
+      const ask = help({ process: job.name }, mail!.metadata).pipe(
+        Effect.provideService(ProcessLedger.Recipient, saved!.to.id!),
+      );
+      const shown = {
+        _tag: "described",
+        name: job.name,
+        roles: [{ role: f.role, chosen: { _tag: "process", to: svc.to } }],
+      };
+      const denied = { _tag: "refused", reason: "denied" };
+      // The owner reads the service's room, and the person who asks may only use it.
+      yield* f.grant(at, "reader", f.me);
+      expect(yield* ask).toEqual(denied);
+      yield* f.grant(at, "reader");
+      expect(yield* ask).toMatchObject(shown);
+      yield* f.grant(at, "reader", f.me, "Delete");
+      expect(yield* ask).toEqual(denied);
+      yield* f.grant(at, "reader", f.me);
+      expect(yield* ask).toMatchObject(shown);
+      // An agent reads the public room, but its person's access to the closed one does not reach it.
+      const agent = yield* f.summon;
+      expect(yield* ask).toEqual(denied);
+      yield* f.grant(at, "agentReader", `agent:${encodeURIComponent(agent.id)}`);
+      expect(yield* ask).toMatchObject(shown);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I5. Plant: answer only for a script whose start is accepted, and this is red.
+it.effect.prop(
+  "I5 property: deps and help say the same of a script with an edge on a borrowed service, which the runner cannot start yet, as of one without",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const listener = Program.make("listener", {
+        args: {},
+        inputs: { go: Schema.Struct({}).annotate({ actions: [] }) },
+        outputs: {},
+        events: { told: Schema.Struct({}) },
+        startup: { actions: [] },
+        needs: [],
+        provides: [need],
+      });
+      const text =
+        "from . use push\nuse @watcher\ninputs go p.go\npush with { changes: @watcher } as p";
+      const files = [
+        native("push", {
+          declaration: push,
+          implementation: Program.implement(push, { inputs: { go: () => Effect.void } }),
+        }),
+        native("listener", {
+          declaration: listener,
+          implementation: Program.implement(listener, { inputs: { go: () => Effect.void } }),
+        }),
+        script("plain", text),
+        script("edge", text + "\n@watcher: told -> @p.go {}"),
+      ];
+      const source = yield* install(draw, files);
+      const f = yield* lab(draw);
+      for (const change of source.pack.changes) yield* f.change(change);
+      const { to } = yield* f.start();
+      yield* f.run(f.p.submit(to, f.local, "go"));
+      const [mail] = yield* read(f.ledger, f.inbox);
+      const registration = root + "/listener";
+      const actors = new Map([
+        ["watcher", { declaration: listener, registration, version: version(1), room: "public" }],
+      ]);
+      const lent = { ...to, name: Process.Name.make("svc"), role: "watcher" };
+      for (const name of ["plain", "edge"]) {
+        const plan = yield* Script.prepare(source.pack, root, name, actors).pipe(
+          Effect.provideService(Tree, source.tree),
+        );
+        const start = plan.spec(Process.Name.make("job"), "public", {}, [lent]);
+        if (name === "plain") expect(start).toMatchObject({ _tag: "Success" });
+        else expect(start).toMatchObject({ _tag: "Failure", failure: { code: "unsupported" } });
+        const { candidates } = installation(plan.programs, plan.versions);
+        const inspect = answers(inspectHost({ ledger: f.runner, project: f.project, candidates }));
+        const target = {
+          program: {
+            name,
+            version: plan.version,
+            source: { room: "bin", registration: plan.registration },
+          },
+        };
+        const ask = <A>(answer: Effect.Effect<A>) =>
+          answer.pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+        const use = { role: "watcher", choice: { _tag: "outstanding" } };
+        const deps = yield* ask(inspect.deps(target, mail!.metadata));
+        expect(deps).toEqual({ _tag: "listed", uses: plan.uses.map(rowOf) });
+        expect(deps).toMatchObject({
+          uses: expect.arrayContaining([
+            expect.objectContaining({
+              ...use,
+              requirement: {
+                _tag: "actor",
+                role: "watcher",
+                program: registration,
+                version: version(1),
+              },
+            }),
+            expect.objectContaining({
+              ...use,
+              requirement: expect.objectContaining({ _tag: "operation", role: "changes" }),
+            }),
+          ]),
+        });
+        expect(yield* ask(inspect.help(target, mail!.metadata))).toMatchObject({
+          _tag: "described",
+          name,
+          roles: [{ role: "watcher" }],
+        });
       }
     }).pipe(Effect.scoped),
   depth,

@@ -24,13 +24,15 @@ const entries = programs.map((program) => {
   return { program, registration, declaration: declaration!, name: declaration!.name };
 });
 
+const direct: NonNullable<Fabsh["direct"]> = new Map(
+  entries.map(({ registration, declaration }) => [registration, { room, version, declaration }]),
+);
+
 /** The programs a project host adds to `/bin`. The host installs them. The project's setup writes `changes` to its tree, so a prompt lists them. */
 export const bin = {
   programs,
   versions: new Map<Program.Any, string>(programs.map((program) => [program, version])),
-  direct: new Map(
-    entries.map(({ registration, declaration }) => [registration, { room, version, declaration }]),
-  ) satisfies NonNullable<Fabsh["direct"]>,
+  direct,
   changes: entries.map(({ name }) =>
     TreeChange.cases.added.make({ parent: room, entry: { kind: "program", name, id: version } }),
   ),

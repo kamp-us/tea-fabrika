@@ -382,7 +382,9 @@ including `help` and `deps`, as well as the scripts it inspects.
 
 Both programs name only what the reader may read. The answer is an event in the room, so everyone who reads that room must
 be able to read each program and service it names. Otherwise it is `refused` with `denied`. For `--program`, they use the checker's declarations for the version the caller
-selected. Neither starts that program, reads live settings or checks whether a listener is ready.
+selected. Neither starts that program, reads live settings or checks whether a listener is ready. So a listed role does not
+promise that a start is accepted: the runner cannot deliver a borrowed service's events yet, and the prompt refuses a script
+with such an edge as `unsupported`. `help` and `deps` still answer for that script.
 
 ### When a launch waits
 
