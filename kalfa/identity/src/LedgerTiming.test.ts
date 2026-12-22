@@ -1,6 +1,7 @@
 // T4, the time on the Ledger: over a memory ledger with Identity's admission that holds 100 kept changes, (a) a cold view and (b) a new admission's first
 // admit, inside the ledger's transaction, each take under 1,000 ms, and both numbers are recorded with annotate. It sits alone in its file so noble's one-time
-// setup is part of the number, and its keys and signatures come from Node's own crypto, as T3's do. It runs in memory on every pull request.
+// setup is part of the number. The appends checked each signature in this process, so these numbers are the decode and the fold; T3's cold view holds the
+// first check of each signature too. Its keys and signatures come from Node's own crypto, as T3's do. It runs in memory on every pull request.
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
