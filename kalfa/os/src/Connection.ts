@@ -18,6 +18,7 @@ import { Binding, type ProjectHost, type Submission } from "./Gateway.ts";
 import type { Prepared } from "./Preparation.ts";
 import { access, ConnectionFailed, failed, strict, trust } from "./ProjectFile.ts";
 import { fingerprint, Operation, Outcome, Reply } from "./RoutingLedger.ts";
+import { Operation as Share } from "./Share.ts";
 
 const Challenge = Schema.Struct({ project: ProjectId, challenge: SignIn.Challenge });
 const Answer = Schema.TaggedUnion({ SignedIn: { binding: Binding }, Refused: {} });
@@ -30,7 +31,8 @@ const Response = Schema.Struct({
   op: Schema.Union([Operation, Schema.String]),
   outcome: Outcome,
 });
-const evidence = (op: Operation) => (op._tag === "post" ? fingerprint(op) : op);
+const evidence = (op: Operation) =>
+  op._tag === "post" || Schema.is(Share)(op) ? fingerprint(op) : op;
 const encode = (format: Format["Service"], method: string, value: Schema.Json) =>
   format.write({ method, value, trace: Option.none() });
 const decode = Effect.fnUntraced(function* <A>(

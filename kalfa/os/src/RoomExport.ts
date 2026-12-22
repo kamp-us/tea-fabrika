@@ -15,7 +15,7 @@ import { Input } from "./programs/Flow.ts";
 import type { Read } from "./Read.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
 import type { ExportChoice, ExportFile, Owner, PostAttempt } from "./RoutingLedger.ts";
-import { Decision, evidence, failure, keyOf, type SendFailed, verify } from "./Send.ts";
+import { Decision, evidence, failure, type SendFailed, verify } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -51,18 +51,15 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
   const { room, readers } = read;
   const seen = new Set<string>();
   for (const row of Result.getOrThrow(rows(tx, "os/steps", through.revision))) {
-    const step = stepDecision(row.body);
-    const { to, send, entry } = step;
+    const step = stepDecision(row);
+    const { to, entry } = step;
     if (to.room !== room || !("to" in step.result)) continue;
     const target = step.result.to;
     if (
       seen.has(target.id) ||
       to.computer !== place ||
       to.name !== roomName(room) ||
-      row.type !== "decision" ||
-      row.id !== keyOf(send) ||
       !Equal.equals(row.metadata.writer, { _tag: "runner" }) ||
-      !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: step.senders }) ||
       target.computer !== place ||
       target.room !== room
     )

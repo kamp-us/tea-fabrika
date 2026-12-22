@@ -154,7 +154,11 @@ export const jobRows = Effect.fnUntraced(function* (
   posts: Posts,
 ) {
   const rows: Occurrence[] = [];
-  const details = yield* observations(source, { project: read.project, place: read.computer });
+  const details = yield* observations(
+    source,
+    { project: read.project, place: read.computer },
+    "history",
+  );
   if (!details) return rows;
   const events = Program.binding(source.program).declaration?.events;
   const questions = new Map<string, { position: number; head: string | undefined } | "answered">();

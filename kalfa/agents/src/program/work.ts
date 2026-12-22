@@ -1,3 +1,4 @@
+import { Sender } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { Effect, Option, Result, Schema, Stream } from "effect";
@@ -9,7 +10,16 @@ import { Work } from "./agent.ts";
 import { HandOff, Prompt } from "./turn.ts";
 
 const Request = Schema.TaggedUnion({
-  prompt: { text: Schema.String },
+  prompt: {
+    text: Schema.String,
+    script: Schema.optionalKey(
+      Schema.Struct({
+        name: Schema.NonEmptyString,
+        issuer: Process.Id,
+        senders: Schema.NonEmptyArray(Sender),
+      }),
+    ),
+  },
   config: { model: Schema.optionalKey(Schema.String), effort: Schema.optionalKey(Schema.String) },
   answer: { turn: TurnId, request: RequestId, reply: Schema.Literals(["allow", "reject"]) },
   cancel: { turn: TurnId },

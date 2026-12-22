@@ -168,7 +168,13 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     // Do not reserve a fresh worker until current access and the request
     // have both been checked, even if inspection took a long time.
     const latest = yield* current(origin, action);
-    if (!matches(place, latest.place)) {
+    const request = issue?.entry.body.request;
+    if (
+      !matches(place, latest.place) ||
+      (request?._tag === "prompt" &&
+        request.script &&
+        !Equal.equals(request.script.senders, latest.senders))
+    ) {
       yield* latest.refuse({ _tag: "access" });
       return yield* deny();
     }
@@ -176,7 +182,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       Effect.tapErrorTag("NoSession", refusal),
     );
     if (action === "accept" || action === "reopen") ready.set(key(origin), input);
-    return { selected, clean, refuse: latest.refuse };
+    return { selected, clean, refuse: latest.refuse, senders: latest.senders };
   }, hidden);
   const authorize = Effect.fnUntraced(function* (origin: Origin, action: Action) {
     // Host authorization can only refuse. The provider leaves a defect
@@ -195,6 +201,11 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   }, hidden);
   const callbacks: Host<D, S> = {
     ...host,
+    contributors: (origin) =>
+      verify(origin, "state").pipe(
+        Effect.map((auth) => auth.senders),
+        Effect.mapError(deny),
+      ),
     authorize,
     open: (origin) => {
       const input = ready.get(key(origin))!;

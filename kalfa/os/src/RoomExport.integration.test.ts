@@ -341,7 +341,7 @@ it.effect.prop(
             ).client;
           const localPosts = client(paged);
           const before = yield* read(ledger, "os/steps");
-          const step = stepDecision(before[0]!.body);
+          const step = stepDecision(before[0]!);
           if (step.result._tag !== "started") return yield* Effect.die("missing job");
           const job = { job: step.result.to.id, starter: f.owner, author: "after" };
           const trace = Effect.fnUntraced(function* (live: boolean) {

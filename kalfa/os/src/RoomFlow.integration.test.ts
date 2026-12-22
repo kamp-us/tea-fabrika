@@ -264,6 +264,11 @@ worker --ticket $ticket as job
           const child = Script.childName(to.id, 0);
           const worker = yield* Effect.repeat(host.whereis(child), { until: Option.isSome });
           expect(starts).toEqual([draw.id]);
+          const { inspect } = yield* prompt.display;
+          if (!inspect) return yield* Effect.die("missing inspection");
+          const snapshot = yield* inspect("after");
+          expect(snapshot.jobs[0]?.args).toEqual({ ticket: draw.id });
+          expect(JSON.stringify(snapshot)).not.toContain("worker --ticket");
           return { to, child, id: Option.getOrThrow(worker).id, owner: first!.to.id };
         }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
       );
