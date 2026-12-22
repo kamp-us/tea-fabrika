@@ -47,7 +47,7 @@ it.effect.prop(
       for (const patch of [
         { project: ProjectId.make("other") },
         { computer: Process.Place.make("other") },
-        { route: pin.route.slice(1) },
+        { route: [pin.room] as const },
         { room: "root" },
         { readers: other.readers },
         { since: Position.make(pin.since + 1) },
@@ -56,7 +56,7 @@ it.effect.prop(
           "failed",
         );
       const bad = { _tag: "inspect", read: pin, reader: f.member } as const;
-      expect((yield* link.exchange(bad))._tag).toBe("failed");
+      yield* Effect.flip(link.exchange(bad));
       yield* f.add("public", f.room, f.path.slice(8), "own");
       yield* f.setup(f.room);
       yield* f.grant(f.room, "reader");
