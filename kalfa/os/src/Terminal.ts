@@ -595,9 +595,11 @@ export const inTerminal = Effect.fnUntraced(function* (
         Effect.andThen(refreshRows(update, false)),
         // A join or leave is settled by now, so the count follows it.
         Effect.andThen(reminders?.check ?? Effect.void),
-        Effect.catchTag("SendFailed", (cause) =>
-          temporary(cause) ? (reminders?.lost ?? Effect.void) : Effect.fail(cause),
-        ),
+        Effect.catchTag("SendFailed", (cause) => {
+          if (!temporary(cause)) return Effect.fail(cause);
+          // Losing a race to another prompt is no break in the connection.
+          return cause.connection && reminders ? reminders.lost : Effect.void;
+        }),
       ),
     ),
     Stream.drain,
