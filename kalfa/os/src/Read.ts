@@ -61,6 +61,7 @@ export function access(
     return {
       view: state.view,
       grants: state.grants,
+      members: live,
       gate: door(state.view, state.grants, readers),
       data,
       joined,

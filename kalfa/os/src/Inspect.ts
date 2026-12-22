@@ -1,4 +1,4 @@
-import { needsOf, rowOf, type Traced, Use } from "@kalfa/fabsh";
+import { needsOf, ProgramSelection, rowOf, type Traced, Use } from "@kalfa/fabsh";
 import type { Ledger } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -22,7 +22,7 @@ export const HelpAnswer = Schema.TaggedUnion({ described, refused });
 type Refusal = Extract<typeof DepsAnswer.Type, { readonly _tag: "refused" }>;
 
 const args = {
-  program: Schema.optionalKey(Schema.NonEmptyString),
+  program: Schema.optionalKey(ProgramSelection),
   process: Schema.optionalKey(Process.Name),
 };
 const Target = Schema.Struct(args);
@@ -71,28 +71,31 @@ const depsProgram = Program.make("deps", {
 });
 /** `deps --program p` ends with one row for each use of p, one per path. */
 export const deps = Result.getOrThrow(
-  Program.bind({
-    declaration: depsProgram,
-    implementation: Program.implement(depsProgram, {
-      inputs: {
-        "@wake": (_, { args: target }) =>
+  Program.bind(
+    {
+      declaration: depsProgram,
+      implementation: Program.implement(depsProgram, {
+        inputs: {
+          "@wake": (_, { args: target }) =>
+            Program.gen(function* () {
+              const { metadata } = yield* Program.Step;
+              const provider = yield* InspectDeps;
+              const answer = yield* provider.call({ target, metadata });
+              yield* depsAnswer.set(answer);
+              yield* DepsAnswer.match(answer, {
+                listed: ({ uses }) => Program.emit(depsProgram, "listed", { uses }),
+                refused: ({ reason }) => Program.emit(depsProgram, "refused", { reason }),
+              });
+            }),
+        },
+        outputs: () =>
           Program.gen(function* () {
-            const { metadata } = yield* Program.Step;
-            const provider = yield* InspectDeps;
-            const answer = yield* provider.call({ target, metadata });
-            yield* depsAnswer.set(answer);
-            yield* DepsAnswer.match(answer, {
-              listed: ({ uses }) => Program.emit(depsProgram, "listed", { uses }),
-              refused: ({ reason }) => Program.emit(depsProgram, "refused", { reason }),
-            });
+            return { answer: yield* depsAnswer };
           }),
-      },
-      outputs: () =>
-        Program.gen(function* () {
-          return { answer: yield* depsAnswer };
-        }),
-    }),
-  }),
+      }),
+    },
+    { name: "/bin/deps" },
+  ),
 );
 
 const helpAnswer = State.make("help", {
@@ -109,32 +112,35 @@ const helpProgram = Program.make("help", {
 });
 /** `help --program p` or `help --process @t` ends with its description and each role its caller supplies, once. */
 export const help = Result.getOrThrow(
-  Program.bind({
-    declaration: helpProgram,
-    implementation: Program.implement(helpProgram, {
-      inputs: {
-        "@wake": (_, { args: target }) =>
+  Program.bind(
+    {
+      declaration: helpProgram,
+      implementation: Program.implement(helpProgram, {
+        inputs: {
+          "@wake": (_, { args: target }) =>
+            Program.gen(function* () {
+              const { metadata } = yield* Program.Step;
+              const provider = yield* InspectHelp;
+              const answer = yield* provider.call({ target, metadata });
+              yield* helpAnswer.set(answer);
+              yield* HelpAnswer.match(answer, {
+                described: ({ name, description, roles }) =>
+                  Program.emit(helpProgram, "described", { name, description, roles }),
+                refused: ({ reason }) => Program.emit(helpProgram, "refused", { reason }),
+              });
+            }),
+        },
+        outputs: () =>
           Program.gen(function* () {
-            const { metadata } = yield* Program.Step;
-            const provider = yield* InspectHelp;
-            const answer = yield* provider.call({ target, metadata });
-            yield* helpAnswer.set(answer);
-            yield* HelpAnswer.match(answer, {
-              described: ({ name, description, roles }) =>
-                Program.emit(helpProgram, "described", { name, description, roles }),
-              refused: ({ reason }) => Program.emit(helpProgram, "refused", { reason }),
-            });
+            return { answer: yield* helpAnswer };
           }),
-      },
-      outputs: () =>
-        Program.gen(function* () {
-          return { answer: yield* helpAnswer };
-        }),
-    }),
-  }),
+      }),
+    },
+    { name: "/bin/help" },
+  ),
 );
 
-/** A program a caller may name: its declaration and uses for the version the checker selected. */
+/** The program a caller selected: its declaration and uses for that version. */
 export interface Selection {
   readonly registration: string;
   readonly version: string;
@@ -142,12 +148,20 @@ export interface Selection {
   readonly declaration: Program.Declaration;
   /** A script's uses. A native program's uses are its needs. */
   readonly uses?: ReadonlyArray<Traced>;
+  /** The rooms of the other programs its uses name. An answer names them too. */
+  readonly named?: ReadonlyArray<string>;
 }
 
 /** What the inspector reads. It starts nothing, binds no implementation and reads no settings. */
 export interface InspectHost {
-  readonly select: (name: string) => Effect.Effect<Option.Option<Selection>>;
+  readonly select: (chosen: ProgramSelection) => Effect.Effect<Option.Option<Selection>>;
+  /** Whether an answer about this room may be shown: to the caller, and where the answer lands. */
   readonly canRead: (metadata: Program.Metadata, room: string) => Effect.Effect<boolean>;
+  /** The room of a program at this version, if the project lists one. */
+  readonly programRoom: (
+    registration: string,
+    version: string | undefined,
+  ) => Effect.Effect<Option.Option<string>>;
   readonly ledger: Pick<Ledger["Service"], "transaction">;
 }
 
@@ -159,10 +173,14 @@ const json = Schema.decodeUnknownSync(Schema.Json);
 export function answers(host: InspectHost) {
   const exactlyOne = (target: Target) =>
     (target.program === undefined) !== (target.process === undefined);
-  const program = Effect.fnUntraced(function* (name: string, metadata: Program.Metadata) {
-    const found = yield* host.select(name);
+  const program = Effect.fnUntraced(function* (
+    chosen: ProgramSelection,
+    metadata: Program.Metadata,
+  ) {
+    const found = yield* host.select(chosen);
     if (Option.isNone(found)) return refuse("unknown");
-    if (!(yield* host.canRead(metadata, found.value.room))) return refuse("denied");
+    for (const room of new Set([found.value.room, ...(found.value.named ?? [])]))
+      if (!(yield* host.canRead(metadata, room))) return refuse("denied");
     return found.value;
   });
   const usesOf = (selected: Selection) => selected.uses ?? needsOf(selected.declaration);
@@ -196,7 +214,7 @@ export function answers(host: InspectHost) {
       const open = usesOf(selected).filter((u) => u.choice._tag === "outstanding");
       return {
         _tag: "described",
-        name: target.program,
+        name: target.program.name,
         description: json(description.success),
         roles: [...new Set(open.map((u) => u.role))].map((role) => ({ role })),
       } as const;
@@ -208,6 +226,12 @@ export function answers(host: InspectHost) {
       onNone: () => [],
       onSome: (launch) => launch.borrowed,
     });
+    // The answer names its program and each process it was given. A program with no room to check stays unnamed.
+    const home = yield* host.programRoom(start.program, start.version);
+    if (Option.isNone(home)) return refuse("denied");
+    const lent = chosen.flatMap((entry) => (entry._tag === "process" ? [entry.to.room] : []));
+    for (const room of new Set([home.value, ...lent]))
+      if (!(yield* host.canRead(metadata, room))) return refuse("denied");
     return {
       _tag: "described",
       name: start.process,
