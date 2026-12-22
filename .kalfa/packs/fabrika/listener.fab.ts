@@ -12,8 +12,9 @@ import { Process, Program, State, Tool } from "@kalfa/program";
 const { DateTime, Duration, Schema } = Program;
 
 /**
- * What keeps one saved entry of the listener under the Ledger's own limit, which no setting raises: the journal writes the whole saved state up
- * to five times in one entry, so the state has an upper size. They are constants, since a larger one lets a listener stop for good.
+ * What keeps a full listener's checkpoint within the Ledger's limit for one entry: an entry with a checkpoint holds the whole saved state up to
+ * five times. The journal skips a checkpoint that does not fit, and a restart then reads from further back. They are constants, since no setting
+ * raises the Ledger's limit.
  */
 export const most = {
   /** Watches at once, with the canceled ones whose last read has not ended. */

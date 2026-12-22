@@ -55,8 +55,8 @@ export const answerRetry = Setting.make("listener.answer-retry", Setting.Duratio
 );
 
 /**
- * The largest answer a watch gets. One entry of the listener's journal can hold an answer three times, beside its saved state five times, so
- * the default, a tenth of the Ledger's limit for one entry, is also the most a setting may say.
+ * The largest answer a watch gets. An entry of the listener's journal with a checkpoint can hold an answer three times, beside its saved state
+ * five times, so the default, a tenth of the Ledger's limit for one entry, is also the most a setting may say.
  */
 export const answerBytes = Setting.make(
   "listener.answer-bytes",
