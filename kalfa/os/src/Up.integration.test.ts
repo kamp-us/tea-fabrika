@@ -286,6 +286,21 @@ it.live("N3 failed replacements leave one predecessor for confirmation and recon
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+/** Records the code the receiver itself reads when a session ends. */
+const recorded = <E, R>(dialed: Effect.Effect<Socket.Socket, E, R>, codes: number[]) =>
+  Effect.map(dialed, (socket) =>
+    Socket.make({
+      writer: socket.writer,
+      reader: Effect.map(socket.reader, (reader) => ({
+        ...reader,
+        pull: Effect.tapError(reader.pull, ({ reason }) =>
+          Effect.sync(() => {
+            if (reason._tag === "SocketCloseError") codes.push(reason.code);
+          }),
+        ),
+      })),
+    }),
+  );
 it.live(
   "N4 a receiver returns by itself after normal project stops, idle and mid-call, until its access is withdrawn",
   () =>
@@ -343,23 +358,8 @@ it.live(
           (target) =>
             Effect.suspend(() => {
               dials++;
-              return dial(wait)(target);
-            }).pipe(
-              // Record the code the receiver itself reads when a session ends.
-              Effect.map((socket) =>
-                Socket.make({
-                  writer: socket.writer,
-                  reader: Effect.map(socket.reader, (reader) => ({
-                    ...reader,
-                    pull: Effect.tapError(reader.pull, ({ reason }) =>
-                      Effect.sync(() => {
-                        if (reason._tag === "SocketCloseError") codes.push(reason.code);
-                      }),
-                    ),
-                  })),
-                }),
-              ),
-            ),
+              return recorded(dial(wait)(target), codes);
+            }),
           (line) => Queue.offer(lines, line).pipe(Effect.asVoid),
           { initial: Duration.millis(20), maximum: Duration.millis(80) },
           undefined,
@@ -404,5 +404,45 @@ it.live(
       const last = dials;
       yield* Effect.sleep("200 millis");
       expect(dials).toBe(last);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plant: close with 1001 on a defect, and the receiver dials again.
+it.live(
+  "N5 a defect in a project session closes with 1011 and ends the receiver after one dial",
+  () =>
+    Effect.gen(function* () {
+      const { A, a, f, host } = yield* network({ id: 30, word: 12, order: true });
+      yield* loopback;
+      const service = projectService(
+        { ...host, exchange: () => Effect.die("broken") },
+        f.runner,
+        yield* temporary,
+      );
+      const file = yield* service.setup({ ...options, port: 0 });
+      const codes: number[] = [];
+      const lines: string[] = [];
+      let dials = 0;
+      const wait = Duration.seconds(5);
+      const failure = yield* run(
+        a.home,
+        JSON.stringify(file),
+        (target) =>
+          Effect.suspend(() =>
+            ++dials > 1 ? Effect.die("dialed again") : recorded(dial(wait)(target), codes),
+          ),
+        (line) =>
+          Effect.sync(() => {
+            lines.push(line);
+          }),
+        { initial: Duration.millis(20), maximum: Duration.millis(80) },
+        undefined,
+        A,
+      ).pipe(Effect.provide(ConnectWait.layer(wait)), Effect.flip);
+      expect(failure.reason).toBe("trust");
+      expect(codes).toEqual([1011]);
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toContain("os.trust");
+      expect(dials).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
