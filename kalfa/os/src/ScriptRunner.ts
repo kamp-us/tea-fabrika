@@ -95,8 +95,10 @@ const Waiting = Schema.Struct({
   /** The provider never left: this host has not opened it again yet. The deadline is this wait's own then, not the job's. */
   opening: Schema.optionalKey(Schema.Literal(true)),
   ends: Process.Ref,
-  /** The timer of the next recheck, until the last look just before the deadline. After it only the deadline is left. */
+  /** The timer of the next check. None once no check is left before the deadline. */
   recheck: Schema.optionalKey(Process.Ref),
+  /** When the next regular check comes, while `recheck` is the timer of the last look, which comes first. */
+  regular: Schema.optionalKey(Schema.Int),
   /** Who the wait acts for: the sender of the message that started it, checked again on every recheck. */
   asker: Program.Metadata,
   /** The inputs that arrived while the job waited, in order, each with its own delivery and sender. */
@@ -114,14 +116,22 @@ const Wait = State.make("binding-wait", {
   schema: Schema.NullOr(Waiting),
   defaultValue: () => null,
 });
-/** How long before its deadline a wait looks for its provider a last time. */
+/** How long before its deadline a wait looks for its provider once more, beside its regular checks. */
 const LAST_LOOK = Duration.toMillis("100 millis");
-/** Set the wait's next recheck: a recheck from now, or the last look if that comes first. None once the last look is due. */
-const nextRecheck = Effect.fnUntraced(function* (now: number, deadline: number) {
+/**
+ * Set the wait's next check, if one is left before the deadline: the regular one, a recheck from now, or the last look if that comes
+ * first. The last look takes no regular check away: `regular` keeps when that one is due, and after the look its timer is set.
+ */
+const nextRecheck = Effect.fnUntraced(function* (now: number, deadline: number, kept?: number) {
+  const regular = kept ?? now + Duration.toMillis(yield* BindingRecheck);
   const last = deadline - LAST_LOOK;
-  if (now >= last) return {};
-  const next = Math.min(now + Duration.toMillis(yield* BindingRecheck), last);
-  return { recheck: yield* Process.startTimer(DateTime.makeUnsafe(next)) };
+  const look = kept === undefined && now < last && last < regular;
+  const at = look ? last : regular;
+  if (at >= deadline) return {};
+  return {
+    recheck: yield* Process.startTimer(DateTime.makeUnsafe(at)),
+    ...(look && regular < deadline && { regular }),
+  };
 });
 const saved = Schema.decodeUnknownOption(Waiting);
 /** Whether the wait a runner has saved now is over at `now`, and this is its own deadline timer: not an earlier wait's, not a recheck. */
@@ -453,11 +463,11 @@ export function runner(
          * keeps the authority of the step that set it, and the wait acts for its first sender.
          */
         const stay = Effect.fnUntraced(function* (wait: Waiting) {
-          const { recheck, ...rest } = wait;
+          const { recheck, regular, ...rest } = wait;
           const next =
             timer && message.ref === recheck
-              ? yield* nextRecheck(yield* clock({}), wait.deadline)
-              : { ...(recheck && { recheck }) };
+              ? yield* nextRecheck(yield* clock({}), wait.deadline, regular)
+              : { ...(recheck && { recheck }), ...(regular !== undefined && { regular }) };
           yield* Wait.set({ ...rest, ...next, held });
         });
         /** This step's sender may not go on. A wait goes on, a running job loses this one input or waits for the access, and nothing else. */
@@ -527,8 +537,12 @@ export function runner(
           }
           if (verdict._tag === "waiting") {
             const { opening } = verdict;
-            // A provider that was opening left after all: from this recheck on, the wait is the job's.
-            const left = paused?.opening && !opening && message.ref === paused.recheck;
+            // A provider that was opening left after all: from this check on, the wait is the job's. A regular check still to come finds it.
+            const left =
+              paused?.opening &&
+              !opening &&
+              message.ref === paused.recheck &&
+              paused.regular === undefined;
             if (paused && !left) return yield* stay(paused);
             const now = yield* clock({});
             const proposed = now + Duration.toMillis(yield* BindingWait);

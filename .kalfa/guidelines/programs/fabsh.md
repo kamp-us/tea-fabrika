@@ -323,10 +323,10 @@ watch_request --request 42 as normal
   ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)). Once the script runs, an input whose sender may not use
   that room is dropped alone, and the script goes on for everyone else.
 - If a service a running script uses goes away, or has not finished opening after a restart, the script waits with its
-  inputs held. It looks again every few seconds, and a last time 100 ms before its limit (`scripts.binding-wait`,
-  15 minutes by default). The script has to see the service open by that last look. Then it answers its inputs in order.
-  A service that opens later than that may be missed. At the limit the script ends with `BindingExpired`, and it does
-  not look again, after a pause or a restart too.
+  inputs held. It looks again every 5 seconds until its limit, 15 minutes from the start of the wait, and once more
+  100 ms before that limit. A service that is open at one of those looks is used, and the script answers its inputs in
+  order, each once. One that opens after the last of them may be missed. At the limit the script ends with
+  `BindingExpired` and does not look again, after a pause or a restart too.
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
