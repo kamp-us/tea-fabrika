@@ -87,6 +87,12 @@ export const Choice = Schema.Struct({
   interpreter: Selection,
   owned: Schema.Array(Owned),
 });
+/** A program a line names, as far as its room reads it. The rest belongs to the prompt. */
+export const Selected = Schema.Struct({
+  registration: Schema.String,
+  room: Schema.String,
+  choice: Schema.optionalKey(Choice),
+});
 export const Launch = Schema.Struct({
   ...Choice.fields,
   name: Process.Name,
