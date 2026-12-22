@@ -1,108 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import type { Traced } from "@kalfa/fabsh";
-import { HumanId, Sender, Sheet } from "@kalfa/identity";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Exit, Option, Schema, Scope } from "effect";
+import { Effect, Option, Result } from "effect";
 
 import { type Borrowed, chosen, resolve } from "./Bindings.ts";
-import { source, version } from "./Pack.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { read } from "./Send.test-support.ts";
-import type { Report } from "./StartLedger.ts";
-import { contract, file, flow, key, lab, name } from "./Startup.test-support.ts";
-import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
+import { build, drive } from "./ServiceBinding.test-support.ts";
+import { flow, key, lab, name, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
-import { stamped } from "./Writers.ts";
-
-type Job = NonNullable<Report["actual"]>;
-
-/** The end of one step, with what it saved. The row also holds the state it began with, which says nothing about its end. */
-const Ended = Schema.Struct({
-  record: Schema.Struct({
-    msg: Schema.Struct({
-      _tag: Schema.Literal("step_ok"),
-      cmd: Schema.Struct({ id: Schema.String }),
-      value: Schema.Struct({
-        writes: Schema.Struct({ "binding-wait": Schema.Struct({ waiting: Schema.Boolean }) }),
-      }),
-    }),
-  }),
-});
-
-/** A later build of the shared service, which answers the script's request or does not. */
-const build = Effect.fnUntraced(function* (n: number, serves: boolean) {
-  const load = Effect.succeed({
-    ...source("config", "config", [], serves ? [contract] : []),
-    version: version(n),
-  });
-  const { entries } = yield* prepareStartup({
-    packs: [],
-    restart: ProcessLedger.restartAfter([]),
-    changes: [
-      { _tag: "added", parent: "etc", entry: { kind: "program", name: "config", id: version(n) } },
-    ],
-    direct: [{ room: "etc", path: "/etc/config", version: version(n), load }],
-  });
-  return entries.get("/etc/config")!;
-});
-
-const drive = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<typeof lab>>) {
-  const client = Sender.cases.command.make({
-    actsFor: HumanId.make("member"),
-    key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
-  });
-  const human = yield* stamped(f.raw, [client]);
-  const outer = yield* Effect.scope;
-  const open = Effect.gen(function* () {
-    const scope = yield* Scope.fork(outer);
-    const project = yield* openStartup.pipe(
-      Effect.provideService(StartupHost, f.host),
-      Scope.provide(scope),
-    );
-    return { scope, project };
-  });
-  let live = yield* open;
-  let serial = 0;
-  const reopen = Effect.gen(function* () {
-    yield* Scope.close(live.scope, Exit.void);
-    live = yield* open;
-  });
-  const deploy = (text: string) =>
-    Effect.suspend(() => live.project.deploy(file("start" + serial++, text)));
-  /** Starts the job from its own start line and returns what the project reported for it. */
-  const launch = Effect.fnUntraced(function* (text: string) {
-    return (yield* deploy(text)).find((report) => report.name === "mine")!;
-  });
-  const change = Effect.fnUntraced(function* (service: Job, from: number, to: number) {
-    const answer = yield* live.project.changeService({
-      request: key("change" + serial++),
-      name: service.name,
-      id: service.id,
-      registration: "/etc/config",
-      from: version(from),
-      to: version(to),
-    });
-    expect(answer._tag).toBe("selected");
-  });
-  const journal = (job: Job) => read(f.ledger, "journal/" + job.name + "#" + job.id);
-  /** Wakes the job and says what it did with that wake: started its step, waits, or refused. */
-  const woken = Effect.fnUntraced(function* (job: Job) {
-    const wake = key("wake" + serial++);
-    yield* human.runner.append("inbox/mine", wake, { type: "message", body: { _tag: "@wake" } });
-    const step = ProcessLedger.streamOf(name("flow/" + job.id + "/0"));
-    const deadline = performance.now() + 20_000;
-    while (performance.now() < deadline) {
-      if ((yield* read(f.ledger, step)).length) return "started";
-      const rows = (yield* journal(job)).map(({ body }) => body);
-      if (rows.some((body) => JSON.stringify(body).includes("BindingRefused"))) return "refused";
-      const end = rows.filter(Schema.is(Ended)).find(({ record }) => record.msg.cmd.id === wake);
-      if (end?.record.msg.value.writes["binding-wait"].waiting) return "waits";
-      yield* Effect.promise(() => new Promise((done) => setTimeout(done, 20)));
-    }
-    return "stuck";
-  });
-  return { change, deploy, launch, reopen, woken };
-});
 
 const board = "from . use config\nsummon config as board\n";
 const tickets = board + "from /packs/fabrika use sync_tickets\n";
@@ -228,3 +135,176 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+const provider = "from . use config\nsummon config as provider\n";
+/** Start lines of one job. Without `with`, the role means the program the project names for it. */
+const lines = {
+  with: { service: board, job: direct },
+  plain: {
+    service: provider,
+    job: provider + "from /packs/fabrika use sync_tickets\nsummon sync_tickets as mine",
+  },
+} as const;
+const kinds = ["with", "plain"] as const;
+/** A project whose service runs, which names `named` for the script's role. */
+const bound = Effect.fnUntraced(function* (n: number, kind: keyof typeof lines, named = 1) {
+  const builds = [yield* build(2, true), yield* build(3, true)];
+  const f = yield* lab(n, 0, "script", false, { builds, named: version(named) });
+  const other = lab(n, 0, "script", false, { builds, named: version(2) });
+  const driven = yield* drive(f);
+  const service = (yield* driven.deploy(lines[kind].service))[0]!.actual!;
+  /** Runs this once the job's choice is saved and before the job starts. */
+  const between = (act: Effect.Effect<void>) => {
+    const { change } = f.state;
+    f.state.change = (tx) => ({
+      ...tx,
+      append: (stream, id, row, ...rest) => {
+        if (stream === "os/startup" && row.type === "requested") {
+          f.state.change = change;
+          f.state.ack = Effect.suspend(() => {
+            f.state.ack = Effect.void;
+            return act;
+          });
+        }
+        return tx.append(stream, id, row, ...rest);
+      },
+    });
+  };
+  return { ...driven, between, f, other, service };
+});
+
+for (const kind of kinds)
+  for (const cut of ["and the job started", "and the host stopped there"] as const)
+    // Plant: judge the job by the version the service ran when the job started, not when its choice was saved.
+    it.effect.prop(
+      `J3 property: a job whose service switched after its choice was saved waits against one deadline and goes on when that version returns (${kind}, ${cut})`,
+      draws,
+      ({ id, order }) =>
+        Effect.gen(function* () {
+          const w = yield* bound(id, kind);
+          const to = order ? 2 : 3;
+          const text = lines[kind].job;
+          const moved = w.change(w.service, 1, to);
+          if (cut === "and the job started") w.between(Effect.orDie(moved));
+          else {
+            w.between(Effect.die("stopped"));
+            expect((yield* Effect.exit(w.deploy(text)))._tag).toBe("Failure");
+            yield* w.reopen;
+            yield* moved;
+          }
+          const job = (yield* w.launch(text)).actual!;
+          expect(yield* w.woken(job)).toBe("waits");
+          yield* w.reopen;
+          expect(yield* w.woken(job)).toBe("waits");
+          yield* w.change(w.service, to, 1);
+          expect(yield* w.woken(job)).toBe("started");
+          expect((yield* w.deadlines(job)).size).toBe(1);
+        }).pipe(Effect.scoped),
+      depth,
+    );
+
+for (const kind of kinds)
+  for (const running of [false, true])
+    // Plants: save an explicit choice only when it is not the project's program; refuse a line with no `with` whatever its service did;
+    // let one through because its service had switched before it was launched.
+    it.effect.prop(
+      `J7 property: when the project names another version, a job whose service switched waits until its own version returns, and without a switch only an explicit choice stands (${kind}, ${running ? "running" : "not running"})`,
+      draws,
+      ({ id }) =>
+        Effect.forEach(
+          [true, false].flatMap((moved) => [true, false].map((earlier) => ({ moved, earlier }))),
+          ({ moved, earlier }) =>
+            Effect.gen(function* () {
+              const w = yield* bound(id, kind);
+              const label = JSON.stringify({ moved, earlier });
+              if (earlier) {
+                yield* w.change(w.service, 1, 3);
+                yield* w.change(w.service, 3, 1);
+              }
+              const job = (yield* w.launch(lines[kind].job)).actual!;
+              if (!earlier) {
+                const rows = yield* read(w.f.ledger, ProcessLedger.streamOf(job.name));
+                const start = rows.find((row) => row.type === "starting")?.body as {
+                  args: { borrowed: unknown };
+                };
+                // The same bytes as a launch saved before a service could switch.
+                expect(start.args.borrowed).toEqual([
+                  {
+                    role: "provider",
+                    name: w.service.name,
+                    id: w.service.id,
+                    room: "etc",
+                    computer: w.f.host.computer.place,
+                  },
+                ]);
+              }
+              if (running) expect(yield* w.woken(job), label).toBe("started");
+              if (moved) yield* w.change(w.service, 1, 2);
+              yield* w.renamed(yield* w.other);
+              const first = yield* w.woken(job);
+              if (!moved) {
+                expect(first, label).toBe(kind === "with" ? "started" : "refused");
+                return;
+              }
+              expect(first, label).toBe("waits");
+              yield* w.change(w.service, 2, 1);
+              expect(yield* w.woken(job), label).toBe("started");
+              yield* w.change(w.service, 1, 2);
+              expect(yield* w.woken(job), label).toBe("waits");
+              expect((yield* w.deadlines(job)).size, label).toBe(1);
+            }).pipe(Effect.scoped),
+          { discard: true },
+        ),
+      depth,
+    );
+
+for (const kind of kinds)
+  // Plant: leave the saved change out of what a nested launch takes from its caller's.
+  it.effect.prop(
+    `J8 property: a nested script keeps the version its outer launch saved (${kind})`,
+    draws,
+    ({ id }) =>
+      Effect.gen(function* () {
+        const w = yield* bound(id, kind, 2);
+        const start = kind === "with" ? "with { provider: @board } " : "";
+        const text =
+          lines[kind].service + `from /packs/fabrika use outer\nsummon outer ${start}as mine`;
+        yield* w.change(w.service, 1, 2);
+        w.between(Effect.orDie(w.change(w.service, 2, 3)));
+        const outer = (yield* w.launch(text)).actual!;
+        expect(yield* w.woken(outer)).toBe("waits");
+        yield* w.change(w.service, 3, 2);
+        expect(yield* w.woken(outer)).toBe("started");
+        const step = name("flow/" + outer.id + "/0");
+        const facts = yield* w.f.ledger.transaction((tx) => ProcessLedger.registration(tx, step));
+        const nested = { name: step, id: Result.getOrThrow(facts).holder!.id! };
+        yield* w.change(w.service, 2, 3);
+        expect(yield* w.woken(nested)).toBe("waits");
+        yield* w.reopen;
+        expect(yield* w.woken(nested)).toBe("waits");
+        yield* w.change(w.service, 3, 2);
+        expect(yield* w.woken(nested)).toBe("started");
+        expect((yield* w.deadlines(outer, nested)).size).toBe(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const kind of kinds)
+  // Plant: wait for the launch's version also when another process of the program holds the name.
+  it.effect.prop(
+    `J9 property: after a switch, a process of the same program under a new id still takes the role (${kind})`,
+    draws,
+    ({ id, order }) =>
+      Effect.gen(function* () {
+        const w = yield* bound(id, kind);
+        const job = (yield* w.launch(lines[kind].job)).actual!;
+        yield* w.change(w.service, 1, 2);
+        expect(yield* w.woken(job)).toBe("waits");
+        yield* stop(w.project(), w.f.root, w.service);
+        const again = yield* w.project().use(key("again"), [w.service.name]);
+        expect(again).toMatchObject({ _tag: "ready" });
+        if (order) yield* w.renamed(yield* w.other);
+        expect(yield* w.woken(job)).toBe("started");
+      }).pipe(Effect.scoped),
+    depth,
+  );
