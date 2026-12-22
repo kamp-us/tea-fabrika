@@ -97,7 +97,7 @@ function display(choice: Choice, state: Result.Result.Success<ReturnType<typeof 
     owned,
   } = choice;
   const details: [string, ...string[]] = [
-    action + " @" + name + " · started by " + starter.id,
+    action + " @" + name + " · started by " + (starter?.id ?? "the start file"),
     "Job " + choice.target.id,
     (action === "kill" ? "Kill ends the job immediately. " : "") +
       "All owned work ends. This job cannot resume.",

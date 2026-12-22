@@ -260,6 +260,8 @@ export const lab = Effect.fnUntraced(function* (
     Memory.layer(defaults, admission.list).pipe(Layer.provide(admission.layer)),
   );
   const ledger = Context.get(raw, Ledger);
+  // A saved stop or kill goes in through this check.
+  admission.install(ledger);
   const host = StartupHost.of({
     computer,
     root,

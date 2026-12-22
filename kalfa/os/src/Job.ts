@@ -68,7 +68,8 @@ export const Choice = Schema.Struct({
   claim: jobClaim,
   readers: Schema.NonEmptyArray(Reader),
   read: Read,
-  starter: Reader,
+  /** Absent for a job from the start file: no person started it. */
+  starter: Schema.optionalKey(Reader),
   target: Member,
   owned: Schema.Array(Member),
   generation: Position,

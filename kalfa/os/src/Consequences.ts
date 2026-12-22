@@ -18,6 +18,10 @@ const registration = (tx: Reads, name: Member["name"], id?: Id) =>
   Result.getOrThrow(ProcessLedger.registration(tx, name, id));
 const handoff = Schema.decodeUnknownSync(Schema.Struct({ job: Schema.Struct({ id: Process.Id }) }));
 const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
+/** The project's own stamp on a root job: only the start file starts one. */
+const startedByFile = (start: ProcessLedger.Starting, identity: unknown, project: string) =>
+  start.role === "root" && Equal.equals(identity, { _tag: "project", project, program: "root" });
+
 export function risks(tx: Reads, jobs: readonly Member[], host: Host) {
   const facts: Outside[] = [];
   for (const row of Result.getOrThrow(rows(tx, "os/handoffs"))) {
@@ -114,7 +118,9 @@ export function inspect(
           { name: to.name, id: to.id },
         ),
       )
-    : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
+    : startedByFile(holder, row.metadata.identity, project)
+      ? undefined
+      : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
   const target = member(holder, claimed);
   const { owned, generation } = descendants(tx, target);
   const jobs = [target, ...owned];
@@ -154,7 +160,7 @@ export function inspect(
     claim,
     readers,
     read: Result.getOrThrow(proof(state, to.room, project, computer, readers)),
-    starter: readersOf([starter])[0],
+    ...(starter ? { starter: readersOf([starter])[0] } : {}),
     target,
     owned,
     generation,

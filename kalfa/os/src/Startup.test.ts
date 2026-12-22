@@ -1,12 +1,27 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { HumanId, ProjectId, Sender, Sheet } from "@kalfa/identity";
-import { type Entry, type Transaction } from "@kalfa/ledger";
+import * as Membership from "@kalfa/identity/ledger";
+import { type Entry, Ledger, type Transaction } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Duration,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
+import { job as jobOf, line as command } from "./Confirmation.test-support.ts";
+import { approvals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
 import { Script } from "./index.ts";
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -25,7 +40,8 @@ import {
   stop,
 } from "./Startup.test-support.ts";
 import { openStartup, StartupHost } from "./startup.ts";
-import { depth, draws } from "./Tree.test-support.ts";
+import { depth, draws, fixture } from "./Tree.test-support.ts";
+import { Tree } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
 const changes = name("changes");
@@ -879,5 +895,44 @@ it.effect.prop(
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+  depth,
+);
+
+// Plant: read the starter only from a person's stamp, and it is red: the question fails as unavailable.
+it.effect.prop(
+  "S8 a person is asked about, and can stop or kill, a job no person started, and the question names the start file",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw.id);
+      const p = yield* f.open;
+      const [report] = yield* p.deploy(deployed("repo"));
+      const { id: job, room } = report!.actual!;
+      const people = yield* fixture(draw);
+      if (room !== "public") yield* people.add("public", room, room, "own");
+      yield* people.setup(room);
+      for (const stream of [Membership.STREAM, Tree.stream, Permissions.STREAM])
+        for (const { id, type, body, metadata } of yield* read(people.ledger, stream))
+          yield* f.ledger.append(stream, id, { type, body, metadata });
+      const { project, place } = f.host.computer;
+      const chain = [people.host] as const;
+      const { runner } = yield* stamped(Context.make(Ledger, f.ledger), chain);
+      const bound = yield* controls({ project, place }, chain, approvals().authority);
+      const submit = bound.forRunner(runner, f.root);
+      const to = { name: changes, id: job, room, computer: place };
+      const action = draw.order ? "stop" : "kill";
+      const ask = jobOf(to, action, "ask", { _tag: "ask" });
+      expect(yield* submit(command(ask), "prompt", ask)).toMatchObject({
+        _tag: "confirmationRequired",
+        question: {
+          details: expect.arrayContaining([action + " @changes · started by the start file"]),
+        },
+      });
+      const yes = jobOf(to, action, "yes");
+      expect((yield* submit(command(yes), "prompt", yes))._tag).toBe("ending");
+      const rows = yield* read(f.ledger, "os/endings");
+      expect(rows).toMatchObject([{ body: { choice: { target: { id: job } } } }]);
+      expect(JSON.stringify(rows)).not.toContain('"starter"');
+    }).pipe(Effect.scoped),
   depth,
 );
