@@ -16,7 +16,6 @@ import {
   Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { vi } from "vitest";
 
 import { actions, job, line } from "./Confirmation.test-support.ts";
 import {
@@ -39,26 +38,6 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 const room = "public";
 const kinds: readonly Kind[] = ["service", "flow"];
-// Each live runner checks the same few signatures and keys again, which took most of these laws' time.
-// The real check runs once for each input here, and its answer is kept.
-vi.mock(import("../../identity/src/internal/ed25519.ts"), async (original) => {
-  const real = await original();
-  const once = (check: (...given: Uint8Array[]) => boolean) => {
-    const kept = new Map<string, boolean>();
-    return (...given: Uint8Array[]) => {
-      const key = given.map((bytes) => Buffer.from(bytes).toString("hex")).join();
-      const answer = kept.get(key) ?? check(...given);
-      kept.set(key, answer);
-      return answer;
-    };
-  };
-  return {
-    ...real,
-    isKey: once((bytes) => real.isKey(bytes!)),
-    verifies: once((signature, bytes, key) => real.verifies(signature!, bytes!, key!)),
-  };
-});
-
 hashInPlace();
 const wait = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9000 })));
 const cases = { ...draws, wait };
@@ -165,12 +144,12 @@ const stopHealthy = Effect.fnUntraced(function* (w: World) {
   expect((yield* ends(w.ledger, w.healthy.name)).at(-1)?.type).toBe("released");
 });
 
-it.effect.prop(
-  "F9 a live job owed a restart starts no step after a saved stop or kill, and a later stop finishes",
-  cases,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const kind of kinds)
+for (const kind of kinds)
+  it.effect.prop(
+    `F9 a live job owed a restart starts no step after a saved stop or kill, and a later stop finishes, a ${kind}`,
+    cases,
+    (draw) =>
+      Effect.gen(function* () {
         for (const action of actions)
           for (const lost of [false, true]) {
             const waits = Array.from({ length: 1 + (draw.word % 4) }, () => draw.wait);
@@ -192,81 +171,83 @@ it.effect.prop(
             expect(yield* w.rows).toEqual(rows);
             expect(w.seen.runs).toBe(runs);
           }
-    }).pipe(Effect.scoped),
-  depth,
-);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 for (const kind of kinds)
   for (const reply of ["at once", "late"])
-    it.effect.prop(
-      `F9 a decision at any Ledger call between a crash and the next step of a ${kind} either cancels that life or follows its admission, its reply ${reply}`,
-      cases,
-      (draw) =>
-        Effect.gen(function* () {
-          const caller = yield* Effect.context<never>();
-          for (let cut = 0; ; cut++) {
-            const action = actions[(cut + Number(draw.order)) % 2]!;
-            expect(cut).toBeLessThan(200);
-            let armed = false;
-            let calls = 0;
-            let decide: Effect.Effect<void> = Effect.void;
-            let done = false;
-            const at = Effect.suspend(() => {
-              if (!armed || done || calls++ !== cut) return Effect.void;
-              done = true;
-              // With a late reply the end can start before the runner knows what its own call did.
-              return Effect.andThen(
-                Effect.uninterruptible(decide),
-                reply === "late" ? settle : Effect.void,
+    for (const part of [0, 1, 2])
+      it.effect.prop(
+        `F9 a decision at any Ledger call between a crash and the next step of a ${kind} either cancels that life or follows its admission, its reply ${reply}, part ${part + 1} of 3`,
+        cases,
+        (draw) =>
+          Effect.gen(function* () {
+            const caller = yield* Effect.context<never>();
+            // Three laws share the cuts, so that each stays well inside its time limit.
+            for (let cut = part; ; cut += 3) {
+              const action = actions[(cut + Number(draw.order)) % 2]!;
+              expect(cut).toBeLessThan(200);
+              let armed = false;
+              let calls = 0;
+              let decide: Effect.Effect<void> = Effect.void;
+              let done = false;
+              const at = Effect.suspend(() => {
+                if (!armed || done || calls++ !== cut) return Effect.void;
+                done = true;
+                // With a late reply the end can start before the runner knows what its own call did.
+                return Effect.andThen(
+                  Effect.uninterruptible(decide),
+                  reply === "late" ? settle : Effect.void,
+                );
+              });
+              const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, (work) =>
+                Effect.tap(work, () => at),
               );
-            });
-            const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, (work) =>
-              Effect.tap(work, () => at),
-            );
-            const ask = job(w.to, action, id());
-            decide = w.submit(line(ask), "prompt", ask).pipe(
-              Effect.map((answer) => expect(answer._tag).toBe("ending")),
-              Effect.orDie,
-              // The caller is not the job. Its write never carries the job's build.
-              Effect.updateContext(() => caller),
-            );
-            w.seen.crashed = Effect.sync(() => {
-              armed = true;
-            });
-            yield* w.send;
-            for (let i = 0; i < 8 && !done && w.seen.runs < 2; i++) {
-              yield* settle;
-              yield* TestClock.adjust("2 seconds");
+              const ask = job(w.to, action, id());
+              decide = w.submit(line(ask), "prompt", ask).pipe(
+                Effect.map((answer) => expect(answer._tag).toBe("ending")),
+                Effect.orDie,
+                // The caller is not the job. Its write never carries the job's build.
+                Effect.updateContext(() => caller),
+              );
+              w.seen.crashed = Effect.sync(() => {
+                armed = true;
+              });
+              yield* w.send;
+              for (let i = 0; i < 8 && !done && w.seen.runs < 2; i++) {
+                yield* settle;
+                yield* TestClock.adjust("2 seconds");
+              }
+              if (!done) {
+                // The runner makes about 20 calls here. Far fewer would mean the law tests nothing.
+                expect(cut).toBeGreaterThan(9);
+                break;
+              }
+              const rows = yield* finished(w, ask);
+              // Only the life that crashed ends on a defect.
+              expect(
+                rows.filter(
+                  (row) => row.type === "exited" && JSON.stringify(row.body).includes("defect"),
+                ),
+              ).toHaveLength(1);
+              // A step admitted before the decision may still answer. Any other send was interrupted.
+              expect(w.seen.runs === 2 ? ["answered", "interrupted"] : ["interrupted"]).toContain(
+                yield* w.outcome,
+              );
+              yield* stopHealthy(w);
             }
-            if (!done) {
-              // The runner makes about 20 calls here. Far fewer would mean the law tests nothing.
-              expect(cut).toBeGreaterThan(9);
-              break;
-            }
-            const rows = yield* finished(w, ask);
-            // Only the life that crashed ends on a defect.
-            expect(
-              rows.filter(
-                (row) => row.type === "exited" && JSON.stringify(row.body).includes("defect"),
-              ),
-            ).toHaveLength(1);
-            // A step admitted before the decision may still answer. Any other send was interrupted.
-            expect(w.seen.runs === 2 ? ["answered", "interrupted"] : ["interrupted"]).toContain(
-              yield* w.outcome,
-            );
-            yield* stopHealthy(w);
-          }
-        }).pipe(Effect.scoped),
-      // Each run already plays every cut, about 20 live runners.
-      { arbitrary: { runs: runsFor({ fast: 3, full: 4 }) } },
-    );
+          }).pipe(Effect.scoped),
+        // The three parts of a run play every cut, about 20 live runners.
+        { arbitrary: { runs: runsFor({ fast: 3, full: 4 }) } },
+      );
 
-it.effect.prop(
-  "F9 a defect in one ending is reported, that job still ends and other stops go on",
-  cases,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const kind of kinds)
+for (const kind of kinds)
+  it.effect.prop(
+    `F9 a defect in one ending is reported, that job still ends and other stops go on, a ${kind}`,
+    cases,
+    (draw) =>
+      Effect.gen(function* () {
         for (const action of actions)
           for (const type of ["exited", "closing", "released"]) {
             const heard: string[] = [];
@@ -303,9 +284,9 @@ it.effect.prop(
               expect(heard).toContain(defect.message);
             }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
           }
-    }),
-  depth,
-);
+      }),
+    depth,
+  );
 
 it.effect.prop(
   "F9 a defect while reading the decisions is reported and later stops still finish",
@@ -345,12 +326,12 @@ const ran = Effect.fnUntraced(function* (w: World, runs: number) {
   expect(w.seen.runs).toBeGreaterThanOrEqual(runs);
 });
 
-it.effect.prop(
-  "F9 a job whose record cannot be read holds back only its own stop, and is reported",
-  cases,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const kind of kinds)
+for (const kind of kinds)
+  it.effect.prop(
+    `F9 a job whose record cannot be read holds back only its own stop, and is reported, a ${kind}`,
+    cases,
+    (draw) =>
+      Effect.gen(function* () {
         for (const how of ["body", "row"] as const) {
           const heard: string[] = [];
           let spoiled = false;
@@ -374,9 +355,9 @@ it.effect.prop(
             expect((yield* ends(w.ledger, w.to.name)).at(-1)?.type).toBe("released");
           }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
         }
-    }),
-  depth,
-);
+      }),
+    depth,
+  );
 
 it.effect.prop(
   "F9 a job whose record cannot be read at its restart is reported, and restarts once it can be read",
@@ -469,12 +450,12 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "F9 an outage from a crash to its new life ends no job: it runs its work once storage is back",
-  cases,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const kind of kinds)
+for (const kind of kinds)
+  it.effect.prop(
+    `F9 an outage from a crash to its new life ends no job: it runs its work once storage is back, a ${kind}`,
+    cases,
+    (draw) =>
+      Effect.gen(function* () {
         for (const write of [...crashes, ...writes]) {
           const { state, around, spoil } = outage(write);
           const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, around, false, spoil);
@@ -503,16 +484,16 @@ it.effect.prop(
           expect(exits === 1 || (kind === "flow" && exits === 0)).toBe(true);
           expect(rows.filter((row) => row.type === "started")).toHaveLength(2);
         }
-    }).pipe(Effect.scoped),
-  depth,
-);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
-it.effect.prop(
-  "F9 an outage at any Ledger call from a crash to its new life is reported once and ends no job",
-  cases,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const kind of kinds)
+for (const kind of kinds)
+  it.effect.prop(
+    `F9 an outage at any Ledger call from a crash to its new life is reported once and ends no job, a ${kind}`,
+    cases,
+    (draw) =>
+      Effect.gen(function* () {
         for (let cut = 1 + (draw.word % 3); cut <= 45; cut += 3) {
           const heard: string[] = [];
           const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
@@ -548,9 +529,9 @@ it.effect.prop(
             yield* ran(w, runs + 1);
           }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
         }
-    }),
-  depth,
-);
+      }),
+    depth,
+  );
 
 it.effect.prop(
   "F9 each outage that holds a job back is reported, also after the job went on",
