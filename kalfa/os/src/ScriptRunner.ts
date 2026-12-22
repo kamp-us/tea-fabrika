@@ -539,6 +539,7 @@ export function runner(
             const { opening } = verdict;
             // A provider that was opening left after all: from this check on, the wait is the job's. A regular check still to come finds it.
             const left =
+              timer &&
               paused?.opening &&
               !opening &&
               message.ref === paused.recheck &&
