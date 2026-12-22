@@ -101,11 +101,14 @@ const publisher =
   (runner: Ledger["Service"]) => (binding: Parameters<typeof Publications.bind>[0], ask: unknown) =>
     Publications.bind(binding).publish(ask).pipe(Effect.provideService(Ledger, runner));
 
-/** Private to the installer. No capability here enters the runner or a program's context. */
+/** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
-  /** `Publications` on the runner's Ledger, which may save its rows. `ledger` above may not. */
+  /**
+   * `Publications` on the runner's Ledger. The Ledger itself is not returned, but the installer's own host services run
+   * with it in their context. The sender and the request in the binding are believed, so they must come from `bind`.
+   */
   readonly publish: ReturnType<typeof publisher>;
 }
 type Services<P extends Programs, R> = (
