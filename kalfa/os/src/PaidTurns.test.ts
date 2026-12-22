@@ -701,6 +701,18 @@ it.effect.prop(
         expect((yield* facts).mixed.totals).toEqual([total(500)]);
         yield* euro(8, 4);
         expect(yield* status).toMatchObject(wait("currency"));
+        // News about an older turn is news, also after news about a newer one.
+        const second = yield* f.ask();
+        yield* f.raise(60, (yield* f.amounts).at(-1)!.id);
+        expect(yield* f.admit(second)).toEqual(yes);
+        yield* f.end(second);
+        yield* f.cost(second, 1, 0, "USD", { otherCurrency: total(3) });
+        const old = yield* facts;
+        yield* euro(9, 5);
+        const again = f.raise(70, old.budget!.row, f.binding(), f.job.id, old.mixed.at);
+        expect(yield* Effect.flip(again)).toMatchObject(refused("changed"));
+        yield* f.raise(70, old.budget!.row);
+        expect(yield* status).toEqual({ _tag: "ready" });
       }
     }),
   depth,
