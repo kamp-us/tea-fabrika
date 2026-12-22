@@ -3,6 +3,8 @@ FROM docker.io/library/debian:trixie-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git nftables util-linux \
   && rm -rf /var/lib/apt/lists/*
+COPY vsock-filter.pl /usr/lib/kalfa/
+RUN perl /usr/lib/kalfa/vsock-filter.pl > /usr/lib/kalfa/vsock-filter.bpf
 RUN mkdir /session \
   && groupadd --gid 1000 agent \
   && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /session --shell /usr/sbin/nologin agent

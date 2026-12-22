@@ -10,11 +10,14 @@ import { type Ended, forceKillAfter, type Run } from "./tool.ts";
 
 /**
  * The check before a program: without the rules of this start it says so on error output, exits with 97 and starts
- * nothing. What `nft` said comes after that line.
+ * nothing. What `nft` says comes after that line, from a second look. To keep the words of the first would take a pipe,
+ * and a bash that cannot make one goes on as if `nft` had found the rules.
  */
 const gate = (passed = "") =>
-  `said=$(/usr/sbin/nft list table inet "$0" </dev/null 2>&1 >/dev/null) || {
-  printf 'kalfa: the rules are gone, so no program was started\\n%s\\n' "$said" >&2; exit 97; }
+  `/usr/sbin/nft list table inet "$0" </dev/null >/dev/null 2>&1 || {
+  printf 'kalfa: the rules are gone, so no program was started\\n' >&2
+  /usr/sbin/nft list table inet "$0" </dev/null >/dev/null
+  exit 97; }
 ${passed}exec "$@"`;
 const GATE = gate();
 /**
@@ -22,9 +25,14 @@ const GATE = gate();
  * own: a program may end with 97 and say either line, but it comes too late to be believed.
  */
 const TOLD = gate("printf 'kalfa: the rules are there\\n' >&2\n");
-/** Whether the check of a start with `TOLD` found no rules, so that nothing started. */
-const gone = ({ code, stderr }: Ended) =>
-  code === 97 && /^kalfa: the rules are (gone|there)/m.exec(stderr)?.[1] === "gone";
+/**
+ * Whether the check of a start with `TOLD` found no rules, so that nothing started. The tool may put half a line, or the
+ * command it runs, before the check's own. So "there" counts anywhere before, and "gone" has to start a line.
+ */
+const gone = ({ code, stderr }: Ended) => {
+  const at = stderr.search(/^kalfa: the rules are gone/m);
+  return code === 97 && at >= 0 && !stderr.slice(0, at).includes("kalfa: the rules are there");
+};
 
 /** Root runs only the image's own programs, by absolute path, in an empty environment. */
 export const asRoot = (name: string, args: ReadonlyArray<string>) => [
@@ -47,6 +55,7 @@ export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
   "--bounding-set=-all",
   "--inh-caps=-all",
   "--no-new-privs",
+  "--seccomp-filter=/usr/lib/kalfa/vsock-filter.bpf",
   "--",
   "/usr/bin/env",
   "-i",
@@ -57,8 +66,15 @@ export const asAgent = (folder: string, args: ReadonlyArray<string>) => [
   ...args,
 ];
 
-/** Prints the agent's user's rights, the mounts, and every place outside `/proc` where that user may write. */
-const LOOK = `/usr/bin/cat /proc/self/status /proc/self/mounts || exit
+/**
+ * Prints whether the agent's user can open an ordinary socket, a vsock channel and io_uring, which could open one another
+ * way, or the number of the error. Then that user's rights, the mounts, and every place outside `/proc` where it may write.
+ */
+const LOOK = `/usr/bin/perl -e '
+  sub told { $_[0] ? "open" : $! + 0 }
+  print "ordinary ", told(socket A, 1, 1, 0), ", vsock ", told(socket B, 40, 1, 0);
+  $_ = "\\0" x 120; print ", io_uring ", told(syscall(425, 1, $_) >= 0), "\\n"' || exit
+/usr/bin/cat /proc/self/status /proc/self/mounts || exit
 /usr/bin/find / -path /proc -prune -o ! -type l ! -type c -writable -printf 'writable %p\\n' -prune 2>/dev/null
 echo "looked $?"`;
 /** Where the agent's user may write. No program root runs reads from these. The last is Linux's own, for message queues. */
@@ -77,6 +93,8 @@ const RIGHTS = [
   /^writable \/tmp$/m,
   /^looked [01]$/m,
 ];
+/** The first line of the look, and only there: a file's name could put such a line further down. */
+const CHANNELS = /^ordinary (\w+), vsock (\w+), io_uring (\w+)\n/;
 const SHARED = /^\S+ \S+ (?:virtiofs|9p|fuse\S*) /m;
 
 /**
@@ -136,6 +154,16 @@ export const prove = Effect.fn("container.prove")(function* (
   const writable = [...rights.matchAll(/^writable (.*)$/gm)].map(([, place = ""]) => place);
   const wrong = writable.find((place) => !PLACES.includes(place));
   if (wrong !== undefined) return yield* no("rights", `the agent's user may write to ${wrong}`);
+
+  // 129 is the filter's own error. Any other says that something else refused, which proves nothing of the filter.
+  const [, ordinary, ...others] = CHANNELS.exec(rights) ?? [];
+  if (ordinary !== "open")
+    return yield* no("failed", "the check for a vsock channel did not finish");
+  if (others.some((said) => said !== "129"))
+    return yield* no(
+      "rights",
+      `not both refused by the filter: vsock ${others.join(", io_uring ")}`,
+    );
 
   const own = yield* computer.addresses;
   const v4 = [
