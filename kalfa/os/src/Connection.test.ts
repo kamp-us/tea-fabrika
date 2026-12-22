@@ -3,13 +3,25 @@ import { Change, ProjectId, SignIn, Signed } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { Format } from "@kalfa/transport";
 import * as Memory from "@kalfa/transport/memory";
-import { Effect, Duration, Result, Schema, Option, Fiber, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Duration,
+  Result,
+  Scheduler,
+  Schema,
+  Option,
+  Fiber,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect, gateway } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { delivery } from "./node.test-support.ts";
 import { room } from "./Project.test-support.ts";
+import { wire } from "./Routing.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws, depth } from "./Tree.test-support.ts";
 const ping = Duration.seconds(10);
@@ -247,4 +259,177 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   depth,
+);
+
+// The client's limit is 10 seconds (transport's default). `at` is when the first reply comes.
+const arrivals = { before: 9, at: 10, after: 11, never: undefined };
+for (const [when, at] of Object.entries(arrivals))
+  for (const next of ["read", "lookup", "submit", "nothing"] as const)
+    it.effect.prop(
+      "L1 a first reply " + when + " the limit never fails or answers a following " + next,
+      draws,
+      (draw) =>
+        Effect.gen(function* () {
+          const { host, a, f, prepared } = yield* room(draw);
+          yield* host.register(prepared);
+          const release = yield* Deferred.make<void>();
+          const seen: string[] = [];
+          const slow: ProjectHost = {
+            ...host,
+            exchange: (binding, op) =>
+              Effect.suspend(() => {
+                seen.push(op._tag);
+                return seen.length === 1 ? Deferred.await(release) : Effect.void;
+              }).pipe(Effect.andThen(host.exchange(binding, op))),
+          };
+          const link = yield* connect(yield* pair(slow), prepared, yield* a.home.signer(prepared));
+          const ended = yield* Effect.forkScoped(Effect.result(link.serve));
+          const first = yield* Effect.forkChild(
+            Effect.result(link.exchange({ _tag: "openRoom", path: "/public" })),
+          );
+          yield* Effect.repeat(Effect.yieldNow, { until: () => seen.length === 1 });
+          if (at === undefined) yield* TestClock.adjust("10 seconds");
+          else {
+            // Both sleeps end on the same tick for `at`. Either answer is right.
+            yield* Effect.forkChild(
+              Effect.andThen(
+                Effect.sleep(Duration.seconds(at)),
+                Deferred.succeed(release, undefined),
+              ),
+            );
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust(Duration.seconds(Math.min(at, 10)));
+          }
+          const one = yield* Fiber.join(first);
+          const answered = { success: { _tag: "openedRoom" } };
+          const gaveUp = { failure: { reason: "temporary" } };
+          if (when === "before") expect(one).toMatchObject(answered);
+          else if (when !== "at") expect(one).toMatchObject(gaveUp);
+          else expect(one).toMatchObject(Result.isSuccess(one) ? answered : gaveUp);
+          const { to } = yield* f.start();
+          const input = { to, local: f.local, message: { work: draw.word } };
+          const read = link.exchange({ _tag: "readPosts", room: "public" });
+          const send = { issuer: prepared.issuer, local: f.local };
+          const request = {
+            read,
+            lookup: link.exchange({ _tag: "lookupPost", room: "public", send }),
+          };
+          // Each kind has its own answer, so a swapped reply shows.
+          const expected = {
+            read: { _tag: "roomPosts", rows: [] },
+            lookup: { _tag: "failed", reason: "denied" },
+            submit: { _tag: "accepted" },
+          };
+          if (next !== "nothing") {
+            const run = () =>
+              Effect.forkChild(
+                Effect.result<unknown, { reason: string }, never>(
+                  next === "submit" ? link.submit(input) : request[next],
+                ),
+              );
+            let two = yield* run();
+            yield* Effect.repeat(Effect.yieldNow, { times: 50 });
+            if (when === "after") yield* TestClock.adjust("1 second");
+            if (when === "never") {
+              yield* TestClock.adjust("10 seconds");
+              if (next === "submit") expect(two.pollUnsafe()).toBeUndefined();
+              else {
+                // Nothing more is sent until the old reply comes, so the
+                // project never ends the connection for a queued request.
+                expect(yield* Fiber.join(two)).toMatchObject(gaveUp);
+                two = yield* run();
+                yield* TestClock.adjust("10 seconds");
+                expect(yield* Fiber.join(two)).toMatchObject(gaveUp);
+              }
+              expect(seen).toEqual(["openRoom"]);
+              yield* Deferred.succeed(release, undefined);
+              if (next !== "submit") two = yield* run();
+            }
+            expect(yield* Fiber.join(two)).toMatchObject({ success: expected[next] });
+            expect(seen).toEqual([
+              "openRoom",
+              { read: "readPosts", lookup: "lookupPost", submit: "submit" }[next],
+            ]);
+          } else yield* TestClock.adjust("5 seconds");
+          expect(ended.pollUnsafe()).toBeUndefined();
+        }).pipe(Effect.scoped),
+      depth,
+    );
+
+for (const wrong of ["ref", "op"] as const)
+  it.effect.prop(
+    "L4 a late reply with another " + wrong + " is refused as trust, never dropped",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { host, a, prepared } = yield* room(draw);
+        yield* host.register(prepared);
+        const release = yield* Deferred.make<void>();
+        let calls = 0;
+        const slow: ProjectHost = {
+          ...host,
+          exchange: (binding, op) =>
+            Effect.suspend(() => (++calls === 1 ? Deferred.await(release) : Effect.void)).pipe(
+              Effect.andThen(host.exchange(binding, op)),
+            ),
+        };
+        const socket = yield* wire(slow, (frame) =>
+          wrong === "ref"
+            ? frame.replace(/"ref":"/u, '"ref":"x')
+            : frame.replace('"path":"/public"', '"path":"/other"'),
+        );
+        const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
+        const ask = Effect.result(link.exchange({ _tag: "openRoom", path: "/public" }));
+        const first = yield* Effect.forkChild(ask);
+        yield* Effect.repeat(Effect.yieldNow, { until: () => calls === 1 });
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Fiber.join(first)).toMatchObject({ failure: { reason: "temporary" } });
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* ask).toMatchObject({ failure: { reason: "trust" } });
+        expect(calls).toBe(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.live("L5 a reply landing at any step around the limit is never lost", () =>
+  Effect.gen(function* () {
+    const { host, a, prepared } = yield* room({ id: 0, word: 0, order: false });
+    yield* host.register(prepared);
+    const signer = yield* a.home.signer(prepared);
+    const outcomes = new Set<string>();
+    for (let steps = 0; steps < 60; steps++) {
+      const release = yield* Deferred.make<void>();
+      const limit = yield* Deferred.make<void>();
+      let calls = 0;
+      const slow: ProjectHost = {
+        ...host,
+        exchange: () =>
+          Effect.suspend(() => (++calls === 1 ? Deferred.await(release) : Effect.void)).pipe(
+            Effect.as({ _tag: "local" } as const),
+          ),
+      };
+      const link = yield* connect(yield* pair(slow), prepared, signer);
+      const clock = yield* Clock.Clock;
+      // The limit ends when the law says so, any number of steps after the reply.
+      const ask = Effect.result(link.exchange({ _tag: "openRoom", path: "/public" })).pipe(
+        Effect.provideService(Scheduler.MaxOpsBeforeYield, 1),
+      );
+      const first = yield* Effect.forkChild(
+        ask.pipe(
+          Effect.provideService(Clock.Clock, { ...clock, sleep: () => Deferred.await(limit) }),
+        ),
+      );
+      yield* Effect.repeat(Effect.yieldNow, { until: () => calls === 1 });
+      yield* Deferred.succeed(release, undefined);
+      if (steps) yield* Effect.repeat(Effect.yieldNow, { times: steps });
+      yield* Deferred.succeed(limit, undefined);
+      outcomes.add((yield* Fiber.join(first))._tag);
+      const next = yield* ask.pipe(Effect.timeoutOption("1 second"));
+      expect(Option.getOrUndefined(next), "after " + steps + " steps").toMatchObject({
+        success: { _tag: "local" },
+      });
+    }
+    // The sweep crosses the limit: some replies are in time and some are late.
+    expect([...outcomes].sort()).toEqual(["Failure", "Success"]);
+  }).pipe(Effect.scoped),
 );
