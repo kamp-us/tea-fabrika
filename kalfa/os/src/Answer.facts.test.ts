@@ -12,6 +12,7 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 const fix = '@t7 fix --notes "rename the flag"';
 const paid = { actions: ["turn"], description: "Start a paid turn." };
+const questionOf = (reply: object) => ("question" in reply ? reply.question : undefined);
 const between = (minimum: number, maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 
@@ -434,9 +435,9 @@ it.effect.prop(
           const blind = yield* hidden(step.name, secret);
           const shown = yield* blind.question(line);
           replies.push(shown);
-          replies.push((yield* blind.answer(line, shown.id) as { question?: unknown }).question);
+          replies.push(questionOf(yield* blind.answer(line, shown.id)));
           // Taken away between the frame and Enter.
-          replies.push((yield* blind.answer(line, open.id) as { question?: unknown }).question);
+          replies.push(questionOf(yield* blind.answer(line, open.id)));
         }
       for (const cost of [
         { payer: "ada", amount: 20, room: "vault" },

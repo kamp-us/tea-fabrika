@@ -337,12 +337,13 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     slot: number,
     event: string,
     commit: string,
-    notes = "",
-    by = noor,
+    notes?: string,
+    by?: typeof noor,
   ) {
     const source = yield* child(owner, slot);
     const key = "say" + ++said;
-    const reply = yield* by.submit(source, key, { _tag: "report", data: { event, commit, notes } });
+    const data = { event, commit, notes: notes ?? "" };
+    const reply = yield* (by ?? noor).submit(source, key, { _tag: "report", data });
     expect(reply._tag).toBe("accepted");
     yield* settle(
       states(owner),
