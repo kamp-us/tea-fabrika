@@ -31,6 +31,7 @@ a new context.
   Permissions (`@kalfa/permissions`) imports the Ledger's error classes and nothing else of it ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)), so it ranks above the Ledger;
   its `/memory` entry point imports no kalfa package.
   Program (`@kalfa/program`) imports no kalfa package in this slice and ranks lowest, beside Source control.
+  Design (`@kalfa/design`) imports no other kalfa package.
   Identity (`@kalfa/identity`) imports the Ledger's error classes and nothing else of it ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)), so it ranks above the Ledger, beside Permissions;
   its `/memory` and `/test` entry points import no kalfa package directly, though `/test` reaches the Ledger's error classes through the core,
   and its `/ledger` entry point imports the Ledger's root by name, which ranks it above the Ledger too.

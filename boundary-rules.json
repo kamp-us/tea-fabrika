@@ -35,6 +35,10 @@
       "imports": ["kalfa-diagnostics", "kalfa-quality"],
       "pure": false
     },
+    "kalfa-design": {
+      "imports": ["kalfa-quality"],
+      "pure": false
+    },
     "kalfa-markdown": {
       "imports": [],
       "pure": false
@@ -187,6 +191,7 @@
     "fabrika/programs/pipeline": "fabrika-program",
     "fabrika/programs/tezgah": "fabrika-program",
     "kalfa/config": "kalfa-config",
+    "kalfa/design": "kalfa-design",
     "kalfa/markdown": "kalfa-markdown",
     "kalfa/records": "kalfa-records",
     "kalfa/quality": "kalfa-quality",

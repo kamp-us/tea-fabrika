@@ -1,11 +1,13 @@
 // T4, the time on the Ledger: over a memory ledger with Identity's admission that holds 100 kept changes, (a) a cold view and (b) a new admission's first
 // admit, inside the ledger's transaction, each take under 1,000 ms, and both numbers are recorded with annotate. It sits alone in its file so noble's one-time
-// setup is part of the number, and its keys and signatures come from Node's own crypto, as T3's do. It runs in memory on every pull request.
+// setup is part of the number, and the curve's memory is off, so both numbers hold every check a new process pays for. Its keys and signatures come from
+// Node's own crypto, as T3's do. It runs in memory on every pull request.
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { vi } from "vitest";
 
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
@@ -14,7 +16,14 @@ import { bodyOf, identityLedger, rawAppend, tagOf } from "./Ledger.test-support.
 import { Membership } from "./Membership.ts";
 import * as MembershipLedger from "./MembershipLedger.ts";
 import { MembershipLog } from "./MembershipLog.ts";
+import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
+
+vi.mock("./internal/proven.ts", async () => {
+  const curve = await import("./internal/ed25519.ts");
+
+  return { isKnownKey: curve.isKey, verifiesOnce: curve.verifies };
+});
 
 /** The line, in milliseconds, on the CI runner, for each of the two numbers: far above what checking 100 changes once costs. */
 const LINE = 1000;
@@ -96,7 +105,7 @@ const history = (): ReadonlyArray<Signed.Signed> => {
   return entries;
 };
 
-// T4. Plant: rebuild from 0 on every admit, with the line lowered to five times the measured number.
+// T4. Plant: rebuild from 0 on every admit. The counts turn red on any machine.
 it.effect(
   "T4 scenario: over a memory ledger holding 100 kept changes, a cold view and a new admission's first admit inside the ledger's transaction each take under 1,000 ms, and both numbers are recorded with annotate",
   ({ annotate }) =>
@@ -106,9 +115,15 @@ it.effect(
       const ledger = yield* Layer.build(identityLedger());
       const remote = Context.get(ledger, RemoteLedger);
 
+      const applied = vi.spyOn(Project.prototype, "apply");
+      yield* Effect.addFinalizer(() => Effect.sync(() => applied.mockRestore()));
+
       for (const entry of entries.slice(0, 100)) {
         yield* rawAppend(remote, entry);
       }
+
+      expect(applied, "each append applies its own change alone").toHaveBeenCalledTimes(99);
+      applied.mockClear();
 
       const log = Context.get(
         yield* Layer.build(
@@ -121,6 +136,8 @@ it.effect(
       const viewStart = performance.now();
       const viewed = yield* membership.view;
       const view = performance.now() - viewStart;
+      expect(applied, "a cold view applies each change once").toHaveBeenCalledTimes(99);
+      applied.mockClear();
 
       const identity = Context.get(
         yield* Layer.build(MembershipLedger.admission),
@@ -140,6 +157,9 @@ it.effect(
         identity.admit(incoming, tx),
       );
       const admit = performance.now() - admitStart;
+      expect(applied, "a first admit applies each change and its own once").toHaveBeenCalledTimes(
+        100,
+      );
 
       yield* Effect.promise(() =>
         annotate(

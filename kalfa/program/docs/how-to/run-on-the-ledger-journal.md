@@ -95,8 +95,8 @@ const watched = kept.pipe(
 Effect.runPromise(Effect.andThen(once, watched)).then(console.log);
 ```
 
-A save the Ledger refuses, such as one past its size limit, ends the process with that refusal as the defect, not
-with `ProgramUnavailable`.
+A save the Ledger refuses, such as one past its size limit by itself, without its checkpoint, ends the process with that
+refusal as the defect, not with `ProgramUnavailable`.
 
 ## Run one process per key
 

@@ -8,8 +8,9 @@
         "$TURBO_ROOT$/pnpm-workspace.yaml",
         "$TURBO_ROOT$/**/turbo.json",
         "$TURBO_ROOT$/**/package.json",
-        "!$TURBO_ROOT$/**/node_modules/**",
-        "!$TURBO_ROOT$/frozen/**"
+        "$TURBO_ROOT$/**/.oxlintrc.json",
+        "$TURBO_ROOT$/fabrika/**/*.tsx",
+        "!$TURBO_ROOT$/**/node_modules/**"
       ]
     }
   }
