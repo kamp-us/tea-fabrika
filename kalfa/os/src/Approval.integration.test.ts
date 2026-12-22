@@ -108,7 +108,7 @@ it.live(
     Effect.gen(function* () {
       if (process.platform !== "linux") return context.skip(skipped);
       const { mini, a, b, install, bin, env, run } = yield* setup;
-      const { origin, projectComputer, laptop, ca } = yield* Effect.promise(async () => {
+      const { origin, projectComputer, ca, ...first } = yield* Effect.promise(async () => {
         await Promise.all([mini, a, b, bin].map((path) => mkdir(path, { mode: 0o700 })));
         const builder = spawn(process.execPath, ["src/build-mini.ts", install], {
           cwd: join(import.meta.dirname, ".."),
@@ -143,6 +143,7 @@ it.live(
         };
         return { origin, projectComputer, laptop: run(a, "up connection.json"), ca };
       });
+      let { laptop } = first;
       const opened = Effect.promise(async () => {
         for (;;) {
           const links = await readFile(join(a, "..", "opened"), "utf8").catch(() => "");
@@ -230,6 +231,38 @@ it.live(
       yield* Effect.promise(async () => {
         await laptop.stop();
         await projectComputer.stop();
+      });
+      expect(laptop.said.at(-1)).toBe('{"state":"stopped"}');
+
+      // Another day, with a shorter wait: setup is asked again and is still finished, and nobody answers.
+      env["KALFA_APPROVAL_WAIT"] = "3 seconds";
+      const next = run(mini, "mini serve");
+      yield* Effect.promise(() => next.until('{"state":"ready"'));
+      laptop = run(a, "up");
+      yield* says("setup finished");
+      const late = yield* check();
+      const fourth = yield* visit(chrome, late.link);
+      yield* heading(fourth.page, "Not approved");
+      expect(yield* Effect.promise(() => fourth.page.locator("main").innerText())).toContain(
+        "Nobody answered in 3 seconds. You can close this page.",
+      );
+      yield* says("not approved · nobody answered in 3 seconds");
+      yield* Effect.promise(async () => {
+        await laptop.stop();
+        // On its own, the same command gives the same answer.
+        const alone = run(a, "passkey");
+        await alone.until("you already have a passkey for mini, added " + date);
+        await next.stop();
+        // The project computer, and a laptop that never held the person's own key, can't add one.
+        const bare = join(b, "..", "bare");
+        await mkdir(join(bare, ".kalfa", "personal"), { recursive: true, mode: 0o700 });
+        await Promise.all(
+          [mini, bare].map((home) =>
+            run(home, "passkey").until(
+              "this computer can't add a passkey · use the one you set up first",
+            ),
+          ),
+        );
       });
       const db = new DatabaseSync(join(mini, ".kalfa-mini", "history.db"), { readOnly: true });
       const count = (stream: string, text: string) =>
