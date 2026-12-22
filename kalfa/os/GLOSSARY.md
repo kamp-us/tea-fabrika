@@ -111,6 +111,11 @@ The project's answer a job took for an argument its start left out, saved once w
 **activation** the answer came from. The job keeps it for life, whatever the project accepts later.
 _Avoid_: cached default, resolved config, snapshot
 
+**Refused age**:
+How a job ends, before any step, when a step asks for fresher answers than the **shortest interval** of the **process** that
+runs now allows. The log names the step, both times and the age to give. A job that has started never ends this way.
+_Avoid_: stale start, timeout, expired
+
 **External installer**:
 The one tool outside the project **computer** for all host changes, including ordinary deployments the project
 authorizes. On this project's existing service, the project owner may approve one exact release to install the
