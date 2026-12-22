@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { Agents } from "@kalfa/agents";
 import { Build, Settings } from "@kalfa/ci";
+import * as ci from "@kalfa/fabrika/ci";
 import {
   Change,
   HumanId,
@@ -183,6 +184,8 @@ export const prepare = Effect.fnUntraced(function* (
     messageBytes?: number,
   ) {
     let trusted: Node.ProjectHost | undefined;
+    let provider: ci.Check["Service"] | undefined;
+    const asked: Parameters<ci.Check["Service"]["call"]>[0][] = [];
     const runner = yield* Node.openWith(
       {
         file,
@@ -195,7 +198,7 @@ export const prepare = Effect.fnUntraced(function* (
       (host) => {
         trusted = host;
         return Effect.gen(function* () {
-          const services = yield* selected.services(
+          const given = yield* selected.services(
             wrap(
               hold
                 ? {
@@ -210,19 +213,35 @@ export const prepare = Effect.fnUntraced(function* (
                 : host,
             ),
           );
+          const real = Context.get(given, ci.Check);
+          provider = real;
+          const services = Context.add(given, ci.Check, {
+            ...real,
+            call: (input) =>
+              Effect.suspend(() => {
+                asked.push(input);
+                return real.call(input);
+              }),
+          });
           const agents = yield* Effect.serviceOption(Agents);
           return Option.isSome(agents) ? Context.add(services, Agents, agents.value) : services;
         });
       },
     );
-    if (!trusted) return yield* Effect.die("installer missing");
+    if (!trusted || !provider) return yield* Effect.die("installer missing");
     const ledger = trusted.ledger;
+    const { call } = provider;
+    /** Hands the provider a check again, as the project host does on a wake. */
+    const hand = (id: typeof Process.Id.Type, input: (typeof asked)[number]) =>
+      call(input).pipe(Effect.provideService(ProcessLedger.Recipient, id));
     const prompt = runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt("/public");
     const { events, published } = publicationsOf(ledger, program, version);
     const at = (stream: string) => (count: number) =>
       ledger.wait(stream, Revision.make(count - 1)).pipe(Effect.andThen(read(ledger, stream)));
     return {
       runner,
+      asked,
+      hand,
       prompt,
       events,
       published,

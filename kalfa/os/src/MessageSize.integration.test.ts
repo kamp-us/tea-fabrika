@@ -229,7 +229,7 @@ it.live(
           port: 0,
         }),
       );
-      const near = words.slice(0, 1_000);
+      const near = words.slice(0, 1_500);
       yield* Effect.scoped(
         Effect.gen(function* () {
           const remote = yield* connectProject(input, a);
@@ -242,7 +242,7 @@ it.live(
       );
 
       // Its own settings file can hold less than the project does.
-      yield* fs.writeFileString(join(home, "kalfa.toml"), "[project]\nmessage-bytes = 500\n");
+      yield* fs.writeFileString(join(home, "kalfa.toml"), "[project]\nmessage-bytes = 1000\n");
       const { posts: smaller } = yield* connectProject(undefined, a);
       const read = yield* smaller.open("/public");
       expect(yield* reasonOf(smaller.submit(read, delivery("less"), near))).toBe("too-large");

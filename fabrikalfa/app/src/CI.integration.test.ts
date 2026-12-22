@@ -686,7 +686,7 @@ for (const [bound, why, printed, least, messageBytes] of [
           Schema.Struct({ data: Schema.Struct({ why: Schema.String }) }),
         )(row?.event);
         const text = data.why;
-        const head = "tests exit " + code + "\n\ntests:\n";
+        const head = "tests exit " + code + "\n\ntests:\n(cut, this is the end)\n";
         expect(text.startsWith(head)).toBe(true);
         expect(log.endsWith(text.slice(head.length))).toBe(true);
         const bytes = Buffer.byteLength(JSON.stringify(text));
@@ -698,38 +698,110 @@ for (const [bound, why, printed, least, messageBytes] of [
     depth,
   );
 
+const LOG = "x".repeat(6_000) + "\nthe last line";
+/** One required job passes, and the other fails with a log longer than the lower limit below. */
+const failing = (code: number) =>
+  Trial.platform({
+    host: { poll: quick, logBytes: 12_000 },
+    job: (name) => ({
+      status: Effect.succeed(Trial.exited(name === jobs[0] ? 0 : code)),
+      stdout: Stream.make(Buffer.from(LOG)),
+    }),
+  });
+
 // Plant: send a saved result as it is, and it is red: the project refuses it on every wake.
 it.effect.prop(
-  "O6 a failed result saved before the project's message limit was lowered is told with its jobs and without their logs",
+  "O6 a failed result saved before the project's message limit was lowered is told with its jobs and the end of its log, and says it was cut",
   inputs,
   ({ commit, code }) =>
     Effect.gen(function* () {
       const f = yield* scene(commit, quick);
-      const machine = Trial.platform({
-        host: { poll: quick, logBytes: 12_000 },
-        job: (name) => ({
-          status: Effect.succeed(Trial.exited(name === jobs[0] ? 0 : code)),
-          stdout: Stream.make(Buffer.from("x".repeat(6_000))),
-        }),
-      });
       const target = yield* Effect.scoped(
         Effect.gen(function* () {
           const app = yield* f.openProject(false, false, true);
           const after = yield* app.begin();
           expect((yield* after.send("check", commit, "saved"))._tag).toBe("accepted");
           yield* f.nextStart;
-          yield* machine.serve(f.db, jobs);
+          yield* failing(code).serve(f.db, jobs);
           expect(JSON.stringify(yield* app.resultsAt(1)).length).toBeGreaterThan(6_000);
           return after.target;
         }),
       );
       const app = yield* f.openProject(false, false, false, undefined, undefined, 4_000);
       const [event] = yield* app.published(target, 1);
-      expect(event?.event).toMatchObject({ name: "failed", data: { why: "tests exit " + code } });
+      expect(event?.event).toMatchObject({
+        name: "failed",
+        data: {
+          why: expect.stringMatching(
+            new RegExp(
+              "^tests exit " + code + "\\n\\n\\(cut, this is the end\\)\\n.*the last line$",
+              "s",
+            ),
+          ),
+        },
+      });
       expect(yield* app.results).toHaveLength(1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
   depth,
 );
+
+// Plant: take a conflict for a failure, and it is red: the same answer is offered at every poll.
+for (const [change, before, after] of [
+  ["lowered", undefined, 4_000],
+  ["raised", 4_000, undefined],
+] as const)
+  it.effect.prop(
+    "O7 an answer taken before the limit was " +
+      change +
+      " is offered once more at most when its check is handed over again",
+    inputs,
+    ({ commit, code }) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        // The result is saved whole, and nothing is answered yet.
+        const target = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject(false, false, true);
+            const a = yield* app.begin();
+            expect((yield* a.send("check", commit, "taken"))._tag).toBe("accepted");
+            yield* f.nextStart;
+            yield* failing(code).serve(f.db, jobs);
+            yield* app.resultsAt(1);
+            return a.target;
+          }),
+        );
+        const input = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject(false, false, false, undefined, before);
+            yield* app.published(target, 1);
+            return app.asked[0]!;
+          }),
+        );
+        let offers = 0;
+        const counted = (host: ProjectHost): ProjectHost => ({
+          ...host,
+          bind: (...args) =>
+            Effect.map(host.bind(...args), (original) => ({
+              ...original,
+              answer: (key, body) =>
+                Effect.suspend(() => {
+                  offers++;
+                  return original.answer(key, body);
+                }),
+            })),
+        });
+        const app = yield* f.openProject(false, false, false, counted, after);
+        yield* app.hand(target.id, input);
+        yield* Effect.sleep(quick).pipe(
+          Effect.repeat({ until: () => offers > 0 }),
+          Effect.timeoutOption("10 seconds"),
+        );
+        yield* Effect.sleep(Duration.times(quick, 20));
+        expect(offers).toBe(1);
+        expect(yield* app.events(target)).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+    depth,
+  );
 
 it.effect.prop(
   "O2 each change of what a waiting answer lacks writes one line of its own",
