@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Context,
@@ -109,10 +110,19 @@ const finished = Effect.fnUntraced(function* (w: World, ask: ReturnType<typeof j
   const rows = yield* ends(w.ledger, w.to.name);
   expect(rows.at(-1)?.type).toBe("released");
   expect((yield* w.submit(line(ask), "prompt", ask))._tag).toBe("ended");
+  // The defect that killed the first life stays on record.
+  expect(rows.find((row) => row.type === "exited")).toMatchObject({
+    body: { reason: { _tag: "defect", class: "Error" } },
+  });
   const lives = rows.filter((row) => row.type === "started");
   // Every step that ran belongs to a life the Ledger admitted before the decision.
-  if (w.seen.after > 0)
-    expect((yield* admitted(w.ledger, w.to.id)).length).toBeGreaterThanOrEqual(w.seen.runs);
+  const allowed = (yield* admitted(w.ledger, w.to.id)).length;
+  if (w.seen.after > 0) expect(allowed).toBeGreaterThanOrEqual(w.seen.runs);
+  // A restart is on record only for a life that was admitted.
+  const restarts = (yield* read(w.ledger, "supervisor/" + w.to.name)).filter(
+    (row) => row.type === "restart",
+  );
+  expect(restarts.length).toBeLessThanOrEqual(Math.max(allowed - 1, 0));
   expect(w.seen.after).toBeLessThanOrEqual(1);
   // No life becomes ready once the job is stopping.
   const stopping = rows.find((row) => row.type === "stopping")!;
@@ -144,9 +154,6 @@ it.effect.prop(
             expect((yield* w.submit(line(ask), "prompt", ask))._tag).toBe("ending");
             const rows = yield* finished(w, ask);
             const runs = w.seen.runs;
-            expect(rows.filter((row) => row.type === "exited")[0]).toMatchObject({
-              body: { reason: { _tag: "defect", class: "Error" } },
-            });
             expect(yield* w.outcome).toBe("interrupted");
             yield* stopHealthy(w);
             yield* w.reopen;
@@ -158,55 +165,66 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "F9 a decision at any Ledger call between a crash and the next step either cancels that life or follows its admission",
-  cases,
-  (draw) =>
-    Effect.gen(function* () {
-      const caller = yield* Effect.context<never>();
-      for (const kind of kinds) {
-        const action = draw.order ? "stop" : "kill";
-        for (let cut = 0; ; cut++) {
-          expect(cut).toBeLessThan(200);
-          let armed = false;
-          let calls = 0;
-          let decide: Effect.Effect<void> = Effect.void;
-          let done = false;
-          const at = Effect.suspend(() => {
-            if (!armed || done || calls++ !== cut) return Effect.void;
-            done = true;
-            return Effect.uninterruptible(decide);
-          });
-          const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, (work) =>
-            Effect.tap(work, () => at),
-          );
-          const ask = job(w.to, action, id());
-          decide = w.submit(line(ask), "prompt", ask).pipe(
-            Effect.map((answer) => expect(answer._tag).toBe("ending")),
-            Effect.orDie,
-            // The caller is not the job. Its write never carries the job's build.
-            Effect.updateContext(() => caller),
-          );
-          w.seen.crashed = Effect.sync(() => {
-            armed = true;
-          });
-          yield* w.send;
-          for (let i = 0; i < 8 && !done && w.seen.runs < 2; i++) {
-            yield* settle;
-            yield* TestClock.adjust("2 seconds");
+for (const kind of kinds)
+  for (const reply of ["at once", "late"])
+    it.effect.prop(
+      `F9 a decision at any Ledger call between a crash and the next step of a ${kind} either cancels that life or follows its admission, its reply ${reply}`,
+      cases,
+      (draw) =>
+        Effect.gen(function* () {
+          const caller = yield* Effect.context<never>();
+          for (let cut = 0; ; cut++) {
+            const action = actions[(cut + Number(draw.order)) % 2]!;
+            expect(cut).toBeLessThan(200);
+            let armed = false;
+            let calls = 0;
+            let decide: Effect.Effect<void> = Effect.void;
+            let done = false;
+            const at = Effect.suspend(() => {
+              if (!armed || done || calls++ !== cut) return Effect.void;
+              done = true;
+              // With a late reply the end can start before the runner knows what its own call did.
+              return Effect.andThen(
+                Effect.uninterruptible(decide),
+                reply === "late" ? settle : Effect.void,
+              );
+            });
+            const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, (work) =>
+              Effect.tap(work, () => at),
+            );
+            const ask = job(w.to, action, id());
+            decide = w.submit(line(ask), "prompt", ask).pipe(
+              Effect.map((answer) => expect(answer._tag).toBe("ending")),
+              Effect.orDie,
+              // The caller is not the job. Its write never carries the job's build.
+              Effect.updateContext(() => caller),
+            );
+            w.seen.crashed = Effect.sync(() => {
+              armed = true;
+            });
+            yield* w.send;
+            for (let i = 0; i < 8 && !done && w.seen.runs < 2; i++) {
+              yield* settle;
+              yield* TestClock.adjust("2 seconds");
+            }
+            if (!done) break;
+            const rows = yield* finished(w, ask);
+            // Only the life that crashed ends on a defect.
+            expect(
+              rows.filter(
+                (row) => row.type === "exited" && JSON.stringify(row.body).includes("defect"),
+              ),
+            ).toHaveLength(1);
+            // A step admitted before the decision may still answer. Any other send was interrupted.
+            expect(w.seen.runs === 2 ? ["answered", "interrupted"] : ["interrupted"]).toContain(
+              yield* w.outcome,
+            );
+            yield* stopHealthy(w);
           }
-          if (!done) break;
-          yield* finished(w, ask);
-          // A step admitted before the decision may still answer. Any other send was interrupted.
-          expect(w.seen.runs === 2 ? ["answered", "interrupted"] : ["interrupted"]).toContain(
-            yield* w.outcome,
-          );
-          yield* stopHealthy(w);
-        }
-      }
-    }).pipe(Effect.scoped),
-  depth,
-);
+        }).pipe(Effect.scoped),
+      // Each run already plays every cut, about 20 live runners.
+      { arbitrary: { runs: runsFor({ fast: 3, full: 4 }) } },
+    );
 
 it.effect.prop(
   "F9 a defect in one ending is reported, that job still ends and other stops go on",
