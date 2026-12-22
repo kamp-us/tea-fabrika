@@ -1,7 +1,7 @@
 import type { ScriptFile } from "@kalfa/fabsh";
 import type { PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
-import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
@@ -92,6 +92,12 @@ interface Options {
   /** The wait to provide. Absent, the runners read `BindingWait` from the caller's context. */
   readonly wait?: Duration.Duration;
   readonly recheck?: Duration.Duration;
+  /** More native programs beside `listener` and `push`, for the scripts to call. */
+  readonly natives?: Parameters<typeof install>[1];
+  /** What a runner's transaction sees in place of its own ledger. */
+  readonly change?: (tx: Transaction) => Transaction;
+  /** Runs when a runner is about to save a default it read, and once it is saved, before the runner hears. A failure loses the write or its reply. */
+  readonly atDefault?: (phase: "before" | "after") => Effect.Effect<void, Unreachable>;
   /** Runs before a runner sends an action, with the target's name. */
   readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
   /** Runs after a runner checked a sender's access to this room. */
@@ -193,6 +199,7 @@ export const world = Effect.fnUntraced(function* (
         },
       }),
     }),
+    ...(options.natives ?? []),
   ]);
   const owned = options.owned || options.guarded;
   // A saved read belongs to who made it, so the host that resumes the plan's sources also reads them first.
@@ -294,15 +301,45 @@ export const world = Effect.fnUntraced(function* (
   );
   let outage: Outage | undefined;
   const struck = yield* Queue.unbounded<true>();
+  class Held extends Error {}
+  /** A runner's transaction, as the bed's options change it. A write that is held back leaves nothing saved. */
+  const transaction: Ledger["Service"]["transaction"] = (body) =>
+    Effect.suspend(() => {
+      let wrote = false;
+      const attempt = (held: boolean) =>
+        p.scripts.ledger.transaction((raw) => {
+          const tx = options.change?.(raw) ?? raw;
+          return body({
+            ...tx,
+            append: (stream, ...rest) => {
+              if (stream === "os/defaults") {
+                if (held) throw new Held();
+                wrote = true;
+              }
+              return tx.append(stream, ...rest);
+            },
+          });
+        });
+      const { atDefault } = options;
+      if (!atDefault) return attempt(false);
+      return attempt(true).pipe(
+        Effect.catchDefect((cause) =>
+          cause instanceof Held
+            ? Effect.andThen(atDefault("before"), attempt(false))
+            : Effect.die(cause),
+        ),
+        Effect.tap(() => (wrote ? atDefault("after") : Effect.void)),
+      );
+    });
   /** The runners' ledger. It fails once with `Unreachable` when an outage is set. */
   const flaky = Ledger.of({
     ...p.scripts.ledger,
     transaction: (body) =>
       Effect.flatMap(ProcessLedger.Recipient, (id) => {
-        if (!outage || outage.id !== id) return p.scripts.ledger.transaction(body);
+        if (!outage || outage.id !== id) return transaction(body);
         if (outage.after > 0) {
           outage = { id, after: outage.after - 1 };
-          return p.scripts.ledger.transaction(body);
+          return transaction(body);
         }
         outage = undefined;
         return Effect.andThen(
@@ -354,6 +391,8 @@ export const world = Effect.fnUntraced(function* (
       Effect.provideService(ScriptHost, {
         ...p.scripts,
         ledger: flaky,
+        permits: (tx, metadata, at) =>
+          options.verify?.(metadata, at) ?? p.scripts.permits(tx, metadata, at),
         verify: (metadata, at) => {
           const answer = options.verify?.(metadata, at);
           return Effect.tap(
@@ -472,11 +511,28 @@ export const world = Effect.fnUntraced(function* (
   });
   const job = Process.Name.make("job" + draw.id);
   let sent = 0;
-  /** Start the job, and send it nothing yet. */
-  const register = Effect.fnUntraced(function* (borrowed: readonly Borrowed[], at = room) {
-    const spec = Result.getOrThrow(plan.spec(job, at, {}, borrowed));
-    const { id } = started(yield* registry.start(spec, { ...installed.call, id: "launch" }));
-    const to = { name: job, id: id!, room: at, computer };
+  /**
+   * Start the job, and send it nothing yet. `args` are its checked arguments and `name` a name of its own. `saved` replaces what its launch
+   * saves as arguments, as nobody's checked start would.
+   */
+  const register = Effect.fnUntraced(function* (
+    borrowed: readonly Borrowed[],
+    at = room,
+    start: { readonly args?: unknown; readonly name?: string; readonly saved?: Schema.Json } = {},
+  ) {
+    const name = Process.Name.make(start.name ?? job);
+    const checked = Result.getOrThrow(plan.spec(name, at, start.args ?? {}, borrowed));
+    const spec =
+      start.saved === undefined
+        ? checked
+        : { ...checked, args: { ...checked.args, args: start.saved } };
+    const { id } = started(
+      yield* registry.start(spec, {
+        ...installed.call,
+        id: "launch" + (start.name === undefined ? "" : "-" + start.name),
+      }),
+    );
+    const to = { name, id: id!, room: at, computer };
     const submit = (message: Schema.Json, by: "guest" | "owner" = "guest") => {
       const local = delivery("send-" + sent++);
       return by === "guest"
@@ -485,8 +541,8 @@ export const world = Effect.fnUntraced(function* (
     };
     return { to, submit, step: (slot: number) => Script.childName(id!, slot) };
   });
-  const launch = (borrowed: readonly Borrowed[], at = room) =>
-    Effect.tap(register(borrowed, at), ({ submit }) => submit(wake));
+  const launch = (...given: Parameters<typeof register>) =>
+    Effect.tap(register(...given), ({ submit }) => submit(wake));
   /** Start the job with these saved args, as an earlier build wrote them, then open the ledger again with this build. */
   const launchSaved = Effect.fnUntraced(function* (borrowed: Schema.Json) {
     const spec = Result.getOrThrow(plan.spec(job, room, {}, []));

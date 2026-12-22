@@ -1,0 +1,39 @@
+{
+  "name": "@kampus/etc",
+  "version": "0.0.0",
+  "private": true,
+  "description": "This project's own programs under /etc, and the settings they answer from.",
+  "type": "module",
+  "exports": {
+    "./config": "./config.fab.ts",
+    "./settings": "./settings.ts"
+  },
+  "scripts": {
+    "test": "vitest run --exclude '**/*.visual.test.*'",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@kalfa/config": "workspace:*",
+    "@kalfa/program": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@kalfa/fabsh": "workspace:*",
+    "@kalfa/identity": "workspace:*",
+    "@kalfa/ledger": "workspace:*",
+    "@kalfa/os": "workspace:*",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "kalfa": {
+    "uses": [
+      "program"
+    ]
+  }
+}

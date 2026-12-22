@@ -943,3 +943,89 @@ it.effect.prop(
     }),
   depth,
 );
+
+// D14, D3 and D11 through a start file. Plants: take the answer or the id from the start's own `Choice.activation`; skip the check of a chosen program's
+// answer at the start.
+it.effect.prop(
+  "D14 property: a start line may leave a default out, and a job reserved under one activation and first asked after the next takes the next one's answer, source and id",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, ledger, member, calls, project } = yield* lab(id, 0, "default");
+      const p = yield* open;
+      const land = name("t7");
+      const answer = (seconds: number, source: "project file" | "start flag") => ({
+        program: "/etc/config",
+        operation: "maxAge",
+        version: version(1),
+        answer: { _tag: "Millis", value: seconds * 1000 },
+        source,
+      });
+      const lines = (...more: string[]) =>
+        [
+          "from . use config",
+          "from /packs/fabrika use land",
+          "from /packs/fabrika/tickets/providers use local",
+          "summon config as config",
+          "summon land as t7",
+          ...more,
+        ].join("\n");
+      const x = yield* p.deploy({ ...file("x", lines()), answers: [answer(10, "start flag")] });
+      expect(x.map((r) => r.status)).toEqual(["started", "started"]);
+      expect(x[1]!.actual).toMatchObject({ activation: "x", launch: { args: {} } });
+      const y = yield* p.deploy({
+        ...file(
+          "y",
+          lines(
+            "summon land --age 45sec as given",
+            "summon land --age 5mni as wrong",
+            "summon local as spare",
+            `summon land ${order ? "--age 45sec " : ""}with { config: @spare } as other`,
+          ),
+        ),
+        answers: [answer(20 + id, "project file")],
+      });
+      expect(y.map((r) => r.status)).toEqual([
+        "running",
+        "running",
+        "started",
+        "refused",
+        "started",
+        "refused",
+      ]);
+      // A program chosen with `with` must answer the default too, also when this line gives a value.
+      expect(y.at(-1)!.reason).toBe("@spare does not answer maxAge, so --age cannot ask for it.");
+      const built = () => calls.filter((call) => Array.isArray(call) && call[0] === "build");
+      const wake = (to: string) =>
+        member.append("inbox/" + to, key("wake-" + to), {
+          type: "message",
+          body: { _tag: "@wake" },
+        });
+      expect(yield* read(ledger, "os/defaults")).toEqual([]);
+      yield* wake(land);
+      yield* until(Effect.sync(() => built().length === 1));
+      expect(built()).toEqual([["build", Duration.seconds(20 + id)]]);
+      const rows = yield* read(ledger, "os/defaults");
+      const job = y[1]!.actual!;
+      expect(rows.map((row) => row.body)).toMatchObject([
+        {
+          request: {
+            from: { name: land, id: job.id, room: job.room },
+            to: { name: "config", id: y[0]!.actual!.id, room: "etc" },
+            program: "/etc/config",
+            version: version(1),
+            operation: "maxAge",
+          },
+          answer: { _tag: "Millis", value: (20 + id) * 1000 },
+          source: "project file",
+          activation: "y",
+        },
+      ]);
+      expect(rows[0]!.metadata).toMatchObject(stamp(project));
+      yield* wake("given");
+      yield* until(Effect.sync(() => built().length === 2));
+      expect(built()[1]).toEqual(["build", Duration.seconds(45)]);
+      expect(yield* read(ledger, "os/defaults")).toHaveLength(1);
+    }),
+  depth,
+);

@@ -5,8 +5,10 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
+import { answer, on, sources, wire } from "./Defaults.test-support.ts";
 import {
   answers,
+  argLines,
   deps,
   help,
   InspectDeps,
@@ -65,6 +67,7 @@ const lab = Effect.fnUntraced(function* (
         checked.push(at);
         return readable();
       }),
+    defaults: () => [],
     ledger: f.ledger,
   };
   /** Run one of the installed programs until it ends, and answer the final event it published. */
@@ -173,5 +176,79 @@ it.effect.prop(
         roles: [{ role: "changes", chosen: { _tag: "process", role: "changes", to: svc } }],
       });
     }).pipe(Effect.scoped),
+  depth,
+);
+
+// D10. Plants: show the current default for a pending one; show the saved row before the job took it; add the file's line to the source.
+it.effect.prop(
+  "D10 property: help shows whom an omitted argument asks, then the value a job took with its safe source, given ones as given and unread ones as pending, and nothing to a reader without access",
+  {
+    ...draws,
+    minutes: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 }))),
+    source: Arbitrary.schema(Schema.Literals(sources)),
+  },
+  ({ minutes, source, ...draw }) =>
+    on(draw, {}, (f) =>
+      Effect.gen(function* () {
+        let readable = true;
+        const { plan } = f;
+        const inspect = answers({
+          select: (name) =>
+            Effect.succeed(
+              name === "land"
+                ? Option.some({
+                    registration: plan.registration,
+                    version: plan.version,
+                    room,
+                    declaration: plan.declaration,
+                    uses: plan.uses,
+                    defaults: plan.defaults,
+                  })
+                : Option.none(),
+            ),
+          defaults: (program, version) =>
+            program === plan.registration && version === plan.version ? plan.defaults : [],
+          canRead: () => Effect.sync(() => readable),
+          ledger: f.ledger,
+        });
+        const shown = Effect.fnUntraced(function* (
+          target: { program: string } | { process: string },
+        ) {
+          const seen = yield* inspect.help(target as Parameters<typeof inspect.help>[0], metadata);
+          if (seen._tag === "refused") return seen.reason;
+          for (const hidden of ["kalfa.toml", "activation", "sender", f.guest.key])
+            expect(JSON.stringify(seen.args)).not.toContain(hidden);
+          return argLines(seen.args);
+        });
+        yield* f.activate("one", [answer(minutes * 60, source)]);
+        expect(yield* shown({ program: "land" })).toEqual([
+          "--age   Duration   asks @config.maxAge if omitted",
+        ]);
+        const job = yield* f.register(f.borrowed);
+        // The project has a value. The job has none yet.
+        expect(yield* shown({ process: job.to.name })).toEqual(["--age   pending @config"]);
+        yield* f.lose;
+        yield* job.submit({ _tag: "@wake" }, "guest");
+        yield* f.saved(job.to, 1);
+        expect(yield* shown({ process: job.to.name })).toEqual(["--age   pending @config"]);
+        yield* f.regain;
+        yield* job.submit({ _tag: "@wake" }, "guest");
+        expect(yield* f.settled(job.to)).toBe("started");
+        yield* f.activate("two", [answer(7, "start flag")]);
+        const line = `--age   ${minutes}min   @config · ${source} at launch`;
+        expect(yield* shown({ process: job.to.name })).toEqual([line]);
+        const given = yield* f.launch(f.borrowed, undefined, {
+          name: "given",
+          saved: { age: wire(minutes * 60 + 1) },
+        });
+        expect(yield* f.settled(given.to)).toBe("started");
+        expect(yield* shown({ process: given.to.name })).toEqual([
+          `--age   ${minutes * 60 + 1}sec   given at launch`,
+        ]);
+        readable = false;
+        for (const target of [{ program: "land" }, { process: job.to.name }])
+          expect(yield* shown(target)).toBe("denied");
+      }),
+    ),
   depth,
 );

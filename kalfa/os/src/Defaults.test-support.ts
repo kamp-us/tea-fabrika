@@ -1,0 +1,216 @@
+import { EntryId } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Duration, Effect, Logger, Schema } from "effect";
+
+import { blank, world } from "./Bindings.test-support.ts";
+import { native, version } from "./Pack.test-support.ts";
+import { read } from "./Send.test-support.ts";
+import type { Answers } from "./StartLedger.ts";
+import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
+
+type World = Effect.Success<ReturnType<typeof world>>;
+type Draw = Parameters<typeof world>[0];
+type Options = NonNullable<Parameters<typeof world>[1]>;
+export const wait = Duration.seconds(30);
+export const recheck = Duration.seconds(8);
+export const wake = { _tag: "@wake" } as const;
+
+/** The operation `@config` serves in this bed. */
+export const operation = "maxAge";
+export const registration = "/etc/config";
+/** The version of `/etc/config` the scripts were checked with, and a later one. */
+export const A = version(9);
+export const B = version(10);
+export const sources = [
+  "start flag",
+  "project environment",
+  "project file",
+  "declared default",
+] as const;
+type Source = (typeof sources)[number];
+/** How a duration is saved. */
+export const wire = (seconds: number) => ({ _tag: "Millis", value: seconds * 1000 });
+export const answer = (
+  seconds: number,
+  source: Source = "project file",
+  at: typeof A = A,
+): Answers[number] => ({
+  program: registration,
+  operation,
+  version: at,
+  answer: wire(seconds),
+  source,
+});
+
+const maxAge = {
+  operation,
+  version: "1",
+  input: Schema.Struct({}),
+  answer: Schema.Duration,
+  events: {},
+};
+const files = {
+  land: `use @config
+from . use build
+inputs go b.go
+args --age = @config.maxAge
+build --age $age as b`,
+  // Three callers of `land`: one leaves its age out twice, one passes its own, and one reads first and passes that.
+  pair: `from . use land
+land as one
+land as two`,
+  given: `from . use land
+land --age 45sec as one`,
+  passes: `use @config
+from . use land
+args --age = @config.maxAge
+land --age $age as one`,
+};
+export type Script = keyof typeof files;
+
+/** A project with `/etc/config` in a room of its own, which the guest may use until their grant goes. */
+const bed = Effect.fnUntraced(function* (
+  draw: Draw,
+  options: Options & { readonly root?: Script } = {},
+) {
+  const { root = "land", ...rest } = options;
+  /** The numbers each `build` was sent. */
+  const heard: number[] = [];
+  const build = Program.make("build", {
+    ...blank,
+    args: { age: Schema.Duration },
+    inputs: { go: Schema.Struct({ n: Schema.Int }).annotate({ actions: [] }) },
+  });
+  const configs = [0, 1].map((at) => {
+    const declaration = Program.make("config", {
+      ...blank,
+      inputs: { note: Schema.Struct({ at: Schema.Literal(at) }).annotate({ actions: [] }) },
+      provides: [maxAge],
+    });
+    const implementation = Program.implement(declaration, { inputs: { note: () => Effect.void } });
+    return Effect.runSync(
+      Effect.fromResult(Program.bind({ declaration, implementation }, { name: registration })),
+    );
+  });
+  const f: World = yield* world(draw, {
+    wait,
+    recheck,
+    owned: true,
+    natives: [
+      native("build", {
+        declaration: build,
+        implementation: Program.implement(build, {
+          inputs: { go: ({ n }) => Effect.sync(() => void heard.push(n)) },
+        }),
+      }),
+    ],
+    scripts: { root, files, actors: { config: 0 } },
+    extra: {
+      programs: configs,
+      declared: configs.map(
+        (program) => [registration, Program.binding(program).declaration!] as const,
+      ),
+      services: Context.empty(),
+    },
+    ...rest,
+  });
+  yield* f.add("public", f.room, f.name, "own");
+  yield* f.setup(f.room);
+  const grant = (type: "Write" | "Delete") =>
+    Effect.orDie(Effect.asVoid(f.grant(f.room, "user", f.them, type)));
+  yield* grant("Write");
+  /** Start `@config` at a version, in its room. */
+  const config = (at: typeof A = A) => f.start("config", configs[at === A ? 0 : 1], f.room);
+  const service = yield* config();
+  const borrowed = [{ _tag: "process", role: "config", to: service }] as const;
+  const project = { _tag: "project", project: f.project, place: f.computer } as const;
+  const startup = yield* openStartup.pipe(
+    Effect.provideService(StartupHost, {
+      computer: project,
+      root: f.root,
+      ledger: f.ledger,
+      installation: yield* prepareStartup({
+        packs: [],
+        changes: [],
+        direct: [],
+        restart: ProcessLedger.restartAfter([]),
+      }),
+      // Nothing here is started from the start file. The jobs run on the bed's own registry.
+      registry: () => Effect.succeed({} as never),
+      contracts: new Map(),
+      available: () => true,
+      authorize: () => true,
+      grants: () => true,
+      supply: () => undefined,
+    }),
+  );
+  /** Accept a start file with these answers. Absent, the file is accepted with none. */
+  const activate = (request: string, answers?: Answers) =>
+    startup.deploy({
+      request: EntryId.make(request),
+      deploy: request,
+      source: "",
+      ...(answers && { answers }),
+    });
+  /** The saved defaults, oldest first. */
+  const pins = Effect.map(read(f.ledger, "os/defaults"), (rows) => rows.map((row) => row.body));
+  /** What the first step of this job was started with, one item for each start of it. */
+  const ages = (id: typeof Process.Id.Type, slot = 0) =>
+    Effect.map(f.rows(Process.Name.make("flow/" + id + "/" + slot)), (rows) =>
+      rows.flatMap((row) => {
+        const { args } = row.body as { readonly args?: { readonly age?: unknown } };
+        return row.type === "starting" ? [args?.age] : [];
+      }),
+    );
+  /** Wait for a job's first step, or answer how it failed to come: the job's end, or no movement at all. */
+  const settled = (
+    to: { readonly name: typeof Process.Name.Type; readonly id: string },
+    slot = 0,
+  ) =>
+    Effect.raceFirst(
+      Effect.as(f.child(Process.Name.make("flow/" + to.id + "/" + slot)), "started"),
+      Effect.raceFirst(
+        Effect.as(f.released(to.name), "ended"),
+        Effect.as(
+          Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000))),
+          "stuck",
+        ),
+      ),
+    );
+  return {
+    ...f,
+    config,
+    service,
+    borrowed,
+    activate,
+    pins,
+    ages,
+    settled,
+    heard,
+    /** End the guest's use of the room `@config` runs in, and give it back. */
+    lose: grant("Delete"),
+    regain: grant("Write"),
+  };
+});
+export type Bed = Effect.Success<ReturnType<typeof bed>> & {
+  /** Every line the host logged about a default. */
+  readonly told: readonly string[];
+};
+/** Run one law on a bed of its own. */
+export const on = <A, E, R>(
+  draw: Draw,
+  options: Parameters<typeof bed>[1],
+  law: (f: Bed) => Effect.Effect<A, E, R>,
+) => {
+  const told: string[] = [];
+  const logger = Logger.map(Logger.formatStructured, ({ message }) => {
+    const text = Array.isArray(message) ? message.join(" ") : String(message);
+    if (text.includes("--")) told.push(text);
+  });
+  return bed(draw, options).pipe(
+    Effect.flatMap((f) => law({ ...f, told })),
+    Effect.provide(Logger.layer([logger])),
+    Effect.scoped,
+  );
+};

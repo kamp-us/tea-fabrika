@@ -39,6 +39,12 @@
       "imports": ["kalfa-program"]
     },
     {
+      "name": "project-etc",
+      "layer": 2,
+      "paths": [".kalfa/etc"],
+      "imports": ["kalfa-program", "kalfa-config"]
+    },
+    {
       "name": "kalfa-fabsh",
       "layer": 1,
       "paths": ["kalfa/fabsh/src"],
@@ -270,6 +276,7 @@
     "kalfa/github/src",
     "kalfa/identity/src",
     "kalfa/kernel/src",
+    ".kalfa/etc",
     ".kalfa/packs/fabrika",
     "kalfa/fabsh/src",
     "kalfa/ledger/src",
