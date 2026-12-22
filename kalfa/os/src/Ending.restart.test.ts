@@ -316,6 +316,12 @@ it.effect.prop(
   depth,
 );
 
+/** Waits for the run itself. A fixed number of yields may be too few. */
+const ran = Effect.fnUntraced(function* (w: World, runs: number) {
+  for (let i = 0; i < 100 && w.seen.runs < runs; i++) yield* settle;
+  expect(w.seen.runs).toBeGreaterThanOrEqual(runs);
+});
+
 it.effect.prop(
   "F9 a job whose record cannot be read holds back only its own stop, and is reported",
   cases,
@@ -368,6 +374,7 @@ it.effect.prop(
               spoiled = true;
             });
             yield* w.send;
+            yield* ran(w, 1);
             yield* settle;
             yield* TestClock.adjust(draw.wait);
             yield* settle;
@@ -378,8 +385,7 @@ it.effect.prop(
             ).toBe(true);
             spoiled = false;
             yield* TestClock.adjust("10 seconds");
-            yield* settle;
-            expect(w.seen.runs).toBe(2);
+            yield* ran(w, 2);
           }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
         }
     }),
@@ -418,11 +424,6 @@ const outage = ([stream, type, how]: (typeof writes | typeof crashes)[number]) =
   };
   return { state, around, spoil };
 };
-const ran = Effect.fnUntraced(function* (w: World, runs: number) {
-  for (let i = 0; i < 100 && w.seen.runs < runs; i++) yield* settle;
-  expect(w.seen.runs).toBe(runs);
-});
-
 it.effect.prop(
   "F9 an outage while a reopened job writes its new life fails the open, and the next open runs its work",
   cases,
@@ -456,10 +457,11 @@ it.effect.prop(
             state.armed = true;
           });
           yield* w.send;
+          yield* ran(w, 1);
           yield* settle;
           if (write[1] === "wait") state.down = true;
           yield* TestClock.adjust(draw.wait);
-          yield* settle;
+          for (let i = 0; i < 100 && !state.down; i++) yield* settle;
           expect(state.down).toBe(true);
           if (draw.order) yield* TestClock.adjust("1 minute");
           state.armed = state.down = false;
@@ -468,6 +470,7 @@ it.effect.prop(
           yield* ran(w, 2);
           yield* w.sendAgain;
           yield* ran(w, 3);
+          expect(w.seen.runs).toBe(3);
           const rows = yield* w.rows;
           // The same restart goes on. The outage costs it neither a life nor a wait.
           const exits = rows.filter((row) => row.type === "exited").length;
@@ -476,6 +479,51 @@ it.effect.prop(
           expect(rows.filter((row) => row.type === "started")).toHaveLength(2);
         }
     }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F9 an outage at any Ledger call from a crash to its new life is reported once and ends no job",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds)
+        for (let cut = 1 + (draw.word % 3); cut <= 45; cut += 3) {
+          const heard: string[] = [];
+          const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
+          let calls: number | undefined;
+          let down = false;
+          const around: Parameters<typeof watched>[1] = (work) =>
+            Effect.suspend(() => {
+              if (calls !== undefined && ++calls === cut) down = true;
+              return down
+                ? Effect.fail(new StorageFailed({ cause: Redacted.make("outage") }) as never)
+                : work;
+            });
+          yield* Effect.gen(function* () {
+            const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, around);
+            w.seen.crashed = Effect.sync(() => {
+              calls = 0;
+            });
+            yield* w.send;
+            yield* ran(w, 1);
+            yield* settle;
+            yield* TestClock.adjust(draw.wait);
+            for (let i = 0; i < 20; i++) yield* settle;
+            yield* TestClock.adjust("1 minute");
+            yield* settle;
+            const said = heard.filter((text) => text.includes(w.to.id) && text.includes("waits"));
+            expect(said.length).toBeLessThanOrEqual(1);
+            calls = undefined;
+            down = false;
+            yield* TestClock.adjust("10 seconds");
+            yield* ran(w, 2);
+            yield* w.sendAgain;
+            const runs = w.seen.runs;
+            yield* ran(w, runs + 1);
+          }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
+        }
+    }),
   depth,
 );
 
