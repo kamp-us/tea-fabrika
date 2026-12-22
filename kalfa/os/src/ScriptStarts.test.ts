@@ -52,6 +52,18 @@ const shows = Effect.fnUntraced(function* (
 const draft = (tab: Tab) => shows(tab, "the draft", (last) => last.includes("> draft"));
 const printed = (tab: Tab, count: number) =>
   shows(tab, `start line ${count}`, () => startLines(tab.log).length >= count);
+/**
+ * Wait until a script's first step runs. A prompt can print the script's start before that. A question to end the job is about the work it would
+ * end, so when the step starts under an open question, that question is void: it is asked again, and an answer to the old one ends nothing.
+ */
+const begun = (ledger: Ledger["Service"], { id }: { readonly id: string }) =>
+  comes(
+    "the first step of job " + id,
+    Effect.map(
+      read(ledger, "processes/flow/" + id + "/0"),
+      Option.liftPredicate((rows) => rows.some((row) => row.type === "started")),
+    ),
+  );
 const close = (tab: Tab) => Effect.andThen(tab.end, Fiber.join(tab.fiber));
 
 it.effect.prop(
@@ -108,11 +120,7 @@ it.effect.prop(
       const job = yield* f.job(name);
       yield* tab.wake();
       yield* printed(tab, 1);
-      // The prompt can print the start before the script has started its step. The question names a step once its start is saved, and the
-      // script looks at the step only once it has started.
-      yield* Effect.repeat(read(f.ledger, "processes/flow/" + job.id + "/0"), {
-        until: (rows) => rows.some((row) => row.type === "started"),
-      });
+      yield* begun(f.ledger, job);
       yield* submit(tab, `${action} @${name}`);
       // A line that arrives under an open question clears it, and a later frame draws it again.
       const asked = shows(tab, "the question", (last) =>
@@ -187,6 +195,7 @@ it.effect.prop(
       const first = yield* f.job(name);
       yield* tab.wake();
       yield* printed(tab, 2);
+      yield* begun(f.ledger, first);
       yield* submit(tab, `${action} @${name}`);
       yield* shows(tab, "the question", (last) => last.includes(`? Tab  ${action} @${name} --yes`));
       yield* tab.send(key("tab"), enter);
