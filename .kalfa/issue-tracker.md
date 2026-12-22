@@ -6,7 +6,7 @@ Every ticket here is a GitHub issue. Use `gh api` and REST for issue operations 
 
 - **References.** Use the ticket's real title as the link text and its full URL as the target. Across sessions use a full URL or `owner/repo#n`, never a bare number. A ticket is one a member filed on the tracker. Read its state from that repo before calling it closed.
 - **Progress and findings.** For build work post 2 to 5 plain lines with full URLs at step start, on a finding, when blocked and when done. The lead files a separate ticket for a fault outside the task, with proof, the same day. One already on main follows [Faults after merge](#faults-after-merge). A session answering a lane records its own call and confidence on the ticket. Never attribute that call to the owner.
-- **Create an issue**: write the body to a file, then `gh api 'repos/{owner}/{repo}/issues' -f title="..." -F body=@body.md`. Add `-f 'labels[]=<label>'` once per label. It answers the new issue's JSON; `--jq .number` gives its number.
+- **Create an issue**: write the body to a file, then `gh api 'repos/{owner}/{repo}/issues' -f title="..." -F body=@body.md`. Add `-f 'labels[]=<label>'` once per label. It answers the new issue's JSON; `--jq .number` gives its number. Set its [milestone](#milestones) if its work has one.
 - **Read an issue** with `gh api 'repos/{owner}/{repo}/issues/<number>' --jq '{number, title, body, state, author_association, assignees: [.assignees[].login], issue_dependencies_summary, sub_issues_summary, labels: [.labels[].name]}'`, and its comments with `gh api 'repos/{owner}/{repo}/issues/<number>/comments?per_page=100&page=1' --jq '[.[] | {id, body, html_url, author_association, created_at}]'`. Before working a ticket, read the whole body and all comments. Read subsequent pages while a page holds 100 rows.
 - **Read a parent or children.** Use `gh api 'repos/{owner}/{repo}/issues/<n>/parent'` for a parent and `gh api 'repos/{owner}/{repo}/issues/<n>/sub_issues?per_page=100&page=1'` for children. Check subsequent pages. Where these links are unavailable, follow the parent reference in the child. For a map use its task list. For a spec, check open tickets for that exact parent reference.
 - **List issues** with `gh api 'repos/{owner}/{repo}/issues?state=open&labels=<label>&per_page=100&page=1' --jq '{count: length, issues: [.[] | select(.pull_request | not) | {number, title, state, html_url, sub_issues_summary}]}'`. Read the next page whenever the unfiltered count is 100, even if filtering out pull requests left fewer issues. Apply this rule to every list, including comments, children and blockers.
@@ -22,13 +22,14 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 
 ## Milestones
 
-A parent holds at most 100 sub-issues, and blockers miss follow-ups. So each spec being delivered has one open milestone, linked on the spec: the whole set of its tickets. Parent links and blockers stay as they are.
+A parent holds at most 100 sub-issues, and blockers miss follow-ups. So each spec being delivered has one open milestone, set on the spec too: the whole set of its tickets. Parent links and blockers stay as they are.
 
-- **Set it when you file or adopt a ticket of that work**, split tickets, follow-ups and corrections included: add `-F milestone=<number>` to **Create an issue**, or `gh api -X PATCH 'repos/{owner}/{repo}/issues/<n>' -F milestone=<number>`. Read it back with `--jq .milestone.title`. A sub-issue link that GitHub refuses at the limit becomes the parent reference in the body.
+- **Create it** when delivery starts and the spec has none: `gh api 'repos/{owner}/{repo}/milestones' -f title="<name>" --jq .number`, then set it on the spec. Read a spec's number with `gh api 'repos/{owner}/{repo}/issues/<spec>' --jq .milestone.number`.
+- **Set it when you file or adopt a ticket of that work**, with split tickets, corrections and the follow-ups that belong: add `-F milestone=<number>` to **Create an issue**, or `gh api -X PATCH 'repos/{owner}/{repo}/issues/<n>' -F milestone=<number>`. Read it back with `--jq .milestone.title`. A sub-issue link that GitHub refuses at the limit becomes the parent reference in the body.
 - **Find work** with `gh api 'repos/{owner}/{repo}/issues?milestone=<number>&state=open&per_page=100&page=1'`, and follow the blockers of what it lists.
 - **What belongs.** A ticket belongs when the spec needs it, or when it corrects what one of its tickets built. A mention, or work for after the spec, does not. A prerequisite of another effort stays with that effort, and the spec links it. Before you move a ticket out of another milestone, ask that milestone's owner.
 - **Reconcile hourly**, inside the [audit](#faults-after-merge): compare the milestone with the spec, its children, linked tickets, blockers, the log and each issue filed or changed since the last pass. Add a clear omission, send an unclear one to its owner, and give each open ticket an owner or a next step. Log what changed on the log.
-- **Done** means every ticket in it is closed, or its deferral is accepted and written down.
+- **Done** means every ticket in it is closed or has an accepted, written deferral, every outside prerequisite is met, and the spec's proofs have passed.
 
 ## Handoffs
 
@@ -96,7 +97,7 @@ For a fault in merged work. A red full run on main is an [incident](#incidents).
 - **Own.** Reproduce it on current main. Search the log, open tickets and open pull requests for the same cause, and add to what exists. Record the original pull request, the affected caller, the failure or broken decision, and the smallest check that shows it. The chief whose team found it owns it until one receiving chief acknowledges it there.
 - **Correct.** The owning chief links one ticket, in the work's [milestone](#milestones), and one fresh lead to the original pull request and the log. The lead sees a regression test fail on main, makes the smallest correction, reruns the affected callers, and lands it through review and the queue. Hold only work that would spread the fault.
 - **Close.** The correction's pull request says `Part of`, since its merge does not finish the ticket. The owning chief sees the original failing case pass on main with the correction in it, links the result and the prevention step that missed the fault, then closes. If it still fails, the ticket stays open. Close a mistaken alarm with the evidence against it.
-- **Audit hourly.** One chief, named on the log, compares what every chief merged or queued with its decisions, inside the hourly check that chief already runs. Start from the main commit the last audit recorded. Add new evidence to an existing finding. Post new findings and the new end commit on the log.
+- **Audit hourly.** One chief, named on the log, compares what every chief merged or queued with its decisions, inside the hourly check that chief already runs. Start from the main commit the last audit recorded. Add new evidence to an existing finding. Post new findings and the new end commit on the log. Then reconcile the [milestone](#milestones).
 
 ## Pull requests as a triage surface
 
