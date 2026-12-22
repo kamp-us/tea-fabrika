@@ -35,7 +35,7 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-// Plants: answer for every room with the home's gate, or open the home in `localDoor`, which mail from others also uses.
+// Plants: let the new door open the home for any sender, answer for every room with the home's gate, or open the home in `localDoor`, which mail from others also uses.
 it.live("J2 a joined laptop's home opens for its own person alone, and other rooms as before", () =>
   Effect.gen(function* () {
     const { f, binding, runner, calls, ledger } = yield* joined(draw);
@@ -52,9 +52,12 @@ it.live("J2 a joined laptop's home opens for its own person alone, and other roo
       name: AgentName.make("helper"),
       actsFor: sender.actsFor,
     });
-    const other = Sender.cases.computer.make({ key: sender.key, actsFor: HumanId.make("other") });
+    const stranger = Sender.cases.computer.make({
+      key: sender.key,
+      actsFor: HumanId.make("other"),
+    });
     // Mail that comes in is checked at the door of its own senders, which never opens a home.
-    for (const chain of [[sender], [agent, sender], [other]] as const) {
+    for (const chain of [[sender], [agent, sender], [stranger]] as const) {
       const door = localDoor(f.project, place, chain);
       expect((yield* state(door))._tag).toBe("Failure");
       const { gate } = yield* at(door);
@@ -67,5 +70,13 @@ it.live("J2 a joined laptop's home opens for its own person alone, and other roo
     expect(Result.isSuccess(gate.check("public", "use"))).toBe(true);
     for (const room of ["homes", "nowhere"])
       expect(Result.isFailure(gate.check(room, "read"))).toBe(true);
+    // The same laptop, opened for an agent of the same person: its prompt's own door keeps the home shut.
+    const other = yield* joined(draw, "helper");
+    const shut = yield* other.ledger
+      .transaction((tx) => other.calls.door(tx))
+      .pipe(Effect.flatMap(Effect.fromResult));
+    for (const room of ["home", "home-bin"])
+      for (const action of ["read", "write", "use"] as const)
+        expect(Result.isFailure(shut.gate.check(room, action)), room + " " + action).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

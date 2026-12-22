@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
+import { AgentId, AgentName, Sender } from "@kalfa/identity";
 import type { Ledger } from "@kalfa/ledger";
 import { Context, Effect, FileSystem, Scope } from "effect";
 
@@ -15,7 +16,11 @@ import { place, wire } from "./Routing.test-support.ts";
  * A project host and a laptop that joined it. The laptop is the installed personal runner with its own history file, and its
  * prompt has the door and the connection that `Mini.ts` gives it. Only the wire is in memory.
  */
-export const joined = Effect.fnUntraced(function* (draw: Parameters<typeof setupOwner>[0]) {
+export const joined = Effect.fnUntraced(function* (
+  draw: Parameters<typeof setupOwner>[0],
+  /** Opens the laptop for this agent of its person, in front of the laptop itself. */
+  helper?: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* Effect.flatMap(fs.makeTempDirectoryScoped(), (path) =>
     Effect.promise(() => realpath(path)),
@@ -39,13 +44,19 @@ export const joined = Effect.fnUntraced(function* (draw: Parameters<typeof setup
     }),
   );
   const { sender } = binding;
+  const agent = Sender.cases.agent.make({
+    id: AgentId.make(helper ?? "none"),
+    name: AgentName.make(helper ?? "none"),
+    actsFor: sender.actsFor,
+  });
+  const senders = helper ? ([agent, sender] as const) : ([sender] as const);
   let ledger: Ledger["Service"];
   const runner = yield* openWith(
     {
       computer: Computer.cases.personal.make({ project: f.project, place, owner: sender.actsFor }),
       file: join(home, "history.db"),
       programs: [],
-      senders: [sender],
+      senders,
     },
     (opened) => {
       ledger = opened.ledger;
