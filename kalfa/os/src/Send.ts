@@ -466,10 +466,9 @@ export function commands(
     // The prompt may be browsing a read-only pack. Use belongs to the actual
     // recipient at admission and to the shared room at its first claim.
     if (!same(checked.room)) return false;
-    const starts = Schema.is(Schema.Struct({ start: Schema.Json }))(checked.message);
     for (const { to, registration, version } of checked.endpoints) {
-      // A start uses the services its `with` names. An edge only names its ends.
-      if (starts && Result.isFailure(state.gate.check(to.room, "use"))) return false;
+      // A start uses the services its `with` names, and an edge its ends.
+      if (Result.isFailure(state.gate.check(to.room, "use"))) return false;
       const actor = current(tx, to);
       if (!actor || actor.holder.program !== registration || actor.holder.version !== version)
         return false;

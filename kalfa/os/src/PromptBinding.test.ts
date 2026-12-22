@@ -114,9 +114,9 @@ it.effect.prop(
   depth,
 );
 
-// I4. Plants: leave the service's room out of admission, or ask the same of an edge's ends, and this is red.
+// I4. Plant: leave the service's room out of admission, and this is red.
 it.effect.prop(
-  "I4 property: a sender who may not use the service's room is refused before anything is saved, and an edge needs no such use",
+  "I4 property: a sender who may not use the service's room is refused before anything is saved, and an edge to a service outside the room is not supported",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -131,7 +131,10 @@ it.effect.prop(
         fault: { code: "denied" },
       });
       expect(yield* f.sends).toEqual([]);
-      status(yield* p.line("@chosen: ready -> @chosen.go"), "accepted");
+      expect(yield* p.line("@chosen: ready -> @chosen.go")).toMatchObject({
+        _tag: "refused",
+        fault: { code: "unsupported" },
+      });
       yield* f.grant(at, "user");
       status(yield* p.line(line(f.role, "chosen")), "accepted");
     }).pipe(Effect.scoped),
