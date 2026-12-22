@@ -41,12 +41,16 @@ const reason = { _tag: "defect", class: "Bad" };
 /** One started job. The process facts are written by hand, so that every kind gets the same history:
  * this package's local registry starts no hosted job. The journal is a real run's, cut after an
  * answer was saved and before it was applied. */
-const begun = Effect.fnUntraced(function* (n: number, { name: at, start }: (typeof kinds)[number]) {
-  const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
+const begun = Effect.fnUntraced(function* (
+  n: number,
+  { name: at, start }: (typeof kinds)[number],
+  shared?: Ledger["Service"],
+) {
+  const ledger = shared ?? (yield* Ledger.pipe(Effect.provide(Memory.layer())));
   const name = Process.Name.make(at);
   const id = Process.Id.make(crypto.randomUUID());
   const owner = Process.Id.make(crypto.randomUUID());
-  const pid = Process.Pid.make("pid" + n);
+  const pid = Process.Pid.make("pid" + id);
   const journal = name + "#" + id;
   const opened = yield* Effect.flatMap(Journal, (all) => all.open(journal)).pipe(
     Effect.provide(JournalLedger.layer()),
@@ -55,8 +59,8 @@ const begun = Effect.fnUntraced(function* (n: number, { name: at, start }: (type
   yield* live(program(), stopped(opened, "step_ok", true), [{ _tag: "go", data: n } as const]);
   const parent = { process: "parent", id: owner, pid: "parent" };
   const life = { process: name, id, journal, parent, program: "task", place: "test" };
-  const append = (type: string, data: Schema.JsonObject, key = type) =>
-    ledger.append(ProcessLedger.streamOf(name), EntryId.make(key), {
+  const append = (type: string, data: Schema.JsonObject, key = "") =>
+    ledger.append(ProcessLedger.streamOf(name), EntryId.make(type + key + ":" + id), {
       type,
       body: { _tag: type, ...data },
     });
@@ -77,8 +81,9 @@ const begun = Effect.fnUntraced(function* (n: number, { name: at, start }: (type
     released: { process: name, id },
   };
   return {
+    ledger,
     save: (type: Fact) => append(type, bodies[type]),
-    restart: append("started", { ...life, pid: "next" }, "started:next"),
+    restart: append("started", { ...life, pid: "next" }, ":next"),
     seen: ledger
       .transaction((tx) => ({
         read: ProcessLedger.observation(
@@ -174,6 +179,39 @@ it.effect.prop(
         expect(Option.isSome(yield* seen), one.kind).toBe(true);
         yield* restart;
         expect(yield* seen, one.kind).toEqual(Option.none());
+      }
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 12 } },
+);
+
+// A takeover frees the name before the old job is released. A cut between the two lets the next job
+// start first, and the hosted registry then finishes the old release.
+it.effect.prop(
+  "S7 a late release ends the job it names, and never the next job of that name",
+  { n: between(1, 999) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      for (const one of kinds) {
+        const { kind } = one;
+        const old = yield* begun(n, one);
+        yield* old.save("taken_over");
+        const next = yield* begun(n + 1, one, old.ledger);
+        expect(yield* old.seen, kind).toEqual(Option.none());
+        yield* old.save("released");
+        const over = {
+          exited: true,
+          events: [tick(n), { _tag: "ended", reason: { _tag: "shutdown" } }],
+        };
+        expect(Option.getOrThrow(yield* old.seen), kind).toEqual(over);
+        // The next job is live. It would still apply its own saved answer.
+        expect(yield* next.seen, kind).toEqual(Option.none());
+        for (const fact of ["exited", "ended", "closing", "released"] as const)
+          yield* next.save(fact);
+        expect(Option.getOrThrow(yield* next.seen), kind).toEqual({
+          exited: true,
+          events: [tick(n + 1), { _tag: "ended", reason }],
+        });
+        expect(Option.getOrThrow(yield* old.seen), kind).toEqual(over);
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 12 } },

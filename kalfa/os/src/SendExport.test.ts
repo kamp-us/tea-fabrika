@@ -437,7 +437,7 @@ for (const role of ["flow", "root"] as const)
             });
         yield* f.end(to, "stop");
         const rows = yield* read(f.ledger, stream);
-        // The stop itself is saved in one step with its "stopping" entry, so that one is never lost.
+        // A local stop is saved in one step with its "stopping" entry, so that one is never lost.
         for (const missing of [undefined, ...rows.filter((row) => row.type !== "stopping")]) {
           const kept = rows.filter((row) => row !== missing);
           const has = (type: string) => kept.some((row) => row.type === type);
@@ -445,7 +445,8 @@ for (const role of ["flow", "root"] as const)
           const ps = yield* f.reader([f.guest], saved(f.ledger, stream, kept.map(versioned)));
           const label = "without " + missing?.type + " " + missing?.revision;
           if (!has("starting") || !has("started")) {
-            // Nothing proves that this job ever ran, so there is no file and no claim about it.
+            // Nothing proves that this job ever ran, so there is no file and no claim about it. A send
+            // is accepted only after both entries, so no reader meets this in a sound history.
             expect((yield* Effect.exit(reader.files()))._tag, label).toBe("Failure");
             expect((yield* Effect.exit(ps.jobs))._tag, label).toBe("Failure");
             expect(yield* reader.results, label).toEqual([]);
@@ -461,12 +462,64 @@ for (const role of ["flow", "root"] as const)
             ).toEqual(texts);
           expect(yield* reader.notices, label).toEqual(texts);
           expect(yield* reader.results, label).toEqual(over ? ["interrupted", "untouched"] : []);
+          // ps may wait for the release of a job whose results its exit already settled.
           const [job] = yield* ps.jobs;
-          expect(job?.state === "ended", label).toBe(over);
+          if (has("released") || !over) expect(job?.state === "ended", label).toBe(over);
         }
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "F10 a late release of an older job leaves the next job's results alone",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const to = yield* f.begin();
+      const { send } = yield* f.sender([f.guest]);
+      yield* f.operator.control(to, "pause");
+      const quick = yield* send(to, "quick");
+      yield* send(to, "running", "block");
+      const waiting = yield* send(to, "waiting");
+      yield* f.operator.control(to, "resume");
+      const item = yield* f.settled(to, "quick", quick);
+      yield* f.blocked;
+      // The local registry never saves this order, so the older job's entries are written by hand:
+      // it was taken over, and its release came after this job had accepted its inputs.
+      const old = id();
+      const stream = "processes/" + to.name;
+      const rows = yield* read(f.ledger, stream);
+      const [starting, ready] = rows;
+      if (!starting || !ready) return yield* Effect.die("missing start");
+      const { parent } = json(starting.body);
+      const past = { process: to.name, id: old, journal: to.name + "#" + old };
+      const owner = json(parent!).id!;
+      const hand = (row: Entry, position: number, type: string, body: Schema.JsonObject) => ({
+        ...row,
+        id: EntryId.make(type + ":" + old),
+        type,
+        position: Position.make(position),
+        body: { ...body, _tag: type },
+      });
+      const history = [
+        hand(starting, 1, "starting", {
+          ...json(starting.body),
+          ...past,
+          request: JSON.stringify([owner, "old"]),
+        }),
+        hand(ready, 2, "started", { ...json(ready.body), ...past, pid: "old" }),
+        hand(ready, 3, "taken_over", { pid: "old" }),
+        ...rows,
+        hand(ready, waiting.position + 1, "released", { process: to.name, id: old }),
+      ];
+      const reader = yield* f.reader([f.guest], saved(f.ledger, stream, history));
+      check(yield* reader.files(), [item]);
+      expect(yield* reader.results).toEqual(["answered"]);
+      expect(yield* reader.notices).toEqual([item.text]);
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 it.effect.prop(
   "S7 ps never asks for input to a held job",
