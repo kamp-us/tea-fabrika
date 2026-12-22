@@ -3,7 +3,7 @@ import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Deferred, Effect, Fiber, Schema, type Terminal } from "effect";
 
-import { ActorName, ProgramSelection, Step } from "./index.ts";
+import { ActorName, ProgramSelection, read, Step } from "./index.ts";
 import {
   declare,
   from,
@@ -516,6 +516,34 @@ it.effect.prop(
         yield* s.press(enter);
         expect(s.sent).toEqual(["stop @s"]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C1 wait for a gap after a closed Step but complete beside a colon or arrow",
+  { name: identifier, gap, ticket: integer(1, 99) },
+  ({ name, gap, ticket }) =>
+    Effect.gen(function* () {
+      const s = yield* session(visible([name]));
+      const step = "schedule --step (land --ticket " + ticket + ")";
+      const expected: string[] = [];
+      for (const nested of [false, true]) {
+        const start = nested ? "schedule --step (" + step : step;
+        const end = nested ? ")" : "";
+        const move = nested ? [left] : [];
+        yield* s.press(type(start + end), ...move, tab, enter);
+        expected.push(start + end);
+        yield* s.press(type(start + gap + end), ...move, tab, type(" land"), enter);
+        expected.push(start + gap + "--job land" + end);
+      }
+      for (const arrow of [" ->", " -> ? ->"]) {
+        yield* s.press(type("@" + name + ":"), tab, type(arrow), tab, enter);
+        expected.push("@" + name + ":failed" + arrow + "@" + name + ".fix");
+      }
+      expect(s.sent).toHaveLength(expected.length);
+      for (const [i, source] of expected.entries()) expect(s.sent[i]).toBe(source);
+      for (const source of s.sent) expect(read(source, "prompt").faults).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
