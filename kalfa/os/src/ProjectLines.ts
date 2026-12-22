@@ -43,6 +43,9 @@ export const lines = {
     "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
   notSaved: `The project's setup could not be saved. Run it again: ${usage}`,
   unfinished: `The project's setup is not finished. Run: ${usage}`,
+  /** Beside a finished setup. A cut one and a copy changed by hand look the same. */
+  otherCopy: (commit: string) =>
+    `The project's files are not the approved ones: a new setup was cut, or somebody changed a copy. The approved commit is ${commit}. Run: ${usage}`,
   noPrograms:
     "This kalfa holds no programs for the start file. Use the one that was built with them.",
   notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",

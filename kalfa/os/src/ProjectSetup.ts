@@ -167,15 +167,16 @@ export const configured = Effect.fn("os.project.configured")(
     const saved = yield* newest(ledger);
     if (!saved && !(yield* fs.exists(at.root))) return undefined;
     if (!saved?.revision || !(yield* fs.exists(at.git))) return yield* refuse(lines.unfinished)();
-    const source = yield* read(at.start);
-    const settings = yield* read(at.settings);
-    if (saved.start !== (yield* hash(source)) || saved.settings !== (yield* hash(settings)))
-      return yield* refuse(lines.unfinished)();
-    const place: Saved = { repository: saved.repository, settings: folder, git: at.git };
     const { revision } = saved;
+    const other = refuse(lines.otherCopy(revision));
+    const source = yield* read(at.start).pipe(Effect.mapError(other));
+    const settings = yield* read(at.settings).pipe(Effect.mapError(other));
+    if (saved.start !== (yield* hash(source)) || saved.settings !== (yield* hash(settings)))
+      return yield* other();
+    const place: Saved = { repository: saved.repository, settings: folder, git: at.git };
     const approved: ApprovedFile = { text: settings, digest: saved.settings, revision };
     return { source, place, approved };
   },
   Effect.provide(Digest.layerWebCrypto),
-  Effect.mapError(refuse(lines.unfinished)),
+  Effect.catchIf((error) => !Schema.is(ProjectRefused)(error), refuse(lines.unfinished)),
 );

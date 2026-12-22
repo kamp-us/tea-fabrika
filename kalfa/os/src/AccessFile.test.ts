@@ -84,7 +84,9 @@ function faultsOf(rows: readonly Row[]) {
     ],
     "no list and no follows": [more(...room("x", "/public/x")), "x", /follows = true/u],
     "a room without an id": [
-      more(...room("x", "/public/x"), ["x.f", "follows = true"]).filter(({ key }) => key !== "x.id"),
+      more(...room("x", "/public/x"), ["x.f", "follows = true"]).filter(
+        ({ key }) => key !== "x.id",
+      ),
       "x",
       /needs an id/u,
     ],
@@ -137,7 +139,11 @@ function faultsOf(rows: readonly Row[]) {
       "x.kill",
       /role is not in the file/u,
     ],
-    "a misspelled everyone": [more(...both('{ everyon = "deny" }')), "x.kill", /everyone = "allow"/u],
+    "a misspelled everyone": [
+      more(...both('{ everyon = "deny" }')),
+      "x.kill",
+      /everyone = "allow"/u,
+    ],
     "a control with a rule nobody knows": [
       more(...both('{ everyone = "no" }')),
       "x.kill",
@@ -205,10 +211,7 @@ function faultsOf(rows: readonly Row[]) {
 
 /** The path of the room whose rows hold this one, as the file writes it. */
 function roomAt(rows: readonly Row[], key: string) {
-  const from = rows.slice(
-    0,
-    rows.findIndex((row) => row.key === key) + 1,
-  );
+  const from = rows.slice(0, rows.findIndex((row) => row.key === key) + 1);
   const start = from.findLastIndex(({ text }) => text.startsWith("["));
   if (rows[start]?.text !== "[[access.rooms]]") return undefined;
   const rest = rows.slice(start + 1);

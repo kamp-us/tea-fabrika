@@ -1,9 +1,11 @@
 /** The reviewed rows that name a project's rooms, who may use them, its controls and its programs' rights. */
 import { RepositoryPath } from "@kalfa/codehost";
 import { Setting, SettingGroup } from "@kalfa/config";
+import * as Toml from "@kalfa/config/Toml";
+import * as TomlParser from "@kalfa/config/TomlParser";
 import { CommitId } from "@kalfa/git/CommitId";
 import { RoomId } from "@kalfa/kernel";
-import { Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { Effect, FileSystem, Layer, Path, Result, Schema, SchemaIssue } from "effect";
 import { Digest } from "effect/crypto";
 
 import { BranchSettings, type Row } from "./BranchSettings.ts";
@@ -40,9 +42,7 @@ const Members = Schema.Array(
 );
 const People = Schema.Array(
   Schema.String.check(
-    Schema.isPattern(/^(?:(?:human|role):[A-Za-z0-9_-]{1,64}|agent:[A-Za-z0-9_.:-]{1,255})$/u, {
-      message: "Each name is human:<id>, agent:<id> or role:<id>.",
-    }),
+    Schema.isPattern(/^(?:(?:human|role):[A-Za-z0-9_-]{1,64}|agent:[A-Za-z0-9_.:-]{1,255})$/u),
   ),
 );
 const Rule = Schema.Literals(["allow", "deny"]);
@@ -55,11 +55,7 @@ export const actions = ["pause", "resume", "stop", "kill"] as const;
 export const lists = ["read", "write", "use"] as const;
 const Room = Schema.Struct({
   id: RoomId,
-  path: Schema.String.check(
-    Schema.isPattern(/^\/public(?:\/(?!\.{1,2}(?:\/|$))[^\s/\\"']+)+$/u, {
-      message: "A room's path is under /public.",
-    }),
-  ),
+  path: Schema.String.check(Schema.isPattern(/^\/public(?:\/(?!\.{1,2}(?:\/|$))[^\s/\\"']+)+$/u)),
   follows: Schema.optionalKey(Schema.Literal(true)),
   read: Schema.optionalKey(People),
   write: Schema.optionalKey(People),
@@ -69,6 +65,21 @@ const Room = Schema.Struct({
   stop: Schema.optionalKey(Override),
   kill: Schema.optionalKey(Override),
 });
+const people = "Each name is human:<id>, agent:<id> or role:<id>.";
+const control = `A control may have everyone = "allow" or "deny", and the lists allow and deny. ${people}`;
+/** What each key of a room holds, in words for the person who wrote it. */
+const asked: Readonly<Record<string, string>> = {
+  id: "A room needs an id. It has no space, slash, backslash or quote.",
+  path: "A room needs a path. It is under /public and has no space, backslash or quote.",
+  follows: "follows is true, or the row is left out.",
+  read: people,
+  write: people,
+  use: people,
+  pause: control,
+  resume: control,
+  stop: control,
+  kill: control,
+};
 const Relationship = Schema.Struct({
   subject: Schema.String,
   relation: Schema.String,
@@ -160,6 +171,37 @@ export const refuseRow = (text: string, { path, message }: Fault) =>
   rowsWith(text, Rows.check(Schema.makeFilter(() => ({ path, issue: message }), { message }))).pipe(
     Effect.andThen(Effect.die(new Error("the fault was not found"))),
   );
+const faultsIn = SchemaIssue.makeFormatterStandardSchemaV1();
+const isTable = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+/** The reader's own error. When a room's rows do not fit, it says which room, at the line of that row. */
+const named = Effect.fnUntraced(function* (text: string, error: SettingGroup.SettingsError) {
+  const { value, spans } = yield* Effect.flatMap(Toml.Toml, (toml) => toml.parse(text)).pipe(
+    Effect.mapError(() => error),
+  );
+  const { access } = value;
+  if (error.place?._tag !== "repo" || !isTable(access) || !Array.isArray(access.rooms))
+    return error;
+  for (const [at, room] of access.rooms.entries()) {
+    const read = Schema.decodeUnknownResult(Room, { onExcessProperty: "error" })(room);
+    if (Result.isSuccess(read)) continue;
+    const keys = (faultsIn(read.failure.issue).issues[0]?.path ?? []).map(String);
+    const path = ["access", "rooms", String(at), ...keys];
+    // A row that is missing is at its room's own line.
+    const { line } = spans
+      .filter((span) => span.path.every((key, i) => key === path[i]))
+      .reduce((a, b) => (b.path.length > a.path.length ? b : a));
+    const name = isTable(room) && typeof room.path === "string" ? room.path : `room ${at + 1}`;
+    const why = asked[keys[0] ?? ""] ?? "A room has no such key.";
+    const { reason, closing, place } = error;
+    return new SettingGroup.SettingsError({
+      reason,
+      closing,
+      fault: `access is not a valid value. ${name}: ${why}`,
+      place: { _tag: "repo", path: place.path, line },
+    });
+  }
+  return error;
+}, Effect.provide(TomlParser.layer));
 /** The rows of an approved file. Other bytes, or a row that is wrong within the file, give none. */
 export const readAccess = Effect.fn("os.access.read")(function* ({
   text,
@@ -168,7 +210,9 @@ export const readAccess = Effect.fn("os.access.read")(function* ({
   const digest = yield* Digest.Digest;
   const found = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
   if (found !== approved) return yield* new ProjectRefused({ reason: lines.otherFile(found) });
-  const { access } = yield* rowsWith(text, Rows);
+  const { access } = yield* rowsWith(text, Rows).pipe(
+    Effect.catchTag("SettingsError", (error) => Effect.flatMap(named(text, error), Effect.fail)),
+  );
   const fault = faultOf(access);
   if (fault) return yield* refuseRow(text, fault);
   const is = Schema.is(BranchSettings.relationship(access.repository));

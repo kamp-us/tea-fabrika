@@ -170,7 +170,7 @@ The table `[access]` names every room under `/public` and every right in it.
 - The person whose command key runs the project owns every room, and always has read, write and use there. Only the project's own person can use a room with empty lists.
 - An agent also needs its person in the list, by name or through a role. `serve` prints a line with state `idle` for an agent whose person is not there.
 - A person or agent who has not joined may be named. The right waits for that id. `serve` prints them in a line with state `waiting`.
-- Rooms under `/users` and `/private` are not this file's. The setup leaves them alone, and `serve` prints how many there are in a line with state `untouched`.
+- Rooms under `/users` and `/private` are not this file's. The setup leaves them alone, and when `serve` changes a room it also prints how many there are, in a line with state `untouched`.
 - A room cannot be removed, move under another room or follow its parent again. To close one, keep its row and empty its lists.
 - An unknown key inside `[access]` is refused with its line. A misspelled table at the top of the file is not, because other packages own tables there. Compare the rooms that `configure` prints with the ones you meant.
 - After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can.

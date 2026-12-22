@@ -13,7 +13,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, FileSystem, Layer, Result, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-import { approve } from "./AccessFile.test-support.ts";
+import { approve, commitOf } from "./AccessFile.test-support.ts";
 import { computer, configure as command, lines, usage } from "./ProjectLines.ts";
 import { configure, configured } from "./ProjectSetup.ts";
 
@@ -211,6 +211,9 @@ const stopping = (at: number, after: boolean, source: Ledger["Service"]) => {
   const ledger = Ledger.of({ ...source, append: (...args) => write(source.append(...args)) });
   return { count, layer, ledger };
 };
+/** The first setup's own commit, which is not the next one's. */
+const earlier = (f: Effect.Success<typeof lab>) =>
+  Effect.map(f.approval, (approved) => ({ ...approved, revision: commitOf(9) }));
 it.effect.prop(
   "L6 property: a setup cut at any write is refused or whole, never half used, and the next one finishes it",
   { first: Arbitrary.schema(Files), next: Arbitrary.schema(Files) },
@@ -224,9 +227,9 @@ it.effect.prop(
             const old = replacing ? first : undefined;
             if (old) {
               yield* f.put(old);
-              yield* f.set;
+              yield* configure(f.home, f.folder, f.ledger, yield* earlier(f));
             }
-            const before = old && (yield* f.approval);
+            const before = old && (yield* earlier(f));
             const files: Files = {
               ...next,
               owner: first.owner,
@@ -262,7 +265,15 @@ it.effect.prop(
               const { files: copies } = yield* f.held;
               const settings = copies.find(([path]) => path === "/.kalfa/kalfa.toml")![1];
               const whole = [old, files].flatMap((one) =>
-                one ? [{ ...shown(one, f.folder), settings: settingsOf(one) }] : [],
+                one
+                  ? [
+                      {
+                        ...shown(one, f.folder),
+                        ...(one === old && before ? { approved: before } : {}),
+                        settings: settingsOf(one),
+                      },
+                    ]
+                  : [],
               );
               expect(whole).toContainEqual({ ...seen.success, settings });
               outcomes.add("whole");
