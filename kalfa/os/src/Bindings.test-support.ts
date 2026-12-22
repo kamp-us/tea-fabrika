@@ -305,11 +305,12 @@ export const world = Effect.fnUntraced(function* (
       }),
   });
   const home = { project, place: computer };
+  const guard = guardFor(runner, home, f.root);
   // An installed host's top processes name its root, which the guard follows them to.
   const installed = options.guarded
     ? {
         call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
-        recovery: { root: f.root, guard: guardFor(runner, home, f.root) },
+        recovery: { root: f.root, guard },
       }
     : { call: {}, recovery: {} };
   const book = approvals();
@@ -507,6 +508,14 @@ export const world = Effect.fnUntraced(function* (
     start,
     run,
     versions,
+    /** The installed guard, to ask it about one input. */
+    guard,
+    /** Every state a process has saved, as its journal keeps them now. */
+    states: (to: { readonly name: string; readonly id: string }) =>
+      Effect.map(
+        records(to),
+        (all) => (all.at(-1)?.["state"] as { states: Record<string, Schema.Json> }).states,
+      ),
     stop,
     child,
     released,
