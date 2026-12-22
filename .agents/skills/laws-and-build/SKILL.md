@@ -40,8 +40,8 @@ Commit the laws first, on their own, with no product code. The commit body carri
 
 ## Build
 
-- Build what the plan and its decided notes say, and nothing they leave open. Where the plan leaves a choice, take your
-  lean at 80% sure or more and say so with the percentage; under that, build the plan's reading and name the doubt.
+- Build what the plan and its decided notes say, with nothing added. Where the plan leaves a choice, take your lean at
+  80% sure or more and say so with the percentage; under that, build the plan's reading and name the doubt.
 - Plain names by the repo's rules, small modules with one job, invalid states unrepresentable. In `fabrika/`, Effect all
   the way.
 - A law that turns out wrong gets a new laws commit with its plant; it is never bent to pass. A fix to a type or lint
