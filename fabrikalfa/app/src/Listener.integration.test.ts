@@ -1149,7 +1149,9 @@ it.effect.each(["with no number", "with equal numbers"] as const)(
         readWait: LONG,
         readTimeout: LONG,
         // (as the listener asks it for watches saved before a watch had a number)
-        ...(asked === "with no number" ? { given: ({ asker: _, ...rest }) => rest } : {}),
+        ...(asked === "with no number"
+          ? { given: ({ step, watches, token }) => ({ step, watches, token }) }
+          : {}),
         reading: Effect.suspend(() => {
           if (faults === 0) return Effect.void;
           faults -= 1;
