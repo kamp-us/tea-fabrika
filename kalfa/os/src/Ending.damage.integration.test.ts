@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout } from "node:timers/promises";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -93,10 +94,13 @@ const world = Effect.fnUntraced(function* (
 });
 const until = (done: () => boolean) =>
   Effect.gen(function* () {
-    // Sends hash on the real thread pool here, so the bound is real time and no number of yields.
+    // Sends hash on the real thread pool here, so each step takes a little real time too. The job
+    // has 50 seconds of its own clock, then only real time goes on, for a hash that is late.
     const end = performance.now() + 20_000;
-    while (!done() && performance.now() < end)
-      yield* Effect.andThen(TestClock.adjust("100 millis"), Effect.yieldNow);
+    for (let i = 0; !done() && performance.now() < end; i++) {
+      yield* Effect.promise(() => setTimeout(1));
+      if (i < 500) yield* TestClock.adjust("100 millis");
+    }
     expect(done()).toBe(true);
   });
 

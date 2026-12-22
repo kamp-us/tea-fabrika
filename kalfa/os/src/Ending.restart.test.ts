@@ -16,6 +16,7 @@ import {
   Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 
 import { actions, job, line } from "./Confirmation.test-support.ts";
 import {
@@ -38,6 +39,26 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 const room = "public";
 const kinds: readonly Kind[] = ["service", "flow"];
+// Each live runner checks the same few signatures and keys again, which took most of these laws' time.
+// The real check runs once for each input here, and its answer is kept.
+vi.mock(import("../../identity/src/internal/ed25519.ts"), async (original) => {
+  const real = await original();
+  const once = (check: (...given: Uint8Array[]) => boolean) => {
+    const kept = new Map<string, boolean>();
+    return (...given: Uint8Array[]) => {
+      const key = given.map((bytes) => Buffer.from(bytes).toString("hex")).join();
+      const answer = kept.get(key) ?? check(...given);
+      kept.set(key, answer);
+      return answer;
+    };
+  };
+  return {
+    ...real,
+    isKey: once((bytes) => real.isKey(bytes!)),
+    verifies: once((signature, bytes, key) => real.verifies(signature!, bytes!, key!)),
+  };
+});
+
 hashInPlace();
 const wait = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9000 })));
 const cases = { ...draws, wait };
@@ -388,6 +409,8 @@ it.effect.prop(
             spoiled = false;
             yield* TestClock.adjust("10 seconds");
             yield* ran(w, 2);
+            yield* settle;
+            expect(w.seen.runs).toBe(2);
           }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
         }
     }),
@@ -565,6 +588,47 @@ it.effect.prop(
           }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
         }
     }),
+  depth,
+);
+
+it.effect.prop(
+  "F9 a job that cannot read its journal runs no step, and goes on 10 seconds after an hour of that",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds) {
+        let out = false;
+        let tries = 0;
+        const around: Parameters<typeof watched>[1] = (work, stream) =>
+          Effect.suspend(() => {
+            if (!out || !stream?.startsWith("journal/svc")) return work;
+            tries++;
+            return Effect.fail(new StorageFailed({ cause: Redacted.make("outage") }) as never);
+          });
+        const w = yield* world(draw, { kind, waits: [draw.wait], dies: 1 }, around);
+        // The life that crashed is ending by now, so only the next one meets the outage.
+        w.seen.crashed = Effect.sync(() => {
+          out = true;
+        });
+        yield* w.send;
+        yield* ran(w, 1);
+        yield* settle;
+        yield* TestClock.adjust(draw.wait);
+        for (let i = 0; i < 60; i++) {
+          yield* settle;
+          yield* TestClock.adjust("1 minute");
+        }
+        expect(tries).toBeGreaterThan(60);
+        expect(w.seen.runs).toBe(1);
+        out = false;
+        yield* TestClock.adjust("10 seconds");
+        yield* ran(w, 2);
+        yield* w.sendAgain;
+        yield* ran(w, 3);
+        yield* settle;
+        expect(w.seen.runs).toBe(3);
+      }
+    }).pipe(Effect.scoped),
   depth,
 );
 
