@@ -91,7 +91,7 @@ const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => 
   let now = 0;
   const next = () => String(1 + Math.max(0, ...rows.map(({ id }) => Number(id))));
   const row = ({ id, guid, at, redelivery, event, code }: Attempt) => {
-    // (`status` says nothing about success: only a plain 200 reads "OK")
+    // (GitHub's docs do not say what `status` reads for a 202, so the code goes by `status_code`)
     const told = {
       guid,
       delivered_at: new Date(at).toISOString(),
@@ -355,6 +355,52 @@ it.effect.prop(
         expect(host.lists.length - quietly - 1, "after it read the whole window").toBeGreaterThan(
           1,
         );
+      }).pipe(Effect.provide(host.layer));
+    }),
+  check(60),
+);
+
+// RD2. Plant: take the mark when the pass ends, and a delivery that failed while a long pass ran is never asked for.
+it.effect.prop(
+  "RD2 property, a long pass: the next pass looks back from where the last one began, so a delivery that failed while it ran, after its list was read, is asked for once, however much longer than the overlap it took",
+  {
+    overlap: between(1, 8),
+    after: between(1, 5),
+    longer: between(1, 5),
+    page: between(1, 5),
+  },
+  ({ overlap, after, longer, page }) =>
+    Effect.gen(function* () {
+      // (a pause after each but the last, so the pass runs `overlap + after + longer` seconds)
+      const count = overlap + after + longer + 1;
+      const host = scripted(
+        Array.from({ length: count }, (_, n) => failedAt(1000 + n, NOW - (n + 1) * SECOND)),
+        page,
+      );
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing({ ...options, overlap: Duration.seconds(overlap) });
+        // (the list is read whole before the first request, so this one fails after it was read, while the pass still asks)
+        let failed: number | undefined;
+        host.faults.ask = (_id, k) => {
+          if (k === after && failed === undefined) {
+            failed = host.asked.at(-1)!.at;
+            host.rows.push(failedAt(3000, failed));
+          }
+          return "none";
+        };
+        expect(yield* running(pass)).toEqual(Exit.succeed({ requested: count }));
+        expect(
+          host.asked.at(-1)!.at - failed!,
+          "it ran on for longer than the overlap",
+        ).toBeGreaterThan(overlap * SECOND);
+        expect(yield* running(pass), "the next pass asks for it").toEqual(
+          Exit.succeed({ requested: 1 }),
+        );
+        yield* running(pass);
+        expect(
+          host.asked.filter(({ id }) => id === "3000"),
+          "once",
+        ).toHaveLength(1);
       }).pipe(Effect.provide(host.layer));
     }),
   check(60),

@@ -29,6 +29,8 @@ const PAGE = 2;
 export const scriptedGitHub = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const rows: Attempt[] = [];
+  /** The id the last attempt took. */
+  let last = 0;
   const tellings = new Map<string, Telling>();
   /** Each request for the list, by the pass it began: a request with no cursor begins one. */
   const passes: number[] = [];
@@ -39,11 +41,14 @@ export const scriptedGitHub = Effect.gen(function* () {
     receiver?: Deliver;
     /** Stands before each request to send one again. */
     before: Effect.Effect<void>;
-  } = { before: Effect.void };
+    /** Stands before each request for the list. */
+    listing: Effect.Effect<void>;
+  } = { before: Effect.void, listing: Effect.void };
 
   const attempt = Effect.fnUntraced(function* (guid: string, redelivery: boolean, reach: boolean) {
     const telling = tellings.get(guid)!;
-    const id = rows.length + 1;
+    // (taken before the wait, so two attempts on their way at once have two ids; they are listed as they end)
+    const id = (last += 1);
     const code = reach && world.receiver ? yield* world.receiver(guid, telling) : 0;
     rows.push({ id, guid, at: Date.now(), redelivery, event: telling.event, code });
     return code;
@@ -84,7 +89,7 @@ export const scriptedGitHub = Effect.gen(function* () {
     ...fake,
     send: (request) =>
       request.route !== ATTEMPT
-        ? fake.send(request)
+        ? Effect.andThen(request.route === LIST ? world.listing : Effect.void, fake.send(request))
         : Effect.gen(function* () {
             yield* world.before;
             const row = rows.find(({ id }) => String(id) === request.params["delivery_id"])!;
