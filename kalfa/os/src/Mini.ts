@@ -216,7 +216,7 @@ const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope
 }, Effect.scoped);
 const up = Effect.fnUntraced(function* (initial: boolean) {
   const scope = yield* Scope.fork(yield* Effect.scope);
-  const wakes = new Set<(room: string) => void>();
+  const wakes = new Set<(room?: string) => void>();
   const awake = Effect.provideService(Woken, (room) => {
     for (const wake of wakes) wake(room);
   });
@@ -272,6 +272,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
           },
           connected: (value, live) => {
             project = live ? { _tag: "live", link: live } : { _tag: "away" };
+            if (live) for (const wake of wakes) wake();
             // A person's own sync may hear a refusal first. Keep it, even if they leave at once.
             sync = value?.pipe(
               Effect.tapError(({ reason }) =>

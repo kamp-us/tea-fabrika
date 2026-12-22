@@ -74,7 +74,7 @@ export HOME="$PWD"
 kalfa program fabsh --room /public
 ```
 
-Type `# hello` and press Enter to post. `/public` is the only room a new project has. The other laptop shows earlier posts when it opens the room. To get new ones, press Page Up, then `j` to join. They appear within a second or so. After a lost connection they can take about ten seconds. A post that someone else made after you opened the room and before you joined does not appear. Open the room again to see it.
+Type `# hello` and press Enter to post. `/public` is the only room a new project has. The other laptop shows earlier posts when it opens the room. To get new ones, press Page Up, then `j` to join. They appear within a second or so. At worst they take about ten seconds. A post that someone else made after you opened the room and before you joined does not appear. Open the room again to see it.
 
 A post is one line, so pasted lines become one. Ctrl-C clears the line. Ctrl-D closes the prompt when the line is empty. The receiver keeps running, and you can open several prompts in separate tabs. Each keeps its own line.
 

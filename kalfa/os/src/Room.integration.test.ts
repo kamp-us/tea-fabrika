@@ -274,6 +274,18 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     project = await service(mini, "project serve");
     for (const side of [left, right]) await side.until("sync", "synced");
     took.push(...(await pace(tabs[0], tabs[1], ["cold restart", "restart"])).slice(1));
+    // A post made while a laptop is away shows once it is back, before the slow look could be due.
+    for (const n of ["one", "two", "three"]) {
+      expect(await right.ask("offline")).toBe("offline");
+      tabs[0].press("#missed " + n + ".\r");
+      await tabs[0].see("#  missed " + n + ".");
+      const start = performance.now();
+      expect(await right.ask("online")).toBe("online");
+      await tabs[1].see("#  missed " + n + ".");
+      const ms = Math.round((tabs[1].at("#  missed " + n + ".") ?? Infinity) - start);
+      console.log("ms after the return", ms);
+      expect(ms).toBeLessThan(2000);
+    }
     await right.stop();
     await tabs[1].ended();
     right = await service(b, "up");
