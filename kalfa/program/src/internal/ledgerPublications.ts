@@ -86,6 +86,7 @@ function permanent(
     const ends = fact._tag === "released" || (fact._tag === "closing" && parked);
     if (ends && fact.id === id && last)
       return { exit: occurrence(row, id, last, down?.reason ?? { _tag: "shutdown" }) };
+    if (fact._tag === "released" && fact.id === id) active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
       life = last = fact;
