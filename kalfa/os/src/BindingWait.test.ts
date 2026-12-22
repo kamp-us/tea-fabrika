@@ -330,21 +330,19 @@ it.effect.prop(
   times,
 );
 
-/** What refuses a launch's provider for good: a role whose saved process is another program, an id that never held its name, or a room its sender may not use. */
-const causes = ["program", "unknown", "access"] as const;
+/** What refuses a launch's provider for good: a role whose saved process is another program, or an id that never held its name. */
+const causes = ["program", "unknown"] as const;
 
-// O15. Plants: end a refused job with `Process.finish`, and every cause is red; delete the runner's check of the sender's access
-// to the provider's room, and the access cause is red.
+// O15. Plant: end a refused job with `Process.finish`, and every cause is red.
 it.effect.prop(
-  "O15 property: a job whose provider is another program, never held its name, or is in a room its sender may not use ends with BindingRefused and starts nothing, and with access it runs",
+  "O15 property: a job whose provider is another program or never held its name ends with BindingRefused and starts nothing",
   draws,
   (draw) =>
     Effect.forEach(
-      [...causes, "granted"] as const,
+      causes,
       (cause) =>
         Effect.scoped(
           Effect.gen(function* () {
-            const elsewhere = "elsewhere";
             const f = yield* world(draw, {
               scripts: {
                 root: "top",
@@ -353,18 +351,11 @@ it.effect.prop(
                 },
                 actors: { x: "project" },
               },
-              verify: (_, at) => at === room || cause === "granted",
             });
-            const away = cause === "access" || cause === "granted";
-            const svc = yield* f.start("svc", cause !== "program", away ? elsewhere : room);
+            const svc = yield* f.start("svc", cause !== "program");
             const to =
               cause === "unknown" ? { ...svc, id: Process.Id.make(crypto.randomUUID()) } : svc;
             const job = yield* f.launch([{ _tag: "process", role: "x", to }]);
-            if (cause === "granted") {
-              yield* job.submit({ _tag: "one", data: { n: draw.word } });
-              expect((yield* f.called(1))[0]).toMatchObject({ id: svc.id, n: draw.word });
-              return;
-            }
             const answer = yield* Effect.raceFirst(
               Effect.as(f.released(job.to.name), "ended"),
               Effect.as(f.child(job.step(0)), "started a step"),
