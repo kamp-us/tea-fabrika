@@ -8,14 +8,15 @@
  * last recorded set first and the branch second, and makes the next set's ref only if no ref is there yet (a lease of none), so the first
  * recorder wins and every set is a head seen after the one before: a reader that read the sets, waited, and then read a newer head can
  * only lose the race and read again. A name under `refs/changes/<number>/` that is not a whole number above 0, a gap in the numbers or a
- * set whose commit the repository lacks is `HostUnreadable`: the host never guesses.
+ * set whose commit the repository lacks is `HostUnreadable`: the host never guesses. An open makes patch set 1 before it saves the change
+ * request, so a change request always has one, wherever its open was cut off.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import { Effect, Option, Redacted, Schema } from "effect";
 
-import type * as ChangeRequest from "../ChangeRequest.ts";
+import * as ChangeRequest from "../ChangeRequest.ts";
 import { HostUnavailable, HostUnreadable } from "../Errors.ts";
 import { PatchSet, PatchSetNumber } from "./PatchSet.ts";
 import { isLive, type Row } from "./Store.ts";
@@ -97,6 +98,36 @@ export const headOf = Effect.fnUntraced(function* (git: Git, branch: Ref.BranchN
     Option.fromNullishOr(refs.find((each) => each.name === ref)),
     (each): CommitId => each.commit,
   );
+});
+
+/**
+ * Makes patch set 1 at a commit for a change request that is not saved yet, under the first number from `from` that can take it, and
+ * answers that number. A set 1 already there at that very commit was left by an open that was cut off, or is a racing open's: it says the
+ * same, so it is used. One at another commit keeps its number, and the next is tried.
+ */
+export const recordFirst = Effect.fnUntraced(function* (
+  git: Git,
+  from: ChangeRequest.ChangeNumber,
+  commit: CommitId,
+) {
+  let number = from;
+
+  while (
+    !(yield* git.moveRef({ ref: changesRef(number, 1), from: Option.none(), to: commit }).pipe(
+      Effect.as(true),
+      Effect.catchTags({
+        RefMoved: ({ at }) => Effect.succeed(Option.contains(at, commit)),
+        RefInTheWay: (error) => Effect.fail(unreadable(error)),
+        NoSuchCommit: (error) => Effect.fail(unreadable(error)),
+        GitUnavailable: (error) => Effect.fail(unavailable(error)),
+        TimedOut: (error) => Effect.fail(unavailable(error)),
+      }),
+    ))
+  ) {
+    number = ChangeRequest.ChangeNumber.make(number + 1);
+  }
+
+  return number;
 });
 
 /** How many lost races in one catch-up mean the store is too busy to answer now: each lost race is another recorder's progress. */

@@ -300,6 +300,9 @@ watch_request --request 42 as normal
   refuses only when nobody does. A start file's `with` follows the same rule: it chooses the program, and the
   operations the script needs are checked. A start line with no `with` takes the project's `@changes`, exactly the
   program and version the script was checked with.
+- At the prompt, a `with` works on a script. It chooses the process that holds the name when the line is sent, and the run
+  keeps that process's id. The line is refused if the sender may not use that process's room. A TypeScript program started
+  with a `with` is refused for now.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
