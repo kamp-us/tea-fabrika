@@ -68,18 +68,14 @@ const Room = Schema.Struct({
 const people = "Each name is human:<id>, agent:<id> or role:<id>.";
 const control = `A control may have everyone = "allow" or "deny", and the lists allow and deny. ${people}`;
 /** What each key of a room holds, in words for the person who wrote it. */
-const asked: Readonly<Record<string, string>> = {
-  id: "A room needs an id. It has no space, slash, backslash or quote.",
-  path: "A room needs a path. It is under /public and has no space, backslash or quote.",
-  follows: "follows is true, or the row is left out.",
-  read: people,
-  write: people,
-  use: people,
-  pause: control,
-  resume: control,
-  stop: control,
-  kill: control,
-};
+const asked: ReadonlyMap<string | undefined, string> = new Map([
+  [undefined, "A room is a table with an id and a path."],
+  ["id", "A room needs an id. It has no space, slash, backslash or quote."],
+  ["path", "A room needs a path. It is under /public and has no space, backslash or quote."],
+  ["follows", "follows is true, or the row is left out."],
+  ...lists.map((list) => [list, people] as const),
+  ...actions.map((action) => [action, control] as const),
+]);
 const Relationship = Schema.Struct({
   subject: Schema.String,
   relation: Schema.String,
@@ -179,7 +175,12 @@ const named = Effect.fnUntraced(function* (text: string, error: SettingGroup.Set
     Effect.mapError(() => error),
   );
   const { access } = value;
-  if (error.place?._tag !== "repo" || !isTable(access) || !Array.isArray(access.rooms))
+  if (
+    error.reason !== "invalid" ||
+    error.place?._tag !== "repo" ||
+    !isTable(access) ||
+    !Array.isArray(access.rooms)
+  )
     return error;
   for (const [at, room] of access.rooms.entries()) {
     const read = Schema.decodeUnknownResult(Room, { onExcessProperty: "error" })(room);
@@ -190,8 +191,9 @@ const named = Effect.fnUntraced(function* (text: string, error: SettingGroup.Set
     const { line } = spans
       .filter((span) => span.path.every((key, i) => key === path[i]))
       .reduce((a, b) => (b.path.length > a.path.length ? b : a));
-    const name = isTable(room) && typeof room.path === "string" ? room.path : `room ${at + 1}`;
-    const why = asked[keys[0] ?? ""] ?? "A room has no such key.";
+    const name =
+      isTable(room) && typeof room.path === "string" && room.path ? room.path : `room ${at + 1}`;
+    const why = asked.get(keys[0]) ?? "A room has no such key.";
     const { reason, closing, place } = error;
     return new SettingGroup.SettingsError({
       reason,

@@ -166,9 +166,10 @@ export const configured = Effect.fn("os.project.configured")(
     const at = placesOf(folder);
     const saved = yield* newest(ledger);
     if (!saved && !(yield* fs.exists(at.root))) return undefined;
-    if (!saved?.revision || !(yield* fs.exists(at.git))) return yield* refuse(lines.unfinished)();
+    if (!saved?.revision) return yield* refuse(lines.unfinished)();
     const { revision } = saved;
     const other = refuse(lines.otherCopy(revision));
+    if (!(yield* fs.exists(at.git))) return yield* other();
     const source = yield* read(at.start).pipe(Effect.mapError(other));
     const settings = yield* read(at.settings).pipe(Effect.mapError(other));
     if (saved.start !== (yield* hash(source)) || saved.settings !== (yield* hash(settings)))
