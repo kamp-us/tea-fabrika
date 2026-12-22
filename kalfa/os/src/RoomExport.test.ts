@@ -403,6 +403,49 @@ it.effect.prop(
   depth,
 );
 
+for (const late of [false, true])
+  it.effect.prop(
+    "E13 L1 an export canceled behind a late read stays unsent " +
+      (late ? "after another timeout" : "when the reply comes"),
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { a, A, host } = yield* network(draw);
+        const held = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const sent: string[] = [];
+        const socket = yield* wire({
+          ...host,
+          exchange: (binding, op) =>
+            Effect.gen(function* () {
+              sent.push(op._tag);
+              if (sent.length === 2) {
+                yield* Deferred.succeed(held, undefined);
+                yield* Deferred.await(release);
+              }
+              return yield* host.exchange(binding, op);
+            }),
+        });
+        const prepared = yield* a.home.saved;
+        const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
+        const posts = A.remote(link).posts;
+        const read = posts.open("/public");
+        const pin = yield* read;
+        const slow = yield* Effect.forkScoped(Effect.result(read));
+        yield* Deferred.await(held);
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Fiber.join(slow)).toMatchObject({ failure: { reason: "unavailable" } });
+        const queued = yield* Effect.forkScoped(posts.exportRoom(pin, choice));
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.interrupt(queued);
+        if (late) yield* TestClock.adjust("10 seconds");
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* read).toEqual(pin);
+        expect(sent).toEqual(["openRoom", "openRoom", "openRoom"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 it.effect.prop(
   "E13 a canceled export answered in time or too late never hands its reply to a later read",
   {
