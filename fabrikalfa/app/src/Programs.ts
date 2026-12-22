@@ -1,0 +1,99 @@
+/** The programs this project's computer has, with the hosts they need: the Fabrika pack, and what its `ci` asks for. */
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { NodeServices } from "@effect/platform-node";
+import { Build, Settings } from "@kalfa/ci";
+import * as Local from "@kalfa/ci/local";
+import { Setting, SettingGroup } from "@kalfa/config";
+import * as Git from "@kalfa/git/process";
+import type { Settings as GitSettings } from "@kalfa/git/Settings";
+import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import {
+  packs,
+  type ProjectPlace,
+  type ProjectPrograms,
+  ProjectRefused,
+  settingsRefused,
+} from "@kalfa/os/command";
+import { Effect, Layer, Schema } from "effect";
+
+import { ciServices, whyBytes } from "./CI.ts";
+
+const group = SettingGroup.make(
+  "kalfa",
+  Settings.classes,
+  Settings.slots,
+  // Only the project's own file says which jobs its commits must pass.
+  Settings.jobs.pipe(Setting.files(["repo"]), Setting.fileOnly),
+  Settings.conflicts,
+  whyBytes,
+  Setting.make("ci.look-every", Setting.DurationText).pipe(
+    Setting.withDefault("1 second"),
+    Setting.withDescription("How often a waiting check looks again."),
+  ),
+);
+// `ci` only asks whether a commit is here. It walks no history and writes no commit.
+const git: GitSettings = {
+  limits: {
+    commits: 1_000,
+    refs: 1_000,
+    bytes: 1_000_000,
+    files: 1_000,
+    diff: 1_000_000,
+    blob: 1_000_000,
+    time: "10 seconds",
+    remote: "10 minutes",
+    kill: "5 seconds",
+    stale: "1 day",
+  },
+  committer: { name: "kalfa", email: "kalfa@localhost" },
+};
+const refuse = (reason: string) => () => new ProjectRefused({ reason });
+
+export const programs: ProjectPrograms<ProjectPlace> = {
+  packs,
+  install: Effect.fnUntraced(
+    function* (place, host) {
+      const {
+        lookEvery,
+        whyBytes: why,
+        ...values
+      } = yield* group.pipe(
+        Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
+        Effect.mapError(settingsRefused),
+      );
+      const file = packs
+        .find(({ name }) => name === "fabrika")
+        ?.files.find(({ path }) => path === "ci.fab.ts");
+      if (!file || !("version" in file))
+        return yield* refuse("The Fabrika pack in this kalfa has no ci program.")();
+      const database = yield* Effect.acquireRelease(
+        // The build host, a process of its own, writes to this file too.
+        Effect.try({
+          try: () => new DatabaseSync(join(place.settings, "builds.db"), { timeout: 5_000 }),
+          catch: refuse("The project's builds could not be opened."),
+        }),
+        (db) => Effect.sync(() => db.close()),
+      );
+      const poll = Schema.decodeSync(Schema.DurationFromString)(lookEvery);
+      const builds = yield* Layer.build(
+        Local.layer({ database: fromNodeSqlite(database), poll }).pipe(
+          Layer.provide(Git.layer({ path: place.git, settings: git })),
+        ),
+      ).pipe(Effect.mapError(refuse("The project's Git folder or builds could not be opened.")));
+      return yield* ciServices({
+        name: "/packs/fabrika/ci",
+        version: file.version,
+        project: place.project,
+        computer: place.computer,
+        repository: yield* Schema.decodeUnknownEffect(Build.Repository)(place.repository),
+        values,
+        poll,
+        why,
+      })(host).pipe(Effect.provideContext(builds));
+    },
+    Effect.provide(NodeServices.layer),
+    Effect.catchTag("SchemaError", refuse("The project's repository has no name that ci can use.")),
+  ),
+};

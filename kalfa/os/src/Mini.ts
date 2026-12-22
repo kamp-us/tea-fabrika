@@ -106,7 +106,7 @@ const serve = Effect.fnUntraced(function* (
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && {
-    place: setup.place,
+    place: { ...setup.place, project: computer.project, computer: computer.place },
     prepared: yield* programs?.packs.length
       ? prepareProject(programs, {
           restart: ProcessLedger.restartAfter((yield* settings).restartAfter),

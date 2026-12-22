@@ -4,7 +4,7 @@ import { BuildRequests, layer, RequestBuild } from "@kalfa/ci/program";
 import { Setting } from "@kalfa/config";
 import * as ci from "@kalfa/fabrika/ci";
 import { CommitId } from "@kalfa/git/CommitId";
-import { Sender } from "@kalfa/identity";
+import { type ProjectId, Sender } from "@kalfa/identity";
 import { child, defaults, EntryId, EntryName, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Pack, PackRefused, SendFailed, waitingOnPause } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
@@ -112,19 +112,26 @@ interface Waiting {
   why: Wait | Judged | undefined;
 }
 
-export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  repository: Build.Repository,
-  values: Settings.Values,
-  poll: Duration.Duration,
-  why: number,
-) {
-  const selected = yield* pack.inspect("/packs/fabrika", "ci");
-  const loaded = yield* pack.resolve(selected);
-  if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
-  const { program, version, name } = loaded;
-  const { project, computer } = selected.read;
-  const services = Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
+/** The services the pack's `ci` needs, for one installed copy of the program in one project. */
+export const ciServices = ({
+  name,
+  version,
+  repository,
+  values,
+  poll,
+  why,
+  ...local
+}: {
+  readonly name: string;
+  readonly version: ProgramVersion;
+  readonly project: ProjectId;
+  readonly computer: typeof Process.Place.Type;
+  readonly repository: Build.Repository;
+  readonly values: Settings.Values;
+  readonly poll: Duration.Duration;
+  readonly why: number;
+}) =>
+  Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
     const scope = yield* Effect.scope;
     const builds = yield* Local.Builds;
     const context = yield* Layer.build(
@@ -312,7 +319,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         const held = yield* builds.read(build);
         if (Option.isNone(held)) {
           const paused = yield* ledger.transaction((tx) =>
-            waitingOnPause(tx, { id: recipient, name: stored.process }, { project, computer }),
+            waitingOnPause(tx, { id: recipient, name: stored.process }, local),
           );
           if (paused === false) return Wait.Closing();
           if (paused !== undefined) return Wait.Paused();
@@ -406,5 +413,19 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       }),
     );
   });
+
+export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
+  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  repository: Build.Repository,
+  values: Settings.Values,
+  poll: Duration.Duration,
+  why: number,
+) {
+  const selected = yield* pack.inspect("/packs/fabrika", "ci");
+  const loaded = yield* pack.resolve(selected);
+  if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
+  const { program, version, name } = loaded;
+  const { project, computer } = selected.read;
+  const services = ciServices({ name, version, project, computer, repository, values, poll, why });
   return { program, version, services };
 });

@@ -3,7 +3,9 @@ import { join } from "node:path";
 
 import { RepositoryPath } from "@kalfa/codehost";
 import { Setting, SettingGroup } from "@kalfa/config";
+import type { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import type { Process } from "@kalfa/program";
 import { Config, Effect, Equal, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -23,7 +25,12 @@ const Setup = Schema.Struct({
 });
 
 /** Where a project's own copies are, for the services its programs need. */
-export interface ProjectPlace {
+export interface ProjectPlace extends Saved {
+  readonly project: ProjectId;
+  /** The project computer's own name in the project. */
+  readonly computer: typeof Process.Place.Type;
+}
+interface Saved {
   readonly repository: RepositoryPath.RepositoryPath;
   /** The folder whose `.kalfa/kalfa.toml` is the project's. */
   readonly settings: string;
@@ -155,7 +162,7 @@ export const configured = Effect.fn("os.project.configured")(
     const settings = yield* read(at.settings);
     if (saved.start !== (yield* hash(source)) || saved.settings !== (yield* hash(settings)))
       return yield* refuse(lines.unfinished)();
-    const place: ProjectPlace = { repository: saved.repository, settings: folder, git: at.git };
+    const place: Saved = { repository: saved.repository, settings: folder, git: at.git };
     return { source, place };
   },
   Effect.provide(Digest.layerWebCrypto),
