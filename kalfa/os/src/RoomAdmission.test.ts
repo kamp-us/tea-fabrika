@@ -46,6 +46,7 @@ const faults: Readonly<Record<string, (start: Start, drawn: Drawn) => Start>> = 
     selections: start.selections.map((s) => ({ ...s, registration: "/bin/no-" + text })),
   }),
   "a version that is not here": (start, { n }) => program(start, { version: version(900 + n) }),
+  "a name that cannot be saved": (start, { text }) => ({ ...start, alias: text + "\ud800" }),
   "another name": (start, { text }) => program(start, { name: "no-" + text }),
   "no choice for its program": (start) => ({ ...start, selections: [] }),
   "a choice without its script": (start) => ({
@@ -81,8 +82,10 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
   return Effect.fnUntraced(function* (
     edit: (start: Start) => Start = (start) => start,
     by: Lab["p"] = f.p,
+    again = false,
   ) {
-    const source = line(f.role, "chosen").replace(/ as .*$/u, "") + " as job" + count++;
+    if (!again) count++;
+    const source = line(f.role, "chosen").replace(/ as .*$/u, "") + " as job" + count;
     const host = yield* f.host({ chosen }, by);
     const local = delivery("line" + count);
     const node = parse(source, "prompt").nodes[0]!;
@@ -131,6 +134,31 @@ it.effect.prop(
       yield* f.reopen();
       expect(yield* send()).toMatchObject({ _tag: "accepted" });
       expect((yield* results(f, 3)).at(-1)).toMatchObject({ _tag: "started" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: ask nothing of a line that waited; leave out the look for a script's own steps.
+it.effect.prop(
+  "AD4 property: a line that waited for its room is asked the same when it comes in, and a script whose step is not here cannot start",
+  { ...drawn, name: Arbitrary.schema(Schema.Literals(Object.keys(faults))) },
+  ({ n, text, name, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const send = yield* sender(f);
+      expect(yield* send(undefined, f.lacking)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "invalid" },
+      });
+      const fault = (start: Start) => faults[name]!(start, { n, text });
+      expect(yield* send(fault, f.down)).toEqual({ _tag: "pending" });
+      expect(yield* send(fault, f.p, true), name).toMatchObject({
+        _tag: "refused",
+        fault: { code: "invalid" },
+      });
+      expect(yield* send(undefined, f.down)).toEqual({ _tag: "pending" });
+      expect(yield* send(undefined, f.p, true)).toMatchObject({ _tag: "accepted" });
+      expect(yield* results(f, 1)).toMatchObject([{ _tag: "started" }]);
     }).pipe(Effect.scoped),
   depth,
 );
