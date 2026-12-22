@@ -268,6 +268,8 @@ it.effect.prop(
           yield* launch;
           if (draw.order) yield* answer(states[1]);
           yield* answer(states[2]);
+          // Checking who sent an answer takes its own time, so wait for the program, not for a number of turns.
+          yield* Effect.repeat(Effect.yieldNow, { until: () => seen.length >= states.length });
           yield* Effect.repeat(Effect.yieldNow, { times: 200 });
         }),
       );
