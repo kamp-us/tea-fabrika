@@ -1,17 +1,17 @@
-// The laws of the ref rule's judge: Q1, Q2, R1 and R4. A change to CI waits for a listed person's own host review of that exact commit, whatever
+// The laws of the ref rule's judge: Q1, Q2, the judge's half of Q3, R1, R4 and R5. A change to CI waits for a listed person's own host review of that exact commit, whatever
 // else is said for it. Each scene starts as a commit its rule allows; each class then changes one thing, so a guard is reached with every
 // earlier one passing. What must be missing comes from the test's own sets of accounts and names, never from `missing`. They run in memory on
 // every pull request.
 import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Path } from "@kalfa/git/Tree";
-import { Arbitrary, Option, Schema } from "effect";
+import { Arbitrary, Option, Result, Schema } from "effect";
 
 import * as Author from "./Author.ts";
 import * as Check from "./Check.ts";
 import { accountId, between, SEED } from "./CodeHost.test-support.ts";
 import { HostAccount } from "./HostAccount.ts";
-import { type Facts, type Missing, missing, type Need, type RefRule } from "./RefRule.ts";
+import { type Facts, type Missing, missing, Need, type RefRule } from "./RefRule.ts";
 import * as Review from "./Review.ts";
 
 const RUNS = { arbitrary: { runs: 200, seed: SEED } };
@@ -352,6 +352,61 @@ it("Q2 scenario: every class was reached", () => {
   );
 });
 
+// Q2, an account whose reviews do not agree on its kind. Plant: take a person's `kind` from any of its reviews.
+it("Q2 scenario: an account counts as what its newest review says it is: a person before and unsaid or a bot now waits, and the other way round is enough", () => {
+  const as = (kind?: "person" | "bot") => account(people.ada.id, kind);
+  const need = [ciNeed([people.ada.id])];
+
+  for (const now of [undefined, "bot"] as const) {
+    for (const older of [c0, c1]) {
+      expect(
+        missing(ciFacts(need, [approve(as("person"), older), approve(as(now))])),
+        `a person, then ${now ?? "unsaid"}`,
+      ).toEqual(waitsForPerson);
+    }
+
+    expect(
+      missing(ciFacts(need, [approve(as(now)), approve(as("person"))])),
+      `${now ?? "unsaid"}, then a person`,
+    ).toEqual([]);
+  }
+});
+
+// Q2, the ghost. Plant: hold back every change of a ghost.
+it("Q2 scenario: a ghost is no account, so a listed person's yes is enough for its change, and no yes is not", () => {
+  const ofGhost = { author: Author.ghost };
+  const need = [ciNeed([people.ada.id])];
+  expect(missing(ciFacts(need, [approve(people.ada)], ofGhost)), "a listed person's yes").toEqual(
+    [],
+  );
+  expect(missing(ciFacts(need, [], ofGhost)), "no yes").toEqual(waitsForPerson);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Q3, the judge's half
+// ---------------------------------------------------------------------------------------------------------
+
+// Q3. Plant: read unreadable paths as none changed; leave out the red checks.
+it.prop(
+  "Q3 a change whose paths cannot be read waits for a rule, though every need has its reviews and whatever the CI list, and names the red checks beside it",
+  { drawn: allowed, listsCi: drawnBoolean },
+  ({ drawn, listsCi }) => {
+    const unread = { ci: listsCi ? CI : [], paths: Option.none() };
+    expect(missing(factsOf(drawn)), "read, nothing is missing").toEqual([]);
+    expect(missing({ ...factsOf(drawn), ...unread }), "unread").toEqual([
+      { _tag: "rule", paths: [] },
+    ]);
+    expect(
+      missing({ ...factsOf({ ...drawn, states: new Map() }), ...unread }),
+      "unread, and its checks are absent",
+    ).toEqual([
+      { _tag: "rule", paths: [] },
+      { _tag: "checks", names: drawn.rule.checks },
+    ]);
+  },
+  RUNS,
+);
+
 const listed: Need["from"] = [people.ada.id];
 const fromAda = (over: Partial<Need> = {}) => ciNeed(listed, over);
 
@@ -412,16 +467,21 @@ it.prop(
 
 const segment = Arbitrary.all([
   drawnBoolean,
-  Arbitrary.array(pick([..."abz09-_ é设", "\n"]), { minLength: 1, maxLength: 4 }),
+  Arbitrary.array(pick([..."abz09-_ é设:", "\n"]), { minLength: 1, maxLength: 4 }),
 ]).pipe(Arbitrary.map(([dot, text]) => ({ dot, name: `${dot ? "." : ""}x${text.join("")}` })));
 
-// R4. Plant: leave out `dot: true`.
+// R4. Plant: leave out `dot: true`; match the path as it is, so a first part such as `C:` is read as a root.
 it.prop(
-  "R4 a name that starts with a dot matches, at every depth under a pattern: the need asks its reviews for it, and the CI list covers it",
-  { segments: Arbitrary.array(segment, { minLength: 1, maxLength: 4 }) },
-  ({ segments }) => {
-    const under = segments.map((each) => each.name).join("/");
-    const path = `.github/${under}`;
+  "R4 a name that starts with a dot matches, at every depth under a pattern, and so does every file under a first folder named like a drive: the need asks its reviews for it, and the CI list covers it",
+  {
+    segments: Arbitrary.array(segment, { minLength: 1, maxLength: 4 }),
+    drive: pick(["", "a:/", "c:/", "C:/", "Z:/"]),
+  },
+  ({ segments, drive }) => {
+    const inner = segments.map((each) => each.name).join("/");
+    const under = `${drive}${inner}`;
+    const path = `.github/${inner}`;
+    count("R4", drive !== "" ? "a first folder like a drive" : "another first folder");
 
     for (const [index, each] of segments.entries()) {
       if (each.dot) {
@@ -435,9 +495,17 @@ it.prop(
       { _tag: "rule", paths: [path] },
     ]);
 
+    expect(
+      missing(ciFacts([], [], { ...at(under), ci: ["**"] })),
+      `${under}: on a CI list of everything`,
+    ).toEqual([{ _tag: "rule", paths: [under] }]);
+
     for (const [pattern, text] of [
       ["**", path],
       ["**", under],
+      ["*/**", `${under}/last`],
+      ["**/*.sh", `${under}/run.sh`],
+      ["{docs,**}/*.sh", `${under}/run.sh`],
       [`${"*/".repeat(segments.length)}*`, path],
     ] as const) {
       expect(
@@ -449,12 +517,75 @@ it.prop(
   RUNS,
 );
 
-it("R4 scenario: a dot name was drawn at every depth", () => {
+it("R4 scenario: a dot name was drawn at every depth, and a first folder like a drive", () => {
   expect(reached("R4")).toEqual(
-    [1, 2, 3, 4]
-      .flatMap((of) =>
+    [
+      ...[1, 2, 3, 4].flatMap((of) =>
         Array.from({ length: of }, (_, index) => `a dot name at depth ${index + 1} of ${of}`),
-      )
-      .toSorted(),
+      ),
+      "a first folder like a drive",
+      "another first folder",
+    ].toSorted(),
   );
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// R5
+// ---------------------------------------------------------------------------------------------------------
+
+/** Endings and parts that no path has, after a drawn start: a pattern with one matches no file. */
+const NEVER = [
+  (start: string) => `${start}/`,
+  (start: string) => `${start}/**/`,
+  (start: string) => `${start}/.`,
+  (start: string) => `${start}/../a.md`,
+  (start: string) => `../${start}`,
+  () => ".",
+  () => "/",
+];
+
+const starts = pick([".github", "docs", "**", "*", "{docs,.github}", "src/**", "C:"]);
+const decodes = (pattern: string) =>
+  Result.isSuccess(Schema.decodeUnknownResult(Need)({ ...fromAda(), paths: [pattern] }));
+
+// R5. Plant: accept every text that is not empty; refuse a leading `/` or `!`.
+it.prop(
+  "R5 a need whose pattern can match no path is refused as it is decoded: one that ends in `/` or `/.`, or steps up with `..`; one that can match some path is taken and matches it",
+  { start: starts, segments: Arbitrary.array(segment, { minLength: 1, maxLength: 3 }) },
+  ({ start, segments }) => {
+    const name = segments.map((each) => each.name).join("/");
+    const isTouched = (pattern: string, path: string) =>
+      missing(
+        ciFacts([fromAda({ paths: [pattern] })], [], {
+          ci: [],
+          paths: Option.some(pathsOf([path])),
+        }),
+      ).length > 0;
+
+    expect(decodes(start), start).toBe(true);
+
+    for (const never of NEVER) {
+      const pattern = never(start);
+      // A brace may hold the step up in one of its parts alone, so only the endings are refused there.
+      const isRefused = !(start.includes("{") && pattern.includes(".."));
+      expect(decodes(pattern), pattern).toBe(!isRefused);
+
+      for (const path of [name, `docs/${name}`, `.github/${name}`, "docs", "a.md", "docs/a.md"]) {
+        expect(isTouched(pattern, path), `${pattern} matches no ${path}`).toBe(false);
+      }
+    }
+
+    for (const [pattern, path] of [
+      ["/.github/**", `.github/${name}`],
+      ["!docs/**", `!docs/${name}`],
+      ["{docs/,a.md}", "a.md"],
+      ["{docs/../b,a.md}", "a.md"],
+      ["docs/..a", "docs/..a"],
+      ["docs/a.", "docs/a."],
+    ] as const) {
+      expect(decodes(pattern), pattern).toBe(true);
+      expect(isTouched(pattern, path), `${pattern} matches ${path}`).toBe(true);
+    }
+  },
+  RUNS,
+);

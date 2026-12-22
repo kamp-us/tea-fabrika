@@ -18,8 +18,19 @@ import { AccountId } from "./HostAccount.ts";
 import { CheckName } from "./internal/checkName.ts";
 import * as Review from "./Review.ts";
 
-/** A path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot. */
-const Pattern = Schema.NonEmptyString;
+/** Whether a pattern can match no path at all: no path ends in `/` or in a part `.`, and none holds a part `..`. */
+const isDead = (pattern: string): boolean =>
+  /(?:^|\/)\.?$/u.test(pattern) ||
+  // Braces may hold the step up in one of their parts alone.
+  (!pattern.includes("{") && pattern.split("/").includes(".."));
+
+/**
+ * A path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot. One that can
+ * match no path is refused: a need on it would ask nothing, and nobody would be told.
+ */
+const Pattern = Schema.NonEmptyString.check(
+  Schema.makeFilter((pattern) => !isDead(pattern), { title: "a pattern some path can match" }),
+);
 
 /**
  * Schema for the reviews a change to some paths needs: how many approvals, from which accounts, and whether the host must say that each is a
@@ -98,13 +109,16 @@ export interface Facts {
   readonly paths: Option.Option<ReadonlyArray<Path>>;
 }
 
-/** Whether a path matches one of the patterns. Without `dot` a wildcard passes over `.github` and every name like it. */
+/**
+ * Whether a path matches one of the patterns. Without `dot` a wildcard passes over `.github` and every name like it. Without `./` before
+ * both, a first folder such as `C:` is read as a root, which no wildcard matches.
+ */
 const matching = (patterns: ReadonlyArray<string>) => {
   // @effect-diagnostics-next-line experimentalApiUsage:off -- Effect's own glob, at the lockfile's version; laws Q1 and R4 hold what it matches
-  const globs = patterns.map((each) => Glob.make(each, { dot: true }));
+  const globs = patterns.map((each) => Glob.make(`./${each}`, { dot: true }));
 
   // @effect-diagnostics-next-line experimentalApiUsage:off -- as above
-  return (path: Path): boolean => globs.some((glob) => Glob.match(glob, path));
+  return (path: Path): boolean => globs.some((glob) => Glob.match(glob, `./${path}`));
 };
 
 /** Whether a need asks for a listed person's review: what a CI path needs. */
@@ -133,8 +147,8 @@ const isMet = (need: Need, at: Facts): boolean => {
  * **Details**
  *
  * Each account counts by its newest answer on the change request. An approval counts for a need when it is of this very commit, from an
- * account the need names, not the change request's author, and, when the need asks for persons, the host says the account is a person's: one
- * the host did not say of does not count. An ask for changes from an account the need names holds the change back, on any commit, until that
+ * account the need names, not the change request's author, and, when the need asks for persons, that review says the account is a person's:
+ * one the host did not say of does not count. A ghost is no account, so no approval of its change is taken as its own. An ask for changes from an account the need names holds the change back, on any commit, until that
  * account answers again or the host takes it back.
  *
  * Every changed path on the CI list needs one need that asks a listed person's review of it, else `rule` names the path, whatever the
