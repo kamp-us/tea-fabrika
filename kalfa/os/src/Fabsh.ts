@@ -311,6 +311,14 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     }
     return;
   });
+  /** The job that a pause or resume of this name means, as stop finds it: also one that the start file started. */
+  const jobAt = Effect.fnUntraced(function* (read: Read, name: string) {
+    const actor = yield* actorAt(read, name);
+    return (
+      actor?.to ??
+      (yield* admission.rooms?.named(read.room, Process.Name.make(name)) ?? Effect.undefined)
+    );
+  });
   const host = Effect.fnUntraced(function* (path: string) {
     const proof = yield* Effect.context<SendDoor>();
     const issuer = Process.Id.make(SecureRandom.uuidV4Unsafe());
@@ -545,15 +553,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const lookup = (name: string) => actorAt(read, name);
         if (node._tag === "control" && (node.action === "pause" || node.action === "resume")) {
           if (!admission.control) return refuse("unsupported", node.range);
-          const binding = yield* lookup(node.actor.text);
+          const to = yield* jobAt(read, node.actor.text);
           uncertain.delete(line.id);
-          if (!binding) return refuse("unknown-actor", node.range);
+          if (!to) return refuse("unknown-actor", node.range);
           const request = yield* Schema.decodeUnknownEffect(
             Control,
             strict,
           )({
             _tag: "control",
-            ask: { _tag: node.action, local: line.id, name: node.actor.text, to: binding.to },
+            ask: { _tag: node.action, local: line.id, name: node.actor.text, to },
             source: line.source,
             entry: line.entry,
             range: node.range,
@@ -848,5 +856,5 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
   const command = Command.make("program").pipe(
     Command.withSubcommands([Command.make("fabsh").pipe(Command.withSubcommands([run]))]),
   );
-  return { prompt, exec, command, host, actorAt };
+  return { prompt, exec, command, host, jobAt };
 }
