@@ -257,3 +257,92 @@ it.effect.prop(
     ),
   times,
 );
+
+// O25. Plant: go idle when the oldest held input's sender has lost access, and the inputs behind it are never answered.
+it.effect.prop(
+  "O25 property: after a wait, held inputs whose sender has lost access are dropped and every other one is answered in order, with no new message",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { wait, recheck, owned: true });
+      const leaf = leafOf(draw);
+      const { job } = yield* waiting(f, leaf, "owner");
+      const by = draw.order
+        ? (["guest", "owner", "guest", "owner"] as const)
+        : (["guest", "guest", "owner"] as const);
+      for (const [i, sender] of by.entries()) {
+        yield* job.submit({ _tag: inputs[leaf], data: { n: i + 2 } }, sender);
+        yield* f.blocked(job.to, i + 2);
+      }
+      yield* f.start("svc");
+      yield* f.revoke;
+      yield* TestClock.adjust(recheck);
+      const kept = [1, ...by.flatMap((sender, i) => (sender === "owner" ? [i + 2] : []))];
+      expect(yield* outcome(f, kept.length)).toBe("answered");
+      yield* pause(200);
+      expect(f.calls.map((c) => c.n)).toEqual(kept);
+    }).pipe(Effect.scoped),
+  times,
+);
+
+// O26. Plant: finish when the script sources refuse a waiting job's sender, and it ends with no reason.
+it.effect.prop(
+  "O26 property: script sources that refuse the sender during a wait do not end the job: readable again in time it calls once, else it ends with BindingExpired at the deadline",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      (["denied", "unauthenticated"] as const).flatMap((reason) =>
+        [true, false].map((back) => ({ reason, back })),
+      ),
+      ({ reason, back }) =>
+        Effect.gen(function* () {
+          let closed = false;
+          const f = yield* world(draw, {
+            wait,
+            recheck,
+            refuses: () => (closed ? reason : undefined),
+          });
+          const { job } = yield* waiting(f, leafOf(draw));
+          const due = yield* f.blocked(job.to, 1);
+          yield* f.start("svc");
+          closed = true;
+          yield* TestClock.adjust(recheck);
+          yield* f.handled(job.to, 1);
+          expect(yield* f.blocked(job.to, 1)).toBe(due);
+          if (back) closed = false;
+          yield* TestClock.adjust(deadline - Duration.toMillis(recheck) - (back ? 1 : 0));
+          expect(yield* outcome(f, 1), reason).toBe(back ? "answered" : "ended");
+          expect(yield* expired(f, job.to)).toBe(!back);
+          expect(f.calls.map((c) => c.n)).toEqual(back ? [1] : []);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  times,
+);
+
+// O27. Plant: leave the deadline timer set when the wait ends.
+it.effect.prop(
+  "O27 property: a wait that ended leaves none of its timers behind",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { wait, recheck });
+      const { job } = yield* waiting(f, leafOf(draw));
+      const due = yield* f.blocked(job.to, 1);
+      yield* f.start("svc");
+      yield* TestClock.adjust(recheck);
+      expect(yield* outcome(f, 1)).toBe("answered");
+      yield* pause(200);
+      const timers = (yield* journal(f, job.to)).flatMap((row) => {
+        const { record } = row.body as {
+          record?: { state?: { timers?: ReadonlyArray<{ at: number }> } };
+        };
+        return record?.state ? [record.state.timers ?? []] : [];
+      });
+      // The waiting job had one at the deadline. Only the script's own is left.
+      expect(timers.some((set) => set.some((timer) => timer.at === due))).toBe(true);
+      expect(timers.at(-1)).toHaveLength(1);
+      expect(timers.at(-1)![0]!.at).not.toBe(due);
+    }).pipe(Effect.scoped),
+  times,
+);

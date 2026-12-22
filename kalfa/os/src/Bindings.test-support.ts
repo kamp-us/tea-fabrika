@@ -1,5 +1,6 @@
 import type { ScriptFile } from "@kalfa/fabsh";
 import type { PauseRequest } from "@kalfa/kernel";
+import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
@@ -104,6 +105,8 @@ interface Options {
   };
   /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
   readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
+  /** While it answers a reason, the script sources refuse the runners' reads with it. */
+  readonly refuses?: () => TreeRefused["reason"] | undefined;
   /** Run the host as the project's owner, so the guest who uses it can lose access while it runs. */
   readonly owned?: boolean;
   /** Open an owned host's processes under pause's installed guard, as a real host does. */
@@ -314,6 +317,7 @@ export const world = Effect.fnUntraced(function* (
     runner,
     f.root,
   );
+  const sources = yield* f.browser([opener.sender]);
   const open = ProcessLedger.recover({
     programs,
     place: computer,
@@ -338,7 +342,14 @@ export const world = Effect.fnUntraced(function* (
     Effect.provideService(BindingRecheck, options.recheck ?? Duration.minutes(4)),
     Effect.provideService(KnownPrograms, declarations),
     Effect.provideContext(Context.merge(services, options.extra?.services ?? Context.empty())),
-    Effect.provideService(Tree, yield* f.browser([opener.sender])),
+    Effect.provideService(Tree, {
+      ...sources,
+      resume: (saved) =>
+        Effect.suspend(() => {
+          const reason = options.refuses?.();
+          return reason ? Effect.fail(new TreeRefused({ reason })) : sources.resume(saved);
+        }),
+    }),
     Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
     Effect.provideService(RemoteLedger, runner),
   );
