@@ -54,12 +54,29 @@ type Around = <A, E>(
   stream?: string,
   type?: string,
 ) => Effect.Effect<A, E>;
-/** Every Ledger call of the runner passes `around`. `lost` drops the consumer's wake. */
-export const watched = (ledger: Store, around: Around, lost = false): Store => ({
+/** Every Ledger call of the runner passes `around`. `lost` drops the consumer's wake. `spoil` may
+ * throw when one of its transactions reads a stream. */
+export const watched = (
+  ledger: Store,
+  around: Around,
+  lost = false,
+  spoil: (stream: string) => void = () => {},
+): Store => ({
   ...ledger,
   append: (stream, id, entry, options) =>
     around(ledger.append(stream, id, entry, options), stream, entry.type),
-  transaction: (step) => around(ledger.transaction(step)),
+  transaction: (step) =>
+    around(
+      ledger.transaction((tx) =>
+        step({
+          ...tx,
+          read: (stream, ...rest) => {
+            spoil(stream);
+            return tx.read(stream, ...rest);
+          },
+        }),
+      ),
+    ),
   read: (stream, after, options) =>
     Stream.unwrap(
       Effect.map(around(Stream.runCollect(ledger.read(stream, after, options)), stream), (rows) =>

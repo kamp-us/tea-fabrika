@@ -217,7 +217,13 @@ it.effect.prop(
         }
       }
       expect(yield* read(f.ledger, signals)).toEqual([]);
-      for (const stream of ["os/confirmations", "os/endings", "os/children", "os/takes"])
+      for (const stream of [
+        "os/confirmations",
+        "os/endings",
+        "os/children",
+        "os/lives",
+        "os/takes",
+      ])
         yield* Effect.flip(
           f.client.append(stream, EntryId.make("forged"), { type: "decision", body: {} }),
         );

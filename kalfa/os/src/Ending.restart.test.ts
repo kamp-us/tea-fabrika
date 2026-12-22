@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { JournalLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -11,6 +11,7 @@ import {
   ErrorReporter,
   Exit,
   Layer,
+  Redacted,
   Schema,
   Scope,
 } from "effect";
@@ -45,6 +46,7 @@ const world = Effect.fnUntraced(function* (
   crash: Crash,
   around: Parameters<typeof watched>[1] = (work) => work,
   lost = false,
+  spoil?: (stream: string) => void,
 ) {
   let decided: Effect.Effect<boolean> = Effect.succeed(false);
   const c = crashing(
@@ -57,7 +59,7 @@ const world = Effect.fnUntraced(function* (
     Effect.map((rows) => rows.length > 0),
     Effect.orDie,
   );
-  const source = watched(f.ledger, around, lost);
+  const source = watched(f.ledger, around, lost, spoil);
   const home = { project: f.project, place: f.computer };
   const { runner } = yield* f.connect([f.guest], source);
   const raw = Context.make(Ledger, source);
@@ -101,6 +103,8 @@ const world = Effect.fnUntraced(function* (
       Effect.map((sent) => sent[0]?.outcome?._tag),
     ),
     reopen: Scope.close(scope, Exit.void).pipe(Effect.andThen(Effect.scoped(open))),
+    reopenWith: <E>(use: Effect.Effect<void, E>) =>
+      Effect.andThen(Scope.close(scope, Exit.void), Effect.scoped(Effect.andThen(open, use))),
   };
 });
 type World = Effect.Success<ReturnType<typeof world>>;
@@ -208,7 +212,11 @@ for (const kind of kinds)
               yield* settle;
               yield* TestClock.adjust("2 seconds");
             }
-            if (!done) break;
+            if (!done) {
+              // The runner makes about 20 calls here. Far fewer would mean the law tests nothing.
+              expect(cut).toBeGreaterThan(9);
+              break;
+            }
             const rows = yield* finished(w, ask);
             // Only the life that crashed ends on a defect.
             expect(
@@ -302,6 +310,97 @@ it.effect.prop(
         expect(heard).toContain(defect.message);
       }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
     }),
+  depth,
+);
+
+it.effect.prop(
+  "F9 a job whose record cannot be read holds back only its own stop, and is reported",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds) {
+        const heard: string[] = [];
+        let spoiled = false;
+        const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
+        yield* Effect.gen(function* () {
+          const crash = { kind, waits: [draw.wait], dies: 0 };
+          const w = yield* world(draw, crash, undefined, false, (stream) => {
+            if (spoiled && stream === "processes/svc") throw new Error("broken record");
+          });
+          yield* settle;
+          spoiled = true;
+          const ask = job(w.to, draw.order ? "stop" : "kill", id());
+          expect((yield* w.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+          yield* stopHealthy(w);
+          expect(heard).toContain("broken record");
+          expect((yield* w.rows).at(-1)?.type).toBe("stopping");
+          spoiled = false;
+          expect((yield* ends(w.ledger, w.to.name)).at(-1)?.type).toBe("released");
+        }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "F9 a job whose record cannot be read at its restart is reported, and restarts once it can be read",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds) {
+        const heard: string[] = [];
+        let spoiled = false;
+        const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
+        yield* Effect.gen(function* () {
+          const crash = { kind, waits: [draw.wait], dies: 1 };
+          const w = yield* world(draw, crash, undefined, false, (stream) => {
+            if (spoiled && stream === "processes/svc") throw new Error("broken record");
+          });
+          w.seen.crashed = Effect.sync(() => {
+            spoiled = true;
+          });
+          yield* w.send;
+          yield* settle;
+          yield* TestClock.adjust(draw.wait);
+          yield* settle;
+          expect(w.seen.runs).toBe(1);
+          expect(heard).toContain("broken record");
+          spoiled = false;
+          yield* TestClock.adjust("10 seconds");
+          yield* settle;
+          expect(w.seen.runs).toBe(2);
+        }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "F9 an outage while a reopened job writes that it is ready fails the open, and the next open runs its work",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds) {
+        let armed = false;
+        let down = false;
+        const crash = { kind, waits: [draw.wait], dies: 0 };
+        const w = yield* world(draw, crash, (work, stream, type) =>
+          Effect.suspend(() => {
+            if (armed && stream === "processes/svc" && type === "started") down = true;
+            return down
+              ? Effect.fail(new StorageFailed({ cause: Redacted.make("outage") }) as never)
+              : work;
+          }),
+        );
+        yield* settle;
+        armed = true;
+        expect(Exit.isFailure(yield* Effect.exit(w.reopen))).toBe(true);
+        expect(down).toBe(true);
+        armed = down = false;
+        yield* w.reopenWith(Effect.andThen(w.send, settle));
+        expect(w.seen.runs).toBe(1);
+      }
+    }).pipe(Effect.scoped),
   depth,
 );
 

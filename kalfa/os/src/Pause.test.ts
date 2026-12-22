@@ -7,8 +7,10 @@ import { TestClock } from "effect/testing";
 
 import { job, line, released } from "./Confirmation.test-support.ts";
 import { denied, signals } from "./Control.test-support.ts";
+import { settle } from "./EndingRestart.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { type ControlRules, Script, SendDoor } from "./index.ts";
+import { version } from "./Pack.test-support.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
@@ -363,7 +365,9 @@ it.effect.prop(
         const worker = Program.make("worker").pipe(
           Program.inputs(Schema.String, (value) => Queue.offer(replies, value).pipe(Effect.asVoid)),
         );
-        const f = yield* lab(draw, [worker]);
+        const saved = version(1);
+        const versions = new Map<Program.Any, string>([[worker, saved]]);
+        const f = yield* lab(draw, [worker], versions);
         yield* f.add("public", f.room, f.name, "own");
         yield* f.setup(f.room);
         for (const role of ["reader", "user"]) yield* f.grant(f.room, role);
@@ -373,17 +377,17 @@ it.effect.prop(
           ...f.ledger,
           transaction: (step) =>
             Effect.gen(function* () {
-              let saved = false;
+              let took = false;
               const value = yield* f.ledger.transaction((tx) =>
                 step({
                   ...tx,
                   append: (stream, key, row) => {
-                    if (stream === "os/takes") saved = true;
+                    if (stream === "os/takes") took = true;
                     return tx.append(stream, key, row);
                   },
                 }),
               );
-              if (!saved) return value;
+              if (!took) return value;
               yield* Deferred.succeed(cut, undefined);
               return yield* Effect.never;
             }),
@@ -392,7 +396,7 @@ it.effect.prop(
         const to = yield* Effect.scoped(
           Effect.gen(function* () {
             const registry = yield* lost.open;
-            const to = yield* f.start(registry, nameOf("worker"), worker, f.room);
+            const to = yield* f.start(registry, nameOf("worker"), worker, f.room, saved);
             yield* f.send(to, "taken", "taken");
             yield* Deferred.await(cut);
             return to;
@@ -410,12 +414,18 @@ it.effect.prop(
         expect(takes).toHaveLength(2);
         expect(takes[0]).toEqual(take);
         expect(yield* read(f.ledger, "os/refusals")).toEqual([]);
+        const { tree, sendDoor } = yield* f.bind([f.guest]);
+        const sender = (yield* f.connect([f.guest])).commands;
+        // The runner has moved past every input, so none of them is still waiting.
+        yield* settle;
+        const pin = (yield* tree.open(f.path)).read;
+        const seen = yield* sender
+          .inspect({ read: pin })
+          .pipe(Effect.provideService(SendDoor, sendDoor));
+        expect(seen.jobs).toMatchObject([{ id: to.id, pending: 0 }]);
         const ask = job(to, draw.order ? "stop" : "kill", id());
         expect((yield* host.submit(line(ask), "prompt", ask))._tag).toBe("ending");
         yield* released(f.ledger, to.name);
-        const { sendDoor } = yield* f.bind([f.guest]);
-        const home = { project: f.project, place: f.computer };
-        const sender = commands(f.runner, home, [f.guest], [worker], f.root);
         expect(yield* sender.find().pipe(Effect.provideService(SendDoor, sendDoor))).toMatchObject([
           { outcome: { _tag: revoked ? "interrupted" : "answered" } },
         ]);
