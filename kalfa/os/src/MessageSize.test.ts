@@ -1,0 +1,288 @@
+// Z1 to Z5: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
+// anything is saved. Work its sender already saved is answered once, with a small refusal that carries none of the message.
+import { expect, it } from "@effect/vitest";
+import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Arbitrary, Context, Effect, Layer, Queue, Result, Schema } from "effect";
+
+import { setup } from "./Fabsh.test-support.ts";
+import { delivery } from "./node.test-support.ts";
+import { history } from "./Posts.test-support.ts";
+import { issue, network } from "./Routing.test-support.ts";
+import { mail } from "./RoutingLedger.ts";
+import { id, lab, read } from "./Send.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
+
+const LIMIT = 200_000;
+const bytes = (value: Schema.Json) => new TextEncoder().encode(JSON.stringify(value)).length;
+/** Characters that JSON keeps in one, two, three and six bytes. */
+const inputs = {
+  ...draws,
+  text: Arbitrary.schema(Schema.Literals(["x", "ğ", "名", "\u0001"])),
+  under: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))),
+  over: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50_000 }))),
+};
+/** `make(text)` counting exactly `size` bytes as saved. */
+const sized = <A extends Schema.Json>(make: (text: string) => A, size: number, text: string): A => {
+  const room = size - bytes(make(""));
+  const each = bytes(text) - 2;
+  const value = make(text.repeat(Math.floor(room / each)) + "x".repeat(room % each));
+  if (bytes(value) !== size) throw new Error("wrong size");
+  return value;
+};
+const plain = (text: string) => ({ _tag: "work", text });
+const reasonOf = <A, E extends { readonly reason: string }, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.match(effect, { onFailure: (error) => error.reason, onSuccess: () => "sent" });
+
+// Plant: count characters, and it is red on the wide ones; check after the first write, and it is red on the rows.
+it.effect.prop(
+  "Z1 a message over the limit is refused on every direct way in and leaves no row, and one at the limit is accepted",
+  inputs,
+  ({ text, under, over, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const version = "version" + draw.word;
+      const { to } = yield* f.start("public", "text", version);
+      const first = yield* f.run(f.p.submit(to, delivery("first"), plain("first")));
+      if (first._tag !== "accepted") throw new Error("not accepted");
+      const bound = yield* f.p
+        .bind("text", version, delivery(first.entry), plain("first"))
+        .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+      const large = sized(plain, LIMIT + over, text);
+      const fits = sized(plain, LIMIT - under, text);
+      const ways = {
+        submit: (local: Program.DeliveryId, message: Schema.Json) =>
+          reasonOf(f.run(f.p.submit(to, local, message))),
+        send: (local: Program.DeliveryId, message: Schema.Json) =>
+          reasonOf(f.run(f.p.send({ name: to.name, id: to.id }, local, message))),
+        answer: (local: Program.DeliveryId, message: Schema.Json) =>
+          reasonOf(bound.answer(local, message)),
+      };
+      for (const [name, way] of Object.entries(ways)) {
+        const before = yield* history(f.ledger);
+        const local = delivery(name + draw.id);
+        expect(yield* way(local, large), name).toBe("too-large");
+        expect(yield* history(f.ledger), name + " leaves no row").toEqual(before);
+        // The refused id was never used, so the same send can go out again with a smaller message.
+        expect(yield* way(local, fits), name).toBe("sent");
+        expect((yield* history(f.ledger)).length, name).toBeGreaterThan(before.length);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: fail the step instead of saving the refusal, and it is red: the sender stops.
+it.effect.prop(
+  "Z2 a program that sends a message over the limit is told as for any message its receiver does not take, once, and goes on",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const target = Process.Name.make("sink");
+      const answers = yield* Queue.unbounded<string>();
+      const sink = Program.make("sink").pipe(Program.inputs(Schema.Json, () => Effect.void));
+      const relay = Program.make("relay").pipe(
+        Program.inputs(Schema.Int, function* (size) {
+          const sent = yield* Effect.result(Process.send(target, sized(plain, size, text)));
+          yield* Queue.offer(answers, Result.isFailure(sent) ? sent.failure._tag : "sent");
+        }),
+      );
+      const programs = [relay, sink];
+      const { runner, computer: place, p, ledger } = yield* lab(draw, programs);
+      const registry = yield* ProcessLedger.recover({ programs, place, sendFrom: p.sendFrom }).pipe(
+        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+        Effect.provideService(RemoteLedger, runner),
+      );
+      const room = "public";
+      const name = Process.Name.make("relay");
+      yield* registry.start({ name: target, program: sink, room }, { id: "sink" });
+      yield* registry.start({ name, program: relay, room }, { id: "relay" });
+      for (const [i, [size, answer]] of (
+        [
+          [LIMIT + over, "NoProcess"],
+          [LIMIT, "sent"],
+        ] as const
+      ).entries()) {
+        yield* runner.append("inbox/relay", EntryId.make("m" + i), {
+          type: "message",
+          body: size,
+        });
+        expect(yield* Queue.take(answers)).toBe(answer);
+      }
+      const saved = yield* read(ledger);
+      expect(saved.map((row) => row.body)).toMatchObject([
+        { decision: { _tag: "refused", reason: "invalid" } },
+        { decision: { _tag: "accepted" } },
+      ]);
+      expect(bytes(saved[0]!.body), "the refusal carries none of the message").toBeLessThan(2_000);
+      expect(yield* read(ledger, "inbox/sink")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: check after the queue is written, and it is red on the rows; answer queued work with a failure, and it is red: the sync stops.
+it.effect.prop(
+  "Z3 a message over the limit never enters the queue to another computer, and one queued before the limit is answered once while later ones arrive",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const { f, a, A, first, last, left, one, two, third, project, open, send, input, status } =
+        yield* network(draw);
+      const large = sized(plain, LIMIT + over, text);
+      for (const [owner, to] of [
+        [first, one.to],
+        [last, two.to],
+        [project, third.to],
+      ] as const) {
+        const before = yield* history(a.ledger);
+        const tried = issue(A, A.send(owner, { ...input(to), message: large }));
+        expect(yield* reasonOf(tried)).toBe("too-large");
+        expect(yield* history(a.ledger), "leaves no row").toEqual(before);
+      }
+      // An older build queued these.
+      const { runner: queue } = yield* stamped(Context.make(Ledger, a.ledger), [left.sender]);
+      const queued = [
+        [project, third.to, "old-project"],
+        [last, two.to, "old-person"],
+      ] as const;
+      for (const [owner, to, local] of queued)
+        yield* mail(queue).put("outgoing", {
+          call: {
+            origin: first,
+            owner,
+            send: { issuer: left.issuer, local: delivery(local) },
+            senders: [left.sender],
+            to,
+            message: large,
+          },
+        });
+      const later = delivery("later" + draw.word);
+      expect(yield* send(A, project, third.to, later)).toMatchObject({ _tag: "waiting" });
+      const link = yield* open(a);
+      yield* A.sync(link);
+      for (const [, , local] of queued)
+        expect(yield* status(A, delivery(local))).toEqual({
+          _tag: "decided",
+          decision: { _tag: "refused", reason: "invalid" },
+        });
+      expect(yield* status(A, later)).toMatchObject({ decision: { _tag: "accepted" } });
+      const settled = [yield* history(a.ledger), yield* history(f.ledger)];
+      yield* A.sync(link);
+      expect([yield* history(a.ledger), yield* history(f.ledger)], "never again").toEqual(settled);
+      for (const row of settled[1]!) expect(bytes(row.body)).toBeLessThan(LIMIT);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: check the words after the post is prepared, and it is red on the rows.
+it.effect.prop(
+  "Z4 a post over the limit is refused at the prompt and leaves no row, and one at the limit is posted",
+  inputs,
+  ({ text, under, over, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const prompt = yield* f.run(f.p.fabsh({}).prompt("/public"));
+      const words = (size: number) => "#" + sized((x) => x, size, text);
+      const before = yield* history(f.ledger);
+      expect(yield* prompt.line(words(LIMIT + over), f.local)).toMatchObject(
+        tooLarge(LIMIT + over),
+      );
+      expect(yield* history(f.ledger)).toEqual(before);
+      expect(f.postContent.keys()).toEqual([]);
+      expect(yield* prompt.line(words(LIMIT - under), f.local)).toMatchObject({ _tag: "accepted" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const tooLarge = (size: number) => ({
+  _tag: "refused",
+  fault: {
+    code: "too-large",
+    explanation: `This message is too large: ${Math.ceil(size / 1000)} KB. The limit is 200 KB. Nothing was sent.`,
+  },
+});
+
+// Plant: measure the message and not the line, and it is red on the line whose spaces the message drops.
+it.effect.prop(
+  "Z5 a line over the limit is refused at the prompt with its size and the limit, and leaves no row",
+  { ...inputs, padded: Arbitrary.schema(Schema.Boolean) },
+  ({ over, padded, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const prompt = yield* f.prompt();
+      const line = (size: number) =>
+        sized(
+          (x) =>
+            padded
+              ? "@after check" + " ".repeat(x.length) + " --commit c1"
+              : "@after check --commit c" + x,
+          size,
+          "x",
+        );
+      const before = yield* history(f.ledger);
+      expect(yield* prompt.line(line(LIMIT + over), f.local)).toMatchObject(tooLarge(LIMIT + over));
+      expect(yield* history(f.ledger)).toEqual(before);
+      expect(yield* prompt.line(line(LIMIT), delivery("fits"))).toMatchObject({ _tag: "accepted" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: fail the send instead of saving the refusal, and it is red: the flow stops on the same action each time it runs.
+it.effect.prop(
+  "Z6 a script's saved send over the limit is refused once and its next send arrives",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const process = Effect.fnUntraced(function* (alias: string, parent?: Schema.JsonObject) {
+        const name = Process.Name.make(alias);
+        const key = id();
+        const life = {
+          id: key,
+          process: name,
+          journal: name + "#" + key,
+          program: "text",
+          place: f.computer,
+          ...(parent ? { parent } : {}),
+        };
+        const starting = {
+          ...life,
+          _tag: "starting",
+          room: "public",
+          shutdown: 5,
+          request: JSON.stringify([parent?.["id"] ?? "app", alias]),
+          ...(parent ? {} : { role: "flow" }),
+        };
+        for (const body of [starting, { ...life, _tag: "started", pid: crypto.randomUUID() }])
+          yield* f.runner.append("processes/" + name, EntryId.make(crypto.randomUUID()), {
+            type: body._tag,
+            body,
+          });
+        return { name, id: key, room: "public", computer: f.computer };
+      });
+      const flow = yield* process("flow");
+      const to = yield* process("step", {
+        process: flow.name,
+        pid: crypto.randomUUID(),
+        id: flow.id,
+      });
+      const metadata = { identity: { _tag: "stamped", senders: [f.guest] } };
+      const action = (local: string, size: number) => ({
+        to,
+        local: delivery(local),
+        message: sized(plain, size, text),
+        metadata,
+      });
+      const actions = [action("large", LIMIT + over), action("fits", LIMIT)];
+      // A flow runs all its saved sends again when it comes back.
+      for (const _ of [1, 2])
+        for (const next of actions) yield* f.p.scripts.dispatch(flow.id, next);
+      expect((yield* read(f.ledger)).map((row) => row.body)).toMatchObject([
+        { decision: { _tag: "refused", reason: "invalid" } },
+        { decision: { _tag: "accepted" } },
+      ]);
+      expect(yield* read(f.ledger, "inbox/step")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);

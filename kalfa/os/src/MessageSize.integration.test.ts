@@ -1,0 +1,74 @@
+// Z7: the size limit on a real project file.
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { Door } from "@kalfa/kernel";
+import { Program } from "@kalfa/program";
+import { Arbitrary, Effect, Schema } from "effect";
+
+import { SendDoor } from "./index.ts";
+import {
+  allowed,
+  delivery,
+  disk,
+  fileOf,
+  installation,
+  isolated,
+  started,
+  target,
+} from "./node.test-support.ts";
+import { open } from "./node.ts";
+import { history } from "./Posts.test-support.ts";
+import { depth } from "./Tree.test-support.ts";
+
+// Plant: check the size before the earlier receipt, and it is red on the exact resend.
+it.live.prop(
+  "Z7 a lower limit refuses new messages, leaves the file as it was, and still finds the receipt of a larger one it accepted before",
+  {
+    size: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 9_000 }))),
+  },
+  ({ size }) =>
+    Effect.gen(function* () {
+      const file = yield* fileOf;
+      const program = Program.make("checks").pipe(Program.inputs(Schema.String, () => Effect.void));
+      const options = { ...installation(file, () => Effect.void), programs: [program] };
+      const large = "x".repeat(size);
+      const to = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open(options);
+          const { id } = started(yield* p.start(target, { name: target.name, program }));
+          const to = { name: target.name, id };
+          yield* p.send(to, delivery("before"), large);
+          return to;
+        }),
+      );
+      // JSON adds two quotes, so this limit is one byte short of the message.
+      const lower = { ...options, messageBytes: size + 1 };
+      const count = Effect.scoped(Effect.map(Effect.flatMap(disk(file), history), (r) => r.length));
+      const opened = Effect.scoped(Effect.asVoid(open(lower)));
+      yield* opened;
+      const quiet = yield* count;
+      yield* opened;
+      const each = (yield* count) - quiet;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open(lower);
+          yield* p.send(to, delivery("before"), large);
+          const answer = yield* Effect.match(p.send(to, delivery("after"), large), {
+            onFailure: ({ reason }): string => reason,
+            onSuccess: () => "sent",
+          });
+          expect(answer).toBe("too-large");
+        }),
+      );
+      expect(yield* count, "only the open left rows").toBe(quiet + 2 * each);
+      yield* Effect.scoped(
+        Effect.flatMap(open(lower), (p) => p.send(to, delivery("after"), large.slice(1))),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(Door, allowed),
+      Effect.provideService(SendDoor, isolated),
+      Effect.provide(NodeServices.layer),
+    ),
+  depth,
+);
