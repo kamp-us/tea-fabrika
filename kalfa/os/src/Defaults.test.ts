@@ -2,6 +2,7 @@
 // activations and starts, never from the code.
 import { expect, it } from "@effect/vitest";
 import { child, EntryId, EntryName, type Transaction, Unreachable } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Deferred, Effect, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -16,6 +17,7 @@ import {
   operation,
   recheck,
   registration,
+  second,
   sources,
   wake,
   wire,
@@ -35,6 +37,9 @@ const upTo = (maximum: number, minimum = 0) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 const away = Effect.fail(new Unreachable({ cause: Redacted.make("away") }));
 const denied = "Cannot get the default for --age. Supply --age or ask for access.";
+const elsewhere = "The default for --age is on another computer. Supply --age.";
+const conflict =
+  "The saved default for --age belongs to another request. Start again and supply --age.";
 const empty = "The project has no accepted settings yet. Supply --age.";
 const unfit = "The project's accepted settings do not fit this script's version. Supply --age.";
 
@@ -210,7 +215,7 @@ const changes = [
   { key: "operation", value: "minAge" },
 ] as const;
 
-// D5. Plants: compare only the value; leave out one field, and its row is red; let a client append, and the last part is red.
+// D5. Plants: compare only the value; leave out one field, and its row is red; skip the check of the saved answer's type; let a client append, and the last part is red.
 it.effect.prop(
   "D5 property: a job never takes a default saved for another start or another question, though the value would be a good one",
   { ...draws, one: upTo(300, 1), two: upTo(900, 301) },
@@ -264,6 +269,16 @@ it.effect.prop(
               yield* f.up;
               yield* refused(f, job);
             }
+            // Its own row, with an answer the argument does not take.
+            for (const [i, wrong] of ["soon", null].entries()) {
+              found = undefined;
+              yield* f.up;
+              const job = yield* ask("unfit-" + i);
+              found = { ...((yield* f.pins).at(-1) as object), answer: wrong } as Schema.Json;
+              yield* f.up;
+              yield* refused(f, job);
+            }
+            expect(new Set(f.told)).toEqual(new Set([conflict]));
             // Who asked first and who answered stay on record. They do not make it another question.
             for (const [key, value] of [
               ["sender", { identity: "someone" }],
@@ -302,6 +317,112 @@ it.effect.prop(
           yield* runner.append("os/defaults", key(name), entry);
         expect(yield* f.pins).toHaveLength(2);
       }),
+    ),
+  depth,
+);
+
+// D5, the refusals before a row. Plants: skip the check of the computer; skip the check of the answer's type.
+it.effect.prop(
+  "D5 property: a default of another computer and an accepted answer of another type each end the job plainly, with no row",
+  { ...draws, seconds: upTo(300, 1) },
+  ({ seconds, ...draw }) =>
+    Effect.gen(function* () {
+      yield* on(draw, { place: Process.Place.make("far") }, (f) =>
+        Effect.gen(function* () {
+          yield* f.activate("one", [answer(seconds)]);
+          yield* refused(f, yield* f.launch(f.borrowed), elsewhere);
+          expect(yield* f.pins).toEqual([]);
+        }),
+      );
+      for (const wrong of ["soon", seconds, null])
+        yield* on(draw, {}, (f) =>
+          Effect.gen(function* () {
+            yield* f.activate("one", [{ ...answer(seconds), answer: wrong }]);
+            yield* refused(f, yield* f.launch(f.borrowed), unfit);
+            expect(yield* f.pins).toEqual([]);
+          }),
+        );
+    }),
+  depth,
+);
+
+// D5, two arguments. Plants: read only the first; save each row as it is found.
+it.effect.prop(
+  "D5 property: a job that leaves two arguments out saves two rows, or none when either has no answer",
+  { ...draws, first: upTo(300, 1), later: upTo(900, 301) },
+  ({ first, later, ...draw }) =>
+    Effect.gen(function* () {
+      const least = { ...answer(later), operation: second };
+      yield* on(draw, { root: "two" }, (f) =>
+        Effect.gen(function* () {
+          yield* f.activate("one", draw.order ? [answer(first), least] : [least, answer(first)]);
+          const job = yield* f.launch(f.borrowed);
+          for (const slot of [0, 1]) expect(yield* f.settled(job.to, slot)).toBe("started");
+          expect(yield* f.ages(job.to.id, 0)).toEqual([wire(first)]);
+          expect(yield* f.ages(job.to.id, 1)).toEqual([wire(later)]);
+          const age = row(f, job, first, "one");
+          const send = child(EntryName.make("default-least"), EntryId.make(job.to.id));
+          const other = row(f, job, later, "one");
+          expect(yield* f.pins).toEqual([
+            age,
+            { ...other, request: { ...other.request, send, arg: "least", operation: second } },
+          ]);
+        }),
+      );
+      for (const [only, arg] of [
+        [answer(first), "least"],
+        [least, "age"],
+      ] as const)
+        yield* on(draw, { root: "two" }, (f) =>
+          Effect.gen(function* () {
+            yield* f.activate("one", [only]);
+            yield* refused(f, yield* f.launch(f.borrowed), unfit.replace("--age", "--" + arg));
+            expect(yield* f.pins).toEqual([]);
+          }),
+        );
+    }),
+  depth,
+);
+
+// D4, the launch checked again. Plant: go on when that check refuses.
+it.effect.prop(
+  "D4 property: when the script's sources are refused after the read, no step starts, and the saved value waits for a sender who may read them",
+  { ...draws, first: upTo(300, 1), later: upTo(900, 301) },
+  ({ first, later, ...draw }) =>
+    Effect.forEach(
+      ["denied", "ended"] as const,
+      (cause) =>
+        Effect.gen(function* () {
+          let reason: typeof cause | undefined;
+          yield* on(
+            draw,
+            {
+              refuses: () => reason,
+              atDefault: (phase) =>
+                Effect.sync(() => {
+                  if (phase === "after") reason = cause;
+                }),
+            },
+            (f) =>
+              Effect.gen(function* () {
+                yield* f.activate("one", [answer(first)]);
+                const job = yield* f.launch(f.borrowed);
+                yield* f.saved(job.to, 1);
+                expect(yield* f.ages(job.to.id)).toEqual([]);
+                const saved = [row(f, job, first, "one")];
+                expect(yield* f.pins).toEqual(saved);
+                if (cause === "ended") {
+                  expect(yield* f.settled(job.to)).toBe("ended");
+                  return;
+                }
+                reason = undefined;
+                yield* f.activate("two", [answer(later)]);
+                yield* job.submit({ _tag: "go", data: { n: 1 } });
+                yield* started(f, job, first, saved);
+              }),
+          );
+        }),
+      { discard: true },
     ),
   depth,
 );

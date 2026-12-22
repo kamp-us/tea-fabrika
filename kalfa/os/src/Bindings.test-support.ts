@@ -120,6 +120,8 @@ interface Options {
   };
   /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
   readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
+  /** Where the runners' host says it runs. Absent, the bed's own computer. */
+  readonly place?: typeof Process.Place.Type;
   /** While it answers a reason, the script sources refuse the runners' reads with it. */
   readonly refuses?: () => TreeRefused["reason"] | undefined;
   /** Run the host as the project's owner, so the guest who uses it can lose access while it runs. */
@@ -394,6 +396,7 @@ export const world = Effect.fnUntraced(function* (
       Effect.provideService(ScriptHost, {
         ...p.scripts,
         ledger: flaky,
+        place: options.place ?? p.scripts.place,
         permits: (tx, metadata, at) =>
           options.verify?.(metadata, at) ?? p.scripts.permits(tx, metadata, at),
         verify: (metadata, at) => {

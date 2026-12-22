@@ -43,6 +43,8 @@ export const answer = (
   source,
 });
 
+/** The operation of a second argument. */
+export const second = "minAge";
 const maxAge = {
   operation,
   version: "1",
@@ -56,6 +58,12 @@ from . use build
 inputs go b.go
 args --age = @config.maxAge
 build --age $age as b`,
+  two: `use @config
+from . use build
+args --age = @config.maxAge
+     --least = @config.minAge
+build --age $age as b
+build --age $least as c`,
   // Three callers of `land`: one leaves its age out twice, one passes its own, and one reads first and passes that.
   pair: `from . use land
 land as one
@@ -86,7 +94,7 @@ const bed = Effect.fnUntraced(function* (
     const declaration = Program.make("config", {
       ...blank,
       inputs: { note: Schema.Struct({ at: Schema.Literal(at) }).annotate({ actions: [] }) },
-      provides: [maxAge],
+      provides: [maxAge, { ...maxAge, operation: second }],
     });
     const implementation = Program.implement(declaration, { inputs: { note: () => Effect.void } });
     return Effect.runSync(

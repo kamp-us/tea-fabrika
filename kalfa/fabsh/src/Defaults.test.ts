@@ -3,6 +3,7 @@ import { Program } from "@kalfa/program";
 import { Context, Duration, Schema } from "effect";
 
 import {
+  ActorName,
   check,
   checkArgs,
   checkGiven,
@@ -10,6 +11,7 @@ import {
   inspectScript,
   read,
   type ScriptFile,
+  Step,
   valueText,
 } from "./index.ts";
 import { checks, from, identifier, integer, refusal, success } from "./Line.test-support.ts";
@@ -145,16 +147,21 @@ it("D2 scenario: a default is refused where it stands when nobody can answer it,
     [
       "an input",
       file(task, actors({ ...age, input: Schema.Struct({ ticket: Schema.Int }) })),
-      "maxAge of @config needs an input, and --age asks with none.",
+      "maxAge of @config needs an input, so --age cannot ask for it.",
     ],
     [
       "events",
       file(task, actors({ ...age, events: { event } })),
-      "maxAge of @config also sends events, and --age takes one answer.",
+      "maxAge of @config also sends events, so --age cannot ask for it.",
     ],
     [
       "wrong answer type",
-      file(task, actors({ ...age, answer: Schema.Int })),
+      file(task, actors({ ...age, answer: Schema.String })),
+      "@config answers maxAge with Text, and --age needs Duration.",
+    ],
+    [
+      "wrong answer type, with no name",
+      file(task, actors({ ...age, answer: Schema.Struct({ seconds: Schema.Int }) })),
       "The answer of @config to maxAge does not fit --age.",
     ],
     [
@@ -218,7 +225,66 @@ it.prop(
   checks,
 );
 
-// The uses decide what a running script waits for. Plants: mark a role that an edge names; leave out what a called script asks.
+// D11, one value for every step. Plants: keep the optional mark of a called script's argument beside a step that requires it; drop the mark when only
+// optional arguments use it.
+it("D11 scenario: a value may go to a called script that has its own default and to a step that requires it, in any order and spelling", () => {
+  const needing = (name: string): readonly [string, Selection] => [
+    name,
+    select(Program.make(name, { ...blank, args: { age: Schema.Duration } })),
+  ];
+  const programs = new Map([needing("review")]);
+  for (const [name, args] of [
+    ["withd", "use @config\nargs --age = @config.maxAge"],
+    ["plain", "args --age"],
+  ] as const) {
+    const source = `from . use review\n${args}\nreview --age $age`;
+    const { declaration, uses, paths } = success(
+      inspectScript(file(source, undefined, new Map([needing("review")]), name)),
+    );
+    programs.set(name, { ...select(declaration, "r1"), uses, paths });
+  }
+  const given = { age: Duration.seconds(45) };
+  for (const required of ["review", "plain"])
+    for (const steps of [
+      ["withd", required],
+      [required, "withd"],
+    ])
+      for (const type of ["", " withd.age", ` ${required}.age`])
+        for (const asked of ["", " = @config.maxAge"]) {
+          const source = [
+            "use @config",
+            "from . use withd, " + required,
+            `args --age${type}${asked}`,
+            ...steps.map((step, i) => `${step} --age $age as s${i}`),
+          ].join("\n");
+          const inspected = success(inspectScript(file(source, undefined, programs)));
+          expect(inspected.fields.get("age")?.ast, source).toBe(Schema.Duration.ast);
+          expect(success(checkArgs(inspected, given)).steps.map((s) => s.args)).toEqual([
+            given,
+            given,
+          ]);
+          // Only a default of its own lets a start leave it out.
+          if (asked)
+            expect(success(checkGiven(inspected, {})).steps).toEqual([undefined, undefined]);
+          else refusal(checkGiven(inspected, {}));
+        }
+  // Nothing requires it here, so it stays optional.
+  const free = file("from . use withd\nargs --age\nwithd --age $age", undefined, programs);
+  const { declaration } = success(inspectScript(free));
+  expect(
+    success(
+      inspectScript(
+        file(
+          "from . use free\nfree",
+          undefined,
+          new Map([["free", select({ ...declaration, name: "free" })]]),
+        ),
+      ),
+    ).slots,
+  ).toHaveLength(1);
+});
+
+// The uses decide what a running script waits for. Plants: mark a role that an edge names; mark one that a step was handed; leave out what a called script asks.
 it("D9 scenario: a role is needed only until its defaults are read when nothing else uses it, through each script that hands it on", () => {
   const nested = (name: string, script: ScriptFile): readonly [string, Selection] => {
     const { declaration, uses, paths } = success(
@@ -242,6 +308,25 @@ it("D9 scenario: a role is needed only until its defaults are read when nothing 
   const source = Program.make("config", { ...blank, provides: [age], events });
   const heard = new Map([["config", select(source, "A")]]);
   expect(once(file(task + "\n@config: changed -> seen {}", heard))).toEqual([[0, "config", false]]);
+  // A step that was handed the role may use it at any time, also a step inside another step's argument.
+  const worker = select(Program.make("worker", { ...blank, args: { by: ActorName } }));
+  const schedule = select(Program.make("schedule", { ...blank, args: { step: Step } }));
+  const handed = new Map([
+    ["review", review],
+    ["worker", worker],
+    ["schedule", schedule],
+  ]);
+  for (const start of ["worker --by @config as w", "schedule --step (worker --by @config) as w"])
+    expect(
+      once(
+        file(
+          task.replace("use review", "use review, worker, schedule") + "\n" + start,
+          undefined,
+          handed,
+        ),
+      ),
+      start,
+    ).toEqual([[0, "config", false]]);
   const inner = new Map([nested("inner", file(task))]);
   const call = (binding: string, own: string) =>
     file(`${own}from . use inner\ninner --count 1${binding} as i`, undefined, inner);
@@ -292,7 +377,7 @@ it("D11 scenario: a called script's default asks whom its caller chose, and a ch
     );
   success(inspectScript(call(age)));
   expect(refusal(inspectScript(call({ ...age, answer: Schema.Int }))).explanation).toBe(
-    "The answer of @other to maxAge does not fit --age.",
+    "@other answers maxAge with Number, and --age needs Duration.",
   );
   // The project accepts answers for its own programs, never for a step of a script.
   expect(refusal(inspectScript(call(age, "helper as h\n"))).explanation).toBe(
