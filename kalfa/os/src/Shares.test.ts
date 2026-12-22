@@ -595,7 +595,13 @@ it.effect.prop(
       expect(yield* s.consume()).toBeUndefined();
       expect(present()).toBe(true);
       yield* s.f.leave(s.original.agent.id);
-      const { take } = yield* s.install();
+      const { take, host } = yield* s.install();
+      if (draw.order) {
+        const after = yield* s.f.ledger.transaction((tx) => tx.head("os/shares").revision);
+        yield* Effect.forkScoped(host.watchShares);
+        yield* s.f.ledger.wait("os/shares", after);
+        expect(present()).toBe(false);
+      }
       expect(yield* take(s.reference, s.original.session, s.original.turn)).toBeUndefined();
       expect(present()).toBe(false);
       expect(yield* s.lookup(offer)).toEqual(result);
