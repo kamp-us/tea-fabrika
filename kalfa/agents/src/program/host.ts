@@ -1150,10 +1150,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     let open = true;
     let failing = false;
     for (;;) {
-      const news = Queue.take(nudge).pipe(
-        Effect.raceFirst(book.wait(Attempts.costs, seen).pipe(Effect.catch(() => Effect.never))),
-        Effect.as(false),
-      );
+      const asked = Queue.take(nudge);
+      const rows = book.wait(Attempts.costs, seen).pipe(Effect.catch(() => Effect.never));
+      // Until a worker begins, no row is its to report, and its first pass reads them all. Waiting on
+      // them would end at every look, and start the clock over each time.
+      const news = (own.begun() ? Effect.raceFirst(asked, rows) : asked).pipe(Effect.as(false));
       // After a failed pass only the clock wakes this. The news it missed is still there.
       if (failing) tick = yield* Effect.as(Effect.sleep(recheck), true);
       else

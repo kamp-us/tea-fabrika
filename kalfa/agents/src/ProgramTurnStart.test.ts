@@ -888,7 +888,6 @@ it.effect.prop(
       yield* w.life({
         book: Ledger.of({
           ...w.local,
-          head: (name) => look(w.local.head(name)),
           read: (...args) => look(w.local.read(...args)),
           wait: (...args) => look(w.local.wait(...args)),
           streams: (name) => look(w.local.streams(name)),
@@ -934,17 +933,17 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const w = yield* world(draw);
-      // The older worker ends the turn, and stops before the project has any of it.
+      // The older worker ends the turn, and stops before the project has any of it. No wait here
+      // moves the clock, so the newer one stands by until the law lets its interval pass.
       const one = yield* w.life({ at: "report on its way" });
-      yield* w.life();
-      w.route.to = one.host.provider;
       const reference = yield* w.send();
       const wire = yield* w.next;
+      yield* w.life();
+      w.route.to = one.host.provider;
       const amount = (draw.n % 4096) / 8 + 0.125;
       w.spend(wire, amount);
-      yield* w.landed("spending");
       yield* w.answer(wire);
-      yield* one.reached;
+      yield* w.landed("cost");
       yield* one.crash;
       expect(w.paid.reports).toEqual([]);
       yield* TestClock.adjust("5 seconds");
