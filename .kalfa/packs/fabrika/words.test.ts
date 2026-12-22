@@ -49,7 +49,7 @@ const reasons = {
   "Request changed": "the request changed after it was sent",
   "Ticket or criterion changed": "the ticket or its criterion changed",
   "Evidence does not fit this criterion": "the evidence does not fit this criterion",
-  "No local ticket": "this project has no such ticket",
+  "No local ticket": "no such ticket, or this person cannot read it",
   "Assignment changed": "someone else changed the assignee",
   "Invalid ticket brief": "the ticket's details do not match its record",
 } as const;
@@ -57,8 +57,10 @@ type Reason = keyof typeof reasons;
 const known = {
   file_ticket: ["Request changed"],
   read_ticket: ["No local ticket"],
+  // The app no longer gives "Request refused" here, but a journal can hold a row that says it.
   assign_ticket: [
     "Request refused",
+    "Request changed",
     "No local ticket",
     "Assignment changed",
     "Invalid ticket brief",
@@ -66,11 +68,12 @@ const known = {
   unassign_ticket: ["Request refused", "Request changed", "No local ticket"],
   record_evidence: [
     "Request changed",
+    "No local ticket",
     "Ticket or criterion changed",
     "Evidence does not fit this criterion",
   ],
-  drop_criterion: ["Request changed", "Ticket or criterion changed"],
-  reopen_criterion: ["Request changed", "Ticket or criterion changed"],
+  drop_criterion: ["Request changed", "No local ticket", "Ticket or criterion changed"],
+  reopen_criterion: ["Request changed", "No local ticket", "Ticket or criterion changed"],
   reserve: ["Request refused"],
 } satisfies Record<string, readonly Reason[]>;
 const because = (program: keyof typeof known, why: string) => {

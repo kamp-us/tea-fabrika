@@ -704,7 +704,7 @@ it.effect.prop(
 
 // Plant: read the last values for it, and the page reads an answer from a program that was refused.
 it.effect.prop(
-  "A9 a step that died, ran again and was refused is told as refused, though the life stops before that is written",
+  "A15 a step that died, ran again and was refused is told as refused, though the life stops before that is written",
   cases,
   (draw) =>
     Effect.gen(function* () {
