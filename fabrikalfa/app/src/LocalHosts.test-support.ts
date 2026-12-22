@@ -38,7 +38,8 @@ export const scene = Effect.gen(function* () {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: root + "/work", encoding: "utf8" }).trim();
   for (const path of ["/work", "/home/.kalfa"]) mkdirSync(root + path, { recursive: true });
-  const write = (text: string) => writeFileSync(root + "/home/.kalfa/kalfa.toml", text);
+  const write = (text: string, home = root + "/home") =>
+    writeFileSync(home + "/.kalfa/kalfa.toml", text);
   write(FILE);
   git("init", "--quiet", "--bare", "-b", "main", root + "/repo.git");
   git("init", "--quiet", "-b", "main");
@@ -62,13 +63,28 @@ export const scene = Effect.gen(function* () {
     repository,
     account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(7), name: "bot" }),
   });
-  const child = (mode: "builds" | "queue", kill = "never") =>
+  /** Another project, whose files lie in the same folder as this one's. */
+  const beside = (text: string) => {
+    const home = root + "/home-beside";
+    mkdirSync(home + "/.kalfa", { recursive: true });
+    write(text, home);
+    git("clone", "--quiet", "--bare", place.git, root + "/repo-beside.git");
+    return Place.make({
+      ...place,
+      settings: home,
+      git: root + "/repo-beside.git",
+      builds: root + "/builds-beside.db",
+      changes: root + "/changes-beside.db",
+      repository: RepositoryPath.RepositoryPath.make("local/beside"),
+    });
+  };
+  const child = (mode: "builds" | "queue", kill = "never", at = place) =>
     ChildProcess.make(
       process.execPath,
       [
         import.meta.dirname + "/LocalHosts.process.test-support.ts",
         mode,
-        Schema.encodeSync(Schema.fromJsonString(Place))(place),
+        Schema.encodeSync(Schema.fromJsonString(Place))(at),
         kill,
       ],
       { stdin: "ignore" },
@@ -80,7 +96,7 @@ export const scene = Effect.gen(function* () {
     Schedule.max([Schedule.spaced("50 millis"), Schedule.recurs(200)]),
   );
   const bare = (...args: string[]) => git("--git-dir", root + "/repo.git", ...args);
-  return { base, push, place, child, project, ready, write, bare, git };
+  return { root, base, push, place, beside, child, project, ready, write, bare, git };
 });
 
 export const until = <A, E, R>(
