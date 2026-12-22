@@ -1,0 +1,90 @@
+import { type Duration, Effect, Fiber, Match, type Scope, Stream, Terminal } from "effect";
+
+import type { Link } from "./Connection.ts";
+import type { Fabsh } from "./Fabsh.ts";
+import { access, type ConnectionFailed, failed } from "./ProjectFile.ts";
+import type { Prompt } from "./RoomSocket.ts";
+import type { SendFailed } from "./Send.ts";
+import { terminal } from "./Terminal.ts";
+import { SendDoor } from "./Tree.ts";
+import { diagnostic } from "./Up.ts";
+
+/** The receiver's one connection, as its prompts see it. */
+export type Line =
+  | { readonly _tag: "away" }
+  | { readonly _tag: "live"; readonly link: Link }
+  | { readonly _tag: "ended"; readonly error: ConnectionFailed };
+
+const temporary = failed("temporary");
+const waits = (cause: SendFailed) =>
+  cause.connection ? cause.connection.reason === "temporary" : cause.reason === "unavailable";
+const explain = (cause: SendFailed, name: string, room: string) =>
+  cause.connection
+    ? diagnostic(cause.connection, name)
+    : cause.reason === "unauthenticated"
+      ? diagnostic(access(), name)
+      : `Couldn’t open ${room}. Check the path and your access. [os.room]`;
+
+interface Host {
+  readonly line: () => Line;
+  /** The receiver's own scope, which outlives every prompt. */
+  readonly scope: Scope.Scope;
+  readonly name: string;
+  readonly retry: Duration.Duration;
+  readonly door: SendDoor["Service"];
+  readonly remote: (link: Link) => NonNullable<Fabsh["remote"]>;
+  readonly shell: (options: Fabsh) => Parameters<typeof terminal>[0];
+}
+
+/** Opens room prompts on the receiver's connection. None of them dials. */
+export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
+  const { line, scope, name } = host;
+  // Interrupting an exchange closes its connection. Run each one in the receiver's
+  // scope, so a prompt that is killed while it waits cannot cut off the receiver.
+  const exchange: Link["exchange"] = (op) =>
+    Effect.suspend(() =>
+      Match.valueTags(line(), {
+        away: () => Effect.fail(temporary()),
+        ended: ({ error }) => Effect.fail(error),
+        live: ({ link }) =>
+          link.exchange(op).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join)),
+      }),
+    );
+  return Effect.fnUntraced(function* (room, say, gone) {
+    const screen = yield* Terminal.Terminal;
+    let started = false;
+    const watched = Terminal.make({
+      ...screen,
+      readInput: Effect.tap(screen.readInput, () =>
+        Effect.sync(() => {
+          started = true;
+        }),
+      ),
+    });
+    for (let told = false; ; told = true) {
+      const state = line();
+      if (state._tag === "ended") return diagnostic(state.error, name);
+      if (state._tag === "live") {
+        const remote = host.remote({ ...state.link, exchange });
+        const result = yield* terminal(host.shell({ remote }), room, Stream.never).pipe(
+          Effect.provideService(SendDoor, host.door),
+          Effect.provideService(Terminal.Terminal, watched),
+          // The receiver's end of the screen never fails: a command that is gone is not told.
+          Effect.catchTag("PlatformError", Effect.die),
+          Effect.result,
+        );
+        if (result._tag === "Success") return;
+        const cause = result.failure;
+        if (!waits(cause)) return explain(cause, name, room);
+        // The person left while the project was away. There is nothing to wait for.
+        if (started) return;
+      }
+      if (!told) yield* say(diagnostic(temporary(), name));
+      const left = yield* Effect.raceFirst(
+        Effect.as(Effect.sleep(host.retry), false),
+        Effect.as(gone, true),
+      );
+      if (left) return;
+    }
+  });
+};
