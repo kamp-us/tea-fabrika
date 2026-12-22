@@ -411,6 +411,48 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "F9 a post waits for no history of the room when it has no job of another person, and access is still checked",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const streams: string[] = [];
+      const guest = yield* f.reader([f.guest], {
+        alter: (tx) => ({
+          ...tx,
+          read: (name, after, options) => {
+            streams.push(name);
+            return tx.read(name, after, options);
+          },
+        }),
+      });
+      const quick = Effect.fnUntraced(function* (query: Parameters<typeof guest.ask>[0]) {
+        streams.length = 0;
+        const reply = yield* guest.ask(query);
+        expect(streams.filter((name) => /^os\/(?:rooms\/|room-membership)/u.test(name))).toEqual(
+          [],
+        );
+        return reply;
+      });
+      expect(yield* quick({})).toEqual({
+        rows: [],
+        after: { through: 0, jobs: [] },
+        more: false,
+      });
+      // Your own jobs show whether you joined or not.
+      yield* f.save(f.to);
+      expect((yield* quick({})).after.jobs).toHaveLength(1);
+      const { pin } = guest;
+      for (const read of [
+        { ...pin, room: "secret" },
+        { ...pin, since: Position.make(pin.since + 1) },
+      ])
+        expect((yield* Effect.flip(guest.ask({ read }))).reason).toBe("denied");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "F9 opening a job reads each step's history once to look and once to release",
   draws,
   (draw) =>
