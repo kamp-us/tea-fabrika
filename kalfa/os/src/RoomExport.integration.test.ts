@@ -7,7 +7,18 @@ import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, Position, type Entry } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Program } from "@kalfa/program";
-import { Context, Deferred, Effect, Fiber, FileSystem, Option, Result, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  type Exit,
+} from "effect";
 
 import { acquire, owner } from "./Computer.ts";
 import { connect } from "./Connection.ts";
@@ -84,6 +95,8 @@ const faults = [
   "already queued",
   "reuse",
   "wrong question",
+  "wrong head",
+  "lost head",
   "second answer",
   "content",
   "send",
@@ -101,7 +114,10 @@ function changePublication(event: Schema.Json, fault: Fault, question: string): 
     if (fault === "same turn")
       return [
         event,
-        { ...object(event), data: { _tag: "answer", at: data.at, question, text: "Yes" } },
+        {
+          ...object(event),
+          data: { _tag: "answer", at: data.at, question, head: "c4", text: "Yes" },
+        },
       ];
     const { submission } = data;
     if (fault === "content")
@@ -122,12 +138,20 @@ function changePublication(event: Schema.Json, fault: Fault, question: string): 
         },
       ];
   }
-  if (RoomPublication.guards.answer(data)) {
+  if (RoomPublication.guards.answer(data) && data.question === question) {
     if (fault === "same turn") return [];
     if (fault === "reuse")
       return [event, { ...object(event), data: { ...data, _tag: "question", text: "Proceed?" } }];
     if (fault === "wrong question")
       return [{ ...object(event), data: { ...data, question: "other" } }];
+    if (fault === "wrong head") return [{ ...object(event), data: { ...data, head: "other" } }];
+    if (fault === "lost head")
+      return [
+        {
+          ...object(event),
+          data: { _tag: "answer", question: data.question, text: data.text, at: data.at },
+        },
+      ];
     if (fault === "second answer") return [event, event];
   }
   return [event];
@@ -162,7 +186,13 @@ it.effect.prop(
       });
       const send = { issuer: f.root, local };
       const at = draw.id;
-      const question = "permission-" + draw.word;
+      const question = "q42";
+      const links = [
+        { question, head: "c4" },
+        { question: "q43", head: "c5" },
+        { question: "permission-" + draw.word },
+      ];
+      const emitted = yield* Queue.unbounded<Exit.Exit<void>>();
       const declaration = Program.make("ci", {
         args: { ticket: Schema.NumberFromString },
         inputs: { check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }) },
@@ -189,24 +219,26 @@ it.effect.prop(
                   text: "transcript-sentinel",
                   path: "worktree-sentinel",
                 });
-                yield* Program.emit(declaration, "published", {
-                  _tag: "question",
-                  at,
-                  question,
-                  text: "Proceed?",
-                });
+                for (const link of links)
+                  yield* Program.emit(declaration, "published", {
+                    _tag: "question",
+                    at,
+                    ...link,
+                    text: "Proceed?",
+                  });
                 yield* Program.emit(declaration, "published", {
                   _tag: "line",
                   at,
                   submission: { send, content: fingerprint([send, words]) },
                 });
               } else {
-                yield* Program.emit(declaration, "published", {
-                  _tag: "answer",
-                  at,
-                  question,
-                  text: "Yes",
-                });
+                for (const link of links)
+                  yield* Program.emit(declaration, "published", {
+                    _tag: "answer",
+                    at,
+                    ...link,
+                    text: "Yes",
+                  });
                 yield* Program.emit(declaration, "published", {
                   _tag: "step",
                   at: 0,
@@ -215,7 +247,7 @@ it.effect.prop(
                   head: "second",
                 });
               }
-            }),
+            }).pipe(Effect.onExit((exit) => Queue.offer(emitted, exit))),
         },
       });
       const program = Result.getOrThrow(
@@ -259,6 +291,8 @@ it.effect.prop(
             expect(yield* prompt.line("@after check --commit " + commit)).toMatchObject({
               _tag: "accepted",
             });
+            const exit = yield* Queue.take(emitted);
+            yield* exit;
             const expected = commit === "ask" ? "Proceed?" : "later success";
             yield* Effect.repeat(posts.exportRoom(pin, choice), {
               until: (file) => file.body.includes(expected),
@@ -323,9 +357,16 @@ it.effect.prop(
             expect(rows).toMatchObject([
               ...(live ? [{ _tag: "post", text: words, author: f.owner }] : []),
               { ...job, _tag: "step", result: "failed", head: "first", at, text: "old failure" },
-              { ...job, _tag: "question", question, at, text: "Proceed?" },
+              ...links.map((link) => ({ ...job, _tag: "question", ...link, at, text: "Proceed?" })),
               ...(live ? [{ ...job, _tag: "line", at, text: words, author: f.owner }] : []),
-              { ...job, _tag: "answer", question, at, text: "Yes", author: f.owner },
+              ...links.map((link) => ({
+                ...job,
+                _tag: "answer",
+                ...link,
+                at,
+                text: "Yes",
+                author: f.owner,
+              })),
               {
                 ...job,
                 _tag: "step",

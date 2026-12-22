@@ -6,9 +6,10 @@ import { expect, it } from "@effect/vitest";
 import { type Cause, Effect, Fiber, FileSystem, Option, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
+import { connect } from "./Connection.ts";
 import { delivery } from "./node.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
-import { network } from "./Routing.test-support.ts";
+import { network, wire } from "./Routing.test-support.ts";
 import { inTerminal } from "./Terminal.ts";
 import { depth } from "./Tree.test-support.ts";
 
@@ -26,21 +27,47 @@ it.effect.prop(
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const { f, a, A, open } = yield* network(draw);
-      const link = yield* open(a);
+      const { f, a, A, host } = yield* network(draw);
+      const sent: boolean[] = [];
+      const waiting = yield* Queue.unbounded<void>();
+      const release = yield* Queue.unbounded<void>();
+      let held = false;
+      const socket = yield* wire({
+        ...host,
+        exchange: (binding, op) =>
+          Effect.gen(function* () {
+            if (op._tag === "exportRoom") {
+              sent.push(op.choice.includeMine);
+              if (held) {
+                yield* Queue.offer(waiting, undefined);
+                yield* Queue.take(release);
+              }
+            }
+            return yield* host.exchange(binding, op);
+          }),
+      });
+      const prepared = yield* a.home.saved;
+      const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
       const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
       const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
       const frames = yield* Queue.unbounded<string>();
       const send = (...inputs: Terminal.UserInput[]) => Queue.offerAll(keys, inputs);
       yield* Queue.offer(sizes, { columns: 240, rows: 8 });
+      let slow = false;
+      const resume = yield* Queue.unbounded<void>();
       const service = Terminal.make({
         rows: Effect.succeed(8),
         columns: Effect.succeed(240),
         size: Effect.succeed(sizes),
         readInput: Effect.succeed(keys),
         readLine: Effect.die("unexpected second reader"),
-        display: (bytes) => Queue.offer(frames, bytes).pipe(Effect.asVoid),
+        display: (bytes) =>
+          Queue.offer(frames, bytes).pipe(
+            Effect.andThen(
+              slow && bytes.includes("Saving history") ? Queue.take(resume) : Effect.void,
+            ),
+          ),
       });
       const entered = yield* Queue.unbounded<void>();
       let hold = false;
@@ -69,12 +96,12 @@ it.effect.prop(
         }),
         Effect.forkScoped,
       );
-      const see = (part: string) =>
+      const see = (part: string, alternate?: string) =>
         Effect.raceFirst(
           Effect.gen(function* () {
             for (;;) {
               const frame = yield* Queue.take(frames);
-              if (frame.includes(part)) return frame;
+              if (frame.includes(part) || (alternate && frame.includes(alternate))) return frame;
             }
           }),
           Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal ended early"))),
@@ -125,9 +152,25 @@ it.effect.prop(
         const expected = yield* remote.posts.exportRoom(pin, { format, includeMine: true });
         expect(expected.body).toContain("Message not posted.");
         expect(expected.body).toContain(JSON.stringify(words).slice(1, -1));
+        // An already queued Escape reaches a slow writer only after the file is complete.
+        slow = true;
+        held = true;
         yield* send(toggle, type(path), enter);
-        yield* see("Saved through " + expected.through);
+        yield* see("Saving history");
+        yield* Queue.take(waiting);
+        yield* send(escape);
+        yield* Effect.repeat(Queue.size(keys), { until: (size) => size === 0 });
+        held = false;
+        yield* Queue.offer(release, undefined);
+        yield* Effect.repeat(Effect.yieldNow, {
+          until: () =>
+            existsSync(path) && !readdirSync(dir).some((name) => name.startsWith(".history-")),
+        });
+        slow = false;
+        yield* Queue.offer(resume, undefined);
+        const outcome = yield* see("Saved through", "Canceled");
         expect(readFileSync(path, "utf8")).toBe(expected.body);
+        expect(outcome).toContain("Saved through " + expected.through);
         yield* choose(format);
         yield* send(type(path), enter);
         yield* see("Could not save");
@@ -146,6 +189,33 @@ it.effect.prop(
         yield* see("Canceled");
         expect(existsSync(out)).toBe(false);
         hold = false;
+
+        // The host is still reading this time. Escape must discard just this reply.
+        const fresh = join(dir, "fresh." + format);
+        const publicFile = yield* remote.posts.exportRoom(pin, { format, includeMine: false });
+        const first = sent.length;
+        held = true;
+        yield* choose(format);
+        yield* send(toggle, type(out), enter);
+        yield* Queue.take(waiting);
+        yield* send(escape);
+        yield* see("Canceled");
+        // Cancel a second attempt queued behind the in-flight read before the host sees it.
+        yield* choose(format);
+        yield* send(toggle, type(out), enter);
+        yield* see("Saving history");
+        yield* send(escape);
+        yield* see("Canceled");
+        held = false;
+        yield* Queue.offer(release, undefined);
+        const current = yield* Effect.result(remote.posts.open("/public"));
+        expect(current._tag === "Failure" ? current.failure.reason : current.success).toEqual(pin);
+        yield* choose(format);
+        yield* send(type(fresh), enter);
+        yield* see("Saved through " + publicFile.through);
+        expect(readFileSync(fresh, "utf8")).toBe(publicFile.body);
+        expect(existsSync(out)).toBe(false);
+        expect(sent.slice(first)).toEqual([true, false]);
       }
       expect(yield* history(f.ledger)).toEqual(before);
       yield* send(escape, type("X"));
@@ -161,6 +231,8 @@ it.effect.prop(
       expect(readdirSync(dir).sort()).toEqual([
         "empty.jsonl",
         "empty.text",
+        "fresh.jsonl",
+        "fresh.text",
         "saved.jsonl",
         "saved.text",
       ]);
