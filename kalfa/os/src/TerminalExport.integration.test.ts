@@ -73,18 +73,20 @@ it.effect.prop(
       let hold = false;
       let offline = false;
       const lost = interrupt(link, "exportRoom", false);
+      const started = yield* Queue.unbounded<void>();
       const remote = A.remote({
         ...link,
         exchange: (op) =>
-          (offline ? lost.link : link)
-            .exchange(op)
-            .pipe(
-              Effect.tap(() =>
-                op._tag === "exportRoom" && hold
-                  ? Queue.offer(entered, undefined).pipe(Effect.andThen(Effect.never))
-                  : Effect.void,
-              ),
+          Effect.gen(function* () {
+            if (op._tag === "exportRoom" && held) yield* Queue.offer(started, undefined);
+            return yield* (offline ? lost.link : link).exchange(op);
+          }).pipe(
+            Effect.tap(() =>
+              op._tag === "exportRoom" && hold
+                ? Queue.offer(entered, undefined).pipe(Effect.andThen(Effect.never))
+                : Effect.void,
             ),
+          ),
       });
       const pin = yield* remote.posts.open("/public");
       const fiber = yield* f.run(inTerminal(f.p.fabsh({ remote }), "/public", Stream.empty)).pipe(
@@ -157,6 +159,7 @@ it.effect.prop(
         held = true;
         yield* send(toggle, type(path), enter);
         yield* see("Saving history");
+        yield* Queue.take(started);
         yield* Queue.take(waiting);
         yield* send(escape);
         yield* Effect.repeat(Queue.size(keys), { until: (size) => size === 0 });
@@ -197,6 +200,7 @@ it.effect.prop(
         held = true;
         yield* choose(format);
         yield* send(toggle, type(out), enter);
+        yield* Queue.take(started);
         yield* Queue.take(waiting);
         yield* send(escape);
         yield* see("Canceled");
@@ -204,6 +208,7 @@ it.effect.prop(
         yield* choose(format);
         yield* send(toggle, type(out), enter);
         yield* see("Saving history");
+        yield* Queue.take(started);
         yield* send(escape);
         yield* see("Canceled");
         held = false;
