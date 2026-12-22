@@ -1,0 +1,584 @@
+import { expect, it } from "@effect/vitest";
+import { ProjectId } from "@kalfa/identity";
+import { EntryId, Ledger } from "@kalfa/ledger";
+import { Arbitrary, Effect, Fiber, Result, Schema } from "effect";
+
+import { ids, lab, draws, type Lab, uuid } from "./PaidTurns.test-support.ts";
+import { wrap } from "./Send.test-support.ts";
+import { depth } from "./Tree.test-support.ts";
+
+const yes = { _tag: "yes" };
+const no = (why: string) => ({ _tag: "no", why });
+const wait = (why: string) => ({ _tag: "wait", why });
+const refused = (reason: string) => ({ _tag: "TurnRefused", reason });
+const cents = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })));
+
+it.effect.prop(
+  "B1 the same attempt gets the same answer, and its ids belong to one request",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const from = f.binding();
+      const mine = ids();
+      const request = f.request(mine.reference);
+      const ask = (more = {}, by = from) => f.on(f.turns.ask(by, { ...request, ...more }));
+      yield* ask();
+      yield* ask();
+      for (const changed of [
+        ask({ work: "other" }),
+        ask({ about: "brief 2" }),
+        ask({ reservation: 2 }),
+        ask({}, { ...from, request: EntryId.make("another") }),
+        ask({}, { ...from, senders: [f.host] }),
+      ])
+        expect(yield* Effect.flip(changed)).toMatchObject(refused("changed"));
+      const second = yield* f.ask({ work: "side" });
+      // Nothing decided the turn yet, so the first saved answer ties it.
+      expect(yield* f.admit(mine)).toEqual(yes);
+      const before = (yield* f.rows).length;
+      f.work.holder = null;
+      yield* f.pause;
+      expect(yield* f.admit(mine)).toEqual(yes);
+      expect(yield* f.on(f.turns.status(mine.reference))).toEqual(yes);
+      for (const odd of [
+        { ...mine, turn: "other" },
+        { ...mine, turn: "other", attempt: uuid() },
+        { ...second, attempt: mine.attempt },
+        { ...second, turn: mine.turn },
+        ids(),
+      ])
+        expect(yield* f.admit(odd)).toEqual(no("changed"));
+      for (const report of [
+        { _tag: "stuck", ...mine, turn: "other" },
+        { _tag: "stuck", ...second, turn: mine.turn },
+        { _tag: "stuck", ...ids() },
+      ])
+        expect(yield* Effect.flip(f.record(report))).toMatchObject(refused("denied"));
+      expect(yield* f.rows).toHaveLength(before);
+    }),
+  depth,
+);
+
+/** One changed fact, after the request and before the answer. */
+const facts: readonly (readonly [object, (f: Lab) => Effect.Effect<unknown, unknown>])[] = [
+  [no("ended"), (f) => f.step.close],
+  [no("ended"), (f) => f.step.release],
+  [no("ended"), (f) => f.job.close],
+  [no("lost"), (f) => Effect.sync(() => (f.work.holder = null))],
+  [no("lost"), (f) => Effect.sync(() => (f.work.holder = f.next.id))],
+  [no("lost"), (f) => Effect.sync(() => (f.work.version = 2))],
+  [no("changed"), (f) => Effect.sync(() => (f.work.about = "brief 2"))],
+  [no("access"), (f) => f.grant(f.room, "user", f.them, "Delete")],
+  [
+    no("access"),
+    (f) => f.grant(f.room, "agentUser", "agent:" + encodeURIComponent(f.agent.id), "Delete"),
+  ],
+  [no("access"), (f) => f.leave(f.agent.id)],
+  [wait("restarting"), (f) => f.step.fall],
+  [wait("paused"), (f) => f.pause],
+  [wait("unset"), (f) => Effect.sync(() => (f.work.budget = undefined))],
+  [wait("unset"), (f) => Effect.sync(() => (f.work.budget = 0))],
+  [yes, () => Effect.void],
+];
+it.effect.prop(
+  "B2 B3 every fact is checked on the draft, a final no stays, and a wait saves nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const [expected, change] of facts) {
+        const f = yield* lab(draw);
+        const mine = yield* f.ask();
+        yield* change(f);
+        expect(yield* f.admit(mine)).toMatchObject(expected);
+        const saved = yield* f.rows;
+        expect(saved).toHaveLength(
+          "why" in expected && "_tag" in expected && expected._tag === "wait" ? 1 : 2,
+        );
+        if (!("_tag" in expected) || expected._tag !== "no") continue;
+        // The fact comes back. The answer does not.
+        Object.assign(f.work, { holder: f.job.id, version: 1, about: "brief 1" });
+        yield* f.grant(f.room, "agentUser", "agent:" + encodeURIComponent(f.agent.id));
+        expect(yield* f.admit(mine)).toMatchObject(expected);
+        expect(yield* f.admit({ ...mine, attempt: uuid() })).toMatchObject(expected);
+      }
+      const f = yield* lab(draw);
+      const mine = yield* f.ask();
+      f.work.fail = new Error("away");
+      expect(yield* Effect.flip(f.admit(mine))).toMatchObject(refused("unavailable"));
+      expect(yield* f.rows).toHaveLength(1);
+      f.work.fail = undefined;
+      expect(yield* f.admit(mine)).toEqual(yes);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B2 only the payer's own computer is answered or heard",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const mine = yield* f.ask();
+      for (const other of [f.host, f.agent]) {
+        expect(yield* f.admit(mine, other)).toEqual(no("payer"));
+        expect(yield* Effect.flip(f.record({ _tag: "refused", ...mine }, other))).toMatchObject(
+          refused("denied"),
+        );
+      }
+      // Somebody else's question cannot end the turn of the one who pays.
+      expect(yield* f.rows).toHaveLength(1);
+      expect(yield* f.admit(mine)).toEqual(yes);
+      const mac = yield* f.neighbor;
+      expect(yield* f.admit({ ...mine, attempt: uuid() }, mac)).toEqual(yes);
+      yield* f.lose(mac);
+      expect(yield* f.admit({ ...mine, attempt: uuid() }, mac)).toEqual(no("payer"));
+      // A lost computer's cost is still a fact.
+      yield* f.record(
+        { _tag: "cost", ...mine, count: 0, cost: { amount: 3, currency: "usd" } },
+        mac,
+      );
+      expect(yield* f.shown()).toMatchObject([{ amount: 3 }]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B4 a wait answers once its reason is gone, with no new request",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const [why, hold, lift] of [
+        ["paused", (f: Lab) => f.pause, (f: Lab) => f.resume],
+        [
+          "spent",
+          (f: Lab) => f.run(20),
+          (f: Lab) => Effect.flatMap(f.amounts, (rows) => f.raise(21, rows.at(-1)!.id)),
+        ],
+        [
+          "running",
+          (f: Lab) => Effect.tap(f.ask(), (first) => f.admit(first)),
+          (f: Lab) =>
+            Effect.gen(function* () {
+              const { reference, turn, attempt } = Schema.decodeUnknownSync(
+                Schema.Struct({
+                  reference: Schema.String,
+                  turn: Schema.String,
+                  attempt: Schema.String,
+                }),
+              )((yield* f.rows).find((row) => row.type === "yes")!.body);
+              const first = { reference, turn, attempt };
+              yield* f.end(first);
+              // The ending alone settles nothing: its cost may still spend the budget.
+              yield* f.cost(first, null);
+            }),
+        ],
+      ] as const) {
+        const f = yield* lab(draw);
+        yield* hold(f);
+        const mine = yield* f.ask();
+        const held = yield* f.admit(mine);
+        expect(held).toMatchObject(wait(why));
+        if (held._tag !== "wait") return yield* Effect.die(held);
+        expect(yield* f.on(f.turns.status(mine.reference))).toEqual(held);
+        const woken = yield* Effect.forkChild(f.on(f.turns.changed(held.after)));
+        yield* lift(f);
+        // No clock moves here, so only the new row can wake it.
+        yield* Fiber.join(woken);
+        expect(yield* f.admit(mine)).toEqual(yes);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B5 the budget counts what was reported, in its own currency",
+  { ...draws, cents, parts: Arbitrary.array(cents, { minLength: 1, maxLength: 4 }) },
+  (draw) =>
+    Effect.gen(function* () {
+      const total = draw.parts.reduce((a, b) => a + b, 0);
+      for (const by of [-1, 0, 1]) {
+        const f = yield* lab(draw);
+        f.work.budget = (total + 1 + by) / 100;
+        // One turn that never reported, and one in other money: seen, and never a hold or a zero.
+        yield* f.run(null);
+        yield* f.run(draw.cents * 1000, "EUR");
+        for (const part of draw.parts) yield* f.run(part / 100);
+        const mine = yield* f.ask();
+        const answer = yield* f.admit(mine);
+        expect(answer).toMatchObject(by < 0 ? wait("spent") : yes);
+        if (by < 0) {
+          yield* f.raise((total + 1) / 100, (yield* f.amounts)[0]!.id);
+          expect(yield* f.admit(mine)).toEqual(yes);
+        }
+        expect((yield* f.rows).at(-1)?.body).toMatchObject({
+          evidence: {
+            spend: {
+              known: total / 100,
+              missing: 2,
+              others: [{ amount: draw.cents * 1000, currency: "EUR" }],
+            },
+          },
+        });
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B6 only the person who started the job raises its budget, from the row they were shown",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      yield* f.run(20);
+      const [first] = yield* f.amounts;
+      const denied = [
+        f.raise(30, first!.id, f.binding(f.step, [f.host])),
+        f.raise(30, first!.id, f.binding(f.step, [f.agent])),
+        f.raise(30, first!.id, f.binding(f.step, [f.agent, f.guest])),
+        f.raise(30, first!.id, f.binding(f.step, [f.guest, f.host])),
+        // An answer to this job's question, sent to another job.
+        f.raise(30, first!.id, f.binding(f.last)),
+        f.raise(30, first!.id, f.binding(f.last), f.job.id),
+      ];
+      for (const raise of denied)
+        expect(yield* Effect.flip(raise)).toMatchObject(refused("denied"));
+      expect(yield* Effect.flip(f.raise(19, first!.id))).toMatchObject(refused("changed"));
+      expect(yield* Effect.flip(f.raise(30, EntryId.make("old")))).toMatchObject(
+        refused("changed"),
+      );
+      const by = f.binding(f.inner);
+      yield* f.raise(30, first!.id, by);
+      yield* f.raise(30, first!.id, by);
+      expect(yield* Effect.flip(f.raise(31, first!.id, by))).toMatchObject(refused("changed"));
+      // Two answers to one question raise it once.
+      expect(yield* Effect.flip(f.raise(50, first!.id))).toMatchObject(refused("changed"));
+      expect((yield* f.amounts).map(({ body }) => body)).toMatchObject([
+        { amount: 20, from: null },
+        { amount: 30, from: first!.id },
+      ]);
+      const second = (yield* f.amounts)[1]!.id;
+      yield* f.job.close;
+      expect(yield* Effect.flip(f.raise(40, second))).toMatchObject(refused("ended"));
+      // Nobody stands behind a job of the start file, so nobody raises it.
+      const own = yield* f.begin("file");
+      const deep = yield* f.begin("deep", own);
+      const identity = { _tag: "project", project: f.project, program: "root" };
+      const filed = wrap(f.runner, (tx) => ({
+        ...tx,
+        read: (stream, ...rest) => {
+          const page = tx.read(stream, ...rest);
+          if (stream !== "processes/file") return page;
+          const entries = page.entries.map((row) => ({
+            ...row,
+            metadata: { ...row.metadata, identity },
+          }));
+          return { ...page, entries };
+        },
+      }));
+      const from = f.binding(deep);
+      const mine = ids();
+      const run = <A, E>(effect: Effect.Effect<A, E, Ledger>) =>
+        Effect.provideService(effect, Ledger, filed);
+      f.work.holder = own.id;
+      yield* run(f.turns.ask(from, f.request(mine.reference)));
+      expect(yield* run(f.turns.admit(f.guest, mine))).toEqual(yes);
+      yield* f.end(mine);
+      yield* f.cost(mine, 20);
+      const third = (yield* f.amounts).at(-1)!.id;
+      const raise = { job: own.id, from: third, amount: 40 };
+      expect(yield* Effect.flip(run(f.turns.raise(f.binding(deep), raise)))).toMatchObject(
+        refused("denied"),
+      );
+      const more = ids();
+      yield* run(f.turns.ask(from, f.request(more.reference)));
+      expect(yield* run(f.turns.admit(f.guest, more))).toMatchObject({
+        why: "spent",
+        line: "$20 of $20 is spent. No further turn starts until someone stops the job.",
+      });
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B7 one unsettled turn per budget and per work, also through a called script",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const first = yield* f.ask();
+      // The called script's step asks for other work at the same moment, from the same money.
+      const second = yield* f.ask({ work: "side" }, f.binding(f.inner));
+      const answers = yield* Effect.all([f.admit(first), f.admit(second)], {
+        concurrency: "unbounded",
+      });
+      expect(answers.map((a) => a._tag).toSorted()).toEqual(["wait", "yes"]);
+      const [winner, loser] = answers[0]!._tag === "yes" ? [first, second] : [second, first];
+      yield* f.end(winner, "unknown");
+      expect(yield* f.admit(loser)).toMatchObject(wait("unknown"));
+      yield* f.end(winner, "stuck");
+      expect(yield* f.admit(loser)).toMatchObject(wait("running"));
+      yield* f.cost(winner, 4);
+      expect(yield* f.admit(loser)).toEqual(yes);
+      // Another job takes the work over while the old turn still runs.
+      const g = yield* lab(draw);
+      const old = yield* g.ask();
+      expect(yield* g.admit(old)).toEqual(yes);
+      yield* g.job.close;
+      g.work.holder = g.next.id;
+      g.work.version = 2;
+      const taken = yield* g.ask({ reservation: 2 }, g.binding(g.last));
+      expect(yield* g.admit(taken)).toMatchObject(wait("running"));
+      yield* g.end(old);
+      yield* g.cost(old, 25);
+      // The old holder's cost is on the old turn, and the new job has money of its own.
+      expect(yield* g.admit(taken)).toEqual(yes);
+      yield* g.cost(old, 26, 1);
+      expect(yield* g.shown(g.next.id)).toMatchObject([{ amount: null }]);
+      // A turn that never started owes no cost.
+      yield* g.end(taken, "refused");
+      expect(yield* g.shown(g.next.id)).toEqual([]);
+      const again = yield* g.ask({ reservation: 2 }, g.binding(g.last));
+      expect(yield* g.admit(again)).toEqual(yes);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B7 a turn that went further under one attempt never starts under another",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const report of ["ended", "malformed", "stuck", "refused", "unknown", "cost"]) {
+        const f = yield* lab(draw);
+        const mine = yield* f.ask();
+        expect(yield* f.admit(mine)).toEqual(yes);
+        // The computer died before its claim. Nothing started, so the same turn may ask again.
+        const again = { ...mine, attempt: uuid() };
+        expect(yield* f.admit(again)).toEqual(yes);
+        yield* report === "cost" ? f.cost(again, null) : f.end(again, report);
+        expect(yield* f.admit({ ...mine, attempt: uuid() })).toEqual(no("over"));
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B8 a known cost never goes down or away, in any order, whatever became of the job",
+  { ...draws, order: Arbitrary.array(cents, { minLength: 7, maxLength: 7 }) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab({ ...draw, order: draw.order[0]! % 2 === 0 });
+      const mine = yield* f.ask();
+      expect(yield* f.admit(mine)).toEqual(yes);
+      yield* f.job.close;
+      yield* f.grant(f.room, "user", f.them, "Delete");
+      f.work.holder = f.next.id;
+      const reports = [
+        f.cost(mine, null, 0),
+        f.cost(mine, 5, 1),
+        f.cost(mine, null, 2),
+        f.cost(mine, 4, 3),
+        f.cost(mine, 8, 4),
+        f.cost(mine, 8, 4),
+        f.end(mine),
+      ].map((run, index) => ({ run, at: draw.order[index]! }));
+      let most = 0;
+      for (const { run } of reports.toSorted((a, b) => a.at - b.at)) {
+        yield* run;
+        const [turn] = yield* f.shown();
+        if (turn?._tag !== "turn") continue;
+        expect(turn.amount ?? 0).toBeGreaterThanOrEqual(most);
+        most = turn.amount ?? 0;
+      }
+      yield* f.grant(f.room, "user", f.them);
+      const other = yield* f.ask({ reservation: 1 }, f.binding(f.last));
+      expect(yield* f.admit(other)).toEqual(yes);
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({
+        evidence: { spend: { known: 0, missing: 0 } },
+      });
+      expect((yield* f.rows).filter((row) => row.type === "told")).toHaveLength(6);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B8 two currencies for one turn hold the budget until its person looks",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const mine = yield* f.run(5);
+      yield* f.cost(mine, 1, 1, "EUR");
+      const next = yield* f.ask();
+      const held = yield* f.admit(next);
+      expect(held).toMatchObject(wait("currency"));
+      // The same amount again says a person looked. It does not add money.
+      yield* f.raise(20, (yield* f.amounts)[0]!.id);
+      expect(yield* f.admit(next)).toEqual(yes);
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({
+        evidence: { spend: { known: 5, missing: 0, others: [{ amount: 1, currency: "EUR" }] } },
+      });
+      yield* f.end(next);
+      yield* f.cost(next, 2, 0, "EUR");
+      yield* f.cost(next, 3, 1);
+      expect(yield* f.admit(yield* f.ask())).toMatchObject(wait("currency"));
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B9 a stop question shows each unsettled turn of the job once, also of a step that ended",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      expect(yield* f.shown()).toEqual([]);
+      yield* f.run(1);
+      const mine = yield* f.ask({}, f.binding(f.inner));
+      expect(yield* f.shown()).toEqual([]);
+      yield* f.admit(mine);
+      yield* f.inner.close;
+      yield* f.inner.release;
+      const turn = { _tag: "turn", id: mine.reference, room: f.room, payer: f.member };
+      const [running] = yield* f.shown();
+      expect(running).toMatchObject({ ...turn, active: true, amount: null });
+      for (const other of [f.step, f.called, f.inner, f.next])
+        expect(yield* f.shown(other.id)).toEqual([]);
+      yield* f.end(mine);
+      const [ended] = yield* f.shown();
+      expect(ended).toMatchObject({ ...turn, active: false, amount: null });
+      expect(ended!.revision).not.toBe(running!.revision);
+      yield* f.cost(mine, 2);
+      expect(yield* f.shown()).toEqual([]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B10 only the project's runner writes these rows, and nothing extra fits in them",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      for (const stream of ["os/turns", "os/budgets"])
+        expect(
+          yield* Effect.flip(
+            f.client.append(stream, EntryId.make(uuid()), { type: "yes", body: {} }),
+          ),
+        ).toMatchObject({ _tag: "AdmissionRefused" });
+      const mine = ids();
+      const extra = { text: "private words" };
+      const from = f.binding();
+      const nothing = [
+        f.on(f.turns.ask(from, { ...f.request(mine.reference), ...extra })),
+        f.admit({ ...mine, ...extra }),
+        f.record({ _tag: "stuck", ...mine, ...extra }),
+        f.record({
+          _tag: "cost",
+          ...mine,
+          count: 0,
+          cost: { amount: 1, currency: "USD", ...extra },
+        }),
+        f.record({
+          _tag: "cost",
+          ...mine,
+          count: 0,
+          cost: { amount: 1, currency: "x".repeat(33) },
+        }),
+        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: 1, ...extra })),
+        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: -1 })),
+      ];
+      for (const run of nothing) expect(yield* Effect.flip(run)).toMatchObject(refused("invalid"));
+      const away = { ...from, project: ProjectId.make("elsewhere") };
+      expect(yield* Effect.flip(f.on(f.turns.ask(away, f.request(mine.reference))))).toMatchObject(
+        refused("denied"),
+      );
+      expect(yield* f.rows).toEqual([]);
+      expect(yield* f.amounts).toEqual([]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B11 a yes and a no keep what was read",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const revision = (f: Lab, stream: string) =>
+        f.ledger.transaction((tx) => tx.head(stream).revision);
+      for (const lost of [false, true]) {
+        const f = yield* lab(draw);
+        yield* f.run(3);
+        yield* f.run(null);
+        const { id: row } = (yield* f.amounts)[0]!;
+        const mine = yield* f.ask();
+        if (lost) f.work.version = 2;
+        const expected = {
+          registration: yield* revision(f, "processes/" + f.step.name),
+          reservation: { holder: f.job.id, version: lost ? 2 : 1 },
+          about: "brief 1",
+          members: yield* revision(f, "identity/membership"),
+          tree: yield* revision(f, "os/tree"),
+          grants: yield* revision(f, "permissions/relationships"),
+          pauses: yield* revision(f, "os/pauses"),
+          turns: yield* revision(f, "os/turns"),
+          open: [],
+          budget: { row, amount: 20 },
+          spend: { known: 3, missing: 1, others: [] },
+        };
+        yield* f.admit(mine);
+        const evidence = Effect.map(f.rows, (rows) =>
+          rows.find(({ id }) => id === EntryId.make(mine.attempt)),
+        );
+        const first = yield* evidence;
+        expect(first?.body).toMatchObject({ _tag: lost ? "no" : "yes", evidence: expected });
+        yield* f.step.close;
+        yield* f.raise(90, row, f.binding(f.job)).pipe(Effect.ignore);
+        yield* f.admit(mine);
+        expect(yield* evidence).toEqual(first);
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "B13 somebody else's answer waits for the session's person and costs nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      for (const senders of [[f.host], [f.host, f.guest], [f.guest, f.host]] as const) {
+        const mine = yield* f.ask({}, f.binding(f.step, senders));
+        const held = yield* f.admit(mine);
+        expect(held).toMatchObject(wait("person"));
+        if (held._tag !== "wait") return yield* Effect.die(held);
+        expect(held.line).toContain(f.owner);
+        expect(held.line).toContain(f.member);
+      }
+      expect(yield* f.shown()).toEqual([]);
+      expect(yield* f.amounts).toEqual([]);
+      // The person's own request goes on beside it, and so does one of their own agent.
+      for (const senders of [[f.guest], [f.agent, f.guest]] as const) {
+        const own = yield* f.ask({}, f.binding(f.step, senders));
+        expect(yield* f.admit(own)).toEqual(yes);
+        yield* f.end(own);
+        yield* f.cost(own, 1);
+      }
+    }),
+  depth,
+);
+
+it.effect("a row nobody can read answers nothing, rather than losing a cost", () =>
+  Effect.gen(function* () {
+    const f = yield* lab({ id: 1, word: 2, order: true });
+    yield* f.run(20);
+    const mine = yield* f.ask();
+    yield* f.runner.append("os/turns", EntryId.make("odd"), { type: "told", body: { odd: 1 } });
+    expect(yield* Effect.flip(f.admit(mine))).toMatchObject(refused("unavailable"));
+    expect(
+      Result.isFailure(yield* Effect.result(f.on(f.turns.ask(f.binding(), f.request(uuid()))))),
+    ).toBe(true);
+  }),
+);
