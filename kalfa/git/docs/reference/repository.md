@@ -167,7 +167,7 @@ this repository is shallow or the remote's history is cut below an answered ref,
 With `strict: true`, git also checks the objects the fetch brings, as `git fsck` does, before any is added. The first
 one it refuses, such as a tree with a `.git` entry, a `.gitmodules` with a bad URL or a commit with a malformed author,
 fails `FetchFailed`, with git's words in `stderr`, and nothing is added. It is off by default, as in git's own
-fetch, and a fetch that fails without it fails the same with it.
+fetch, and a fetch that fails without it also fails with it.
 
 - Refused are the checks git's `fsck.h` lists as `FATAL`, `ERROR` or `WARN`, `hasDotgit` among them. Those it
   lists as `INFO` print `warning:` and pass, such as a file mode git does not write, a `.gitmodules` that does not parse

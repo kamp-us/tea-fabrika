@@ -1095,7 +1095,7 @@ const calls = (
           return yield* new Repository.TooMany({ limit: "refs", most: limits.refs });
         }
 
-        // Last, so a fetch that fails without strict fails the same with it.
+        // Last, so nothing is checked for a fetch that fails without strict: it also fails with it.
         if (strict) {
           yield* checkPacks(disk, there, fresh, url);
         }
