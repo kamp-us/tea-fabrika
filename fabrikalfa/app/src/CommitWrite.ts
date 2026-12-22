@@ -21,6 +21,14 @@ export type Response =
     };
 
 /**
+ * The status of a commit's answer, from its kept result: a branch that moved first is 409.
+ *
+ * @category models
+ */
+export const codeOf = (result: CommitWritten["result"]) =>
+  result._tag === "Committed" ? 200 : result.why.reason === "ref_moved" ? 409 : 502;
+
+/**
  * Makes one host commit through `BotWrite.run`: its start kept on the branch's target stream, then the commit over `host`, then its result.
  *
  * @category writes
@@ -57,7 +65,7 @@ export const run = <R>(
         Unsaved: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Unrecorded: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Done: ({ result, records: kept }): Response => ({
-          code: result._tag === "Committed" ? 200 : result.why.reason === "ref_moved" ? 409 : 502,
+          code: codeOf(result),
           records: kept,
         }),
       }),

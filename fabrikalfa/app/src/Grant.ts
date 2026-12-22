@@ -595,9 +595,9 @@ export const setRepositoryVariable = (
  * **Details**
  *
  * The request is opened before the first check. A first send runs, and so does a retry while no run holds the request's send permit: nothing was
- * sent then, and each run takes the permit before its first write. Once a run holds it no other sends: a retry gets the kept answer, or is told
- * the request is unanswered, only once the asker's permissions hold now, with that check kept under the retry's own ask. A kept 403 comes back
- * as it was.
+ * sent then, and each run takes the permit before its first write. Once a run holds it no other sends: a retry gets the kept answer, or the one
+ * its attempt's results give, or is told the request is unanswered, only once the asker's permissions hold now, with that check kept under the
+ * retry's own ask. A kept 403 comes back as it was.
  *
  * A run keeps its reply as the request's answer when it held the permit and knows the outcome, or when a check refused it. Any other stop, and
  * every 503, is the caller's alone.
@@ -630,9 +630,12 @@ export const write = (
           Effect.catch(() => Effect.succeed<Requests.Response>({ code: 503, records: [] })),
         ),
       );
-    const showChecked = (reply: Requests.Response) =>
-      Effect.map(checkAsker(asker, id, wanted), ({ decided, passed }): Requests.Response =>
-        Option.isNone(passed) ? { code: 403, records: decided } : reply,
+    /** Nothing of `found` is read before the asker's permissions hold now. */
+    const showChecked = <E>(found: Effect.Effect<Requests.Response, E, RemoteLedger>) =>
+      Effect.flatMap(checkAsker(asker, id, wanted), ({ decided, passed }) =>
+        Option.isNone(passed)
+          ? Effect.succeed<Requests.Response>({ code: 403, records: decided })
+          : found,
       );
 
     return yield* Requests.Opened.$match(opened, {
@@ -644,9 +647,14 @@ export const write = (
           Unsent: ({ read }) => runAt(read),
           Refused: ({ reply }) => Effect.succeed<Requests.Response>(reply),
           Single: ({ ask, reply }) =>
-            showChecked(Option.getOrElse(reply, () => Requests.unanswered(ask))),
-          Spent: ({ holder, reply }) =>
-            showChecked(Option.getOrElse(reply, () => Requests.unanswered(holder))),
+            showChecked(Effect.succeed(Option.getOrElse(reply, () => Requests.unanswered(ask)))),
+          Spent: (spent) =>
+            showChecked(
+              Option.match(spent.reply, {
+                onNone: () => Requests.settled(spent, wanted._tag),
+                onSome: (reply) => Effect.succeed<Requests.Response>(reply),
+              }),
+            ),
         }),
     });
   });

@@ -30,6 +30,13 @@ export type Response =
     };
 
 /**
+ * The status of a comment's answer, from its kept result.
+ *
+ * @category models
+ */
+export const codeOf = (result: Result) => (result._tag === "Posted" ? 200 : 502);
+
+/**
  * Posts one issue comment through `BotWrite.run`: its start kept on the issue's target stream, then the post over `host`, then its result.
  *
  * @category writes
@@ -79,7 +86,7 @@ export const post = <R>(
         Unsaved: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Unrecorded: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Done: ({ result, records: kept }): Response => ({
-          code: result._tag === "Posted" ? 200 : 502,
+          code: codeOf(result),
           records: kept,
         }),
       }),

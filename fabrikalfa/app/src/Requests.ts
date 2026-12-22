@@ -9,7 +9,8 @@
  * (`IdReused`) and its digest is compared with the kept one in constant time.
  *
  * `Permitted` is the send permit: the one ask that may send this request's writes, and the target it writes. A run takes it after its grant and
- * before its first write start, at the revision it read and under one fixed id, so one run ever holds it. While none is kept nothing was sent,
+ * before its first write start, at the revision it read. The revision picks the one winner: the first entry after it is the only one the Ledger
+ * lets in there. The fixed id gives the gate one place to look, and tells a loser that a permit is kept. While none is kept nothing was sent,
  * and nothing can be before the permit is won, so the same request runs again with every check done now. Once one is kept that run may have
  * sent, and no other run ever does.
  *
@@ -33,8 +34,17 @@ import * as Hex from "effect/encoding/Hex";
 import * as BotWrite from "./BotWrite.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
+import * as CommitWrite from "./CommitWrite.ts";
 import * as HostCommit from "./HostCommit.ts";
-import { append, appendAt, AskId, type KeepError, onceMore, Record } from "./Record.ts";
+import {
+  append,
+  appendAt,
+  AskId,
+  type KeepError,
+  onceMore,
+  Record,
+  type WriteResult,
+} from "./Record.ts";
 import { type Identified, RequestDigest, RequestId } from "./RequestId.ts";
 import { AskerName } from "./Settings.ts";
 import * as Target from "./Target.ts";
@@ -167,7 +177,8 @@ class Answered extends Schema.TaggedClass<Answered, { readonly brand: unique sym
 export const Refusal = Schema.Literals(["request_changed", "request_unanswered"]);
 
 /**
- * The answer of a bot write: a run's, or a refusal of the request itself, an unanswered one with the ask of the run that may have sent.
+ * The answer of a bot write: a run's, or a refusal of the request itself, an unanswered one with the ask of the run that may have sent and the
+ * starts and results it kept so far.
  *
  * @category models
  */
@@ -180,19 +191,19 @@ export type Response =
     }
   | {
       readonly code: 409;
-      readonly records: readonly [];
+      readonly records: ReadonlyArray<Record>;
       readonly refused: "request_unanswered";
       readonly ask: AskId;
     };
 
 /**
- * The answer of a request another run may have sent and whose outcome is not known, with that run's ask.
+ * The answer of a request another run may have sent and whose outcome is not known, with that run's ask and what it kept so far.
  *
  * @category models
  */
-export const unanswered = (ask: AskId): Response => ({
+export const unanswered = (ask: AskId, records: ReadonlyArray<Record> = []): Response => ({
   code: 409,
-  records: [],
+  records,
   refused: "request_unanswered",
   ask,
 });
@@ -209,8 +220,12 @@ export type State = Data.TaggedEnum<{
   Unsent: { readonly read: Revision };
   /** Refused by a check, for good. */
   Refused: { readonly reply: Reply };
-  /** A run holds the permit, and may have sent: its answer when one is kept. */
-  Spent: { readonly holder: AskId; readonly reply: Option.Option<Reply> };
+  /** A run holds the permit for `target`, and may have sent: its answer when one is kept. */
+  Spent: {
+    readonly holder: AskId;
+    readonly target: Target.Target;
+    readonly reply: Option.Option<Reply>;
+  };
 }>;
 
 export const State = Data.taggedEnum<State>();
@@ -247,7 +262,7 @@ export const streamOf = (asker: AskerName, request: RequestId): string =>
 export const REQUESTED = EntryId.make("requested");
 
 /**
- * The entry id of every `Permitted`: one per stream, so one run ever holds a request's permit.
+ * The entry id of every `Permitted`: the one place the gate and a later run look for a request's permit.
  *
  * @category models
  */
@@ -286,11 +301,15 @@ const sameDigest = (a: RequestDigest, b: RequestDigest) => {
   return Mac.timingSafeEqual(encoder.encode(a), encoder.encode(b));
 };
 
+/** Every entry of a stream, in order. */
+const readAll = (stream: string) =>
+  RemoteLedger.use((ledger) => ledger.read(stream, Revision.make(0)).pipe(Stream.runCollect)).pipe(
+    Effect.catchTag("EmptyTypes", (error) => Effect.die(error)),
+  );
+
 /** A request's entries, by their fixed ids. */
 const readRequest = Effect.fnUntraced(function* (stream: string) {
-  const entries = yield* RemoteLedger.use((ledger) =>
-    ledger.read(stream, Revision.make(0)).pipe(Stream.runCollect),
-  ).pipe(Effect.catchTag("EmptyTypes", (error) => Effect.die(error)));
+  const entries = yield* readAll(stream);
   const entryOf = (id: EntryId) => Option.fromNullishOr(entries.find((entry) => entry.id === id));
 
   return {
@@ -316,10 +335,10 @@ const earlier = Effect.fnUntraced(function* (stream: string, request: Identified
     return Opened.Changed();
   }
   if (Option.isSome(permitted)) {
-    const holder = permitted.value.ask;
+    const { ask: holder, target } = permitted.value;
     const own = Option.filter(answered, ({ ask }) => ask === holder);
     return Opened.Same({
-      state: State.Spent({ holder, reply: Option.map(own, ({ reply }) => reply) }),
+      state: State.Spent({ holder, target, reply: Option.map(own, ({ reply }) => reply) }),
     });
   }
   const reply = Option.map(answered, (kept) => kept.reply);
@@ -447,6 +466,56 @@ const settledFirst = Effect.fnUntraced(function* (stream: string) {
  * @category requests
  */
 export const take = Permit.take;
+
+/** The writes each ask sends, in the order its run sends them. */
+const WRITES: { readonly [F in Requested["for"]]: ReadonlyArray<Target.Operation> } = {
+  OpenChangeRequest: ["open"],
+  CloseChangeRequest: ["close", "closeNote"],
+  CommentOnIssue: ["comment"],
+  CommitOnBranch: ["commit"],
+};
+
+/** The status a kept result gives its ask: the writers' own tables. */
+const codeOf = (result: WriteResult): 200 | 409 | 502 =>
+  Match.valueTags(result, {
+    CommentWritten: (written) => Comment.codeOf(written.result),
+    CommitWritten: (written) => CommitWrite.codeOf(written.result),
+    ChangeRequestOpenAttempt: (attempt) => ChangeRequest.codeOf(attempt.result),
+    ChangeRequestCloseAttempt: (attempt) => ChangeRequest.codeOf(attempt.result),
+    ChangeRequestNoteAttempt: (attempt) => ChangeRequest.codeOf(attempt.result),
+  });
+
+/**
+ * The answer of a spent request with none kept, read from the attempts its permit's holder made on the permit's target: the status its writes'
+ * results give, with each start and result, whoever kept them and whenever. While a write of it has no result, or an applied close has no note
+ * start, the outcome is not known, and the answer is `request_unanswered` with what is kept so far.
+ *
+ * @category requests
+ */
+export const settled = Effect.fnUntraced(function* (
+  { holder, target }: { readonly holder: AskId; readonly target: Target.Target },
+  what: Requested["for"],
+): Effect.fn.Return<Response, KeepError, RemoteLedger> {
+  const attempts = BotWrite.attempts(yield* readAll(Target.streamOf(target)));
+
+  // The gate keeps nothing on a target's stream that does not read: one that does not is a fault, and no outcome is made up.
+  if (Result.isFailure(attempts)) {
+    return yield* Effect.die(new Error("a target's stream holds an entry that does not read"));
+  }
+
+  const own = attempts.success.filter(({ start }) => start.ask === holder);
+  const records = own.flatMap((attempt) =>
+    attempt._tag === "Pending" ? [attempt.start] : [attempt.start, attempt.result],
+  );
+
+  for (const operation of WRITES[what]) {
+    const attempt = own.find(({ start }) => start.operation === operation);
+    if (attempt === undefined || attempt._tag === "Pending") return unanswered(holder, records);
+    const code = codeOf(attempt.result);
+    if (code !== 200) return { code, records };
+  }
+  return { code: 200, records };
+});
 
 /**
  * Keeps a run's final answer at the revision it read: a refusal's before any permit, or the holder's after its own. An answer that cannot be

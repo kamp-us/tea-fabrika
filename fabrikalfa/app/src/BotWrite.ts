@@ -65,7 +65,7 @@ export const Refusal = Schema.Literals([
 export type Refusal = typeof Refusal.Type;
 
 /**
- * An attempt as its target's stream shows it.
+ * An attempt as its target's stream shows it: its start, and its result once one is kept.
  *
  * @category models
  */
@@ -73,9 +73,9 @@ export type Status = Data.TaggedEnum<{
   /** No result kept: a lost reply, a crash, or a write still on its way. */
   Pending: { readonly start: WriteStarted };
   /** The result kept says the write may have applied. */
-  Unknown: { readonly start: WriteStarted };
-  Applied: { readonly start: WriteStarted };
-  NotApplied: { readonly start: WriteStarted };
+  Unknown: { readonly start: WriteStarted; readonly result: WriteResult };
+  Applied: { readonly start: WriteStarted; readonly result: WriteResult };
+  NotApplied: { readonly start: WriteStarted; readonly result: WriteResult };
 }>;
 
 export const Status = Data.taggedEnum<Status>();
@@ -140,7 +140,7 @@ export const attempts = (
       );
       const found = all[at];
       if (found === undefined) return Result.fail("unreadable");
-      all[at] = Status[known(value)]({ start: found.start });
+      all[at] = Status[known(value)]({ start: found.start, result: value });
     } else {
       return Result.fail("unreadable");
     }

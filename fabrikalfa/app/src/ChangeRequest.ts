@@ -73,14 +73,24 @@ export type Host =
   | CodeHost.CloseWriter
   | CodeHost.CloseNoteWriter;
 
+/**
+ * The status one kept result gives: 502 ends the ask, and 200 lets it go on to its next write, or answers it after the last.
+ *
+ * @category models
+ */
+export const codeOf = (result: OpenResult | CloseResult | NoteResult) =>
+  result._tag === "Failed" ? 502 : 200;
+
 /** The answer of one run, when it ends the ask: a refusal, a start or result not kept, or a write that did not apply. */
-const ended = <A extends { readonly _tag: string }>(ran: BotWrite.Ran<A>): Response | undefined =>
+const ended = (ran: BotWrite.Ran<OpenResult | CloseResult | NoteResult>): Response | undefined =>
   BotWrite.Ran.$match(ran, {
     Refused: ({ reason, records }): Response => ({ code: 409, records, refused: reason }),
     Unsaved: ({ records }): Response => ({ code: 503, records }),
     Unrecorded: ({ records }): Response => ({ code: 503, records }),
-    Done: ({ result, records }): Response | undefined =>
-      result._tag === "Failed" ? { code: 502, records } : undefined,
+    Done: ({ result, records }): Response | undefined => {
+      const code = codeOf(result);
+      return code === 200 ? undefined : { code, records };
+    },
   });
 
 /**
