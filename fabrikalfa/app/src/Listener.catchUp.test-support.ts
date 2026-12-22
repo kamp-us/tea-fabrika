@@ -85,19 +85,34 @@ export const scriptedGitHub = Effect.gen(function* () {
       { route: ATTEMPT, reply: () => ({ status: 202, headers: JSON_HEADERS, body: "{}" }) },
     ]),
   ).pipe(Effect.map((context) => Context.get(context, GitHub.GitHub)));
+  /** The requests with no reply yet, and when the last one had its own. */
+  const requests = { open: 0, ended: 0 };
+  const noted = <A, E, R>(sent: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      requests.open += 1;
+      return Effect.ensuring(
+        sent,
+        Effect.sync(() => {
+          requests.open -= 1;
+          requests.ended = Date.now();
+        }),
+      );
+    });
   const service = GitHub.GitHub.of({
     ...fake,
     send: (request) =>
-      request.route !== ATTEMPT
-        ? Effect.andThen(request.route === LIST ? world.listing : Effect.void, fake.send(request))
-        : Effect.gen(function* () {
-            yield* world.before;
-            const row = rows.find(({ id }) => String(id) === request.params["delivery_id"])!;
-            asked.push(row.guid);
-            // (GitHub says yes first, and sends it on its own: a host that stops then has asked all the same)
-            yield* Effect.forkIn(attempt(row.guid, true, true), scope);
-            return yield* fake.send(request);
-          }),
+      noted(
+        request.route !== ATTEMPT
+          ? Effect.andThen(request.route === LIST ? world.listing : Effect.void, fake.send(request))
+          : Effect.gen(function* () {
+              yield* world.before;
+              const row = rows.find(({ id }) => String(id) === request.params["delivery_id"])!;
+              asked.push(row.guid);
+              // (GitHub says yes first, and sends it on its own: a host that stops then has asked all the same)
+              yield* Effect.forkIn(attempt(row.guid, true, true), scope);
+              return yield* fake.send(request);
+            }),
+      ),
   });
   return {
     service,
@@ -105,6 +120,11 @@ export const scriptedGitHub = Effect.gen(function* () {
     passes,
     asked,
     world,
+    /**
+     * Whether every pass asked for so far is over. A pass that waits for its turn sends its first request some 20 milliseconds after the one before
+     * it, so after a second without a request none waits.
+     */
+    isQuiet: () => requests.open === 0 && Date.now() - requests.ended > 1000,
     /** Something happened: GitHub sends its delivery once, to the receiver, and lists how it ended. */
     happens: (guid: string, telling: Telling) =>
       Effect.suspend(() => {
