@@ -12,13 +12,16 @@ import { split } from "./split.ts";
 
 const repo = join(import.meta.dirname, "..", "..");
 
-/** Turbo's dry run as JSON for these arguments, from the repo root, with `env` over this process's own. */
+/**
+ * Turbo's dry run as JSON for these arguments, from the repo root, with `env` over this process's own. It asks only the
+ * local cache: no law here reads a task's cache status, and asking the remote one took most of their time.
+ */
 const dry = (
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ): { tasks: { taskId: string; command: string; hash: string }[] } =>
   JSON.parse(
-    execFileSync("pnpm", ["exec", "turbo", "run", ...args, "--dry=json"], {
+    execFileSync("pnpm", ["exec", "turbo", "run", ...args, "--cache=local:r", "--dry=json"], {
       cwd: repo,
       encoding: "utf8",
       maxBuffer: 1 << 28,
@@ -47,12 +50,14 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
   }
 });
 
-it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone; every other event plans the plain tests", () => {
-  // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`.
+it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone, and only the fast-times label plans tasks the change does not reach", () => {
+  // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`; or drop `--affected`
+  // from the unlabeled command; or give it to the labeled one.
   const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
-  const plans = [...workflow.matchAll(/pnpm exec turbo run (.+) --dry=json/g)].map(
-    (match) => match[1] ?? "",
-  );
+  const [, labeled = "", other = ""] =
+    /"\$FORCED" = true \]; then\s+pnpm exec turbo run (.+) --dry=json[^]*?\selse\s+pnpm exec turbo run (.+) --dry=json/.exec(
+      workflow,
+    ) ?? [];
   const [, only, task = ""] =
     /INTEGRATION: \$\{\{ github\.event_name == '(\w+)' && '(\S+)' \|\| '' \}\}/.exec(workflow) ??
     [];
@@ -60,8 +65,9 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
     .tasks.filter((each) => each.command !== NONE)
     .map((each) => each.taskId);
 
-  // The `fast-times` label's and every other run's.
-  expect(plans).toHaveLength(2);
+  // The `fast-times` label lists every task; every other run, only those the change reaches.
+  expect(labeled.split(" "), "the labeled command").not.toContain("--affected");
+  expect(other.split(" "), "the unlabeled command").toContain("--affected");
 
   // The expression above gives every other event, the merge queue and a push included, the empty string.
   expect(only).toBe("pull_request");
@@ -70,7 +76,7 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
     [task, [...plain, "@kalfa/os#test:integration"]],
     ["", plain],
   ] as const) {
-    for (const plan of plans) {
+    for (const plan of [labeled, other]) {
       // The shell drops an empty word.
       const args = plan
         .replace("$INTEGRATION", integration)

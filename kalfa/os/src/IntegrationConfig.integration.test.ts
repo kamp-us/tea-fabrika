@@ -13,7 +13,8 @@ it.effect(
   "scenario: on a pull request that changes nothing, the integration config lists every integration file, and a run that finds none fails",
   () =>
     Effect.gen(function* () {
-      // Plant: drop `changed: false`; or drop `passWithNoTests: false`.
+      // Plant: drop `changed: false`, and commit it: an uncommitted change to the config is itself a rerun trigger, so
+      // every file would still be listed; or drop `passWithNoTests: false`.
       const path = yield* Path.Path;
       const fs = yield* FileSystem.FileSystem;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
