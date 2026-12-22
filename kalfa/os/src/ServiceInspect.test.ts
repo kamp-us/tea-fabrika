@@ -1,18 +1,16 @@
 import { expect, it } from "@effect/vitest";
-import * as Identity from "@kalfa/identity/ledger";
 import { Ledger } from "@kalfa/ledger";
-import * as Permissions from "@kalfa/permissions/ledger";
 import type { Program } from "@kalfa/program";
 import { Context, Effect, Result } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { delivery, waitFor } from "./node.test-support.ts";
+import { copy, delivery, waitFor } from "./node.test-support.ts";
 import { access, proof } from "./Read.ts";
 import { inspection } from "./Requests.ts";
-import { read, wrap } from "./Send.test-support.ts";
+import { wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { service } from "./ServiceChange.test-support.ts";
-import { depth, draws, fixture } from "./Tree.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { installation } from "./Versions.ts";
 import { stamped } from "./Writers.ts";
@@ -25,19 +23,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* service(draw.id, draw.order);
       const { ledger } = f;
-      const members = yield* fixture(draw);
-      yield* members.grant("etc", "user");
+      const members = f.people;
       yield* members.grant("etc", "reader");
-      const copied = new Map<string, number>();
-      const copy = Effect.gen(function* () {
-        for (const stream of [Identity.STREAM, Permissions.STREAM]) {
-          const rows = yield* read(members.ledger, stream);
-          for (const { id, type, body, metadata } of rows.slice(copied.get(stream) ?? 0))
-            yield* ledger.append(stream, id, { type, body, metadata });
-          copied.set(stream, rows.length);
-        }
-      });
-      yield* copy;
+      yield* copy(members.ledger, ledger);
       const chain = [members.guest] as const;
       const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
       const { project, place } = f.host.computer;
@@ -124,7 +112,7 @@ it.effect.prop(
       }));
       expect(Result.isFailure((yield* inspect([b], damaged)).answer)).toBe(true);
       yield* members.revoke;
-      yield* copy;
+      yield* copy(members.ledger, ledger);
       const revoked = yield* inspect([a, b]);
       expect(Result.isFailure(revoked.answer)).toBe(true);
       expect(revoked.asked).toEqual([]);

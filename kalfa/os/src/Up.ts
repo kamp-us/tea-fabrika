@@ -106,11 +106,11 @@ export const once = Effect.fnUntraced(function* (
 export const diagnostic = (error: ConnectionFailed, name: string) => {
   switch (error.reason) {
     case "trust":
-      return `Couldn’t verify ${name}. Get a fresh file from the mini. [os.trust]`;
+      return `Couldn’t verify ${name}. Get a fresh file from the project computer. [os.trust]`;
     case "file":
-      return "Get a valid project file from the mini. [os.file]";
+      return "Get a valid project file from the project computer. [os.file]";
     case "access":
-      return "Check this laptop’s access on the mini. [os.access]";
+      return "Check this laptop’s access on the project computer. [os.access]";
     case "temporary":
       return `Waiting for ${name}.`;
     case "storage":
@@ -124,7 +124,10 @@ export const diagnostic = (error: ConnectionFailed, name: string) => {
 export const Installed = Context.Reference<{
   readonly first?: Link;
   readonly waiting?: () => void;
-  readonly connected: (sync: Effect.Effect<void, ConnectionFailed> | undefined) => void;
+  readonly connected: (
+    sync: Effect.Effect<void, ConnectionFailed> | undefined,
+    link?: Link,
+  ) => void;
 }>("@kalfa/os/Installed", { defaultValue: () => ({ connected: () => {} }) });
 export const run = Effect.fnUntraced(function* (
   home: Personal,
@@ -173,7 +176,7 @@ export const run = Effect.fnUntraced(function* (
               outgoingOnly: true,
             });
           if (calls) {
-            session.connected(worker.sync(link));
+            session.connected(worker.sync(link), link);
             yield* Effect.addFinalizer(() => Effect.sync(() => session.connected(undefined)));
           }
           return yield* worker.serve(link, retry.initial, output);
@@ -194,7 +197,7 @@ export const run = Effect.fnUntraced(function* (
     const delay = Math.min(cap, Duration.toMillis(retry.initial) * 2 ** waits);
     if (!hinted && delay === cap && waits > 1) {
       hinted = true;
-      yield* output("Check the local network and the mini’s local name.");
+      yield* output("Check the local network and the project computer’s local name.");
     }
     waits++;
     yield* Effect.sleep(delay);

@@ -20,7 +20,7 @@ import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Choice as ScriptChoice } from "./ScriptRunner.ts";
+import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
@@ -361,6 +361,7 @@ export function roomHost<P extends readonly Program.Any[]>(
       )(args).pipe(Effect.orDie);
       const child = { name, program: found.program, room: to.room, version: program.version };
       const spec = found.script?.spec;
+      const message = startMessage(!!spec, found.declaration);
       if (spec) {
         const changes = Schema.decodeUnknownSync(Changes)(step.metadata.changes ?? {});
         const lent = bindings.flatMap((b): Borrowed[] => {
@@ -383,12 +384,12 @@ export function roomHost<P extends readonly Program.Any[]>(
             ? { _tag: "started", to: { ...to, name, id: result.id } }
             : result,
         });
-        if (spec && body.result._tag === "started") {
+        if (message && body.result._tag === "started") {
           yield* scripts.dispatch(to.id, {
             to: body.result.to,
             local: Program.DeliveryId.make(step.id),
             metadata: step.metadata,
-            message: { _tag: "@wake" },
+            message,
           });
         }
         const { runner } = yield* Effect.scoped(stamped(raw, senders));

@@ -1,5 +1,4 @@
 import { expect } from "@effect/vitest";
-import { HumanId, Sender, Sheet } from "@kalfa/identity";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Exit, Schema, Scope } from "effect";
 
@@ -8,7 +7,6 @@ import { read } from "./Send.test-support.ts";
 import type { Report } from "./StartLedger.ts";
 import { contract, file, key, lab, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
-import { stamped } from "./Writers.ts";
 
 export type Job = NonNullable<Report["actual"]>;
 
@@ -53,11 +51,6 @@ export const build = Effect.fnUntraced(function* (n: number, serves: boolean) {
 
 /** Opens a project and drives its service and its job, across restarts. */
 export const drive = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<typeof lab>>) {
-  const client = Sender.cases.command.make({
-    actsFor: HumanId.make("member"),
-    key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
-  });
-  const human = yield* stamped(f.raw, [client]);
   const outer = yield* Effect.scope;
   let { host } = f;
   const open = Effect.gen(function* () {
@@ -105,7 +98,7 @@ export const drive = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<t
     const wake = Effect.gen(function* () {
       const id = key("wake" + serial++);
       const message = { type: "message", body: { _tag: "@wake" } };
-      yield* human.runner.append("inbox/" + job.name, id, message);
+      yield* f.member.append("inbox/" + job.name, id, message);
       return id;
     });
     const step = read(f.ledger, ProcessLedger.streamOf(name("flow/" + job.id + "/0")));

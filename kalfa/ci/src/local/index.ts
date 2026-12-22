@@ -2,7 +2,8 @@
 import { Setting } from "@kalfa/config";
 import { Schema } from "effect";
 
-export { Builds, type ClientOptions, type HostOptions, layer, serve } from "./LocalBuildHost.ts";
+export { Builds } from "../Builds.ts";
+export { type ClientOptions, type HostOptions, layer, serve } from "./LocalBuildHost.ts";
 export { Evidence } from "./Store.ts";
 
 /** The host and each reader check for new work or changes once per second by default. */

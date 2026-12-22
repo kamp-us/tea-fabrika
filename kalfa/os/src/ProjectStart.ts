@@ -7,6 +7,8 @@ import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
+import { guardFor } from "./Execution.ts";
+import { onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
   type Choice,
@@ -38,18 +40,21 @@ const entriesOf = (host: Host) => [
 ];
 const entryOf = (host: Host, c: Pick<Choice, "program" | "version">) =>
   entriesOf(host).find((e) => e.source.registration === c.program && e.version === c.version);
-function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
-  const entry = entryOf(host, c);
+/** This installed program, while the project may still start it with the actions its start asks for. */
+function permitted(tx: Transaction, host: Host, entry: ReturnType<typeof entryOf>) {
   const scope = host.computer.project;
   const view = readOnly(tx);
   return (
     entry &&
-    entry.version === c.version &&
-    entry.source.room === c.room &&
     host.grants(view, scope, "root", ["start"]) === true &&
-    host.grants(view, scope, c.program, entry.declaration.startup.actions) === true &&
+    host.grants(view, scope, entry.source.registration, entry.declaration.startup.actions) ===
+      true &&
     entry
   );
+}
+function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
+  const entry = permitted(tx, host, entryOf(host, c));
+  return entry && entry.source.room === c.room && entry;
 }
 function allowed(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
@@ -69,6 +74,29 @@ function status(tx: Transaction, start: Start) {
   const { life, holder } = registration(tx, start.name, start.id);
   if (holder?.id !== start.id || life.closing) return "stopped";
   return life.fate._tag === "live" ? "running" : "waiting";
+}
+/**
+ * Whether this exact process is a start-file process: the start book names its id, it has not ended, and its program still has the grants its
+ * start needs. A process that keeps an older version or room than the installed one still counts. Only this function says so. A line that is only reserved names no process, so it counts once its own registration is there.
+ */
+function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" | "id">) {
+  const { holder, life } = registration(tx, name);
+  // The book keeps the id of an ended process, and so does its name once it ran out of restarts.
+  const open =
+    life.fate._tag === "down"
+      ? life.local?._tag === "restart"
+      : life.fate._tag !== "gone" || !life.started;
+  if (holder?.id !== id || life.closing || !open) return false;
+  // The version it runs now says what its start asks for, also after a switch. With that one gone, the installed one does.
+  const may = (c: Choice) =>
+    !!permitted(tx, host, entryOf(host, c) ?? host.installation.entries.get(c.program));
+  const saved = book(tx, host);
+  const known = saved.actual.get(name);
+  if (known?.id === id) return may(known);
+  const claim = saved.pending.get(name);
+  const proof = claim && evidence(tx, host, claim.choice, claim.position);
+  if (!claim || !proof || proof === "refused") return false;
+  return (proof === "starting" || proof.start.id === id) && may(claim.choice);
 }
 function gate(
   tx: Transaction,
@@ -186,6 +214,11 @@ function choose(
       return operation === "deploy" || allowed(tx, host, known)
         ? known
         : refused(name, "Startup denied.");
+    if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
+      return refused(
+        name,
+        "This program works for the person who starts it. Nobody stands behind a line here.",
+      );
     if (!granted(tx, host, def)) return refused(name, "Startup denied.");
     const claim = saved.pending.get(name);
     if (claim) {
@@ -353,6 +386,9 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       versions,
       installation: configured,
       services: Context.add(services, KnownPrograms, declarationsOf({ programs, versions })),
+      guard: guardFor(ledger, computer, root, undefined, undefined, (tx, job) =>
+        started(tx, host, job),
+      ),
     })
     .pipe(
       Effect.mapError(history),

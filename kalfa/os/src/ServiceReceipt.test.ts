@@ -1,5 +1,4 @@
 import { expect, it } from "@effect/vitest";
-import { HumanId, Sender, Sheet } from "@kalfa/identity";
 import { Ledger, Revision } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -22,24 +21,12 @@ const receipt = Effect.fnUntraced(function* (id: number, order: boolean, value: 
   const f = yield* service(id, order, ["narrow"], "events");
   const p = yield* f.open();
   const { change, facts, journal } = yield* f.start(p);
-  const chain = [
-    Sender.cases.command.make({
-      actsFor: HumanId.make("member"),
-      key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
-    }),
-  ] as const;
+  const chain = [f.people.guest] as const;
   const { runner } = yield* stamped(Context.make(Ledger, f.ledger), chain);
   const place = f.host.computer.place;
   const { project: scope } = f;
   const to = { name: change.name, id: change.id, room: "etc", computer: place };
-  const door = SendDoor.of(() =>
-    Result.succeed({
-      project: scope,
-      computer: place,
-      senders: chain,
-      gate: { check: () => Result.void },
-    }),
-  );
+  const door = SendDoor.bound(scope, place, chain);
   const send = (program: Program.Any, local: string, data: number) =>
     commands(runner, { project: scope, place }, chain, [program], f.root)
       .submit(to, delivery(local), { _tag: "add", data })

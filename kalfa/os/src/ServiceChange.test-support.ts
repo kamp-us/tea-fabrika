@@ -1,16 +1,15 @@
-import { HumanId, Sender, Sheet } from "@kalfa/identity";
-import { defaults, Ledger } from "@kalfa/ledger";
-import * as Memory from "@kalfa/ledger/memory";
+import { Ledger } from "@kalfa/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, DateTime, Effect, Layer, Schema, SchemaGetter } from "effect";
+import { Context, DateTime, Effect, Schema, SchemaGetter } from "effect";
 
 import { remember } from "./BuiltProof.ts";
 import { source, version } from "./Pack.test-support.ts";
-import { file, flow, key, lab, name } from "./Startup.test-support.ts";
+import { member } from "./StartActs.test-support.ts";
+import { file, flow, joined, key, lab, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { installation } from "./Versions.ts";
-import { rules, stamped } from "./Writers.ts";
+import { rules } from "./Writers.ts";
 
 export const service = Effect.fnUntraced(function* (
   n: number,
@@ -258,15 +257,12 @@ export const service = Effect.fnUntraced(function* (
   ]);
   const programs = [...versions.keys(), flow];
   const admission = rules(programs, undefined, installation(programs, versions).resolve);
-  const raw = yield* Layer.build(
-    Memory.layer(defaults, admission.list).pipe(Layer.provide(admission.layer)),
-  );
+  // The project's own members and tree, so its mail comes from somebody who may use the service's room.
+  const { people } = base;
+  yield* people.grant(room, "user", people.them);
+  const raw = yield* joined(programs, people.ledger, installation(programs, versions).resolve);
   const ledger = Context.get(raw, Ledger);
-  const sender = Sender.cases.command.make({
-    actsFor: HumanId.make("member"),
-    key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
-  });
-  const human = yield* stamped(raw, [sender]);
+  const human = yield* member(base.host, raw, people.guest, programs);
   const open = (current = a!, replacements = revisions, source = ledger) =>
     openStartup.pipe(
       Effect.provideService(StartupHost, {
@@ -331,16 +327,18 @@ export const service = Effect.fnUntraced(function* (
     summon,
     start,
     send,
-    addressed: (id: typeof Process.Id.Type, value: number, local: string) =>
-      human.runner.append("inbox/" + alias, key(local), {
-        type: "addressed",
-        body: {
-          to: { name: alias, id, room, computer: base.host.computer.place },
-          send: { issuer: base.root, local },
-          senders: [{}],
-          message: { _tag: "add", data: value },
-        },
-      }),
+    /** Sends as a command does, and fails when the message is not accepted. */
+    addressed: Effect.fnUntraced(function* (
+      id: typeof Process.Id.Type,
+      value: number,
+      local: string,
+    ) {
+      const answer = yield* human.send({ name: alias, id, room }, local, {
+        _tag: "add",
+        data: value,
+      });
+      if (answer._tag !== "accepted") return yield* Effect.fail(answer);
+    }),
     hooks,
     attempts,
     reply: () =>

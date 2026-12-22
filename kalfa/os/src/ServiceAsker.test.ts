@@ -1,17 +1,15 @@
 import { expect, it } from "@effect/vitest";
-import * as Identity from "@kalfa/identity/ledger";
 import { Ledger } from "@kalfa/ledger";
-import * as Permissions from "@kalfa/permissions/ledger";
 import { Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Schema, Scope } from "effect";
 
-import { delivery, waitFor } from "./node.test-support.ts";
+import { copy, delivery, waitFor } from "./node.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { askers, commands } from "./Send.ts";
 import { service } from "./ServiceChange.test-support.ts";
 import { key } from "./Startup.test-support.ts";
-import { depth, draws, fixture } from "./Tree.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
@@ -27,17 +25,8 @@ for (const held of [false, true])
       Effect.gen(function* () {
         const f = yield* service(draw.id, draw.order, [], "service", held ? 0 : undefined);
         const { ledger } = f;
-        const members = yield* fixture(draw);
+        const members = f.people;
         const room = "etc";
-        yield* members.grant(room, "user");
-        const copy = Effect.fnUntraced(function* (stream: string) {
-          const prior = (yield* read(ledger, stream)).length;
-          for (const { id, type, body, metadata } of (yield* read(members.ledger, stream)).slice(
-            prior,
-          ))
-            yield* ledger.append(stream, id, { type, body, metadata });
-        });
-        for (const stream of [Identity.STREAM, Permissions.STREAM]) yield* copy(stream);
         const chain = [members.guest] as const;
         const { runner } = yield* stamped(Context.make(Ledger, ledger), chain);
         const { project, place } = f.host.computer;
@@ -95,7 +84,7 @@ for (const held of [false, true])
           yield* pending("down", "Held");
         }
         yield* members.grant(room, "user", members.them, "Delete");
-        yield* copy(Permissions.STREAM);
+        yield* copy(members.ledger, ledger);
         expect((yield* Effect.flip(before.answer(token.id, kept))).reason).toBe("denied");
         yield* pending("lost", held ? "Held" : "Lost");
         yield* reopen();
@@ -103,7 +92,7 @@ for (const held of [false, true])
         expect((yield* Effect.flip(bind)).reason).toBe("denied");
         expect(yield* read(ledger, "inbox/" + name)).toHaveLength(held ? 2 : 1);
         yield* members.grant(room, "user");
-        yield* copy(Permissions.STREAM);
+        yield* copy(members.ledger, ledger);
         if (!draw.order) yield* reopen();
         if (held) {
           yield* pending("back", "Held");
