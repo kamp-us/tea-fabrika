@@ -449,9 +449,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../kalfa/quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../fabrika/packages/vitest
 
   .github/ci:
     dependencies:
@@ -468,9 +465,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1209,9 +1203,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1350,9 +1341,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1945,9 +1933,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
       '@types/mdast':
         specifier: 'catalog:'
         version: 4.0.4
@@ -2137,9 +2122,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../kalfa/quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../fabrika/packages/vitest
       effect:
         specifier: 'catalog:'
         version: 4.2.1

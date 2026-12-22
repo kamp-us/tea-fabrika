@@ -5,7 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import * as Frontmatter from "@kalfa/markdown/Frontmatter";
 import * as Markdown from "@kalfa/markdown/Markdown";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Option } from "effect";
 import { toString } from "mdast-util-to-string";
 
