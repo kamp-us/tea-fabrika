@@ -433,7 +433,11 @@ export const inTerminal = Effect.fnUntraced(function* (
         cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
     ),
-    refresh: (source, id) => prompt.line(source, id),
+    // With a question, only read what waits at a typed input. The project says why when the question is over.
+    refresh: (source, id, question) =>
+      question && prompt.submit
+        ? prompt.submit({ source, question, look: true })
+        : prompt.line(source, id),
     submit: (source, id, question) =>
       (question
         ? prompt.submit

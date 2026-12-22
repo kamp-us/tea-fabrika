@@ -115,6 +115,9 @@ export const Request = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
   to: To,
   shared: Schema.optionalKey(Schema.Literal(true)),
+  /** The waiting question that a typed input answers, and whether it is only read again. */
+  question: Schema.optionalKey(Schema.NonEmptyString),
+  look: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
@@ -127,6 +130,13 @@ const faultOf = (
     ? "No such job in this room. Check the name and try again."
     : "The computer cannot accept this line.",
 ): Fault => ({ code, range, related: [], explanation });
+/** The questions a reply shows, to be answered by a line of their own. */
+const asked = (reply: Reply) =>
+  reply._tag === "confirmationRequired" && reply.question
+    ? [reply.question]
+    : reply._tag === "refused"
+      ? (reply.questions ?? [])
+      : [];
 const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
@@ -554,6 +564,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const endpoints = new Map<string, Binding>();
         const alias = node._tag === "input" ? node.actor.text : undefined;
         const actor = alias === undefined ? undefined : yield* lookup(alias);
+        if (alias && !actor && line.question)
+          return refuse("NoProcess", node.range, `@${alias} ended. Your notes weren't sent.`);
         const call = yield* checked(new Map(actor && alias ? [[alias, actor]] : []));
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
@@ -650,6 +662,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           source: line.source,
           to,
           ...(shared ? { shared: true as const } : {}),
+          ...(node._tag === "input" && line.question ? { question: line.question } : {}),
+          ...(node._tag === "input" && line.look ? { look: true as const } : {}),
         });
         if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
           return { _tag: "confirmationRequired" } as const;
@@ -783,11 +797,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         Effect.flatMap((reply) =>
           reply._tag === "accepted" || reply._tag === "local" || reply._tag === "ended"
             ? Effect.void
-            : reply._tag === "confirmationRequired" && reply.question
-              ? Console.log([...reply.question.details, reply.question.line].join("\n")).pipe(
-                  Effect.andThen(Effect.fail(reply)),
-                )
-              : Effect.fail(reply),
+            : Effect.andThen(
+                Effect.forEach(asked(reply), ({ id, line: again, details }) =>
+                  Console.log(
+                    [
+                      ...details,
+                      again.startsWith("@")
+                        ? line.replace(/ --answer \S+$/u, "") + " --answer " + id
+                        : again,
+                    ].join("\n"),
+                  ),
+                ),
+                Effect.fail(reply),
+              ),
         ),
       ),
   );

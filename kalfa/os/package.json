@@ -89,6 +89,7 @@
     "@kalfa/secrets": "workspace:*",
     "@kalfa/transport": "workspace:*",
     "esbuild": "catalog:",
+    "fast-sha256": "catalog:",
     "selfsigned": "catalog:",
     "ws": "catalog:"
   },

@@ -49,6 +49,7 @@ import {
   type SendFailed,
   stamp,
 } from "./Send.ts";
+import { refusalOf } from "./SendResult.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { projectOf } from "./Writers.ts";
@@ -307,11 +308,11 @@ export function guardFor(
         )
           throw new Error("invalid input receipt");
         const refused = Option.getOrUndefined(tx.get(refusals, receipt));
-        const body = { send, to, entry: key, revision: mail.revision, reason: "denied" };
+        const fact = { send, to, entry: key, revision: mail.revision };
         if (refused) {
           if (
             refused.type !== "refused" ||
-            !Equal.equals(refused.body, body) ||
+            !refusalOf(refused.body, fact) ||
             !Equal.equals(refused.metadata.writer, { _tag: "runner" })
           )
             throw new Error("invalid refusal");
@@ -325,13 +326,15 @@ export function guardFor(
           Result.getOrThrow(
             tx.append("os/takes", receipt, {
               type: "taken",
-              body: { send, to, entry: key, revision: mail.revision },
+              body: fact,
             }),
           );
         if (permit !== false) return permit;
         // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted".
         if (Option.isSome(tx.get("os/takes", receipt))) return false;
-        Result.getOrThrow(tx.append(refusals, receipt, { type: "refused", body }));
+        Result.getOrThrow(
+          tx.append(refusals, receipt, { type: "refused", body: { ...fact, reason: "denied" } }),
+        );
         return false;
       });
     });

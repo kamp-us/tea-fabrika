@@ -2,7 +2,7 @@ import { Presence } from "@kalfa/identity";
 import { ControlFailed, ControlOutcome, JobRequest } from "@kalfa/kernel";
 import { child, EntryName, EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Equal, Option, Redacted, Result, Schema } from "effect";
+import { Effect, Equal, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { permits, readersOf } from "./Access.ts";
@@ -151,7 +151,7 @@ function describe(
   return details;
 }
 type Id = typeof Process.Id.Type;
-type State = Result.Result.Success<ReturnType<typeof access>>;
+export type State = Result.Result.Success<ReturnType<typeof access>>;
 function outstanding(tx: Transaction, host: Host, choice: Choice, state: State) {
   const current = risks(tx, [choice.target, ...choice.owned], host);
   const readers = readersOf(host.senders);
@@ -199,7 +199,41 @@ export function sendRisks(tx: Transaction, host: Host, id: Id) {
   return [];
 }
 
+/**
+ * One kind of question that a person answers. The frame below runs inside one transaction: it checks who asks, takes the facts of this
+ * moment, and lets an answer through only when they equal what its person was shown. What a kind saves and sends stays in its `commit`.
+ */
+export interface Kind<Now extends { readonly facts: unknown }, Out> {
+  /** What is true now, or the outcome when there is nothing left to decide. */
+  readonly now: (state: State) => Now | Out;
+  /** The facts this answer was given on. Undefined when it answers nothing yet, so the question is only shown. */
+  readonly shown: (now: Now) => readonly unknown[] | undefined;
+  readonly display: (now: Now, state: State) => Out;
+  readonly commit: (now: Now, state: State) => Out;
+}
+const same = (now: unknown, shown: readonly unknown[]) =>
+  shown.every((facts) => Equal.equals(facts, now));
+export function settle<Now extends { readonly facts: unknown }, Out>(
+  tx: Transaction,
+  { project, senders }: Pick<Host, "project" | "senders">,
+  kind: Kind<Now, Out>,
+): Out | ControlFailed {
+  const current = access(tx, project, senders);
+  if (Result.isFailure(current))
+    return current.failure.reason === "unavailable"
+      ? unavailable(current.failure)
+      : new ControlFailed({ reason: "unauthenticated" });
+  const state = current.success;
+  const now = kind.now(state);
+  const open = (value: Now | Out): value is Now => Predicate.hasProperty(value, "facts");
+  if (!open(now)) return now;
+  const shown = kind.shown(now);
+  return shown && same(now.facts, shown) ? kind.commit(now, state) : kind.display(now, state);
+}
+
 type Attempt = { choice: Choice; details: readonly string[] };
+type Asked = { facts: unknown; choice: Choice; shown: readonly unknown[] };
+/** Whether a job ends. What a person was shown is a saved row here, and the answer names it by its id. */
 function decide(
   ledger: Ledger["Service"],
   tx: Transaction,
@@ -210,39 +244,8 @@ function decide(
   preparing = false,
 ): ControlOutcome | ControlFailed | Attempt {
   const { project, request } = claim;
-  const now = access(tx, project, host.senders);
-  if (Result.isFailure(now))
-    return now.failure.reason === "unavailable"
-      ? unavailable(now.failure)
-      : new ControlFailed({ reason: "unauthenticated" });
-  const state = now.success;
   const key = keyOf(claim);
-  const prior = Option.getOrUndefined(tx.get(controls, key));
   const { to, choice: input } = request;
-  const active = questions(tx, claim);
-  const canRead = Result.isSuccess(state.gate.check(to.room, "read"));
-  const winner = Option.getOrUndefined(tx.get(endings, EntryId.make(to.id)));
-  const valid = winner && validate(tx, winner);
-  if (prior) {
-    if (prior.type !== "job") return conflict;
-    const kept = saved(prior.body);
-    if (!Equal.equals(stable(kept.claim), stable(claim))) return conflict;
-    if (!canRead) return denied;
-    if (kept.decision._tag === "refused") return kept.decision;
-    if (kept.decision._tag === "ending") {
-      if (!valid || !Equal.equals(kept.decision, { ...valid.decision, _tag: "ending" }))
-        throw new Error("missing ending");
-      return projectEnding(tx, host, state, valid.choice, valid.decision);
-    }
-    const question = active.get(kept.decision.id);
-    if (valid || !question) return missing;
-    const read = proof(state, to.room, project, host.computer, readersOf(host.senders));
-    if (Result.isFailure(read) || !Equal.equals(read.success, question.read)) return denied;
-    return {
-      _tag: "confirmationRequired",
-      question: { ...display(question, state), id: kept.decision.id },
-    };
-  }
   const keep = (decision: ReturnType<typeof saved>["decision"]) => {
     Result.getOrThrow(tx.append(controls, key, { type: "job", body: { claim, decision } }));
     return decision;
@@ -251,70 +254,100 @@ function decide(
     keep(outcome);
     return outcome;
   };
-  if (!canRead) return refuse(denied);
-  const asked = input._tag === "answer" ? active.get(EntryId.make(input.question)) : undefined;
-  if (valid) {
-    if (
-      !permits(
-        state.view,
-        state.grants,
-        readersOf(host.senders),
-        to.room,
-        request.action,
-        (room) =>
-          host.authority?.policy(room, request.action, {
-            get: tx.get,
-            read: tx.read,
-            head: tx.head,
-          }) ?? {},
+  const now = (state: State): ControlOutcome | ControlFailed | Asked => {
+    const prior = Option.getOrUndefined(tx.get(controls, key));
+    const active = questions(tx, claim);
+    const canRead = Result.isSuccess(state.gate.check(to.room, "read"));
+    const winner = Option.getOrUndefined(tx.get(endings, EntryId.make(to.id)));
+    const valid = winner && validate(tx, winner);
+    if (prior) {
+      if (prior.type !== "job") return conflict;
+      const kept = saved(prior.body);
+      if (!Equal.equals(stable(kept.claim), stable(claim))) return conflict;
+      if (!canRead) return denied;
+      if (kept.decision._tag === "refused") return kept.decision;
+      if (kept.decision._tag === "ending") {
+        if (!valid || !Equal.equals(kept.decision, { ...valid.decision, _tag: "ending" }))
+          throw new Error("missing ending");
+        return projectEnding(tx, host, state, valid.choice, valid.decision);
+      }
+      const question = active.get(kept.decision.id);
+      if (valid || !question) return missing;
+      const read = proof(state, to.room, project, host.computer, readersOf(host.senders));
+      if (Result.isFailure(read) || !Equal.equals(read.success, question.read)) return denied;
+      return {
+        _tag: "confirmationRequired",
+        question: { ...display(question, state), id: kept.decision.id },
+      };
+    }
+    if (!canRead) return refuse(denied);
+    const asked = input._tag === "answer" ? active.get(EntryId.make(input.question)) : undefined;
+    if (valid) {
+      if (
+        !permits(
+          state.view,
+          state.grants,
+          readersOf(host.senders),
+          to.room,
+          request.action,
+          (room) =>
+            host.authority?.policy(room, request.action, {
+              get: tx.get,
+              read: tx.read,
+              head: tx.head,
+            }) ?? {},
+        )
       )
-    )
-      return refuse(denied);
+        return refuse(denied);
+      if (
+        !Equal.equals(valid.choice.claim.request.to, to) ||
+        request.name !== valid.choice.claim.request.name ||
+        (input._tag !== "fresh" && asked?.target.id !== to.id)
+      )
+        return refuse(missing);
+      keep({ ...valid.decision, _tag: "ending" });
+      return projectEnding(tx, host, state, valid.choice, valid.decision);
+    }
+    const current = inspect(tx, host, root, claim);
+    if (typeof current === "string") return refuse(current === "denied" ? denied : missing);
+    if (input._tag === "answer" && (!asked || asked.target.id !== to.id)) return refuse(missing);
+    const before = Option.getOrUndefined(tx.get(confirmations, key));
+    const choice = before ? choiceOf(before.body) : current;
     if (
-      !Equal.equals(valid.choice.claim.request.to, to) ||
-      request.name !== valid.choice.claim.request.name ||
-      (input._tag !== "fresh" && asked?.target.id !== to.id)
+      before &&
+      (before.type !== "choice" ||
+        !Equal.equals(before.metadata, { ...metadata(choice.claim), ...buildOf(before.metadata) }))
     )
-      return refuse(missing);
-    keep({ ...valid.decision, _tag: "ending" });
-    return projectEnding(tx, host, state, valid.choice, valid.decision);
-  }
-  const current = inspect(tx, host, root, claim);
-  if (typeof current === "string") return refuse(current === "denied" ? denied : missing);
-  if (input._tag === "answer" && (!asked || asked.target.id !== to.id)) return refuse(missing);
-  const previous = asked ?? Array.from(active.values()).at(0);
-  const stale =
-    previous &&
-    (!Equal.equals(subject(current), subject(previous)) ||
-      (!asked &&
-        [...active.values()].some((value) => !Equal.equals(subject(value), subject(previous)))));
-  const before = Option.getOrUndefined(tx.get(confirmations, key));
-  const choice = before ? choiceOf(before.body) : current;
-  if (
-    before &&
-    (before.type !== "choice" ||
-      !Equal.equals(before.metadata, { ...metadata(choice.claim), ...buildOf(before.metadata) }))
-  )
-    throw new Error("invalid prepared choice");
-  if (!Equal.equals(stable(claim), stable(choice.claim))) return conflict;
-  if (!before) Result.getOrThrow(tx.append(confirmations, key, { type: "choice", body: choice }));
-  if (!Equal.equals(subject(current), subject(choice))) {
-    const id = revised(key);
-    Result.getOrThrow(tx.append(confirmations, id, { type: "choice", body: current }));
-    keep({ _tag: "question", id });
-    return { _tag: "confirmationRequired", question: { ...display(current, state), id } };
-  }
-  if (input._tag === "ask" || stale) {
-    keep({ _tag: "question", id: key });
-    return { _tag: "confirmationRequired", question: display(choice, state) };
-  }
-  if (preparing || (choice.policy._tag === "passkey" && !answer))
-    return { choice, details: display(choice, state).details };
-  if (answer && !Equal.equals(answer.choice, choice)) return refuse(denied);
-  const result = commit(ledger, tx, host, root, choice, answer?.assertion);
-  if (!result) return refuse(denied);
-  keep(result);
-  return projectEnding(tx, host, state, choice, result);
+      throw new Error("invalid prepared choice");
+    if (!Equal.equals(stable(claim), stable(choice.claim))) return conflict;
+    if (!before) Result.getOrThrow(tx.append(confirmations, key, { type: "choice", body: choice }));
+    if (!Equal.equals(subject(current), subject(choice))) {
+      const id = revised(key);
+      Result.getOrThrow(tx.append(confirmations, id, { type: "choice", body: current }));
+      keep({ _tag: "question", id });
+      return { _tag: "confirmationRequired", question: { ...display(current, state), id } };
+    }
+    // An unqualified yes stands only while every question its people read says the same.
+    const shown = (asked ? [asked] : [...active.values()]).map(subject);
+    return { facts: subject(current), choice, shown };
+  };
+  return settle<Asked, ControlOutcome | ControlFailed | Attempt>(tx, host, {
+    now,
+    shown: ({ shown }) => (input._tag === "ask" ? undefined : shown),
+    display: ({ choice }, state) => {
+      keep({ _tag: "question", id: key });
+      return { _tag: "confirmationRequired", question: display(choice, state) };
+    },
+    commit: ({ choice }, state) => {
+      if (preparing || (choice.policy._tag === "passkey" && !answer))
+        return { choice, details: display(choice, state).details };
+      if (answer && !Equal.equals(answer.choice, choice)) return refuse(denied);
+      const result = commit(ledger, tx, host, root, choice, answer?.assertion);
+      if (!result) return refuse(denied);
+      keep(result);
+      return projectEnding(tx, host, state, choice, result);
+    },
+  });
 }
 type Authority = NonNullable<Host["authority"]>;
 type Assertion = Effect.Success<ReturnType<NonNullable<Authority["prove"]>>>;

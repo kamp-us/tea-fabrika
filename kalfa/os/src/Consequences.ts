@@ -57,6 +57,29 @@ const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
 const startedByFile = (start: ProcessLedger.Starting, identity: unknown, project: string) =>
   start.role === "root" && Equal.equals(identity, { _tag: "project", project, program: "root" });
 
+/** The person behind a job's start. The project's own start file has nobody behind it. */
+export function starterOf(
+  tx: Reads,
+  { project, computer }: Pick<Host, "project" | "computer">,
+  to: { readonly name: Member["name"]; readonly room: string },
+) {
+  const { holder, claimed } = registration(tx, to.name);
+  const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(to.name))).find(
+    (r) => r.position === claimed,
+  );
+  if (!row || !Equal.equals(row.body, holder) || !holder?.parent?.id)
+    throw new Error("missing start");
+  const { id, parent } = holder;
+  const name = roomName(to.room);
+  if (parent.process === name)
+    return Result.getOrThrow(
+      roomStarter(tx, { name, id: parent.id!, room: to.room, computer }, { name: to.name, id }),
+    );
+  return startedByFile(holder, row.metadata.identity, project)
+    ? undefined
+    : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
+}
+
 export function risks(tx: Reads, jobs: readonly Member[], host: Host) {
   const facts: Outside[] = [];
   for (const row of Result.getOrThrow(rows(tx, "os/handoffs"))) {
@@ -142,21 +165,7 @@ export function inspect(
       revision: "default",
     },
   );
-  const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(to.name))).find(
-    (r) => r.position === claimed,
-  );
-  if (!row || !Equal.equals(row.body, holder)) throw new Error("missing start");
-  const starter = named
-    ? Result.getOrThrow(
-        roomStarter(
-          tx,
-          { name: roomName(to.room), id: holder.parent.id, room: to.room, computer },
-          { name: to.name, id: to.id },
-        ),
-      )
-    : startedByFile(holder, row.metadata.identity, project)
-      ? undefined
-      : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
+  const starter = starterOf(tx, host, to);
   const target = member(holder, claimed);
   const { owned, generation } = descendants(tx, target);
   const jobs = [target, ...owned];

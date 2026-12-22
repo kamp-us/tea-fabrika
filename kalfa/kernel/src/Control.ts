@@ -36,6 +36,14 @@ export const JobRequest = Schema.TaggedStruct("job", {
   choice: JobChoice,
 });
 export type JobRequest = typeof JobRequest.Type;
+/** One typed input. When a question waits at that input, `question` says which one it answers, and what its person had read. */
+export const AnswerRequest = Schema.TaggedStruct("answer", {
+  ...pauseFields,
+  input: Schema.NonEmptyString,
+  data: Schema.Json,
+  question: Schema.optionalKey(Schema.NonEmptyString),
+});
+export type AnswerRequest = typeof AnswerRequest.Type;
 export const ProcessControl = Schema.Union([ControlRequest, PauseRequest, JobRequest]);
 export type ProcessControl = typeof ProcessControl.Type;
 

@@ -32,6 +32,7 @@ import {
   stamp,
   verify,
 } from "./Send.ts";
+import { refusalOf } from "./SendResult.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -224,7 +225,7 @@ export function join(
       refused.id !== row.id ||
       refused.position <= row.position ||
       !Equal.equals(refused.metadata.writer, { _tag: "runner" }) ||
-      !Equal.equals(refused.body, { send, to: target, entry, revision, reason: "denied" })
+      !refusalOf(refused.body, { send, to: target, entry, revision })
     )
       throw failure("unavailable");
   }

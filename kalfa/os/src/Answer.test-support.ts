@@ -29,6 +29,7 @@ const Report = Schema.Struct({
 }).annotate({ actions: [] });
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
 const Said = Schema.Struct({ data: notes });
+const By = Schema.Struct({ id: Schema.String });
 const verdict = Schema.Struct({ ...commit.fields, ...notes.fields });
 
 /** What the builder's `fix` declares. Another test can say that it pays, or leave the sentence out. */
@@ -358,7 +359,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const { name } = yield* child(owner, slot);
     return (yield* read(f.ledger, "inbox/" + name)).map((row) => {
       const { senders, message } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
-      return [senders[0]!.id, Schema.decodeUnknownSync(Said)(message).data.notes] as const;
+      return [
+        Schema.decodeUnknownSync(By)(senders[0]).id,
+        Schema.decodeUnknownSync(Said)(message).data.notes,
+      ] as const;
     });
   });
   const rows = read(f.ledger, "os/question-answers");

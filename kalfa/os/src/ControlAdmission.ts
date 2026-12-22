@@ -2,7 +2,7 @@ import { type Presence, ProjectId, Sender } from "@kalfa/identity";
 import { ControlRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { type ProcessLedger } from "@kalfa/program/ledger";
+import type { ProcessLedger } from "@kalfa/program/ledger";
 import { type Effect, Equal, Option, Result, Schema } from "effect";
 
 import { type ControlRules, permits, readersOf } from "./Access.ts";
@@ -28,6 +28,13 @@ export const Evidence = Schema.Struct({
 type Evidence = typeof Evidence.Type;
 type Reads = Pick<Transaction, "read" | "head" | "get">;
 
+export interface Cost {
+  readonly payer: string;
+  readonly amount: number | null;
+  readonly budget?: { readonly from: number; readonly to: number };
+  readonly room?: string;
+}
+
 /**
  * Only the installing host can bind a named job. Verify the exact caller, request,
  * policy and effects against the draft, including prior consumption in os/controls.
@@ -43,6 +50,17 @@ export interface ControlAuthority {
     challenge: Uint8Array,
     details: readonly string[],
   ) => Effect.Effect<Presence.Assertion | undefined>;
+  /**
+   * Who pays for a turn that this input may start, and how much, on this draft. Left out, nobody can answer a question that leads
+   * to a paid turn. An amount of null was never reported. `room` is where the fact lives, when that is not the step's own room.
+   */
+  readonly cost?: (
+    step: typeof ProcessLedger.Addressed.fields.to.Type,
+    input: string,
+    /** What the input will be sent. Undefined when a script's own line fills it in later. */
+    data: Schema.Json | undefined,
+    tx: Reads,
+  ) => Cost | undefined;
   readonly outside?: (job: typeof Process.Id.Type, tx: Reads) => readonly Outside[];
   readonly verify: (claim: Claim, tx: Reads) => Result.Result<Evidence, "denied" | "unavailable">;
   readonly policy: (

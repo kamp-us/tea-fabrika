@@ -29,6 +29,17 @@ const words = {
 export const sentence = (send: { local: string }, result: SendResult["_tag"]) =>
   "Your input " + send.local + " " + words[result];
 
+const Waits = Schema.Struct({ reason: Schema.Literal("question"), line: Schema.NonEmptyString });
+/** The line that waits for an answer, when that is why this refusal was saved. */
+export const waitsOn = (row: Option.Option<Entry>) =>
+  Option.isSome(row) && Schema.is(Waits)(row.value.body) ? row.value.body.line : undefined;
+/** The body of a saved refusal of this message, and the line that waits for an answer when that is why. */
+export function refusalOf(body: Schema.Json, fact: object) {
+  const line = Schema.is(Waits)(body) ? body.line : undefined;
+  const why = line === undefined ? { reason: "denied" } : { reason: "question", line };
+  return Equal.equals(body, { ...fact, ...why }) ? { line } : undefined;
+}
+
 /**
  * The runner saves a take or a refusal after the receipt, for the same inbox entry. With both, a script took the message and then set it
  * aside, so the refusal comes later and is what the sender hears.
@@ -50,7 +61,7 @@ export function admission(
     (refusal &&
       (refusal.position <= (take ?? row).position ||
         refusal.type !== "refused" ||
-        !Equal.equals(refusal.body, { ...fact, reason: "denied" }) ||
+        !refusalOf(refusal.body, fact) ||
         !Equal.equals(refusal.metadata.writer, { _tag: "runner" })))
   )
     throw new Error("invalid take or refusal");
