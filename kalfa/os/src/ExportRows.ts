@@ -1,3 +1,4 @@
+import { afterResult } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
 import type { RoomDoor } from "@kalfa/kernel";
 import type { Transaction } from "@kalfa/ledger";
@@ -148,6 +149,107 @@ export function privateReplies(
   return { rows, details: [...details.values()] };
 }
 
+type Details = NonNullable<Effect.Success<ReturnType<typeof observations>>>;
+export type Told = {
+  readonly position: number;
+  readonly index: number;
+  /** The input whose turn this belongs to. A step's first work has none. */
+  readonly turn?: Program.DeliveryId;
+  /** When the project saved it. */
+  readonly savedAt: number;
+  readonly said: typeof RoomPublication.Type;
+  /** Who gave an answer: a person, not the step. */
+  readonly by?: string;
+  /** The event whose words cannot be read. Its bare name is told in their place. */
+  readonly broken?: { readonly program: string; readonly event: string };
+};
+
+/** Why it ended, by the saved class alone. A refused question to a service has a line of its own, and only its asker reads more. */
+const endingOf = (reason: { readonly _tag: string; readonly class?: string }) =>
+  reason._tag === "defect" && reason.class === "Refused"
+    ? "ended without an answer"
+    : "ended (" + reason._tag + ")";
+
+/**
+ * What one step of a job says in the room: its first work, its events and its ending. The export and the prompt both
+ * read this, so they tell the same. An event with no words is told by its bare name, never by its data. A nested step
+ * that stopped with its job says nothing, since the job's own ending is the last word.
+ */
+export const tellStep = Effect.fnUntraced(function* ({ source, view, taken }: Details) {
+  const { name: program, declaration } = Program.binding(source.program);
+  const times = new Map<number, number>(
+    [...source.journal, ...source.facts].map((row) => [row.position, row.arrivedAt]),
+  );
+  const told: Told[] = [];
+  const say = (
+    item: Omit<Told, "savedAt" | "said">,
+    said: Program.RoomWords | typeof RoomPublication.Type,
+  ) => {
+    const savedAt = times.get(item.position)!;
+    told.push({ ...item, savedAt, said: { at: savedAt, ...said } });
+  };
+  if (taken.size) {
+    const position = Math.min(...Array.from(taken.values(), (input) => input.position));
+    say({ position, index: 0 }, { _tag: "notice", text: "running" });
+  }
+  const questions = new Map<string, { position: number; head: string | undefined } | "answered">();
+  for (const { turn, index, position, event, metadata } of view.events) {
+    const item = { position, index, turn };
+    if (ProcessLedger.Event.guards.ended(event)) {
+      if (!source.point.owner || event.reason._tag !== "shutdown")
+        say(item, { _tag: "notice", text: endingOf(event.reason) });
+      continue;
+    }
+    const spoken = !declaration
+      ? "none"
+      : declaration.events[event.name] === RoomPublication
+        ? Schema.decodeUnknownSync(RoomPublication, strict)(event.data)
+        : Program.wordsFrom(declaration, event);
+    if (spoken === "quiet") continue;
+    if (typeof spoken === "string") {
+      const broken = spoken === "broken" ? { broken: { program, event: event.name } } : {};
+      say({ ...item, ...broken }, { _tag: "notice", text: event.name });
+      continue;
+    }
+    if (spoken._tag === "question") {
+      if (questions.has(spoken.question)) return yield* unavailable();
+      questions.set(spoken.question, { position, head: spoken.head });
+    }
+    if (spoken._tag !== "answer") {
+      say(item, spoken);
+      continue;
+    }
+    const asked = questions.get(spoken.question);
+    const delivery = Array.from(taken).find(([, t]) => t.input.id === turn);
+    if (!asked || asked === "answered" || asked.head !== spoken.head || !delivery)
+      return yield* unavailable();
+    const [key, input] = delivery;
+    // A queued input can arrive before the question. Receipts already bind its
+    // inbox entry to a later taken input, whose turn must emit this answer.
+    const entry = source.inbox.get(key);
+    const chain = Option.getOrUndefined(stamp(metadata.identity));
+    if (
+      !entry ||
+      entry.row.position <= asked.position ||
+      !chain ||
+      input.position >= position ||
+      !Equal.equals(input.input.metadata, metadata)
+    )
+      return yield* unavailable();
+    questions.set(spoken.question, "answered");
+    say({ ...item, by: author(chain.senders[0]) }, spoken);
+  }
+  return told;
+});
+
+/** Names the program and the event, never the cause: it can hold the event's data. */
+export const logBroken = ({ broken }: Told) =>
+  broken
+    ? Effect.logWarning("The words of a job's event cannot be read").pipe(
+        Effect.annotateLogs(broken),
+      )
+    : Effect.void;
+
 export const jobRows = Effect.fnUntraced(function* (
   source: Source,
   starter: Sender,
@@ -161,81 +263,41 @@ export const jobRows = Effect.fnUntraced(function* (
     "history",
   );
   if (!details) return rows;
-  const { name: program, declaration } = Program.binding(source.program);
-  const times = new Map<number, number>(source.journal.map((row) => [row.position, row.arrivedAt]));
-  const questions = new Map<string, { position: number; head: string | undefined } | "answered">();
   const job = source.start.id;
-  for (const { turn, index, position, event, metadata } of details.view.events) {
-    if (ProcessLedger.Event.guards.ended(event) || !declaration) continue;
-    let publication: typeof RoomPublication.Type;
-    if (declaration.events[event.name] === RoomPublication)
-      publication = Schema.decodeUnknownSync(RoomPublication, strict)(event.data);
-    else {
-      const spoken = Program.wordsFrom(declaration, event);
-      // Never the cause: it can hold the event's data.
-      if (spoken === "broken")
-        yield* Effect.logWarning("The words of a job's event cannot be read").pipe(
-          Effect.annotateLogs({ program, event: event.name }),
-        );
-      if (typeof spoken === "string") continue;
-      publication = { ...spoken, at: times.get(position)! };
-    }
+  for (const item of yield* tellStep(details)) {
+    const { position, index, turn, said, by } = item;
+    yield* logBroken(item);
     const base = {
       job,
       starter: author(starter),
-      author: source.label,
-      occurrence: opaque(["job", job, turn, index]),
+      author: by ?? source.label,
+      occurrence: opaque(turn ? ["job", job, turn, index] : ["job", job, "work"]),
     };
-    if (RoomPublication.guards.line(publication)) {
-      const {
-        submission: { send, content },
-        at,
-      } = publication;
-      const post = posts.get(keyOf(send));
-      if (
-        !post ||
-        !Equal.equals(post.send, send) ||
-        post.room !== read.room ||
-        !("position" in post) ||
-        post.position >= position
-      )
-        return yield* unavailable();
-      if (post.removed !== undefined) continue;
-      if (post.words === undefined || fingerprint([send, post.words]) !== content)
-        return yield* unavailable();
-      rows.push({
-        position,
-        index,
-        row: { ...base, _tag: "line", at, text: post.words, author: author(post.author) },
-      });
+    if (!RoomPublication.guards.line(said)) {
+      rows.push({ position, index, row: { ...base, ...said } });
       continue;
     }
-    if (RoomPublication.guards.question(publication)) {
-      if (questions.has(publication.question)) return yield* unavailable();
-      questions.set(publication.question, { position, head: publication.head });
-    }
-    if (RoomPublication.guards.answer(publication)) {
-      const asked = questions.get(publication.question);
-      const delivery = Array.from(details.taken).find(([, t]) => t.input.id === turn);
-      if (!asked || asked === "answered" || asked.head !== publication.head || !delivery)
-        return yield* unavailable();
-      const [key, taken] = delivery;
-      // A queued input can arrive before the question. Receipts already bind its
-      // inbox entry to a later taken input, whose turn must emit this answer.
-      const entry = source.inbox.get(key);
-      const chain = Option.getOrUndefined(stamp(metadata.identity));
-      if (
-        !entry ||
-        entry.row.position <= asked.position ||
-        !chain ||
-        taken.position >= position ||
-        !Equal.equals(taken.input.metadata, metadata)
-      )
-        return yield* unavailable();
-      questions.set(publication.question, "answered");
-      base.author = author(chain.senders[0]);
-    }
-    rows.push({ position, index, row: { ...base, ...publication } });
+    const {
+      submission: { send, content },
+      at,
+    } = said;
+    const post = posts.get(keyOf(send));
+    if (
+      !post ||
+      !Equal.equals(post.send, send) ||
+      post.room !== read.room ||
+      !("position" in post) ||
+      post.position >= position
+    )
+      return yield* unavailable();
+    if (post.removed !== undefined) continue;
+    if (post.words === undefined || fingerprint([send, post.words]) !== content)
+      return yield* unavailable();
+    rows.push({
+      position,
+      index,
+      row: { ...base, _tag: "line", at, text: post.words, author: author(post.author) },
+    });
   }
   return rows;
 });
@@ -270,14 +332,8 @@ function plain(row: Row) {
   if ("job" in row) fields.push(row.job, "started by " + row.starter);
   if ("question" in row) fields.push(row.question);
   if ("head" in row && row.head) fields.push(row.head);
-  let line = safe(row.text);
-  if (Row.guards.step(row)) {
-    // A step reads on from its result, which its text may already start with. With no text, the result is the line.
-    if (!row.text.trim()) line = row.result;
-    else if (!new RegExp("^" + row.result + "\\b", "u").test(row.text))
-      line = row.result + " " + line;
-  }
-  return fields.map(safe).join(" · ") + ": " + line;
+  const line = Row.guards.step(row) ? row.result + afterResult(row.result, row.text) : row.text;
+  return fields.map(safe).join(" · ") + ": " + safe(line);
 }
 
 export function formatHistory(

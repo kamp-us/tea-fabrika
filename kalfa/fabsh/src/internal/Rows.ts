@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 import { CliOutput } from "effect/cli";
 
+import { afterResult } from "./result.ts";
+
 const name = Schema.NonEmptyString;
 const Actor = Schema.Struct({ id: name, name, starter: Schema.optionalKey(name) });
 const scope = { project: name, room: name, id: name };
@@ -11,7 +13,12 @@ export const Row = Schema.TaggedUnion({
   talk: spoken,
   notice: spoken,
   question: spoken,
-  step: { ...spoken, result: Schema.Literals(["running", "passed", "failed", "canceled"]) },
+  /** `step` names the nested step that speaks, when it is not the sender itself. */
+  step: {
+    ...spoken,
+    step: Schema.optionalKey(name),
+    result: Schema.Literals(["running", "passed", "failed", "canceled"]),
+  },
   refusal: { ...fields, reader: name },
   mention: { ...fields, reader: name },
   pending: { ...scope, reader: name },
@@ -45,6 +52,12 @@ export const safe = (text: string) =>
     /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu,
     (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
   );
+/** A step's line, in the parts that join up to it: whose it is when a nested step speaks, its result, and the rest. */
+export const stepLine = ({ step, result, text }: typeof Row.cases.step.Type) => [
+  step ? step + ": " : "",
+  result,
+  afterResult(result, text),
+];
 const time = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
@@ -68,7 +81,6 @@ export function format(color: boolean) {
   const render = (row: Printed) => {
     const names = "senders" in row ? row.senders.map(actor).join(" + ") : "to you";
     const padding = " ".repeat(Math.max(2, 9 - CliOutput.displayWidth(names)));
-    const text = safe(row.text);
     const sign = Row.matchOrElse(
       row,
       {
@@ -79,14 +91,13 @@ export function format(color: boolean) {
       },
       () => "·",
     );
-    const result =
-      "result" in row
-        ? style(
-            row.result,
-            !color || row.result === "running" ? undefined : row.result === "passed" ? done : stuck,
-          ) + " "
-        : "";
-    return time.format(row.at) + "  " + names + padding + sign + "  " + result + text;
+    let text = safe(row.text);
+    if (Row.guards.step(row)) {
+      const [front, result, rest] = stepLine(row).map(safe);
+      const shade = result === "passed" ? done : stuck;
+      text = front + style(result!, color && result !== "running" ? shade : undefined) + rest;
+    }
+    return time.format(row.at) + "  " + names + padding + sign + "  " + text;
   };
   return { render, actor };
 }
