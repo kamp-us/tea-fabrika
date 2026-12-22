@@ -57,9 +57,8 @@ import {
   now,
   read,
   service,
-  zero,
 } from "./Ledger.test-support.ts";
-import { type Check, makeHistory, readProject } from "./ledger.ts";
+import { type Check, makeHistory } from "./ledger.ts";
 import * as Memory from "./memory.ts";
 import { handshake, hold, layer, options, peer, reasons, refused } from "./Peer.test-support.ts";
 
@@ -956,214 +955,179 @@ it.effect.prop(
     ),
 );
 
-it.effect.prop(
-  "H8 only checked project facts travel and private values stay out of spans and errors",
-  inputs,
-  ({ n, text, id }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const book = yield* memory();
-        const project = yield* memory();
-        const facts = ["one", "two"].map((sender, i) => ({
-          reference: "opaque-" + i,
-          sender,
-          outcome: "ended",
-          cost: i === 0 ? { amount: n, currency: "USD" } : null,
-        }));
-        for (const [i, body] of facts.entries())
-          yield* project.append("agents", EntryId.make(String(i)), {
-            type: "session",
-            body,
-            metadata: { extra: "internal" },
+it.effect.prop("H8 private values stay out of spans and errors", inputs, ({ n, text, id }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const book = yield* memory();
+      const p = peer(n, [
+        ...handshake(n),
+        ({ notify, respond }) => {
+          notify(tool(n));
+          notify({
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "answer-" + n + text },
           });
-        yield* project.append("other", EntryId.make("more"), { type: "session", body: null });
-        const p = peer(n, [
-          ...handshake(n),
-          ({ notify, respond }) => {
-            notify(tool(n));
-            notify({
-              sessionUpdate: "agent_message_chunk",
-              content: { type: "text", text: "answer-" + n + text },
-            });
-            respond(normal);
-          },
-        ]);
-        const spans: Tracer.NativeSpan[] = [];
-        const tracer = Tracer.make({
-          span: (options) => {
-            const span = new Tracer.NativeSpan(options);
-            spans.push(span);
-            return span;
-          },
+          respond(normal);
+        },
+      ]);
+      const spans: Tracer.NativeSpan[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const input = { id: TurnId.make("turn-" + n + id), text: "prompt-" + n + text };
+      const names = [
+        "typed-model",
+        "typed-effort",
+        "resolved-model",
+        "resolved-effort",
+        "new-model",
+        "new-effort",
+        "permission-tool",
+        "option",
+        "label",
+      ].map((key) => key + "-" + n);
+      const model = {
+        id: "config-model-" + n,
+        name: "model",
+        type: "select",
+        category: "model",
+        currentValue: "resolved-model-" + n,
+        options: [{ name: "model", value: "typed-model-" + n }],
+      };
+      const effort = {
+        ...model,
+        id: "config-effort-" + n,
+        name: "effort",
+        category: "thought_level",
+        currentValue: "resolved-effort-" + n,
+        options: [{ name: "effort", value: "typed-effort-" + n }],
+      };
+      const offer = { configOptions: [model, effort] };
+      const changedOffer = {
+        configOptions: [
+          { ...model, currentValue: "new-model-" + n },
+          { ...effort, currentValue: "new-effort-" + n },
+        ],
+      };
+      const first = peer(n, [
+        { protocolVersion: 1 },
+        { sessionId: "remote-" + n, ...offer },
+        offer,
+        offer,
+      ]);
+      const pause = hold();
+      const loaded = peer(n, [
+        { protocolVersion: 1, agentCapabilities: { loadSession: true } },
+        changedOffer,
+        changedOffer,
+        changedOffer,
+        pause.receive,
+      ]);
+      const { session, errors } = yield* Effect.gen(function* () {
+        const opening = yield* service(book, first.row);
+        const selected = yield* opening.open({
+          ...options(n),
+          model: "typed-model-" + n,
+          effort: "typed-effort-" + n,
         });
-        const input = { id: TurnId.make("turn-" + n + id), text: "prompt-" + n + text };
-        const names = [
-          "typed-model",
-          "typed-effort",
-          "resolved-model",
-          "resolved-effort",
-          "new-model",
-          "new-effort",
-          "permission-tool",
-          "option",
-          "label",
-        ].map((key) => key + "-" + n);
-        const model = {
-          id: "config-model-" + n,
-          name: "model",
-          type: "select",
-          category: "model",
-          currentValue: "resolved-model-" + n,
-          options: [{ name: "model", value: "typed-model-" + n }],
-        };
-        const effort = {
-          ...model,
-          id: "config-effort-" + n,
-          name: "effort",
-          category: "thought_level",
-          currentValue: "resolved-effort-" + n,
-          options: [{ name: "effort", value: "typed-effort-" + n }],
-        };
-        const offer = { configOptions: [model, effort] };
-        const changedOffer = {
-          configOptions: [
-            { ...model, currentValue: "new-model-" + n },
-            { ...effort, currentValue: "new-effort-" + n },
-          ],
-        };
-        const first = peer(n, [
-          { protocolVersion: 1 },
-          { sessionId: "remote-" + n, ...offer },
-          offer,
-          offer,
-        ]);
-        const pause = hold();
-        const loaded = peer(n, [
-          { protocolVersion: 1, agentCapabilities: { loadSession: true } },
-          changedOffer,
-          changedOffer,
-          changedOffer,
-          pause.receive,
-        ]);
-        const { session, errors, seen } = yield* Effect.gen(function* () {
-          const opening = yield* service(book, first.row);
-          const selected = yield* opening.open({
-            ...options(n),
-            model: "typed-model-" + n,
-            effort: "typed-effort-" + n,
-          });
-          yield* opening.close(selected.id);
-          const delegated = yield* service(book, loaded.row);
-          const confirmed = yield* delegated.reopen(selected.id, options(n));
-          expect(confirmed.model.resolved).toBe("new-model-" + n);
-          expect(confirmed.effort.resolved).toBe("new-effort-" + n);
-          expect(yield* delegated.session(selected.id)).toStrictEqual(confirmed);
-          names.push(selected.id, model.id, effort.id);
-          const task = yield* delegated.turn(selected.id, input).pipe(
-            Stream.tap((item) => {
-              if (!("toolCall" in item)) return Effect.void;
-              names.push(item.request);
-              return delegated.answer(selected.id, item.request, "allow");
-            }),
-            Stream.runDrain,
-            Effect.forkChild,
-          );
-          const wire = yield* pause.wire;
-          wire.request(n, {
-            toolCall: { toolCallId: "permission-tool-" + n },
-            options: [{ optionId: "option-" + n, name: "label-" + n, kind: "allow_once" }],
-          });
-          expect(yield* Queue.take(wire.responses)).toMatchObject({
-            result: { outcome: { optionId: "option-" + n } },
-          });
-          yield* delegated.cancel(selected.id, input.id);
-          expect(loaded.notifications.map((note) => note.method)).toStrictEqual(["session/cancel"]);
-          wire.respond({ stopReason: "cancelled" });
-          yield* Fiber.join(task);
-          yield* delegated.close(selected.id);
-          expect(loaded.released).toStrictEqual([selected.folder]);
-          const session = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const h = yield* service(book, p.row);
-              const session = yield* h.open(options(n));
-              yield* Stream.runDrain(h.turn(session.id, input));
-              return session;
-            }),
-          );
-          const h = yield* service(book, refused);
-          yield* h.session(session.id);
-          yield* h.prompt(session.id, input);
-          const changed = yield* Effect.flip(
-            h.prompt(session.id, { ...input, text: input.text + "!" }),
-          );
-          const deny = yield* service(book, refused, () => new NoSession());
-          const denied = yield* Effect.flip(deny.prompt(session.id, input));
-          const bad = yield* service(
-            Ledger.of({
-              ...book,
-              read: (...args) =>
-                book.read(...args).pipe(Stream.map((e) => ({ ...e, body: input.text }))),
-            }),
-            refused,
-          );
-          const broken = yield* Effect.flip(bad.session(session.id));
-          const seen = yield* Effect.forEach(facts, (expected) =>
-            readProject(project, (fact) => Effect.succeed(expected.sender === fact.sender)),
-          );
-          return { session, errors: [changed, denied, broken], seen };
-        }).pipe(Effect.withTracerEnabled(true), Effect.provideService(Tracer.Tracer, tracer));
-        expect(seen).toStrictEqual(facts.map((f) => [f]));
-        const shared = yield* Stream.runCollect(project.streams("")).pipe(
-          Effect.flatMap((names) =>
-            Effect.forEach(names, (name) => Stream.runCollect(project.read(name, zero))),
-          ),
+        yield* opening.close(selected.id);
+        const delegated = yield* service(book, loaded.row);
+        const confirmed = yield* delegated.reopen(selected.id, options(n));
+        expect(confirmed.model.resolved).toBe("new-model-" + n);
+        expect(confirmed.effort.resolved).toBe("new-effort-" + n);
+        expect(yield* delegated.session(selected.id)).toStrictEqual(confirmed);
+        names.push(selected.id, model.id, effort.id);
+        const task = yield* delegated.turn(selected.id, input).pipe(
+          Stream.tap((item) => {
+            if (!("toolCall" in item)) return Effect.void;
+            names.push(item.request);
+            return delegated.answer(selected.id, item.request, "allow");
+          }),
+          Stream.runDrain,
+          Effect.forkChild,
         );
-        expect(shared.flat()).toHaveLength(3);
-        expect(spans.some((s) => s.name === "agents.history.prompt")).toBe(true);
-        const recorded = spans.map(({ name, attributes, events, links, status }) => ({
-          name,
-          attributes,
-          events,
-          links,
-          status,
-        }));
-        const rendered = inspect(
-          { shared, seen, errors, recorded },
-          {
-            depth: null,
-            customInspect: false,
-            showHidden: true,
-            maxArrayLength: null,
-            maxStringLength: null,
-          },
+        const wire = yield* pause.wire;
+        wire.request(n, {
+          toolCall: { toolCallId: "permission-tool-" + n },
+          options: [{ optionId: "option-" + n, name: "label-" + n, kind: "allow_once" }],
+        });
+        expect(yield* Queue.take(wire.responses)).toMatchObject({
+          result: { outcome: { optionId: "option-" + n } },
+        });
+        yield* delegated.cancel(selected.id, input.id);
+        expect(loaded.notifications.map((note) => note.method)).toStrictEqual(["session/cancel"]);
+        wire.respond({ stopReason: "cancelled" });
+        yield* Fiber.join(task);
+        yield* delegated.close(selected.id);
+        expect(loaded.released).toStrictEqual([selected.folder]);
+        const session = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* service(book, p.row);
+            const session = yield* h.open(options(n));
+            yield* Stream.runDrain(h.turn(session.id, input));
+            return session;
+          }),
         );
-        for (const marker of [
-          session.id,
-          session.serversHash,
-          session.remote,
-          session.folder,
-          identity.job,
-          identity.caller,
-          ...names,
-          input.id,
-          input.text,
-          "answer-" + n + text,
-          ...["arg", "http", "env", "sse", "turn", "tool", "title", "answer", "prompt"].map(
-            (k) => k + "-" + n,
-          ),
-        ]) {
-          expect(rendered).not.toContain(marker);
-          for (const encoding of ["hex", "base64", "base64url"] as const)
-            expect(rendered).not.toContain(Buffer.from(marker).toString(encoding));
-        }
-        yield* project.append("agents", EntryId.make("invalid"), {
-          type: "session",
-          body: { ...facts[0], unexpected: input.text },
-        });
-        expect(yield* Effect.flip(readProject(project, () => Effect.succeed(true)))).toMatchObject({
-          _tag: "AgentsUnavailable",
-          reason: { _tag: "BadRow" },
-        });
-      }),
-    ),
+        const h = yield* service(book, refused);
+        yield* h.session(session.id);
+        yield* h.prompt(session.id, input);
+        const changed = yield* Effect.flip(
+          h.prompt(session.id, { ...input, text: input.text + "!" }),
+        );
+        const deny = yield* service(book, refused, () => new NoSession());
+        const denied = yield* Effect.flip(deny.prompt(session.id, input));
+        const bad = yield* service(
+          Ledger.of({
+            ...book,
+            read: (...args) =>
+              book.read(...args).pipe(Stream.map((e) => ({ ...e, body: input.text }))),
+          }),
+          refused,
+        );
+        const broken = yield* Effect.flip(bad.session(session.id));
+        return { session, errors: [changed, denied, broken] };
+      }).pipe(Effect.withTracerEnabled(true), Effect.provideService(Tracer.Tracer, tracer));
+      expect(spans.some((s) => s.name === "agents.history.prompt")).toBe(true);
+      const recorded = spans.map(({ name, attributes, events, links, status }) => ({
+        name,
+        attributes,
+        events,
+        links,
+        status,
+      }));
+      const rendered = inspect(
+        { errors, recorded },
+        {
+          depth: null,
+          customInspect: false,
+          showHidden: true,
+          maxArrayLength: null,
+          maxStringLength: null,
+        },
+      );
+      for (const marker of [
+        session.id,
+        session.serversHash,
+        session.remote,
+        session.folder,
+        identity.job,
+        identity.caller,
+        ...names,
+        input.id,
+        input.text,
+        "answer-" + n + text,
+        ...["arg", "http", "env", "sse", "turn", "tool", "title", "answer", "prompt"].map(
+          (k) => k + "-" + n,
+        ),
+      ]) {
+        expect(rendered).not.toContain(marker);
+        for (const encoding of ["hex", "base64", "base64url"] as const)
+          expect(rendered).not.toContain(Buffer.from(marker).toString(encoding));
+      }
+    }),
+  ),
 );

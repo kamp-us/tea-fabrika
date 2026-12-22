@@ -53,7 +53,14 @@ const encode = Schema.encodeSync(Schema.toCodecJson(RegisteredFact));
 // confirms this exact fact only. A read failure leaves the life parked.
 const keep = Effect.fnUntraced(function* (ledger: Ledger, start: Starting, fact: RegisteredFact) {
   const { process } = start;
-  const { holder, life, head } = yield* readFacts(ledger, process);
+  const { holder, life, head, entries: before } = yield* readFacts(ledger, process);
+  const id = idOf(fact);
+  const row = { type: fact._tag, body: encode(fact) };
+  const same = (e: (typeof before)[number]) =>
+    e.id === id && e.type === row.type && Equal.equals(e.body, row.body);
+  // An earlier try may have been kept although its reply was lost.
+  const kept = before.find(same);
+  if (kept && holder?.id === start.id && !life.stopping) return kept.position;
   if (
     holder?.id !== start.id ||
     holder.version !== start.version ||
@@ -69,16 +76,12 @@ const keep = Effect.fnUntraced(function* (ledger: Ledger, start: Starting, fact:
       (life.local?._tag === "restart" ? "owed" : "ended") !== fact._tag)
   )
     return yield* invalid();
-  const id = idOf(fact);
-  const row = { type: fact._tag, body: encode(fact) };
   const result = yield* Effect.result(
     ledger.append(processesOf(process), id, row, { expectedRevision: head }),
   );
   if (Result.isSuccess(result)) return result.success.position;
   const { entries } = yield* readFacts(ledger, process);
-  const saved = entries.find(
-    (e) => e.id === id && e.type === row.type && Equal.equals(e.body, row.body),
-  );
+  const saved = entries.find(same);
   if (saved) return saved.position;
   if (Schema.is(RevisionConflict)(result.failure))
     return yield* new ProgramUnavailable({ reason: result.failure });

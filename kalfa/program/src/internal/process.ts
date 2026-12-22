@@ -587,6 +587,7 @@ export const bootLife = (
      * internal delivery number nor the span of the step that requested the work. */
     const admit = Effect.fnUntraced(function* (
       message: Input,
+      localFailure = false,
     ): Effect.fn.Return<ReadonlyArray<Labelled>, unknown, unknown> {
       const reply = replyOf(definitions, message.message);
       const matching = reply === undefined ? undefined : waiting.get(reply.payload.token.id);
@@ -603,6 +604,7 @@ export const bootLife = (
           reply.payload,
         ).pipe(Effect.orDie);
       }
+      if (matching && !localFailure && guard?.reply && !(yield* guard.reply(message))) return [];
       const prior =
         !matching && guard && message.inbox !== undefined ? yield* check(message) : undefined;
       if (prior && !prior.allowed && message.inbox !== undefined) {
@@ -719,7 +721,7 @@ export const bootLife = (
             const decoded = yield* messages.read(json).pipe(Effect.orDie);
             const message = yield* messages.save(decoded).pipe(Effect.orDie);
             const input = yield* arrival(parts.name, message, "answer:" + token.id, {});
-            return yield* admit(input);
+            return yield* admit(input, true);
           }
           const retry = retries.shift();
           if (retry !== undefined) {

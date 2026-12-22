@@ -63,16 +63,20 @@ it.effect.prop(
       wire.respond(normal);
       yield* until(() => f.replies.length >= 2);
       const original = f.replies.slice();
-      expect(original.map((r) => r.reference)).toEqual([one.data.reference, two.data.reference]);
+      // The older worker saves the ending. The newer one tells the steps, and has no session of its own.
+      expect(original).toMatchObject([
+        { reference: one.data.reference, outcome: "ended" },
+        { reference: two.data.reference, outcome: "refused" },
+      ]);
       const { id: session } = yield* f.session;
       yield* f.close(session);
       const cold = yield* f.connect();
       yield* f.wake(cold.provider);
       yield* until(() => f.replies.length >= 4);
       expect(f.replies.slice(2)).toEqual(original);
-      expect(f.prompts()).toHaveLength(2);
+      expect(f.prompts()).toHaveLength(1);
       expect(p.started).toHaveLength(1);
-      expect((yield* all(f.local)).filter((r) => r.type === "claimed")).toHaveLength(2);
+      expect((yield* all(f.local)).filter((r) => r.type === "claimed")).toHaveLength(1);
       expect(
         f.calls
           .filter((c) => c.reference === one.data.reference)

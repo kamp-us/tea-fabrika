@@ -7,6 +7,7 @@ import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "ef
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor } from "./Execution.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import {
@@ -425,13 +426,17 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       );
     }
   });
+  const saved = yield* reopened(ledger).pipe(
+    Effect.mapError(history),
+    Effect.catchDefect((cause) => Effect.fail(history(cause))),
+  );
   const registry = yield* host
     .registry({
       runner: ledger,
       programs: installation.programs,
       versions: installation.versions,
       services: Context.add(capabilities(host), KnownPrograms, declarationsOf(host.installation)),
-      guard: guardFor(ledger, computer, root, undefined, undefined, (tx, job) =>
+      guard: guardFor(ledger, computer, root, undefined, undefined, saved, (tx, job) =>
         started(tx, host, job),
       ),
     })

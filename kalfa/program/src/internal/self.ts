@@ -1,4 +1,4 @@
-import { Context, Effect, type Schema, type Tracer } from "effect";
+import { type Cause, Context, Effect, type Schema, type Tracer } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { LocalDecision, Starting } from "./facts.ts";
@@ -56,6 +56,9 @@ export interface Hooks {
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly resume?: ((revision: number) => void) | undefined;
   readonly stopping?: () => boolean;
+  /** Whether a life that failed before it was ready met an outage, now waited out, and boots again under its own pid. `ran` says that a
+   * step had started, so its outside work repeats. */
+  readonly again?: (pid: Pid, cause: Cause.Cause<unknown>, ran: boolean) => Effect.Effect<boolean>;
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /**
    * A supervised life died on a defect, this one, and its restart policy is about to be asked: the pid has ended, and no pid is live until

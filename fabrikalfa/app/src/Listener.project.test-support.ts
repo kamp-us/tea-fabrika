@@ -143,9 +143,12 @@ export const lookalikes = Effect.gen(function* () {
 });
 const stampOf = (senders: ReadonlyArray<Sender>) => JSON.stringify({ _tag: "stamped", senders });
 
-/** The settings the laws' listener runs with: short waits, so a law takes seconds. */
+/**
+ * The settings the laws' listener runs with: short waits, so a law takes seconds. The limit of one read is the app's own, since many laws hold
+ * a read while they do more, and a short one would end it as `unavailable` on a busy machine. A law about that limit gives a short one.
+ */
 export const values = {
-  readTimeout: Setting.DurationText.make("500 millis"),
+  readTimeout: Setting.DurationText.make("30 seconds"),
   readWait: Setting.DurationText.make("200 millis"),
   answerRetry: Setting.DurationText.make("20 millis"),
   answerBytes: LARGEST,
