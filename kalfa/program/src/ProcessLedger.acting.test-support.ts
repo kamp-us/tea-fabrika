@@ -119,7 +119,7 @@ export const run = <A, E, R>(
 export const settle = Effect.repeat(Effect.yieldNow, { times: 200 });
 
 /** What a program may write around work that its host then refuses. */
-export const wraps = {
+const wraps = {
   "a catch": (one: Asking) => Effect.catch(one, () => Effect.succeed(-1)),
   "a catch of every cause": (one: Asking) => Effect.catchCause(one, () => Effect.succeed(-1)),
   "its exit": (one: Asking) => Effect.as(Effect.exit(one), -1),
@@ -192,7 +192,7 @@ export const wraps = {
     Effect.as(Effect.ensuring(Effect.void, Effect.all([one, Effect.void], { concurrency: 2 })), -1),
 } as const;
 /** A refusal has no error type, so this is all that a program knows of its request. */
-export type Asking = Effect.Effect<number>;
+type Asking = Effect.Effect<number>;
 export const everyWrap = Object.keys(wraps) as ReadonlyArray<keyof typeof wraps>;
 
 /** A program whose inputs ask a host that refuses the number 1, in one way and with one thing around the request, inside a tool or outside. */
