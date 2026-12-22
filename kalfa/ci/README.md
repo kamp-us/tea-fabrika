@@ -51,7 +51,9 @@ same Ledger answers as the old one did.
 3. A new one: a class `ci.classes` does not list is `UnknownClass`. Then the host is asked once whether it holds the
    commit: no is `NoSuchCommit`. A host that knows the commit and found it on no branch or candidate ref says `NoBranch`: then CI looks
    the build up, takes the request when the host has that build already, and otherwise fails `NoBranch` and keeps nothing.
-4. The `Requested` fact is appended under the request id with no expected revision, since it chooses nothing.
+   On a host with `ask`, CI then tells the host of the build. The host answers its place among every build it heard of,
+   and a tell that fails keeps nothing: the caller asks again under the same id.
+4. The `Requested` fact, with that place, is appended under the request id with no expected revision, since it chooses nothing.
 5. The seating rounds: read, fold, take `slots.seat()`, and append it with the expected revision of the head read. A
    conflict reads again, at most `ci.conflicts` times in a row; past that the call is `CiUnavailable` with the last
    `RevisionConflict`. The host starts a build only after its `Seated` is kept. On a host with
@@ -186,6 +188,7 @@ one build only inside that host, so two repositories never share a host.
 | Call                         | What it does                                                                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `holds(commit)`              | whether the host holds the commit, so a build of it can run. A host may fail `NoBranch` for one that no branch or candidate ref holds |
+| `ask(work)`                  | optional: keeps that the build was asked for and answers its place, before CI keeps the request; it starts nothing                    |
 | `lookup(work)`, if it has it | one build as it is now, or none, by its id, commit and jobs, with no time compared                                                    |
 | `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id                                                                 |
 | `cancel(build)`              | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165                  |
@@ -345,6 +348,11 @@ and starts, cancels and writes no build:
 | `after(position)` | every state a build was told in past that position, in order, each with its position and the build's id, commit and jobs. From 0, all of them. |
 | `commands`        | what the build host runs for each job, as it said when it last started. None: it never started.                                                |
 
+A build's first row is its ask, in the state `HostWaiting`, and its position is the build's place. So the order of the
+first rows says which build of a commit is the newest, also of one that has not started. `lookup`, `list` and `Builds`
+do not know a build until its start. If the project dies after the ask and before its own record, that row stays: the
+build is the commit's newest and waits until it is asked for again under the same id, or a later build ends.
+
 A row that cannot be read is `HostError`, never left out.
 
 `ci.local.commands` holds each job's program and arguments. It is required, and only the project's own file may set it:
@@ -375,12 +383,12 @@ Each fact is one Ledger entry. The entry's `type` is the fact's tag and its body
 the fact's, or a fact under an id that is not its own (the table below), is a `SchemaError`. On CI's stream that is a
 `BadRow`.
 
-| Fact        | Entry id                 | What it holds                                                                                |
-| ----------- | ------------------------ | -------------------------------------------------------------------------------------------- |
-| `Requested` | the request id           | the request id, commit, class, and each job with whether it counts, one at least that counts |
-| `Seated`    | `child("seated", build)` | the build                                                                                    |
-| `Ended`     | `child("ended", build)`  | the build, and the host's verdict for each job                                               |
-| `Canceled`  | `child("ended", build)`  | the build, and its canceler                                                                  |
+| Fact        | Entry id                 | What it holds                                                                                                                  |
+| ----------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Requested` | the request id           | the request id, commit, class, the host's place if it gives one, and each job with whether it counts, one at least that counts |
+| `Seated`    | `child("seated", build)` | the build                                                                                                                      |
+| `Ended`     | `child("ended", build)`  | the build, and the host's verdict for each job                                                                                 |
+| `Canceled`  | `child("ended", build)`  | the build, and its canceler                                                                                                    |
 
 A cancel is kept under the same id as an ending, so the Ledger keeps at most one ending of either kind for a build: a
 second one with another body is `IdReused`, and the first stays.
@@ -396,6 +404,8 @@ of the host. It never changes the value it was called on, so two folds of the sa
 - A request of a class `ci.classes` does not list is `UnknownClass`. A request of a build on record changes nothing.
 - A seat of a build that is not waiting, or an ending or a cancel of one that is not running, is `NoSuchBuild`. A
   cancel frees the build's slot.
+- The builds stand in the order they were asked for: by the host's place, or by the record on a host that gives none.
+  So the last build of a commit is its newest, for CI and for whoever reads the host's own list.
 - Only a seat asks for work: one `Start` of its build, commit and job names.
 
 `slots.seat()` is the seat a free slot gives now: the waiting build of the highest class, and the oldest request of
