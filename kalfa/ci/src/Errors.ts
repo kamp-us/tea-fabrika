@@ -58,7 +58,7 @@ export class NoSuchCommit extends Schema.TaggedError<
 }) {}
 
 /**
- * A build request of a commit the host knows and found on no branch of the repository. CI makes no build of it and keeps nothing.
+ * A build request of a commit the host knows and found on no branch or candidate ref of the repository. CI makes no build of it and keeps nothing.
  *
  * @category errors
  */

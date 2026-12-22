@@ -98,7 +98,7 @@ export class BuildHost extends Context.Service<
   BuildHost,
   {
     /**
-     * Whether the host holds this commit, so a build of it can run. A host that builds only what a branch of the repository holds fails with `NoBranch`
+     * Whether the host holds this commit, so a build of it can run. A host that builds only what a branch or a candidate ref holds fails with `NoBranch`
      * for a commit it knows and found on none.
      */
     readonly holds: (commit: CommitId) => Effect.Effect<boolean, HostError | NoBranch>;

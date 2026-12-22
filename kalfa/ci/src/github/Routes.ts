@@ -4,21 +4,11 @@
  * **Details**
  *
  * `BranchesWhereHead`, `Compare` and `PullsOf` say whether a branch holds a commit. `CreateRef`, `GetRef` and `DeleteRef` make, read and delete CI's
- * branch, and `MatchingRefs` lists them. `ListRuns` lists one workflow's runs, `GetRun` reads one, `ListJobs` lists a run's jobs, `JobLog` reads what
+ * branch, and `MatchingRefs` lists the refs under a prefix. `ListRuns` lists one workflow's runs, `GetRun` reads one, `ListJobs` lists a run's jobs, `JobLog` reads what
  * a job printed, and `ListAnnotations` lists a job's notes, since a job's id is its check run's id and the time-limit note is written only there.
- * `GetCommit` reads a commit by its id.
  */
 import * as GitHub from "@kalfa/github";
 import { Schema } from "effect";
-
-/**
- * `GET /repos/{owner}/{repo}/commits/{ref}`: a commit the repository holds, by its id.
- *
- * @category operations
- */
-export const GetCommit = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}", {
-  success: Schema.Struct({ sha: Schema.String }),
-});
 
 /**
  * `POST /repos/{owner}/{repo}/git/refs`: makes a ref at a commit.

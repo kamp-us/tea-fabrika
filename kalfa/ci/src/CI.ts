@@ -474,16 +474,15 @@ export const layer = (
             );
 
             // A host that has this build already accepted it before: only CI's own record of it was lost.
+            const work = new Start({
+              build,
+              commit: ask.commit,
+              jobs: Arr.map(jobs, ({ name }) => name),
+            });
             const held = yield* holds(ask.commit).pipe(
               Effect.catchTag("NoBranch", (none) =>
                 Effect.filterOrFail(
-                  host.lookup?.(
-                    new Start({
-                      build,
-                      commit: ask.commit,
-                      jobs: Arr.map(jobs, (job) => job.name),
-                    }),
-                  ) ?? Effect.succeedNone,
+                  host.lookup?.(work) ?? Effect.succeedNone,
                   Option.isSome,
                   () => none,
                 ),

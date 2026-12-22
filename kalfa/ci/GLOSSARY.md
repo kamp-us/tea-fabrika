@@ -147,7 +147,7 @@ after the build ends.
 _Avoid_: build branch, temp branch, trigger ref
 
 **No branch**:
-CI's answer to a build request of a commit the host knows and found on no branch of the repository: no build is made and
+CI's answer to a build request of a commit the host knows and found on no branch or candidate ref of the repository: no build is made and
 nothing is kept.
 _Avoid_: failed build, unknown commit (the host does not know that one)
 

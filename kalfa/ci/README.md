@@ -49,7 +49,7 @@ same Ledger answers as the old one did.
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
    is `CiRefused` with `IdReused`.
 3. A new one: a class `ci.classes` does not list is `UnknownClass`. Then the host is asked once whether it holds the
-   commit: no is `NoSuchCommit`. A host that knows the commit and found it on no branch says `NoBranch`: then CI looks
+   commit: no is `NoSuchCommit`. A host that knows the commit and found it on no branch or candidate ref says `NoBranch`: then CI looks
    the build up, takes the request when the host has that build already, and otherwise fails `NoBranch` and keeps nothing.
 4. The `Requested` fact is appended under the request id with no expected revision, since it chooses nothing.
 5. The seating rounds: read, fold, take `slots.seat()`, and append it with the expected revision of the head read. A
@@ -173,14 +173,14 @@ The request runs in the original step's trace. The answer step links back to tha
 `BuildHost` is what CI asks of the system that runs builds. A host serves one repository and one CI: a build id names
 one build only inside that host, so two repositories never share a host.
 
-| Call                         | What it does                                                                                                         |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `holds(commit)`              | whether the host holds the commit, so a build of it can run. A host may fail `NoBranch` for one no branch holds      |
-| `lookup(work)`, if it has it | one build as it is now, or none, by its id, commit and jobs, with no time compared                                   |
-| `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id                                                |
-| `cancel(build)`              | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165 |
-| `list(since)`                | each build whose last change is at or after `since`, once, as it is now                                              |
-| `changes`                    | every change after the reader joined, in order                                                                       |
+| Call                         | What it does                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `holds(commit)`              | whether the host holds the commit, so a build of it can run. A host may fail `NoBranch` for one that no branch or candidate ref holds |
+| `lookup(work)`, if it has it | one build as it is now, or none, by its id, commit and jobs, with no time compared                                                    |
+| `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id                                                                 |
+| `cancel(build)`              | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165                  |
+| `list(since)`                | each build whose last change is at or after `since`, once, as it is now                                                               |
+| `changes`                    | every change after the reader joined, in order                                                                                        |
 
 `Builds` is what a host can prove about its builds, for a reader that must answer for a commit. `read({ build, commit,
 jobs })` gives the commit it built, how each asked job ended (an exit, a signal, or GitHub's word), why a failed one
@@ -215,9 +215,8 @@ build.
 - **Lookup.** `lookup` reads the build's branch, then lists that branch's runs, and compares no time. A branch with no
   run yet is `HostWaiting`. A branch that is gone with no run is a build GitHub never had. A run or a branch at another
   commit, and any read that fails, is `HostError`.
-- **Holds.** A build is made only for a commit that a branch of this repository holds. The host asks for the branches
-  whose newest commit it is, then compares it with the default branch, then with the branch of each of its pull requests
-  in this repository. CI's own branches and the merge queue's do not count. A commit found on none fails `NoBranch`, and
+- **Holds.** A build is made only for a commit that a branch or a Delivery candidate ref (`refs/kalfa/candidates/<id>`) of this repository holds. The host asks for the branches
+  whose newest commit it is, then compares it with the default branch, then with the branch of each of its pull requests in this repository, then looks for a candidate ref at the commit itself. CI's own branches and the merge queue's do not count. A commit found nowhere fails `NoBranch`, and
   one GitHub does not know is not held. An older commit of a branch that has no pull request is not found either: open
   its pull request, or push it to a branch of its own.
 - **Jobs.** Every page of a run's jobs is read. A list with fewer jobs than GitHub counts is no answer: the host asks
@@ -304,14 +303,14 @@ What the app must give it:
 An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `@kalfa/github`'s. One that takes
 `layerWithBuilds` joins `Settings.logBytes` too and passes its value.
 
-| Span                                                          | Attributes                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ci.github.holds`                                             | `vcs.ref.head.revision`                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `ci.github.start`                                             | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found                                                                                                                                                                                                                                                                                            |
-| `ci.github.list`                                              | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
-| `ci.github.lookup`                                            | `cicd.pipeline.run.id`, `vcs.ref.head.revision`                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `ci.github.read`, `ci.github.of_commit`, `ci.github.suitable` | none of their own: one for each read of `Builds`                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `ci.github.delete`                                            | `cicd.pipeline.run.id`, `vcs.ref.head.name`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Span               | Attributes                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ci.github.holds`  | `vcs.ref.head.revision`                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `ci.github.start`  | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found                                                                                                                                                                                                                                                                                            |
+| `ci.github.list`   | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
+| `ci.github.lookup` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `ci.github.proof`  | none of its own: one for each read of `Builds`                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name`                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 A step whose answer proves nothing yet ends with `error.type` `OtherCommit`, `ShortList` or `StillGoing`.
 `@kalfa/github`'s `github.call` and `github.pages` spans are their children.
@@ -384,7 +383,7 @@ fold.
 | `UnknownJob`    | a job `ci.jobs` does not list                                                                                        |
 | `NothingCounts` | the named jobs hold none that counts: it names them                                                                  |
 | `NoSuchCommit`  | a commit the host does not hold                                                                                      |
-| `NoBranch`      | a commit the host knows and found on no branch of the repository                                                     |
+| `NoBranch`      | a commit the host knows and found on no branch or candidate ref of the repository                                    |
 | `NoSuchBuild`   | no build of this id where the ask needs it                                                                           |
 | `HostError`     | the host could not do what it was asked                                                                              |
 | `CiRefused`     | the Ledger will not keep a fact: its `reason` is `AdmissionRefused`, `TooBig` or `IdReused`                          |
