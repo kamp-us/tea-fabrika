@@ -737,3 +737,37 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "R9 standalone Meta Escape undoes Tab and exits room history without moving the draft",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const session = yield* open(
+        (source) => {
+          sent.push(source);
+          return Effect.succeed({ _tag: "local" });
+        },
+        { label: "room", destination: "pinned", size: large },
+      );
+      const program = "land" + name;
+      yield* session.show({
+        refresh: Effect.succeed({
+          actors: new Map(),
+          taken: new Set<string>(),
+          programs: new Map(),
+          imports: new Map([["/work", [program]]]),
+        }),
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+      const raw = { ...escape, key: { ...escape.key, meta: true } };
+      const tab = key("tab", false, "\t");
+      yield* session.send(type("from /work use la"), tab, raw, back, raw, type("n"), tab, enter);
+      yield* session.end;
+      yield* Fiber.join(session.fiber);
+      expect(session.output.map(strip).join("")).toContain("Posting in pinned");
+      expect(sent).toEqual(["from /work use " + program]);
+    }).pipe(Effect.scoped),
+  depth,
+);
