@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Process, Program, State } from "@kalfa/program";
+import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Deferred, Effect, Fiber, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -55,20 +55,7 @@ it.effect.prop(
       const invalid = ["lazy", "missing", "wrong", "lossy", "args", "noTimer"];
       const f = yield* service(id, order, invalid);
       f.hooks.timer = true;
-      const declaration = Program.make("duplicate", {
-        args: {},
-        needs: [],
-        events: {},
-        inputs: {},
-        outputs: {},
-        startup: { actions: [] },
-      });
-      const make = () => State.make("same", { schema: Schema.Int, defaultValue: () => id });
-      const one = make();
-      for (const states of [[one, one], [one, make()], [Object.create(one) as typeof one]]) {
-        const implementation = Program.implement(declaration, { states, inputs: {} });
-        expect(Result.isFailure(Program.bind({ declaration, implementation }))).toBe(true);
-      }
+      f.hooks.output = Effect.never;
       const p = yield* f.open();
       const { change, journal } = yield* f.start(p);
       const before = yield* read(f.ledger, journal);
@@ -79,12 +66,45 @@ it.effect.prop(
       expect(yield* read(f.ledger, journal)).toEqual(before);
       expect(f.events).toEqual([["init", "a", id]]);
       expect((yield* p.changeService(change))._tag).toBe("selected");
+      expect(f.hooks.projections).toBe(0);
+      expect(f.hooks.defaults).toBe(0);
+      f.hooks.output = Effect.void;
       yield* TestClock.adjust(1000);
       yield* waitFor(() => f.events.length === 3);
       expect(f.events).toEqual([
         ["init", "a", id],
         ["timer", "b"],
         ["out", "b", id],
+      ]);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "U2 a service with no saved keys can switch before its first state write",
+  draws,
+  ({ id, order, word }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, [], "empty");
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+      expect(f.events).toEqual([["init", "a", id]]);
+      expect(f.hooks.defaults).toBe(0);
+      const value = word + 1;
+      yield* f.send(value, "first");
+      yield* waitFor(() => f.events.length === 3);
+      expect(f.events.slice(1)).toEqual([
+        ["b", value, 0, id, "first", change.id],
+        ["out", "b", value],
+      ]);
+      const next = { ...change, request: key("next"), from: change.to, to: version(id + 2) };
+      expect((yield* p.changeService(next))._tag).toBe("refused");
+      yield* f.send(1, "second");
+      yield* waitFor(() => f.events.length === 5);
+      expect(f.events.slice(3)).toEqual([
+        ["b", 1, value, id, "second", change.id],
+        ["out", "b", value + 1],
       ]);
     }),
   depth,

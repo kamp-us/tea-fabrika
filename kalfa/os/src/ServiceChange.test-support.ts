@@ -5,6 +5,7 @@ import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, DateTime, Effect, Layer, Schema, SchemaGetter } from "effect";
 
+import { remember } from "./BuiltProof.ts";
 import { source, version } from "./Pack.test-support.ts";
 import { file, flow, key, lab, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
@@ -17,6 +18,7 @@ export const service = Effect.fnUntraced(function* (
   variations: string[] = [],
   mode:
     | "service"
+    | "empty"
     | "system"
     | "events"
     | "provider"
@@ -55,6 +57,8 @@ export const service = Effect.fnUntraced(function* (
     output: Effect.void,
     crash: false,
     timer: false,
+    defaults: 0,
+    projections: 0,
   };
   const shared =
     sharedRestarts === undefined
@@ -63,7 +67,13 @@ export const service = Effect.fnUntraced(function* (
   const positive = Schema.Int.check(Schema.makeFilter((value) => value > 0));
   const install = Effect.fnUntraced(function* (kind: string, index: number) {
     const digest = version(n + index);
-    const count = State.make("count", { schema: Schema.Int, defaultValue: () => 0 });
+    const count = State.make("count", {
+      schema: Schema.Int,
+      defaultValue: () => {
+        hooks.defaults++;
+        return 0;
+      },
+    });
     const extra = State.make("extra", {
       schema: Schema.Struct({ nested: Schema.Int, more: Schema.Int }),
       defaultValue: () => {
@@ -124,23 +134,15 @@ export const service = Effect.fnUntraced(function* (
     const implementation =
       kind === "noTimer"
         ? Program.implement(declaration, {
-            states: [count, extra],
             inputs: { "@read": () => Effect.void, add: () => Effect.void },
             outputs: () => Effect.succeed({ value: n }),
           })
         : Program.implement(declaration, {
-            ...(kind === "lazy"
-              ? {}
-              : {
-                  states:
-                    kind === "missing"
-                      ? [count]
-                      : [count, kind === "wrong" || kind === "lossy" ? wrong : extra],
-                }),
             init: ({ args }) =>
               Effect.gen(function* () {
                 events.push(["init", kind, args.seed]);
                 if (hooks.timer) yield* Process.startTimer(1000);
+                if (mode === "empty") return;
                 yield* count.set(args.seed);
                 yield* extra.set({ nested: n, more: args.seed });
               }),
@@ -180,14 +182,24 @@ export const service = Effect.fnUntraced(function* (
                   yield* count.update((v) => v + value);
                 }),
             },
-            outputs: () =>
-              Effect.gen(function* () {
+            outputs: () => {
+              hooks.projections++;
+              return Effect.gen(function* () {
                 const value = yield* count;
                 yield* hooks.output;
                 events.push(["out", kind, value]);
                 return { value };
-              }),
+              });
+            },
           });
+    const pair = { version: digest, declaration, implementation };
+    const load = Effect.succeed(pair);
+    if (kind !== "lazy" && mode !== "empty") {
+      const schemas = new Map<string, Schema.Top>([["count", count.schema]]);
+      if (kind !== "missing")
+        schemas.set("extra", kind === "wrong" || kind === "lossy" ? wrong.schema : extra.schema);
+      remember(load, pair, schemas);
+    }
     return yield* prepareStartup({
       changes: [
         { _tag: "added", parent: room, entry: { kind: "program", name: "counter", id: digest } },
@@ -209,7 +221,7 @@ export const service = Effect.fnUntraced(function* (
           room,
           path: registration,
           version: digest,
-          load: Effect.succeed({ version: digest, declaration, implementation }),
+          load,
         },
         ...(withProvider
           ? [
