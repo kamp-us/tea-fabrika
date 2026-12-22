@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { type Duration, Effect, Fiber, Match, type Scope, Stream, Terminal } from "effect";
+import { type Duration, Effect, Fiber, Match, Queue, type Scope, Stream, Terminal } from "effect";
 
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
@@ -70,6 +70,16 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       resolve(folder, /^~(?:\/|$)/u.test(path) ? join(homedir(), path.slice(1)) : path);
     const screen = yield* Terminal.Terminal;
     let started = false;
+    // One slot: a wake that still waits covers every post before the read it causes.
+    const woken = yield* Queue.sliding<void>(1);
+    let pinned: string | undefined;
+    const wake = (posted: string) => {
+      if (posted === pinned) Queue.offerUnsafe(woken, undefined);
+    };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => host.wakes.add(wake)),
+      () => Effect.sync(() => host.wakes.delete(wake)),
+    );
     const watched = Terminal.make({
       ...screen,
       readInput: Effect.tap(screen.readInput, () =>
@@ -85,9 +95,20 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
         const remote = host.remote({ ...state.link, exchange });
         const shell = host.shell({ remote });
         const result = yield* terminal(
-          { prompt: (path) => Effect.map(shell.prompt(path), (prompt) => ({ ...prompt, locate })) },
+          {
+            prompt: (path) =>
+              Effect.map(shell.prompt(path), (prompt) => ({
+                ...prompt,
+                locate,
+                display: Effect.tap(prompt.display, ({ pin }) =>
+                  Effect.sync(() => {
+                    pinned = pin.room;
+                  }),
+                ),
+              })),
+          },
           room,
-          Stream.never,
+          Stream.fromQueue(woken),
         ).pipe(
           Effect.provideService(SendDoor, host.door),
           Effect.provideService(Terminal.Terminal, watched),
@@ -108,5 +129,5 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       );
       if (left) return;
     }
-  });
+  }, Effect.scoped);
 };

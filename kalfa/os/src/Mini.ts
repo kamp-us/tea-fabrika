@@ -18,6 +18,7 @@ import {
 } from "effect";
 
 import { Computer } from "./Computer.ts";
+import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
 import {
   credential,
@@ -215,7 +216,11 @@ const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope
 }, Effect.scoped);
 const up = Effect.fnUntraced(function* (initial: boolean) {
   const scope = yield* Scope.fork(yield* Effect.scope);
-  const { p, verified, link, other, expected } = yield* laptop(initial, scope);
+  const wakes = new Set<(room: string) => void>();
+  const awake = Effect.provideService(Woken, (room) => {
+    for (const wake of wakes) wake(room);
+  });
+  const { p, verified, link, other, expected } = yield* laptop(initial, scope).pipe(awake);
   const { ledger, calls, self, peer: prior, owner, shell } = yield* receiver(file, p, verified);
   const { binding, to } = self;
   const peerRole = p.human === "a" ? "b" : "a";
@@ -249,7 +254,6 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const attached = yield* Deferred.make<"ready" | "offline">();
   let blocked = false;
   let project: Line = { _tag: "away" };
-  const wakes = new Set<(room: string) => void>();
   const work = (first: boolean) =>
     calls
       .run(undefined, () => Effect.void)
@@ -288,6 +292,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
             project = { _tag: "ended", error };
           }),
         ),
+        awake,
         Effect.forkScoped,
       );
   let worker: Fiber.Fiber<void, ConnectionFailed> | undefined = yield* work(true);

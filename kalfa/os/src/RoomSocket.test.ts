@@ -543,15 +543,20 @@ it.effect.prop(
 
 /** The requests a prompt makes on the connection, by the room each names. */
 const counted = (link: Extract<Line, { _tag: "live" }>["link"]) => {
-  const asked: { tag: string; room: string | undefined }[] = [];
+  const asked: { tag: string; room: string | undefined; nothing: boolean }[] = [];
   const exchange: typeof link.exchange = (op) => {
     const read =
       "read" in op ? op.read : "request" in op && "read" in op.request && op.request.read;
-    asked.push({ tag: op._tag, room: read ? read.room : undefined });
+    asked.push({
+      tag: op._tag,
+      room: read ? read.room : undefined,
+      nothing: op._tag === "page" && op.request.after === op.request.head,
+    });
     return link.exchange(op);
   };
-  const pages = () => asked.filter(({ tag }) => tag === "page").length;
-  return { asked, pages, line: { _tag: "live", link: { ...link, exchange } } as const };
+  /** The reads that found nothing new. */
+  const empty = () => asked.filter(({ nothing }) => nothing).length;
+  return { asked, empty, line: { _tag: "live", link: { ...link, exchange } } as const };
 };
 
 it.effect.prop(
@@ -586,7 +591,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "W6 a burst of posts during one read shows each post once, for at most two more reads",
+  "W6 a burst of posts during one read shows each post once, and at most two reads find nothing",
   {
     ...draws,
     burst: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 30 }))),
@@ -594,7 +599,7 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const { command, connect, link, other, wire } = yield* laptop(draw);
-      const { line, pages } = counted(link);
+      const { line, empty } = counted(link);
       const held = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       let hold = false;
@@ -619,7 +624,7 @@ it.effect.prop(
       const s = yield* command();
       yield* joinRoom(s);
       const read = yield* other.open("/public");
-      const before = pages();
+      const before = empty();
       hold = true;
       yield* other.submit(read, delivery("0"), "word0.");
       yield* Deferred.await(held).pipe(
@@ -637,7 +642,7 @@ it.effect.prop(
       yield* s.see("#  word" + draw.burst + ".");
       yield* Effect.repeat(Effect.yieldNow, { times: 3000 });
       for (let i = 0; i <= draw.burst; i++) expect(times(s, "#  word" + i + "."), "" + i).toBe(1);
-      expect(pages() - before).toBeLessThanOrEqual(3);
+      expect(empty() - before).toBeLessThanOrEqual(2);
     }).pipe(Effect.scoped),
   depth,
 );
