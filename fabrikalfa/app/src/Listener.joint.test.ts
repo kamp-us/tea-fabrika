@@ -183,7 +183,7 @@ it.effect.prop(
       });
       if (bytes(answerWith({ _tag: "success", value: none })) > limit) {
         expect(message, "the short form").toEqual(
-          answerWith({ _tag: "failure", error: { step: asked.step, asker: asked.asker } }),
+          answerWith({ _tag: "failure", error: { step: asked.step, asker: asked.asker! } }),
         );
         return;
       }

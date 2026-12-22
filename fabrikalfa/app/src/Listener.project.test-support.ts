@@ -285,7 +285,8 @@ export const scene = Effect.fnUntraced(function* (
                             asked.push({
                               read: { step: input.step, watch },
                               request,
-                              token: input.token,
+                              // SAFETY: the laws look only at a joint token's id, which each of its watches is noted with.
+                              token: input.token as unknown as Asked["token"],
                             });
                           return readAll.call(input);
                         }),

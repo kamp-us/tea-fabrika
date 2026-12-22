@@ -359,7 +359,7 @@ it.effect.prop(
       );
       const calls = f.take();
       const { watches: after } = f.model();
-      const unnamed = (watch: Listening["watches"][string]) => {
+      const unnamed = (watch: Listening["watches"][WatchId]) => {
         const { pace } = watch;
         return pace._tag === "early" && pace.deadline._tag === "set"
           ? { ...watch, pace: { ...pace, deadline: { due: pace.deadline.due } } }

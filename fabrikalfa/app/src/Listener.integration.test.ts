@@ -1001,11 +1001,12 @@ it.effect(
           const app = yield* f.open();
           const listener = yield* app.start("10min");
           const second = yield* app.joined("second");
-          const watches = yield* Effect.forEach([0, 1, 2, 3, 4, 5], (n) =>
-            n % 2 === 0
-              ? app.send(listener, "w" + n, watchOf(checksOf(n), millis(600_000)))
-              : app.sendAs(second.sender, listener, "w" + n, watchOf(checksOf(n), millis(600_000))),
-          );
+          const watches = yield* Effect.forEach([0, 1, 2, 3, 4, 5], (n) => {
+            const request = watchOf(checksOf(n), millis(600_000));
+            return n % 2 === 0
+              ? Effect.orDie(app.send(listener, "w" + n, request))
+              : Effect.orDie(app.sendAs(second.sender, listener, "w" + n, request));
+          });
           yield* toldAll(app, listener, watches, 1);
           const [ours, theirs] = [0, 1].map((side) => watches.filter((_, n) => n % 2 === side));
 
@@ -1053,7 +1054,7 @@ it.effect(
           for (const offer of app.offers.slice(offers)) {
             const ends = joined(offer);
             expect(ends, "each answer is a joint one").toBeDefined();
-            const sides = new Set(covered(ends!).map((watch) => watches.indexOf(watch) % 2));
+            const sides = new Set(covered(ends!).map((watch) => new Set<string>(ours).has(watch)));
             expect(sides.size, "and carries one asker's watches").toBe(1);
           }
         }),
