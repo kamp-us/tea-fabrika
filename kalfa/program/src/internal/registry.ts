@@ -28,6 +28,8 @@ import {
   type Registrations,
   type Starting,
 } from "./facts.ts";
+import { Guard, type GuardFor } from "./guard.ts";
+import type { LocalRestarts, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
 import { runProcess } from "./process.ts";
@@ -57,7 +59,7 @@ import {
 import { type Hooks, Recipient, Writer } from "./self.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { withoutStep } from "./step.ts";
-import { runSupervised } from "./supervise.ts";
+import { runSupervised, waitsOf } from "./supervise.ts";
 
 /** Who calls: a process, by its name and its pid at the call, or the app when left out. */
 interface Caller {
@@ -194,6 +196,7 @@ export interface Saved {
   readonly owner: string;
   readonly first: number | undefined;
   readonly held: boolean;
+  readonly remaining?: Remaining;
 }
 
 /** The memory place: the table of names, and what each call answers. */
@@ -323,7 +326,7 @@ const SAMPLES: ReadonlyArray<Down> = [
 ];
 
 /** Whether a program whose inputs are `input` can read every down message. */
-const readsDown = (input: Schema.Top | undefined): boolean =>
+export const readsDown = (input: Schema.Top | undefined): boolean =>
   input !== undefined && SAMPLES.every((down) => Schema.is(input)(down));
 
 /** A new monitor's ref: a random UUID, so no two monitors share one. */
@@ -387,6 +390,8 @@ export const makeRegistry = (
   installed?: ReadonlyMap<object, string | undefined>,
   holdOnExhaustion?: (name: Name) => boolean,
   installation?: Installation,
+  guardFor?: GuardFor,
+  restarts?: LocalRestarts,
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -528,7 +533,11 @@ export const makeRegistry = (
       args: unknown,
       answer: Deferred.Deferred<StartAnswer>,
       link: Tracer.AnySpan | undefined,
-      saved?: { readonly registration: Saved; readonly gate: Deferred.Deferred<void> },
+      saved?: {
+        readonly registration: Saved;
+        readonly parked: Deferred.Deferred<void>;
+        readonly gate: Deferred.Deferred<void>;
+      },
     ) =>
       Effect.gen(function* () {
         const { parts, policy } = runnableOf(child.program);
@@ -648,7 +657,29 @@ export const makeRegistry = (
             );
           });
 
+        const waits = registration.waits ?? waitsOf(policy);
+        const local =
+          registration.role === "root" && registration.version && restarts && waits
+            ? ({
+                start: registration,
+                version: registration.version,
+                waits,
+                remaining: saved?.registration.remaining,
+                established: () => ready,
+                save: (pid, reason, decision) =>
+                  restarts
+                    .save(registration, pid, reason, decision)
+                    .pipe(Effect.onError(ErrorReporter.report), Effect.orDie),
+                resume: (pending) =>
+                  restarts
+                    .resume(registration, pending)
+                    .pipe(Effect.onError(ErrorReporter.report), Effect.orDie),
+              } satisfies NonNullable<Hooks["local"]>)
+            : undefined;
+        const owed = local?.remaining?.pending;
+        if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
         const hooks: Hooks = {
+          ...(local ? { local } : {}),
           name: child.name,
           journal,
           link,
@@ -672,8 +703,8 @@ export const makeRegistry = (
               // Marked before the append: a life ended while the append is out, or after one that failed but was kept, still owes its end.
               entry.sent = pid;
 
-              return facts.started({
-                _tag: "started",
+              const fact = {
+                _tag: "started" as const,
                 id,
                 pid,
                 process: child.name,
@@ -681,7 +712,10 @@ export const makeRegistry = (
                 ...(registration.parent === undefined ? {} : { parent: registration.parent }),
                 place,
                 journal,
-              });
+              };
+              return local && restarts && (first !== undefined || ready)
+                ? Effect.map(restarts.publish(registration, fact), Option.some)
+                : facts.started(fact);
             }).pipe(
               Effect.catch((error) => {
                 // No new pid may start while the first ready write remains unconfirmed.
@@ -726,7 +760,14 @@ export const makeRegistry = (
               }),
             ).pipe(
               Effect.andThen(stopReceiver),
-              Effect.andThen(Effect.suspend(() => tellEnd(pid, reason, ready))),
+              Effect.andThen(
+                Effect.suspend(() => {
+                  if (!local || !ready) return tellEnd(pid, reason, ready);
+                  entry.sent = undefined;
+                  delete entry.linked;
+                  return Effect.void;
+                }),
+              ),
             ),
           // The answer is written once the name has left `down`: a send that waited on the facts reads it next.
           decided: (pid, owed) =>
@@ -750,7 +791,7 @@ export const makeRegistry = (
               }),
             ).pipe(
               Effect.flatMap((moved) =>
-                moved ? tellDecided({ _tag: owed ? "owed" : "ended", pid }) : Effect.void,
+                moved && !local ? tellDecided({ _tag: owed ? "owed" : "ended", pid }) : Effect.void,
               ),
             ),
         };
@@ -930,6 +971,13 @@ export const makeRegistry = (
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
           Effect.provideService(Recipient, id),
+          Effect.provideService(
+            Guard,
+            guardFor?.(
+              { name: registration.process, id },
+              saved ? Deferred.succeed(saved.parked, undefined).pipe(Effect.asVoid) : Effect.void,
+            ),
+          ),
           Effect.onExit(settle),
           Effect.provideService(Writer, entry.build),
           // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
@@ -993,7 +1041,12 @@ export const makeRegistry = (
                 return proposal;
               }
               const issuer = parent?.start.id ?? options.root;
+              const waits =
+                restarts && child.role === "root" && child.version
+                  ? waitsOf(runnableOf(child.program).policy)
+                  : undefined;
               const registration: Starting = {
+                ...(waits ? { waits } : {}),
                 _tag: "starting",
                 id,
                 process: child.name,
@@ -1048,6 +1101,8 @@ export const makeRegistry = (
                       buildOf(original?.child.program ?? child.program, installed, installation),
                     ),
                   );
+            if (decision._tag === "waiting")
+              return Effect.andThen(decision.wake, start(child, options));
             const launchable = pending.get(request);
             pending.delete(request);
             if (decision._tag !== "starting") {
@@ -1408,9 +1463,10 @@ export const makeRegistry = (
     // Reserve the whole table and ownership graph before any recovered step can call another process.
     const restore = Effect.fnUntraced(function* (saved: readonly Saved[]) {
       const gate = yield* Deferred.make<void>();
-      const waits: Effect.Effect<StartAnswer>[] = [];
+      const waits: Effect.Effect<unknown>[] = [];
       for (const item of saved) {
         const { start, program, args, owner } = item;
+        const parked = yield* Deferred.make<void>();
         const answer = yield* Deferred.make<StartAnswer>();
         yield* launch(
           { name: start.process, program },
@@ -1420,12 +1476,12 @@ export const makeRegistry = (
           args,
           answer,
           undefined,
-          { registration: item, gate },
+          { registration: item, gate, parked },
         );
-        if (!item.held) {
+        if (!item.held && !item.remaining?.pending) {
           const wait = Deferred.await(answer);
           if (item.first === undefined) starts.set(start.request, wait);
-          waits.push(wait);
+          waits.push(guardFor ? Effect.raceFirst(wait, Deferred.await(parked)) : wait);
         }
       }
       yield* Deferred.succeed(gate, undefined);

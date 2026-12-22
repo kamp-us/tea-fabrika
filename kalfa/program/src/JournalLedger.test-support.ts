@@ -173,6 +173,10 @@ interface Call {
   readonly answer: string;
   /** For a read that answered: how many of its entries are the engine's records, not opens. Undefined for an append or a failed read. */
   readonly records: number | undefined;
+  /** All entries the read returned, including opens. */
+  readonly rows: number | undefined;
+  /** Has this stream shown an engine record in a read or a successful append by now? */
+  readonly hasRecords: boolean;
 }
 
 const failureOf = (tag: FailureTag) => {
@@ -196,11 +200,23 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
   const calls: Array<Call> = [];
   const given: Array<unknown> = [];
   const seen = new Map<string, number>();
+  const withRecords = new Set<string>();
   let reads = 0;
   let appends = 0;
 
-  const note = (call: Omit<Call, "seen" | "records">, records?: number) => {
-    calls.push({ ...call, seen: seen.get(call.stream), records });
+  const note = (
+    call: Omit<Call, "seen" | "records" | "rows" | "hasRecords">,
+    records?: number,
+    rows?: number,
+  ) => {
+    if (records) withRecords.add(call.stream);
+    calls.push({
+      ...call,
+      seen: seen.get(call.stream),
+      records,
+      rows,
+      hasRecords: withRecords.has(call.stream),
+    });
   };
 
   const service = RemoteLedger.of({
@@ -240,6 +256,7 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
               answer: "read",
             },
             entries.filter((entry) => entry.type !== "opened").length,
+            entries.length,
           );
           seen.set(stream, entries.at(-1)?.revision ?? after);
 
@@ -325,6 +342,7 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
         return yield* ledger.append(stream, id, entry, options).pipe(
           Effect.tap((placed) =>
             Effect.sync(() => {
+              if (entry.type !== "opened") withRecords.add(stream);
               answered("Placed");
               seen.set(stream, placed.revision);
             }),

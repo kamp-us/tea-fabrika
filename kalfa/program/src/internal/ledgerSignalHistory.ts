@@ -124,7 +124,9 @@ export class History {
   readonly links = new Map<Pid, Name>();
   readonly lives = new Map<Name, facts.Life>();
   readonly self: SignalRecipient;
-  constructor(self: SignalRecipient) {
+  readonly hosted: boolean;
+  constructor(self: SignalRecipient, hosted = false) {
+    this.hosted = hosted;
     this.self = self;
   }
 
@@ -135,7 +137,12 @@ export class History {
     ]);
     for (const { sender, body } of signals) {
       if (sender._tag !== "process") continue;
-      if (body._tag === "monitor" && sender.id === this.self.id) names.add(nameOf(body.target));
+      if (
+        body._tag === "monitor" &&
+        sender.id === this.self.id &&
+        (!this.hosted || sender.pid === this.self.pid)
+      )
+        names.add(nameOf(body.target));
       if (body._tag === "link") {
         if (sender.pid === this.self.pid) names.add(body.process);
         if (body.process === this.self.name && isName(sender.name)) {
@@ -171,7 +178,9 @@ export class History {
               pid,
               reason,
               process,
-              ...(fact.decision ? { owed: fact.decision._tag === "restart" } : {}),
+              ...(fact.decision || fact.local
+                ? { owed: (fact.decision ?? fact.local)?._tag === "restart" }
+                : {}),
             },
             source,
           });
@@ -199,7 +208,8 @@ export class History {
       if (sender._tag !== "process") continue;
       switch (body._tag) {
         case "monitor": {
-          if (sender.id !== id || sender.name !== name) break;
+          if (sender.id !== id || sender.name !== name || (this.hosted && sender.pid !== pid))
+            break;
           const { ref, target } = body;
           const process = nameOf(target);
           const fate = this.lives.get(process)?.fate;

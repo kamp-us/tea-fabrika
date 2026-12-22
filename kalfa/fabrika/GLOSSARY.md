@@ -8,3 +8,27 @@ The steps a ticket goes through on its way to a merged [change request](../codeh
 The proposed change and tests for one **change request**, written in one or more comments on its **ticket**.
 The builder and reviewer read the same plan, which can be prepared on its own.
 _Avoid_: quest (the ticket's whole way through the steps), spec (a ruling not built yet)
+
+**Reservation**:
+The exclusive right of one job to hold a kind of work on a ticket until that job ends.
+_Avoid_: assignment, lease
+
+**Holder**:
+The job with that **Reservation**. A helper can request it for the job.
+_Avoid_: assignee, pid, helper
+
+**Change writer**:
+The one lasting process that may move one change request's branch. Every job asks it to publish.
+_Avoid_: branch owner, commit writer (codehost's service), pusher
+
+**Publish**:
+One accepted request carried to its last commit and, the first time, to an open change request.
+_Avoid_: push (one of the requests), deploy, release
+
+**Unsettled publish**:
+A **Publish** whose result the **Change writer** cannot prove yet. It takes no other request until it can.
+_Avoid_: failed push, pending review
+
+**Push receipt**:
+The `pushed` event read as proof for one job, request and turn.
+_Avoid_: receipt alone (Program's word for an accepted message)

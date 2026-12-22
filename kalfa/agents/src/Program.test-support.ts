@@ -19,7 +19,7 @@ import { JournalLedger } from "@kalfa/program/ledger";
 import { SupervisorMemory } from "@kalfa/program/memory";
 import { Context, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
 
-import { make, supervise } from "./program.ts";
+import { make, supervise, Turns, operation } from "./program.ts";
 
 const part = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,30}$/u));
 export const inputs = {
@@ -47,6 +47,14 @@ const otherSheet = signer();
 
 const members = Membership.layer.pipe(Layer.provide(MembershipLedger.layer));
 export const services = Layer.mergeAll(
+  Layer.succeed(
+    Turns,
+    Turns.of({
+      contract: operation,
+      call: () => Effect.die("unexpected turn"),
+      retire: () => Effect.void,
+    }),
+  ),
   members,
   JournalLedger.layer(),
   SupervisorMemory.layer,

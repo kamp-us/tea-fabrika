@@ -5,106 +5,61 @@ description: Lead one ticket through the hand-run pipeline steps and land it. Us
 
 # The lead
 
-Good leading looks like this: every pull request has one lane working on it, every agent has a bounded task with a
-clear done, nothing waits on the lead, and every answer you send says the file, the fault, the input that shows it
-and what done looks like. The lead writes no step's work.
-
-A **lane** is one fresh cloud session that owns one pull request from first commit to merge. It subscribes to its
-pull request's activity and fixes its own red CI. A lane or a lead session is never reused for a second ticket.
-
-**Each turn**, follow [Handoffs](../../../.kalfa/issue-tracker.md#handoffs) for the cloud lead heartbeat and
-progress on your work. Recheck failed pull requests in scope. Confirm ownership and any hold before restarting
-a lane. Leave a handoff before a long pause or ending the session.
-
-Write and update each pull request body with the [PR skill](../pr/SKILL.md).
-
-For stacked pull requests, use the [stack procedure](../../../.kalfa/issue-tracker.md#pull-requests).
+One fresh cloud session, the **lane**, owns one pull request through merge. Subscribe to its activity, fix its red
+checks and follow [Handoffs](../../../.kalfa/issue-tracker.md#handoffs) for the heartbeat, ownership and pauses.
+Coordinate the steps. Leave each step's work to its agent. A new ticket needs a new lead.
 
 ## Steps
 
-1. **Plan.** A fresh agent with the plan skill publishes the plan using
-   [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews) and reports its link.
-2. **Read the plan,** in the lead session. Answer any open question a decision, a glossary or the code already
-   answers, and note those answers in the build brief. A new design call goes to the owner as one yes or no. Nobody
-   signs the plan: the review checks the diff against it.
-3. **Laws and build:** one agent with the laws-and-build skill writes the laws and commits them, each seen red,
-   then builds until they pass.
-4. **Review:** a fresh agent that wrote none of the code reviews the whole diff.
-5. **Land** on green CI: mark the pull request ready and turn on auto-merge; the merge queue merges it. A stacked
-   pull request follows the stack procedure above. Read the test
-   diff (`git diff <base> HEAD -- '*.test.*'`) first. A law loosened, or removed while the code it tests stays, waits for
-   the owner's read. Loosened means the law now checks less, with no reason in the plan. A law that admits one new case
-   the plan names, with checks that bound it, is not loosened. A law removed with the code it tests lands on green CI;
-   the pull request body names both. Follow [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) for
-   readiness, auto-merge and confirming the result.
-
-Each step is a fresh agent with a short brief. A brief gives facts and paths, never a summary of the plan or the skill:
+Give each step a fresh agent. Refresh the [brief](../../../.kalfa/issue-tracker.md#pull-requests) each time.
+Link published work. Add only facts special to this ticket. Take each report from the agent's final text.
+Use ticket numbers in shared scratch filenames. Check tracker updates for holds and file unrelated findings.
 
 ```text
-Use the <plan | laws-and-build | review> skill for <ticket reference>, <work area>.
-Branch: <current branch>  PR: <reference>  Plan: <plan references>
-This quest:
-- <one fact a bullet: a call taken after approval, a folder to stay out of, a clash with another open PR>
+Use <skill> for <ticket title and URL>, <version>, <worktree>, <branch>.
+<PR and head when open> <current plan links in order when posted> <limits, clashes and paths>
 ```
 
-The plan brief has no `PR:` or `Plan:` links yet. Omit both fields. Follow
-[Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) to fill in the brief, including the current branch.
-Read [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews) for plan changes and links.
+1. **Plan.** Read the [planner's](../plan/SKILL.md) posted plan against the decision and original caller yourself.
+   Answer settled questions from sources. Return unsupported [departures](../plan/SKILL.md#departures) to the planner.
+   Check what this client can do. Tag pushes, branch deletion, workflow dispatch or setting variables may need
+   the owner. Flag those steps up front. Hold the build for every unanswered question. Nobody signs the plan.
+2. **Build.** One [builder](../laws-and-build/SKILL.md) commits failing laws first, then the implementation.
+   Verify the pushed head, law evidence and check results. Investigate missing checks. Return failures to the
+   builder. Open and maintain the draft with the [PR skill](../pr/SKILL.md).
+3. **Review.** A fresh [reviewer](../review/SKILL.md) who wrote none of the change checks the whole diff and plan.
+   Read the posted verdict. A `done` must cover the change and support each departure.
+4. **Land** as below. Only the lead makes the pull request ready and queues it. Agents never approve it.
+
+Product code in either version takes every step. For a mechanical fix command skip planning and laws, then check
+lint and tests. Use [adr](../adr/SKILL.md) for decisions in the change they explain. For skill prose or Markdown
+no program reads, run `pnpm lint-prose` locally and use the queue. Other work lands on green CI. Honor all holds.
 
 ## When a review sends back
 
-Resume the same laws-and-build agent with each fault as `path:line`, what is wrong and the input that shows it. Then
-resume the same reviewer to recheck that range. Take it to the owner only for a new design call, a loosened law, or
-the same fault a third time. Three fix rounds with no done: stop, land what works, ticket the rest.
+- Return plan faults to the planner. For an edited part restore [plan history](../../../.kalfa/issue-tracker.md#plans-and-reviews).
+  Read its replacement in the original position before later amendments, even when posted last. Resume only
+  the affected steps.
+- For a code or law fault, give the same builder the location, failing input and expected result. Resume the
+  same reviewer on the new head. On the third report of the same fault, stop and take it to the owner.
+- After three failed fix rounds stop automatic retries. Different faults call for reassessment inside the team.
+  Keep blockers open. A smaller slice must stand alone and pass its own review and checks. Ticket what remains.
+- Send owner questions through the session that started you. Give the evidence, tradeoff, costs and your lean.
+  Record your own calls and how sure you are on the ticket. A new design call waits for the owner.
 
-## How a change lands
+## Land
 
-- **Product code,** `fabrika/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
-- **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
-- **A decision** is written with [the adr skill](../adr/SKILL.md) in the pull request of the work it belongs to.
-- **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally; it lands through the merge queue.
-- **A pull request body** is written with [the pr skill](../pr/SKILL.md).
-- **Everything else merges on green CI.** Never skip or disable a check to get green. No agent approves a pull
-  request, and no agent answers a question the machine put to a person. Landing needs no approval: follow
-  [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) to queue the request and see it merge.
+Read every test change before queueing. A weakened law or one removed while its code stays waits for the owner.
+Checks bounding a planned new case preserve the law. If code and law leave together name both in the pull request.
 
-Before you ask the owner, search the decisions, the glossaries and the wayfinder tickets
-([Search answers](../../../.kalfa/issue-tracker.md#wayfinding-operations)), and read the code. Then ask in plain words: what breaks, each option with its cost, and your lean
-with how sure you are.
+Recheck the head, plan history and verdict. An edited part blocks even on the same head. Changes after review
+go back to the reviewer. When main merges cleanly into an open branch, the lane checks the integrated result.
+Check affected callers and dependencies. Keep a review that still holds. Return changed behavior, invalidated
+assumptions or uncertain impact to the reviewer before queueing.
 
-## Briefs and the machine
-
-- Helpers share one scratch folder, so a brief says to name scratch files with the ticket number (`t2014-pr-body.md`).
-- A helper's brief ends at "pushed, draft, checks green; do not mark ready, queue or merge". If CI is red on code
-  outside the change, the helper stops and reports.
-- Stop a step agent still running once its pull request has merged: whatever it does next works on a branch that is
-  already done.
-- A wait loop (`until <check>; do sleep <n>; done`) stops when its check errors, not only when it sees the state it
-  waits for, and explicitly targets the repository in each tracker call. Otherwise a failing check, or a worktree removed
-  under it, keeps it sleeping forever.
-- Pull request CI never runs `.integration.` files. Only main's full run does, or one you start on a branch with
-  `gh workflow run scheduled.yaml --ref <branch>`. A brief never asks a builder to wait for an integration law in CI.
-- Before a test runs on a person's own machine (launchd, the real Electron app, real processes), read every line that
-  can send a signal or a launchd command (`kill`, `pkill`, `process.kill`, `launchctl bootout`), with the worst argument
-  it could get. A kill of 0, 1 or -1, or a bootout of a whole domain, is impossible in code, not just unlikely.
-- Clean up only what our own tools made: a lane's boxes and worktrees, our own Docker images and builders, processes
-  a lane started. Check each process's command line and age first. Everything else on the machine is the owner's.
-- Today's app host runs its built `dist/`: build it before a restart, or the old code keeps running.
-
-## Cloud sessions
-
-A cloud lane reads only what has reached the remote repository or tracker. Publish its plan and push any other file
-it needs to a branch first.
-
-A cloud session's git proxy pushes branches but refuses tag pushes and branch deletes. Cloud sessions cannot start
-workflow runs or set repo variables or secrets. A ticket that needs one of those names it as an owner step up front.
-For a repository variable, include the pull request body section `## Config to set`, as the pr skill says.
-To check versioned CI settings, use the reviewed revision and run its validator locally.
-
-Nobody watches a lane's own session, so a lane's question goes to the session that started it, by message, in plain
-words. A call the lane or that session makes is written on the ticket as its own call, with how sure it is; it is
-never written as the owner's answer. A real design call waits for the owner.
-
-## Tickets and tracker posts
-
-Follow [Conventions](../../../.kalfa/issue-tracker.md#conventions) to post progress and file findings outside the task.
+With blockers resolved and required CI green on the final head, follow
+[Pull requests](../../../.kalfa/issue-tracker.md#pull-requests)
+for ordinary or stacked work. Verify the actual merge and ticket state. Investigate a dropped queue entry.
+Stop remaining helpers and clean up only your own resources after saving unmerged work. Check process identity
+and age first. Respect [host limits](../../../AGENTS.md#checks). Before any permitted host run inspect signal
+and launchd targets in code. Rule out signaling 0, 1 or -1 and stopping a whole domain.

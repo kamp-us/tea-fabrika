@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./ci": "./src/CI.ts",
+    "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts"
   },
   "scripts": {
@@ -40,8 +41,10 @@
     "@kalfa/quality": "workspace:*",
     "@kalfa/records": "workspace:*",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "ws": "catalog:"
   },
   "engines": {
     "node": ">=26"

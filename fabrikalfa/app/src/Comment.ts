@@ -4,9 +4,11 @@ import { Effect, type Layer, Match, Schema } from "effect";
 
 import * as BotWrite from "./BotWrite.ts";
 import { CommentWritten, type Record } from "./Record.ts";
+import { RequestId } from "./RequestId.ts";
 import * as Target from "./Target.ts";
 
 export const Wanted = Schema.TaggedStruct("CommentOnIssue", {
+  request: RequestId,
   on: Issue.IssueId,
   text: Comment.Text,
 });

@@ -1,0 +1,516 @@
+import { isName, mentions } from "@kalfa/fabsh";
+import { roomAt, type RoomDoor, TreeRefused } from "@kalfa/kernel";
+import { type Ledger, type Transaction } from "@kalfa/ledger";
+import { Program, type Process } from "@kalfa/program";
+import { Clock, Effect, Equal, Result, Schema } from "effect";
+
+import { door, readersOf } from "./Access.ts";
+import type { Fabsh } from "./Fabsh.ts";
+import { address, scopeOf } from "./MentionAccess.ts";
+import { projectMentions } from "./Mentions.ts";
+import type { Content } from "./PostContent.ts";
+import {
+  bodyOf,
+  issuerOf,
+  projectRoom,
+  records,
+  removalId,
+  save,
+  transaction,
+  unavailable,
+  valid,
+} from "./PostLedger.ts";
+import { access, proof, reader, type Read } from "./Read.ts";
+import type { Rooms } from "./RoomFlow.ts";
+import { roomClient, roomPage } from "./RoomPages.ts";
+import {
+  fingerprint,
+  type Owner,
+  type PostAttempt,
+  type PostDecision,
+  type PostRow,
+  RoomOperation,
+  type RoomOutcome,
+} from "./RoutingLedger.ts";
+import { authenticate, current, failure, keyOf, type SendFailed } from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
+import { strict } from "./TreeLedger.ts";
+
+type Chain = PostAttempt["senders"];
+type Send = PostAttempt["send"];
+type Arrival = Extract<RoomOperation, { _tag: "post" | "settle" }>;
+const conflict = () => Result.fail(failure("conflict"));
+const denied = () => Result.fail(failure("denied"));
+const namesOf = (request: PostAttempt) => request.mentions.map((m) => m.name);
+// The same attempt must survive reconnect and a change of room permissions.
+// Only the project keeps the original addresses. A read supplies the current reports.
+const handoff = (request: PostAttempt): PostAttempt => ({
+  ...request,
+  mentions: request.mentions.map(({ name, send }) => ({ name, send, target: { _tag: "private" } })),
+});
+const own = (r: PostAttempt, origin: Owner, senders: Chain) =>
+  Equal.equals(r.origin, origin) && Equal.equals(r.senders, senders);
+const mine = (r: PostAttempt, senders: Chain) =>
+  Equal.equals(readersOf(r.senders), readersOf(senders));
+const treeError = (cause: { reason: string }) =>
+  failure(
+    cause.reason === "unavailable"
+      ? "unavailable"
+      : cause.reason === "unauthenticated"
+        ? "unauthenticated"
+        : "denied",
+    cause,
+  );
+
+export function projectPosts(
+  ledger: Ledger["Service"],
+  place: typeof Process.Place.Type,
+  origin: Owner,
+  senders: Chain,
+  content: Content,
+  options: Fabsh = {},
+  rooms?: Rooms,
+) {
+  const { project, root: owner } = origin;
+  const computer = { project, place };
+  const check = <A>(
+    step: (tx: Transaction, gate: RoomDoor["Service"]) => Result.Result<A, SendFailed>,
+  ) =>
+    SendDoor.use((door) =>
+      transaction(ledger, (tx) =>
+        Result.flatMap(authenticate(tx, door, computer, senders), (gate) => step(tx, gate)),
+      ),
+    );
+  const tree = reader(ledger, project, place, senders);
+  const verify = (tx: Transaction, read: Read) =>
+    Result.gen(function* () {
+      const state = yield* Result.mapError(access(tx, project, senders), treeError);
+      const now = yield* Result.mapError(
+        proof(state, read.room, project, place, readersOf(senders)),
+        treeError,
+      );
+      if (!Equal.equals(now, read)) return yield* denied();
+    });
+  const resolve = Effect.fnUntraced(function* (room: string, name: string) {
+    if (rooms) {
+      const local = yield* rooms.local(room, name);
+      if (local) return yield* check((tx) => Result.succeed(address(tx, project, local.to)));
+    }
+    const binding = options.local?.(room, name);
+    if (binding && binding.to.room !== room) return;
+    const target = binding ?? options.top?.(name);
+    if (!target || (rooms && !(yield* rooms.publicActor(target.to)))) return;
+    const { to, registration, version } = target;
+    return yield* check((tx) => {
+      const actor = current(tx, to);
+      return Result.succeed(
+        actor && actor.holder.program === registration && actor.holder.version === version
+          ? address(tx, project, to)
+          : undefined,
+      );
+    });
+  });
+  const prepare = Effect.fnUntraced(function* (
+    op: Extract<RoomOperation, { _tag: "preparePost" }>,
+  ) {
+    const { send, names, read, content } = op;
+    const { room } = read;
+    if (send.issuer !== issuerOf(origin) || !names.every(isName)) return yield* failure("invalid");
+    const key = keyOf(send);
+    const inspect = (tx: Transaction, gate: RoomDoor["Service"]) =>
+      Result.gen(function* () {
+        yield* Result.mapError(
+          roomAt(room, gate).read(() => undefined),
+          treeError,
+        );
+        yield* verify(tx, read);
+        if (tx.get("os/room-membership", key)._tag === "Some") return yield* conflict();
+        const prior = records(tx, origin).get(key)?.request;
+        if (
+          prior &&
+          (!own(prior, origin, senders) ||
+            !Equal.equals(prior.read, read) ||
+            prior.content !== content ||
+            !Equal.equals(namesOf(prior), names))
+        )
+          return yield* conflict();
+        return prior;
+      });
+    const before = yield* check(inspect);
+    if (before) return before;
+    const intents = yield* Effect.forEach(names, (name) =>
+      Effect.gen(function* () {
+        const result = yield* Effect.result(resolve(room, name));
+        const target = Result.isFailure(result)
+          ? { _tag: "unavailable" as const }
+          : result.success
+            ? result.success
+            : { _tag: "missing" as const };
+        return {
+          name,
+          send: { issuer: send.issuer, local: Program.DeliveryId.make(crypto.randomUUID()) },
+          target,
+        };
+      }),
+    );
+    const request: PostAttempt = {
+      project,
+      owner,
+      origin,
+      send,
+      senders,
+      room,
+      read,
+      sentAt: yield* Clock.currentTimeMillis,
+      operation: "post",
+      version: 1,
+      content,
+      mentions: intents,
+      reserved: true,
+    };
+    return yield* check((tx, gate) =>
+      Result.map(inspect(tx, gate), (prior) => {
+        if (prior) return prior;
+        save(tx, "post-prepared", request);
+        for (const m of request.mentions)
+          Result.getOrThrow(
+            tx.append("os/post-intents", keyOf(m.send), {
+              type: "mention",
+              body: { operation: fingerprint([request, m]) },
+            }),
+          );
+        return request;
+      }),
+    );
+  });
+  const decide = (op: Arrival) =>
+    check<PostDecision>((tx, gate) =>
+      Result.gen(function* () {
+        const { room, send } = op.request;
+        if (!own(op.request, origin, senders) || send.issuer !== issuerOf(origin))
+          return yield* conflict();
+        const items = records(tx, origin);
+        const key = keyOf(send);
+        const saved = items.get(key);
+        if (!saved) return yield* conflict();
+        const { request } = saved;
+        if (
+          !Equal.equals(op.request, handoff(request)) &&
+          (request.reserved || !Equal.equals(op.request, request))
+        )
+          return yield* conflict();
+        if (
+          op._tag === "post" &&
+          (request.content !== fingerprint([send, op.words]) ||
+            !Equal.equals(namesOf(request), mentions(op.words)))
+        )
+          return yield* conflict();
+        const target = roomAt(room, gate);
+        yield* Result.mapError(
+          target.read((stream) => projectRoom(tx, stream, items, content, origin).visible),
+          treeError,
+        );
+        if (saved.decision) return saved.decision;
+        const finish = (decision: PostDecision) => {
+          save(tx, "post-decisions", request, decision);
+          return decision;
+        };
+        if (op._tag === "settle") return finish({ _tag: "notPosted" });
+        yield* verify(tx, request.read);
+        for (const m of request.mentions) {
+          if (m.target._tag === "found") scopeOf(tx, project, m.target, saved.position);
+        }
+        const result = target.write((stream) => {
+          const { revision, position } = Result.getOrThrow(
+            tx.append(stream, key, { type: "posted", body: bodyOf(request) }),
+          );
+          const decision = finish({ _tag: "posted", stream, entry: key, revision, position });
+          content.put(request.content, op.words);
+          return decision;
+        });
+        if (Result.isFailure(result)) {
+          if (result.failure.reason !== "denied")
+            return yield* Result.fail(treeError(result.failure));
+          return finish({ _tag: "refused", reason: "denied" });
+        }
+        return result.success;
+      }),
+    );
+  const exchange = Effect.fnUntraced(function* (
+    value: RoomOperation,
+  ): Effect.fn.Return<RoomOutcome, SendFailed, SendDoor> {
+    const op = yield* Schema.decodeUnknownEffect(
+      RoomOperation,
+      strict,
+    )(value).pipe(Effect.mapError((c) => failure("invalid", c)));
+    if (op._tag === "openRoom") {
+      yield* check(() => Result.void);
+      const { read } = yield* tree.open(op.path).pipe(Effect.mapError(treeError));
+      return { _tag: "openedRoom", read };
+    }
+    if (op._tag === "preparePost")
+      return { _tag: "preparedPost", request: handoff(yield* prepare(op)) };
+    if (op._tag === "post" || op._tag === "settle")
+      return { _tag: "postResult", decision: yield* decide(op) };
+    return yield* check<RoomOutcome>((tx, gate) =>
+      Result.gen(function* () {
+        if (RoomOperation.isAnyOf(["changeMembership", "membership", "page"])(op)) {
+          const read =
+            "change" in op ? op.change.read : "request" in op ? op.request.read : op.read;
+          const stream = yield* Result.mapError(
+            roomAt(read.room, gate).read((name) => name),
+            treeError,
+          );
+          yield* verify(tx, read);
+          const items = records(tx, origin);
+          if ("request" in op)
+            return yield* roomPage(tx, stream, items, content, origin, senders, op.request, gate);
+          const { members, lastRemoval } = projectRoom(
+            tx,
+            stream,
+            items,
+            content,
+            origin,
+            new Set(),
+          );
+          if ("change" in op) {
+            const { change } = op;
+            if (items.has(keyOf(change.send))) return yield* conflict();
+            const result = yield* members.apply({ change, origin, senders });
+            return { _tag: "changedMembership" as const, change, result };
+          }
+          return {
+            _tag: "membership" as const,
+            read,
+            state: members.current(senders),
+            head: tx.head(stream).revision,
+            lastRemoval,
+          };
+        }
+        const { room } = op;
+        const items = records(tx, origin);
+        if (op._tag === "removePost") {
+          const key = keyOf(op.send);
+          const item = items.get(key);
+          if (!item || item.request.room !== room || item.decision?._tag !== "posted")
+            return yield* denied();
+          const actors = readersOf(senders);
+          const author = readersOf(item.request.senders)[0];
+          const state = yield* Result.mapError(access(tx, project, senders), treeError);
+          // Ownership is for this room alone. It lets the owner erase a known
+          // post by id without returning its words or granting a room read.
+          const authorize = (id: string) => {
+            const owners = state.grants.index.get("room:" + id)?.get("owner");
+            for (const actor of actors) {
+              if (actor._tag === "human" && owners?.has("human:" + actor.id)) continue;
+              if (!Equal.equals(actor, author))
+                return Result.fail(new TreeRefused({ reason: "denied" }));
+              const read = door(state.view, state.grants, [actor]).check(id, "read");
+              if (Result.isFailure(read)) return read;
+            }
+            return Result.void;
+          };
+          yield* Result.mapError(
+            roomAt(room, { ...gate, remove: authorize }).remove((stream) => {
+              const post = projectRoom(tx, stream, items, content, origin).visible.get(key);
+              if (!post) throw new Error("missing post");
+              if (post.removed !== undefined) return;
+              Result.getOrThrow(
+                tx.append(stream, removalId(item.request), {
+                  type: "removed",
+                  body: { send: op.send, senders },
+                }),
+              );
+              content.remove(item.request.content);
+            }),
+            treeError,
+          );
+          return { _tag: "removed" as const };
+        }
+        const visible = yield* Result.mapError(
+          roomAt(room, gate).read(
+            (stream) => projectRoom(tx, stream, items, content, origin).visible,
+          ),
+          treeError,
+        );
+        if (op._tag === "readPosts") {
+          for (const [key, { request, decision }] of items) {
+            if (
+              request.room !== room ||
+              !mine(request, senders) ||
+              !decision ||
+              decision._tag === "posted"
+            )
+              continue;
+            visible.set(key, {
+              ...decision,
+              room,
+              author: request.senders[0],
+              send: request.send,
+              sentAt: request.sentAt,
+            });
+          }
+          const rows = [...visible.values()].map((row) => {
+            if (row._tag !== "posted") return row;
+            const { request, position } = items.get(keyOf(row.send))!;
+            return projectMentions(tx, gate, senders, row, request, position);
+          });
+          return { _tag: "roomPosts" as const, rows };
+        }
+        const key = keyOf(op.send);
+        const item = items.get(key);
+        if (!item || item.request.room !== room) return yield* denied();
+        if (!mine(item.request, senders)) return yield* denied();
+        return item.decision
+          ? { _tag: "postResult" as const, decision: item.decision }
+          : { _tag: "pending" as const };
+      }),
+    );
+  });
+  return { exchange, decide, client: postClient(ledger, origin, senders, exchange) };
+}
+
+type Dispatch<R> = (op: RoomOperation) => Effect.Effect<RoomOutcome, SendFailed, R>;
+export function postClient<R>(
+  ledger: Ledger["Service"],
+  origin: Owner,
+  senders: Chain,
+  exchange: Dispatch<R>,
+  writer?: Effect.Effect<Ledger["Service"]>,
+) {
+  const issuer = issuerOf(origin);
+  const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
+  const arrive = Effect.fnUntraced(function* (op: Arrival) {
+    const result = yield* exchange({ ...op, request: handoff(op.request) });
+    if (result._tag !== "postResult") return yield* unavailable();
+    const { request } = op;
+    const { decision } = result;
+    if (
+      decision._tag === "posted" &&
+      (decision.stream !== "os/rooms/" + request.room || decision.entry !== keyOf(request.send))
+    )
+      return yield* unavailable();
+    if (writer)
+      yield* transaction(yield* writer, (tx) => {
+        const previous = records(tx, origin, true).get(keyOf(request.send));
+        if (
+          !previous ||
+          !Equal.equals(previous.request, request) ||
+          (previous.decision && !Equal.equals(previous.decision, decision))
+        )
+          return conflict();
+        if (!previous.decision) save(tx, "post-answers", request, decision);
+        return Result.void;
+      });
+    return decision;
+  });
+  const open = Effect.fnUntraced(function* (path: string) {
+    const result = yield* exchange({ _tag: "openRoom", path });
+    if (
+      result._tag !== "openedRoom" ||
+      result.read.project !== origin.project ||
+      !Equal.equals(result.read.readers, readersOf(senders))
+    )
+      return yield* unavailable();
+    return result.read;
+  });
+  // Only a live handoff carries the body. Once dispatch is possible, losing
+  // either reply leaves the same question for the next connection.
+  const attempt = (op: Arrival) =>
+    arrive(op).pipe(
+      Effect.catchTag("SendFailed", (cause) =>
+        cause.connection || cause.reason === "unavailable"
+          ? Effect.succeed({ _tag: "pending" } as const)
+          : Effect.fail(cause),
+      ),
+    );
+  const submit = Effect.fnUntraced(function* (
+    read: Read,
+    local: Program.DeliveryId,
+    words?: string,
+  ) {
+    const send = { issuer, local };
+    const prior = (yield* load).get(keyOf(send));
+    if (prior) {
+      const { request } = prior;
+      if (
+        !own(request, origin, senders) ||
+        !Equal.equals(read, request.read) ||
+        (words !== undefined && fingerprint([send, words]) !== request.content)
+      )
+        return yield* failure("conflict");
+      return yield* attempt({ _tag: "settle", request });
+    }
+    if (words === undefined) return yield* failure("invalid");
+    const names = mentions(words);
+    const content = fingerprint([send, words]);
+    const result = yield* exchange({ _tag: "preparePost", send, read, names, content });
+    if (result._tag !== "preparedPost") return yield* unavailable();
+    const { request } = result;
+    if (
+      !valid(request) ||
+      !own(request, origin, senders) ||
+      !Equal.equals(read, request.read) ||
+      !Equal.equals(request.send, send) ||
+      request.content !== content ||
+      !Equal.equals(namesOf(request), names)
+    )
+      return yield* unavailable();
+    if (writer)
+      yield* transaction(yield* writer, (tx) => {
+        save(tx, "post-attempts", request);
+        return Result.void;
+      });
+    return yield* attempt({ _tag: "post", request, words });
+  });
+  const sync = Effect.gen(function* () {
+    for (const { request, decision } of (yield* load).values()) {
+      if (!decision && own(request, origin, senders))
+        yield* arrive({ _tag: "settle", request }).pipe(
+          // Lost read access hides this outcome. Other rooms can still recover.
+          Effect.catchTag("SendFailed", (cause) =>
+            cause.reason === "denied" ? Effect.void : Effect.fail(cause),
+          ),
+        );
+    }
+  });
+  const read = Effect.fnUntraced(function* (room: string) {
+    const items = yield* load;
+    const result = yield* exchange({ _tag: "readPosts", room });
+    if (result._tag !== "roomPosts") return yield* unavailable();
+    const rows = new Map<string, PostRow>(result.rows.map((row) => [keyOf(row.send), row]));
+    for (const [key, { request, decision }] of items) {
+      if (request.room !== room || decision || !own(request, origin, senders) || rows.has(key))
+        continue;
+      rows.set(key, {
+        _tag: "pending",
+        room,
+        send: request.send,
+        author: request.senders[0],
+        sentAt: request.sentAt,
+      });
+    }
+    return [...rows.values()];
+  });
+  const lookup = Effect.fnUntraced(function* (room: string, send: Send) {
+    const result = yield* exchange({ _tag: "lookupPost", room, send });
+    if (result._tag === "postResult") return result.decision;
+    if (result._tag === "pending") return result;
+    return yield* unavailable();
+  });
+  const remove = Effect.fnUntraced(function* (room: string, send: Send) {
+    const result = yield* exchange({ _tag: "removePost", room, send });
+    if (result._tag !== "removed") return yield* unavailable();
+  });
+  return {
+    issuer,
+    open,
+    submit,
+    read,
+    lookup,
+    remove,
+    sync,
+    ...roomClient(issuer, senders, exchange, load),
+  };
+}
+export type PostClient<R> = ReturnType<typeof postClient<R>>;

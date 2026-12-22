@@ -9,14 +9,15 @@ import { Effect, FileSystem, Layer, Path } from "effect";
 import { closes } from "./Criteria.test-support.ts";
 import { story } from "./Tracker.test-support.ts";
 import { TicketAdmission, tracker } from "./Tracker.ts";
+import { trace } from "./Work.test-support.ts";
 
-const sqlite = (trace: typeof story) =>
+const sqlite = (run: typeof story | typeof trace) =>
   Effect.gen(function* () {
     const file = (yield* Path.Path).join(
       yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
       "tickets.db",
     );
-    yield* trace(
+    yield* run(
       Effect.gen(function* () {
         const host = tracker();
         const db = yield* Effect.acquireRelease(
@@ -39,3 +40,7 @@ it.effect("T8 scenario: ticket 7 survives a lost reply and reopening SQLite with
   sqlite(story),
 );
 it.effect("C7 scenario: both closes survive reopening SQLite", () => sqlite(closes));
+it.effect(
+  "R8 scenario: ticket 7 keeps the assignee and historical receipts across SQLite reopen",
+  () => sqlite(trace),
+);

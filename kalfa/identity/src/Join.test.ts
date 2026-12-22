@@ -44,9 +44,7 @@ const liveSheets = (project: Project, human: Ids.HumanId): number =>
 
 /** A key as plain data, for a compare. */
 const plain = (key: Key | undefined): Key | undefined =>
-  key === undefined
-    ? undefined
-    : { id: key.id, kind: key.kind, human: key.human, origin: key.origin, state: key.state };
+  key === undefined ? undefined : { ...key };
 
 // I3. Plant: give the new key the signer's human; leave the sheet out (the one-sheet line); record the inviter as `grantedBy`.
 it.effect.prop(
@@ -380,7 +378,7 @@ it.effect.prop(
       }
 
       const out = State.cases.out.make({ revokedBy: key(V.L2), revokedKey: key(N.L) });
-      const goes = [N.L, N.A, N.C].map(key);
+      const goes: ReadonlyArray<Key["id"]> = [N.L, N.A, N.C].map(key);
       const leftIn = project.keys.filter(
         (each) => State.guards.in(each.state) && !goes.includes(each.id),
       );

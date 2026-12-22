@@ -4,12 +4,14 @@ import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 import type { Any } from "../Program.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
+import { remaining } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
 import { Writer } from "./self.ts";
 import { withoutStep } from "./step.ts";
 import { PROCESSES } from "./streams.ts";
+import { waitsOf } from "./supervise.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
 
@@ -91,7 +93,8 @@ export const recoverable = Effect.fnUntraced(function* (
   const owners = new Map<Id, Starting>();
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
-  for (const { holder: start, life, answers, first, exhausted } of histories) {
+  for (const history of histories) {
+    const { holder: start, life, answers, first, exhausted } = history;
     if (start === undefined) {
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
@@ -113,7 +116,8 @@ export const recoverable = Effect.fnUntraced(function* (
     owners.set(start.id, start);
     const pending = first === undefined && !answers.has(start.request);
     const held =
-      life.fate._tag === "down" || (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
+      (life.fate._tag === "down" && life.local?._tag !== "restart") ||
+      (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
     const flow = closing.get(owner);
     if (life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
       const stop: Closing = { start, pending, children: [] };
@@ -139,7 +143,22 @@ export const recoverable = Effect.fnUntraced(function* (
     )
       return yield* invalid("missing program or version");
     const args = yield* argumentsOf(start, program);
-    saved.push({ start, program, owner, args, first, held });
+    const local = start.role === "root" && start.version && waitsOf(runnableOf(program).policy);
+    if (start.waits && !local) return yield* invalid("missing local restart policy");
+    const allowance = local
+      ? yield* remaining(ledger, start, history).pipe(
+          Effect.provideService(Writer, buildOf(program, installed, installation)),
+        )
+      : undefined;
+    saved.push({
+      start,
+      program,
+      owner,
+      args,
+      first,
+      held,
+      ...(allowance ? { remaining: allowance } : {}),
+    });
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.

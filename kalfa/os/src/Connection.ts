@@ -17,7 +17,8 @@ import { Socket } from "effect/socket";
 import { Binding, type ProjectHost, type Submission } from "./Gateway.ts";
 import type { Prepared } from "./Preparation.ts";
 import { access, ConnectionFailed, failed, strict, trust } from "./ProjectFile.ts";
-import { Operation, Outcome, Reply } from "./RoutingLedger.ts";
+import { fingerprint, Operation, Outcome, Reply } from "./RoutingLedger.ts";
+import { Operation as Share } from "./Share.ts";
 
 const Challenge = Schema.Struct({ project: ProjectId, challenge: SignIn.Challenge });
 const Answer = Schema.TaggedUnion({ SignedIn: { binding: Binding }, Refused: {} });
@@ -25,7 +26,13 @@ const versions = [1];
 const text = (frame: string | Uint8Array) =>
   typeof frame === "string" ? frame : new TextDecoder().decode(frame);
 const Exchange = Schema.Struct({ ref: Schema.NonEmptyString, op: Operation });
-const Response = Schema.Struct({ ...Exchange.fields, outcome: Outcome });
+const Response = Schema.Struct({
+  ref: Exchange.fields.ref,
+  op: Schema.Union([Operation, Schema.String]),
+  outcome: Outcome,
+});
+const evidence = (op: Operation) =>
+  op._tag === "post" || Schema.is(Share)(op) ? fingerprint(op) : op;
 const encode = (format: Format["Service"], method: string, value: Schema.Json) =>
   format.write({ method, value, trace: Option.none() });
 const decode = Effect.fnUntraced(function* <A>(
@@ -109,7 +116,13 @@ export const gateway = Effect.fnUntraced(
       for (;;) {
         const request = yield* Queue.take(requests);
         const outcome = yield* host.exchange(answer.binding, request.op);
-        yield* writer.write(yield* encode(format, "answerCall", { ...request, outcome }));
+        yield* writer.write(
+          yield* encode(format, "answerCall", {
+            ref: request.ref,
+            op: evidence(request.op),
+            outcome,
+          }),
+        );
       }
     });
     return yield* Effect.raceFirst(read, respond);
@@ -178,7 +191,7 @@ export const connect = Effect.fnUntraced(
                 orElse: () => Effect.fail(temporary()),
               }),
             );
-        if (reply.ref !== ref || !Equal.equals(reply.op, op)) return yield* trust();
+        if (reply.ref !== ref || !Equal.equals(reply.op, evidence(op))) return yield* trust();
         return reply.outcome;
       },
       Effect.onInterrupt(() => writer.write(new Socket.CloseEvent(1000)).pipe(Effect.ignore)),

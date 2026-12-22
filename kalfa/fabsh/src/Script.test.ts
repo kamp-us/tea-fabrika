@@ -237,6 +237,78 @@ verify as checks
 );
 
 it.prop(
+  "S5 list routes preserve the minimum length and every item type",
+  { field: identifier, n: ticket },
+  ({ field, n }) => {
+    const source = `from . use read, write
+read as a
+write as b
+@a: ready -> @b.save`;
+    const route = (from: Schema.Codec<unknown, unknown>, to: Schema.Codec<unknown, unknown>) =>
+      inspectScript(
+        file(source, [
+          Program.make("read", { ...blank, events: { ready: Schema.Struct({ items: from }) } }),
+          Program.make("write", {
+            ...blank,
+            inputs: { save: Schema.Struct({ items: to }).annotate({ actions: [] }) },
+          }),
+        ]),
+      );
+    const item = () =>
+      Schema.Struct({ [field]: Schema.NonEmptyString, parts: Schema.Array(Schema.Int) });
+    success(route(Schema.Array(item()), Schema.Array(item())));
+    success(route(Schema.NonEmptyArray(item()), Schema.Array(item())));
+    success(route(Schema.NonEmptyArray(item()), Schema.NonEmptyArray(item())));
+    refusal(route(Schema.Array(item()), Schema.NonEmptyArray(item())));
+    const pair = () => Schema.Tuple([item(), Schema.Int]);
+    success(route(Schema.Tuple([]), Schema.Tuple([])));
+    success(route(Schema.Tuple([item()]), Schema.Tuple([item()])));
+    success(route(pair(), pair()));
+    for (const wrong of [
+      Schema.Tuple([]),
+      Schema.Tuple([item()]),
+      Schema.Tuple([item(), Schema.String]),
+      Schema.Tuple([item(), Schema.optionalKey(Schema.Int)]),
+      Schema.mutable(pair()),
+      pair().annotate({ description: field }),
+      pair().pipe(Schema.brand("Pair")),
+      pair().check(Schema.isMinLength(n)),
+    ]) {
+      refusal(route(wrong, pair()));
+      refusal(route(pair(), wrong));
+    }
+    const list = Schema.Array(Schema.Int);
+    const checked = list.check(Schema.isMinLength(n));
+    success(route(checked, checked));
+    for (const wrong of [
+      Schema.Array(Schema.String),
+      Schema.Tuple([Schema.Int]),
+      Schema.TupleWithRest(Schema.Tuple([Schema.String]), [Schema.Int]),
+      Schema.TupleWithRest(Schema.Tuple([]), [Schema.Int, Schema.Int]),
+      Schema.TupleWithRest(Schema.Tuple([]), [Schema.Int.pipe(Schema.brand("Distance"))]),
+      Schema.TupleWithRest(Schema.Tuple([]), [Schema.Int]),
+      Schema.mutable(list),
+      list.annotate({ description: field }),
+      list.pipe(Schema.brand("Count")),
+      checked,
+    ]) {
+      refusal(route(list, wrong));
+      refusal(route(wrong, list));
+      refusal(route(Schema.Struct({ list: wrong }), Schema.Struct({ list })));
+      refusal(route(Schema.Struct({ list }), Schema.Struct({ list: wrong })));
+    }
+    const branded = list.pipe(Schema.brand("Same"));
+    success(route(branded, branded));
+    refusal(route(branded, list.pipe(Schema.brand("Same"))));
+    refusal(route(Schema.Array(Schema.Int.pipe(Schema.brand("Item"))), list));
+    refusal(route(Schema.Struct({ list }), Schema.Struct({ list: branded })));
+    const other = () => Schema.Int.check(Schema.isGreaterThan(n)).annotate({ identifier: field });
+    refusal(route(Schema.Array(other()), Schema.Array(other())));
+  },
+  checks,
+);
+
+it.prop(
   "O5 checks both cap branches, refills and overlapping endings before launch",
   { ticket },
   ({ ticket }) => {

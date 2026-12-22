@@ -1,15 +1,18 @@
 import { readFile } from "node:fs/promises";
 
 import { NodeRuntime } from "@effect/platform-node";
+import { Process } from "@kalfa/program";
 import { ConnectWait } from "@kalfa/transport";
 import { Console, Effect } from "effect";
 
+import type { Link } from "./Connection.ts";
+import type { installFiles } from "./Files.ts";
 import { settings } from "./HostSettings.ts";
 import { localHome, openPersonal } from "./Personal.ts";
 import type { Personal } from "./Preparation.ts";
 import { failed } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
-import type { routing } from "./Routing.ts";
+import { routing } from "./Routing.ts";
 import { diagnostic, type Evidence, once, run } from "./Up.ts";
 
 // Third-party clients use the same verified connection and the same personal Ledger.
@@ -20,13 +23,20 @@ const open = Effect.fnUntraced(function* (
 ) {
   const config = yield* settings;
   const local = yield* openPersonal(home);
-  const { binding, submit, serve, file } = yield* once(
-    local,
-    input,
-    dial(config.connectWait),
-    confirmation,
-  ).pipe(Effect.provide(ConnectWait.layer(config.connectWait)));
-  return { binding, submit, serve, file };
+  const link = yield* once(local, input, dial(config.connectWait), confirmation).pipe(
+    Effect.provide(ConnectWait.layer(config.connectWait)),
+  );
+  const { binding, submit, serve, file } = link;
+  const calls = routing({
+    ledger: local.ledger,
+    computer: { project: binding.project, place: Process.Place.make("personal") },
+    root: binding.issuer,
+    binding,
+    senders: [binding.sender],
+    programs: [],
+    outgoingOnly: true,
+  });
+  return { binding, submit, serve, file, posts: calls.remote(link).posts };
 });
 export const connectProject = (input?: string, home = localHome()) => open(input, undefined, home);
 // Only a separate trusted handoff can supply this record. Ordinary start never reads it.
@@ -56,7 +66,15 @@ export function up(args: readonly string[]) {
   NodeRuntime.runMain(program, { disableErrorReporting: true });
 }
 
-export function connection(local: Personal, calls: ReturnType<typeof routing>) {
+export function connection(
+  local: Personal,
+  calls: ReturnType<typeof routing>,
+  shares: (link: Link) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["shares"]>,
+  questions: (
+    link: Link,
+    room: string,
+  ) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["questions"]>,
+) {
   const connect = Effect.fnUntraced(function* (input?: string) {
     const config = yield* settings;
     const link = yield* once(local, input, dial(config.connectWait)).pipe(
@@ -64,7 +82,17 @@ export function connection(local: Personal, calls: ReturnType<typeof routing>) {
     );
     // Only the worker can pull mail or acknowledge a saved call.
     const { binding, submit, file, serve } = link;
-    return { binding, submit, file, serve, sync: calls.sync(link), remote: calls.remote(link) };
+    const remote = calls.remote(link);
+    return {
+      binding,
+      submit,
+      file,
+      serve,
+      shares: shares(link),
+      sync: calls.sync(link),
+      remote: { ...remote, questions: (room: string) => questions(link, room) },
+      posts: remote.posts,
+    };
   });
   const serve = Effect.fnUntraced(function* (
     input: string | undefined,

@@ -58,6 +58,13 @@ export {
    */
   AccountsUnavailable,
   /**
+   * The site said no to our app itself: device flow is off there (`switchedOff`), it does not know our client id (`unknownApp`), or it answered in a way
+   * this kalfa does not read (`unexpected`). Only whoever runs the app can fix it.
+   *
+   * @category refusals
+   */
+  AppRefused,
+  /**
    * A change a project does not take, and why.
    *
    * @category refusals
@@ -87,6 +94,12 @@ export {
    * @category refusals
    */
   SignInRefused,
+  /**
+   * The assertion did not prove the human approved this message.
+   *
+   * @category refusals
+   */
+  PresenceRefused,
   /**
    * A key that proved itself at sign-in and that the project never had. The gateway keeps its connection waiting.
    *
@@ -132,6 +145,12 @@ export {
    * @category models
    */
   KeyId,
+  /**
+   * The ES256 public point of a registered passkey.
+   *
+   * @category models
+   */
+  PasskeyId,
   /**
    * A project's id: 1 to 64 letters, digits, `-` and `_`.
    *
@@ -295,3 +314,10 @@ export type {
  * @category destructors
  */
 export { readOrigin } from "./Sent.ts";
+
+/**
+ * Passkey proof of one kept message.
+ *
+ * @category models
+ */
+export * as Presence from "./Presence.ts";

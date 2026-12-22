@@ -1,5 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { Setting, SettingGroup } from "@kalfa/config";
+import { Preferences } from "@kalfa/fabsh/terminal";
 import * as Transport from "@kalfa/transport/Settings";
 import { Duration, Effect, Schema, Layer } from "effect";
 
@@ -8,6 +9,26 @@ import { storage } from "./ProjectFile.ts";
 const group = SettingGroup.make(
   "kalfa",
   ...Transport.all,
+  Setting.make("fabsh.waiting", Preferences.fields.waiting.schema).pipe(
+    Setting.withDefault(3),
+    Setting.withDescription("How many waiting questions to show above the prompt."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("fabsh.guess", Preferences.fields.guess).pipe(
+    Setting.withDefault("room"),
+    Setting.withDescription("Which earlier lines may offer a faint guess."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("fabsh.place", Preferences.fields.place).pipe(
+    Setting.withDefault("below"),
+    Setting.withDescription("Where fabsh shows matching names."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("fabsh.open", Preferences.fields.open).pipe(
+    Setting.withDefault("tab"),
+    Setting.withDescription("When fabsh shows matching names."),
+    Setting.files(["user"]),
+  ),
   Setting.make("project.authority-life", Setting.DurationText).pipe(
     Setting.withDefault("520 weeks"),
     Setting.withDescription("How long a new project authority lasts."),
@@ -53,7 +74,17 @@ export const settings = Effect.gen(function* () {
     Duration.toMillis(connectWait) < 1
   )
     return yield* storage();
-  return { initial, maximum, authority, leaf, renew, ping, connectWait };
+  const { guess, place, open, waiting } = values;
+  return {
+    preferences: { guess, place, open, waiting },
+    initial,
+    maximum,
+    authority,
+    leaf,
+    renew,
+    ping,
+    connectWait,
+  };
 }).pipe(
   Effect.provide(
     SettingGroup.layer(group, { version: "0.0.0" }).pipe(Layer.provide(NodeServices.layer)),

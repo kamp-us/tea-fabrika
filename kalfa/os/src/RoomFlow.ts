@@ -13,13 +13,16 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
+import type { mentionInstaller } from "./MentionAccess.ts";
+import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Script } from "./Script.ts";
 import { Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
-import { strict } from "./TreeLedger.ts";
+import { SendDoor } from "./Tree.ts";
+import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import { installation } from "./Versions.ts";
 import { stamped } from "./Writers.ts";
@@ -34,18 +37,6 @@ export const shared = {
 };
 
 const hex = Schema.encodeSync(Schema.StringFromHex);
-// Keep the original UTF-8 names. JSON escapes lone surrogates without replacing
-// them, and "j" cannot begin a hex encoding.
-const roomName = (room: string) =>
-  Process.Name.make(
-    "rooms/" +
-      Result.getOrElse(
-        Schema.encodeResult(Schema.StringFromHex)(room),
-        () => "j" + hex(JSON.stringify(room)),
-      ),
-  );
-const stepName = (owner: typeof Process.Id.Type, alias: string) =>
-  Process.Name.make("steps/" + owner + "/" + hex(alias));
 const stream = "os/steps";
 const Decision = Schema.Struct({
   ...Route.fields,
@@ -57,6 +48,47 @@ const Decision = Schema.Struct({
   }),
 });
 const decode = Schema.decodeUnknownSync(Decision, strict);
+export function stepDecision(row: import("@kalfa/ledger").Entry) {
+  const decision = decode(row.body);
+  if (
+    row.stream !== stream ||
+    row.type !== "decision" ||
+    row.id !== keyOf(decision.send) ||
+    !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: decision.senders })
+  )
+    throw new Error("invalid step outcome");
+  return decision;
+}
+/** The first sender of the single stamped start for this room child. */
+export const roomStarter = (
+  tx: Pick<Transaction, "read" | "head">,
+  room: typeof to.Type,
+  job: Pick<typeof to.Type, "name" | "id">,
+) =>
+  Result.gen(function* () {
+    const entries = yield* rows(tx, stream);
+    let starter: Sender | undefined;
+    for (const row of entries) {
+      const decision = yield* Result.mapError(
+        Schema.decodeUnknownResult(Decision, strict)(row.body),
+        unavailableStep,
+      );
+      const { result, senders } = decision;
+      if (result._tag !== "started" || result.to.id !== job.id) continue;
+      if (
+        starter ||
+        row.type !== "decision" ||
+        row.id !== keyOf(decision.send) ||
+        !Equal.equals(decision.to, room) ||
+        !Equal.equals(result.to, { ...room, ...job }) ||
+        !Equal.equals(row.metadata.identity, { _tag: "stamped", senders })
+      )
+        return yield* Result.fail(unavailableStep());
+      starter = senders[0];
+    }
+    if (!starter) return yield* Result.fail(unavailableStep());
+    return starter;
+  });
 type Check = (tx: Transaction) => Result.Result<void, SendFailed>;
 type Choice = {
   readonly name: typeof Process.Name.Type;
@@ -66,10 +98,75 @@ type Choice = {
 class Permission extends Context.Service<Permission, Choice>()("@kalfa/os/RoomPermission") {}
 
 /** The registry supplies the expected revision. Compare it and recheck use on the same draft. */
-function protectedLedger(ledger: Ledger["Service"]) {
+function protectedLedger(
+  ledger: Ledger["Service"],
+  mentions: Installation<readonly Program.Any[]>["mentions"],
+  computer: Installation<readonly Program.Any[]>["computer"],
+  installed: Pick<ReturnType<typeof installation>, "executable">,
+  root: typeof Process.Id.Type,
+) {
   return RemoteLedger.of({
     ...ledger,
     append: (stream, id, entry, options) => {
+      // The initial claim and its installer designation are indivisible. An
+      // unbound process cannot run in the gap between two writes.
+      if (
+        entry.type === "starting" &&
+        mentions &&
+        mentions.targets.some((t) => ProcessLedger.streamOf(t.name) === stream)
+      ) {
+        const { targets, fingerprint, registerTarget } = mentions;
+        const start = Schema.decodeUnknownSync(
+          Schema.Struct({
+            process: Process.Name,
+            id: Process.Id,
+            room: Schema.String,
+            program: Schema.String,
+          }),
+        )(entry.body);
+        const matching = targets.filter(
+          (t) =>
+            t.name === start.process &&
+            t.room === start.room &&
+            Program.binding(t.program).name === start.program,
+        );
+        if (matching.length) {
+          return ledger
+            .transaction<Result.Result<Placed, Refusal>>((tx) => {
+              const expected = options?.expectedRevision;
+              const actual = tx.head(stream).revision;
+              if (expected === undefined || matching.length !== 1)
+                throw new Error("ambiguous mention target");
+              if (expected !== actual)
+                return Result.fail(new RevisionConflict({ expected, actual }));
+              const { scope, program } = matching[0]!;
+              const placed = tx.append(stream, id, {
+                ...entry,
+                metadata: { ...entry.metadata, mention: fingerprint(scope) },
+              });
+              if (Result.isFailure(placed)) return placed;
+              const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, start.process));
+              if (
+                !holder ||
+                holder.parent?.id !== root ||
+                holder.parent.process !== "root" ||
+                installed.executable(holder) !== program
+              )
+                throw new Error("wrong mention target");
+              Result.getOrThrow(
+                registerTarget(
+                  tx,
+                  computer,
+                  installed,
+                  { name: start.process, id: start.id, computer: computer.place, room: start.room },
+                  scope,
+                ),
+              );
+              return placed;
+            })
+            .pipe(Effect.flatMap(Effect.fromResult));
+        }
+      }
       if (entry.type !== "starting" || !stream.startsWith("processes/rooms/"))
         return ledger.append(stream, id, entry, options);
       return Effect.gen(function* () {
@@ -97,6 +194,7 @@ function protectedLedger(ledger: Ledger["Service"]) {
 
 interface Installation<P extends readonly Program.Any[]> {
   readonly programs: P;
+  readonly mentions?: ReturnType<typeof mentionInstaller>;
   readonly deployment?: string;
   readonly versions?: ReadonlyMap<Program.Any, string>;
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
@@ -115,6 +213,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     flow = shared,
   } = options;
   const programs = [...options.programs, flow.program];
+  const doors = standaloneDoors();
   const versions = new Map(options.versions).set(flow.program, flow.version);
   const installed = installation(programs, versions, options.deployment);
   const matches = (
@@ -180,7 +279,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
         if (holder?.id !== to.id) return false;
         const owner = holder.parent?.id;
-        return !owner || owner === root || to.name !== Script.childName(owner, slot);
+        return publicName(to.name, owner, root);
       })
       .pipe(
         Effect.mapError((cause) => failure("unavailable", cause)),
@@ -294,13 +393,8 @@ export function roomHost<P extends readonly Program.Any[]>(
       .transaction((tx) => {
         const row = Option.getOrUndefined(tx.get(stream, keyOf(send)));
         if (!row) return;
-        const decision = decode(row.body);
-        if (
-          row.type !== "decision" ||
-          !Equal.equals(decision.send, send) ||
-          !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: decision.senders })
-        )
-          throw new Error("invalid step outcome");
+        const decision = stepDecision(row);
+        if (!Equal.equals(decision.send, send)) throw new Error("invalid step outcome");
         return decision;
       })
       .pipe(
@@ -313,15 +407,25 @@ export function roomHost<P extends readonly Program.Any[]>(
     scripts: ScriptHost["Service"],
   ) {
     yield* installed.load(ledger);
-    const registry = yield* ProcessLedger.recoverOn(protectedLedger(ledger), {
-      place,
-      programs,
-      versions,
-      root,
-      sendFrom,
-      installation: installed,
-      holdOnExhaustion: (name) => name.startsWith("rooms/"),
-    }).pipe(Effect.provideService(FlowSteps, steps(scripts)));
+    const registry = yield* ProcessLedger.recoverOn(
+      protectedLedger(ledger, options.mentions, options.computer, installed, root),
+      {
+        place,
+        programs,
+        versions,
+        root,
+        guard: guardFor(
+          ledger,
+          options.computer,
+          root,
+          Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+          doors,
+        ),
+        sendFrom,
+        installation: installed,
+        holdOnExhaustion: (name) => name.startsWith("rooms/"),
+      },
+    ).pipe(Effect.provideService(FlowSteps, steps(scripts)));
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
     launch = (room) =>
       registry
@@ -381,6 +485,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   });
   return {
     programs,
+    bindDoor: doors.bind,
     matches,
     step,
     current,
@@ -397,6 +502,7 @@ export function roomHost<P extends readonly Program.Any[]>(
 export type Rooms = Pick<
   ReturnType<typeof roomHost>,
   | "programs"
+  | "bindDoor"
   | "resolveChild"
   | "executable"
   | "current"

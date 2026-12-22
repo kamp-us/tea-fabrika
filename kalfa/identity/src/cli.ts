@@ -18,6 +18,7 @@ import { Argument, Command } from "effect/cli";
 import type { Accounts } from "./Accounts.ts";
 import type {
   AccountsUnavailable,
+  AppRefused,
   ChangeRefused,
   DeviceUnavailable,
   IdentityUnavailable,
@@ -39,6 +40,11 @@ const NotAuthorizedCode = Diagnostic.make("identity/not-authorized", {
 const SiteUnavailable = Diagnostic.make("identity/site-unavailable", {
   explain:
     "The site could not answer: it could not be reached, or it asked us to slow down. Nothing was linked. Run `kalfa identity link <site>` again in a while.",
+});
+
+const AppRefusedCode = Diagnostic.make("identity/app-refused", {
+  explain:
+    "The site said no to our app itself, not to you: its device flow is off in the app's settings there, it does not know the app's client id, or it answered in a way this kalfa does not read. Nothing was linked, and running the link again does not help until whoever runs the app fixes it. The hint says what to fix.",
 });
 
 const LinkRefused = Diagnostic.make("identity/link-refused", {
@@ -65,6 +71,7 @@ export const codes: ReadonlyArray<Diagnostic.Declared> = [
   UnknownSite,
   NotAuthorizedCode,
   SiteUnavailable,
+  AppRefusedCode,
   LinkRefused,
   DeviceUnavailableCode,
   Unavailable,
@@ -106,12 +113,37 @@ const refusedHint = (site: Site, reason: ChangeRefused["reason"]): string => {
   }
 };
 
+/** The message and hint for each reason a site refuses our app: each hint names what whoever runs the app fixes. */
+const appRefusedWords = (
+  site: Site,
+  reason: AppRefused["reason"],
+): readonly [message: string, hint: string] => {
+  switch (reason) {
+    case "switchedOff":
+      return [
+        `${site} has device flow switched off for our app.`,
+        `Ask whoever runs our app on ${site} to turn on device flow in its settings. Then run ${again(site)} again.`,
+      ];
+    case "unknownApp":
+      return [
+        `${site} does not know our app by the client id this kalfa runs with.`,
+        `Ask whoever set up this kalfa to check that its client id for ${site} matches the one in the app's settings. Then run ${again(site)} again.`,
+      ];
+    case "unexpected":
+      return [
+        `${site} answered in a way this kalfa does not read.`,
+        `Update kalfa and run ${again(site)} again; if it says the same, report it with the time it happened.`,
+      ];
+  }
+};
+
 /** One error report for each failure `link` names. */
 const reportFailure = (
   site: Site,
   failure:
     | NotAuthorized
     | AccountsUnavailable
+    | AppRefused
     | ChangeRefused
     | DeviceUnavailable
     | IdentityUnavailable,
@@ -144,6 +176,8 @@ const reportFailure = (
             `${site} asked us to slow down.`,
             `Wait a few minutes, then run ${again(site)} again.`,
           );
+    case "AppRefused":
+      return error(AppRefusedCode, ...appRefusedWords(site, failure.reason));
     case "ChangeRefused":
       return error(
         LinkRefused,
@@ -209,6 +243,7 @@ const linkCommand = (sites: ReadonlyMap<Site, Layer.Layer<Accounts>>) =>
           Effect.catchTags({
             NotAuthorized: (failure) => reportFailure(name, failure),
             AccountsUnavailable: (failure) => reportFailure(name, failure),
+            AppRefused: (failure) => reportFailure(name, failure),
             ChangeRefused: (failure) => reportFailure(name, failure),
             DeviceUnavailable: (failure) => reportFailure(name, failure),
             IdentityUnavailable: (failure) => reportFailure(name, failure),
