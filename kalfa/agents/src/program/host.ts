@@ -1,4 +1,4 @@
-import type { AgentId } from "@kalfa/identity";
+import { type AgentId, Sender } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
 import { type Program, Tool } from "@kalfa/program";
 import * as ProgramMcp from "@kalfa/program/mcp";
@@ -44,6 +44,7 @@ type Delivery = {
 type Required<A> = Effect.Effect<A, NoSession | AgentsUnavailable>;
 type Message = { readonly _tag: "ended"; readonly data: typeof Prompt.answer.Type };
 interface Host<D extends Program.Declaration, S> {
+  readonly contributors?: (origin: Origin) => Required<readonly Sender[]>;
   /** Authenticate the original delivery, including on an empty wake. */
   readonly lookup: (input: Delivery) => Required<Delivery & Origin>;
   /** Recheck current authority for this action. Start also checks spend. */
@@ -187,6 +188,84 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!live.session) return { _tag: "opening" } as const;
     if (!live.turn) return { _tag: "idle" } as const;
     return live.questions.size ? ({ _tag: "asking" } as const) : ({ _tag: "turn" } as const);
+  }, hidden);
+
+  // A private copy belongs to one admitted, still pending turn. The receiver
+  // rechecks the live handle in its synchronous commit after the book reads.
+  const recipient = Effect.fnUntraced(
+    function* (reference: string) {
+      if (!host.contributors) return;
+      const issued = yield* log.issued(reference);
+      const b = yield* log.binding(issued.start, reference);
+      if (
+        b._tag !== "prompt" ||
+        b.request._tag !== "prompt" ||
+        !b.request.script ||
+        !(yield* log.dispatched(reference)) ||
+        (yield* log.savedReply(reference))
+      )
+        return;
+      const args = yield* checked(b);
+      const { script } = b.request;
+      const { start, work, caller, turn, delivery } = b;
+      const live = starts.get(start)?.workers.get(key(b));
+      const session = yield* log.session(b);
+      if (!session || !live) return;
+      const { pending } = yield* read(book, session);
+      const expected = yield* checkWork(() => verify(b, "turn"))({
+        operation: "session",
+        id: session,
+      });
+      if (
+        !pending ||
+        pending.turn !== turn ||
+        pending.caller !== expected.caller ||
+        pending.job !== expected.job ||
+        pending.text !== b.request.text ||
+        !Equal.equals(script.senders, yield* host.contributors(b)) ||
+        (yield* agents.closed(session))
+      )
+        return;
+      const active = () =>
+        !retired.has(start) && !live.closed && live.session === session && live.turn === turn;
+      if (!active()) return;
+      const agent = Sender.cases.agent.make({
+        id: work.agent,
+        actsFor: args.human,
+        name: args.name,
+      });
+      return {
+        active,
+        value: {
+          ...script,
+          agent,
+          requester: work.starter,
+          project: args.project,
+          room: work.room,
+          role: work.role,
+          job: work.job,
+          start,
+          reference,
+          delivery,
+          session,
+          turn,
+          caller,
+        },
+      };
+    },
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(undefined),
+    ),
+    hidden,
+  );
+
+  const take = Effect.fnUntraced(function* <A, E>(
+    reference: string,
+    inbox: (reference: string, session: string, turn: string) => Effect.Effect<A, E>,
+  ) {
+    const current = yield* recipient(reference);
+    if (!current?.active()) return;
+    return yield* inbox(reference, current.value.session, current.value.turn);
   }, hidden);
 
   const ended = Effect.fnUntraced(function* (b: Binding) {
@@ -576,5 +655,5 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       );
     }),
   });
-  return { provider, state, reopen, deliver, issue: log.issue };
+  return { provider, state, recipient, take, reopen, deliver, issue: log.issue };
 });

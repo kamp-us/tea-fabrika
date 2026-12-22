@@ -27,6 +27,7 @@ import { Choice, Switch, localRoom, previous, selected } from "./Profile.ts";
 import { fingerprint } from "./RoutingLedger.ts";
 import { resolve, search } from "./Selection.ts";
 import { authenticate, failure, type SendFailed } from "./Send.ts";
+import { installShares } from "./Shares.ts";
 import { SendDoor, type Tree } from "./Tree.ts";
 import { strict, rows } from "./TreeLedger.ts";
 
@@ -37,7 +38,7 @@ export interface Local {
     | undefined;
   readonly shell?: Fabsh;
 }
-interface Host extends Local {
+export interface Host extends Local {
   readonly ledger: Ledger["Service"];
   readonly computer: typeof Computer.cases.personal.Type;
   readonly prepared: Prepared;
@@ -253,5 +254,10 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
       );
     return saved;
   });
-  return { files: { save, remove, read, diagnostics, offers, choose }, door, select };
+  return {
+    ...installShares(host, recover),
+    files: { save, remove, read, diagnostics, offers, choose },
+    door,
+    select,
+  };
 });

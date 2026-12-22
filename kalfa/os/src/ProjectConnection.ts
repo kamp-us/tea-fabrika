@@ -5,6 +5,8 @@ import { Process } from "@kalfa/program";
 import { ConnectWait } from "@kalfa/transport";
 import { Console, Effect } from "effect";
 
+import type { Link } from "./Connection.ts";
+import type { installFiles } from "./Files.ts";
 import { settings } from "./HostSettings.ts";
 import { localHome, openPersonal } from "./Personal.ts";
 import type { Personal } from "./Preparation.ts";
@@ -64,7 +66,11 @@ export function up(args: readonly string[]) {
   NodeRuntime.runMain(program, { disableErrorReporting: true });
 }
 
-export function connection(local: Personal, calls: ReturnType<typeof routing>) {
+export function connection(
+  local: Personal,
+  calls: ReturnType<typeof routing>,
+  shares: (link: Link) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["shares"]>,
+) {
   const connect = Effect.fnUntraced(function* (input?: string) {
     const config = yield* settings;
     const link = yield* once(local, input, dial(config.connectWait)).pipe(
@@ -73,7 +79,16 @@ export function connection(local: Personal, calls: ReturnType<typeof routing>) {
     // Only the worker can pull mail or acknowledge a saved call.
     const { binding, submit, file, serve } = link;
     const remote = calls.remote(link);
-    return { binding, submit, file, serve, sync: calls.sync(link), remote, posts: remote.posts };
+    return {
+      binding,
+      submit,
+      file,
+      serve,
+      shares: shares(link),
+      sync: calls.sync(link),
+      remote,
+      posts: remote.posts,
+    };
   });
   const serve = Effect.fnUntraced(function* (
     input: string | undefined,
