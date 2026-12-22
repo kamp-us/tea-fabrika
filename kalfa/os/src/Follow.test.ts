@@ -21,10 +21,11 @@ import { version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { decisions, setup as roomFlow } from "./RoomFlow.test-support.ts";
 import { message, review, send, setup, stream, success } from "./ScriptOrder.test-support.ts";
-import { id, read, wrap } from "./Send.test-support.ts";
+import { id, lab, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
+import { installation } from "./Versions.ts";
 
 const tick = TestClock.adjust(
   Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck,
@@ -784,6 +785,52 @@ it.effect.prop(
           _tag: cut === applied.position ? "opened" : "finished",
           steps: [{ activity: "ended", ending: { _tag: "ending", name: "done" } }],
         });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J9 a follow hears its job's end after a late release of the name's earlier job",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const program = Program.make("worker");
+      const f = yield* lab(draw, [program]);
+      const start = Effect.fnUntraced(function* () {
+        const job = yield* f.start("public", "worker", version(1));
+        yield* f.runner.append(stream(job.to), EntryId.make("opened:1"), {
+          type: "opened",
+          body: { record: { _tag: "opened", count: 1, id: "first" } },
+        });
+        return job;
+      });
+      const old = yield* start();
+      yield* f.fact({ _tag: "taken_over", pid: old.pid });
+      const job = yield* start();
+      const { follow } = commands(
+        f.runner,
+        { project: f.project, place: f.computer },
+        [f.guest],
+        [program],
+        f.root,
+        undefined,
+        undefined,
+        installation([program], new Map([[program, version(1)]])).executable,
+      );
+      const ask = (request: typeof Program.FollowRequest.Type) =>
+        Effect.map(f.run(follow(request)), picture);
+      const q = requests(job.to);
+      const first = yield* ask(q.open);
+      yield* f.fact({ _tag: "released", process: f.name, id: old.to.id });
+      const later = yield* ask(q.next(first.through));
+      expect(later).toMatchObject({ _tag: "updated", steps: [{ activity: "idle" }], changes: [] });
+      const reason = { _tag: "normal" };
+      yield* f.fact({ _tag: "exited", pid: job.pid, reason });
+      expect(yield* ask(q.next(later.through))).toMatchObject({
+        _tag: "finished",
+        steps: [{ activity: "ended" }],
+        changes: [{ _tag: "event", source: job.to.id, event: { _tag: "ended", reason } }],
+      });
     }).pipe(Effect.scoped),
   depth,
 );

@@ -218,6 +218,76 @@ it.effect.prop(
   { arbitrary: { runs: 12 } },
 );
 
+for (const role of [undefined, "flow"] as const)
+  it.effect.prop(
+    "S7 a late release of an earlier job never hides or gives the end of the next one: " +
+      (role ?? "plain"),
+    { n: between(1, 999) },
+    ({ n }) =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        const program: Program.Any = Program.make("task");
+        const place = Process.Place.make("test");
+        const name = Process.Name.make("late" + n);
+        const read = (id: typeof Process.Id.Type) =>
+          ledger
+            .transaction((tx) => ({
+              read: ProcessLedger.publications(tx, { name, id, version: "v1", program }),
+            }))
+            .pipe(
+              Effect.flatMap((snapshot) => snapshot.read),
+              Effect.map((view) =>
+                Option.getOrThrow(view).events.map((e) => [e.position, e.event] as const),
+              ),
+            );
+        const append = Effect.fnUntraced(function* (
+          tag: string,
+          key: string,
+          data: Schema.JsonObject,
+        ) {
+          const { position } = yield* ledger.append(
+            ProcessLedger.streamOf(name),
+            EntryId.make(tag + ":" + key),
+            { type: tag, body: { _tag: tag, ...data } },
+          );
+          return position;
+        });
+        const start = Effect.fnUntraced(function* (pid: string) {
+          const id = Process.Id.make(crypto.randomUUID());
+          const life = { process: name, id, journal: name + "#" + id, program: "task", place };
+          yield* append("starting", id, {
+            ...life,
+            version: "v1",
+            shutdown: 1,
+            request: JSON.stringify(["app", pid]),
+            ...(role ? { role } : {}),
+          });
+          yield* ledger.append("journal/" + life.journal, EntryId.make("opened:1"), {
+            type: "opened",
+            body: { record: { _tag: "opened", count: 1, id: "first" } },
+          });
+          yield* append("started", pid, { ...life, pid });
+          return id;
+        });
+        const old = yield* start("old");
+        yield* append("taken_over", "old", { pid: "old" });
+        expect(yield* read(old)).toEqual([]);
+        const next = yield* start("next");
+        expect(yield* read(next), "started").toEqual([]);
+        yield* append("released", old, { id: old, process: name });
+        expect(yield* read(next), "the old job is released").toEqual([]);
+        const reason = { _tag: "normal" };
+        const exited = yield* append("exited", "next", { pid: "next", reason });
+        const ended = { _tag: "ended", reason };
+        expect(yield* read(next), "exited").toEqual(role ? [] : [[exited, ended]]);
+        const released = yield* append("released", next, { id: next, process: name });
+        expect(yield* read(next), "released").toEqual([[role ? released : exited, ended]]);
+        // A takeover is not an ending.
+        expect(yield* read(old)).toEqual([]);
+      }).pipe(Effect.provide(Memory.layer()), Effect.scoped),
+    { arbitrary: { runs: 12 } },
+  );
+
 /** One entry for each step, in start order: a plain step, or a flow with this many plain steps of its own. */
 const trees: Arbitrary.Arbitrary<Tree> = Arbitrary.all({
   count: between(0, 3),
