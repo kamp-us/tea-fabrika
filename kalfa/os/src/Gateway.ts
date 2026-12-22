@@ -476,12 +476,26 @@ export const projectHost = Effect.fnUntraced(function* (
           const lacking = lackingOf(result.fault);
           if (op.reasons && Option.isSome(lacking))
             return { _tag: "launchRefused", lacking: lacking.value };
+          if (op.waits)
+            return {
+              _tag: "launchRefused",
+              reason: ["denied", "ended", "unauthenticated"].includes(result.fault.code)
+                ? "denied"
+                : "invalid",
+            };
           return yield* failure("invalid");
         }
+        if (op.waits) {
+          const selections = manager.picked(line.id);
+          if (selections && (result._tag === "local" || result._tag === "pending"))
+            return { _tag: result._tag, selections };
+          // The room's flow is not the one this launch was prepared for.
+          if (result._tag === "confirmationRequired")
+            return { _tag: "launchRefused", reason: "changed" };
+        }
         if (result._tag !== "dispatch") {
-          if (result._tag === "accepted" || result._tag === "ending" || result._tag === "ended")
-            return yield* failure("invalid");
-          return result;
+          if (result._tag === "local" || result._tag === "confirmationRequired") return result;
+          return result._tag === "pending" ? { _tag: "pending" } : yield* failure("invalid");
         }
         const { source, ...checked } = yield* Schema.decodeUnknownEffect(
           Request,

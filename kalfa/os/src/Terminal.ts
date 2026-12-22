@@ -71,6 +71,7 @@ type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
       | "resolve"
       | "starts"
       | "restarts"
+      | "waiting"
     >
   >;
 type Bound = Pick<Prompt, "line" | "postId"> &
@@ -148,7 +149,7 @@ function occurrences(pin: Read, update: Update): Row[] {
   return rows;
 }
 
-function requests({ local, team, jobs, available }: Snapshot) {
+function requests({ local, team, jobs, available, unsent = [] }: Snapshot) {
   const entry = (where: string) => (item: Snapshot["team"][number]) => {
     const { send, source, receipt, work, outcome, name, operation } = item;
     const placed = Match.valueTags(receipt, {
@@ -231,6 +232,7 @@ function requests({ local, team, jobs, available }: Snapshot) {
     }),
   );
   return [
+    ...unsent.map(({ id, source, detail }) => ({ id, text: source, source, detail: [detail] })),
     ...local.map(entry("Local pending")),
     ...team.map(entry("Team")),
     ...(!team.length
@@ -347,12 +349,32 @@ export const inTerminal = Effect.fnUntraced(function* (
     issuer,
     inspect,
     starts,
+    waiting,
     refresh: project,
     followJobs,
   } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<boolean>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const questionChanges = yield* Queue.sliding<void>(1);
+  // These lines come from this computer, so they show with no connection too.
+  const waitingRows = waiting
+    ? Stream.concat(Stream.succeed(undefined), Stream.tick(recheck)).pipe(
+        Stream.mapEffect(() =>
+          waiting.pipe(Effect.catchTag("SendFailed", () => Effect.succeed([]))),
+        ),
+        Stream.flattenIterable,
+        Stream.mapEffect((line) =>
+          Effect.map(Clock.currentTimeMillis, (at): Row => ({
+            ...line,
+            _tag: "request",
+            project: pin.project,
+            room: pin.room,
+            at,
+            reader: identity(pin),
+          })),
+        ),
+      )
+    : Stream.empty;
   // Each merge can hold one more update back, so the updates pass only one.
   const signals = Stream.merge(
     Stream.map(updates, (update) => ({ update, recheck: true })),
@@ -547,7 +569,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     );
     return yield* runWithCompletion(
       { ...options, finalRead: refreshRows(undefined, true) },
-      Stream.concat(Stream.fromIterable(initial), personal),
+      Stream.merge(Stream.concat(Stream.fromIterable(initial), personal), waitingRows),
     );
   }
   // A temporary interruption after the pin leaves the editor available.
@@ -811,7 +833,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         ),
       ),
     },
-    producer,
+    Stream.merge(producer, waitingRows),
   );
 }, Effect.scoped);
 

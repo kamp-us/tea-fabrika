@@ -306,13 +306,15 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   };
-  /** The first of these project names that a script cannot count on, and why. */
+  /** The first of these project names that a script cannot count on, why, and the room of the process that has it. */
   const unsupplied = (names: readonly (typeof Process.Name.Type)[]) =>
     ledger
       .transaction((tx) => {
         for (const name of names) {
           const why = summoned(tx, { computer: options.computer, root }, name);
-          if (why !== "ready") return { name, why };
+          if (why === "ready") continue;
+          const room = Result.getOrThrow(ProcessLedger.registration(tx, name)).holder?.room;
+          return { lacking: { name, why }, ...(room === undefined ? {} : { room }) };
         }
         return undefined;
       })

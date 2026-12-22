@@ -1,11 +1,15 @@
 import { stripVTControlCharacters } from "node:util";
 
 import { expect, it } from "@effect/vitest";
+import { ProjectId } from "@kalfa/identity";
+import { Process } from "@kalfa/program";
 import { InboxLedger } from "@kalfa/program/ledger";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Offer, type Reply } from "./ApprovalWire.ts";
 import { depth, fields, service, world, type World } from "./RestartOffer.test-support.ts";
+import { roomRestarts } from "./RoomRestarts.ts";
 import { quiet, until } from "./StartActs.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
@@ -52,9 +56,9 @@ it.effect.prop(
       yield* s.see("public> @tracker restart");
       yield* quiet;
       // Enter answers only a question that is on the screen now.
-      yield* s.send(enter);
-      // The prompt asks the project over its connection first, and a busy machine takes its time.
+      // One that comes before the prompt has checked it opens nothing, so a person presses it again.
       for (let i = 0; i < 40 && s.opened.length === 0; i++) {
+        yield* s.send(enter);
         yield* quiet;
         yield* TestClock.adjust("1 second");
       }
@@ -78,6 +82,33 @@ it.effect.prop(
       expect(yield* f.rows).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
+);
+
+// Plant: keep a busy answer as "this project knows no such question".
+it.effect("M12 one busy answer hides the question for that look alone", () =>
+  Effect.gen(function* () {
+    const offer = Offer.make({
+      project: ProjectId.make("p"),
+      computer: Process.Place.make("c"),
+      name: service,
+      id: Process.Id.make("00000000-0000-4000-8000-000000000000"),
+      failed: Process.Pid.make("f"),
+      since: 0,
+    });
+    const good: Reply = { _tag: "restarts", name: "p", offers: [offer] };
+    let asked = 0;
+    const make = roomRestarts(
+      () => Effect.sync((): Reply => (asked++ === 0 ? { _tag: "busy" } : good)),
+      () => Effect.void,
+      yield* Effect.scope,
+    );
+    const link = { exchange: () => Effect.succeed(good) } as unknown as Parameters<typeof make>[1];
+    const remote = {} as unknown as Parameters<typeof make>[2];
+    const { restarts } = make({}, link, remote, () => {});
+    const seen: number[] = [];
+    for (let look = 0; look < 4; look++) seen.push((yield* restarts!.waiting).length);
+    expect(seen).toEqual([0, 1, 1, 1]);
+  }).pipe(Effect.scoped),
 );
 
 // Plant: draw the rows from the held facts and not from what the host can approve.

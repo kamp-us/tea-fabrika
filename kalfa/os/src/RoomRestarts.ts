@@ -39,6 +39,8 @@ export const roomRestarts = (
       if (!away(first.failure)) answers.set(key, false);
       return undefined;
     }
+    // A project that could not read its ledger just then is asked anew at the next look.
+    if (first.success._tag === "busy") return undefined;
     answers.set(key, first.success._tag === "restarts");
     return first.success._tag === "restarts" ? first.success : undefined;
   });

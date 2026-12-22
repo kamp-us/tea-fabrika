@@ -133,15 +133,11 @@ it.prop(
           items: [
             {
               name: { text: "ticket" },
-              source: { _tag: "type", program: { text: "land" }, field: { text: "ticket" } },
+              type: { program: { text: "land" }, field: { text: "ticket" } },
             },
             {
               name: { text: "age" },
-              source: {
-                _tag: "default",
-                actor: { text: "config" },
-                field: { text: "reviewMaxAge" },
-              },
+              default: { actor: { text: "config" }, field: { text: "reviewMaxAge" } },
             },
             { name: { text: "inferred" } },
           ],

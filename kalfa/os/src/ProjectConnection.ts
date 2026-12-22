@@ -123,6 +123,6 @@ export function connection(
       calls,
     ).pipe(Effect.provide(ConnectWait.layer(config.connectWait)));
   });
-  const { send, status, mount, door } = calls;
-  return { send, status, mount, door, join, connect, run: serve };
+  const { send, status, mount, door, requests } = calls;
+  return { send, status, mount, door, requests, join, connect, run: serve };
 }

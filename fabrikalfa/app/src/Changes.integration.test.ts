@@ -1353,7 +1353,14 @@ it.effect.prop(
       const app = yield* f.open("caller");
       app.starting();
       const { target, pushed } = yield* proposeOne(f, app, job, first);
-      yield* looked(app);
+      yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => app.looks() > 0 }).pipe(
+        Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no look came") }),
+      );
+      yield* Effect.sleep(Duration.times(poll, 8));
+      // It waits for the process's own facts, so time alone brings no further look.
+      const looks = app.looks();
+      yield* Effect.sleep(Duration.times(poll, 8));
+      expect(app.looks()).toBe(looks);
       expect(f.writes()).toBe(0);
       expect(yield* app.events(target, 0)).toEqual([]);
       app.starting(false);

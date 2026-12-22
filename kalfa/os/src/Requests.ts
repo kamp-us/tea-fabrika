@@ -86,6 +86,12 @@ export const Snapshot = Schema.Struct({
   team: Schema.Array(Item),
   jobs: Schema.Array(Job),
   available: Schema.Boolean,
+  /** Launches that never left the asker's own computer. Only that computer adds them. */
+  unsent: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ id: Schema.String, source: Schema.String, detail: Schema.String }),
+    ),
+  ),
 });
 export type Snapshot = typeof Snapshot.Type;
 type Computer = Parameters<typeof authenticate>[2];

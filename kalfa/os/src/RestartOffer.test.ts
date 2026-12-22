@@ -290,6 +290,33 @@ it.effect.prop(
   depth,
 );
 
+// Plant: take the first approval that names the last life.
+it.effect.prop(
+  "M6 a request that names no failure meets the newest attempt, also before its life begins",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const { member, owner } = f.people;
+      yield* f.exhaust;
+      yield* f.approve(member, "r1");
+      yield* f.reaches("ended", 2);
+      // The project's computer stops, so the second approval waits for its life.
+      yield* f.now.at.close;
+      yield* f.approve(owner, "r2");
+      const all = (yield* f.rows).map(fields);
+      expect(all).toHaveLength(2);
+      expect(all[1]!.failed).toBe(all[0]!.next);
+      expect(yield* f.ask(member, "r3")).toMatchObject({
+        _tag: "restarted",
+        next: all[1]!.next,
+        mine: false,
+      });
+      expect(yield* f.rows).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plant: approve a process whose build is not installed.
 it.effect.prop(
   "M7 the same process comes back on the same build, with its journal, its pause, its mail and its one send",

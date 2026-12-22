@@ -95,7 +95,7 @@ const callTypes = (
   >();
   expectTypeOf<Parameters<Service["transaction"]>["length"]>().toEqualTypeOf<1>();
   expectTypeOf<Parameters<Service["transaction"]>[0]>().parameters.toEqualTypeOf<
-    [tx: Ledger.Transaction]
+    [tx: Ledger.Transaction, prefix?: Ledger.Prefix | undefined]
   >();
   expectTypeOf<Parameters<Service["append"]>>().toEqualTypeOf<
     [stream: string, id: EntryId, entry: NewEntry, options?: Ledger.AppendOptions | undefined]

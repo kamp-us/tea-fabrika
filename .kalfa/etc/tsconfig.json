@@ -1,0 +1,6 @@
+{
+  "extends": "@kalfa/quality/tsconfig",
+  "compilerOptions": { "erasableSyntaxOnly": true },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules"]
+}

@@ -420,9 +420,9 @@ started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
 **Waiting request**:
-In the design, a request the sending **computer** saves privately for the asker to see and cancel until dispatch.
-A launch reserves no **name** until the start is recorded, and a waiting **typed input** keeps the target
-**id** and any **question** it answers.
+A request the sending **computer** saves privately for the asker to see and cancel until dispatch.
+A launch reserves no **name** until the start is recorded. In the design, a waiting **typed input** keeps the
+target **id** and any **question** it answers.
 _Avoid_: Draft, retry, waiting press
 
 **Waiting summon**:

@@ -94,7 +94,10 @@ const find = (tx: Transaction, host: Computer, asked: Asked, request: EntryId): 
   const { start, last } = found;
   const named = saved.find((row) => row.id === id && keyOf(start, row.failed) === asked.offer);
   if (named) return { _tag: "attempt", row: named };
-  const given = saved.find((row) => row.id === id && (row.failed === last || row.next === last));
+  // The approval of the last life comes after the one that gave that life.
+  const given = saved.findLast(
+    (row) => row.id === id && (row.failed === last || row.next === last),
+  );
   const open = offerOf(tx, host, name, id);
   if (open && given?.failed !== last)
     return asked.offer === undefined || asked.offer === keyOf(start, last)
