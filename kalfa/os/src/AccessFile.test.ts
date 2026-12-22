@@ -100,6 +100,31 @@ function faultsOf(rows: readonly Row[]) {
       "x.id",
       /no space, slash, backslash or quote/u,
     ],
+    "a room with an empty path": [
+      more(...room("x", ""), ["x.f", "follows = true"]),
+      "x.path",
+      /room \d+: A room needs a path/u,
+    ],
+    "a key that every object has": [
+      more(...room("x", "/public/x"), ["x.f", "constructor = true"]),
+      "x.f",
+      /no such key/u,
+    ],
+    "a room that is no table": [
+      after("repository", { key: "x", text: "rooms = [3]" }).filter(
+        ({ key }) => !key.startsWith("room"),
+      ),
+      "x",
+      /room 1: A room is a table/u,
+    ],
+    "a wrong room in a file for a newer kalfa": [
+      [
+        { key: "v", text: 'kalfa-version = "9.0.0"' },
+        ...more(...room("x", "/users/x"), ["x.f", "follows = true"]),
+      ],
+      "v",
+      /9\.0\.0/u,
+    ],
     "a missing list": [
       more(...room("x", "/public/x"), ["x.read", "read = []"], ["x.write", "write = []"]),
       "x",
@@ -234,7 +259,7 @@ it.effect.prop(
       expect(good.rooms.map(({ id }) => id)).toEqual(plan.rooms.map(({ id }) => id));
       expect(good.repository).toBe(repository);
       const cases = Object.entries(faultsOf(rows));
-      expect(cases).toHaveLength(34);
+      expect(cases).toHaveLength(38);
       for (const [label, [changed, key, why]] of cases) {
         const answer = yield* read(textOf(changed));
         expect(Result.isFailure(answer), label).toBe(true);

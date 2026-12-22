@@ -286,6 +286,23 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+it.effect.prop(
+  "F5 property: beside a saved approval, a copy that is gone stops the open and names its commit",
+  { files: Arbitrary.schema(Files) },
+  Effect.fnUntraced(function* ({ files }) {
+    const f = yield* lab;
+    yield* f.put(files);
+    const approved = yield* earlier(f);
+    for (const gone of ["", "/start.fab", "/kalfa.toml", "/repository.git"]) {
+      yield* configure(f.home, f.folder, f.ledger, approved);
+      expect((yield* f.get)?.approved).toEqual(approved);
+      yield* Effect.promise(() => fs.rm(join(f.folder, ".kalfa" + gone), { recursive: true }));
+      expect(reasonOf(yield* Effect.result(f.get)), gone).toBe(lines.otherCopy(approved.revision));
+    }
+  }, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
+
 // Fixed: the exact words are the point, and there is one of each. The other laws take them from the file.
 it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
