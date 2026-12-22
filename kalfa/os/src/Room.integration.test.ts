@@ -297,6 +297,10 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     await unlink(slow);
     quick(here, "second to first");
     expect((await lstat(join(install, "slowed"))).isFile()).toBe(true);
+    // At their own pace the timers also start the receivers' own work, which shares the connection with a post.
+    const usual: number[] = [];
+    for (const n of names.slice(0, 5)) usual.push(await post(tabs, "usual " + n));
+    quick(usual, "at the usual pace");
 
     // The project restarts under them, then a receiver. Once each has answered one post, the next are as quick.
     await project.stop();
