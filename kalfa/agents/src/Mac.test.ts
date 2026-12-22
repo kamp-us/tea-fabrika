@@ -396,7 +396,7 @@ it.effect.prop(
       yield* until(() => f.replies.length >= 2);
       expect(f.replies[1]).toEqual(original);
       const rows = yield* all(local);
-      yield* f.host.provider.retire(origin.start);
+      yield* f.host.provider.retire(origin.start, "kill");
       expect(f.p.released).toEqual([f.place.folder.path]);
       const opened = rows.find((r) => r.type === "opened")!;
       const id = SessionId.make(opened.stream.slice("session/".length));
@@ -767,7 +767,7 @@ it.effect.prop(
       const receipt = yield* f.finish();
       expect(receipt?.outcome).toBe("ended");
       const ref = receipt!.reference;
-      yield* f.host.provider.retire(f.origin.start);
+      yield* f.host.provider.retire(f.origin.start, "kill");
       const next = peer(draw.n, [
         { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
         {},

@@ -32,6 +32,9 @@ const taken = Effect.fnUntraced(function* (f: World, job: Job, count: number) {
 });
 /** Wait until the job's calls reach `total`, or answer how it failed to: its end, or no movement at all. */
 const answered = (f: World, total: number) => reached(f, f.called(total), "answered");
+/** The number an input carries. */
+const numberIn = (message: Schema.Json) =>
+  (message as { readonly data?: { readonly n?: number } }).data?.n;
 const numbers = (f: World) => f.calls.map((call) => call.n);
 /** Every step of the job started, and both nested scripts' own. */
 const settled = Effect.fnUntraced(function* (f: World, job: Job) {
@@ -180,7 +183,10 @@ it.effect.prop(
           const f = yield* world(draw, {
             ...waits,
             guarded,
-            beforeDispatch: () => point("send"),
+            // The nested leaf's sends are the two of the guest's message: the job may pass the owner's next one on between them. The direct
+            // leaf sends it once, so its second send is the owner's.
+            beforeDispatch: (_to, message) =>
+              leaf === "p1" || numberIn(message) === 2 ? point("send") : Effect.void,
             afterVerify: () => point("check"),
           });
           const own = yield* shared(f);

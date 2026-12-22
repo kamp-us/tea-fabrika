@@ -25,6 +25,7 @@ interface Options {
  * Follows the `deliver` program's requests on this app's change host, and answers each one as its own asker, once what it saw last is not
  * so any more. `QueueHosts` is taken here and not by `services`: what runs a project's programs hands them all it was itself given, and
  * no program may reach the host's queue.
+ * The hosts it takes must outlive each runner opened on it.
  */
 export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,

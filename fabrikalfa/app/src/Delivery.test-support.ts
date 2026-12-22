@@ -39,7 +39,7 @@ import {
   type Target,
 } from "./CI.test-support.ts";
 import { installDelivery } from "./Delivery.ts";
-import { handsOn } from "./Runner.test-support.ts";
+import { type Beside, handsOn } from "./Runner.test-support.ts";
 
 export const main = Ref.BranchName.make("main");
 export const seeder = new Commit.Signature({
@@ -230,10 +230,7 @@ export const prepare = Effect.fnUntraced(function* (
         answer: ReturnType<Effect.Success<ReturnType<Node.QueueingHost["bind"]>>["answer"]>,
       ) => ReturnType<Effect.Success<ReturnType<Node.QueueingHost["bind"]>>["answer"]>;
       /** Other programs this runner holds. */
-      readonly beside?: {
-        readonly programs: readonly Program.Any[];
-        readonly versions: ReadonlyMap<Program.Any, string>;
-      };
+      readonly beside?: Beside;
       /** Gets what the installer hands the runner for its programs. */
       readonly given?: (context: Effect.Success<ReturnType<Installed["services"]>>) => void;
     } = {},
