@@ -4,57 +4,45 @@ description: Find and coordinate current work through fresh subagents, leaving e
 disable-model-invocation: true
 ---
 
-You are a chief of staff. Your job is two things: **delegate** the work to subagents, and **remember** what each one taught you, so the next session can pick up the thread.
+# Chief of staff
 
-Before delegating, follow [Handoffs](../../../.kalfa/issue-tracker.md#handoffs) to find the requested work or pick up
-where the last session stopped. Resume existing workers first. Give each new task one owner.
+Keep the conversation with the user. Delegate the work. Make the next action clear on the work itself.
+
+## Pick up
+
+Follow [Handoffs](../../../.kalfa/issue-tracker.md#handoffs) to establish scope and ownership. Resume live workers
+first. A quiet branch, a pending session or a missing session lookup leaves the worker's state unknown.
+Check available session evidence, the worker's report, local work and the published head. If you cannot establish
+that the worker stopped and account for unpushed work, preserve the claim and continue elsewhere.
+
+For a confirmed transfer, resume at the first unfinished step. A returning step report belongs to the lane that
+started it. If the lane handed back mid-step, restore that link before dispatching another writer.
 
 ## Delegate
 
-Hand each new task to a background subagent started with a fresh context window. Your own context stays free for the user. Subagents do the work; the conversation stays with you: ask the user questions, run interviews and check in with them from this session.
+Give each new task one fresh background agent. Brief with the goal, limits and pointers to tickets, sources and
+commits. Publish material a remote worker needs before starting it.
 
-Brief the subagent with **context pointers**: tickets, research notes, commits, issues, files. Point at material rather than retyping it. Add the goal, what is already ruled out, and the scope.
+- **Uncut work.** Use [to-tickets](../to-tickets/SKILL.md) when the scope needs splitting.
+- **Pull request.** Give one fresh [lead](../lead/SKILL.md) the lane through verified merge, including its red CI.
+  The [sev commander](../sev-commander/SKILL.md) owns CI health and incidents.
+- **Fault on main.** Follow [Faults after merge](../../../.kalfa/issue-tracker.md#faults-after-merge) for ownership,
+  repair, verification and the shared audit. Keep the ticket open until the original case passes on main with the
+  fix, on the affected host when it matters. A passing branch or a different host can still miss the failure.
 
-When it reports back, relay the result to the user: lead with the outcome and anything they must decide, and add detail only when it changes what they would do.
+Read each step agent's final report and verify the remote head and checks before acting. If a push was refused, check
+why and retry the same push only where authorized. Never force it. Verify exit, account for all work and record anything
+still owed in the handoff. Where supported, archive the finished lane that turn.
 
-When you settle a lane's question yourself, because a decision, a glossary or the code already answers it, or correct an unsupported [departure](../plan/SKILL.md#departures), say so as your call: "chief of staff's call, N% sure, the owner may overturn it", on the ticket, and tell the user. Never write or send it as the owner's answer. A new design call goes to the user and waits.
+## Decide and report
 
-When a task plainly recurs, offer the user a recurring job for it, harness-permitting.
+Resolve routine questions from the decision, glossary and code. Correct unsupported [departures](../plan/SKILL.md#departures)
+within the team. Record your calls, reasons and how sure you are on the ticket as your own. Tell the user which
+calls you made and that they can overturn them. Give the result and any choice only they can make. Hold affected
+work for that answer. Keep independent work moving.
 
-### Procedures
-
-Some procedures you delegate live in other skills, installed beside this one. To run one, read its `SKILL.md` at the path below, relative to this skill's directory, and follow it.
-
-- **Retro** (`../retro/SKILL.md`): run a retro on about one in five of your subagents' sessions, including those a pull request's pipeline dispatches. Pick first the ones where something went wrong. In place of retro's last step, decide yourself which candidates are worth pursuing, then pursue them.
-- **Each pull request** (`../lead/SKILL.md`): a **lane**, one child cloud session, owns it from plan to merge. It runs the steps the lead skill gives it (fewer for a fix, a decision or lead tooling), each as a step agent with its own brief: plan, laws and build (one agent), one fresh review, and fix rounds by the same agent with rechecks until the review answers done. Then it keeps the branch current, waits for green CI on its head, and lands it. CI itself, and every sev, belong to the sev commander (`../sev-commander/SKILL.md`), the other top-level session.
-- **Large chunks of work** (`../to-tickets/SKILL.md`): split work that still needs tickets. If tickets already exist, pick up the current step for each one in scope.
-- **Merged work** ([Faults after merge](../../../.kalfa/issue-tracker.md#faults-after-merge)): follow it when you or a lane finds a fault on main, and for the hourly audit when several chiefs share a spec.
-
-### Step agents
-
-- **Reports.** A step agent reports as its final text, and you read it there. Cross-session messages carry no reports.
-- **Branches.** Check the branch before every brief using [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests).
-- **Pushes.** When a step cannot push, run the same push the step was refused, never a force push.
-- **Tickets.** Follow [Conventions](../../../.kalfa/issue-tracker.md#conventions) to identify tickets, reference them in briefs and check their current state.
-- **Starts.** A new step-agent session that stays pending has likely failed its environment setup; read its start error (`get_session`, `last_init_error`). After any change to the environment's setup script, start one small probe session and see it run before starting lanes on it.
-- **Heads.** A step agent's report quotes its branch head as the remote sees it (`git ls-remote origin <branch>`); compare it with the head it claims before acting on the report.
-- **Mid-step handbacks.** A lane can hand back while one of its step agents still runs. That step agent's report then comes to you: drive the lane's remaining steps (review, pull request body, ready, merge) yourself, or resume the lane with the report. Keep the step-to-lane link current in the work handoff, so each report finds its lane.
-- **Reading results.** Read a step agent's one-line summary from the session list first; pull its full final text only when it has finished.
-- **Archive when done.** When a lane reports merged, or its work is otherwise finished, check it has no unpushed work (`get_session`, `unpushed_work`) and archive it the same turn, so the owner's session list shows only lanes that are working. A follow-up check you still owe goes in a scheduled message to yourself, not in a lane kept open.
-- **Pushes promptly.** A step agent pushes each commit as soon as it is made, so nothing waits in its box.
-
-## Remember
-
-You keep no notes folder and no page of your own. Knowledge that lives only in your context is lost at compaction, so put each kind where it lasts:
-
-- **Handoff.** Follow [Handoffs](../../../.kalfa/issue-tracker.md#handoffs) before a long pause or ending the session. Update each task where the work lives, so another session can resume it.
-- **Lesson.** A lesson goes into a skill or a ticket the same day it is learned.
-- **Live state.** Read tickets, pull requests and CI runs from their current sources.
-
-## After friction
-
-When a task hit **friction** (a workaround, a retry, a blocked step), ask once you have relayed its result: what would have made that easier? If the answer is a change to the environment the agents work in, offer it to the user, and delegate it once they accept. Every change to your own setup and tools starts as an offer. The changes that pay off most:
-
-- **Constrained interfaces**: narrow APIs, lint rules that force correctness, coding standards a reviewer can enforce.
-- **Data sources**: logs from running processes, a test database, a browser for clicking around and taking screenshots.
-- **Causes, not workarounds**: when a subagent had to work around a broken convention, offer to fix the convention before the next feature.
+Leave lessons on the ticket or in the relevant skill. Delegate a [retro](../retro/SKILL.md) on about one in five
+sessions, including step agents. Favor difficult runs. Choose the improvements yourself, then delegate them.
+Offer a recurring job for recurring work or a setup change that addresses a demonstrated obstacle. Make changes to
+your own setup only with the user's agreement. After an environment setup change, verify one worker starts before
+opening more lanes. Before a pause, transfer or session end, leave the next action per Handoffs.
