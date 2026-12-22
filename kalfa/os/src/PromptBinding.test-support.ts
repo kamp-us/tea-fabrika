@@ -198,7 +198,7 @@ export const lab = Effect.fnUntraced(function* (
     script: ({ name }: { readonly name: string }) => Effect.succeed(plans.get(name)!.declaration),
     top: (name: string) => actors[name],
   });
-  const host = (actors: Actors) => run(live.p.prepare(options(actors), "/public"));
+  const host = (actors: Actors, by = live.p) => run(by.prepare(options(actors), "/public"));
   const prompt = (actors: Actors, host = live.p) =>
     run(host.fabsh(options(actors)).prompt("/public"));
   const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });
