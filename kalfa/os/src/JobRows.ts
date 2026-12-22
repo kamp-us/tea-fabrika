@@ -1,5 +1,5 @@
 import type { Sender } from "@kalfa/identity";
-import { EntryId, type Ledger, Position } from "@kalfa/ledger";
+import { EntryId, type Ledger, Position, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
@@ -32,7 +32,7 @@ type Line = Omit<JobRow, "job">;
 type Step = {
   to: { name: typeof Process.Name.Type; id: Id };
   key: EntryId;
-  starter: Sender;
+  sender: Sender;
 };
 type Said = Details["view"]["events"][number];
 type Details = Picture["all"] extends Map<unknown, infer D> ? D : never;
@@ -171,44 +171,62 @@ export function jobRows(
       return allowed ? "later" : "unsure";
     }
     if (!found.success || found.success === "later") return found.success;
-    return yield* gapRow(found.success, step.starter, read).pipe(
+    return yield* gapRow(found.success, step.sender, read).pipe(
       Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
       Effect.orElseSucceed(() => "later" as const),
     );
   });
+  const joinedAt = (read: Read, state: Membership) =>
+    state._tag !== "joined"
+      ? Effect.succeed(undefined)
+      : ledger
+          .transaction((tx) =>
+            Result.try({
+              try: () => Option.getOrThrow(tx.get("os/rooms/" + read.room, state.join)).position,
+              catch: unavailable,
+            }),
+          )
+          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
   return Effect.fn("os.jobs.follow")(
     function* (
       input: JobQuery,
-      // It also proves the opened room again. A changed read fails here.
-      membership: (read: Read) => Effect.Effect<{ state: Membership }, SendFailed, SendDoor>,
+      room: {
+        /** Proves the opened room again, then reads. A changed read fails here. */
+        readonly proven: <A>(
+          read: Read,
+          step: (tx: Transaction) => Result.Result<A, SendFailed>,
+        ) => Effect.Effect<A, SendFailed, SendDoor>;
+        /** Reads the room's whole history, so it is asked only when a row depends on it. */
+        readonly membership: (
+          read: Read,
+        ) => Effect.Effect<{ state: Membership }, SendFailed, SendDoor>;
+      },
     ): Effect.fn.Return<JobReply, SendFailed, SendDoor> {
       const query = yield* Schema.decodeUnknownEffect(
         JobQuery,
         strict,
       )(input).pipe(Effect.mapError((cause) => failure("invalid", cause)));
       const { read, history } = query;
-      const { state } = yield* membership(read);
-      const { started, joined } = yield* ledger
-        .transaction((tx) =>
-          Result.try({
-            try: () => ({
-              joined:
-                state._tag === "joined"
-                  ? Option.getOrThrow(tx.get("os/rooms/" + read.room, state.join)).position
-                  : undefined,
-              started: Result.getOrThrow(rows(tx, "os/steps")).flatMap((row) => {
-                const { to, result, senders } = stepDecision(row);
-                return to.room === read.room &&
-                  to.computer === read.computer &&
-                  result._tag === "started"
-                  ? [{ to: result.to, key: row.id, starter: senders[0], position: row.position }]
-                  : [];
-              }),
+      const started = yield* room.proven(read, (tx) =>
+        Result.try({
+          try: () =>
+            Result.getOrThrow(rows(tx, "os/steps")).flatMap((row) => {
+              const { to, result, senders } = stepDecision(row);
+              if (to.room !== read.room || to.computer !== read.computer) return [];
+              if (result._tag !== "started") return [];
+              const starter = readersOf([senders[0]])[0];
+              const mine = Equal.equals(starter, read.readers[0]);
+              const { id: key, position } = row;
+              return [{ to: result.to, key, sender: senders[0], starter, mine, position }];
             }),
-            catch: unavailable,
-          }),
-        )
-        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+          catch: unavailable,
+        }),
+      );
+      // Only another person's live rows wait for a join.
+      const joined =
+        history || started.every((step) => step.mine)
+          ? undefined
+          : yield* joinedAt(read, (yield* room.membership(read)).state);
       // New jobs first, since there is an end to them. Then the jobs that had to wait for the last reply, so a busy
       // job never holds back the others.
       const places = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
@@ -235,8 +253,7 @@ export function jobRows(
         if (!step || (isNew && step.position <= through)) continue;
         const { name } = step.to;
         const { position } = step;
-        const starter = readersOf([step.starter])[0];
-        const mine = Equal.equals(starter, read.readers[0]);
+        const { starter, mine } = step;
         const show = (label: string, lines: readonly Line[]) => {
           for (const line of lines)
             if (history || mine || (joined !== undefined && line.position >= joined))
