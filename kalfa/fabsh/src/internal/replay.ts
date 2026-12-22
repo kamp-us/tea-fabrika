@@ -43,9 +43,15 @@ type Said = (producer: string, event: string, ended: ReadonlySet<string>) => voi
 /**
  * The turns of a job. A run takes native events one at a time, through the choices the runner makes: each line restores its
  * counter, selects one branch and spends, then the notices follow in line order and an ending last. With `stops`, a turn that
- * opens a question is the last one. Without it the others go on while the question waits.
+ * opens a question is the last one. Without it the others go on while the question waits. Each line a turn reads and each
+ * count it copies comes off `work`. A turn stops halfway when none is left, and then says nothing about the runner.
  */
-function turnsOf(flows: readonly Flow[], events: readonly Trigger[], stops: boolean) {
+function turnsOf(
+  flows: readonly Flow[],
+  events: readonly Trigger[],
+  stops: boolean,
+  work = { left: Infinity },
+) {
   const listeners = new Map<string, Flow[]>();
   const heard = new Set<string>();
   for (const flow of flows) {
@@ -65,6 +71,7 @@ function turnsOf(flows: readonly Flow[], events: readonly Trigger[], stops: bool
   // An event heard once spends once, so a refill of its line never loses a send.
   const once = new Set(triggers.flatMap((t) => (t.final ? [t.producer + "/" + t.event] : [])));
   const take = (world: World, trigger: Trigger, said?: Said): Turn => {
+    work.left -= world.counts.size + 1;
     const counts = new Map(world.counts);
     const ended = new Set(world.ended);
     const refilled = new Set<string>();
@@ -76,8 +83,9 @@ function turnsOf(flows: readonly Flow[], events: readonly Trigger[], stops: bool
     const publish = (producer: string, event: string) => {
       said?.(producer, event, ended);
       for (const flow of listeners.get(producer) ?? []) {
-        if (asked || ended.has(flow.key)) continue;
+        if (asked || work.left <= 0 || ended.has(flow.key)) continue;
         const { ids, routes, key } = flow;
+        work.left -= routes.length + 1;
         const names: string[] = [];
         let answer: string | undefined;
         let heard = false;
@@ -267,9 +275,11 @@ export interface Owed {
   readonly alive: ReadonlySet<string>;
 }
 
-// The landing script takes 239 turns, the same one with three caps to spend on the way 128,000. All of `most` takes about a
-// second. It is not a setting: the same script must pass or fail on every computer.
-const most = { turns: 200_000, worlds: 50_000 };
+// The most lines read and counts copied. It takes about a second to use up, however long, wide or deep the job is. The landing
+// script needs 13,000 of it. It counts work and not time, and is no setting: a script must pass or fail alike on every computer.
+const most = 10_000_000;
+// Keeping a count takes memory too, so it costs more than reading one.
+const keeping = 4;
 // How many replies one word of anyone else costs. At 1, the shortest runs go first and a landing script uses up all of `most`.
 const patience = 7;
 
@@ -280,7 +290,7 @@ const patience = 7;
  *
  * A turn that moves the reply on costs 1, any other turn costs `patience`, and the cheapest runs go first. Any other turn is
  * also taken many times in one step, for as long as every line keeps choosing the same. A no means only that no run was found
- * within `most`: this tries no run where one native speaks in the middle of another one's turn.
+ * within `most`. This tries no run where one native speaks in the middle of another one's turn.
  */
 export function reaches(
   flows: readonly Flow[],
@@ -289,31 +299,34 @@ export function reaches(
   stepsTo: (id: string, input: string) => ReadonlySet<string>,
   owed: Owed,
 ) {
-  const { triggers, start, take, safe, keyOf, repeat } = turnsOf(flows, events, false);
+  const work = { left: most };
+  const { triggers, start, take, safe, keyOf, repeat } = turnsOf(flows, events, false, work);
   const live = (ids: ReadonlySet<string>, ended: ReadonlySet<string>) =>
     [...ids].every((id) => !ended.has(id));
   const runs: { readonly world: World; readonly at: string }[][] = [];
   const seen = new Set<string>();
   const wait = (world: World, steps: ReadonlySet<string>, cost: number) => {
     const at = [...steps].at(-1);
+    work.left -= world.counts.size + 1;
+    // A native whose caller has ended is never heard, so waiting there is only wasted work.
     if (at === undefined || !live(steps, world.ended) || !live(owed.alive, world.ended)) return;
     const key = at + "|" + keyOf(world);
     if (seen.has(key)) return;
     seen.add(key);
+    work.left -= keeping * (world.counts.size + world.ended.size + 10);
     (runs[cost] ??= []).push({ world, at });
   };
   wait(start, first, 0);
-  let turns = 0;
   for (let cost = 0; cost < runs.length; cost++) {
     for (const { world, at } of runs[cost] ?? []) {
       const here = new Set([at]);
       for (const trigger of triggers) {
         if (world.ended.has(trigger.producer)) continue;
-        if (++turns > most.turns || seen.size > most.worlds) return false;
         let kept = false;
         const turn = take(world, trigger, (id, event, ended) => {
           kept ||= id === owed.owner && owed.events.includes(event) && live(owed.alive, ended);
         });
+        if (work.left <= 0) return false;
         // A crash answers nothing.
         if (trigger.producer === at && trigger.event !== "ended") {
           if (kept) return true;

@@ -378,6 +378,57 @@ it.each([
   slow,
 );
 
+it("F1 the refusal lists the lines of the route it could not finish, in order, and no others", () => {
+  const text = dead[0]!;
+  const refused = job(text, drawn);
+  if (Result.isSuccess(refused)) return expect.fail("accepted");
+  const sources = new Map(
+    text.split(/^# /m).map((part) => {
+      const [name = "", ...lines] = part.split("\n");
+      return [name, lines.join("\n").trim()];
+    }),
+  );
+  const lines = refused.failure.related.map(({ source, start, end }) => {
+    const name = source!.path.split("/").at(-1)!;
+    return name + ": " + sources.get(name)!.slice(start, end);
+  });
+  expect(lines).toEqual(["s0: p0", "s1: p0", "s1: mixed as p0", "s1: pushed", "s0: pushed"]);
+});
+
+it("F1 a reply does not pass a question nobody answered, or a crash", () => {
+  const [first = "", , third = ""] = dead;
+  // The answer to a question comes from a person, so a push after it is not the fix's own.
+  const asks = first
+    .replace("use s1, sink", "use s1, sink, one")
+    .replace("inputs fix p0.i00", "inputs fix p0.i00\n       answer p2.go")
+    .replace("sink as p1\n", "sink as p1\none as p2\n@p0: x -> ? -> @p2.go\n@p2: a -> pushed\n");
+  // Only a crash of the native that holds the reply leads on from here.
+  const crashes = third
+    .replace("use s1, sink", "use s1, verify, sink")
+    .replace(
+      "sink as p1\n",
+      `sink as p1
+verify as p2
+@p0: gone -> @p2.check
+@p2: verified -> w!
+@p2: failed -> y
+`,
+    )
+    .replace("@p1: a -> z!", "@p1: a -> z!\n@p1: ended -> gone {}");
+  const natives: Library = new Map(drawn);
+  natives.set(...program("verify", "check", "verified failed"));
+  for (const text of [asks, crashes]) {
+    const refused = job(text, natives);
+    expect.soft(Result.isFailure(refused) && refused.failure.explanation, text).toBe(notShown);
+    const open = Result.getOrThrow(job(text.replace("inputs fix", "inputs open"), natives));
+    const { reached, live } = resultsOf(open, "open")!;
+    const kept = Object.hasOwn(open.declaration.events, "pushed")
+      ? live.has("pushed")
+      : reached.size > 0;
+    expect.soft(kept, text).toBe(false);
+  }
+});
+
 type Line = Draft["lines"][number];
 /** The same draft with each action of the top script that says a public event changed. */
 const retell = (draft: Draft, change: (said: Line["to"], line: number) => Line["to"]) => ({
@@ -445,6 +496,7 @@ const shapes: readonly {
     }),
   },
   {
+    // One route always lives here, so this row can only catch a wrong refusal.
     shape: "two routes of which one dies",
     levels: 2,
     make: (draft, random) => {
@@ -460,7 +512,7 @@ const shapes: readonly {
   },
 ];
 it.each(shapes)(
-  "F1 a fix is accepted exactly when the runner can reach its promise: $shape",
+  "F1 a fix is accepted as the runner can reach its promise: $shape",
   ({ shape, levels, make, is }) => {
     const wrong: string[] = [];
     const ran = { accepted: 0, refused: 0, "not shown": 0, skipped: 0 };
@@ -707,14 +759,16 @@ it("F1 a landing whose reply needs other words first is shown too", () => {
 it("F1 a search that runs out says that it could not show the fix, whatever the caps count to", () => {
   // Each step passes the reply on only after `count` words of its own, so every step has to speak alone first. All of these
   // fixes can reach the push. The search shows the short ones and gives up on the long one.
-  const chain = (steps: number, count: number) => {
+  const chain = (steps: number, count: number, beside: readonly string[] = []) => {
     const all = Array.from({ length: steps }, (_, i) => i);
     const next = (i: number) => (i + 1 < steps ? `@p${i + 1}.go { notes: commit }` : "pushed");
     return job(
       [
-        "# top\nfrom . use one\ninputs fix p0.go",
+        `# top\nfrom . use one${beside.length ? ", l0" : ""}\ninputs fix p0.go`,
         ...all.map((i) => `one as p${i}`),
+        ...(beside.length ? ["l0 as beside", "@beside: x -> seen"] : []),
         ...all.map((i) => `@p${i}: a -> seen max ${count} then -> ${next(i)}`),
+        ...beside,
       ].join("\n"),
       drawn,
     );
@@ -729,4 +783,20 @@ it("F1 a search that runs out says that it could not show the fix, whatever the 
     const long = chain(14, count);
     expect(Result.isFailure(long) && long.failure.explanation, String(count)).toBe(notShown);
   }
-});
+  // Each level of this one says its notice five times for each that it hears, so one word makes thousands. The limit must count
+  // those, or giving up takes minutes. A long job must not cost more than a wide one.
+  const levels = 5;
+  const loud = Array.from({ length: levels + 1 }, (_, i) =>
+    [
+      `# l${i}\nfrom . use ${i < levels ? `l${i + 1}` : "one"}`,
+      `inputs in p.${i < levels ? "in" : "go"}`,
+      `${i < levels ? `l${i + 1}` : "one"} as p`,
+      ...(i < levels ? Array.from({ length: 5 }, () => "@p: x -> x") : ["@p: a -> x"]),
+    ].join("\n"),
+  );
+  for (const [name, big] of [
+    ["loud", chain(14, 2, loud)],
+    ["long", chain(200, 2)],
+  ] as const)
+    expect(Result.isFailure(big) && big.failure.explanation, name).toBe(notShown);
+}, 60_000);
