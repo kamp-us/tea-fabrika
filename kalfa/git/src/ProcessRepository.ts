@@ -240,13 +240,20 @@ interface Disk {
 }
 
 // The most memory git may ask for at once in a strict fetch: it ends with a code that is not 0 when an object needs more. git does not document the variable,
-// so a law with real git holds that it is obeyed. It bounds one allocation, not the process: git holds several objects at once, and more with more
-// threads, so a caller that needs a bound on the whole process sets one on the process. A file over git's `core.bigFileThreshold` (512 MiB) is read in
-// pieces, needs no such allocation and passes.
+// so a law with real git holds that it is obeyed. A file over git's `core.bigFileThreshold` (512 MiB) is read in pieces, needs no such allocation and passes.
 const ALLOC_LIMIT = "256m";
+
+// How many threads git resolves an incoming pack with in a strict fetch: each holds objects of its own, so one keeps the memory from growing with the machine's cores.
+const PACK_THREADS = "1";
+
+// The two bound one allocation and how many threads make them, not the process: with both, git 2.43.0 was measured at up to 1.3 GiB in its check of packs of 250 MiB
+// objects, and 0.5 GiB in the transfer. So a caller bounds the memory of the process as well.
 
 // What git's environment holds beside the ordinary, for each command that can read what a strict fetch brought.
 const STRICT_ENV = { GIT_ALLOC_LIMIT: ALLOC_LIMIT };
+
+// What each command that indexes or checks the incoming pack is given in a strict fetch. `git fetch` hands a `-c` on to the `index-pack` it starts.
+const STRICT_PINS = ["-c", `pack.threads=${PACK_THREADS}`];
 
 // The prefix the transfer's refs are written under, in the git directory made for the call and nowhere else.
 const SCRATCH = "refs/fetched/";
@@ -371,7 +378,13 @@ const checkPacks = Effect.fnUntraced(function* (
   const names = yield* Effect.mapError(disk.fs.readDirectory(packs), unreadable);
 
   for (const name of names.filter((each) => /^pack-.+\.pack$/.test(each)).toSorted()) {
-    const output = yield* there(["index-pack", "--strict", "--verify", `${packs}/${name}`]);
+    const output = yield* there([
+      ...STRICT_PINS,
+      "index-pack",
+      "--strict",
+      "--verify",
+      `${packs}/${name}`,
+    ]);
 
     if (output.code !== 0) {
       return yield* new Remote.FetchFailed({ url, code: output.code, stderr: output.stderr });
@@ -1046,6 +1059,7 @@ const calls = (
               extra,
             )([
               ...TRANSFER_PINS,
+              ...(strict ? STRICT_PINS : []),
               ...(Option.isSome(secret) ? HELPER_PINS : []),
               ...TRANSFER_FLAGS,
               "--",

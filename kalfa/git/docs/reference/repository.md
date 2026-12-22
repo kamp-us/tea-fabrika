@@ -174,8 +174,9 @@ fetch, and a fetch that fails without it fails the same with it.
   and a `.gitattributes` that is a symbolic link.
 - An object that git needs more than 256 MiB of memory at once for is refused, as is a pack of so many objects that their
   list needs more. A file over 512 MiB, git's `core.bigFileThreshold`, is read in pieces and passes.
-- That limit is for one allocation, not for git's whole memory: git holds several objects at once, and more with more
-  threads. A program that needs a bound on the whole sets one on the process that runs git.
+- That limit is for one allocation, not for git's whole memory. git resolves the pack with one thread, and still holds
+  several objects at once: git 2.43.0 was measured at up to 1.3 GiB for packs of 250 MiB objects. So a program that needs a bound
+  on the whole sets one on the process that runs git as well.
 - It checks only what this fetch brings, never the commits the repository already holds. One exception: when a new object
   comes as a change to an object the repository holds, git puts that one in the pack too, and it is checked again. So in
   a repository with old malformed objects a strict fetch can refuse good new work.
