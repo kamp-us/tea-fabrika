@@ -1,7 +1,10 @@
 // The request laws' world (D1 to D9 and D12 of the plan for ticket 3912): one draw gives each of the four bot asks, a GitHub that answers any of
 // them as told, and what a law reads of a run. The whole route runs over a ledger with the real gate; a law hands the same ledger to each send.
+import { createHmac } from "node:crypto";
+
 import type * as GitHubTest from "@kalfa/github/test";
-import { Arbitrary, Deferred, Effect, Fiber, Schema } from "effect";
+import { type RemoteLedger, Revision, TooBig, Unreachable } from "@kalfa/ledger";
+import { Arbitrary, Deferred, Effect, Fiber, Redacted, Schema, Stream } from "effect";
 import { HttpClient } from "effect/http";
 
 import { gitData, routes as git } from "./commit-answers.test-support.ts";
@@ -132,12 +135,18 @@ const WRITES: { readonly [K in Kind]: string } = {
   commit: git.move,
 };
 
-interface Options {
+export interface Options {
   /** Who may do what: everything for both askers, or nothing but the app's key fetch. */
   readonly allowed?: boolean;
   readonly host?: Host;
-  /** How GitHub answers the write itself. */
-  readonly write?: "refused" | "lost";
+  /** How GitHub answers the write itself. `moved` is a branch another commit moved first: only a commit's write answers it. */
+  readonly write?: "refused" | "lost" | "moved";
+  /** How GitHub answers a close's note. */
+  readonly note?: "refused" | "lost";
+  /** GitHub's id for the repository under the asked path: another one once the path passed to another repository. */
+  readonly repositoryId?: number;
+  /** The relationships cannot be read. */
+  readonly permissionsDown?: true;
   /** The digest key's binding: the drawn key when left out, else this value; an `undefined` value is no binding at all. */
   readonly digestKey?: { readonly value: unknown };
   readonly appKey?: "missing";
@@ -161,7 +170,12 @@ export const world = (drawn: Scene, kind: Kind, options: Options = {}): World.Wo
   };
   const commits = gitData({
     commits: [parent],
-    branches: [[`fabrikalfa/try/${drawn.word}`, parent]],
+    branches: [
+      [
+        `fabrikalfa/try/${drawn.word}`,
+        options.write === "moved" ? `d${drawn.hex.slice(0, 39)}` : parent,
+      ],
+    ],
     made: `c${drawn.hex.slice(0, 39)}`,
     files: [`private-gone-${drawn.hex.slice(0, 16)}.txt`],
   });
@@ -171,6 +185,7 @@ export const world = (drawn: Scene, kind: Kind, options: Options = {}): World.Wo
       repository,
       installationToken: `ghs_law_${drawn.token}`,
       host: options.host ?? "good",
+      ...(options.repositoryId === undefined ? {} : { repositoryId: options.repositoryId }),
     }),
     {
       route: ISSUE_ROUTE,
@@ -218,15 +233,21 @@ export const world = (drawn: Scene, kind: Kind, options: Options = {}): World.Wo
       ...(options.appKey === "missing" ? {} : { GITHUB_APP_KEY }),
       ...(digestKey.value === undefined ? {} : { [Law.DIGEST_BINDING]: digestKey.value }),
     },
-    answers: answers.map((answer) =>
-      options.write === undefined || answer.route !== WRITES[kind]
+    answers: answers.map((answer) => {
+      const broken =
+        answer.route === WRITES[kind]
+          ? options.write
+          : kind === "close" && answer.route === COMMENT_ROUTE
+            ? options.note
+            : undefined;
+      return broken === undefined || broken === "moved"
         ? answer
         : {
             route: answer.route,
-            reply: () =>
-              json({ message: "synthetic refusal" }, options.write === "refused" ? 403 : 502),
-          },
-    ),
+            reply: () => json({ message: "synthetic refusal" }, broken === "refused" ? 403 : 502),
+          };
+    }),
+    ...(options.permissionsDown === undefined ? {} : { permissionsDown: true }),
   };
 };
 
@@ -246,6 +267,10 @@ export const starts = (run: World.Run) =>
   run.entries.filter(
     ({ stream, type }) => stream.startsWith(Target.PREFIX) && type === "WriteStarted",
   );
+
+/** The starts and results a ledger holds, in order. */
+export const attemptsOf = (run: World.Run) =>
+  run.entries.filter(({ stream }) => stream.startsWith(Target.PREFIX));
 
 const Requested = Schema.Struct({ ask: Schema.String, digest: Schema.String });
 
@@ -303,4 +328,287 @@ export const stallAt = (
     return (at === "grant" ? mint : write)
       ? Effect.tap(reply, () => Effect.andThen(Deferred.succeed(stalled, undefined), release))
       : reply;
+  });
+
+/** (d) One field changed, each in turn, and (f) each written text swapped for one that looks the same. */
+export const changesOf = (drawn: Scene, kind: Kind): ReadonlyArray<readonly [string, Input]> => {
+  const input = inputOf(drawn, kind);
+  const elsewhere = drawn.repository === "o/r" ? "kamp-us/other" : "o/r";
+  const on = { repository: drawn.repository, number: drawn.number };
+  const alike = (field: string): ReadonlyArray<readonly [string, Input]> => {
+    const text = String(input[field]);
+    return [
+      [`${field}: other words`, { ...input, [field]: `${text} and more` }],
+      [
+        `${field}: one accent as two code points`,
+        { ...input, [field]: text.replace("\u00e9", "e\u0301") },
+      ],
+      [`${field}: a space at the end`, { ...input, [field]: `${text} ` }],
+      [
+        `${field}: a lone surrogate for U+FFFD`,
+        { ...input, [field]: text.replace("\uFFFD", "\uD800") },
+      ],
+    ];
+  };
+  const target: ReadonlyArray<readonly [string, Input]> = [
+    ["repository", { ...input, on: { ...on, repository: elsewhere } }],
+    ["number", { ...input, on: { ...on, number: drawn.number + 1 } }],
+  ];
+  switch (kind) {
+    case "comment":
+      return [...target, ...alike("text")];
+    case "close":
+      return [...target, ...alike("note")];
+    case "open": {
+      const { description: _, ...bare } = input;
+      return [
+        ["repository", { ...input, repository: elsewhere }],
+        ["source", { ...input, source: `Work/${drawn.word}-2` }],
+        ["target", { ...input, target: `Main-${drawn.word}-2` }],
+        ["description: absent", bare],
+        ["description: empty", { ...input, description: "" }],
+        ...alike("title"),
+        ...alike("description"),
+      ];
+    }
+    case "commit": {
+      const branch = `fabrikalfa/try/${drawn.word}`;
+      const parent = `a${drawn.hex.slice(0, 39)}`;
+      const [path, gone] = [
+        `private-path-${drawn.hex.slice(0, 16)}.txt`,
+        `private-gone-${drawn.hex.slice(0, 16)}.txt`,
+      ];
+      const file = fileOf(drawn);
+      const flipped = file.map((byte, at) => (at === file.length - 1 ? byte ^ 1 : byte));
+      const asked = [path, file.toString("base64")];
+      const removed = [gone, "absent"];
+      const edit = (...changes: ReadonlyArray<Schema.Json>): Input => ({ ...input, changes });
+      return [
+        ["branch", { ...input, on: { _tag: "OnBranch", branch: `${branch}-2`, parent } }],
+        [
+          "parent",
+          { ...input, on: { _tag: "OnBranch", branch, parent: `b${drawn.hex.slice(0, 39)}` } },
+        ],
+        ["file: one byte", edit([path, Buffer.from(flipped).toString("base64")], removed)],
+        ["file: absent", edit([path, "absent"], removed)],
+        ["path", edit(asked, [`${gone}.bak`, "absent"])],
+        ["a change left out", edit(asked)],
+        ...alike("message"),
+      ];
+    }
+  }
+};
+
+/** Fails the appends of `type` that `fails` picks by their number from 1: before keeping, after keeping, or as too big. */
+export const failing =
+  (type: string, how: "Unreachable" | "TooBig" | "LostReply", fails: (n: number) => boolean) =>
+  (inner: RemoteLedger["Service"]) => {
+    let tries = 0;
+    return Effect.succeed({
+      ...inner,
+      append: (stream, id, value, placement) =>
+        Effect.suspend(() => {
+          const append = inner.append(stream, id, value, placement);
+          if (value.type !== type || !fails(++tries)) return append;
+          if (how === "TooBig") return Effect.fail(new TooBig({ limit: 1, bytes: 2 }));
+          const lost = Effect.fail(new Unreachable({ cause: Redacted.make("synthetic fault") }));
+          return how === "LostReply" ? Effect.andThen(append, lost) : lost;
+        }),
+    } satisfies RemoteLedger["Service"]);
+  };
+
+/** The digest as the plan states it, from Node's own HMAC. */
+export const nodeDigest = (key: string, asker: string, input: Input) =>
+  createHmac("sha256", Buffer.from(key, "base64"))
+    .update(JSON.stringify(["fabrikalfa bot write 1", asker, input]))
+    .digest("hex");
+
+// ---- one request sent again and again (N1 to N11 and N13 of the plan for ticket 4079)
+
+/** A place in a run a law stops or holds it at: the run says it is there, and goes on once let go. */
+export interface Hold {
+  readonly stalled: Deferred.Deferred<void>;
+  readonly release: Deferred.Deferred<void>;
+}
+
+export const hold: Effect.Effect<Hold> = Effect.all({
+  stalled: Deferred.make<void>(),
+  release: Deferred.make<void>(),
+});
+
+const waitAt = (at: Hold) =>
+  Effect.andThen(Deferred.succeed(at.stalled, undefined), Deferred.await(at.release));
+
+/** One append or one request to GitHub of a run: its number among them from 1, and its entry's type or its method and path. */
+export type Pick = (n: number, what: string) => boolean;
+
+/** The n-th append of entries of `type`. */
+export const nth = (type: string, at = 1) => {
+  let seen = 0;
+  return (_: number, what: string) => what === type && ++seen === at;
+};
+
+/**
+ * What happens to the entry a law picks: no try of it is kept (`unkept`), it is kept and every reply is lost (`unanswered`), it is kept and
+ * the first reply is lost (`lost once`), or the run is held just before or just after it is kept.
+ */
+export type AppendFault =
+  | "unkept"
+  | "unanswered"
+  | "lost once"
+  | { readonly before: Hold }
+  | { readonly after: Hold };
+
+/** Breaks one append of a run, every try of it, and leaves the rest as they are. */
+export const breakAppend =
+  (pick: Pick, fault: AppendFault) =>
+  (inner: RemoteLedger["Service"]): Effect.Effect<RemoteLedger["Service"]> => {
+    let n = 0;
+    let picked: string | undefined;
+    let tries = 0;
+    return Effect.succeed({
+      ...inner,
+      append: (stream, id, value, placement) =>
+        Effect.suspend(() => {
+          const append = inner.append(stream, id, value, placement);
+          const entry = `${stream} ${id}`;
+          if (picked === undefined && pick(++n, value.type)) picked = entry;
+          if (picked !== entry) return append;
+          tries += 1;
+          const lost = Effect.fail(new Unreachable({ cause: Redacted.make("synthetic fault") }));
+          if (fault === "unkept") return lost;
+          if (fault === "unanswered") return Effect.andThen(append, lost);
+          if (fault === "lost once") return tries === 1 ? Effect.andThen(append, lost) : append;
+          return "before" in fault
+            ? Effect.andThen(waitAt(fault.before), append)
+            : Effect.tap(append, () => waitAt(fault.after));
+        }),
+    });
+  };
+
+/** Holds one request of a run, just before GitHub gets it or once GitHub has answered it. */
+const holdRequest =
+  (pick: Pick, at: { readonly before: Hold } | { readonly after: Hold }) =>
+  (inner: HttpClient.HttpClient): HttpClient.HttpClient => {
+    let n = 0;
+    return HttpClient.transform(inner, (reply, request) =>
+      Effect.suspend(() => {
+        if (!pick(++n, `${request.method} ${new URL(request.url).pathname}`)) return reply;
+        return "before" in at
+          ? Effect.andThen(waitAt(at.before), reply)
+          : Effect.tap(reply, () => waitAt(at.after));
+      }),
+    );
+  };
+
+/** How one send of a law's request goes: its world, and where its run breaks. */
+export interface Sending extends Options {
+  readonly append?: readonly [Pick, AppendFault];
+  readonly http?: readonly [Pick, { readonly before: Hold } | { readonly after: Hold }];
+  /** Another body than the ask's own. */
+  readonly body?: Input;
+}
+
+/** The writes a full run of each ask sends, as GitHub sees them: a close is two. */
+const SENDS: { readonly [K in Kind]: ReadonlyArray<RegExp> } = {
+  comment: [/^POST \/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/u],
+  open: [/^POST \/repos\/[^/]+\/[^/]+\/pulls$/u],
+  close: [
+    /^PATCH \/repos\/[^/]+\/[^/]+\/pulls\/\d+$/u,
+    /^POST \/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/u,
+  ],
+  commit: [/^PATCH \/repos\/[^/]+\/[^/]+\/git\/refs\//u],
+};
+
+/** One ledger, one request of `kind`, and every request any send of it brought to GitHub, in order. */
+export const room = (drawn: Scene, kind: Kind) =>
+  Effect.gen(function* () {
+    const ledger = yield* World.freshLedger;
+    const wire: Array<string> = [];
+    const record = (inner: HttpClient.HttpClient): HttpClient.HttpClient =>
+      HttpClient.transform(inner, (reply, request) =>
+        Effect.suspend(() => {
+          wire.push(`${request.method} ${new URL(request.url).pathname}`);
+          return reply;
+        }),
+      );
+    const send = ({ append, http, body, ...options }: Sending = {}): Effect.Effect<World.Run> =>
+      World.send(
+        {
+          ...world(drawn, kind, options),
+          ledger,
+          mapClient: (inner) =>
+            http === undefined ? record(inner) : holdRequest(...http)(record(inner)),
+          ...(append === undefined ? {} : { mapLedger: breakAppend(...append) }),
+        },
+        signed(drawn, body ?? inputOf(drawn, kind)),
+      );
+    const entries = (stream: string) =>
+      ledger.read(stream, Revision.make(0)).pipe(Stream.runCollect, Effect.orDie);
+    const requestStream = `fabrikalfa/requests/${drawn.name}/${drawn.request}`;
+    return {
+      ledger,
+      wire,
+      send,
+      /** Sends, and gives the run's fiber once it is at `at` or over. */
+      sendUntil: (at: Hold, sending: Sending) =>
+        Effect.gen(function* () {
+          // Detached: a dead process is a run that is never let go, and nothing of it may run when the law ends.
+          const running = yield* Effect.forkDetach(send(sending));
+          yield* Effect.raceFirst(Deferred.await(at.stalled), Effect.asVoid(Fiber.await(running)));
+          return running;
+        }),
+      /** What the ledger holds for the request, in order. */
+      request: entries(requestStream),
+      requestStream,
+      /** The one permit kept, as JSON, or none. */
+      permits: Effect.map(entries(requestStream), (all) =>
+        all.flatMap(({ type, body }) =>
+          type === "Permitted" ? [Schema.decodeUnknownSync(Holder)(body)] : [],
+        ),
+      ),
+      /** The starts and results on every target, in order. */
+      attempts: ledger.streams(Target.PREFIX).pipe(
+        Stream.flatMap((stream) => ledger.read(stream, Revision.make(0))),
+        Stream.runCollect,
+        Effect.orDie,
+        Effect.map((all) => all.toSorted((a, b) => a.position - b.position)),
+      ),
+    };
+  });
+
+export type Room = Effect.Success<ReturnType<typeof room>>;
+
+const Holder = Schema.Struct({ ask: Schema.String });
+
+/** How often GitHub saw each write of `kind`, in the order a run sends them. */
+export const sentOf = (kind: Kind, wire: ReadonlyArray<string>): ReadonlyArray<number> =>
+  SENDS[kind].map((write) => wire.filter((each) => write.test(each)).length);
+
+/** Each write of `kind` seen `times` times. */
+export const each = (kind: Kind, times: number) => SENDS[kind].map(() => times);
+
+const Body = Schema.fromJsonString(
+  Schema.Struct({
+    records: Schema.Array(Schema.Record(Schema.String, Schema.Json)),
+    refused: Schema.optionalKey(Schema.String),
+    ask: Schema.optionalKey(Schema.String),
+  }),
+);
+
+export const bodyOf = (run: World.Run) => Schema.decodeUnknownSync(Body)(run.body);
+
+/** An answer with nothing of its own ask: its status, and its body without ask ids. */
+export const bare = (run: World.Run) => {
+  const { records, ...rest } = bodyOf(run);
+  return [run.status, { ...rest, records: records.map((record) => ({ ...record, ask: "" })) }];
+};
+
+/** Sends, and interrupts the run once it is at `at`: what it was waiting for comes back only once it is told to stop. */
+export const interruptAt = (on: Room, at: Hold, sending: Sending) =>
+  Effect.gen(function* () {
+    const running = yield* on.sendUntil(at, sending);
+    const stopping = yield* Effect.forkChild(Fiber.interrupt(running), { startImmediately: true });
+    yield* Deferred.succeed(at.release, undefined);
+    yield* Fiber.join(stopping);
   });
