@@ -1,5 +1,8 @@
 // The processes of the local hosts' integration laws. Node runs this file directly, outside Vitest: the build host, or the queue process,
-// which can kill itself with no time to do anything after, just before the target branch moves or once it has.
+// which can kill itself with no time to do anything after, just before the target branch moves or once it has. Started as root, it can go
+// on as another account.
+import { dirname } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner as Process } from "effect/process";
@@ -32,8 +35,15 @@ const killing = (when: string) =>
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
 if (import.meta.main) {
-  const [mode, at, kill = "never"] = process.argv.slice(2);
+  const [mode, at, kill = "never", account] = process.argv.slice(2);
   const place = Schema.decodeUnknownSync(Schema.fromJsonString(Place))(at);
+  if (account !== undefined) {
+    // Root's home is closed to it.
+    process.env.HOME = dirname(place.builds);
+    process.setgroups!([]);
+    process.setgid!(Number(account));
+    process.setuid!(Number(account));
+  }
   await Effect.runPromise(
     (mode === "builds" ? buildHost(place) : queueProcess(place)).pipe(
       Effect.catch((error) =>
