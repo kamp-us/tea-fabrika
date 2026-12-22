@@ -21,7 +21,7 @@ import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
+import { Selected, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
 import { SendDoor } from "./Tree.ts";
@@ -195,6 +195,7 @@ function protectedLedger(
   });
 }
 
+const isSelections = Schema.is(Schema.Array(Selected));
 interface Installation<P extends readonly Program.Any[]> {
   readonly programs: P;
   readonly mentions?: ReturnType<typeof mentionInstaller>;
@@ -325,6 +326,17 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.mapError((cause) => failure("unavailable", cause)),
         Effect.catchDefect(unavailable),
       );
+  /** The installed program that a start names, or none when this project cannot make the start. Admission and the room both ask here. */
+  const startable = ({ start: { program }, selections }: typeof Input.cases.start.Type) => {
+    const chosen: unknown = selections;
+    if (!isSelections(chosen)) return;
+    const { registration } = program.source;
+    const choice = chosen.find((item) => item.registration === registration)?.choice;
+    const found = installed.select(registration, program.version, choice);
+    return found?.declaration?.name === program.name
+      ? { ...found, declaration: found.declaration }
+      : undefined;
+  };
   const steps = (scripts: ScriptHost["Service"]): FlowSteps["Service"] =>
     Effect.fnUntraced(function* (input, step) {
       const route = Schema.decodeUnknownSync(Route, strict)(step.metadata.flow);
@@ -339,27 +351,11 @@ export function roomHost<P extends readonly Program.Any[]>(
         start: { program, args, bindings },
         alias,
       } = input;
-      const selected = input.selections.find(
-        (source) => source.registration === program.source.registration,
-      );
-      const chosen =
-        selected?.choice === undefined
-          ? undefined
-          : Schema.decodeUnknownSync(ScriptChoice, strict)(selected.choice);
-      const found = installed.select(program.source.registration, program.version, chosen);
-      if (
-        !found?.declaration ||
-        found.version !== program.version ||
-        found.declaration.name !== program.name
-      )
-        return yield* Effect.die("missing selected executable");
+      const found = startable(input);
       const name = alias
         ? stepName(to.id, alias)
         : Process.Name.make("unnamed/" + to.id + "/" + hex(step.id));
-      const fields = found.declaration.args;
-      const child = { name, program: found.program, room: to.room, version: program.version };
-      const spec = found.script?.spec;
-      const message = startMessage(!!spec, found.declaration);
+      const message = found && startMessage(!!found.script, found.declaration);
       const record = Effect.fnUntraced(function* (result: typeof Outcome.Type) {
         const body = Decision.make({
           ...route,
@@ -382,6 +378,13 @@ export function roomHost<P extends readonly Program.Any[]>(
       });
       // The prompt gave the same answer before it saved this line. A line that an earlier build saved may still be refused here,
       // for whatever reason, and that is a refused start: the room goes on to its next line.
+      if (!found) {
+        yield* record(Outcome.cases.refused.make({ reason: "invalid" }));
+        return;
+      }
+      const fields = found.declaration.args;
+      const child = { name, program: found.program, room: to.room, version: program.version };
+      const spec = found.script?.spec;
       const prepared = yield* Effect.result(
         Effect.gen(function* () {
           const decoded = yield* Schema.decodeUnknownEffect(
@@ -542,6 +545,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     bindDoor: doors.bind,
     matches,
     step,
+    canStart: (input: typeof Input.cases.start.Type) => startable(input) !== undefined,
     current,
     local,
     publicActor,
@@ -561,6 +565,7 @@ export type Rooms = Pick<
   | "bindDoor"
   | "resolveChild"
   | "executable"
+  | "canStart"
   | "current"
   | "resolve"
   | "local"

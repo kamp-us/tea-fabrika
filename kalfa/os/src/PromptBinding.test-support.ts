@@ -140,9 +140,10 @@ export const lab = Effect.fnUntraced(function* (
     const scope = yield* Scope.fork(outer);
     const rooms = roomHost({ computer, programs, versions }, runner, top, raw);
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
-    /** The same commands on a host whose prompt does not check a start, as one that saved it before this check existed. */
+    /** The same commands on a host that checks no start, as one that saved it before the checks existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
+      canStart: () => true,
       matches: (...of) => {
         const found = rooms.matches(...of);
         return found?.script
