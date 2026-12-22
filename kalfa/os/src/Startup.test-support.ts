@@ -16,7 +16,7 @@ import { fixture } from "./Tree.test-support.ts";
 import { Tree } from "./Tree.ts";
 import { rules } from "./Writers.ts";
 
-const contract = {
+export const contract = {
   role: "provider",
   operation: "watch",
   path: ["tickets"],

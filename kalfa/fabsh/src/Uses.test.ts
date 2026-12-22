@@ -490,6 +490,8 @@ it.prop(
         draw.kind
       ],
     );
+    // A name that nothing here has yet can still be a project's: the refusal says which line to add.
+    if (draw.kind === "unknown") expect(fault.explanation).toContain("use @nowhere");
   },
   checks,
 );
@@ -716,7 +718,7 @@ watch_request --request 2 with { changes: @far } as two`;
   checks,
 );
 
-// W13. Plant: skip the operation uses of a role whose program the binding decided, and a wrong provider passes.
+// W13. Plants: leave the step or the operation out of the refusal; skip the operation uses of a role whose program the binding decided, and a wrong provider passes.
 it.prop(
   "W13 a chosen program that does not serve an operation under the role is refused, from a step or from the caller's own use, though the project's program would serve it",
   { callee: Callee, draw: Broken, from: Arbitrary.schema(Schema.Literals(["step", "use"])) },
@@ -744,6 +746,11 @@ it.prop(
       expected: draw.off,
     });
     expect(at(source, fault.range)).toBe("bad");
+    // It says which step needs which operation, from the script down to the program that declares the need.
+    expect(fault.explanation).toContain(
+      callee === "script" ? "watch_request > w" : "watch_request",
+    );
+    expect(fault.explanation).toContain(watch.operation);
   },
   checks,
 );

@@ -13,6 +13,7 @@ import { version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import {
   both,
+  contract,
   file,
   flow,
   key,
@@ -768,7 +769,9 @@ it.effect.prop(
       );
       const answer = wrong.find((r) => r.name === relay);
       expect(answer).toMatchObject({ status: "refused" });
-      expect(answer).not.toMatchObject({ reason: "Startup denied." });
+      // The reason names the role, the operation and what about it did not fit.
+      for (const word of ["provider", contract.operation, order ? "version" : "operation"])
+        expect(answer?.reason).toContain(word);
       expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
       const reports = yield* p.deploy(
         file("bound", prefix + "summon relay with { provider: @board } as relay"),
@@ -787,6 +790,17 @@ it.effect.prop(
         },
       });
       expect(calls.filter((c) => typeof c === "string" && c.startsWith("flow/"))).toEqual([]);
+      // A script's own `use @provider` means one program, and another one under that role is named as such.
+      const own = yield* lab(id, 0, "script", order);
+      const [, other] = yield* (yield* own.open).deploy(
+        file(
+          "other",
+          "from /packs/fabrika use sync_tickets\nfrom /packs/fabrika/tickets/providers use local\n" +
+            "summon local as spare\nsummon sync_tickets with { provider: @spare } as mine",
+        ),
+      );
+      expect(other).toMatchObject({ name: name("mine"), status: "refused" });
+      for (const word of ["provider", "program"]) expect(other?.reason).toContain(word);
     }),
   depth,
 );
