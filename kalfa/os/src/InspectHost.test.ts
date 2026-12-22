@@ -236,7 +236,8 @@ it.effect.prop(
   depth,
 );
 
-// I6. Plant: check a program's room without the ones above it, and this is red.
+// I6. Plants: check a program's room without the ones above it, for the readers or for the asker alone, or let a caller without an
+// identity look, and this is red.
 it.effect.prop(
   "I6 property: deps names a program only when every reader of the answer may read each room on the way to it",
   draws,
@@ -275,6 +276,30 @@ it.effect.prop(
         _tag: "listed",
         uses: plan.uses.map(rowOf),
       });
+      const nobody = deps(target, {}).pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+      expect(yield* nobody).toEqual(denied);
+      // The asker works in a room nobody reads, so only their own access decides.
+      const own = yield* lab(draw);
+      for (const change of source.pack.changes) yield* own.change(change);
+      const [above, room] = yield* Effect.forEach([root, root + "/open"], (path) =>
+        own.browser().pipe(
+          Effect.flatMap((tree) => tree.open(path)),
+          Effect.map(({ read }) => read.room),
+        ),
+      );
+      for (const at of [above!, room!]) yield* own.change({ _tag: "restricted", room: at });
+      yield* own.grant(room!, "reader");
+      yield* own.add("public", "mute", "mute", "own");
+      yield* own.grant("mute", "user");
+      const { to: job } = yield* own.start("mute");
+      yield* own.run(own.p.submit(job, own.local, "go"));
+      const [sent] = yield* read(own.ledger, own.inbox);
+      const alone = answers(inspectHost({ ledger: own.runner, project: own.project, candidates }))
+        .deps(target, sent!.metadata)
+        .pipe(Effect.provideService(ProcessLedger.Recipient, job.id));
+      expect(yield* alone).toEqual(denied);
+      yield* own.grant(above!, "reader");
+      expect(yield* alone).toEqual({ _tag: "listed", uses: plan.uses.map(rowOf) });
     }).pipe(Effect.scoped),
   depth,
 );
