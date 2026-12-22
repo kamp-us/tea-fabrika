@@ -175,6 +175,7 @@ export const fixture = Effect.fnUntraced(function* (
     answer: true,
     permissions: { _tag: "reject" } as Permissions,
   };
+  const paid = paidBy();
   const locate = (origin: Origin) =>
     jobs.find((j) => Schema.toEquivalence(MacWork)(j.work, origin.work)) ?? job;
   const callbacks: Parameters<typeof makeTurns<ReturnType<typeof target>, string>>[1] = {
@@ -217,7 +218,7 @@ export const fixture = Effect.fnUntraced(function* (
       Effect.sync(() => {
         errors.push(cause);
       }),
-    project: paidBy().host,
+    project: paid.host,
   };
   const inbox = new Map([
     [other, [] as string[]],
@@ -296,6 +297,7 @@ export const fixture = Effect.fnUntraced(function* (
     place,
     p,
     prompt,
+    paid,
     host,
     connect,
     send,

@@ -3,9 +3,8 @@ import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { NoSession, type TurnId } from "./index.ts";
-import { normal, zero } from "./Ledger.test-support.ts";
+import { zero } from "./Ledger.test-support.ts";
 import { fixture } from "./Mac.test-support.ts";
-import { handshake } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { Turns } from "./program.ts";
 import { reach } from "./ProgramTurn.test-support.ts";
@@ -21,21 +20,17 @@ const looks = Effect.gen(function* () {
 /** The real guard, with one turn that waits for the project's yes. */
 const waiting = Effect.fnUntraced(function* (draw: Draw) {
   const f = yield* fixture(draw);
-  const paid = { yes: false, asks: 0 };
+  const { parts } = f.paid;
+  let yes = false;
   let wake: (() => void) | undefined;
-  Object.assign(f.callbacks.project, {
-    admit: () =>
-      Effect.sync(() => {
-        paid.asks++;
-        return paid.yes
-          ? { _tag: "yes" }
-          : { _tag: "wait", after: { pauses: zero, turns: zero, budgets: zero } };
-      }),
-    changed: () =>
-      Effect.callback<void>((resume) => {
-        wake = () => resume(Effect.void);
-      }),
-  });
+  parts.decide = () =>
+    Effect.sync(() =>
+      yes ? { _tag: "yes" } : { _tag: "wait", after: { pauses: zero, turns: zero, budgets: zero } },
+    );
+  parts.changed = () =>
+    Effect.callback<void>((resume) => {
+      wake = () => resume(Effect.void);
+    });
   const reference = yield* f.send();
   yield* reach("a wait for news", () => wake !== undefined);
   yield* rest;
@@ -46,7 +41,9 @@ const waiting = Effect.fnUntraced(function* (draw: Draw) {
     };
   return {
     ...f,
-    paid,
+    says: (next: boolean) => {
+      yes = next;
+    },
     reference,
     inspected: () => inspected,
     /** The project changed. It may say yes now. */
@@ -99,13 +96,13 @@ for (const at of ["a look at waiting turns", "its own step"] as const)
           const looked = f.inspected();
           const mend = fail(f);
           if (at === "its own step") {
-            f.paid.yes = true;
+            f.says(true);
             yield* f.news;
           } else yield* look;
           mend();
           expect(f.outcomes()).toEqual([]);
           expect(f.prompts()).toBe(0);
-          f.paid.yes = true;
+          f.says(true);
           yield* f.news;
           yield* looks;
           expect(f.outcomes()).toEqual(["ended"]);
@@ -124,27 +121,24 @@ for (const act of ["mend", "cancel", "stop", "lost access"] as const)
     (draw) =>
       Effect.gen(function* () {
         const f = yield* waiting(draw);
-        const reports: string[] = [];
-        Object.assign(f.callbacks.project, {
-          record: (r: { _tag: string }) => Effect.sync(() => reports.push(r._tag)),
-        });
+        const ends = () => f.paid.reports.map((report) => report._tag);
         const fail = breaks[draw.how]!;
         let mend = fail(f);
-        f.paid.yes = true;
+        f.says(true);
         yield* f.news;
         yield* looks;
         expect(f.outcomes()).toEqual([]);
         expect(f.prompts()).toBe(0);
-        expect(f.paid.asks).toBe(1);
+        expect(f.paid.asks).toHaveLength(1);
         expect(f.refusals).toEqual(["separation"]);
         if (act === "mend") {
           // It passes, but the project says wait. Then it fails once more, and that is news.
           mend();
-          f.paid.yes = false;
+          f.says(false);
           yield* look;
-          expect(f.paid.asks).toBe(2);
+          expect(f.paid.asks).toHaveLength(2);
           mend = fail(f);
-          f.paid.yes = true;
+          f.says(true);
           yield* f.news;
           yield* looks;
           expect(f.refusals).toEqual(["separation", "separation"]);
@@ -177,11 +171,11 @@ for (const act of ["mend", "cancel", "stop", "lost access"] as const)
         yield* looks;
         // A stopped agent has no step left to hear it. The project still does.
         if (act !== "stop") expect(f.outcomes()).toEqual(["refused"]);
-        expect(reports).toEqual(["refused"]);
+        expect(ends()).toEqual(["refused"]);
         mend();
         f.change.current = f.current;
         yield* looks;
-        expect(reports).toEqual(["refused"]);
+        expect(ends()).toEqual(["refused"]);
         expect(f.prompts()).toBe(0);
         expect(f.refusals).toEqual(
           act === "lost access" ? ["separation", "access"] : ["separation"],
@@ -196,8 +190,7 @@ for (const at of ["launch", "opened"] as const)
     { ...inputs, how: Schema.Literals(Object.keys(breaks)) },
     (draw) =>
       Effect.gen(function* () {
-        const open = handshake(draw.n);
-        const f = yield* fixture(draw, [...open, ...(at === "opened" ? open : []), normal]);
+        const f = yield* fixture(draw);
         let mend: (() => void) | undefined;
         const ready = () =>
           at === "launch"
@@ -224,6 +217,31 @@ for (const at of ["launch", "opened"] as const)
     runs,
   );
 
+it.effect.prop(
+  "A24 a worker that was used before its first launch holds the turn and is told once",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      f.change.before = (action) =>
+        Effect.sync(() => {
+          if (action === "open") Object.assign(f.job.config, { clean: false });
+        });
+      yield* f.send();
+      yield* reach("the refusal", () => f.refusals.length > 0);
+      yield* looks;
+      expect(f.replies).toEqual([]);
+      expect(f.refusals).toEqual(["separation"]);
+      expect(f.p.started).toEqual([]);
+      f.change.before = () => Effect.void;
+      Object.assign(f.job.config, { clean: true });
+      yield* looks;
+      expect(f.replies.map((r) => r.outcome)).toEqual(["ended"]);
+      expect(f.refusals).toEqual(["separation"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 const lost: Readonly<Record<string, (f: World) => Effect.Effect<unknown>>> = {
   "another payer": (f) =>
     Effect.sync(() => {
@@ -244,13 +262,13 @@ for (const [name, lose] of Object.entries(lost))
       Effect.gen(function* () {
         const f = yield* waiting(draw);
         yield* lose(f);
-        f.paid.yes = true;
+        f.says(true);
         if (draw.news) yield* f.news;
         yield* looks;
         expect(f.outcomes()).toEqual(["refused"]);
         expect(f.refusals).toEqual(["access"]);
         expect(f.prompts()).toBe(0);
-        expect(f.paid.asks).toBe(1);
+        expect(f.paid.asks).toHaveLength(1);
       }).pipe(Effect.provide(services)),
     runs,
   );
@@ -266,7 +284,7 @@ it.effect.prop(
         if (moved++) return;
         f.change.current = (o) => ({ ...f.current(o), place: f.jobs[1]!.place });
       };
-      f.paid.yes = true;
+      f.says(true);
       yield* f.news;
       expect(moved).toBeGreaterThan(0);
       expect(f.outcomes()).toEqual([]);
