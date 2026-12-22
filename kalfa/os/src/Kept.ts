@@ -12,12 +12,13 @@ import { rows } from "./TreeLedger.ts";
 
 /** Reads each row of these streams once for each state, and in the order of its stream. */
 type Take<S> = (state: S, next: (stream: string) => readonly Entry[]) => void;
+type Reads = Pick<Transaction, "read" | "head">;
 type Held<S> = Map<string, { readonly state: S; readonly last: Map<string, Entry> }>;
 
 export function kept<S>(empty: () => S) {
   const ledgers = new WeakMap<object, Held<S>>();
   return (
-    tx: Transaction,
+    tx: Reads,
     prefix: Prefix | undefined,
     /** Whose state this is, and all that a row's checks depend on. */
     key: string,
@@ -45,5 +46,5 @@ export function kept<S>(empty: () => S) {
   };
 }
 
-const still = (tx: Transaction, stream: string, row: Entry) =>
+const still = (tx: Reads, stream: string, row: Entry) =>
   Equal.equals(tx.read(stream, Revision.make(row.revision - 1), { limit: 1 }).entries[0], row);

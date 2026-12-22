@@ -35,6 +35,7 @@ import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
 import { oversize } from "./MessageSize.ts";
+import { ownOutcomes } from "./Notices.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
 import { Input } from "./programs/Flow.ts";
@@ -982,22 +983,35 @@ export function commands(
     const original = reader(ledger, project, home, senders);
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
     const controlsHere = bound ?? (yield* controls(computer, senders));
-    const history = yield* find(pin.room);
-    const output: Notice[] = [];
-    const show = (id: string, actor: string, text: string, risks?: readonly string[]) => {
-      output.push({ id, actor, text });
-      for (const risk of risks ?? [])
-        output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
-    };
-    const actor = readersOf(senders)[0].id;
-    for (const { send, outcome } of history) {
-      if (!outcome) continue;
-      show("send:" + keyOf(send), actor, sentence(send, outcome), outcome.risks);
-    }
-    const endings = yield* ledger
-      .transaction((tx) => controlsHere.ended(tx, pin.room))
-      .pipe(Effect.mapError(unavailable));
-    for (const item of endings) show("end:" + item.id, item.actor, item.text, item.risks);
+    const door = yield* SendDoor;
+    const issuer = yield* ProcessLedger.Recipient;
+    const enter = (tx: Transaction) => authenticate(tx, door, computer, senders);
+    const actor = readersOf(senders)[0];
+    const own = yield* ownOutcomes(ledger, enter, {
+      project,
+      requester: actor,
+      room: pin.room,
+      issuer,
+    });
+    const output = yield* ledger
+      .transaction((tx, prefix) =>
+        Result.map(enter(tx), (gate) => {
+          const output: Notice[] = [];
+          const show = (id: string, actor: string, text: string, risks: readonly string[]) => {
+            output.push({ id, actor, text });
+            for (const risk of risks)
+              output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
+          };
+          const jobs = controlsHere.consequences(tx, prefix);
+          const readable = Result.isSuccess(gate.check(pin.room, "read"));
+          for (const { key, send, job, outcome } of readable ? own : [])
+            show("send:" + key, actor.id, sentence(send, outcome), bound ? jobs.risks(job) : []);
+          for (const item of jobs.ended(pin.room))
+            show("end:" + item.id, item.actor, item.text, item.risks);
+          return output;
+        }),
+      )
+      .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
     return output;
   });
