@@ -11,7 +11,7 @@ import {
 } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger } from "@kalfa/ledger";
-import { Context, Effect, Option, Result } from "effect";
+import { Context, Effect, Option, Result, Struct } from "effect";
 import { TestClock } from "effect/testing";
 
 import { projectHost } from "./Gateway.ts";
@@ -706,7 +706,7 @@ it.effect.prop(
       const [b1, b2] = w.of("b") as [Computer, Computer];
       const base = (c: Computer) => ({ number: c.number, human: c.human, added: day * 20_000 });
       const link = yield* w.enter(w.host, a);
-      const rows = Effect.map(list(link), (all) => all.map(({ removal: _, ...row }) => row));
+      const rows = Effect.map(list(link), (all) => all.map(Struct.omit(["removal"])));
       const row = (c: Computer, connected: boolean) => ({
         ...base(c),
         connected,
@@ -746,7 +746,7 @@ it.effect.prop(
       expect(yield* rows).toEqual(now);
       // Nothing of it is lost by a restart but who is connected.
       const again = yield* w.enter(yield* w.open(), a);
-      expect((yield* list(again)).map(({ removal: _, ...r }) => r)).toEqual(now);
+      expect((yield* list(again)).map(Struct.omit(["removal"]))).toEqual(now);
       // No key is told but the one this connection may remove, and none of a computer that is out.
       const told = yield* list(yield* w.enter(w.host, b2));
       expect(told.map((r) => r.removal?.key)).toEqual(

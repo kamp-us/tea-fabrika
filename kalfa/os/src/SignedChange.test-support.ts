@@ -15,7 +15,7 @@ import { draws, type fixture } from "./Tree.test-support.ts";
 import { rules } from "./Writers.ts";
 
 const STREAM = "identity/membership";
-export type Fixture = Effect.Success<ReturnType<typeof fixture>>;
+type Fixture = Effect.Success<ReturnType<typeof fixture>>;
 
 /** The project's members, saved again in another Ledger. */
 export const copyMembers = Effect.fnUntraced(function* (f: Fixture, ledger: Ledger["Service"]) {
@@ -34,7 +34,7 @@ export const plainLedger = Effect.fnUntraced(function* (f: Fixture) {
 });
 
 /** The same Ledger, with a moment before each call where a law may do something else first. */
-export const interrupted = (raw: Ledger["Service"]) => {
+const interrupted = (raw: Ledger["Service"]) => {
   const calls: { count: number; before: (n: number) => Effect.Effect<void> } = {
     count: 0,
     before: () => Effect.void,

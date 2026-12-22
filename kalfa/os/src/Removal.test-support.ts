@@ -15,7 +15,7 @@ import { wire } from "./Routing.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { rules } from "./Writers.ts";
 
-export type Key = Signer<never, never>;
+type Key = Signer<never, never>;
 export const key: Effect.Effect<Key> = Effect.gen(function* () {
   const label = Sheet.Label.make("test");
   const sheet = yield* Sheet.make(label);
@@ -27,7 +27,7 @@ export const encoded = Schema.encodeSync(Signed.Json);
  * A Ledger with the rules `node.ts` gives the installed project, and no others. Nothing here checks membership at an
  * append, so a law about order can't pass on a part the product leaves out.
  */
-export const installed = (programs: readonly Program.Any[] = []) => {
+const installed = (programs: readonly Program.Any[] = []) => {
   const admitted = rules([...programs, shared.program]);
   return Ledger.pipe(
     Effect.provide(Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer))),
