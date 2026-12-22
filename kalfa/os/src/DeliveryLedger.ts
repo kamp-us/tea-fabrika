@@ -6,10 +6,10 @@ import { Process } from "@kalfa/program";
 import { Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
-import { strict } from "./TreeLedger.ts";
+import { rows, strict } from "./TreeLedger.ts";
 
 /** Only the runner may write here. */
-const stream = "os/deliveries";
+export const stream = "os/deliveries";
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 
 /** One delivery: its process, and the first message that asked for it. */
@@ -21,7 +21,7 @@ const delivery = {
   request: EntryId,
 };
 const change = ChangeRequest.ChangeNumber;
-const Row = Schema.TaggedUnion({
+export const Row = Schema.TaggedUnion({
   /** The change this delivery follows, for good. */
   found: { ...delivery, change },
   /** One try to ask the host to queue the change, saved before it is sent. Every try has the same `ask`, the host's request id. */
@@ -84,4 +84,32 @@ export const saved = (tx: Transaction, owner: EntryId) =>
       tries,
       open,
     };
+  });
+
+const isTag = Schema.is(Schema.Literals(["found", "landed"]));
+
+/** The one change whose verified merge this commit is, and the commit the host was asked to land, or none. Two deliveries of one merge name the same. */
+export const landedAs = (
+  view: Pick<Transaction, "read" | "head">,
+  at: Pick<Row, "project" | "repository"> & { readonly merged: CommitId },
+) =>
+  Result.gen(function* () {
+    const followed = new Map<string, typeof change.Type>();
+    const landed = new Map<string, CommitId>();
+    for (const entry of yield* rows(view, stream)) {
+      if (!isTag(entry.type)) continue;
+      const row = yield* Schema.decodeUnknownResult(Row, strict)(entry.body);
+      if (row.project !== at.project || row.repository !== at.repository) continue;
+      const owner = JSON.stringify([row.name, row.id, row.request]);
+      if (Row.guards.found(row)) followed.set(owner, row.change);
+      if (Row.guards.landed(row) && row.merged === at.merged) landed.set(owner, row.commit);
+    }
+    let only: { readonly change: typeof change.Type; readonly commit: CommitId } | undefined;
+    for (const [owner, commit] of landed) {
+      const number = followed.get(owner);
+      if (number === undefined) return Option.none();
+      if (only && (only.change !== number || only.commit !== commit)) return Option.none();
+      only = { change: number, commit };
+    }
+    return Option.fromUndefinedOr(only);
   });

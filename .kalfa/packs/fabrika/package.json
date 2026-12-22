@@ -17,6 +17,7 @@
     "./tickets/file_ticket": "./tickets/file_ticket.fab.ts",
     "./tickets/read_ticket": "./tickets/read_ticket.fab.ts",
     "./tickets/record_evidence": "./tickets/record_evidence.fab.ts",
+    "./tickets/verify_landing": "./tickets/verify_landing.fab.ts",
     "./tickets/drop_criterion": "./tickets/drop_criterion.fab.ts",
     "./tickets/reopen_criterion": "./tickets/reopen_criterion.fab.ts"
   },

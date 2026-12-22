@@ -64,6 +64,8 @@ export interface World {
   readonly probe?: string;
   /** The hash format the repository says it has. */
   readonly format?: "sha1" | "sha256";
+  /** What `index-pack` says of each pack a strict fetch asks it to check: that it is good, when a law does not say. */
+  readonly check?: (call: Call) => Reply;
 }
 
 export const GOOD: World = {
@@ -103,6 +105,8 @@ const script =
         return world.fetch;
       case "for-each-ref":
         return { code: 0, stdout: world.refs };
+      case "index-pack":
+        return world.check?.(call) ?? { code: 0 };
       default:
         return { code: 0 };
     }
@@ -279,7 +283,11 @@ export const ask = (
   repo: Repository.Repository["Service"],
   remote: Remote.Remote = named,
   wanted = under,
-) => Effect.result(repo.fetch({ remote, under: wanted }).pipe(Effect.provide(Credentials.none)));
+  strict: { readonly strict?: boolean } = {},
+) =>
+  Effect.result(
+    repo.fetch({ remote, under: wanted, ...strict }).pipe(Effect.provide(Credentials.none)),
+  );
 
 export const folderMade = (events: ReadonlyArray<Event>): string =>
   events.find((event) => event.op === "makeTempDirectory")?.data ?? "";
