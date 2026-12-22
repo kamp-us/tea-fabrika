@@ -167,11 +167,11 @@ export const world = () => {
       return things.container.get(second ?? "")?.running ? "inspect running" : "inspect stopped";
     if (first !== "exec") return "other";
     const agent = has("/usr/bin/setpriv");
-    if (has("/proc/self/status")) return agent ? "rights" : "other";
+    if (args.some((arg) => arg.includes("/proc/self/status"))) return agent ? "rights" : "other";
     if (has("connect")) return has("/usr/bin/setpriv") && gated(args) ? "refused" : "reach";
     if (has("/usr/bin/chown")) return "own";
     if (has("-f")) return "load";
-    if (has("delete")) return agent ? "unload" : "other";
+    if (args.some((arg) => /\bdelete\b/.test(arg))) return agent ? "unload" : "other";
     if (has("/usr/sbin/nft") && !agent) return "count";
     return "program";
   };

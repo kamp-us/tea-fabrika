@@ -169,7 +169,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
       "unproven",
     ],
   ],
-  load: [...errs("rules"), ["loads nothing", says(""), "reachable"]],
+  load: [...errs("rules"), ["loads nothing", says(""), "rules"]],
   unload: [
     // With 97 our own start says that the rules are gone.
     ...errs("failed", 97),
