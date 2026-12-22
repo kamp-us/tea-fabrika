@@ -4,7 +4,8 @@ import { Effect, Equal, Option, Result, Stream } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { projectMentions } from "./Mentions.ts";
-import { matches, type projectRoom, type Records, unavailable } from "./PostLedger.ts";
+import type { Content } from "./PostContent.ts";
+import { projectRoom, type records, unavailable } from "./PostLedger.ts";
 import type { Read } from "./Read.ts";
 import {
   Membership,
@@ -19,10 +20,9 @@ import {
 import { failure, keyOf, type SendFailed } from "./Send.ts";
 
 type Chain = PostAttempt["senders"];
+type Items = ReturnType<typeof records>;
 type Dispatch<R> = (op: RoomOperation) => Effect.Effect<RoomOutcome, SendFailed, R>;
 type Page = Extract<RoomOutcome, { _tag: "roomPage" }>;
-/** A page ends once its words are this long. */
-const pageSize = 200_000;
 const follows = (request: Pull, state: Membership) =>
   !("join" in request) ||
   (Membership.guards.joined(state) && request.join === state.join && request.after >= state.start);
@@ -32,64 +32,63 @@ const mine = (read: Read, author: PostRow["author"]) =>
 export function roomPage(
   tx: Transaction,
   stream: string,
-  { items, unposted }: Records,
-  room: ReturnType<typeof projectRoom>,
+  items: Items,
+  content: Content,
   origin: Owner,
   senders: Chain,
   request: Pull,
   gate: RoomDoor["Service"],
-  most = 100,
 ) {
   const { read, after } = request;
   const current = tx.head(stream).revision;
   const head = request.head ?? current;
   if (head > current || after > head) return Result.fail(failure("invalid"));
+  const slice = after === head ? [] : tx.read(stream, after, { limit: head - after }).entries;
+  const wanted = new Set<string>();
+  for (const entry of slice) {
+    const item = items.get(entry.id);
+    if (item && (request._tag !== "personal" || mine(read, item.request.senders[0])))
+      wanted.add(entry.id);
+  }
+  const room = projectRoom(tx, stream, items, content, origin, wanted);
   const state = room.members.current(senders);
   if (!follows(request, state)) return Result.fail(failure("denied"));
+  const through = slice.at(-1)?.revision ?? after;
+  if (
+    (through === after && after !== head) ||
+    through > head ||
+    !Equal.equals(slice, room.entries.slice(after, through))
+  )
+    return Result.fail(unavailable());
   const project = (row: typeof PostRow.cases.posted.Type) => {
     const { request, position } = items.get(keyOf(row.send))!;
     return projectMentions(tx, gate, senders, row, request, position);
   };
-  const entries: Page["entries"][number][] = [];
-  let through = after;
-  // One read of the Ledger gives a few rows, so a page takes several. It stops at the size of its words, since it is one message.
-  for (let size = 0; through < head && entries.length < most && size < pageSize;) {
-    const limit = Math.min(head - through, most - entries.length);
-    const rows = tx.read(stream, through, { limit }).entries;
-    if (!rows.length) return Result.fail(unavailable());
-    for (const entry of rows) {
-      if (entry.revision !== through + 1) return Result.fail(unavailable());
-      through = entry.revision;
-      const key = room.occurrences.get(through);
-      const post = key === undefined ? undefined : items.get(key)!.request;
-      const row = key === undefined ? undefined : room.visible.get(key);
-      // What is shown must still be in the Ledger as it was when it was kept.
-      if (
-        post && row
-          ? !matches(entry, post, row)
-          : entry.type === "posted" || entry.type === "removed"
-      )
-        return Result.fail(unavailable());
-      const wanted =
-        row && (request._tag !== "personal" || row.removed !== undefined || mine(read, row.author));
-      const shown = wanted ? (entry.type === "posted" ? room.shown(key!) : row) : undefined;
-      entries.push(shown ? project(shown) : null);
-      size += shown?.words?.length ?? 0;
-      if (size >= pageSize) break;
-    }
-  }
+  const entries = slice.map((entry) => {
+    const key = room.occurrences.get(entry.revision);
+    const row = key ? room.visible.get(key) : undefined;
+    if (!row || !PostRow.guards.posted(row)) return null;
+    return request._tag !== "personal" || row.removed !== undefined || mine(read, row.author)
+      ? project(row)
+      : null;
+  });
   const privateRows: PostRow[] = [];
   const reports: (typeof PostRow.cases.posted.Type)[] = [];
   if (through === head) {
     // A private mention decision can change without a new room revision.
-    for (const key of room.mentioned) {
-      const row = room.visible.get(key)!;
-      if (row.revision > head) continue;
-      const report = project(row);
+    for (const row of room.visible.values()) {
+      if (
+        !PostRow.guards.posted(row) ||
+        row.revision > head ||
+        !items.get(keyOf(row.send))!.request.mentions.length
+      )
+        continue;
+      const { words: _, ...bare } = row;
+      const report = project(bare);
       if (report.mentions?.length) reports.push(report);
     }
-    for (const { request: r, decision } of unposted.get(read.room)?.values() ?? []) {
-      if (decision && "entry" in decision) continue;
+    for (const { request: r, decision } of items.values()) {
+      if (r.room !== read.room || (decision && "entry" in decision)) continue;
       if (!Equal.equals(read.readers, readersOf(r.senders))) continue;
       // An undecided preparation belongs to the original sender on this computer.
       if (!decision && (!Equal.equals(r.origin, origin) || !Equal.equals(r.senders, senders)))
@@ -120,7 +119,7 @@ export function roomClient<R>(
   issuer: Change["send"]["issuer"],
   senders: Chain,
   exchange: Dispatch<R>,
-  load: Effect.Effect<Pick<Records, "items">, SendFailed>,
+  load: Effect.Effect<Items, SendFailed>,
 ) {
   const membership = Effect.fnUntraced(function* (read: Read) {
     const answer = yield* exchange({ _tag: "membership", read });
@@ -185,7 +184,7 @@ export function roomClient<R>(
       )
         return yield* unavailable();
       if (PostRow.guards.pending(row)) {
-        const item = local?.items.get(keyOf(row.send));
+        const item = local?.get(keyOf(row.send));
         if (!item || item.decision) continue;
         const r = item.request;
         if (

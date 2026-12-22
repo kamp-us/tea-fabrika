@@ -1,6 +1,6 @@
 import { isName, mentions } from "@kalfa/fabsh";
 import { roomAt, type RoomDoor, TreeRefused } from "@kalfa/kernel";
-import type { Ledger, Prefix, Transaction } from "@kalfa/ledger";
+import { type Ledger, type Transaction } from "@kalfa/ledger";
 import { Program, type Process } from "@kalfa/program";
 import { Clock, Effect, Equal, Result, Schema } from "effect";
 
@@ -41,7 +41,7 @@ import {
 } from "./RoutingLedger.ts";
 import { authenticate, current, failure, keyOf, type SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
-import { strict } from "./TreeLedger.ts";
+import { rows, strict } from "./TreeLedger.ts";
 import { unread } from "./Unread.ts";
 
 type Chain = PostAttempt["senders"];
@@ -79,21 +79,15 @@ export function projectPosts(
   options: Fabsh = {},
   rooms?: Rooms,
   limit?: number,
-  /** The most rows of the room that one page covers. */
-  pageRows?: number,
 ) {
   const { project, root: owner } = origin;
   const computer = { project, place };
   const check = <A>(
-    step: (
-      tx: Transaction,
-      gate: RoomDoor["Service"],
-      prefix?: Prefix,
-    ) => Result.Result<A, SendFailed>,
+    step: (tx: Transaction, gate: RoomDoor["Service"]) => Result.Result<A, SendFailed>,
   ) =>
     SendDoor.use((door) =>
-      transaction(ledger, (tx, prefix) =>
-        Result.flatMap(authenticate(tx, door, computer, senders), (gate) => step(tx, gate, prefix)),
+      transaction(ledger, (tx) =>
+        Result.flatMap(authenticate(tx, door, computer, senders), (gate) => step(tx, gate)),
       ),
     );
   const tree = reader(ledger, project, place, senders);
@@ -133,7 +127,7 @@ export function projectPosts(
     const { room } = read;
     if (send.issuer !== issuerOf(origin) || !names.every(isName)) return yield* failure("invalid");
     const key = keyOf(send);
-    const inspect = (tx: Transaction, gate: RoomDoor["Service"], prefix?: Prefix) =>
+    const inspect = (tx: Transaction, gate: RoomDoor["Service"]) =>
       Result.gen(function* () {
         yield* Result.mapError(
           roomAt(room, gate).read(() => undefined),
@@ -141,7 +135,7 @@ export function projectPosts(
         );
         yield* verify(tx, read);
         if (tx.get("os/room-membership", key)._tag === "Some") return yield* conflict();
-        const prior = records(tx, prefix, origin).items.get(key)?.request;
+        const prior = records(tx, origin).get(key)?.request;
         if (
           prior &&
           (!own(prior, origin, senders) ||
@@ -184,8 +178,8 @@ export function projectPosts(
       mentions: intents,
       reserved: true,
     };
-    return yield* check((tx, gate, prefix) =>
-      Result.map(inspect(tx, gate, prefix), (prior) => {
+    return yield* check((tx, gate) =>
+      Result.map(inspect(tx, gate), (prior) => {
         if (prior) return prior;
         save(tx, "post-prepared", request);
         for (const m of request.mentions)
@@ -200,14 +194,14 @@ export function projectPosts(
     );
   });
   const decide = (op: Arrival) =>
-    check<PostDecision>((tx, gate, prefix) =>
+    check<PostDecision>((tx, gate) =>
       Result.gen(function* () {
         const { room, send } = op.request;
         if (!own(op.request, origin, senders) || send.issuer !== issuerOf(origin))
           return yield* conflict();
-        const all = records(tx, prefix, origin);
+        const items = records(tx, origin);
         const key = keyOf(send);
-        const saved = all.items.get(key);
+        const saved = items.get(key);
         if (!saved) return yield* conflict();
         const { request } = saved;
         if (
@@ -223,9 +217,7 @@ export function projectPosts(
           return yield* conflict();
         const target = roomAt(room, gate);
         yield* Result.mapError(
-          target.read((stream) =>
-            projectRoom(tx, prefix, stream, all, content, origin).checkWords(),
-          ),
+          target.read((stream) => projectRoom(tx, stream, items, content, origin).visible),
           treeError,
         );
         if (saved.decision) return saved.decision;
@@ -302,7 +294,7 @@ export function projectPosts(
       return { _tag: "preparedPost", request: handoff(yield* prepare(op)) };
     if (op._tag === "post" || op._tag === "settle")
       return { _tag: "postResult", decision: yield* decide(op) };
-    return yield* check<RoomOutcome>((tx, gate, prefix) =>
+    return yield* check<RoomOutcome>((tx, gate) =>
       Result.gen(function* () {
         if (RoomOperation.isAnyOf(["changeMembership", "membership", "page"])(op)) {
           const read =
@@ -312,24 +304,20 @@ export function projectPosts(
             treeError,
           );
           yield* verify(tx, read);
-          const all = records(tx, prefix, origin);
-          const current = projectRoom(tx, prefix, stream, all, content, origin);
+          const items = records(tx, origin);
           if ("request" in op)
-            return yield* roomPage(
-              tx,
-              stream,
-              all,
-              current,
-              origin,
-              senders,
-              op.request,
-              gate,
-              pageRows,
-            );
-          const { members, lastRemoval } = current;
+            return yield* roomPage(tx, stream, items, content, origin, senders, op.request, gate);
+          const { members, lastRemoval } = projectRoom(
+            tx,
+            stream,
+            items,
+            content,
+            origin,
+            new Set(),
+          );
           if ("change" in op) {
             const { change } = op;
-            if (all.items.has(keyOf(change.send))) return yield* conflict();
+            if (items.has(keyOf(change.send))) return yield* conflict();
             const result = yield* members.apply({ change, origin, senders });
             return { _tag: "changedMembership" as const, change, result };
           }
@@ -342,9 +330,7 @@ export function projectPosts(
           };
         }
         const { room } = op;
-        const all = records(tx, prefix, origin);
-        const { items } = all;
-        const inRoom = (stream: string) => projectRoom(tx, prefix, stream, all, content, origin);
+        const items = records(tx, origin);
         if (op._tag === "removePost") {
           const key = keyOf(op.send);
           const item = items.get(key);
@@ -368,9 +354,7 @@ export function projectPosts(
           };
           yield* Result.mapError(
             roomAt(room, { ...gate, remove: authorize }).remove((stream) => {
-              const now = inRoom(stream);
-              now.checkWords();
-              const post = now.visible.get(key);
+              const post = projectRoom(tx, stream, items, content, origin).visible.get(key);
               if (!post) throw new Error("missing post");
               if (post.removed !== undefined) return;
               Result.getOrThrow(
@@ -385,11 +369,21 @@ export function projectPosts(
           );
           return { _tag: "removed" as const };
         }
-        const current = yield* Result.mapError(roomAt(room, gate).read(inRoom), treeError);
+        const visible = yield* Result.mapError(
+          roomAt(room, gate).read(
+            (stream) => projectRoom(tx, stream, items, content, origin).visible,
+          ),
+          treeError,
+        );
         if (op._tag === "readPosts") {
-          const visible = current.all();
-          for (const [key, { request, decision }] of all.unposted.get(room) ?? []) {
-            if (!mine(request, senders) || !decision || decision._tag === "posted") continue;
+          for (const [key, { request, decision }] of items) {
+            if (
+              request.room !== room ||
+              !mine(request, senders) ||
+              !decision ||
+              decision._tag === "posted"
+            )
+              continue;
             visible.set(key, {
               ...decision,
               room,
@@ -405,7 +399,6 @@ export function projectPosts(
           });
           return { _tag: "roomPosts" as const, rows };
         }
-        current.checkWords();
         const key = keyOf(op.send);
         const item = items.get(key);
         if (!item || item.request.room !== room) return yield* denied();
@@ -418,13 +411,14 @@ export function projectPosts(
   });
   /** May these senders be told that the room has a new post? Only while they may read it and have joined. */
   const joined = (room: string) =>
-    check((tx, gate, prefix) =>
+    check((tx, gate) =>
       Result.gen(function* () {
         const stream = yield* Result.mapError(
           roomAt(room, gate).read((name) => name),
           treeError,
         );
-        return Membership.guards.joined(membership(tx, prefix, origin, stream).current(senders));
+        const entries = Result.getOrThrow(rows(tx, stream));
+        return Membership.guards.joined(membership(tx, origin, stream, entries).current(senders));
       }),
     );
   return {
@@ -447,11 +441,7 @@ export function postClient<R>(
   sending = new Set<string>(),
 ) {
   const issuer = issuerOf(origin);
-  // Later rows join the kept records. `open` is walked while they may, so it is copied. `items` answers for one id at a time, and a newer answer is right too.
-  const load = transaction(ledger, (tx, prefix) => {
-    const { items, open } = records(tx, prefix, origin, !!writer);
-    return Result.succeed({ items, open: [...open] });
-  });
+  const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
   const room = roomClient(issuer, senders, exchange, load);
   const arrive = Effect.fnUntraced(function* (op: Arrival) {
     const result = yield* exchange({ ...op, request: handoff(op.request) });
@@ -464,8 +454,8 @@ export function postClient<R>(
     )
       return yield* unavailable();
     if (writer)
-      yield* transaction(yield* writer, (tx, prefix) => {
-        const previous = records(tx, prefix, origin, true).items.get(keyOf(request.send));
+      yield* transaction(yield* writer, (tx) => {
+        const previous = records(tx, origin, true).get(keyOf(request.send));
         if (
           !previous ||
           !Equal.equals(previous.request, request) ||
@@ -503,7 +493,7 @@ export function postClient<R>(
     words?: string,
   ) {
     const send = { issuer, local };
-    const prior = (yield* load).items.get(keyOf(send));
+    const prior = (yield* load).get(keyOf(send));
     if (prior) {
       const { request } = prior;
       if (
@@ -547,9 +537,9 @@ export function postClient<R>(
     );
   });
   const sync = Effect.gen(function* () {
-    for (const [key, { request }] of (yield* load).open) {
+    for (const [key, { request, decision }] of yield* load) {
       // Settling a post that has not left yet would close it before its words arrive.
-      if (!sending.has(key) && own(request, origin, senders))
+      if (!decision && !sending.has(key) && own(request, origin, senders))
         yield* arrive({ _tag: "settle", request }).pipe(
           // Lost read access hides this outcome. Other rooms can still recover.
           Effect.catchTag("SendFailed", (cause) =>
@@ -559,12 +549,13 @@ export function postClient<R>(
     }
   });
   const read = Effect.fnUntraced(function* (room: string) {
-    const { open } = yield* load;
+    const items = yield* load;
     const result = yield* exchange({ _tag: "readPosts", room });
     if (result._tag !== "roomPosts") return yield* unavailable();
     const rows = new Map<string, PostRow>(result.rows.map((row) => [keyOf(row.send), row]));
-    for (const [key, { request }] of open) {
-      if (request.room !== room || !own(request, origin, senders) || rows.has(key)) continue;
+    for (const [key, { request, decision }] of items) {
+      if (request.room !== room || decision || !own(request, origin, senders) || rows.has(key))
+        continue;
       rows.set(key, {
         _tag: "pending",
         room,

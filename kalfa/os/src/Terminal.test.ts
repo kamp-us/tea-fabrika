@@ -844,7 +844,7 @@ it.effect.prop(
             ? tx.read(name, after, { limit: 1 })
             : tx.read(name, after, options),
       }));
-      const reader = yield* f.install([f.guest], source, undefined, undefined, false, 1);
+      const reader = yield* f.install([f.guest], source);
       const author = yield* f.install([f.host]);
       const shell = reader.p.fabsh({});
       const post = (text: string) => author.run(author.p.fabsh({}).exec("/public", "#" + text));
@@ -1039,10 +1039,6 @@ const readers = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0], sh
               ? tx.read(name, after, { limit: 1 })
               : tx.read(name, after, options),
         })),
-        undefined,
-        undefined,
-        false,
-        1,
       )
     : f;
   const shell = reader.p.fabsh({});

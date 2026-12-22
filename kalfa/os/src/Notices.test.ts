@@ -6,7 +6,6 @@ import { Context, Deferred, Effect, Exit, Fiber, Option, Result, Stream } from "
 
 import { controls } from "./Control.ts";
 import { nameOf } from "./Pause.test-support.ts";
-import { counted } from "./PostCost.test-support.ts";
 import type { Read } from "./Read.ts";
 import { setup as rooms } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
@@ -57,15 +56,39 @@ const looks = Effect.fnUntraced(function* (f: Rig, source: Store, chain: Chain =
   return { ...reader, told, each, p };
 });
 
-/** Calls `asked` each time a step asks how far a stream goes, and hands on all the Ledger gives. */
-const wrapped = (ledger: Store, asked: () => void) =>
-  Ledger.of({
-    ...ledger,
-    transaction: (step) =>
-      ledger.transaction((tx, ...rest) =>
-        step({ ...tx, head: (stream) => (asked(), tx.head(stream)) }, ...rest),
-      ),
-  });
+/** Counts the rows each transaction takes from the Ledger, and how often it asks how far a stream goes. It hands on all the Ledger gives. */
+const counted = (ledger: Store) => {
+  const cost = { rows: 0, heads: 0 };
+  return {
+    cost,
+    ledger: Ledger.of({
+      ...ledger,
+      transaction: (step) =>
+        ledger.transaction((tx, ...rest) =>
+          step(
+            {
+              ...tx,
+              read: (...args) => {
+                const page = tx.read(...args);
+                cost.rows += page.entries.length;
+                return page;
+              },
+              get: (...args) => {
+                const row = tx.get(...args);
+                cost.rows += Option.isSome(row) ? 1 : 0;
+                return row;
+              },
+              head: (stream) => {
+                cost.heads++;
+                return tx.head(stream);
+              },
+            },
+            ...rest,
+          ),
+        ),
+    }),
+  };
+};
 
 const settle = <A, E, R>(look: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.exit(look), (exit) => (Exit.isSuccess(exit) ? exit.value : "failed"));
@@ -136,15 +159,12 @@ it.effect.prop(
       const measure = Effect.fnUntraced(function* (messages: number) {
         const f = yield* rig(draw);
         const { ledger, cost } = counted(f.ledger);
-        let heads = 0;
-        const asked = wrapped(ledger, () => heads++);
-        const { told } = yield* f.reader([f.guest], asked);
+        const { told } = yield* f.reader([f.guest], ledger);
         const { send } = yield* f.sender([f.guest]);
         const look = Effect.gen(function* () {
-          const before = cost.rows;
-          heads = 0;
+          const { rows, heads } = { ...cost };
           const seen = yield* told;
-          return [seen.length, cost.rows - before, heads];
+          return [seen.length, cost.rows - rows, cost.heads - heads];
         });
         // Jobs that answered and ended: their rows are let go, so a look asks nothing of them.
         for (let n = 0; n < messages / 4; n++) {
