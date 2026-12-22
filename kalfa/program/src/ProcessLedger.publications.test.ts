@@ -655,3 +655,125 @@ it.effect("PB1 the draws reach no step to three steps, a flow inside a flow and 
     expect(drawn.some((t) => t.includes("plain") && t.some((s) => s !== "plain"))).toBe(true);
   }),
 );
+
+// PF1. Plants: read the registration, which still says that the process lives; or take any answered step for the last one.
+it.effect.prop(
+  "PF1 property: a process is finishing from the save of the step that finishes it, before its exit is saved, and not while it lives or after a step that does not finish",
+  { drawn: goodNames, before: between(0, 12) },
+  ({ drawn, before }) =>
+    Effect.gen(function* () {
+      const ledger = yield* RemoteLedger;
+      const exits = yield* Deferred.make<void>();
+      const name = nameOf(drawn);
+      const desk = Program.make("desk").pipe(
+        Program.inputs(Schema.Boolean, (last) => (last ? Process.finish : Effect.void)),
+      );
+      const held = RemoteLedger.of({
+        ...ledger,
+        append: (stream, id, entry, options) =>
+          Effect.andThen(
+            entry.type === "exited" ? Deferred.await(exits) : Effect.void,
+            ledger.append(stream, id, entry, options),
+          ),
+      });
+      const local = yield* Ledger;
+      yield* on(
+        held,
+        Effect.gen(function* () {
+          const p = yield* ProcessLedger.recover({ place, programs: [desk] });
+          // A failed run must still let its process end.
+          yield* Effect.addFinalizer(() => Deferred.succeed(exits, undefined));
+          const { id } = ready(yield* p.startChild({ name, program: desk }, { id: "desk" }));
+          const journal = name + "#" + id;
+          const finishing = local.transaction((tx) => ProcessLedger.finishing(tx, journal));
+          const answers = Effect.map(
+            entriesOf(ledger, "journal/" + journal),
+            (all) =>
+              all.filter((row) => JSON.stringify(row.body).includes('"_tag":"step_ok"')).length,
+          );
+          expect(yield* finishing, "no step yet").toBe(false);
+          for (let n = 1; n <= before; n++) {
+            yield* p.send(name, false, { id: "go" + n });
+            yield* untilEffect(answers, (all) => all === n, "step " + n);
+            expect(yield* finishing, "after step " + n).toBe(false);
+          }
+          yield* p.send(name, true, { id: "last" });
+          yield* untilEffect(finishing, (is) => is, "the step that finishes it is saved");
+          const facts = yield* entriesOf(ledger, ProcessLedger.streamOf(name));
+          expect(facts.map((row) => row.type)).toEqual(["starting", "started"]);
+          yield* Deferred.succeed(exits, undefined);
+          yield* untilEffect(
+            entriesOf(ledger, ProcessLedger.streamOf(name)),
+            (all) => all.some((row) => row.type === "released"),
+            "released",
+          );
+          expect(yield* finishing, "after its exit too").toBe(true);
+        }),
+      );
+    }).pipe(Effect.provide(Memory.layer()), Effect.scoped),
+  { arbitrary: { runs: 8, seed: SEED } },
+);
+
+const answer = (finish?: boolean) => ({
+  record: {
+    _tag: "message",
+    msg: { _tag: "step_ok", value: { writes: {}, ...(finish !== undefined && { finish }) } },
+  },
+});
+/** Rows a journal holds after an answered step, and rows that only look like its answer. */
+const others = [
+  { record: { _tag: "applied", state: {} } },
+  { record: { _tag: "confirmed", event: {} } },
+  { record: { _tag: "message", msg: { _tag: "input", value: { finish: true } } } },
+  { record: { _tag: "applied", msg: { _tag: "step_ok", value: { finish: true } } } },
+];
+
+// PF2. Plants: look at the last few rows alone; stop one row before the journal's start; take a row that is no answer; or read it all each time.
+it.effect.prop(
+  "PF2 property: the last answered step alone says whether a process is finishing, however many rows came after it, and the read starts at the journal's end and goes back no further than it must",
+  { shift: between(0, 3), last: pick(["finishes", "goes on", "says nothing"]) },
+  ({ shift, last }) =>
+    Effect.gen(function* () {
+      const finish = last === "says nothing" ? undefined : last === "finishes";
+      const ledger = yield* Ledger;
+      for (const before of [0, 1, 200])
+        for (const after of [0, 1, 6, 7, 8, 9, 14, 15, 16, 17, 30, 31, 32, 33, 62, 63, 64, 65]) {
+          const journal = "at" + before + "." + after;
+          // Every step before the last one says the opposite.
+          const rows = [
+            ...Array.from({ length: before }, () => answer(finish !== true)),
+            answer(finish),
+            ...Array.from({ length: after }, (_, i) => others[(i + shift) % others.length]!),
+          ];
+          yield* ledger.transaction((tx) => {
+            for (const [i, body] of rows.entries())
+              Result.getOrThrow(
+                tx.append("journal/" + journal, EntryId.make("r" + i), { type: "row", body }),
+              );
+          });
+          let read = 0;
+          const found = yield* ledger.transaction((tx) =>
+            ProcessLedger.finishing(
+              {
+                head: tx.head,
+                read: (stream, from, options) => {
+                  const page = tx.read(stream, from, options);
+                  read += page.entries.length;
+                  return page;
+                },
+              },
+              journal,
+            ),
+          );
+          expect(found, journal).toBe(finish === true);
+          expect(read, journal).toBeLessThanOrEqual(Math.max(8, 4 * (after + 1)));
+        }
+      const none = ledger.transaction((tx) => ProcessLedger.finishing(tx, "none"));
+      expect(yield* none, "an empty journal").toBe(false);
+      for (const [i, body] of others.entries())
+        yield* ledger.append("journal/unanswered", EntryId.make("r" + i), { type: "row", body });
+      const unanswered = ledger.transaction((tx) => ProcessLedger.finishing(tx, "unanswered"));
+      expect(yield* unanswered, "no step answered").toBe(false);
+    }).pipe(Effect.provide(Memory.layer()), Effect.scoped),
+  { arbitrary: { runs: 6, seed: SEED } },
+);
