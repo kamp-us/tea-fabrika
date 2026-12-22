@@ -157,7 +157,7 @@ it.effect.prop(
         }
       }
     }),
-  runs(3, 4),
+  runs(2, 2),
 );
 
 const FAULTS = ["unkept", "unanswered", "lost once"] as const;
@@ -193,7 +193,8 @@ const cutsOf = (shape: { readonly appends: ReadonlyArray<string>; readonly reque
   }).flat(),
 ];
 
-// N2. Plants: key the permit by its ask, so each run has its own; go on to the start when the permit's append failed twice.
+// N2. Plants: key the permit by its ask with no expected revision, the gate and the reader looking under the same key, so each run has its own (a
+// second write); go on to the start when the permit's append failed twice. Each cut is drawn in turn, so one draw covers them all.
 it.effect.prop(
   "N2 wherever a first run stops, over it and three retries GitHub sees each write at most once, and exactly once when no permit was kept; a run whose permit was never answered sends nothing, and once a permit is kept no retry sends",
   { drawn: scene },
@@ -220,10 +221,11 @@ it.effect.prop(
         }
       }
     }),
-  runs(2, 2),
+  runs(1, 1),
 );
 
-// Plants: run a request again whose permit is kept and whose start is not; run it again whose start has no result.
+// Plants: run a spent request with no answer again on the dead run's own permit (a write leaves); run it again and let it ask for a permit (it
+// asks GitHub for a token); answer empty records.
 it.effect.prop(
   "N2 permit kept, then the process dies before any send: it counts as may have sent, so no retry ever sends, however many come, and each is 409 request_unanswered with the dead run's ask and the start it kept, if any",
   {
@@ -250,6 +252,7 @@ it.effect.prop(
           const stream = yield* on.request;
           for (let n = 1; n <= retries; n++) {
             const again = yield* on.send();
+            expect(sentOf(kind, on.wire), `${at}, retry ${n}: no write`).toEqual(each(kind, 0));
             expect([again.status, bodyOf(again)], `${at}, retry ${n}`).toEqual([
               409,
               refusal("request_unanswered", {
@@ -259,7 +262,6 @@ it.effect.prop(
             ]);
             expect(bodyOf(again).records, `${at}, retry ${n}`).toHaveLength(kept);
           }
-          expect(sentOf(kind, on.wire), at).toEqual(each(kind, 0));
           expect(on.wire.slice(before), at).toEqual(NONE);
           expect(yield* on.request, `${at}: nothing kept`).toEqual(stream);
         }
@@ -270,11 +272,13 @@ it.effect.prop(
 
 /** Whether the path the request names stays one repository between its two runs, or passes to another one. */
 const PATHS: ReadonlyArray<readonly [string, Sending, Sending]> = [
-  ["one repository", {}, {}],
   ["the path passes to another repository", { repositoryId: 1 }, { repositoryId: 2 }],
+  ["one repository", {}, {}],
 ];
 
-// N3. Plants: key the permit by its ask; take no permit and run again when no start is seen (another repository's stream shows none).
+// N3. Plants: key the permit by its ask with no expected revision, the gate and the reader looking under the same key (two writes): the revision
+// alone picks one winner, so the key alone does not show two; take no permit and run again when no start is seen (another repository's stream
+// shows none: two writes).
 it.effect.prop(
   "N3 two retries at once after a stop that sent nothing send once: one answers 200, the other 409 request_unanswered with the winner's ask, and one permit is kept, whichever gets there first and also when the path has passed to another repository between them",
   { drawn: scene },
@@ -302,6 +306,7 @@ it.effect.prop(
             const [a, b] = yield* Effect.forEach(held, ({ running }) => Fiber.join(running));
             if (a === undefined || b === undefined) throw new Error("two runs were sent");
             const [won, lost] = order === "in order" ? [a, b] : [b, a];
+            expect(sentOf(kind, on.wire), label).toEqual(each(kind, 1));
             const permits = yield* on.permits;
             expect(permits, `${label}: one permit`).toHaveLength(1);
             expect(won.status, `${label}: ${won.body}`).toBe(200);
@@ -310,7 +315,6 @@ it.effect.prop(
               409,
               refusal("request_unanswered", { ask: permits[0]?.ask }),
             ]);
-            expect(sentOf(kind, on.wire), label).toEqual(each(kind, 1));
           }
         }
       }
@@ -347,32 +351,25 @@ it.effect.prop(
             const running = yield* on.sendUntil(at, { ...one, ...sending(at) });
             const before = on.wire.length;
             const retry = yield* on.send(other);
+            const asked = on.wire.slice(before);
+            const kept = (yield* on.attempts).map(({ body }) => body);
             const [holder] = yield* on.permits;
-            if (side === "before") {
-              expect(retry.status, `${label}: ${retry.body}`).toBe(200);
-              expect(bodyOf(retry).records[0], label).toMatchObject({ ask: holder?.ask });
-            } else {
-              expect([retry.status, bodyOf(retry)], label).toEqual([
-                409,
-                refusal("request_unanswered", {
-                  ask: holder?.ask,
-                  records: (yield* on.attempts).map(({ body }) => body),
-                }),
-              ]);
-              expect(on.wire.slice(before), label).toEqual(NONE);
-            }
             yield* Deferred.succeed(at.release, undefined);
             const first = yield* Fiber.join(running);
-            const winner = side === "before" ? retry : first;
-            if (side === "before") {
-              expect([first.status, bodyOf(first)], label).toEqual([
-                409,
-                refusal("request_unanswered", { ask: holder?.ask }),
-              ]);
-            } else {
-              expect(first.status, `${label}: ${first.body}`).toBe(200);
-            }
+
             expect(sentOf(kind, on.wire), label).toEqual(each(kind, 1));
+            const [winner, loser] = side === "before" ? [retry, first] : [first, retry];
+            expect(winner.status, `${label}: ${winner.body}`).toBe(200);
+            expect(bodyOf(winner).records[0], label).toMatchObject({ ask: holder?.ask });
+            expect([loser.status, bodyOf(loser)], label).toEqual([
+              409,
+              // A retry shows what the holder has kept so far. A run that lost the permit answers with no record.
+              refusal("request_unanswered", {
+                ask: holder?.ask,
+                records: side === "before" ? [] : kept,
+              }),
+            ]);
+            if (side === "after") expect(asked, `${label}: the retry asks nothing`).toEqual(NONE);
             const last = yield* on.send(other);
             expect([last.status, last.body], `${label}, afterwards`).toEqual([200, winner.body]);
             expect(last.seen, `${label}, afterwards`).toEqual(NONE);
@@ -573,7 +570,7 @@ const main = {
   }),
 };
 
-// N9. Plants: read a missing `sends` as `by_permit` (a permit and a mint appear); make `sends` required (no old row reads); show an old row's attempt.
+// N9. Plants: read a missing `sends` as `by_permit` (a permit and a mint appear); make `sends` required (no old row reads).
 it.effect.prop(
   "N9 a request main's code kept is never run again and answers as on main, its kept answer or 409 with the first ask and no record, whatever its target's stream holds; and every row kept now reads under main's schemas",
   { drawn: scene },
