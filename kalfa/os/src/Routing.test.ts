@@ -1,9 +1,20 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Change, ProjectId } from "@kalfa/identity";
-import { EntryId, Ledger, Revision } from "@kalfa/ledger";
+import * as Identity from "@kalfa/identity/ledger";
+import { EntryId, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import * as Memory from "@kalfa/transport/memory";
-import { Deferred, Duration, Effect, Fiber, Queue, Schema, type Scope, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Queue,
+  Redacted,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
@@ -12,12 +23,13 @@ import { projectHost } from "./Gateway.ts";
 import { type SendDoor } from "./index.ts";
 import { delivery, waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
+import { grantOf } from "./Preparation.ts";
 import { authority, laptop } from "./Project.test-support.ts";
 import { failed } from "./ProjectFile.ts";
 import { decisions, facts, setup, setupOwner } from "./RoomFlow.test-support.ts";
 import { issue, network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
-import { fingerprint } from "./RoutingLedger.ts";
+import { fingerprint, mail as routed, type Owner } from "./RoutingLedger.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { failure } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -444,101 +456,271 @@ it.effect.prop(
   depth,
 );
 
+const senderRemoved = (draw: Parameters<typeof network>[0]) =>
+  Effect.gen(function* () {
+    const {
+      A,
+      B,
+      a,
+      b,
+      left,
+      last,
+      one,
+      two,
+      f,
+      make,
+      send,
+      open,
+      host,
+      mail,
+      right,
+      local,
+      accepted,
+    } = yield* network(draw);
+    const x = yield* open(a);
+    const y = yield* open(b);
+    const replacement = yield* laptop(f.owner);
+    const other = yield* host.register(
+      yield* replacement.home.prepare(f.project, f.owner, f.device),
+    );
+    const z = yield* open(replacement);
+    const substitute = make(replacement.ledger, other, [two.to]);
+    const agent = yield* f.summon;
+    const delegated = make(a.ledger, left, [one.to], agent);
+    const retired = delivery("retired");
+    yield* send(delegated, last, { ...two.to, id: id() }, retired);
+    yield* send(delegated, last, two.to);
+    for (const change of [
+      { project: ProjectId.make("other") },
+      { root: id() },
+      { issuer: id() },
+      { prefix: "other" },
+      { grant: right.grant },
+      { sender: { ...left.sender, key: right.sender.key } },
+      { sender: { ...left.sender, actsFor: right.sender.actsFor } },
+    ]) {
+      expect(yield* outcome(delegated.sync({ ...x, binding: { ...left, ...change } }))).toBe(
+        "trust",
+      );
+    }
+    yield* delegated.sync(x);
+    yield* substitute.sync(z);
+    expect(yield* mail(replacement.ledger)).toHaveLength(0);
+    expect((yield* Effect.flip(B.sync(z))).reason).toBe("trust");
+    const response = yield* y.exchange({ _tag: "receive" });
+    if (response._tag !== "deliver") return expect.fail("expected saved call");
+    const call = response.calls[1]!;
+    const completion = {
+      _tag: "complete",
+      call,
+      decision: { _tag: "refused", reason: "invalid" },
+    } as const;
+    for (const attempt of [
+      z.exchange(completion),
+      x.exchange(completion),
+      y.exchange({ ...completion, call: { ...call, message: "changed" } }),
+    ])
+      expect(yield* attempt).toMatchObject({ _tag: "failed" });
+
+    expect(yield* mail(b.ledger)).toHaveLength(0);
+    yield* B.sync(y);
+    yield* delegated.sync(x);
+    yield* accepted(delegated);
+    expect(yield* issue(delegated, delegated.status(retired))).toMatchObject({
+      decision: { _tag: "refused", reason: "denied" },
+    });
+    expect((yield* mail(b.ledger))[0]?.metadata.identity).toEqual({
+      _tag: "stamped",
+      senders: [agent, left.sender],
+    });
+    yield* send(delegated, last, two.to, local);
+    yield* delegated.sync(x);
+    yield* f.leave(agent.id);
+    yield* Effect.result(B.sync(y));
+    expect((yield* Effect.flip(delegated.sync(x))).reason).toBe("access");
+    yield* send(A, last, two.to, delivery("next"));
+    yield* A.sync(x);
+    yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
+    yield* Effect.result(B.sync(y));
+    expect((yield* Effect.flip(A.sync(x))).reason).toBe("access");
+    expect(yield* mail(b.ledger)).toHaveLength(1);
+  }).pipe(Effect.scoped);
+/** The call can't end any other way: nobody gets it, and the sender goes on. */
+const receiverRemoved = (draw: Parameters<typeof network>[0]) =>
+  Effect.gen(function* () {
+    const n = yield* network(draw);
+    const { f, A, B, a, b, left, last, one, two, third, project, make, open, send, status } = n;
+    const settled = { _tag: "decided", decision: { _tag: "refused", reason: "denied" } };
+    const [never, later, again] = ["never", "later", "again"].map((name) => delivery(name));
+    const x = yield* open(a);
+    const y = yield* open(b);
+    yield* send(A, last, two.to);
+    yield* A.sync(x);
+    // The receiver is off and still in, so the call keeps waiting, also after each side restarts.
+    const restarted = () => make(a.ledger, left, [one.to]);
+    const reopened = Effect.gen(function* () {
+      const computer = { project: f.project, place: f.computer };
+      const host = yield* projectHost(f.ledger, computer, f.root, f.programs);
+      const p = yield* a.home.saved;
+      return yield* connect(yield* wire(host), p, yield* a.home.signer(p));
+    });
+    for (const link of [x, yield* reopened]) {
+      yield* restarted().sync(link);
+      expect(yield* status(A)).toEqual({ _tag: "waiting", owner: last });
+    }
+    // This one is still on the sender alone.
+    yield* send(A, last, two.to, never);
+    yield* f.submit(Change.Revoked.make({ project: f.project, key: n.right.sender.key }), f.device);
+    const replacement = yield* laptop(f.owner);
+    const other = yield* n.host.register(
+      yield* replacement.home.prepare(f.project, f.owner, f.device),
+    );
+    expect(yield* outcome(A.sync(x))).toBe("sent");
+    for (const local of [f.local, never]) expect(yield* status(A, local)).toEqual(settled);
+    expect(yield* read(a.ledger, "os/answers")).toHaveLength(2);
+    yield* send(A, project, third.to, later);
+    yield* A.sync(x);
+    yield* n.accepted(A, later);
+    const link = yield* reopened;
+    yield* restarted().sync(link);
+    yield* send(restarted(), last, two.to, again);
+    yield* restarted().sync(link);
+    for (const local of [f.local, never, again])
+      expect(yield* status(restarted(), local)).toEqual(settled);
+    expect(yield* read(a.ledger, "os/answers")).toHaveLength(4);
+    // Neither the removed computer nor the one in its place gets or finishes the call.
+    const [saved] = [...(yield* routed(f.ledger).all("forward")).values()];
+    const completion = {
+      _tag: "complete",
+      call: saved!.call,
+      decision: { _tag: "refused", reason: "invalid" },
+    } as const;
+    expect((yield* Effect.flip(B.sync(y))).reason).toBe("access");
+    expect(yield* y.exchange(completion)).toMatchObject({ _tag: "failed" });
+    yield* Effect.flip(open(b));
+    const z = yield* open(replacement);
+    yield* make(replacement.ledger, other, [two.to]).sync(z);
+    expect(yield* z.exchange(completion)).toMatchObject({ _tag: "failed" });
+    for (const { ledger } of [b, replacement]) expect(yield* n.mail(ledger)).toHaveLength(0);
+    expect(yield* read(f.ledger, "os/completed")).toHaveLength(0);
+  }).pipe(Effect.scoped);
 it.effect.prop(
-  "R5 only the two registered computers and current contributors may finish the call",
+  "R5 only the two registered computers and current contributors may finish the call: a removed sender loses access, and a call to a removed receiver is refused",
+  draws,
+  (draw) => Effect.andThen(senderRemoved(draw), receiverRemoved(draw)),
+  depth,
+);
+
+it.effect.prop(
+  "R5 a receipt that reached the project before its receiver was removed comes through, and one that had not is refused",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const {
-        A,
-        B,
-        a,
-        b,
-        left,
-        last,
-        one,
-        two,
-        f,
-        make,
-        send,
-        open,
-        host,
-        mail,
-        right,
-        local,
-        accepted,
-      } = yield* network(draw);
+      const { f, A, B, a, b, last, right, two, open, send, status, accepted, mail } =
+        yield* network(draw);
       const x = yield* open(a);
       const y = yield* open(b);
-      const replacement = yield* laptop(f.owner);
-      const other = yield* host.register(
-        yield* replacement.home.prepare(f.project, f.owner, f.device),
-      );
-      const z = yield* open(replacement);
-      const substitute = make(replacement.ledger, other, [two.to]);
-      const agent = yield* f.summon;
-      const delegated = make(a.ledger, left, [one.to], agent);
-      const retired = delivery("retired");
-      yield* send(delegated, last, { ...two.to, id: id() }, retired);
-      yield* send(delegated, last, two.to);
+      yield* send(A, last, two.to);
+      yield* A.sync(x);
+      yield* B.sync(y);
+      const late = delivery("late");
+      yield* send(A, last, two.to, late);
+      yield* A.sync(x);
+      let ran: Parameters<typeof y.exchange>[0] | undefined;
+      const lost = {
+        ...y,
+        exchange: (op: Parameters<typeof y.exchange>[0]) => {
+          if (op._tag !== "complete") return y.exchange(op);
+          ran = op;
+          return Effect.fail(failed("temporary")());
+        },
+      };
+      yield* Effect.flip(B.sync(lost));
+      // The receiver took both calls. The project knows of the first alone.
+      expect(yield* mail(b.ledger)).toHaveLength(2);
+      const [completed] = yield* read(f.ledger, "os/completed");
+      yield* f.submit(Change.Revoked.make({ project: f.project, key: right.sender.key }), f.device);
+      expect(yield* y.exchange(ran!)).toMatchObject({ _tag: "failed" });
+      // The first was answered before this sync, so its receipt was already there to fetch.
+      expect(yield* outcome(A.sync(x))).toBe("sent");
+      const got = yield* accepted(A);
+      expect(completed?.body).toMatchObject({
+        decision: got._tag === "decided" ? got.decision : undefined,
+      });
+      expect(yield* status(A, late)).toEqual({
+        _tag: "decided",
+        decision: { _tag: "refused", reason: "denied" },
+      });
+      expect(yield* read(f.ledger, "os/completed")).toHaveLength(1);
+      expect(yield* read(a.ledger, "os/answers")).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R5 only a removed receiver refuses a call: any other wrong receiver, a removed sender or a failed read keeps its answer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, b, left, right, last, host, two, open, input } = yield* network(draw);
+      const x = yield* open(a);
+      const unregistered = yield* laptop(f.owner);
+      const p = yield* unregistered.home.prepare(f.project, f.owner, f.device);
+      const revoke = (key: typeof p.key) =>
+        f.submit(Change.Revoked.make({ project: f.project, key }), f.device);
+      // A computer key that never registered is no receiver, in or out.
+      yield* f.members.submit(yield* grantOf(p));
+      yield* revoke(p.key);
+      yield* revoke(right.sender.key);
+      const route = (owner: Owner, name = "new") =>
+        ({ _tag: "route", owner, request: input(two.to, delivery(name)) }) as const;
+      expect(yield* x.exchange(route(last))).toEqual({ _tag: "refused", reason: "denied" });
       for (const change of [
         { project: ProjectId.make("other") },
         { root: id() },
         { issuer: id() },
         { prefix: "other" },
-        { grant: right.grant },
-        { sender: { ...left.sender, key: right.sender.key } },
-        { sender: { ...left.sender, actsFor: right.sender.actsFor } },
-      ]) {
-        expect(yield* outcome(delegated.sync({ ...x, binding: { ...left, ...change } }))).toBe(
-          "trust",
-        );
-      }
-      yield* delegated.sync(x);
-      yield* substitute.sync(z);
-      expect(yield* mail(replacement.ledger)).toHaveLength(0);
-      expect((yield* Effect.flip(B.sync(z))).reason).toBe("trust");
-      const response = yield* y.exchange({ _tag: "receive" });
-      if (response._tag !== "deliver") return expect.fail("expected saved call");
-      const call = response.calls[1]!;
-      const completion = {
-        _tag: "complete",
-        call,
-        decision: { _tag: "refused", reason: "invalid" },
-      } as const;
-      for (const attempt of [
-        z.exchange(completion),
-        x.exchange(completion),
-        y.exchange({ ...completion, call: { ...call, message: "changed" } }),
+        { grant: left.grant },
+        { sender: { ...right.sender, key: p.key } },
+        { sender: { ...right.sender, key: left.sender.key } },
+        { sender: { ...right.sender, actsFor: left.sender.actsFor } },
       ])
-        expect(yield* attempt).toMatchObject({ _tag: "failed" });
-
-      expect(yield* mail(b.ledger)).toHaveLength(0);
-      yield* B.sync(y);
-      yield* delegated.sync(x);
-      yield* accepted(delegated);
-      expect(yield* issue(delegated, delegated.status(retired))).toMatchObject({
-        decision: { _tag: "refused", reason: "denied" },
+        expect(
+          yield* x.exchange(route({ ...last, ...change })),
+          JSON.stringify(change),
+        ).toMatchObject({
+          _tag: "failed",
+        });
+      const computer = { project: f.project, place: f.computer };
+      let broken = "";
+      const ledger = Ledger.of({
+        ...f.ledger,
+        read: (stream, ...rest) =>
+          stream === broken
+            ? Stream.fail(new StorageFailed({ cause: Redacted.make("test") }))
+            : f.ledger.read(stream, ...rest),
       });
-      expect((yield* mail(b.ledger))[0]?.metadata.identity).toEqual({
-        _tag: "stamped",
-        senders: [agent, left.sender],
+      const failing = yield* projectHost(ledger, computer, f.root, f.programs);
+      for (const stream of ["os/computers", Identity.STREAM]) {
+        broken = stream;
+        expect(yield* failing.exchange(left, route(last))).toEqual({
+          _tag: "failed",
+          reason: "unavailable",
+        });
+      }
+      // The sender may no longer use the room, so nothing about the receiver is told.
+      yield* f.add("public", f.room, f.name, "own");
+      yield* f.setup(f.room);
+      const shut = { ...input(two.to, delivery("shut")), to: { ...two.to, room: f.room } };
+      expect(yield* x.exchange({ _tag: "route", owner: last, request: shut })).toEqual({
+        _tag: "failed",
+        reason: "denied",
       });
-      yield* send(delegated, last, two.to, local);
-      yield* delegated.sync(x);
-      yield* f.leave(agent.id);
-      yield* Effect.result(B.sync(y));
-      expect((yield* Effect.flip(delegated.sync(x))).reason).toBe("access");
-      yield* send(A, last, two.to, delivery("next"));
-      yield* A.sync(x);
-      const victim = draw.order ? left : right;
-      yield* f.submit(
-        Change.Revoked.make({ project: f.project, key: victim.sender.key }),
-        draw.order ? f.other : f.device,
-      );
-      yield* Effect.result(B.sync(y));
-      expect((yield* Effect.flip(A.sync(x))).reason).toBe("access");
-      expect(yield* mail(b.ledger)).toHaveLength(1);
+      yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
+      expect(yield* x.exchange(route(last))).toMatchObject({ _tag: "failed" });
+      expect(yield* host.exchange(left, route(last))).toMatchObject({ _tag: "failed" });
+      expect(yield* read(f.ledger, "os/forward")).toHaveLength(0);
+      expect(yield* read(b.ledger, f.inbox)).toHaveLength(0);
     }).pipe(Effect.scoped),
   depth,
 );

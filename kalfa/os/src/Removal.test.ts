@@ -564,6 +564,46 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "R5 a receiver removed at any place among a call's steps leaves it waiting or refused, never the sender without access",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw, { a: 1, b: 1 });
+      const [a] = w.of("a") as [Computer];
+      const [b] = w.of("b") as [Computer];
+      const signed = yield* Signed.make(
+        Change.Revoked.make({ project: w.project, key: b.device.key }),
+        a.device,
+      );
+      const seen = new Set<string>();
+      yield* everyPlace((at) =>
+        Effect.gen(function* () {
+          const ledger = yield* copy(w.ledger);
+          const point = interposed(ledger, at, taken(ledger, signed));
+          const link = yield* w.enter(yield* w.open(point.ledger), a);
+          const call = {
+            _tag: "route",
+            owner: personal(b),
+            request: { to: address(), local: delivery("ask"), message: draw.word },
+          } as const;
+          point.arm();
+          const reply = yield* link.exchange(call);
+          const done = point.past();
+          yield* point.finish;
+          expect(["pending", "refused"], "at " + at).toContain(reply._tag);
+          expect((yield* settled(ledger)).late).toEqual([]);
+          const refused = { _tag: "refused", reason: "denied" };
+          for (const _ of [1, 2]) expect(yield* link.exchange(call)).toEqual(refused);
+          seen.add(reply._tag);
+          return done;
+        }).pipe(Effect.scoped),
+      );
+      expect(seen).toEqual(new Set(["pending", "refused"]));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "R6 the agents a removed device let in leave with it, and every other agent stays",
   draws,
   (draw) =>
