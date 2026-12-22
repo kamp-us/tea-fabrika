@@ -79,6 +79,64 @@ it.effect.prop(
   depth,
 );
 
+/** `named` lends its role down this many calls, to a script that has an arrow on it or only passes it to a step. */
+const below = (levels: number, arrow: boolean) => {
+  const last = `from . use pull
+use @a
+inputs go q.go
+pull with { changes: @a } as q
+${arrow ? "@a: told -> @q.go {}" : ""}`;
+  const name = (i: number) => "level" + i;
+  const calls = (i: number) => `from . use ${name(i)}
+use @a
+inputs go p.go
+${name(i)} with { a: @a } as p`;
+  const called = Object.fromEntries(
+    Array.from({ length: levels }, (_, i) => [name(i), i + 1 === levels ? last : calls(i + 1)]),
+  );
+  return { source: calls(0), called, roles: ["a"] };
+};
+const start = "named with { a: @one } as job";
+// Plant: look for the arrow in the started script alone, and the prompt accepts a job that ends before its first step.
+it.effect.prop(
+  "F5 property: an arrow on a lent process is refused at the prompt and in the room however many scripts down it is",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const levels = 1 + (draw.id % 3);
+      const f = yield* lab(draw, below(levels, true));
+      const actors = { one: yield* f.serve("one") };
+      const p = yield* f.prompt(actors);
+      const before = (yield* facts(f.ledger)).length;
+      expect(yield* p.line(start)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "unsupported" },
+      });
+      expect(yield* f.sends).toEqual([]);
+      expect((yield* facts(f.ledger)).length).toBe(before);
+      status(yield* (yield* f.prompt(actors, f.unchecked)).line(start), "accepted");
+      status(yield* p.line(line(f.role, "one")), "accepted");
+      const results = (yield* decisions(f.ledger, 2)) as { result: object }[];
+      expect(results.map(({ result }) => result)).toMatchObject([
+        { _tag: "refused", reason: "invalid" },
+        { _tag: "started" },
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+it.effect.prop(
+  "F5 property: a lent process that called scripts only pass on starts, however many scripts down its step is",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, below(1 + (draw.id % 3), false));
+      const p = yield* f.prompt({ one: yield* f.serve("one") });
+      status(yield* p.line(start), "accepted");
+      expect(yield* decisions(f.ledger, 1)).toMatchObject([{ result: { _tag: "started" } }]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // The room looks at the saved ids alone. The job itself waits for a service that left, and ends when none comes back.
 it.effect.prop(
   "F5 property: a service that ends right after the prompt took the line leaves the room deciding this start and the next",

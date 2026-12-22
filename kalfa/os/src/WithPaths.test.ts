@@ -107,7 +107,7 @@ inner with { a: @one, b: @two } as step
 );
 
 it.effect.prop(
-  "F6 the printed limit counts the process `with` chose",
+  "F6 the limit counts the process `with` chose, and is not printed for a job that cannot run",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -135,15 +135,17 @@ reader with { a: @c } as r
         new Map(),
         "usual",
       );
-      // The line at a start prints this very value.
-      const { contract } = scriptStart(plan.program)!;
+      const { check, contract } = scriptStart(plan.program)!;
       expect(contract.worstCase).toEqual({ _tag: "known", rounds: 2 + limit });
+      // `with` can only change the limit through an arrow on its role, which the runner cannot deliver yet. The prompt asks this
+      // before it prints the limit.
+      expect(code(check({}, []))).toBe("unsupported");
     }).pipe(Effect.scoped),
   depth,
 );
 
 it.effect.prop(
-  "F5 a role given to another compatible program opens, and one no edge can name does not",
+  "F5 a role given to another compatible program is checked as that process, and one no edge can name is refused",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -163,7 +165,8 @@ inner with { changes: @github } as i
       );
       const launch = (borrowed: readonly Lent[]) =>
         code(plan.spec(Process.Name.make("job"), room, {}, borrowed));
-      expect(launch([process("github", 2, "github")])).toBe("opens");
+      // The program fits. What stops this start is the arrow, which the runner cannot deliver yet.
+      expect(launch([process("github", 2, "github")])).toBe("unsupported");
       expect(launch([])).toBe("binding");
     }).pipe(Effect.scoped),
   depth,

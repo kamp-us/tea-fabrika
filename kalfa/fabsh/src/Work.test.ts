@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
-import { Arbitrary, Schema } from "effect";
+import { Arbitrary, Context, Schema } from "effect";
 
-import type { ScriptFile } from "./index.ts";
+import { type ScriptFile, Step } from "./index.ts";
 import { checkPaths, checkWithin } from "./internal/paths.ts";
 import { allWork } from "./internal/work.ts";
 import { checks, from, integer, refusal, success } from "./Line.test-support.ts";
@@ -345,6 +345,36 @@ worker as b
 @b: edited -> @a.edit { notes: commit }`,
   [pick(worker)],
 );
+/** A step with arguments, startup actions, a need and a long name, and a role that the project names. */
+const full = () => {
+  const contract = {
+    role: "store",
+    path: ["go"],
+    operation: "go",
+    version: "1",
+    input: Schema.Struct({ notes: Schema.String, why: Schema.String }),
+    answer: Schema.String,
+    events: {},
+  } as const;
+  const service = Context.Service<object, never>("work-test/store");
+  const said = "a".repeat(50);
+  const native = Program.make("native", {
+    ...blank,
+    args: { word: Schema.String, step: Schema.optionalKey(Step) },
+    events: { [said]: Schema.Struct({ commit: Schema.String }) },
+    startup: { actions: ["one", "two", "three"] },
+    needs: [{ service, contract }] as never,
+  });
+  const file = script(
+    "full",
+    `use @a
+native --word one --step (native --word two) as n
+@n: ${said} -> x
+@a: edited -> x`,
+    [pick(native)],
+  );
+  return { ...file, actors: new Map([["a", pick(worker)]]) };
+};
 it("each loop of the check draws on the work: these scripts take exactly these steps", () => {
   // A step is part of what a script may do. When one of these numbers changes, other scripts pass or are refused.
   const steps = (file: ScriptFile, line: number, path: readonly number[] = [], remaining = 1) => {
@@ -363,12 +393,14 @@ it("each loop of the check draws on the work: these scripts take exactly these s
     caller: steps(caller(), 1),
     finals: steps(finals, 0, [], 0),
     loose: inspect(loose).spent,
+    full: inspect(full()).spent,
   }).toEqual({
-    looped: [2590, 84, 1566, 149],
-    asking: [1978, 97, 1684, 165],
-    caller: [8543, 9472, 6847, 9964],
-    finals: [2896, 354, 1487, 357],
-    loose: 639,
+    looped: [2798, 84, 1566, 149],
+    asking: [2077, 97, 1684, 165],
+    caller: [8838, 9472, 6847, 9964],
+    finals: [3234, 354, 1487, 357],
+    loose: 754,
+    full: 1090,
   });
 });
 

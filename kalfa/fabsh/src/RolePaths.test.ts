@@ -193,6 +193,44 @@ callee with { a: @x, b: @y } as t
   success(checkPaths(plan.paths, { bindings: pair(false) }));
   expect(refusal(checkPaths(plan.paths, { bindings: pair(true) })).code).toBe("fix");
 });
+it("joint an answer to one called script's question leaves the question on the same line of another open", () => {
+  const child = nested(
+    script(
+      "child",
+      `from . use worker
+inputs go w.edit
+       reply v.edit
+worker as w
+worker as v
+@w: edited -> ? -> @v.edit
+@v: edited -> told`,
+      [pick(worker)],
+    ),
+  );
+  const { paths } = success(
+    inspectScript(
+      script(
+        "host",
+        `from . use child
+inputs one a.go
+       two b.go
+       reply a.reply
+       again b.reply
+child as a
+child as b
+@a: told -> @a.go { notes: commit }
+@b: told -> seen`,
+        [child],
+      ),
+    ),
+  );
+  const answered = (...at: readonly number[]) =>
+    checkPaths(paths, { canAnswer: (q) => at.includes(q.path[0]!) });
+  success(answered());
+  // Only the first step is asked again after its answer.
+  expect(refusal(answered(0)).code).toBe("cycle");
+  success(answered(1));
+});
 it("joint saved allowances follow the caller's role, not the name in each callee", () => {
   const target = nested(
     script(
@@ -288,6 +326,8 @@ reader with { a: @x } as r
     ["@w: edited -> @a.edit { notes: commit } max 1 then -> seen", empty],
     ["@w: edited -> seen\n@a: edited -> seen", late],
     ["@w: edited -> seen max 1 per @a: edited then -> seen", sink],
+    // This program says its event once, so it cannot fill the cap again as the project's does.
+    ["@w: edited -> seen max 1 per @a: edited then -> seen", late],
   ] as const) {
     success(call(source, alternate));
     expect(refusal(call(source, bad)).code).toBe("contract");

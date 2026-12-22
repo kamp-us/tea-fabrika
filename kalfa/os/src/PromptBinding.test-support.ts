@@ -41,11 +41,16 @@ const scripts = {
 
 /**
  * A room host with a script, its native step, a service that serves the step and one that does not. With `named`, a second
- * script of that source with a step named `pull`, whose project names the serving service for the roles.
+ * script of that source with a step named `pull`, whose project names the serving service for the roles. `called` has the
+ * scripts it calls.
  */
 export const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
-  named?: { readonly source: string; readonly roles: readonly string[] },
+  named?: {
+    readonly source: string;
+    readonly roles: readonly string[];
+    readonly called?: Readonly<Record<string, string>>;
+  },
 ) {
   const role = draw.order ? "changes" : "own";
   // A step for each script, so the two plans share no program.
@@ -60,6 +65,7 @@ export const lab = Effect.fnUntraced(function* (
   const { pack, tree } = yield* install(draw, [
     script("task", scripts[role]),
     ...(named ? [script("named", named.source), step("pull")] : []),
+    ...Object.entries(named?.called ?? {}).map(([name, source]) => script(name, source)),
     step("push"),
   ]);
   const service = (name: string, provides: NonNullable<Program.Declaration["provides"]>) => {
