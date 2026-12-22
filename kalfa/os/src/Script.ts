@@ -1,4 +1,11 @@
-import { checkScript, importPath, inspectScript, type Fault, type ScriptFile } from "@kalfa/fabsh";
+import {
+  checkPaths,
+  checkArgs,
+  importPath,
+  inspectScript,
+  type Fault,
+  type ScriptFile,
+} from "@kalfa/fabsh";
 import type { TreeRefused } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -20,6 +27,43 @@ import type { ProgramVersion } from "./version.ts";
 
 type Mount = ReturnType<typeof mount>;
 type Failure = TreeRefused | PackRefused | Fault;
+// A sibling has no saved id yet. Its name is unique to its owner, so it still tells two roles apart.
+const bindingsOf = (borrowed: readonly Lent[]) =>
+  new Map<string, string>(
+    borrowed
+      .map(lentAs)
+      .map((entry) => [
+        entry.role,
+        entry._tag === "process" ? entry.to.id : "sibling:" + entry.name,
+      ]),
+  );
+/** The line and, when a called script has it, the starts that lead to it. */
+type Lost = Pick<Fault, "range" | "related">;
+const undelivered = (lost: Lost) =>
+  Result.fail<Fault>({
+    code: "unsupported",
+    explanation: "This runner cannot deliver a borrowed connection.",
+    ...lost,
+  });
+/**
+ * The first line on a lent process, in this script or in any script it calls. Borrowed publications need their own delivery
+ * path. Never poll them as owned children or silently ignore an installed connection.
+ */
+function findLent(paths: Plan["paths"], seen = new Set<Plan["paths"]>()): Lost | undefined {
+  // Two starts of one script share its lines.
+  if (seen.has(paths)) return;
+  seen.add(paths);
+  const { routes, slots } = paths;
+  const lent = (slot: number | undefined) => slot !== undefined && slot >= slots.length;
+  const own = routes.find(
+    (r) => lent(r.source) || lent(r.send?.slot) || lent(r.limit?.refill?.source),
+  );
+  if (own) return { range: own.range, related: [] };
+  for (const slot of slots) {
+    const found = slot.paths && findLent(slot.paths, seen);
+    if (found) return { ...found, related: [...found.related, slot.start.range] };
+  }
+}
 type Spec = {
   name: typeof Process.Name.Type;
   room: string;
@@ -29,6 +73,8 @@ type Spec = {
   args: typeof Launch.Type;
 };
 interface Plan extends Child {
+  readonly paths: Parameters<typeof checkPaths>[0];
+  readonly summary: Result.Result.Success<ReturnType<typeof checkPaths>>;
   readonly program: ReturnType<typeof runner>;
   readonly uses: NonNullable<Child["uses"]>;
   readonly shape: Shape;
@@ -55,6 +101,8 @@ const launches = new WeakMap<
   object,
   {
     readonly spec: Plan["spec"];
+    /** Whether a start with these values and lent processes can run. `spec` refuses for the same reasons. */
+    readonly check: (args: unknown, borrowed: readonly Lent[]) => Result.Result<unknown, Fault>;
     readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
     readonly choice: typeof Choice.Type;
     readonly selections: (typeof Launch.Type)["selections"];
@@ -181,6 +229,18 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         if (nested) yield* nested.fresh;
       }
     }).pipe(Effect.provideService(Tree, preparedTree));
+    const lentRoute = findLent(contract.paths);
+    // One start asks this at the prompt, in the room and in its runner. The file was checked once above, and nothing about it
+    // can change here, so only its roles are new. The last answer is kept, since one start asks with the same roles each time.
+    let last: { readonly roles: string; readonly paths: ReturnType<typeof checkPaths> } | undefined;
+    const check = (args: unknown, borrowed: readonly Lent[]) => {
+      const bindings = bindingsOf(borrowed);
+      const roles = JSON.stringify([...bindings]);
+      if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
+      return Result.flatMap(last.paths, () =>
+        lentRoute ? undelivered(lentRoute) : checkArgs(contract, args),
+      );
+    };
     const validate = Effect.fnUntraced(function* (
       children: readonly Child[],
       launch: typeof Launch.Type,
@@ -201,7 +261,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
       )(launch.args);
-      const checked = yield* Effect.fromResult(checkScript(file, args));
+      const checked = yield* Effect.fromResult(check(args, launch.borrowed));
       const owner = yield* ProcessLedger.Recipient;
       if (!owner) return yield* mismatch();
       const shape = shapeOf(contract, children);
@@ -231,23 +291,26 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       if (!Equal.equals(ownedOf(children), choice.owned))
         throw new Error("invalid supervised script binding");
       const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
-        Result.map(checkScript(file, args), (checked) => ({
-          name,
-          room,
-          program,
-          role: "flow",
-          version,
-          args: {
+        Result.gen(function* () {
+          const checked = yield* check(args, borrowed);
+          return {
             name,
             room,
-            ...structuredClone(choice),
-            args: checked.encoded,
-            selections: structuredClone(selections),
-            borrowed: structuredClone(borrowed.map(lentAs)),
-            ...(chosen.length ? { chosen } : {}),
-          },
-        }));
-      const check: NonNullable<Child["validate"]> = (launch, metadata) =>
+            program,
+            role: "flow" as const,
+            version,
+            args: {
+              name,
+              room,
+              ...structuredClone(choice),
+              args: checked.encoded,
+              selections: structuredClone(selections),
+              borrowed: structuredClone(borrowed.map(lentAs)),
+              ...(chosen.length ? { chosen } : {}),
+            },
+          };
+        });
+      const checkLaunch: NonNullable<Child["validate"]> = (launch, metadata) =>
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
         );
@@ -255,7 +318,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         registration,
         contract,
         children,
-        check,
+        checkLaunch,
         (program, at) =>
           [...actors.values()].find((a) => a.registration === program && a.version === at)
             ?.declaration,
@@ -264,14 +327,21 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       launches.set(program, {
         contract,
         spec,
+        check,
         choice,
         selections,
         matches,
         fresh,
         children,
-        validate: check,
+        validate: checkLaunch,
       });
       return {
+        paths: contract.paths,
+        summary: {
+          outcomes: contract.outcomes,
+          worstCase: contract.worstCase,
+          caps: contract.caps,
+        },
         actors: contract.actors,
         uses: contract.uses,
         shape: shapeOf(contract, children),
@@ -285,7 +355,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         declaration: contract.declaration,
         spec,
         nested: spec,
-        validate: check,
+        validate: checkLaunch,
         bind,
         imports,
         children: children.map((child) => ({ ...child })),

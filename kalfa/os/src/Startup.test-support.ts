@@ -30,7 +30,15 @@ export const contract = {
   answer: Schema.Int,
   events: {},
 };
-class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
+const part = <const N extends string>(operation: N) => ({ ...contract, operation });
+/** The optional members of `Watch`, each an operation of its own. */
+export const parts = { peek: part("peek"), poke: part("poke"), prune: part("prune") };
+export class Watch extends Context.Service<
+  Watch,
+  Program.Provider<typeof contract> & {
+    readonly [K in keyof typeof parts]?: Program.Provider<(typeof parts)[K]>;
+  }
+>()("test/Watch") {}
 const other = { ...contract, role: "other" };
 class Other extends Context.Service<Other, Program.Provider<typeof other>>()("test/Other") {}
 export const flow = Program.make("shared-flow").pipe(
@@ -121,7 +129,7 @@ export const lab = Effect.fnUntraced(function* (
   });
   const tracker = (key: string) => {
     const needs = [
-      { service: Watch, contract },
+      { service: Watch, contract, optional: parts },
       ...(mode === "siblings" ? [{ service: Other, contract: other }] : []),
     ];
     const sync = Program.make(key, { ...common, needs: reverse ? needs.reverse() : needs });

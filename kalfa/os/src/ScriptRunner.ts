@@ -339,6 +339,7 @@ const activate = Effect.fnUntraced(function* (
     children,
     activation: metadata,
     progress: [],
+    questions: [],
     actions,
     counts,
     reviews: [],
