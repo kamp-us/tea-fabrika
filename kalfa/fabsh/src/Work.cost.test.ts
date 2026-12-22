@@ -148,10 +148,12 @@ const lines = {
 type Kind = keyof typeof lines;
 interface Draw {
   readonly widths: Widths;
+  /** Leave out the one step whose events are all heard. */
+  readonly alone?: boolean;
   readonly behind: boolean;
   readonly parts: readonly { readonly kind: Kind; readonly count: number }[];
 }
-function drawn({ widths, behind, parts }: Draw) {
+function drawn({ widths, behind, parts, alone }: Draw) {
   let choice = big(widths);
   if (behind) {
     const result = bounded(caller(choice, widths));
@@ -163,8 +165,7 @@ function drawn({ widths, behind, parts }: Draw) {
     script(
       "drawn",
       [
-        `${name} as w`,
-        heard("w", widths.events),
+        ...(alone ? [] : [`${name} as w`, heard("w", widths.events)]),
         ...parts.flatMap(({ kind, count }) => each(count, (i) => lines[kind](name, i, widths))),
       ].join("\n"),
       choice,
@@ -204,6 +205,7 @@ it.each<[string, Draw]>([
     {
       widths: { ...none, events: 100 },
       behind: true,
+      alone: true,
       parts: [{ kind: "bare", count: 20_000 }],
     },
   ],
@@ -244,12 +246,13 @@ it.prop(
   [
     Arbitrary.all([width, width, width, width, integer(0, 20), width]),
     from("native", "script"),
+    from("heard", "alone"),
     Arbitrary.array(Arbitrary.all([from(...kinds), integer(1, 400)]), {
       minLength: 1,
       maxLength: 4,
     }),
   ],
-  ([[args, inputs, events, fields, needs, actions], by, parts]) =>
+  ([[args, inputs, events, fields, needs, actions], by, first, parts]) =>
     drawn({
       widths: {
         args,
