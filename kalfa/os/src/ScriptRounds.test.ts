@@ -322,6 +322,38 @@ sink as s
       },
     ];
   }),
+  // The turn that asks still makes the sends of its other lines, and the count stops there, as at an ending.
+  ...(
+    [
+      [
+        "an event that always asks",
+        1,
+        `@c: edited -> ? -> @c.go\n@c: edited -> ${record} max 3 then -> seen\n@o: edited -> seen`,
+      ],
+      [
+        "an event that always asks cannot refill another line",
+        2,
+        `@c: edited -> ? -> @c.go\n@o: edited -> ${record} max 2 per @c: edited then -> seen`,
+      ],
+      [
+        "an event that asks once its cap is spent",
+        4,
+        `@c: edited -> seen max 3 then -> ? -> @c.go\n@c: edited -> ${record} max 9 then -> seen\n@o: edited -> seen`,
+      ],
+      [
+        "an event that asks until its cap is spent",
+        1,
+        `@c: edited -> ? -> @c.go max 1 then -> seen\n@c: edited -> ${record} max 9 then -> seen\n@o: edited -> seen`,
+      ],
+    ] as const
+  ).map(([name, rounds, lines]) => ({
+    name,
+    rounds,
+    job: job([
+      "top",
+      `from . use editor, sink\ninputs go c.go\n       other o.go\neditor as c\neditor as o\nsink as s\n${lines}`,
+    ]),
+  })),
   {
     name: "a last send in one child, then an ending from another",
     rounds: 2,
