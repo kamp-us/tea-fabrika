@@ -71,12 +71,15 @@ it.live(
         const shown = yield* exact(page);
         const note = page.getByText("Your browser gave no passkey. Try again.", { exact: true });
         const approve = button(page, "Approve with passkey");
-        yield* finger.verified(false);
-        yield* Effect.promise(async () => {
-          await approve.click();
-          await note.waitFor();
-        });
-        yield* finger.verified(true);
+        // A virtual security key blocks its sensor after one wrong finger, so only the built-in key gets one.
+        if (kind === "built in") {
+          yield* finger.verified(false);
+          yield* Effect.promise(async () => {
+            await approve.click();
+            await note.waitFor();
+          });
+          yield* finger.verified(true);
+        }
         const seen: boolean[] = [];
         yield* Effect.promise(() =>
           page.route("**/approve/answer", async (route) => {

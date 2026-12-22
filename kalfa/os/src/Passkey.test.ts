@@ -566,8 +566,7 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 8, full: 24 }) } },
 );
 
-// Plants: let the watch end the wait beside the code; forget a saved grant; say the page's ending before asking about a
-// grant that was sent; print an ending with no words.
+// Plants: let the watch end the wait beside the code; say the page's ending before asking about a grant that was sent.
 it.effect.prop(
   "P6 scenario: the watch runs beside the typed code, and a grant that is saved is said once, whole, whatever is slow or lost",
   {
@@ -582,6 +581,7 @@ it.effect.prop(
         "lose the reply",
         "restart",
         "can't tell",
+        "never arrives",
       ]),
     ),
   },
@@ -589,21 +589,22 @@ it.effect.prop(
     Effect.gen(function* () {
       const h = yield* house(draw);
       const restart = Effect.provideService(h.restart, Scope.Scope, yield* Effect.scope);
+      const losses: Partial<Record<typeof how, Fault>> = {
+        "lose the question": "lose the question",
+        "lose the reply": "lose the reply",
+        restart: "lose the reply",
+        "can't tell": "lose the reply",
+        "never arrives": "lose the question",
+      };
+      const long = how === "can't tell" || how === "never arrives";
       let grants = 0;
       const waiting = new Set<Deferred.Deferred<void>>();
       const s: ReturnType<House["session"]> = h.session(h.mine, {
         fault: (n) => {
           if (s.asked[n]?._tag !== "grantPasskey") return undefined;
           grants++;
-          if (how === "can't tell") return grants < 40 ? "lose the reply" : undefined;
-          if (grants > 1) return undefined;
-          return how === "lose the question"
-            ? how
-            : how === "restart"
-              ? "lose the reply"
-              : how === "lose the reply"
-                ? how
-                : undefined;
+          if (grants < (long ? 40 : 2)) return losses[how];
+          return undefined;
         },
         slow: (op) =>
           Effect.gen(function* () {
@@ -620,23 +621,24 @@ it.effect.prop(
       });
       yield* drive(s.prompt.add, s.opened);
       const { code } = yield* h.register(s.opened[0]!);
+      const typed = s.prompt.code(code);
       const both = alone
-        ? Effect.raceFirst(s.prompt.code(code), s.prompt.watch)
-        : Effect.all([s.prompt.code(code), s.prompt.watch], { concurrency: "unbounded" });
-      yield* drive(Effect.asVoid(both));
-      const [row] = yield* h.saved;
-      yield* count(h, 1);
-      const said = s.said.slice(1);
-      const whole = [terminal.added(h.f.member, row!.arrivedAt), terminal.keep, terminal.finished];
-      if (how === "can't tell") {
-        expect(said[0]).toBe("can't tell yet · run the same line again to see");
-        // The same code again, once the project answers.
-        s.said.length = 0;
+        ? Effect.raceFirst(typed, s.prompt.watch)
+        : Effect.all([typed, s.prompt.watch], { concurrency: "unbounded" });
+      yield* drive(Effect.asVoid(how === "never arrives" ? typed : both));
+      if (long) {
+        expect(s.said.splice(1, 1)).toEqual(["can't tell yet · run the same line again to see"]);
         grants = 40;
+        // The same code again, once the project answers, unless the watch heard it first.
         if (s.prompt.asking()) yield* drive(s.prompt.code(code));
-        else return expect(said.slice(1)).toEqual(whole);
-        expect(s.said).toEqual(whole);
-      } else expect(said).toEqual(whole);
+      }
+      yield* count(h, 1);
+      const [row] = yield* h.saved;
+      expect(s.said.slice(1)).toEqual([
+        terminal.added(h.f.member, row!.arrivedAt),
+        terminal.keep,
+        terminal.finished,
+      ]);
       expect(s.prompt.asking()).toBe(false);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 24, full: 60 }) } },
@@ -780,7 +782,15 @@ it.effect.prop(
           address: `wss://${host}/`,
           sends: (reply) =>
             typeof reply === "object" && reply && "link" in reply ? { ...reply, link } : reply,
-          opener: opener((...args) => Effect.sync(() => ran.push(args) * 0), platform, {}),
+          opener: opener(
+            (...args) =>
+              Effect.as(
+                Effect.sync(() => ran.push(args)),
+                0,
+              ),
+            platform,
+            {},
+          ),
         });
         const running = yield* Effect.forkChild(adds ? s.prompt.add : s.prompt.check, {
           startImmediately: true,
@@ -846,9 +856,15 @@ it.effect.prop(
         expect(line.trim()).not.toBe("");
       }
       const mark = "a⟨U+" + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0") + "⟩";
-      expect(s.said.join("\n")).toContain(
-        where === "empty" || where === "date" ? "this project is too old for passkeys" : mark,
-      );
+      // A person's id with a line break is refused before anything is printed.
+      const refused = "this project is too old for passkeys";
+      const wanted = where === "empty" || where === "date" ? [refused] : [mark];
+      if (where === "human") wanted.push(refused);
+      const said = s.said.join("\n");
+      expect(
+        wanted.some((each) => said.includes(each)),
+        said,
+      ).toBe(true);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 24, full: 70 }) } },
 );

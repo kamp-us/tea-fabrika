@@ -4,12 +4,13 @@ import { createServer, request as send } from "node:http";
 import { duplexPair } from "node:stream";
 import { text } from "node:stream/consumers";
 
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import type { Presence } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
+  ConfigProvider,
   Deferred,
   Effect,
   Logger,
@@ -397,9 +398,16 @@ it.effect(
       const f = yield* fixture({ id: 1, word: 1, order: true });
       const ledger = yield* plainLedger(f);
       const host = yield* projectHost(ledger, { project: f.project, place: f.computer }, id(), []);
-      const service = projectService(host, ledger, "/nowhere/that/exists");
+      const service = projectService(host, ledger, "/dev/null/authorities");
       const at = { hostname: "mini.local", bind: "127.0.0.1", name: "tracker" };
-      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+      const start = (address: string, port: number) =>
+        Effect.flip(service.setup({ ...at, port })).pipe(
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromEnv({ env: { KALFA_APPROVAL_ADDRESS: address } }),
+          ),
+          Effect.map(({ cause }) => String(cause && Redacted.value(cause))),
+        );
       for (const [address, port] of [
         ["https://mini.local:8444", 8443],
         ["https://mini.local", 8443],
@@ -408,13 +416,10 @@ it.effect(
         ["https://local:8443", 8443],
         ["https://mini.local:8443", 443],
       ] as const) {
-        vi.stubEnv("KALFA_APPROVAL_ADDRESS", address);
-        const refused = yield* Effect.flip(service.setup({ ...at, port }));
-        expect(String(refused.cause && Redacted.value(refused.cause)), address).toContain(
-          "the name and port it listens on",
-        );
+        const refused = yield* start(address, port);
+        expect(refused, address).toContain("the name and port it listens on");
       }
-      // The right address, in other spellings, comes as far as the folder that does not exist.
+      // The right address, in other spellings, comes as far as the folder, which is no folder.
       for (const [address, port] of [
         ["https://mini.local:8443", 8443],
         ["https://MINI.local:8443/", 8443],
@@ -422,11 +427,8 @@ it.effect(
         ["https://mini.local:443", 443],
         ["", 8443],
       ] as const) {
-        vi.stubEnv("KALFA_APPROVAL_ADDRESS", address);
-        const refused = yield* Effect.flip(service.setup({ ...at, port }));
-        expect(String(refused.cause && Redacted.value(refused.cause)), address).not.toContain(
-          "the name and port it listens on",
-        );
+        const refused = yield* start(address, port);
+        expect(refused, address).not.toContain("the name and port it listens on");
       }
     }).pipe(Effect.scoped),
 );
