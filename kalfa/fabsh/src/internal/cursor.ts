@@ -1,4 +1,4 @@
-import type { Fault, Hint, Range, SourceHandle, Text, Token } from "../Syntax.ts";
+import type { Argument, Fault, Hint, Range, SourceHandle, Text, Token } from "../Syntax.ts";
 import { fault, locate } from "./location.ts";
 
 type At = Pick<Hint, "expected" | "actor" | "room">;
@@ -19,7 +19,17 @@ export class Cursor {
   readonly #end: CursorToken;
   readonly #position: number | undefined;
   #index = 0;
-  completion: Hint | undefined;
+  call:
+    | {
+        program?: string;
+        actor?: string;
+        input?: string;
+        args: readonly Argument[];
+        later?: ReadonlySet<string>;
+        field?: string;
+      }
+    | undefined;
+  completion: (Hint & { call?: NonNullable<Cursor["call"]> }) | undefined;
   readonly range: (start: number, end: number) => Range;
 
   constructor(
@@ -62,19 +72,38 @@ export class Cursor {
     if (at.expected === undefined || position === undefined) return;
     const token = this.peek();
     const previous = this.peek(-1);
-    if (
-      token.kind !== "end" &&
-      token.kind !== "break" &&
-      token.range.start <= position &&
-      position <= token.range.end
-    ) {
-      this.completion = { range: token.range, ...at };
-    } else if (
-      (this.#index === 0 || previous.range.end < position) &&
-      position <= token.range.start
-    ) {
-      this.completion = { range: this.range(position, position), ...at };
+    // A missing value has an insertion point. Neither a close nor the
+    // next flag belongs to it. A closed Step needs a gap like any other
+    // value. A colon or arrow can touch the next word.
+    const missing = at.expected === "value" && this.flag();
+    const word = token.kind === "word" || token.kind === "quoted";
+    const inside = word && !missing && token.range.start <= position && position <= token.range.end;
+    if (!inside) {
+      if (position > token.range.start) return;
+      if (
+        this.#index &&
+        previous.range.end >= position &&
+        !(previous.kind === "sign" && previous.text !== ")" && previous.range.end === position)
+      )
+        return;
+      if (this.completion && token.kind === "sign" && token.text === at.expected) return;
     }
+    const range = inside ? token.range : this.range(position, position);
+    const call = this.call;
+    if (call && at.expected === "argument name") {
+      // An unfinished flag can stop the reader before later fields.
+      // Count only this frame, even with a nested Step to the right.
+      const later = new Set<string>();
+      let depth = 0;
+      for (let i = 1; this.#index + i < this.#tokens.length; i++) {
+        if (this.peek(i).kind === "break") break;
+        if (this.at("(", i)) depth++;
+        if (this.at(")", i) && --depth < 0) break;
+        if (!depth && this.flag(i)) later.add(this.peek(i).text.slice(2));
+      }
+      call.later = later;
+    }
+    this.completion = call ? { range, ...at, call } : { range, ...at };
   }
 
   take(at: At = {}): CursorToken {

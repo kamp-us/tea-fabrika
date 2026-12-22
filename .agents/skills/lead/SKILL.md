@@ -24,19 +24,22 @@ For stacked pull requests, use the [stack procedure](../../../.kalfa/issue-track
 
 1. **Plan.** A fresh agent with the plan skill publishes the plan using
    [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews) and reports its link.
-2. **Read the plan,** in the lead session. Answer any open question a decision, a glossary or the code already
-   answers, and note those answers in the build brief. A new design call goes to the owner as one yes or no. Nobody
-   signs the plan: the review checks the diff against it.
+2. **Read the plan,** in the lead session. Open the governing decision and the original caller, and compare both with
+   what the plan does. Send an unsupported [departure](../plan/SKILL.md#departures) back to the plan. Answer any open
+   question a decision, a glossary or the code already answers, and note those answers in the build brief. A new design
+   call goes to the owner as one yes or no. Nobody signs the plan: the review checks the diff against it and its
+   sources.
 3. **Laws and build:** one agent with the laws-and-build skill writes the laws and commits them, each seen red,
    then builds until they pass.
 4. **Review:** a fresh agent that wrote none of the code reviews the whole diff.
-5. **Land** on green CI: mark the pull request ready and turn on auto-merge; the merge queue merges it. A stacked
-   pull request follows the stack procedure above. Read the test
-   diff (`git diff <base> HEAD -- '*.test.*'`) first. A law loosened, or removed while the code it tests stays, waits for
-   the owner's read. Loosened means the law now checks less, with no reason in the plan. A law that admits one new case
-   the plan names, with checks that bound it, is not loosened. A law removed with the code it tests lands on green CI;
-   the pull request body names both. Follow [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) for
-   readiness, auto-merge and confirming the result.
+5. **Land** on green CI. On the final head, check that the review answered `done` and supports every departure. Any
+   change since that answer, beyond a clean merge of main, goes back to the reviewer. Hold an unsupported departure.
+   Then mark the pull request ready and turn on auto-merge; the merge queue merges it. A stacked pull request follows
+   the stack procedure above. Read the test diff (`git diff <base> HEAD -- '*.test.*'`) first. A law loosened, or
+   removed while the code it tests stays, waits for the owner's read. Loosened means the law now checks less, with no
+   reason in the plan. A law that admits one new case the plan names, with checks that bound it, is not loosened. A law
+   removed with the code it tests lands on green CI; the pull request body names both. Follow
+   [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests) for readiness, auto-merge and confirming the result.
 
 Each step is a fresh agent with a short brief. A brief gives facts and paths, never a summary of the plan or the skill:
 
@@ -59,7 +62,8 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 
 ## How a change lands
 
-- **Product code,** `fabrika/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
+- **Product code,** `fabrika/` or today's, takes every step above. No build starts before step 2 is done and every open
+  question is answered, the owner's included.
 - **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
 - **A decision** is written with [the adr skill](../adr/SKILL.md) in the pull request of the work it belongs to.
 - **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally; it lands through the merge queue.

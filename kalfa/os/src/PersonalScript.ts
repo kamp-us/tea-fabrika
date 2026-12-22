@@ -520,7 +520,20 @@ export function personalScripts(host: Host) {
           }),
         ),
     );
-    return { prepare, settle: (id: Program.DeliveryId) => waiting.delete(id) };
+    const sources = Effect.map(
+      host.choices,
+      (choices) =>
+        new Map(
+          choices.map((choice) => {
+            const { name, room } = previous(choice);
+            return [
+              name,
+              Choice.guards.selected(choice) && !localRoom(host.home, room) ? room : undefined,
+            ];
+          }),
+        ),
+    );
+    return { sources, prepare, settle: (id: Program.DeliveryId) => waiting.delete(id) };
   };
   return { select, diagnostics };
 }
