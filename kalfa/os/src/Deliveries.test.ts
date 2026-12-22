@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { ChangeRequest, Errors, HostCommit, RefRule } from "@kalfa/codehost";
+import { ChangeRequest, Errors, HostCommit, Read, RefRule } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { EntryId } from "@kalfa/ledger";
@@ -559,24 +559,29 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "D12 an entry that is gone when the host is looked at again is not shown as queued",
+  "D12 an entry that is gone when the host is looked at again is not shown as queued, nor asked for twice without the promise",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const w = yield* world(draw);
-      const at = yield* allowed(w);
-      w.meet({
-        over: (hosts) => ({
-          place: (id) =>
-            Effect.map(
-              hosts.place(id),
-              Option.map((place) => ({ ...place, waiting: Option.none() })),
-            ),
-        }),
-      });
-      expect(yield* w.look(w.bindingOf(at))).toEqual(waiting());
-      expect(w.sends()).toBe(1);
-      expect(w.entries(at.change)).toBe(1);
+      for (const repeats of ["same", "unknown"] as const) {
+        const at = yield* allowed(w);
+        w.meet({
+          repeats,
+          over: (hosts) => ({
+            place: (id) =>
+              Effect.map(
+                hosts.place(id),
+                Option.map((place) => ({ ...place, waiting: Option.none() })),
+              ),
+          }),
+        });
+        const shown = waiting(...(repeats === "same" ? [] : [proof]));
+        expect(yield* w.look(w.bindingOf(at)), repeats).toEqual(shown);
+        expect(yield* w.look(w.bindingOf(at)), repeats).toEqual(shown);
+        expect(w.sends(), repeats).toBe(repeats === "same" ? 2 : 1);
+        expect(w.entries(at.change)).toBe(1);
+      }
     }),
   depth,
 );
@@ -767,6 +772,93 @@ it.effect.prop(
       w.meet({});
       yield* w.look(w.bindingOf(at, "ready", { request: EntryId.make("two") }));
       expect(yield* w.requestOf(at.change)).toBe(asked.at(-1)!.ask);
+    }),
+  depth,
+);
+
+// Plants: stop at the live changes; take any merged change that holds the commit; read a list that is too long as an empty one.
+it.effect.prop(
+  "D5 a merge of c1 made before the first look is found beside every other change that holds c1, and a list that cannot be read says nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const kind of ["observe", "ready"] as const)
+        for (const others of ["live", "merged"] as const) {
+          const one = yield* allowed(w);
+          // Every change here began at c1, and all but one were pushed on.
+          const more = [];
+          for (const _each of [1, 2]) more.push(yield* w.site(undefined, one.c1));
+          for (const { source, change, n } of more) {
+            const next = yield* w.commit([one.c1], { ["next" + n]: "next\n" });
+            yield* w.push(source, next);
+            yield* w.check(next);
+            yield* w.approve(change, next);
+            yield* w.host.get(Read.Read.changeRequest(change));
+            if (others === "merged") {
+              yield* w.enqueue(change, next);
+              expect(yield* w.merge).toBeDefined();
+            }
+          }
+          const b = w.bindingOf(one, kind);
+          yield* w.enqueue(one.change, one.c1);
+          const m1 = yield* w.merge;
+          expect(m1).toBeDefined();
+          const long = new Errors.TooMany({ most: 1 });
+          w.meet({
+            over: (hosts) => ({
+              holding: (path, commit, states) =>
+                states === "merged" ? Effect.fail(long) : hosts.holding(path, commit, states),
+            }),
+          });
+          expect(pending(yield* Effect.exit(w.look(b)))).toBe(true);
+          w.meet({});
+          expect(yield* w.look(b), `${kind} beside ${others}`).toEqual(landed(m1));
+          expect(w.sends()).toBe(0);
+        }
+    }),
+  { ...depth, timeout: 60_000 },
+);
+
+// Plant: show an entry for c1 as queued whatever the change's newest commit is.
+it.effect.prop(
+  "D9 a push after our own entry shows that c1 is no longer the change's commit, and undone it is queued again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* allowed(w);
+      const b = w.bindingOf(at);
+      w.meet({});
+      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      yield* w.push(at.source, yield* w.commit([at.c1], { next: "next\n" }));
+      expect(yield* w.look(b)).toEqual(waiting({ _tag: "commit" }));
+      expect(yield* w.merge).toBeUndefined();
+      expect(yield* w.look(b)).toEqual(waiting({ _tag: "commit" }));
+      yield* w.push(at.source, at.c1);
+      expect(yield* w.look(b)).toEqual(queued(at.c1));
+      expect(w.sends()).toBe(1);
+    }),
+  depth,
+);
+
+// Plant: keep a landing though its target moved.
+it.effect.prop(
+  "D14 one host that stays open judges again once the target moved",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const at = yield* w.site({ README: "mine\n", ".github/one.yaml": "on: push\n" });
+      const b = w.bindingOf(at);
+      w.meet({});
+      const kept = w.hosts();
+      for (const _again of [1, 2])
+        expect(yield* w.look(b, b.message, kept)).toEqual(waiting(review));
+      yield* w.push(w.main, yield* w.commit([w.root], { README: "theirs\n" }));
+      yield* w.approve(at.change, at.c1);
+      expect(yield* w.look(b, b.message, kept)).toEqual(waiting({ _tag: "merge" }));
+      expect(w.sends()).toBe(0);
     }),
   depth,
 );

@@ -349,13 +349,13 @@ export const world = Effect.fnUntraced(function* (draw: Draw, real?: Repository[
     ...over,
   });
   /** One look of a fresh binding over a fresh host, as a computer that just started makes it. */
-  const look = (b: Binding, ask: unknown = b.message, ledger = log) =>
+  const look = (b: Binding, ask: unknown = b.message, kept?: Local) =>
     Effect.suspend(() => {
-      const made = hosts();
+      const made = kept ?? hosts();
       return Deliveries.bind(b)
         .look(ask)
         .pipe(
-          Effect.provideService(Ledger, ledger),
+          Effect.provideService(Ledger, log),
           Effect.provideService(QueueHosts, made),
           Effect.tap(() => TestClock.adjust("1 second")),
         );
