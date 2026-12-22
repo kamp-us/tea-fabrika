@@ -62,6 +62,7 @@ export function cells(bytes: string, columns: number) {
 export const open = Effect.fnUntraced(function* (
   submit: Submit = () => Effect.succeed({ _tag: "local" }),
   { label = "land-7", reader = "a", canPrompt = true, canColor = false, size = small } = {},
+  refresh?: Submit,
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -90,7 +91,7 @@ export const open = Effect.fnUntraced(function* (
       }),
   });
   const fiber = yield* run(
-    { ...room, label, reader, senders: [person], submit },
+    { ...room, label, reader, senders: [person], submit, ...(refresh ? { refresh } : {}) },
     Stream.fromQueue(rows).pipe(Stream.ensuring(done("rows"))),
   ).pipe(
     Effect.provideService(Terminal.Terminal, terminal),

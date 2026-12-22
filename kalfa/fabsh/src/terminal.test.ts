@@ -685,3 +685,29 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "F18 a narrower offer forgets earlier costs in look-back",
+  { color: from("color", "plain") },
+  ({ color }) =>
+    Effect.gen(function* () {
+      const offer = (detail: string) =>
+        Effect.succeed({
+          _tag: "confirmationRequired",
+          question: { id: "offer", line: "stop @job --yes", details: [detail] },
+        } as const);
+      const s = yield* open(
+        () => offer("private-cost"),
+        { canColor: color === "color", size: large },
+        () => offer("updated"),
+      );
+      yield* s.send(type("stop @job"), enter);
+      yield* s.until("private-cost");
+      yield* s.send(key("tab"));
+      yield* s.until("updated");
+      yield* s.send(back);
+      expect(strip(yield* s.next)).not.toContain("private-cost");
+      yield* Fiber.interrupt(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);

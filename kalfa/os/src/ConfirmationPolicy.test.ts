@@ -195,6 +195,11 @@ it.effect.prop(
         const late = JSON.stringify(yield* send(line(next), "prompt", next));
         expect(late).toContain("merged");
         expect(late).not.toContain(privateHead);
+        const host = yield* controls({ project: f.project, place: f.computer }, [f.host], authority);
+        yield* (yield* f.browser([f.host])).check(f.room, "read");
+        const risks = yield* f.ledger.transaction((tx) => host.risks(tx, to.id));
+        expect(JSON.stringify(risks)).toContain(privateHead);
+        expect(JSON.stringify(risks)).toContain("merged");
       }
     }).pipe(Effect.scoped),
   depth,

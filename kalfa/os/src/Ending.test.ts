@@ -214,3 +214,36 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "F19 an independent kill proceeds while a stop waits for its shutdown limit",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const busy = yield* Deferred.make<void>();
+      const worker = Program.make("worker").pipe(
+        Program.inputs(Schema.Union([Process.Exit, Schema.String]), function* (s) {
+          if (s === "block") {
+            yield* Deferred.succeed(busy, undefined);
+            yield* Effect.never;
+          }
+        }),
+      );
+      const f = yield* lab(draw, [worker]);
+      const registry = yield* f.open;
+      const slow = yield* f.start(registry, nameOf("slow"), worker);
+      const idle = yield* f.start(registry, nameOf("idle"), worker);
+      yield* f.send(slow, "slow", "block");
+      yield* Deferred.await(busy);
+      const stop = job(slow, "stop", id());
+      expect((yield* f.submit(line(stop), "prompt", stop))._tag).toBe("ending");
+      yield* TestClock.adjust("1 millis");
+      const kill = job(idle, "kill", id());
+      expect((yield* f.submit(line(kill), "prompt", kill))._tag).toBe("ending");
+      yield* TestClock.adjust("1 second");
+      expect((yield* read(f.ledger, "processes/idle")).at(-1)?.type).toBe("released");
+      expect((yield* read(f.ledger, "processes/slow")).at(-1)?.type).not.toBe("released");
+      yield* TestClock.adjust("20 seconds");
+    }).pipe(Effect.scoped),
+  depth,
+);
