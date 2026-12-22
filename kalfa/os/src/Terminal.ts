@@ -32,6 +32,7 @@ import type { JobQuery, JobRow } from "./JobRows.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import type { Snapshot } from "./Requests.ts";
+import { saveHistory } from "./RoomExport.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
 import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
@@ -50,12 +51,13 @@ type Description = Pick<Step, "senders" | "at" | "text"> &
 type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
 type Display = Effect.Success<Prompt["display"]>;
 // The runner supplies refresh. Existing bound prompts can still display and submit without it.
-type Bound = Pick<Prompt, "line" | "postId"> & {
-  readonly display: Effect.Effect<
-    Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh" | "resolve">>,
-    SendFailed
-  >;
-};
+type Bound = Pick<Prompt, "line" | "postId"> &
+  Partial<Pick<Prompt, "exportHistory" | "canExport">> & {
+    readonly display: Effect.Effect<
+      Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh" | "resolve">>,
+      SendFailed
+    >;
+  };
 interface Shell {
   readonly prompt: (path: string) => Effect.Effect<Bound, never, Scope.Scope | SendDoor>;
 }
@@ -310,6 +312,12 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
+  const { exportHistory } = prompt;
+  const save: Parameters<typeof runWithCompletion>[0]["saveHistory"] =
+    prompt.canExport && exportHistory
+      ? (path, format, includeMine, published) =>
+          saveHistory(path, exportHistory(format, includeMine), published)
+      : undefined;
   // A room read by id alone cannot distinguish revocation followed by a regrant.
   const readPosts = Effect.gen(function* () {
     const rows = yield* read;
@@ -322,6 +330,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     ...(questions
       ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
       : {}),
+    ...(save ? { saveHistory: save } : {}),
     preferences,
     project: pin.project,
     room: pin.room,

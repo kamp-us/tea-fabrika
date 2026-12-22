@@ -44,7 +44,7 @@ const comments = recordingComments.pipe(Layer.provide(hostLayer));
   after.
 - An error is a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 - Wrap each kind your program uses the same way: `CommitWriter`, `CommentWriter`, `OpenWriter`, `CloseWriter`,
-  `CloseNoteWriter` and `PostCheckWriter`.
+  `CloseNoteWriter`, `PostCheckWriter` and `QueueWriter`.
 
 Run only code you trust on the context that holds the recorders.
 [About the context](../explanation/about-the-context.md) says why.
