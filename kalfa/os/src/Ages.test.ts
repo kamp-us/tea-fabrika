@@ -40,13 +40,19 @@ const steady = Program.make("steady", {
 const intervals = {
   shortest: Schema.optionalKey(Schema.Duration),
   pause: Schema.optionalKey(Schema.Duration),
+  other: Schema.optionalKey(Schema.Duration),
 };
 /** A program that serves the watch and names `argument` as its shortest interval, or names none. */
 const serving = (name: string, argument?: keyof typeof intervals) =>
   Program.make(name, {
     ...blank,
     args: intervals,
-    provides: [{ ...operation, ...(argument && { minimum: { argument } }) }],
+    provides: [
+      // Another operation, and another version of the same one, each with an interval of its own.
+      { ...operation, operation: "peek", minimum: { argument: "other" } },
+      { ...operation, version: "2", minimum: { argument: "other" } },
+      { ...operation, ...(argument && { minimum: { argument } }) },
+    ],
   });
 const slow = serving("slow", "shortest");
 const installed = [
@@ -60,7 +66,7 @@ const installed = [
   const program = Result.getOrThrow(Program.bind({ declaration, implementation }, { name }));
   return { program, declared: [name, declaration as Program.Declaration] as const };
 });
-const [config, slowly, later, silent] = installed.map(({ program }) => program);
+const [settings, slowly, later, silent] = installed.map(({ program }) => program);
 
 type Options = NonNullable<Parameters<typeof world>[1]>;
 /** One project whose scripts have steps that need a watch, and every line its host logged. */
@@ -99,31 +105,25 @@ const bed = Effect.fnUntraced(function* (
     },
     ...options,
   });
-  const service = yield* f.start("config", config);
+  const service = yield* f.start("config", settings);
   /** Start the watch's server under its one name. */
   const provider = (args: object, program = slowly!, at = room) =>
-    f.start("svc", program, at, false, args);
+    f.start("svc", program, at, false, { other: Duration.millis(1), ...args });
   const replace = Effect.fnUntraced(function* (args: object, program = slowly!) {
     yield* f.stop(Process.Name.make("svc"));
     return yield* provider(args, program);
   });
+  const config = { _tag: "process", role: "config", to: service } as const;
   const lent = (to: Effect.Success<ReturnType<typeof provider>>) =>
-    [
-      { _tag: "process", role: "changes", to },
-      { _tag: "process", role: "config", to: service },
-    ] as const;
+    [{ _tag: "process", role: "changes", to }, config] as const;
+  /** Real time, for a job that should have moved and did not. A passing run never waits for it. */
+  const pause = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000)));
   type Job = Pick<Effect.Success<ReturnType<typeof f.launch>>, "to">;
   /** The first step of a job started, or the job ended, or neither. */
   const settled = ({ to }: Job) =>
     Effect.raceFirst(
       Effect.as(f.child(Process.Name.make("flow/" + to.id + "/0")), "started"),
-      Effect.raceFirst(
-        Effect.as(f.released(to.name), "ended"),
-        Effect.as(
-          Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000))),
-          "stuck",
-        ),
-      ),
+      Effect.raceFirst(Effect.as(f.released(to.name), "ended"), Effect.as(pause, "stuck")),
     );
   /** How many of a job's own steps were ever started. */
   const steps = ({ to }: Job) =>
@@ -143,7 +143,7 @@ const bed = Effect.fnUntraced(function* (
     const name = Process.Name.make("flow/" + job.to.id + "/" + slot);
     return { to: { ...job.to, name, id: (yield* f.child(name)).id! } };
   });
-  return { ...f, provider, replace, lent, settled, steps, refused, nested };
+  return { ...f, provider, replace, lent, config, pause, settled, steps, refused, nested };
 });
 type Bed = Effect.Success<ReturnType<typeof bed>>;
 /** Run one law on a bed of its own. `told` has every line the host logged about how often something checks. */
@@ -176,7 +176,7 @@ const unsaid = (step: string, age: number) =>
   `Step ${step} needs watch from @changes checked every ${written(age)}, but @changes does not say how often it can check.`;
 const plain = "from . use verify\nargs --age\nverify --every $age as v";
 
-// M1. Plants: let only a longer age pass, and `equal` is red; let an interval nobody says pass, and the last three are red.
+// M1. Plants: let only a longer age pass, and `equal` is red; take the interval of another operation or version, and `shorter` is red; let an interval nobody says pass, and the last three are red.
 it.effect.prop(
   "M1 property: an age passes when it is equal to or longer than the shortest interval the running process was started with, and is refused when shorter or when that process says none, was started without it or saved one that cannot be read",
   { ...draws, shortest: upTo(600, 2), by: upTo(300) },
@@ -421,7 +421,10 @@ it.effect.prop(
                 yield* job.submit({ _tag: "go", data: 7 });
                 const answered = yield* Effect.raceFirst(
                   Effect.as(f.called(1), "answered"),
-                  Effect.as(f.released(job.to.name), "ended"),
+                  Effect.raceFirst(
+                    Effect.as(f.released(job.to.name), "ended"),
+                    Effect.as(f.pause, "stuck"),
+                  ),
                 );
                 expect(answered, cut).toBe("answered");
                 expect(f.calls.map(({ n }) => n)).toEqual([7]);
@@ -451,13 +454,19 @@ it.effect.prop(
     Effect.gen(function* () {
       const own = "from . use slow, verify, inner\nslow --shortest 60sec as s\n";
       const inner = `from . use verify\nverify --every ${age}sec as v`;
-      for (const last of [
-        `verify --every ${age}sec with { changes: @s } as v`,
-        "inner with { changes: @s } as i",
-      ])
-        yield* on(draw, { top: own + last, inner }, (f, told) =>
+      // A called script that takes its age from its own default checks it by itself, when the step of its caller may already run.
+      const asks =
+        "use @config\nfrom . use verify\nargs --age = @config.maxAge\nverify --every $age as v";
+      for (const [last, called] of [
+        [`verify --every ${age}sec with { changes: @s } as v`, inner],
+        ["inner with { changes: @s } as i", inner],
+        ["inner with { changes: @s } as i", asks],
+      ] as const)
+        yield* on(draw, { top: own + last, inner: called }, (f, told) =>
           Effect.gen(function* () {
-            const job = yield* f.launch([]);
+            const activate = yield* accepting(f);
+            yield* activate("one", [answer(age)]);
+            const job = yield* f.launch([f.config]);
             expect(yield* f.settled(job)).toBe("started");
             if (last.startsWith("inner"))
               expect(yield* f.settled(yield* f.nested(job, 1))).toBe("started");
