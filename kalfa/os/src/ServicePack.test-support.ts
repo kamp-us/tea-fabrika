@@ -52,11 +52,26 @@ const prepare = (pack: Effect.Success<ReturnType<typeof buildPack>>) =>
       { room: "etc", path: "/etc/config", version: config.version, load: Effect.succeed(config) },
     ],
   });
+type Answer = { read: Schema.Json; answer: Schema.Json };
+type Listener = Parameters<typeof Pack.matches>[1] & {
+  readonly Listening: Schema.Top;
+  readonly Reader: { readonly key: string };
+  readonly read: Program.Operation & {
+    readonly input: Schema.Codec<{
+      read: Schema.Json;
+      token: Tool.Token<"listener.read", Answer, unknown>;
+    }>;
+  };
+  readonly reading: {
+    readonly answer: Schema.Codec<Tool.Answer<"listener.read", Answer, unknown>>;
+  };
+};
 const build = Effect.fnUntraced(function* (version: string) {
   const dir = pathToFileURL(join(process.argv[2]!, version, "fabrika") + "/");
 
-  const module: typeof import("../../../.kalfa/packs/fabrika/listener.fab.ts") =
-    yield* Effect.promise(() => import(new URL("listener.fab.ts", dir).href));
+  const module: Listener = yield* Effect.promise(
+    () => import(new URL("listener.fab.ts", dir).href),
+  );
   const prior = ProgramVersion.make("a".repeat(64));
   const pack =
     version === "prior"
