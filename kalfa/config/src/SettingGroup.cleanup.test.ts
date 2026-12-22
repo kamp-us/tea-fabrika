@@ -15,7 +15,7 @@
 // stand-in in MemoryFiles.test-support.ts, the same race that CU3 runs on a real folder. Each law names its plant: break one
 // thing in the code, run the law, see it red, undo it.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, PlatformError } from "effect";
 
 import { Setting, SettingGroup } from "./index.ts";

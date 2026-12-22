@@ -67,8 +67,8 @@ catalog:
   rolldown: 1.2.13
   # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
   lightningcss: 1.33.0
-  # Radix Colors, MIT: the steps the token build reads (fabrika/packages/fabrika-design/src/build/tokens.ts).
-  # Only that build imports it. Held exact: a new version changes the steps.
+  # Radix Colors, MIT: the steps the token build reads (kalfa/design/src/build/tokens.ts).
+  # Only that build and its tests import it. Held exact: a new version changes the steps.
   "@radix-ui/colors": 3.0.0
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
   "@types/better-sqlite3": 9.6.0

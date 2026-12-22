@@ -58,6 +58,7 @@
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.visual.test.*'",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration:reuse": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {

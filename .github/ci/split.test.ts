@@ -1,4 +1,4 @@
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
 

@@ -11,7 +11,7 @@
 import { Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
 
-import { isKey } from "./internal/ed25519.ts";
+import { isKnownKey } from "./internal/proven.ts";
 import { validPoint } from "./internal/webauthn.ts";
 
 /** The canonical uncompressed P-256 public point of a registered ES256 passkey. */
@@ -63,7 +63,7 @@ const writesBack = Schema.makeFilter<string>((text) => {
 const isAKey = Schema.makeFilter<string>((text) => {
   const bytes = Base64Url.decode(text.slice(PREFIX.length));
 
-  return Result.isSuccess(bytes) && isKey(bytes.success);
+  return Result.isSuccess(bytes) && isKnownKey(bytes.success);
 });
 
 /**

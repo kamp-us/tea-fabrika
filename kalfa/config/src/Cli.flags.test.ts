@@ -17,7 +17,7 @@
 // MemoryFiles.test-support.ts. F4 runs Effect's own parser, `Command.runWith`, on the in-memory services its doc names.
 import { describe, expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Cause,
   ConfigProvider,
