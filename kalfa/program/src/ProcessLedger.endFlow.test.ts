@@ -729,3 +729,46 @@ it("PE8: the entry point that a program imports has no way to end a script or to
   }
   expect(names).toEqual([]);
 });
+
+// PE13. Plant, in what a host does as it opens: skip another registry's start only after the rule for what an ended process started.
+it.effect(
+  "PE13: a host that opens never ends what another registry's process started, also when the host of that one stopped while it ended",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const quiet = Program.make("quiet").pipe(Program.inputs(Schema.Int, () => Effect.void));
+        const f = yield* world([quiet]);
+        const away = yield* ProcessLedger.recover({
+          place: Process.Place.make("elsewhere"),
+          programs: [quiet],
+        });
+        const first = ready(
+          yield* away.startChild({ name: desk, program: quiet }, { id: "first" }),
+        );
+        yield* away.startChild(
+          { name: kid, program: quiet },
+          { id: "second", caller: { name: desk, pid: first.pid } },
+        );
+        yield* away.terminateChild(desk, { id: "over" });
+        const rows = yield* rowsOf(f.ledger);
+        const released = rows.findLastIndex((row) => row.type === "released");
+        // The other registry stopped just before this row.
+        const ledger = yield* cutAt(rows, released);
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const again = yield* world([quiet]);
+            const saved = Effect.all([again.facts(desk), again.facts(kid)]);
+            const before = yield* saved;
+            expect(before.map((kept) => kept.at(-1)!.type)).toEqual(["exited", "started"]);
+            for (const _ of [1, 2]) {
+              const { close } = yield* again.open;
+              yield* settle;
+              yield* close;
+              expect(yield* saved).toEqual(before);
+            }
+          }),
+        ).pipe(Effect.provideService(Remote, ledger));
+      }),
+    ),
+);
