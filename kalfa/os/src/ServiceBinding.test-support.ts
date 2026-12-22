@@ -32,7 +32,7 @@ const Ended = Schema.Struct({
     }),
   }),
 });
-const ended = Schema.is(Ended);
+export const ended = Schema.is(Ended);
 
 /** A later build of the shared service, which answers the script's request or does not. */
 export const build = Effect.fnUntraced(function* (n: number, serves: boolean) {

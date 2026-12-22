@@ -1,20 +1,25 @@
 import { expect, it } from "@effect/vitest";
-import { Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import { read as parse } from "@kalfa/fabsh";
+import { defaults, EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Result, Schema } from "effect";
+import { Context, Effect, Exit, Layer, Result, Schema, Scope, Stream } from "effect";
 
 import { status } from "./Fabsh.test-support.ts";
+import { Request } from "./Fabsh.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { started } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
 import { decisions, facts, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
+import { ended } from "./ServiceBinding.test-support.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
-import { stamped } from "./Writers.ts";
+import { installation } from "./Versions.ts";
+import { projectWriter, rules, stamped } from "./Writers.ts";
 
 const blank = {
   args: {},
@@ -43,9 +48,30 @@ const scripts = {
   own: "from . use push\nuse @own\ninputs go p.go\npush with { changes: @own } as p",
 } as const;
 
+/** The same entries on a ledger that keeps only the rules for programs. */
+const copied = Effect.fnUntraced(function* (
+  from: Ledger["Service"],
+  programs: readonly Program.Any[],
+  resolve: Parameters<typeof rules>[2],
+) {
+  const admitted = rules(programs, undefined, resolve);
+  const ledger = yield* Ledger.pipe(
+    Effect.provide(Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer))),
+  );
+  const streams = yield* Stream.runCollect(from.streams(""));
+  const rows = (yield* Effect.forEach(streams, (stream) => read(from, stream))).flat();
+  for (const { stream, id, type, body, metadata } of rows.sort((a, b) => a.position - b.position))
+    yield* ledger.append(stream, id, { type, body, metadata });
+  return ledger;
+});
+
 /** A room host with a script, its native step, a service that serves the step and one that does not. */
-const lab = Effect.fnUntraced(function* (draw: { id: number; word: number; order: boolean }) {
-  const role = draw.order ? "changes" : "own";
+const lab = Effect.fnUntraced(function* (
+  draw: { id: number; word: number; order: boolean },
+  role: keyof typeof scripts = draw.order ? "changes" : "own",
+  /** A ledger the project's runner may switch a service on. No one can join or get access on it any more. */
+  switches = false,
+) {
   const push = Program.make("push", { ...blank, needs: [{ service: Watch, contract: watch }] });
   const { pack, tree } = yield* install(draw, [
     script("task", scripts[role]),
@@ -60,43 +86,59 @@ const lab = Effect.fnUntraced(function* (draw: { id: number; word: number; order
     const implementation = Program.implement(declaration, { inputs: { go: () => Effect.void } });
     return {
       declaration,
-      program: Result.getOrThrow(Program.bind({ declaration, implementation })),
+      program: Program.supervise(Result.getOrThrow(Program.bind({ declaration, implementation })), {
+        restart: ProcessLedger.restartAfter([]),
+      }),
     };
   };
   const kinds = {
     listener: { ...service("listener", [watch]), version: version(7) },
+    // A later build of the listener.
+    newer: { ...service("listener", [watch]), version: version(9) },
     other: { ...service("other", []), version: version(8) },
   };
   const programs = [
     ...plan.programs,
-    kinds.listener.program,
-    kinds.other.program,
+    ...Object.values(kinds).map(({ program }) => program),
   ] as readonly Program.Any[];
   const versions = new Map<Program.Any, string>([
     ...plan.versions,
-    [kinds.listener.program, kinds.listener.version],
-    [kinds.other.program, kinds.other.version],
+    ...Object.values(kinds).map(({ program, version }) => [program, version] as const),
   ]);
-  const f = yield* fixture(draw, [...programs, shared.program]);
+  const all = [...programs, shared.program];
+  const known = installation(all, new Map(versions).set(shared.program, shared.version));
+  const f = yield* fixture(draw, all, undefined, known.resolve);
   for (const change of pack.changes) yield* f.change(change);
+  // The membership check on a project's own ledger takes no write of the project's runner yet. Here its members are copied.
+  const ledger = switches ? yield* copied(f.ledger, all, known.resolve) : f.ledger;
   const place = { project: f.project, place: f.computer };
   const computer = { _tag: "project", ...place } as const;
   const top = id();
-  const raw = Context.make(Ledger, f.ledger);
+  const raw = Context.make(Ledger, ledger);
   const { runner } = yield* stamped(raw, [f.guest]);
-  const rooms = roomHost({ computer, programs, versions }, runner, top, raw);
-  const { sendDoor, tree: sources } = yield* f.bind([f.guest]);
-  const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
-  const contract = watch;
-  const registry = yield* rooms
-    .recover(p.sendFrom, p.scripts)
-    .pipe(
-      Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-      Effect.provideService(RemoteLedger, runner),
-      Effect.provideService(Tree, sources),
-      Effect.provideService(ScriptHost, p.scripts),
-      Effect.provideService(Watch, { contract, call: Effect.succeed }),
-    );
+  const { sendDoor, tree: sources } = yield* f.bind([f.guest], ledger);
+  const outer = yield* Effect.scope;
+  const open = Effect.gen(function* () {
+    const scope = yield* Scope.fork(outer);
+    const rooms = roomHost({ computer, programs, versions }, runner, top, raw);
+    const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
+    const registry = yield* rooms
+      .recover(p.sendFrom, p.scripts)
+      .pipe(
+        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+        Effect.provideService(RemoteLedger, runner),
+        Effect.provideService(Tree, sources),
+        Effect.provideService(ScriptHost, p.scripts),
+        Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
+        Scope.provide(scope),
+      );
+    return { p, registry, scope };
+  });
+  let live = yield* open;
+  const reopen = Effect.fnUntraced(function* () {
+    yield* Scope.close(live.scope, Exit.void);
+    live = yield* open;
+  });
   let count = 0;
   /** A running service of the project, as the prompt's host offers it under a name. */
   const serve = Effect.fnUntraced(function* (
@@ -105,32 +147,147 @@ const lab = Effect.fnUntraced(function* (draw: { id: number; word: number; order
     room = "public",
   ) {
     const { program, declaration, version } = kinds[kind];
-    const child = { name: Process.Name.make(name), program, version, room };
+    const child = {
+      name: Process.Name.make(name),
+      program,
+      version,
+      room,
+      role: "root" as const,
+    };
     const caller = { name: "root", pid: Process.Pid.make("root") };
-    const answer = started(yield* registry.start(child, { root: top, caller, id: name + count++ }));
+    const answer = started(
+      yield* live.registry.start(child, { root: top, caller, id: name + count++ }),
+    );
     const to = { name: child.name, id: answer.id!, room, computer: f.computer };
     return { to, declaration, version, registration: Program.binding(program).name };
   });
   type Binding = Effect.Success<ReturnType<typeof serve>>;
   const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provideService(SendDoor, sendDoor));
-  const prompt = (actors: Readonly<Record<string, Binding>>) =>
-    run(
-      p
-        .fabsh({
-          packs: new Map([["sample", pack]]),
-          script: () => Effect.succeed(plan.declaration),
-          top: (name) => actors[name],
-        })
-        .prompt("/public"),
+  type Actors = Readonly<Record<string, Binding>>;
+  const options = (actors: Actors) => ({
+    packs: new Map([["sample", pack]]),
+    script: () => Effect.succeed(plan.declaration),
+    top: (name: string) => actors[name],
+  });
+  const host = (actors: Actors) => run(live.p.prepare(options(actors), "/public"));
+  const prompt = (actors: Actors) => run(live.p.fabsh(options(actors)).prompt("/public"));
+  const writer = yield* projectWriter(ledger, f.project, { registration: "/bin/runner" });
+  /** Save that a service runs another build from here on, as the project runner does. */
+  const select = Effect.fnUntraced(function* (service: Binding, kind: "listener" | "newer") {
+    const { to, registration, version } = service;
+    const change = "change" + count++;
+    const { version: next, declaration } = kinds[kind];
+    yield* writer.transaction((tx) =>
+      Result.getOrThrow(
+        tx.append(ProcessLedger.streamOf(to.name), EntryId.make("selected:" + change), {
+          type: "selected",
+          body: ProcessLedger.Selected.make({
+            process: to.name,
+            id: to.id,
+            program: registration,
+            change,
+            from: version,
+            version: next,
+            waits: [],
+            journalRevision: tx.head("journal/" + to.name + "#" + to.id).revision,
+            inboxRevision: tx.head(InboxLedger.streamOf(to.name)).revision,
+          }),
+        }),
+      ),
     );
-  const sends = read(f.ledger);
+    return { ...service, declaration, version: next };
+  });
+  /** Switch a running service, and answer it as the prompt's host offers it from then on. */
+  const change = Effect.fnUntraced(function* (service: Binding, kind: "listener" | "newer") {
+    const { name, id } = service.to;
+    let next = service;
+    const took = yield* live.registry.change({
+      name,
+      id,
+      from: service.version,
+      to: kinds[kind].version,
+      program: kinds[kind].program,
+      decide: ({ fits }) =>
+        Effect.gen(function* () {
+          expect(yield* fits([], 0)).toBe(true);
+          next = yield* select(service, kind);
+          return "selected" as const;
+        }).pipe(Effect.orDie),
+    });
+    expect(took).toBe(true);
+    return next;
+  });
+  /** The nth job the room started. */
+  const job = Effect.fnUntraced(function* (n: number) {
+    for (;;) {
+      const after = yield* ledger.transaction((tx) => tx.head("os/steps").revision);
+      if (after >= n) break;
+      yield* ledger.wait("os/steps", after);
+    }
+    const all = (yield* decisions(ledger, n)) as { result: { to: Binding["to"] } }[];
+    return all[n - 1]!.result.to;
+  });
+  /** What the nth accepted line saved for its room. */
+  const accepted = Effect.fnUntraced(function* (n: number) {
+    const saved = (yield* run(live.p.find()))[0]!;
+    const mail = (yield* read(ledger, InboxLedger.streamOf(saved.to.name)))[n - 1]!;
+    const { start } = Schema.decodeUnknownSync(Input.cases.start)(mailOf(mail).message);
+    return { bindings: start.bindings, metadata: mail.metadata };
+  });
+  const journalOf = (to: Binding["to"]) => "journal/" + to.name + "#" + to.id;
+  /** Give the job one input and say what it did with it: went on, waits or ended. */
+  const asked = Effect.fnUntraced(function* (to: Binding["to"]) {
+    const journal = journalOf(to);
+    for (;;) {
+      const sent = "ask" + count++;
+      yield* run(live.p.submit(to, delivery(sent), { _tag: "go", data: {} }));
+      for (;;) {
+        const after = yield* ledger.transaction((tx) => tx.head(journal).revision);
+        const rows = (yield* read(ledger, journal)).map(({ body }) => body);
+        if (rows.some((body) => JSON.stringify(body).includes("BindingRefused"))) return "refused";
+        const end = rows.filter(ended).find(({ record }) => record.msg.cmd.id === sent);
+        const wait = end?.record.msg.value.writes["binding-wait"];
+        // The service was still opening, which says nothing about its version.
+        if (wait?.waiting && wait.opening) break;
+        if (end) return wait?.waiting ? "waits" : "goes on";
+        yield* ledger.wait(journal, after);
+      }
+    }
+  });
+  const deadlines = Effect.fnUntraced(function* (to: Binding["to"]) {
+    const rows = (yield* read(ledger, journalOf(to))).map(({ body }) => body).filter(ended);
+    const waits = rows.flatMap(({ record }) => record.msg.value.writes["binding-wait"] ?? []);
+    const saved = (yield* read(ledger, "os/binding-deadlines")).map(
+      ({ body }) => (body as { deadline: number }).deadline,
+    );
+    return new Set([...saved, ...waits.filter((w) => !w.opening).map((w) => w.deadline)]);
+  });
+  const sends = read(ledger);
   /** Wait for the first entry of a stream. */
   const appended = Effect.fnUntraced(function* (stream: string) {
-    while ((yield* read(f.ledger, stream)).length === 0)
-      yield* f.ledger.wait(stream, Revision.make(0));
+    while ((yield* read(ledger, stream)).length === 0) yield* ledger.wait(stream, Revision.make(0));
   });
-  return { ...f, role, run, p, prompt, serve, sends, appended };
+  return {
+    ...f,
+    ledger,
+    role,
+    run,
+    p: () => live.p,
+    host,
+    prompt,
+    serve,
+    select,
+    change,
+    reopen,
+    job,
+    accepted,
+    asked,
+    deadlines,
+    scope: () => live.scope,
+    sends,
+    appended,
+  };
 });
 const line = (role: string, actor: string, program = "task") =>
   `${program} with { ${role}: @${actor} } as job`;
@@ -146,7 +303,7 @@ it.effect.prop(
       const p = yield* f.prompt({ chosen: svc });
       const reply = yield* p.line(line(f.role, "chosen"));
       expect(reply).toMatchObject({ _tag: "accepted" });
-      const [saved] = yield* f.run(f.p.find());
+      const [saved] = yield* f.run(f.p().find());
       const [mail] = yield* read(f.ledger, InboxLedger.streamOf(saved!.to.name));
       expect(mailOf(mail!).message).toMatchObject({
         start: { bindings: [{ role: f.role, to: svc.to }] },
@@ -251,5 +408,129 @@ it.effect.prop(
         expect(read).toMatchObject({ start: { bindings: [binding] } });
       }
     }),
+  depth,
+);
+
+const start = (role: string, alias: string) => `task with { ${role}: @chosen } as ${alias}`;
+
+// I5. Plants: start the job without the change that admission saved, and it waits for a version that is gone; keep that change nowhere
+// but in the host's memory, and the same after a stop.
+it.effect.prop(
+  "I5 property: a prompt start on a service that switched before the line starts its steps, also when the host stops first",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, "own", true);
+      const svc = yield* f.change(yield* f.serve("svc"), "newer");
+      const p = yield* f.prompt({ chosen: svc });
+      yield* p.line(start(f.role, "first"));
+      yield* f.job(1);
+      if (draw.order) yield* Scope.close(f.scope(), Exit.void);
+      status(yield* p.line(start(f.role, "second")), "accepted");
+      if (draw.order) yield* f.reopen();
+      for (const n of [1, 2]) expect(yield* f.asked(yield* f.job(n))).toBe("goes on");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const before of ["never switched", "switched"] as const)
+  for (const when of ["before the room starts the job", "after the job started"] as const)
+    // I5. Plant: read the last change when the room starts the job, not when the line is accepted.
+    it.effect.prop(
+      `I5 property: a prompt start whose service switches ${when} waits against one deadline and goes on when the line's version returns (${before} before the line)`,
+      draws,
+      (draw) =>
+        Effect.gen(function* () {
+          const f = yield* lab(draw, "own", true);
+          const [own, next] =
+            before === "switched"
+              ? (["newer", "listener"] as const)
+              : (["listener", "newer"] as const);
+          let svc = yield* f.serve("svc");
+          if (before === "switched") svc = yield* f.change(svc, own);
+          const p = yield* f.prompt({ chosen: svc });
+          // The first line opens the room, so the next one can be accepted while the host is stopped.
+          status(yield* p.line(start(f.role, "first")), "accepted");
+          yield* f.job(1);
+          if (when === "after the job started") {
+            status(yield* p.line(start(f.role, "second")), "accepted");
+            expect(yield* f.asked(yield* f.job(2))).toBe("goes on");
+            svc = yield* f.change(svc, next);
+          } else {
+            yield* Scope.close(f.scope(), Exit.void);
+            status(yield* p.line(start(f.role, "second")), "accepted");
+            svc = yield* f.select(svc, next);
+            yield* f.reopen();
+          }
+          const { bindings, metadata } = yield* f.accepted(2);
+          expect(bindings).toEqual([{ role: f.role, to: svc.to }]);
+          // The same entry as an earlier build saved, unless the service had switched by then.
+          if (before === "never switched")
+            expect(Object.keys(metadata).toSorted()).toEqual(["flow", "identity", "writer"]);
+          const job = yield* f.job(2);
+          expect(yield* f.asked(job)).toBe("waits");
+          yield* f.reopen();
+          expect(yield* f.asked(job)).toBe("waits");
+          svc = yield* f.change(svc, own);
+          expect(yield* f.asked(job)).toBe("goes on");
+          yield* f.change(svc, next);
+          expect(yield* f.asked(job)).toBe("waits");
+          expect((yield* f.deadlines(job)).size).toBe(1);
+        }).pipe(Effect.scoped),
+      depth,
+    );
+
+// I5. Plant: drop admission's check of the version, and the line looked up before the switch is accepted.
+it.effect.prop(
+  "I5 property: a switch between the prompt's lookup and admission refuses the line, and one that came back is judged by the version it has at admission",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, "own", true);
+      const looked = yield* f.serve("svc");
+      const p = yield* f.prompt({ chosen: looked });
+      const moved = yield* f.change(looked, "newer");
+      expect(yield* p.line(start(f.role, "early"))).toMatchObject({
+        _tag: "refused",
+        fault: { code: "denied" },
+      });
+      expect(yield* f.sends).toEqual([]);
+      const back = yield* f.change(moved, "listener");
+      status(yield* p.line(start(f.role, "late")), "accepted");
+      const job = yield* f.job(1);
+      expect(yield* f.asked(job)).toBe("goes on");
+      yield* f.change(back, "newer");
+      expect(yield* f.asked(job)).toBe("waits");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I5. Plant: read the line without refusing fields it may not have.
+it.effect.prop(
+  "I5 property: a line that brings a change of its own is refused, and the room never gets it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, "own", true);
+      const svc = yield* f.change(yield* f.serve("svc"), "newer");
+      const host = yield* f.host({ chosen: svc });
+      const source = start(f.role, "job");
+      const id = delivery("line" + draw.word);
+      const [node] = parse(source, "prompt").nodes;
+      const work = yield* host.prepare({ id, source, entry: "prompt", choices: [] }, node);
+      if (work._tag !== "dispatch") return yield* Effect.die(work);
+      const forged = structuredClone(work.request) as {
+        message: { start: { bindings: Array<Record<string, Schema.Json>> } };
+      };
+      forged.message.start.bindings[0]!["change"] = "change0";
+      const { to } = Schema.decodeUnknownSync(Request)(work.request);
+      expect(yield* host.admit(id, forged)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "invalid" },
+      });
+      expect(yield* read(f.ledger, InboxLedger.streamOf(to.name))).toEqual([]);
+      status(yield* host.admit(delivery("again" + draw.word), work.request), "accepted");
+      expect(yield* f.asked(yield* f.job(1))).toBe("goes on");
+    }).pipe(Effect.scoped),
   depth,
 );
