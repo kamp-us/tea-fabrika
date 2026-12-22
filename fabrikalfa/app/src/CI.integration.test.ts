@@ -24,6 +24,7 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { type Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -2325,6 +2326,91 @@ for (const operation of OPERATIONS)
             { ...verdictOf(commit, operation), senders: [f.caller] },
           ]);
           expect(log.whys(operation)).toEqual([{ _tag: "Refused" }]);
+          expect(yield* app.results).toHaveLength(1);
+        }),
+      ),
+    whole,
+  );
+
+/** Appends what one member changes of the project's rooms, or of who may use them. */
+const change = Effect.fnUntraced(function* (
+  f: Scene,
+  ledger: Ledgered,
+  stream: string,
+  type: string,
+  body: Schema.Json,
+) {
+  const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+    Effect.provide(Identity.stamp),
+    Effect.provideService(Identity.Senders, Effect.succeed([f.caller])),
+  );
+  const metadata = { tree: { project, sentAt: 1 } };
+  yield* ledger
+    .append(stream, EntryId.make(crypto.randomUUID()), stamp({ type, body, metadata }))
+    .pipe(Effect.orDie);
+});
+
+for (const operation of OPERATIONS)
+  it.effect.prop(
+    "CA6 an answer refused because its sender lost the room is one line, and is given once the room is back (" +
+      operation +
+      ")",
+    { commit: CommitId },
+    ({ commit }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          let answers = 0;
+          // The room is lost after `bind` has let the sender through, just before the answer.
+          const app = yield* f.openProject(false, false, false, (host) => ({
+            ...host,
+            bind: (...args) =>
+              Effect.map(host.bind(...args), (original) => ({
+                ...original,
+                answer: (token, message) =>
+                  Effect.suspend(() =>
+                    answers++ === 0
+                      ? change(f, host.ledger, Tree.stream, "changed", {
+                          _tag: "restricted",
+                          room: "team",
+                        })
+                      : Effect.void,
+                  ).pipe(Effect.andThen(original.answer(token, message))),
+              })),
+          }));
+          yield* change(f, app.ledger, Tree.stream, "changed", {
+            _tag: "added",
+            parent: "public",
+            entry: { name: "team", kind: "room", id: "team" },
+            access: "inherited",
+          });
+          yield* passing.serve(f.db, jobs);
+          const prompt = app.runner
+            .fabsh({ packs: new Map([["fabrika", pack]]) })
+            .prompt("/public/team");
+          const asker = yield* start({ ...app, prompt }).pipe(
+            Effect.provideService(SendDoor, f.door),
+          );
+          yield* ask(f, app, asker, operation, commit);
+          yield* until(() => answers > 0);
+          yield* settled;
+          expect(answers, "the answer was tried").toBe(1);
+          expect(yield* app.events(asker.target), "no answer yet").toEqual([]);
+          const { actsFor } = Schema.decodeUnknownSync(Schema.Struct({ actsFor: Schema.String }))(
+            f.caller,
+          );
+          for (const relation of ["owner", "reader", "user"])
+            yield* change(
+              f,
+              app.ledger,
+              Permissions.STREAM,
+              relation === "owner" ? "First" : "Write",
+              { object: "room:team", relation, subject: "human:" + actsFor },
+            );
+          expect(yield* answersOf(app, asker, 1)).toEqual([
+            { ...verdictOf(commit, operation), senders: [f.caller] },
+          ]);
+          expect(log.whys(operation)).toEqual([failing("SendFailed: denied")]);
           expect(yield* app.results).toHaveLength(1);
         }),
       ),
