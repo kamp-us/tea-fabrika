@@ -1,0 +1,324 @@
+import { stripVTControlCharacters } from "node:util";
+
+import { expect, it } from "@effect/vitest";
+import * as Memory from "@kalfa/transport/memory";
+import {
+  Arbitrary,
+  type Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  Queue,
+  Schema,
+  Scope,
+  Terminal,
+} from "effect";
+import { TerminalCapabilities } from "effect/cli";
+import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
+
+import { history, inputs, interrupt } from "./Posts.test-support.ts";
+import { failed } from "./ProjectFile.ts";
+import { type Line, prompts } from "./RoomPrompt.ts";
+import { answer, show } from "./RoomSocket.ts";
+import { network } from "./Routing.test-support.ts";
+import { depth } from "./Tree.test-support.ts";
+import { SendDoor } from "./Tree.ts";
+
+const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => ({
+  input: Option.fromUndefinedOr(input),
+  key: { name, ctrl, meta: false, shift: false },
+});
+const enter = key("return");
+const type = (text: string) => key("", text);
+const size = Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 120 }));
+const draws = {
+  ...inputs,
+  sizes: Arbitrary.array(Arbitrary.schema(size), { minLength: 1, maxLength: 4 }),
+};
+
+/** One signed-in laptop whose receiver answers commands over sockets in memory. */
+const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
+  const net = yield* network(draw);
+  const { f, a, b, A, B, open } = net;
+  const link = yield* open(a);
+  const receiver = yield* Scope.make();
+  yield* Effect.addFinalizer((exit) => Scope.close(receiver, exit));
+  let line: Line = { _tag: "live", link };
+  const run = prompts({
+    line: () => line,
+    scope: receiver,
+    name: "sample",
+    retry: Duration.millis(1),
+    // The shell here is the project's own, so it takes the project's proof.
+    door: yield* f.run(SendDoor),
+    remote: A.remote,
+    shell: f.p.fabsh,
+  });
+  /** The command in its own tab: a keyboard, a window and a screen. */
+  const command = Effect.fnUntraced(function* (room = "/public", canPrompt = true) {
+    const [client, server] = yield* Memory.pair;
+    const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
+    const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
+    const frames = yield* Queue.unbounded<string>();
+    const output: string[] = [];
+    const said: string[] = [];
+    let reading = false;
+    yield* Queue.offer(sizes, { columns: 100, rows: 6 });
+    const terminal = Terminal.make({
+      rows: Effect.succeed(6),
+      columns: Effect.succeed(100),
+      size: Effect.succeed(sizes),
+      readInput: Effect.sync(() => {
+        reading = true;
+        return keys;
+      }),
+      readLine: Effect.die("line"),
+      display: (frame) => {
+        output.push(frame);
+        return Queue.offer(frames, frame);
+      },
+    });
+    const host = yield* Effect.forkScoped(answer(server, run));
+    const fiber = yield* show(client, room, (text) =>
+      Effect.sync(() => {
+        said.push(text);
+      }),
+    ).pipe(
+      Effect.provideService(Terminal.Terminal, terminal),
+      Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
+        canPrompt,
+        canColor: false,
+        canAnimate: canPrompt,
+      }),
+      Effect.forkScoped,
+    );
+    // Real time bounds this, so a frame that never comes is a failure with a name.
+    const see = (part: string) =>
+      Effect.gen(function* () {
+        for (;;) {
+          const frame = yield* Queue.take(frames);
+          if (frame.includes(part)) return frame;
+        }
+      }).pipe(
+        Effect.raceFirst(
+          Fiber.join(fiber).pipe(
+            Effect.andThen((end) => Effect.die("the prompt " + end + " before " + part)),
+          ),
+        ),
+        Effect.timeoutOrElse({
+          duration: "5 seconds",
+          orElse: () => Effect.die("never saw " + part + " after " + JSON.stringify(output.at(-1))),
+        }),
+        TestClock.withLive,
+      );
+    return {
+      client,
+      server,
+      host,
+      fiber,
+      output,
+      said,
+      see,
+      reading: () => reading,
+      send: (...input: Terminal.UserInput[]) => Queue.offerAll(keys, input),
+      resize: (columns: number) => Queue.offer(sizes, { columns, rows: 6 }),
+    };
+  });
+  const other = B.remote(yield* open(b)).posts;
+  const posted = Effect.gen(function* () {
+    const read = yield* other.open("/public");
+    return (yield* other.read(read.room)).flatMap((row) =>
+      row._tag === "posted" && row.words !== undefined ? [row.words] : [],
+    );
+  });
+  return { ...net, link, command, posted, connect: (next: Line) => (line = next) };
+});
+
+it.effect.prop(
+  "RP4 two prompts on one laptop keep their own drafts and share its one connection",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { command, posted, links, a } = yield* laptop(draw);
+      const dials = links.length;
+      const one = yield* command();
+      const two = yield* command();
+      yield* one.see("> ");
+      yield* two.see("> ");
+      yield* one.send(type("#one" + draw.id));
+      yield* two.send(type("#two" + draw.word));
+      yield* one.see("#one" + draw.id);
+      yield* two.see("#two" + draw.word);
+      yield* one.send(enter);
+      yield* one.see("#  one" + draw.id);
+      expect(yield* posted).toEqual(["one" + draw.id]);
+      // Ctrl-C clears a line. Ctrl-D ends one prompt and drops its unfinished words.
+      yield* two.send(key("c", undefined, true), type("#three"), key("d", undefined, true));
+      yield* two.see("#three");
+      yield* two.send(key("c", undefined, true), key("d", undefined, true));
+      expect(yield* Fiber.join(two.fiber)).toBe("ended");
+      yield* one.send(type("#four"), enter);
+      yield* one.see("#  four");
+      expect(yield* posted).toEqual(["one" + draw.id, "four"]);
+      expect(two.output.join("")).not.toContain("#one");
+      expect(one.output.join("")).not.toContain("#two");
+      expect(JSON.stringify(yield* history(a.ledger))).not.toContain("#three");
+      expect(links).toHaveLength(dials);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "RP5 the prompt redraws for each new window size",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { command } = yield* laptop(draw);
+      const s = yield* command();
+      yield* s.see("> ");
+      const words = "#" + "word ".repeat(30);
+      yield* s.send(type(words));
+      yield* s.see("word");
+      for (const columns of [100, ...draw.sizes, 29]) {
+        yield* s.resize(columns);
+        // A long line takes more rows in a narrower window, so its first rows are gone.
+        const frame = yield* s.see("word");
+        const rows = stripVTControlCharacters(frame).split(/\r?\n/u);
+        for (const row of rows) expect(row.length).toBeLessThanOrEqual(columns);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "RP6 a prompt that goes away with a post on its way leaves the connection, and the post is there once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { command, connect, link, posted } = yield* laptop(draw);
+      const words: string[] = [];
+      for (const end of ["ctrl-d", "command", "receiver"] as const) {
+        const held = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let cut = 0;
+        connect({
+          _tag: "live",
+          link: {
+            ...link,
+            exchange: (op) =>
+              op._tag === "post"
+                ? Deferred.succeed(held, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(link.exchange(op)),
+                    // The real link closes when an exchange is interrupted.
+                    Effect.onInterrupt(() => Effect.sync(() => cut++)),
+                  )
+                : link.exchange(op),
+          },
+        });
+        const s = yield* command();
+        yield* s.see("> ");
+        const word = end + draw.id;
+        words.push(word);
+        yield* s.send(type("#" + word), enter);
+        yield* Deferred.await(held);
+        if (end === "ctrl-d") yield* s.send(key("d", undefined, true));
+        else yield* Fiber.interrupt(s.fiber);
+        // Even a prompt cut off inside the receiver does not own the connection.
+        if (end === "receiver") yield* Fiber.interrupt(s.host);
+        expect(cut, end).toBe(0);
+        yield* Deferred.succeed(release, undefined);
+        if (end !== "receiver") yield* Fiber.join(s.host);
+        const next = yield* command();
+        yield* next.see("#  " + word);
+        yield* Fiber.interrupt(next.fiber);
+        yield* Fiber.join(next.host);
+        expect(yield* posted).toEqual(words);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "RP7 while the project is away nothing is kept to send, and an ended connection says why",
+  { ...draws, reason: Arbitrary.schema(Schema.Literals(["access", "trust", "unknown"])) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { command, connect, link, posted } = yield* laptop(draw);
+      connect({ _tag: "away" });
+      const early = yield* command();
+      yield* Effect.repeat(Effect.yieldNow, { until: () => early.said.length > 0 });
+      expect(early.said).toEqual(["Waiting for sample."]);
+      // The keyboard is still the shell's, so Ctrl-C there leaves.
+      expect(early.reading()).toBe(false);
+      const live = { _tag: "live", link } as const;
+      connect(live);
+      yield* TestClock.adjust("1 second");
+      yield* early.see("> ");
+      const away = interrupt(link, "preparePost", false);
+      connect({ _tag: "live", link: away.link });
+      yield* early.send(type("#later"), enter);
+      expect(yield* early.see("Offline · nothing sent")).toContain("#later");
+      connect(live);
+      expect(yield* posted).toEqual([]);
+      yield* early.send(enter);
+      yield* early.see("#  later");
+      expect(yield* posted).toEqual(["later"]);
+      connect({ _tag: "ended", error: failed(draw.reason)() });
+      yield* early.send(type("#refused"), enter);
+      expect(yield* Fiber.join(early.fiber)).toBe("failed");
+      expect(early.said).toHaveLength(2);
+      const after = yield* command();
+      expect(yield* Fiber.join(after.fiber)).toBe("failed");
+      expect(after.said).toEqual([early.said[1]]);
+      expect(after.said[0]).toContain("[os." + draw.reason + "]");
+      expect(yield* posted).toEqual(["later"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "RP8 a receiver that dies under a prompt gives the window back, and a bad message ends one prompt alone",
+  { ...draws, bad: Arbitrary.schema(Schema.Literals(["", "{}", '{"_tag":"key"}', "nope", "[1]"])) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { command } = yield* laptop(draw);
+      const kept = yield* command();
+      yield* kept.see("> ");
+      for (const covered of [false, true]) {
+        const s = yield* command();
+        yield* s.see("> ");
+        if (covered) {
+          yield* s.send(key("pageup"));
+          yield* s.see("\x1b[?1049h");
+        }
+        const shown = s.output.length;
+        // A dead process writes nothing more, not even its own closing bytes.
+        const writer = yield* s.server.writer;
+        yield* writer.write(new Socket.CloseEvent(1006));
+        expect(yield* Fiber.join(s.fiber)).toBe("stopped");
+        expect(s.output.slice(shown).join("")).toBe(
+          (covered ? "\x1b[?1049l" : "") + "\x1b[?2004l\r\n",
+        );
+      }
+      const s = yield* command();
+      yield* s.see("> ");
+      const writer = yield* s.client.writer;
+      yield* writer.write(draw.bad + "\n");
+      yield* Fiber.join(s.fiber);
+      // Its own side in the receiver is over too, and no other prompt noticed.
+      yield* Fiber.join(s.host).pipe(
+        Effect.timeoutOrElse({
+          duration: "5 seconds",
+          orElse: () => Effect.die("the receiver kept a broken prompt"),
+        }),
+        TestClock.withLive,
+      );
+      yield* kept.send(type("#still here"), enter);
+      yield* kept.see("#  still here");
+    }).pipe(Effect.scoped),
+  depth,
+);

@@ -1,0 +1,267 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout } from "node:timers/promises";
+
+import { expect, it } from "@effect/vitest";
+
+// Every name is this machine. The installed command has no such control.
+const preload = `
+import dns from "node:dns";
+const lookup=dns.lookup;
+dns.lookup=(host,...args)=>{
+  if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
+  return lookup("127.0.0.1",...args);
+};
+`;
+const stopped =
+  "Kalfa isn’t running on this computer. Run kalfa up in its own Terminal tab. [os.stopped]";
+const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
+  const end = Date.now() + 25_000;
+  while (!(await ready())) {
+    if (Date.now() > end) throw Error("Still waiting for " + what);
+    await setTimeout(50);
+  }
+};
+
+it("RP1 scenario: the installed command opens room prompts through the running receiver", async () => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), "room-")));
+  const install = join(temp, "install");
+  const [mini, a, b] = [join(temp, "mini"), join(temp, "a"), join(temp, "b")] as const;
+  const children = new Set<ReturnType<typeof spawn>>();
+  const start = (cwd: string, args: string) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", join(install, "lookup.mjs"), join(install, "kalfa"), ...args.split(" ")],
+      { cwd, env: { HOME: cwd, NODE_COMPILE_CACHE: join(temp, "cache") } },
+    );
+    children.add(child);
+    const ended = once(child, "close").then(([code]) => {
+      children.delete(child);
+      return code;
+    });
+    return { child, ended };
+  };
+  /** A receiver or the project: each line typed there gets one JSON answer. */
+  const service = async (cwd: string, args: string, state = "ready") => {
+    const { child, ended } = start(cwd, args);
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const ask = async (line: string) => {
+      if (line) child.stdin.write(line + "\n");
+      const answer = await lines.next();
+      if (answer.done) return "exit " + (await ended);
+      const found = /"state":"([a-z]+)"/u.exec(answer.value);
+      return found?.[1] ?? answer.value;
+    };
+    expect(await ask(""), args).toBe(state);
+    return {
+      ask,
+      until: (line: string, state: string) =>
+        wait(line + " " + state, async () => (await ask(line)) === state),
+      stop: async () => {
+        expect(await ask("stop")).toBe("stopped");
+        child.stdin.end();
+        expect(await ended).toBe(0);
+      },
+      kill: async () => {
+        child.kill("SIGKILL");
+        await ended;
+      },
+    };
+  };
+  const step = async (cwd: string, args: string) => {
+    const { child, ended } = start(cwd, args);
+    child.stdin.end();
+    expect(await ended, args).toBe(0);
+  };
+  /** The command a person runs in a second tab, with its keys and screen as pipes. */
+  const prompt = (cwd: string, room = "/public") => {
+    const { child, ended } = start(cwd, "program fabsh --room " + room);
+    let text = "";
+    for (const stream of [child.stdout, child.stderr])
+      stream.on("data", (data) => {
+        text += data;
+      });
+    const count = (part: string) => text.split(part).length - 1;
+    return {
+      count,
+      type: (line: string) => child.stdin.write(line + "\n"),
+      see: (part: string, times = 1) =>
+        wait(part + " in " + text, () => count(part) >= times).catch(() => {
+          throw Error("Never saw " + part + " in " + JSON.stringify(text));
+        }),
+      close: async (code = 0) => {
+        child.stdin.end();
+        expect(await ended, text).toBe(code);
+        return text;
+      },
+      ended: async () => [await ended, text] as const,
+      kill: async () => {
+        child.kill("SIGKILL");
+        await ended;
+      },
+    };
+  };
+  /** What a fresh prompt shows: the whole room, once. */
+  const history = async (cwd: string) => prompt(cwd).close();
+  const transfer = async (from: string, to: string, name: string) =>
+    copyFile(join(from, name + ".json"), join(to, name + ".json"));
+  const socket = (home: string) => join(home, ".kalfa-mini", "room.sock");
+  try {
+    await Promise.all([mini, a, b].map((path) => mkdir(path, { mode: 0o700 })));
+    const builder = spawn(process.execPath, ["src/build-mini.ts", install], {
+      cwd: join(import.meta.dirname, ".."),
+      stdio: "inherit",
+    });
+    expect((await once(builder, "close"))[0]).toBe(0);
+    await writeFile(join(install, "lookup.mjs"), preload);
+    const free = createServer().listen(0, "127.0.0.1");
+    await once(free, "listening");
+    const address = free.address();
+    if (!address || typeof address === "string") throw Error("Missing port");
+    free.close();
+    await once(free, "close");
+    // The documented setup, step by step.
+    await step(mini, "mini init mini.local 127.0.0.1 " + address.port);
+    for (const home of [a, b]) await transfer(mini, home, "project");
+    await step(b, "mini candidate project.json");
+    await transfer(b, a, "candidate");
+    await step(a, "mini invite project.json candidate.json");
+    for (const home of [mini, b]) await transfer(a, home, "invitation");
+    await step(b, "mini accept invitation.json");
+    for (const home of [mini, a]) await transfer(b, home, "answer");
+    await step(a, "mini finish answer.json");
+    await transfer(a, mini, "members");
+    let project = await service(mini, "mini serve invitation.json answer.json members.json");
+    for (const home of [a, b]) await transfer(mini, home, "connection");
+
+    // No receiver yet, then one that is ready.
+    expect(await prompt(a).ended()).toEqual([1, stopped + "\n"]);
+    let left = await service(a, "up connection.json");
+    let right = await service(b, "up connection.json");
+    const guard = await lstat(socket(a));
+    expect([guard.isSocket(), guard.mode & 0o077]).toEqual([true, 0]);
+
+    // A post from A reaches B under A's name, with no program on the project.
+    const first = prompt(a);
+    first.type("#from a");
+    await first.see("#  from a");
+    const other = prompt(b);
+    await other.see("#  from a");
+    other.type("#from b");
+    await other.see("#  from b");
+    expect(await other.close()).toMatch(/ a +#  from a\n[^]* b +#  from b\n/u);
+
+    // Closing and killing prompts leaves the receiver connected, and sends nothing twice.
+    const second = prompt(a);
+    await second.see("#  from b");
+    await second.kill();
+    await first.close();
+    expect(await left.ask("sync")).toBe("synced");
+    const again = prompt(a);
+    await again.see("#  from b");
+    expect(again.count("#  from a")).toBe(1);
+
+    // The project goes away: Enter sends nothing. Its return sends nothing by itself.
+    await project.stop();
+    await left.until("sync", "refused");
+    again.type("#away");
+    await again.see("Offline · nothing sent");
+    const early = prompt(a);
+    await early.see("Waiting for mini.");
+    project = await service(mini, "mini serve");
+    await early.see("#  from b");
+    expect(early.count("Waiting for mini.")).toBe(1);
+    expect(await early.close()).not.toContain("#  away");
+    await left.until("sync", "synced");
+    again.type("#away");
+    await again.see("#  away");
+    await again.close();
+    await right.until("sync", "synced");
+    expect((await history(b)).split("#  away")).toHaveLength(2);
+
+    // Again, with A removed before A's laptop is back.
+    const last = prompt(a);
+    await last.see("#  away");
+    expect(await left.ask("offline")).toBe("offline");
+    last.type("#too late");
+    await last.see("Offline · nothing sent");
+    expect(await left.ask("revoke-self")).toBe("saved");
+    await transfer(a, mini, "remove");
+    expect(await project.ask("apply remove.json")).toBe("revoked");
+    expect(await left.ask("online")).toBe("online");
+    last.type("#too late");
+    const [code, text] = await last.ended();
+    expect(code, text).toBe(1);
+    expect(text).toContain("Check this laptop’s access on the mini. [os.access]\n");
+    expect(await prompt(a).ended()).toEqual([
+      1,
+      "Check this laptop’s access on the mini. [os.access]\n",
+    ]);
+    expect(await history(b)).not.toContain("too late");
+
+    // A room that is not there and a room that is closed read the same.
+    for (const room of ["/public/none", "public"])
+      expect(await prompt(b, room).ended()).toEqual([
+        1,
+        "Couldn’t open " + room + ". Check the path and your access. [os.room]\n",
+      ]);
+
+    // The receiver stops, then dies, under an open prompt.
+    for (const end of ["stop", "kill"] as const) {
+      const open = prompt(b);
+      await open.see("#  away");
+      await right[end]();
+      const [code, text] = await open.ended();
+      expect([code, text.endsWith(stopped + "\n")], text).toEqual([1, true]);
+      expect(await prompt(b).ended()).toEqual([1, stopped + "\n"]);
+      if (end === "stop") right = await service(b, "up");
+    }
+    // The dead receiver left its socket. The next one takes its place, but nothing else's.
+    expect((await lstat(socket(b))).isSocket()).toBe(true);
+    right = await service(b, "up");
+    expect(await history(b)).toContain("#  away");
+    await right.stop();
+    await writeFile(socket(b), "kept", { mode: 0o600 });
+    await service(b, "up", "refused");
+    expect(await readFile(socket(b), "utf8")).toBe("kept");
+    expect(await prompt(b).ended()).toEqual([
+      1,
+      "Check the local computer’s saved state. [os.storage]\n",
+    ]);
+    await unlink(socket(b));
+    await symlink(join(b, "elsewhere"), socket(b));
+    await service(b, "up", "refused");
+    expect((await lstat(socket(b))).isSymbolicLink()).toBe(true);
+    await unlink(socket(b));
+    right = await service(b, "up");
+    await chmod(socket(b), 0o666);
+    expect((await prompt(b).ended())[1]).toContain("[os.storage]");
+    await chmod(socket(b), 0o600);
+    await chmod(join(b, ".kalfa-mini"), 0o711);
+    expect((await prompt(b).ended())[1]).toContain("[os.storage]");
+    await chmod(join(b, ".kalfa-mini"), 0o700);
+    await right.stop();
+    await left.stop();
+    await project.stop();
+  } finally {
+    for (const child of children) child.kill("SIGKILL");
+    await rm(temp, { recursive: true, force: true });
+  }
+}, 240_000);
