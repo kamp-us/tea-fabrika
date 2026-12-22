@@ -3,7 +3,18 @@
 import { expect } from "@effect/vitest";
 import { Change, type HumanId, type Presence, Signed } from "@kalfa/identity";
 import { type Entry, type Ledger, Revision } from "@kalfa/ledger";
-import { Arbitrary, Clock, Effect, Exit, Fiber, Schema, type Scope, Stream } from "effect";
+import {
+  Arbitrary,
+  Clock,
+  type Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Queue,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { grace, passkey, type Passkey, policies, wait } from "./Approval.test-support.ts";
@@ -17,7 +28,7 @@ import { type PageOptions, withPage } from "./Passkey.ts";
 import { passkeyPrompt } from "./PasskeyPrompt.ts";
 import type { Personal } from "./Preparation.ts";
 import { laptop } from "./Project.test-support.ts";
-import { failed } from "./ProjectFile.ts";
+import { type ConnectionFailed, failed } from "./ProjectFile.ts";
 import { wire } from "./Routing.test-support.ts";
 import { id } from "./Send.test-support.ts";
 import { type Fixture, interrupted, plainLedger } from "./SignedChange.test-support.ts";
@@ -31,7 +42,6 @@ export type Fault =
   | "stop at the reply";
 const Kept = Schema.Struct({ signed: Schema.Struct({ body: Schema.String }) });
 type Draw = Parameters<typeof fixture>[0];
-export const settle = Effect.repeat(Effect.yieldNow, { times: 30 });
 
 interface Opening {
   readonly raw: Ledger["Service"];
@@ -55,11 +65,13 @@ export const house = Effect.fnUntraced(function* (
     readonly page?: false;
     readonly mayAdd?: PageOptions["mayAdd"];
     readonly name?: string;
+    readonly wait?: Duration.Duration;
     /** Opens the project another way than in memory. */
     readonly open?: (f: Fixture) => ReturnType<typeof plain>;
   } = {},
 ) {
   const f = yield* fixture(draw);
+  const clock = yield* Clock.Clock;
   const { raw, register: join, base, page } = yield* options.open?.(f) ?? plain(f);
   // A law may act just before any call of the project's Ledger.
   const { calls, ledger } = interrupted(raw);
@@ -68,7 +80,7 @@ export const house = Effect.fnUntraced(function* (
     Signed.make(change, signer).pipe(Effect.flatMap((signed) => members.submit(signed)));
   const policy = options.policy ?? policies[0]!;
   const start: Effect.Effect<
-    { readonly host: ProjectHost; readonly pages: Pages | undefined },
+    { readonly host: ProjectHost; pages: Pages | undefined },
     never,
     Scope.Scope
   > =
@@ -78,7 +90,7 @@ export const house = Effect.fnUntraced(function* (
           policy,
           name: options.name ?? "tracker",
           ledger,
-          wait,
+          wait: options.wait ?? wait,
           grace,
           ...(options.mayAdd ? { mayAdd: options.mayAdd } : {}),
         });
@@ -99,6 +111,8 @@ export const house = Effect.fnUntraced(function* (
   const replies: Reply[] = [];
   const ask = (from: Computer, op: Operation) =>
     open(from).pipe(
+      // A question takes a real moment, as on a network, so a law that hurries its clock always fails.
+      Effect.tap(() => Effect.promise(() => new Promise((resume) => setImmediate(resume)))),
       Effect.flatMap((link) => link.exchange(op)),
       Effect.flatMap((outcome) => Schema.decodeUnknownEffect(Reply)(outcome)),
       Effect.orDie,
@@ -121,7 +135,8 @@ export const house = Effect.fnUntraced(function* (
     const asked: Operation[] = [];
     const prompt = passkeyPrompt({
       ask: (op) =>
-        Effect.suspend(() => {
+        // The connection has limits of its own, on the law's clock.
+        Effect.suspend((): Effect.Effect<Reply, ConnectionFailed> => {
           asked.push(op);
           const fault = how.fault?.(asked.length - 1);
           const lost = fault?.startsWith("stop")
@@ -130,7 +145,7 @@ export const house = Effect.fnUntraced(function* (
           if (fault?.endsWith("question")) return lost;
           const reply = ask(from, op);
           return fault ? Effect.andThen(reply, lost) : reply;
-        }),
+        }).pipe(Effect.provideService(Clock.Clock, clock)),
       say: (line) =>
         Effect.suspend(() => {
           said.push(line);
@@ -195,29 +210,38 @@ export const house = Effect.fnUntraced(function* (
 });
 export type House = Effect.Success<ReturnType<typeof house>>;
 
-/** Runs a prompt's step while time passes, and `browser` for each link as it opens. */
+/**
+ * Runs a prompt's step, and `browser` for each link as it opens. Time moves only while the prompt itself sleeps, and
+ * only as far as it sleeps: a question on its way is real work, and it must never meet a clock that jumped.
+ */
 export const drive = Effect.fnUntraced(function* <A, E>(
   running: Effect.Effect<A, E>,
   opened: readonly string[] = [],
   browser: (link: string) => Effect.Effect<unknown> = () => Effect.void,
   seconds = 900,
 ) {
-  const fiber = yield* Effect.forkChild(running);
+  const clock = yield* Clock.Clock;
+  const asleep = yield* Queue.unbounded<Duration.Duration>();
+  const sleep = Effect.fnUntraced(function* (duration: Duration.Duration) {
+    // The clock knows of the sleep before the law hears of it.
+    const sleeping = yield* Effect.forkChild(clock.sleep(duration), { startImmediately: true });
+    yield* Queue.offer(asleep, duration);
+    yield* Fiber.join(sleeping);
+  });
+  const own: Clock.Clock = Object.create(clock, { sleep: { value: sleep } });
+  const fiber = yield* Effect.forkChild(Effect.provideService(running, Clock.Clock, own));
   let seen = opened.length;
   const start = yield* Clock.currentTimeMillis;
   for (;;) {
-    for (let i = 0; i < 20 && fiber.pollUnsafe() === undefined; i++) yield* settle;
-    if (fiber.pollUnsafe() !== undefined) return yield* Fiber.join(fiber);
-    const next = opened[seen];
-    if (next !== undefined) {
-      seen++;
-      yield* browser(next);
-      continue;
-    }
-    const passed = (yield* Clock.currentTimeMillis) - start;
-    if (passed > seconds * 1000) return expect.fail("the prompt never came back");
-    // A prompt that waits this long only waits for time to pass.
-    yield* TestClock.adjust(passed < 10_000 ? "1 second" : "20 seconds");
+    const next = yield* Effect.raceFirst(
+      Effect.as(Fiber.await(fiber), undefined),
+      Queue.take(asleep),
+    );
+    if (next === undefined) return yield* Fiber.join(fiber);
+    for (; seen < opened.length; seen++) yield* browser(opened[seen]!);
+    if ((yield* Clock.currentTimeMillis) - start > seconds * 1000)
+      return expect.fail("the prompt never came back");
+    yield* TestClock.adjust(next);
   }
 });
 

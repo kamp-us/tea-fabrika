@@ -35,15 +35,21 @@ export const plainLedger = Effect.fnUntraced(function* (f: Fixture) {
 
 /** The same Ledger, with a moment before each call where a law may do something else first. */
 export const interrupted = (raw: Ledger["Service"]) => {
-  const calls: { count: number; before: (n: number) => Effect.Effect<void> } = {
-    count: 0,
-    before: () => Effect.void,
-  };
+  const calls: {
+    count: number;
+    before: (n: number) => Effect.Effect<void>;
+    /** Runs once a transaction is saved, and before its caller hears of it. */
+    saved: Effect.Effect<void>;
+  } = { count: 0, before: () => Effect.void, saved: Effect.void };
   const step = Effect.suspend(() => calls.before(calls.count++));
   const ledger = Ledger.of({
     ...raw,
     append: (...args) => Effect.andThen(step, raw.append(...args)),
-    transaction: (run) => Effect.andThen(step, raw.transaction(run)),
+    transaction: (run) =>
+      step.pipe(
+        Effect.andThen(raw.transaction(run)),
+        Effect.tap(() => calls.saved),
+      ),
     read: (...args) => Stream.unwrap(Effect.as(step, raw.read(...args))),
   });
   return { calls, ledger };

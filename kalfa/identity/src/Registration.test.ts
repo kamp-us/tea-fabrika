@@ -15,7 +15,7 @@ const flip = (data: Buffer, at: number) => {
 const EXTRA = 128;
 
 // Plants, one each: skip the check of the type, the challenge, the origin, a frame of another site, the RP id's hash,
-// each mark, the length, the algorithm, the key, or the credential's id.
+// each mark, the length, the algorithm, the key, the credential's id or spelling, or bytes that are no text.
 it.effect.prop(
   "K1 a browser's new passkey gives its key, id and backup marks, and any one thing wrong is refused",
   draw,
@@ -44,6 +44,10 @@ it.effect.prop(
         origin: { client: text({ origin: "https://evil.shop.example:8443" }) },
         framed: { client: text({ crossOrigin: true }) },
         "not text": { client: Buffer.from([0xff, 0xfe]) },
+        // A field we don't read may hold anything, but it must be text.
+        "a byte that is no text": {
+          client: Buffer.from(text({ more: "\u00ff" }).toString("utf8"), "latin1"),
+        },
         "rp id": { auth: flip(auth, seed % 32) },
         present: { auth: flags(1) },
         verified: { auth: flags(4) },
@@ -59,6 +63,7 @@ it.effect.prop(
         key: { auth: flip(auth, at(10 + (seed % 32))) },
         "reported key": { spki: other.spki },
         "reported form": { spki: flip(spki, seed % 26) },
+        "reported point": { spki: flip(spki, 26) },
         "both keys off the curve": {
           auth: flip(auth, auth.length - 1),
           spki: flip(spki, spki.length - 1),
@@ -69,6 +74,11 @@ it.effect.prop(
       expect(Result.isFailure(read({ ...good, credential: other.answer({}).credential }))).toBe(
         true,
       );
+      // The same bytes under another spelling would be a second name for one passkey.
+      for (const spelling of ["\n", "="])
+        expect(Result.isFailure(read({ ...good, credential: good.credential + spelling }))).toBe(
+          true,
+        );
       expect(Result.isFailure(Presence.registered(policy, other.challenge, good))).toBe(true);
       expect(
         Result.isFailure(

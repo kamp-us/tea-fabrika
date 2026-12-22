@@ -23,6 +23,8 @@ import type { Pages } from "./Approval.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 5, full: 25 }) } };
 const many = { arbitrary: { runs: runsFor({ fast: 40, full: 150 }) } };
+// An answer runs until it waits for something, so the law knows that the service has it.
+const atOnce = { startImmediately: true } as const;
 const request = "r1";
 const asked = EntryId.make(request);
 const Event = Schema.Literals(["claim", "yes", "finish", "no", "close", "reload", "late"]);
@@ -37,7 +39,6 @@ const watch = Effect.fnUntraced(function* (pages: Pages, tab: string) {
   yield* pages.stay(tab).pipe(Scope.provide(scope), Effect.ignore);
   return scope;
 });
-const settle = Effect.repeat(Effect.yieldNow, { times: 20 });
 const saves = (s: Scene, count: number) =>
   Effect.map(s.saved, (rows) => expect(rows).toHaveLength(count));
 
@@ -82,20 +83,22 @@ describe.each(policies)("P9 the address $origin", (policy) => {
             expected = "open";
           } else if (event === "yes" && page) {
             answers.push(
-              yield* Effect.forkScoped(pages.answer(page.tab, page.signed(person.passkey, policy))),
+              yield* Effect.forkScoped(
+                pages.answer(page.tab, page.signed(person.passkey, policy)),
+                atOnce,
+              ),
             );
-            yield* settle;
             if (expected === "open") {
               expected = "checking";
               decides = 1;
             }
           } else if (event === "finish" && expected === "checking") {
             yield* Deferred.succeed(gate, undefined);
-            yield* settle;
+            // Every answer, the first and the late ones, waits for the one end.
+            yield* Fiber.joinAll(answers);
             expected = "done";
           } else if (event === "no" && page) {
-            answers.push(yield* Effect.forkScoped(pages.decline(page.tab)));
-            yield* settle;
+            answers.push(yield* Effect.forkScoped(pages.decline(page.tab), atOnce));
             if (expected === "open") expected = "declined";
           } else if ((event === "close" || event === "reload") && page && open) {
             yield* Scope.close(open, Exit.void);
@@ -143,8 +146,8 @@ describe.each(policies)("P9 the address $origin", (policy) => {
           const yes = pages.answer(page.tab, page.signed(person.passkey, policy));
           const answer = yield* Effect.forkScoped(
             order === "yes" ? yes : Effect.delay(yes, order === "same-tick" ? wait : "6 minutes"),
+            atOnce,
           );
-          yield* settle;
           yield* TestClock.adjust(wait);
           yield* Deferred.succeed(gate, undefined);
           yield* TestClock.adjust("1 minute");
@@ -400,7 +403,15 @@ describe.each(policies)("P9 the address $origin", (policy) => {
         });
         const page = yield* enter(pages, opened.link);
         const end = yield* pages.answer(page.tab, page.signed(person.passkey, policy));
-        expect(end._tag).toBe("unknown");
+        expect(end).toMatchObject({
+          _tag: "unknown",
+          told: {
+            page: {
+              title: "Can't tell yet",
+              lines: ["Run the same line again in your terminal to see."],
+            },
+          },
+        });
         const next = yield* service.open(lost);
         expect(next.link).not.toBe(opened.link);
         const back = yield* enter(pages, next.link);

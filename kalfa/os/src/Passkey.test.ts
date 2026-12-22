@@ -371,7 +371,7 @@ it.effect.prop(
   },
   ({ draw, end }) =>
     Effect.gen(function* () {
-      const h = yield* house(draw);
+      const h = yield* house(draw, { wait: Duration.seconds(30) });
       const none = h.session(h.mine);
       yield* none.prompt.check;
       expect(none.said).toEqual([terminal.noPasskey]);
@@ -382,7 +382,7 @@ it.effect.prop(
         yes: "approved · your passkey works",
         no: "not approved · you said no",
         close: "not approved · the page was closed",
-        late: "not approved · nobody answered in 5 minutes",
+        late: "not approved · nobody answered in 30 seconds",
         wrong: "not approved · this passkey can't approve it",
       };
       expect(s.said[0]).toBe("tracker · check your passkey");
@@ -402,7 +402,7 @@ it.effect.prop(
   },
   ({ draw, end, typed }) =>
     Effect.gen(function* () {
-      const h = yield* house(draw);
+      const h = yield* house(draw, { wait: Duration.seconds(30) });
       const s = h.session(h.mine);
       yield* drive(s.prompt.add, s.opened);
       const link = s.opened[0]!;
@@ -424,7 +424,7 @@ it.effect.prop(
       const lines = {
         no: "nothing was added · you said no",
         close: "nothing was added · the page was closed",
-        late: "nothing was added · nobody answered in 5 minutes",
+        late: "nothing was added · nobody answered in 30 seconds",
         unusable: "nothing was added · this passkey can't be used here",
         restart: "nothing was added · the page was closed",
       };
@@ -470,6 +470,95 @@ it.effect.prop(
       expect(yield* h.checks).toHaveLength(2);
     }).pipe(Effect.scoped),
   depth,
+);
+
+// Plants: end with a bare failure; start a new request afterwards; say nothing when the watch loses the project.
+it.effect.prop(
+  "P6 scenario: a connection that drops while a passkey is added or checked, and stays away, ends in a line that says so, and the same line later shows what was saved",
+  {
+    draw: Arbitrary.all(draws),
+    adds: Arbitrary.schema(Schema.Boolean),
+    // The first question that is lost. All after it are lost too.
+    from: int(7),
+    how: Arbitrary.schema(Schema.Literals(["lose the question", "lose the reply"])),
+    /** Whether the person types the code, or only looks on while the page is open. */
+    types: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ draw, adds, from, how, types }) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      const key = adds ? passkey() : yield* holding(h);
+      const lost = h.session(h.mine, { fault: (n) => (n >= from ? how : undefined) });
+      const cannot = "can't tell yet · run the same line again to see";
+      const next = h.session(h.mine);
+      if (adds) {
+        yield* drive(lost.prompt.add, lost.opened);
+        const [link] = lost.opened;
+        if (!types) {
+          yield* drive(lost.prompt.watch);
+          expect(lost.said.at(-1)).toBe(cannot);
+        } else if (link && lost.prompt.asking()) {
+          const { code } = yield* h.register(link, key);
+          yield* drive(lost.prompt.code(code));
+        }
+        if (types) expect([cannot, terminal.finished]).toContain(lost.said.at(-1));
+        yield* sit(h, next);
+        yield* count(h, 1);
+        return;
+      }
+      yield* drive(lost.prompt.check, lost.opened, press(h, key, "yes"));
+      const line = "approved · your passkey works";
+      expect([cannot, line]).toContain(lost.said.at(-1));
+      const told = lost.said.at(-1) === line;
+      yield* drive(next.prompt.check, next.opened, press(h, key, "yes"));
+      expect(next.said.at(-1)).toBe(line);
+      expect(yield* h.checks).toHaveLength(told ? 2 : 1);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 16, full: 40 }) } },
+);
+
+// Plants: open a page again; sign another grant; say only that setup is finished.
+it.effect.prop(
+  "P6 scenario: a grant that was saved while nobody could tell is found by the next `passkey`, in a new terminal, with its date, and no second one is added",
+  {
+    draw: Arbitrary.all(draws),
+    lost: Arbitrary.schema(Schema.Literals(["the project can't tell", "the terminal is gone"])),
+    later: int(300),
+  },
+  ({ draw, lost, later }) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      const first = h.session(h.mine, {
+        // The question that sends the grant is the fourth.
+        fault: (n) =>
+          n === 3 && lost === "the terminal is gone" ? "stop at the reply" : undefined,
+      });
+      yield* drive(first.prompt.add, first.opened);
+      const { code } = yield* h.register(first.opened[0]!);
+      if (lost === "the project can't tell")
+        h.calls.saved = Effect.flatMap(h.saved, (rows) =>
+          rows.length ? Effect.die(new Error("the disk is gone")) : Effect.void,
+        );
+      const ended = yield* drive(first.prompt.code(code)).pipe(Effect.exit);
+      expect(ended._tag).toBe("Failure");
+      expect(first.said).toHaveLength(1);
+      h.calls.saved = Effect.void;
+      yield* count(h, 1);
+      const [row] = yield* h.saved;
+      yield* TestClock.adjust(Duration.minutes(later));
+      const again = h.session(h.mine);
+      yield* drive(again.prompt.add, again.opened);
+      expect(again.said).toEqual([terminal.already("tracker", row!.arrivedAt)]);
+      expect(again.asked.map((op) => op._tag)).toEqual(["passkeys"]);
+      expect(again.opened).toEqual([]);
+      yield* count(h, 1);
+      // Nothing is left to send, and setup is finished.
+      const last = h.session(h.mine);
+      yield* drive(last.prompt.setup);
+      expect(last.said).toEqual([terminal.finished]);
+      expect(last.asked.map((op) => op._tag)).toEqual(["passkeys"]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 8, full: 24 }) } },
 );
 
 // Plants: open again on every retry; leave the link out when the browser did not open.

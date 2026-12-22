@@ -5,7 +5,17 @@ import { expect, it } from "@effect/vitest";
 import type { Presence } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Logger, References, Schema, type Scope, Stream, Tracer } from "effect";
+import {
+  Arbitrary,
+  Deferred,
+  Effect,
+  Logger,
+  References,
+  Schema,
+  type Scope,
+  Stream,
+  Tracer,
+} from "effect";
 import { HttpEffect, type HttpServerRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
@@ -15,7 +25,7 @@ import { approvalPage, untraced } from "./ApprovalPage.ts";
 import { css } from "./ApprovalScreen.ts";
 import { policyOf } from "./HostSettings.ts";
 import { delivery } from "./node.test-support.ts";
-import { count, granted, type House, house, request, settle } from "./Passkey.test-support.ts";
+import { count, granted, type House, house, request } from "./Passkey.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 8 }) } };
@@ -96,6 +106,7 @@ it.effect.prop(
       // A page that nobody has opened yet has no secret, and a post without one must not find it.
       const unopened = yield* h.ask(h.mine, { _tag: "checkPasskey", request: next });
       expect(unopened._tag).toBe("checkPage");
+      const laptop = yield* h.open(h.mine);
       const refuse = Effect.fnUntraced(function* (
         path: string,
         body: string,
@@ -106,7 +117,7 @@ it.effect.prop(
         expect(response.status, why).toBeGreaterThanOrEqual(400);
         yield* quiet(response, why);
         for (const each of [request, next])
-          expect(yield* h.ask(h.mine, { _tag: "lookPasskey", request: each }), why).toEqual({
+          expect(yield* laptop.exchange({ _tag: "lookPasskey", request: each }), why).toEqual({
             _tag: "waiting",
           });
       });
@@ -187,6 +198,18 @@ it.effect.prop(
       const policy = policies[at]!;
       const h = yield* house(draw, { policy });
       const { link } = yield* asked(h);
+      // The law waits for the project to see that the page left, and never for time.
+      const gone = yield* Deferred.make<void>();
+      const { pages } = h.project.now;
+      if (!pages) return expect.fail("no pages");
+      h.project.now.pages = {
+        ...pages,
+        stay: (tab) =>
+          Effect.andThen(
+            Effect.addFinalizer(() => Deferred.succeed(gone, undefined)),
+            pages.stay(tab),
+          ),
+      };
       const { post, json, good } = yield* browser(h, policy);
       const { tab } = yield* json(yield* post("claim", JSON.stringify({ link })));
       const mine = { ...good, "x-approval-tab": String(tab) };
@@ -213,16 +236,18 @@ it.effect.prop(
         });
         expect(JSON.parse(rest.trim())).toMatchObject({
           _tag: "over",
-          page: { title: "Not approved", lines: [expect.stringContaining("Nobody answered")] },
+          page: {
+            title: "Not approved",
+            lines: ["Nobody answered in 5 minutes. You can close this page."],
+          },
         });
         return;
       }
       yield* Effect.promise(() => reader.cancel());
-      yield* settle;
+      yield* Deferred.await(gone);
       yield* TestClock.adjust("10 seconds");
       if (end === "reloads") yield* stay();
       yield* TestClock.adjust("10 seconds");
-      yield* settle;
       expect(yield* look).toMatchObject(
         end === "reloads"
           ? { _tag: "waiting" }
