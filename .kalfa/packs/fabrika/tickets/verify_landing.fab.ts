@@ -88,7 +88,7 @@ export const declaration = Program.make("verify_landing", {
   inputs: {
     verify: Schema.Struct({ commit: Commit }).annotate({
       actions: ["verify_landing"],
-      description: "Check that a merge is from work on a ticket.",
+      description: "Check that the merge is from work on the ticket.",
     }),
   },
   needs: [{ service: VerifyLanding, contract: verify }],
