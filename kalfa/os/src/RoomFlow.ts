@@ -22,6 +22,7 @@ import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
+import { LineClaim } from "./Start.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -409,10 +410,29 @@ export function roomHost<P extends readonly Program.Any[]>(
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
+    project?: Ledger["Service"],
   ) {
     yield* installed.load(ledger);
+    const guarded = (writer: Ledger["Service"]) =>
+      protectedLedger(writer, options.mentions, options.computer, installed, root);
+    const own = guarded(ledger);
+    // Nobody stands behind a start file's line, so its claim, and no other row, is the project's.
+    const file = project && guarded(project);
     const registry = yield* ProcessLedger.recoverOn(
-      protectedLedger(ledger, options.mentions, options.computer, installed, root),
+      file
+        ? {
+            ...own,
+            append: (stream, id, entry, options) =>
+              Effect.flatMap(LineClaim, (claimed) =>
+                (entry.type === "starting" && claimed === stream ? file : own).append(
+                  stream,
+                  id,
+                  entry,
+                  options,
+                ),
+              ),
+          }
+        : own,
       {
         place,
         programs,

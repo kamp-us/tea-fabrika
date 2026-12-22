@@ -74,6 +74,10 @@ The project's file of `summon` lines that the **root program** reads at each dep
 never stops, replaces or brings back a process.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
+**Project programs**:
+The packs and the hosts they need, given to a project as one value.
+_Avoid_: registry, plugin list, catalog
+
 **Start message**:
 The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
 typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.

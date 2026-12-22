@@ -45,6 +45,29 @@
       }
     },
     {
+      "files": ["src/Project.ts", "src/ProjectStart.ts", "src/Start.ts", "src/StartFile.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "node:*",
+                  "!node:crypto",
+                  "@effect/platform-node*",
+                  "./startup.ts",
+                  "./Installed*.ts"
+                ],
+                "caseSensitive": true,
+                "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/build-sync.ts"],
       "rules": {
         "no-restricted-imports": [

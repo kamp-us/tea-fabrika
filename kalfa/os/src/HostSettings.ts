@@ -55,6 +55,11 @@ const group = SettingGroup.make(
     Setting.withDescription("How long to wait between later reconnects."),
     Setting.files(["user"]),
   ),
+  Setting.make("project.restart-after", Schema.Array(Setting.DurationText)).pipe(
+    Setting.withDefault(["1 second", "10 seconds", "1 minute"]),
+    Setting.withDescription("How long a start file's program waits before each new start."),
+    Setting.files(["user"]),
+  ),
   // The least still holds the small answers that programs and providers send.
   Setting.make(
     "project.message-bytes",
@@ -95,6 +100,7 @@ export const settings = Effect.gen(function* () {
     ping,
     connectWait,
     messageBytes: values.messageBytes,
+    restartAfter: values.restartAfter.map((wait) => Duration.toMillis(read(wait))),
   };
 }).pipe(
   Effect.provide(
