@@ -25,7 +25,10 @@ import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 import { projectWriter } from "./Writers.ts";
 
-type Job = Effect.Success<ReturnType<Bed["launch"]>>;
+type Job = Effect.Success<ReturnType<Bed["launch"]>> & {
+  /** Who held `@config` when the job first asked, if not the bed's first one. */
+  readonly holder?: Bed["service"];
+};
 const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) }, timeout: 240_000 };
 const bit = Arbitrary.schema(Schema.Boolean);
 const upTo = (maximum: number, minimum = 0) =>
@@ -38,7 +41,7 @@ const unfit = "The project's accepted settings do not fit this script's version.
 /** The row a job's read saves, from what the law accepted and who asked. */
 const row = (
   f: Bed,
-  { to }: Pick<Job, "to">,
+  { to, holder = f.service }: Pick<Job, "to" | "holder">,
   seconds: number,
   activation: string,
   { source = "project file", by = f.guest }: { source?: string; by?: Bed["guest"] } = {},
@@ -48,7 +51,7 @@ const row = (
     send: child(EntryName.make("default-age"), EntryId.make(to.id)),
     sender: expect.objectContaining({ identity: { _tag: "stamped", senders: [by] } }),
     arg: "age",
-    to: f.service,
+    to: holder,
     program: registration,
     version: A,
     operation,
@@ -75,8 +78,7 @@ const waiting = Effect.fnUntraced(function* (f: Bed) {
   yield* f.stop(f.service.name);
   const job = yield* f.launch(f.borrowed);
   yield* f.blocked(job.to);
-  yield* f.config();
-  return job;
+  return { ...job, holder: yield* f.config() };
 });
 /** Let the wait look `count` more times. */
 const look = Effect.fnUntraced(function* (f: Bed, job: Job, from: number, count = 1) {
@@ -403,7 +405,10 @@ it.effect.prop(
   ({ first, later, ...draw }) =>
     Effect.gen(function* () {
       const reached = yield* Deferred.make<void>();
-      let hold = Effect.andThen(Deferred.succeed(reached, undefined), Effect.never);
+      let hold: Effect.Effect<void> = Effect.andThen(
+        Deferred.succeed(reached, undefined),
+        Effect.never,
+      );
       yield* on(
         draw,
         { atDefault: (phase) => (phase === "after" ? Effect.suspend(() => hold) : Effect.void) },
@@ -506,7 +511,8 @@ it.effect.prop(
         expect(yield* f.settled(job.to)).toBe("started");
         const reached = yield* Effect.raceFirst(
           Effect.gen(function* () {
-            while (f.heard.length < sent) yield* Effect.promise(() => Promise.resolve());
+            while (f.heard.length < sent)
+              yield* Effect.promise(() => new Promise<void>((done) => setImmediate(done)));
             return "heard";
           }),
           Effect.as(
@@ -562,8 +568,8 @@ it.effect.prop(
   ({ first, later, ...draw }) =>
     Effect.gen(function* () {
       const one = yield* Deferred.make<void>();
+      const two = yield* Deferred.make<void>();
       let asks = 0;
-      let next = Effect.void;
       yield* on(
         draw,
         {
@@ -572,14 +578,16 @@ it.effect.prop(
           atDefault: (phase) =>
             Effect.suspend(() => {
               if (phase === "after") return Effect.asVoid(Deferred.succeed(one, undefined));
-              return ++asks === 1 ? Effect.void : Effect.andThen(Deferred.await(one), next);
+              return ++asks === 1 ? Effect.void : Deferred.await(two);
             }),
         },
         (f) =>
           Effect.gen(function* () {
             yield* f.activate("one", [answer(first, "declared default")]);
-            next = Effect.asVoid(Effect.orDie(f.activate("two", [answer(later)])));
             const job = yield* f.launch(f.borrowed);
+            yield* Deferred.await(one);
+            yield* f.activate("two", [answer(later)]);
+            yield* Deferred.succeed(two, undefined);
             for (const slot of [0, 1]) expect(yield* f.settled(job.to, slot)).toBe("started");
             const inner = [yield* nested(f, job, 0), yield* nested(f, job, 1)];
             for (const { to } of inner) expect(yield* f.settled(to)).toBe("started");
