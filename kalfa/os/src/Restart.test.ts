@@ -1,0 +1,218 @@
+import { expect, it } from "@effect/vitest";
+import { EntryId, Ledger } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Exit, Schedule, Scope } from "effect";
+import { TestClock } from "effect/testing";
+
+import { guardFor } from "./Execution.ts";
+import { status } from "./Fabsh.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { decide, Input } from "./programs/Flow.ts";
+import { decisions, setup } from "./RoomFlow.test-support.ts";
+import { read } from "./Send.test-support.ts";
+import { quiet, until } from "./StartActs.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
+
+type Draw = Parameters<typeof setup>[0];
+type Fields = { readonly [key: string]: string };
+const build = (n: number) => "sha256-" + n;
+
+/** A room whose flow dies on one line for as long as it is told to, with a job of an earlier line at work in the same room. */
+const world = Effect.fnUntraced(function* (draw: Draw) {
+  const outer = yield* Effect.scope;
+  const state = { broken: true, trips: 0 };
+  const flow = {
+    version: version(7),
+    program: Program.supervise(
+      Program.make("/bin/flow").pipe(
+        Program.inputs(Input, function* (input) {
+          if (Input.guards.start(input) && input.alias === "trip") {
+            state.trips++;
+            if (state.broken) return yield* Effect.die("receiver failed");
+          }
+          yield* decide(input);
+        }),
+      ),
+      { restart: Schedule.recurs(1) },
+    ),
+  };
+  const f = yield* setup(draw, Effect.void, flow);
+  /** Opens the project, with the row every real open writes for the runner's own build. */
+  const open = Effect.fnUntraced(function* (version: string) {
+    const scope = yield* Scope.fork(outer);
+    const { runner } = yield* stamped(Context.make(Ledger, f.ledger), f.chain);
+    yield* runner.append("os/code", EntryId.make(crypto.randomUUID()), {
+      type: "code.loaded",
+      body: { _tag: "code.loaded", registration: "/bin/runner", version },
+    });
+    const host = yield* f.memory().pipe(Scope.provide(scope));
+    return { ...host, close: Scope.close(scope, Exit.void) };
+  });
+  const host = yield* open(build(0));
+  const q = yield* host.prompt();
+  status(yield* q.line(f.first), "accepted");
+  yield* decisions(f.ledger, 1);
+  const [receipt] = yield* host.run(host.p.find());
+  const name = receipt!.to.name;
+  const id = receipt!.to.id!;
+  status(yield* q.line(f.line(draw.word, "trip")), "accepted");
+  const facts = read(f.ledger, ProcessLedger.streamOf(name));
+  const pidsOf = (type: string) =>
+    Effect.map(facts, (all) =>
+      all.flatMap((row) => (row.type === type ? [(row.body as Fields)["pid"]!] : [])),
+    );
+  const rows = Effect.map(read(f.ledger, "os/restarts"), (all) =>
+    all.map((row) => row.body as Fields),
+  );
+  const reaches = (type: string, count: number) =>
+    until(Effect.map(pidsOf(type), (all) => all.length >= count));
+  yield* reaches("ended", 1);
+  return { ...f, state, host, open, name, id, facts, pidsOf, rows, reaches, draw };
+});
+
+// Plants: look only when the project opens; leave the flow for a member to bring back.
+it.effect.prop(
+  "M13 a room's flow comes back by itself once its fault has cleared, with nobody at a prompt",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const lives = yield* f.pidsOf("started");
+      status(yield* f.host.exec(f.line(draw.id, "later")), "pending");
+      yield* until(Effect.map(f.rows, (all) => all.length === 1));
+      f.state.broken = false;
+      yield* TestClock.adjust("9999 millis");
+      yield* quiet;
+      expect(yield* f.pidsOf("started")).toEqual(lives);
+      yield* TestClock.adjust("1 millis");
+      yield* f.reaches("started", lives.length + 1);
+      const [row] = yield* f.rows;
+      expect(row).toMatchObject({ id: f.id, failed: lives.at(-1), version: version(7) });
+      expect(yield* f.pidsOf("started")).toEqual([...lives, row!["next"]]);
+      // The line that was cut runs once more, and the job it asked for starts.
+      yield* decisions(f.ledger, 2);
+      expect(f.state.trips).toBe(3);
+      yield* TestClock.adjust("10 minutes");
+      yield* quiet;
+      expect(yield* f.rows).toHaveLength(1);
+      expect(yield* f.pidsOf("started")).toHaveLength(lives.length + 1);
+      status(yield* f.host.exec(f.line(draw.id, "later")), "accepted");
+      yield* decisions(f.ledger, 3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: drop the bound; count the lives from zero at every open; count them from zero at every life.
+it.effect.prop(
+  "M13 a fault that stays costs three lives, then none until the runner's build changes, and the room's own jobs and other rooms go on",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      let host = f.host;
+      const first = (yield* f.pidsOf("started")).length;
+      const spend = Effect.fnUntraced(function* (before: number) {
+        for (const [index, wait] of (["10 seconds", "5 minutes", "5 minutes"] as const).entries()) {
+          yield* until(Effect.map(f.rows, (all) => all.length === before + index + 1));
+          yield* TestClock.adjust(wait);
+          yield* f.reaches("ended", before + index + 2);
+        }
+        yield* quiet;
+        yield* TestClock.adjust("1 hour");
+        yield* quiet;
+        const rows = yield* f.rows;
+        expect(rows).toHaveLength(before + 3);
+        expect(new Set(rows.map((row) => row["failed"])).size).toBe(before + 3);
+        expect((yield* f.pidsOf("started")).slice(first)).toEqual(rows.map((row) => row["next"]));
+      });
+      yield* spend(0);
+      const input = "@after check --commit c1";
+      status(yield* host.exec(input), "accepted");
+      yield* f.received(1);
+      yield* f.add("public", "elsewhere", "elsewhere");
+      const other = yield* host.prompt("/public/elsewhere");
+      status(yield* other.line("from /bin use ci"), "local");
+      status(yield* other.line(f.line(draw.id)), "accepted");
+      yield* decisions(f.ledger, 2);
+      yield* host.close;
+      host = yield* f.open(build(0));
+      yield* TestClock.adjust("1 hour");
+      yield* quiet;
+      expect(yield* f.rows).toHaveLength(3);
+      yield* host.close;
+      host = yield* f.open(build(1));
+      yield* spend(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: count the wait again at each open; let the life begin without a look at the end.
+it.effect.prop(
+  "M13 an open keeps the saved deadline, and an end saved before it gives the flow no life",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const lives = yield* f.pidsOf("started");
+      yield* until(Effect.map(f.rows, (all) => all.length === 1));
+      const past = 1 + (draw.id % 9998);
+      yield* TestClock.adjust(past);
+      if (draw.order) {
+        yield* f.host.close;
+        yield* f.open(build(draw.word % 2));
+      } else
+        yield* f.host.registry.terminateChild(
+          { name: f.name, id: f.id },
+          { root: f.root, id: "stop", caller: { name: "root", pid: Process.Pid.make("root") } },
+        );
+      yield* quiet;
+      yield* TestClock.adjust(9999 - past);
+      yield* quiet;
+      expect(yield* f.pidsOf("started")).toEqual(lives);
+      yield* TestClock.adjust(1);
+      if (draw.order) yield* f.reaches("started", lives.length + 1);
+      yield* TestClock.adjust("1 hour");
+      yield* quiet;
+      if (!draw.order) {
+        expect(yield* f.pidsOf("started")).toEqual(lives);
+        // The one restart of its own, and none that the project gave.
+        expect(yield* f.pidsOf("owed")).toHaveLength(1);
+      }
+      const [row] = yield* f.rows;
+      expect((yield* f.pidsOf("started")).includes(row!["next"]!)).toBe(draw.order);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: leave the hold out of the check where a life begins.
+it.effect.prop(
+  "M10 the one door for lives refuses a held job every pid but the approved one",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      yield* f.host.close;
+      const guard = guardFor(
+        f.host.runner,
+        { project: f.project, place: f.computer },
+        f.root,
+      ).forJob({ name: Process.Name.make(f.name), id: f.id }, Effect.void);
+      const lives = Effect.map(read(f.ledger, "os/lives"), (all) => all.length);
+      const before = yield* lives;
+      const [stray, next] = [Process.Pid.make("stray"), Process.Pid.make("next")];
+      for (const pid of [stray, next]) expect(yield* guard.begin(pid, false)).toBe(false);
+      const failed = (yield* f.pidsOf("started")).at(-1)!;
+      yield* f.host.runner.append(ProcessLedger.streamOf(f.name), EntryId.make("owed:" + failed), {
+        type: "owed",
+        body: { _tag: "owed", pid: failed, approval: { id: f.id, request: "row", next } },
+      });
+      expect(yield* guard.begin(stray, false)).toBe(false);
+      expect(yield* lives).toBe(before);
+      // An open between the admission and the start asks again.
+      for (const _ of [1, 2]) expect(yield* guard.begin(next, false)).toBe(true);
+      expect(yield* lives).toBe(before + 1);
+    }).pipe(Effect.scoped),
+  depth,
+);
