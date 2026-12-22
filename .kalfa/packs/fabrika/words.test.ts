@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Result, Schema, SchemaAST } from "effect";
 
 import * as changerequest from "./changerequest.fab.ts";
 import * as ci from "./ci.fab.ts";
@@ -530,3 +530,16 @@ it.prop(
   },
   depth,
 );
+
+// Before a person answers a script's question they read "deliver may queue this commit for merge.": the step, and this sentence. An input
+// whose name starts with @ is the program's own, so no line of a script sends to it.
+it("W6 each input that a line can send to says in one sentence what its actions do", () => {
+  for (const [path, { declaration }] of Object.entries(tables)) {
+    const { inputs } = Result.getOrThrow(Program.inspect(declaration));
+    for (const [name, { actions }] of Object.entries(inputs)) {
+      if (name.startsWith("@") || !actions.length) continue;
+      const says = SchemaAST.resolveAt<string>("description")(declaration.inputs[name]!.ast);
+      expect(says, path + " " + name).toMatch(/^[A-Z][a-z]+ [^.]+\.$/u);
+    }
+  }
+});
