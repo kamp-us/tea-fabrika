@@ -956,6 +956,33 @@ it.effect.prop(
   runs,
 );
 
+it.effect.prop(
+  "A14 a worker that a request made begin reads a later cost row without the clock",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      yield* w.life();
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const amount = (draw.n % 4096) / 8 + 0.125;
+      w.spend(wire, amount);
+      yield* w.answer(wire);
+      yield* w.hears(reference);
+      // The newer worker begins for a turn of another job, which goes on.
+      yield* w.life();
+      yield* w.send(undefined, { ...w.work, job: "next" });
+      yield* w.next;
+      yield* rest;
+      // The older one still hears a higher total for its turn, and saves it.
+      w.spend(wire, 2 * amount);
+      const cost = () => w.paid.shown(reference).cost?.amount;
+      for (let i = 0; i < 20 && cost() !== 2 * amount; i++) yield* rest;
+      expect(cost()).toBe(2 * amount);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 for (const left of ["claimed", "asked"] as const) {
   it.effect.prop(
     "A14 a new worker takes over with no request: " + left,

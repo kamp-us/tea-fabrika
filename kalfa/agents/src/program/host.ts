@@ -1045,7 +1045,10 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     asked?: string,
     again?: ReadonlySet<Hold>,
   ) {
+    const waiting = !own.begun();
     yield* own.begin;
+    // The loop listens for no cost row until this, so it has to look again.
+    if (waiting) yield* wake;
     const { held, owed } = state;
     const prior = new Set<string>();
     const blocked = new Set<string>();
