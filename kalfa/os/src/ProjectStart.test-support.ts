@@ -16,6 +16,7 @@ import {
   Option,
   Schema,
   Scope,
+  Stream,
 } from "effect";
 
 import { SendDoor } from "./index.ts";
@@ -54,8 +55,8 @@ const Work = Schema.Struct({ n: Schema.Int });
 
 /** What a program does without being asked. */
 export const acts = ["send", "child", "follow", "output"] as const;
-/** Its init, or a timer its init set. */
-export const causes = ["init", "timer"] as const;
+/** Its init, a timer its init sets, or a timer that an earlier host saved without anybody behind it. */
+export const causes = ["init", "timer", "saved timer"] as const;
 interface Own {
   readonly what: (typeof acts)[number];
   readonly by: (typeof causes)[number];
@@ -103,7 +104,7 @@ const outcome = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit) ? JSON.stringify(exit.value ?? null) : "failed";
 const common = { args: {}, events: {}, startup: { actions: [] }, needs: [] };
 
-/** The files of one pack. `names` all have the drawn needs, and only the first acts on its own. */
+/** The files of one pack. Only the first of `names` has the drawn needs and acts on its own. */
 export const files = (
   seen: Seen,
   names: readonly string[],
@@ -159,7 +160,7 @@ export const files = (
       ...common,
       inputs: { work: Work.annotate({ actions: [] }) },
       outputs: { seen: Schema.Int },
-      needs: [...mine],
+      needs: index === 0 ? [...mine] : [],
     });
     const acting = index === 0 && own;
     const handlers = {
@@ -169,7 +170,7 @@ export const files = (
           Effect.gen(function* () {
             const process = yield* ProcessLedger.Recipient;
             seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
-            for (const need of mine) yield* (yield* need.service).call(n);
+            if (index === 0) for (const need of mine) yield* (yield* need.service).call(n);
           }),
       },
     };
@@ -177,7 +178,7 @@ export const files = (
       seen.inits.push(name);
     });
     const implementation =
-      acting && acting.by === "timer"
+      acting && acting.by !== "init"
         ? Program.implement(declaration, {
             ...handlers,
             init: () => Effect.andThen(began, Effect.asVoid(Process.startTimer(10))),
@@ -201,7 +202,7 @@ export const lab = Effect.fnUntraced(function* (
     /** The roles the project itself answers. */
     readonly supplied?: readonly string[];
     readonly own?: Own;
-    /** The programs that can answer a need when a line names one of their processes. */
+    /** The processes that answer a need when a line names them. */
     readonly serving?: readonly string[];
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
@@ -229,33 +230,39 @@ export const lab = Effect.fnUntraced(function* (
   if (options.limited) yield* f.setup(room);
   // A project host opens a Ledger that holds its members already, with its own writing rules alone.
   const admitted = rules(all);
-  const base = yield* Layer.build(
-    Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
-  );
-  const ledger = Context.get(base, Ledger);
-  yield* copy(f.ledger, ledger);
+  /** A new Ledger with the first writes of `source`, up to and with `last`: what a cut there leaves. */
+  const cut = Effect.fnUntraced(function* (source: Ledger["Service"], last?: number) {
+    const base = yield* Layer.build(
+      Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
+    );
+    const ledger = Context.get(base, Ledger);
+    yield* copy(source, ledger, last);
+    return ledger;
+  });
+  const ledger = yield* cut(f.ledger);
   const root = id();
   const computer = { _tag: "project", project: f.project, place: f.computer } as const;
   const state = { available: true };
-  const provider = (by: string, contract: Contract) => ({
-    contract,
+  const provider = (by: string, role: string) => ({
     call: (input: unknown) =>
       Effect.gen(function* () {
         const n = Schema.decodeUnknownSync(Schema.Int)(input);
         const process = yield* ProcessLedger.Recipient;
-        seen.calls.push({ by, role: contract.role, process, n });
+        seen.calls.push({ by, role, process, n });
       }),
   });
   const supplies = mine
     .filter(({ contract }) => options.supplied?.includes(contract.role))
     .reduce(
       (context, { service, contract }) =>
-        Context.add(context, service, provider("project", contract)),
+        Context.add(context, service, { ...provider("project", contract.role), contract }),
       Context.empty() as Context.Context<never>,
     );
   const open = Effect.fnUntraced(function* (
     opener: Arrays.NonEmptyReadonlyArray<Sender> = [f.guest],
     source = ledger,
+    /** Open as a host without the rooms' guard would, which saves a timer with nobody behind it. */
+    unguarded = false,
   ) {
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, opener);
@@ -318,22 +325,32 @@ export const lab = Effect.fnUntraced(function* (
         installation,
         ledger: source,
         services,
-        contracts: new Map(mine.map(({ service, contract }) => [service.key, contract])),
+        contracts: new Map(
+          options.serving ? mine.map(({ service, contract }) => [service.key, contract]) : [],
+        ),
         available: () => state.available,
         authorize: () => true,
         grants: (_, project, path, actions) =>
           project === f.project && (path === "root" ? actions.join() === "start" : !actions.length),
         supply: (choice, contract) => {
           const bound = choice.bindings.find(({ role }) => role === contract.role);
-          const need = mine.find((n) => n.contract === contract);
-          return bound && need && options.serving?.includes(bound.name.split("-")[0]!)
-            ? provider(bound.id, need.contract)
+          return bound && options.serving?.includes(bound.name)
+            ? { ...provider(bound.id, contract.role), contract }
             : undefined;
         },
         registry: ({ runner, services: chosen }) =>
-          rooms
-            .recover(caller.p.sendFrom, caller.p.scripts, runner)
-            .pipe(Effect.provideContext(Context.merge(services, chosen))),
+          (unguarded
+            ? ProcessLedger.recoverOn(runner, {
+                place: f.computer,
+                programs: all,
+                versions: new Map([
+                  ...installation.versions,
+                  [shared.program, shared.version] as const,
+                ]),
+                root,
+              })
+            : rooms.recover(caller.p.sendFrom, caller.p.scripts, runner)
+          ).pipe(Effect.provideContext(Context.merge(services, chosen))),
       }),
     );
     const stop = (target: { name: typeof Process.Name.Type; id: Id }) =>
@@ -371,8 +388,30 @@ export const lab = Effect.fnUntraced(function* (
       "\n",
     ),
   });
-  const rowsOf = (name: string) => read(ledger, ProcessLedger.streamOf(nameOf(name)));
-  return { ...f, ledger, room, installation, seen, state, open, file, rowsOf, root, packs };
+  const rowsOf = (name: string, source = ledger) =>
+    read(source, ProcessLedger.streamOf(nameOf(name)));
+  /** Every row, in the order of the writes. */
+  const history = Effect.fnUntraced(function* (source: Ledger["Service"]) {
+    const rows = [];
+    for (const stream of yield* Stream.runCollect(source.streams("")))
+      rows.push(...(yield* read(source, stream)));
+    return rows.sort((a, b) => a.position - b.position);
+  });
+  return {
+    ...f,
+    ledger,
+    history,
+    cut,
+    room,
+    installation,
+    seen,
+    state,
+    open,
+    file,
+    rowsOf,
+    root,
+    packs,
+  };
 });
 /** What a reported line is now, by the name the line gave it. */
 export const statuses = (

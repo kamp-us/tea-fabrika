@@ -1,6 +1,7 @@
 // The laws of ticket 4204: one project host starts the programs of its start file and those of its rooms.
 // Each generator counts the cases it reached, so a guard behind another guard is tested too.
 import { expect, it } from "@effect/vitest";
+import { EntryId } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,6 +13,7 @@ import {
   kinds,
   lab,
   nameOf,
+  needs,
   placesOf,
   statuses,
 } from "./ProjectStart.test-support.ts";
@@ -147,12 +149,15 @@ it.effect.prop(
               limited: true,
             });
             const { room } = f;
+            const file = f.file("first", ["summon board as peer", "summon ci as ci"]);
+            if (by === "saved timer")
+              yield* Effect.scoped(
+                Effect.flatMap(f.open([f.host], f.ledger, true), (p) => p.deploy(file)),
+              );
             const p = yield* f.open([access ? f.host : f.guest]);
-            const deploy = yield* p
-              .deploy(f.file("first", ["summon board as peer", "summon ci as ci"]))
-              .pipe(Effect.forkScoped);
+            const deploy = yield* p.deploy(file).pipe(Effect.forkScoped);
             const reports =
-              by === "init"
+              by !== "timer"
                 ? yield* Fiber.join(deploy)
                 : yield* Effect.gen(function* () {
                     // Main holds an init that asks for a timer. Give it many looks, and it is still held.
@@ -164,6 +169,7 @@ it.effect.prop(
                     expect(deploy.pollUnsafe()).toBeUndefined();
                     return [];
                   });
+            if (by === "saved timer") for (let i = 0; i < 20; i++) yield* TestClock.adjust(recheck);
             const peer = Option.getOrThrow(yield* p.registry.whereis(nameOf("peer"))).id!;
             const own = [...f.seen.own];
             // A person with access is still served, under that person's own stamp, whoever opened the project.
@@ -195,8 +201,230 @@ it.effect.prop(
         );
         expect(seen[0]).toEqual(seen[1]);
         const kept = { send: "failed", child: '"not_started"', follow: "failed", output: "null" };
-        expect(seen[0]!.own).toEqual(by === "timer" ? [] : [kept[what]]);
+        expect(seen[0]!.own).toEqual(by === "init" ? [kept[what]] : []);
       }
+  }),
+  depth,
+);
+
+const binds = ["none", "serves", "wrong", "missing", "stopped"] as const;
+const lineOf = { serves: "good", wrong: "other", missing: "gone", stopped: "ended" } as const;
+it.effect.prop(
+  "L5 property: a need is met by the process its line chose, or else by the project, and by nobody else",
+  {
+    ...draws,
+    second: Arbitrary.schema(
+      Schema.UndefinedOr(Schema.Struct({ bind: Schema.Literals(binds), supplied: Schema.Boolean })),
+    ),
+    namesake: Arbitrary.schema(Schema.Boolean),
+  },
+  Effect.fnUntraced(function* ({ second, namesake, ...draw }) {
+    for (const bind of binds)
+      for (const supplied of [true, false])
+        yield* Effect.gen(function* () {
+          const wanted = [
+            { ...needs[0], bind, supplied },
+            ...(second ? [{ ...needs[1], ...second }] : []),
+          ];
+          if (draw.order) wanted.reverse();
+          const f = yield* lab(draw, {
+            names: ["ci", "good", "other"],
+            needs: wanted,
+            supplied: wanted.flatMap((need) => (need.supplied ? [need.contract.role] : [])),
+            serving: ["good", "ended", "board"],
+            limited: true,
+          });
+          const chosen = wanted.flatMap((need) =>
+            need.bind === "none" ? [] : [need.contract.role + ": @" + lineOf[need.bind]],
+          );
+          // `ci` has the name of its own first role, as the pack's program has.
+          const summon =
+            "summon ci" + (chosen.length ? " with { " + chosen.join(", ") + " }" : "") + " as ci";
+          const others = [
+            "summon good as good",
+            "summon other as other",
+            "summon good as ended",
+            ...(namesake ? ["summon good as board"] : []),
+          ];
+          // The table of the plan, one need at a time.
+          const answers = wanted.map((need) => {
+            const { role } = need.contract;
+            if (need.bind !== "none")
+              return {
+                role,
+                by: { serves: "good", wrong: "refused", missing: "never", stopped: "waits" }[
+                  need.bind
+                ],
+              };
+            if (need.supplied) return { role, by: "project" };
+            return { role, by: namesake && role === "board" ? "board" : "never" };
+          });
+          const has = (by: string) => answers.some((answer) => answer.by === by);
+
+          // Nothing runs yet. A need that nobody can ever meet is refused before its good neighbor starts.
+          if (has("never"))
+            yield* Effect.gen(function* () {
+              const p = yield* f.open([f.host], yield* f.cut(f.ledger));
+              f.state.available = false;
+              yield* p.deploy(f.file("early", [summon, ...others]));
+              f.state.available = true;
+              const decision = yield* p.use(EntryId.make("use"), [nameOf("ci")]);
+              expect(decision._tag).toBe("refused");
+              expect(f.seen.inits).toEqual([]);
+            }).pipe(Effect.scoped);
+
+          const p = yield* f.open([f.host]);
+          const before = yield* p.deploy(f.file("others", others));
+          expect(before.map((r) => r.status)).toEqual(others.map(() => "started"));
+          const running = statuses(before);
+          yield* p.stop(running.get(nameOf("ended"))!.actual!);
+          const report = statuses(yield* p.deploy(f.file("all", [...others, summon]))).get(
+            nameOf("ci"),
+          );
+          // The refusal names the role nobody supplies, or the process that cannot answer.
+          const named = { none: '"%"', missing: "@gone", wrong: "@other" } as const;
+          const fault = has("never") ? "never" : has("refused") && !has("waits") ? "refused" : "";
+          if (fault) {
+            expect(report?.status).toBe("refused");
+            const reasons = wanted.flatMap(({ bind, contract: { role } }) =>
+              answers.some((answer) => answer.role === role && answer.by === fault) &&
+              (bind === "none" || bind === "missing" || bind === "wrong")
+                ? [named[bind].replace("%", role)]
+                : [],
+            );
+            expect(reasons.filter((words) => report!.reason!.includes(words))).not.toEqual([]);
+          } else if (has("waits")) expect(report?.status).toBe("pending");
+          const started = answers.every(({ by }) => ["project", "good", "board"].includes(by));
+          expect(report?.status === "started", report?.reason).toBe(started);
+          expect(f.seen.inits.filter((name) => name === "ci")).toHaveLength(started ? 1 : 0);
+          if (report?.actual) {
+            expect((yield* p.work(report.actual, 1))._tag).toBe("accepted");
+            yield* Effect.repeat(
+              Effect.sync(() => f.seen.calls.length),
+              { until: (n) => n === answers.length },
+            );
+            expect(f.seen.calls).toEqual(
+              answers.map(({ role, by }) => ({
+                role,
+                n: 1,
+                process: report.actual!.id,
+                by: by === "project" ? by : running.get(nameOf(by))!.actual!.id,
+              })),
+            );
+          }
+          // A room's copy has no line, so only the project can answer it, whatever the file says.
+          if (wanted.every((need) => need.supplied)) {
+            f.seen.calls.length = 0;
+            const copy = yield* p.job("ci", "copy");
+            yield* p.work(copy, 2);
+            yield* Effect.repeat(
+              Effect.sync(() => f.seen.calls.length),
+              { until: (n) => n === answers.length },
+            );
+            expect(f.seen.calls).toEqual(
+              answers.map(({ role }) => ({ role, n: 2, process: copy.id, by: "project" })),
+            );
+          }
+        }).pipe(Effect.scoped);
+  }),
+  depth,
+);
+
+it.effect.prop(
+  "L6 property: a start cut after any write goes on with the same process and one claim",
+  {
+    ...draws,
+    count: oneOf([1, 2]),
+    again: Arbitrary.schema(Schema.Boolean),
+    step: oneOf([0, 1, 2, 3]),
+  },
+  Effect.fnUntraced(function* ({ count, again, step, ...draw }) {
+    const names = programNames.slice(0, count);
+    const f = yield* lab(draw, { names, needs: [needs[0]], supplied: ["ci"] });
+    const lines = names.map((name) => "summon " + name + " as " + name);
+    const file = f.file("first", lines);
+    const seeded = (yield* f.history(f.ledger)).length;
+    yield* Effect.scoped(Effect.flatMap(f.open(), (p) => p.deploy(file)));
+    const whole = yield* f.history(f.ledger);
+    const steps = ["requested", "starting", "started", "confirmed"];
+    let between = 0;
+    for (const row of whole.slice(seeded)) {
+      // The lines of one report are one write.
+      if (/^os\/startup\/(?:deploy|etc)$/u.test(row.stream)) continue;
+      if (!steps.includes(row.type) && row.position % 4 !== step) continue;
+      if (row.type === "started") between++;
+      const ledger = yield* f.cut(f.ledger, row.position);
+      const claimed = yield* Effect.forEach(names, (name) => f.rowsOf(name, ledger));
+      yield* Effect.gen(function* () {
+        const p = yield* f.open([f.guest], ledger);
+        const reports = yield* p.deploy(again ? file : f.file("second", lines));
+        expect(
+          reports.filter((r) => r.status !== "started" && r.status !== "running"),
+          "cut after " + row.type,
+        ).toEqual([]);
+        const saved = yield* read(ledger, "os/startup");
+        for (const [i, { actual }] of reports.entries()) {
+          const rows = yield* f.rowsOf(names[i]!, ledger);
+          const claims = rows.filter((r) => r.type === "starting");
+          expect(claims).toHaveLength(1);
+          expect(claims[0]!.body).toMatchObject({ id: actual!.id });
+          const before = claimed[i]!.find((r) => r.type === "starting");
+          if (before) expect(before.body).toEqual(claims[0]!.body);
+          expect(
+            saved.filter(
+              (r) => r.type === "confirmed" && JSON.stringify(r.body).includes(actual!.id),
+            ),
+          ).toHaveLength(1);
+          expect(Option.getOrThrow(yield* p.registry.whereis(nameOf(names[i]!))).id).toBe(
+            actual!.id,
+          );
+        }
+        expect(saved.filter((r) => r.type === "confirmed")).toHaveLength(count);
+      }).pipe(Effect.scoped);
+    }
+    expect(between).toBe(count);
+  }, Effect.scoped),
+  depth,
+);
+
+const edits = {
+  same: (lines: readonly string[]) => lines,
+  comment: (lines: readonly string[]) => ["# moved", ...lines],
+  another: (lines: readonly string[]) => [...lines, "summon notes as notes"],
+  replaced: (lines: readonly string[]) =>
+    lines.map((line) => line.replace("summon ci", "summon board")),
+};
+it.effect.prop(
+  "L7 property: a stopped program stays stopped, in every later open and with an edited file",
+  { ...draws, opens: oneOf([1, 2, 3, 4]), at: oneOf([0, 1, 2, 3]) },
+  Effect.fnUntraced(function* ({ opens, at, ...draw }) {
+    for (const edit of [edits.same, edits.comment, edits.another, edits.replaced])
+      yield* Effect.gen(function* () {
+        const f = yield* lab(draw, { names: programNames, needs: [needs[0]], supplied: ["ci"] });
+        const lines = ["summon ci as main", "summon board as other"];
+        const stopAt = at % opens;
+        let id: string | undefined;
+        for (let n = 0; n <= opens; n++)
+          yield* Effect.gen(function* () {
+            const p = yield* f.open();
+            const after = n > stopAt;
+            const reports = statuses(
+              yield* p.deploy(f.file("open" + n, after ? edit(lines) : lines)),
+            );
+            const main = reports.get(nameOf("main"))!;
+            expect(main.actual, main.reason).toBeDefined();
+            id ??= main.actual!.id;
+            expect(main.actual!.id).toBe(id);
+            expect(main.status).toBe(after ? "stopped" : n === 0 ? "started" : "running");
+            expect(reports.get(nameOf("other"))!.status).toBe(n === 0 ? "started" : "running");
+            if (n === stopAt) yield* p.stop(main.actual!);
+            const live = yield* p.registry.whereis(nameOf("main"));
+            expect(Option.isSome(live)).toBe(n < stopAt);
+          }).pipe(Effect.scoped);
+        const rows = yield* f.rowsOf("main");
+        expect(rows.filter((row) => row.type === "starting")).toHaveLength(1);
+        expect(rows.filter((row) => row.type === "started")).toHaveLength(stopAt + 1);
+      }).pipe(Effect.scoped);
   }),
   depth,
 );
