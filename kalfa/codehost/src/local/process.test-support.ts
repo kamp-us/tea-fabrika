@@ -1,5 +1,6 @@
-// The processes of L9: a local host over a bare Git repository and an SQLite file, opened by each process on its own. Node runs this file
-// directly, outside Vitest, as a writer that makes one host commit when told to, or as a reader that writes what a reopened host reads.
+// The processes of L9 and Q7: a local host over a bare Git repository and an SQLite file, opened by each process on its own. Node runs this
+// file directly, outside Vitest, as a writer that makes one host commit when told to, as a reader that writes what a reopened host reads, or
+// as a host that merges its next queue entry and is killed the moment the target branch has moved.
 import { existsSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
@@ -29,8 +30,23 @@ export const REPOSITORY = Schema.decodeUnknownSync(RepositoryPath)("local/try");
 /** The source branch of L9's change. */
 export const SOURCE = Schema.decodeUnknownSync(Ref.BranchName)("fabrikalfa/7-help");
 
+type Git = Repository["Service"];
+
+/** Kills this process, with no time to do anything after, once a branch has moved. */
+const killedByMove = (git: Git): Git => ({
+  ...git,
+  moveRef: (move) =>
+    Effect.tap(git.moveRef(move), () =>
+      Effect.sync(() => {
+        if (move.ref.startsWith("refs/heads/")) {
+          process.kill(process.pid, "SIGKILL");
+        }
+      }),
+    ),
+});
+
 /** A local host over `root`'s bare repository and SQLite file, opened by this process alone. */
-export const hostAt = (root: string) =>
+export const hostAt = (root: string, over: (git: Git) => Git = (git) => git) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const db = yield* Effect.acquireRelease(
@@ -43,7 +59,7 @@ export const hostAt = (root: string) =>
 
       return Local.layer({
         database: sqlite(db),
-        repositories: new Map([[REPOSITORY, Context.get(built, Repository)]]),
+        repositories: new Map([[REPOSITORY, over(Context.get(built, Repository))]]),
         writer: bot,
         settings: localSettings(withMost(1000)),
       });
@@ -129,11 +145,17 @@ const read = (root: string, number: string) =>
     writeFileSync(`${root}/seen.json`, JSON.stringify(seen));
   });
 
+const merge = Effect.asVoid(Local.Queue.use((queue) => queue.merge(REPOSITORY)));
+
 if (import.meta.main) {
   const [role = "", root = "", first = "", second = ""] = process.argv.slice(2);
   const work: Effect.Effect<void, unknown, Host> =
-    role === "write" ? write(root, first, second) : read(root, first);
+    role === "write" ? write(root, first, second) : role === "merge" ? merge : read(root, first);
   await Effect.runPromise(
-    work.pipe(Effect.provide(hostAt(root)), Effect.scoped, Effect.provide(NodeServices.layer)),
+    work.pipe(
+      Effect.provide(hostAt(root, role === "merge" ? killedByMove : undefined)),
+      Effect.scoped,
+      Effect.provide(NodeServices.layer),
+    ),
   );
 }

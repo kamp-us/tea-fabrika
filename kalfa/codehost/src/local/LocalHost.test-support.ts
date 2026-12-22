@@ -138,11 +138,18 @@ interface Pause {
   readonly resume: Deferred.Deferred<void>;
 }
 
+/** Something that happens between two Git calls: `run` runs once, as soon as `at` calls have ended. */
+interface Cut {
+  readonly at: number;
+  readonly run: Effect.Effect<void>;
+}
+
 /**
  * What the next calls meet: a trouble of the repositories, a pause after the next ref read, whether each repository call first lets other
- * fibers run, and whether every write of the database throws.
+ * fibers run, a cut between two of the calls counted since it was set, and whether every write of the database throws.
  */
 interface Hooks {
+  readonly cut: Option.Option<Cut>;
   readonly trouble: Option.Option<Trouble>;
   readonly pause: Option.Option<Pause>;
   readonly turns: boolean;
@@ -152,6 +159,8 @@ interface Hooks {
 /** The hooks as they are now: the database reads them while a statement runs, so they are a plain box and not an Effect cell. */
 interface Box {
   current: Hooks;
+  /** The Git calls since the last `calls` reset, by name, a ref move with its ref. */
+  calls: Array<string>;
 }
 
 const HEADS = "refs/heads/";
@@ -172,7 +181,28 @@ const watched = (
 ): Repository.Repository["Service"] => {
   const gate = Effect.suspend(() => (box.current.turns ? Effect.yieldNow : Effect.void));
 
-  return {
+  /** Runs the cut when `at` calls have ended. What it runs is never cut itself. */
+  const cutAt = (at: number) =>
+    Effect.suspend(() => {
+      const cut = Option.filter(box.current.cut, (each) => each.at === at);
+
+      if (Option.isNone(cut)) {
+        return Effect.void;
+      }
+
+      box.current = { ...box.current, cut: Option.none() };
+
+      return cut.value.run;
+    });
+  const counted = <A, E, R>(name: string, call: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      box.calls.push(name);
+      const ended = box.calls.length;
+
+      return Effect.flatMap(Effect.exit(call), (exit) => Effect.andThen(cutAt(ended), exit));
+    });
+
+  const answers: Repository.Repository["Service"] = {
     ...real,
     readCommit: (id) =>
       Effect.gen(function* () {
@@ -227,6 +257,18 @@ const watched = (
           : yield* real.moveRef(move);
       }),
   };
+
+  return {
+    ...answers,
+    readCommit: (id) => counted("readCommit", answers.readCommit(id)),
+    readRefs: (under) => counted("readRefs", answers.readRefs(under)),
+    mergeBases: (a, b) => counted("mergeBases", answers.mergeBases(a, b)),
+    isAncestor: (a, b) => counted("isAncestor", answers.isAncestor(a, b)),
+    diff: (from, to) => counted("diff", answers.diff(from, to)),
+    mergeTrees: (merge) => counted("mergeTrees", answers.mergeTrees(merge)),
+    writeCommit: (commit) => counted("writeCommit", answers.writeCommit(commit)),
+    moveRef: (move) => counted(`moveRef ${move.ref}`, answers.moveRef(move)),
+  };
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -250,22 +292,25 @@ export class World extends Context.Service<
     readonly repositories: ReadonlyMap<RepositoryPath, WorldRepository>;
     /** Changes what the next calls meet. */
     readonly hook: (change: Partial<Hooks>) => Effect.Effect<void>;
+    /** The Git calls the host made since the last read of them, by name, in order. A cut's index counts from here. */
+    readonly calls: Effect.Effect<ReadonlyArray<string>>;
   }
 >()("@kalfa/codehost/local/test/World") {}
 
 const NO_HOOKS: Hooks = {
   trouble: Option.none(),
+  cut: Option.none(),
   pause: Option.none(),
   turns: false,
   storeFailing: false,
 };
 
 /** A world of a seed: an SQLite database in memory, closed with the scope, and one memory repository for each seeded repository. */
-export const world = (seed: Seed): Layer.Layer<World> =>
+export const world = (seed: Seed, git: GitSettings.Settings = gitSettings): Layer.Layer<World> =>
   Layer.effect(
     World,
     Effect.gen(function* () {
-      const box: Box = { current: NO_HOOKS };
+      const box: Box = { current: NO_HOOKS, calls: [] };
       const db = yield* Effect.acquireRelease(
         Effect.sync(() => new DatabaseSync(":memory:")),
         (open) => Effect.sync(() => open.close()),
@@ -274,7 +319,7 @@ export const world = (seed: Seed): Layer.Layer<World> =>
 
       for (const each of seed.repositories) {
         const store = yield* seeded(each);
-        const context = yield* Layer.build(MemoryRepository.layer(store, gitSettings));
+        const context = yield* Layer.build(MemoryRepository.layer(store, git));
         const memory = Context.get(context, MemoryRepository.MemoryStore);
         repositories.set(each.repository, {
           repository: watched(Context.get(context, Repository.Repository), memory, box),
@@ -290,6 +335,7 @@ export const world = (seed: Seed): Layer.Layer<World> =>
           Effect.sync(() => {
             box.current = { ...box.current, ...change };
           }),
+        calls: Effect.sync(() => box.calls.splice(0)),
       };
     }),
   ).pipe(Layer.provide(Digest.layerWebCrypto));
@@ -311,7 +357,10 @@ export type Host =
   | CodeHost.CommitWriter
   | CodeHost.OpenWriter
   | CodeHost.PostCheckWriter
+  | CodeHost.QueueWriter
   | Local.PatchSets
+  | Local.Queue
+  | Local.RefRules
   | Local.Reviews;
 
 /** The settings a local host takes: the core's, and how long a watch waits, one second unless given. */
@@ -341,7 +390,8 @@ export const host = (settings: Local.Options["settings"]): Layer.Layer<Host, nev
 export const hostAndWorld = (
   seed: Seed,
   settings: Local.Options["settings"],
-): Layer.Layer<Host | World> => host(settings).pipe(Layer.provideMerge(world(seed)));
+  git?: GitSettings.Settings,
+): Layer.Layer<Host | World> => host(settings).pipe(Layer.provideMerge(world(seed, git)));
 
 // ---------------------------------------------------------------------------------------------------------
 // Reading the files as a test does
@@ -431,7 +481,7 @@ export const setRefs = (id: ChangeRequest.ChangeRequestId) =>
     ),
   );
 
-/** The three tables, every row as stored, in a fixed order. */
+/** The five tables, every row as stored, in a fixed order. */
 const allRows = World.use((held) =>
   Effect.sync(() => ({
     changes: held.db
@@ -442,6 +492,14 @@ const allRows = World.use((held) =>
       .all(),
     checks: held.db
       .prepare("SELECT position, repository, revision, name, row FROM checks ORDER BY position")
+      .all(),
+    rules: held.db
+      .prepare("SELECT repository, branch, row FROM ref_rules ORDER BY repository, branch")
+      .all(),
+    entries: held.db
+      .prepare(
+        "SELECT position, request, repository, number, row FROM queue_entries ORDER BY position",
+      )
       .all(),
   })),
 );
