@@ -338,11 +338,15 @@ it.effect.prop(
       const back = yield* f.set(texts[0]!, 1);
       yield* refused(two);
       yield* opens(back, 3);
+      // Other bytes under the same commit are another approval too.
+      const same = yield* f.set(texts[0]! + "# more\n", 1);
+      yield* refused(back);
+      yield* opens(same, 4);
       const other = yield* lab({ ...drawn, id: drawn.id + 1 });
       const theirs = yield* other.set(texts[0]!, 1);
       yield* refused(theirs);
       // SAFETY: a copy is what a caller past the types would hand in. The host must tell it from the real one.
-      yield* refused({ ...back } as Applied);
+      yield* refused({ ...same } as Applied);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },
 );
