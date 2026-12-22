@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -370,6 +371,101 @@ for (const when of ["queued", "no attempt yet", "waiting", "claimed", "running"]
   );
 }
 
+const stands: readonly Point[] = [
+  "no worker",
+  "opening",
+  "before ready",
+  "ask on its way",
+  "answer on its way",
+  "before dispatch",
+  "after dispatch",
+];
+for (const save of ["before cancel", "after cancel"] as const)
+  for (const stand of stands) {
+    it.effect.prop(
+      `A8 an accepted cancel ends or refuses the turn: held ${save}, the turn ${stand}`,
+      { ...inputs, first: Schema.Literals(["turn", "cancel", "both"]) },
+      (draw) =>
+        Effect.gen(function* () {
+          const w = yield* world(draw);
+          const one = yield* w.life({ at: save, only: true, prompt: stand });
+          const answers: boolean[] = [];
+          w.route.to = {
+            ...one.host.provider,
+            call: (input) =>
+              Effect.tap(one.host.provider.call(input), (taken) =>
+                Effect.sync(() => {
+                  if (input._tag === "cancel") answers.push(taken);
+                }),
+              ),
+          };
+          const reference = yield* w.send();
+          yield* one.start.reached;
+          const call = w.calls.find((c) => c._tag === "prompt" && c.reference === reference);
+          const { turn } = Object(call) as { turn: TurnId };
+          yield* w.send({ _tag: "cancel", turn });
+          yield* one.reached;
+          if (draw.first !== "cancel") yield* one.start.letGo;
+          // The turn goes as far as it can while the cancel is held.
+          if (draw.first === "turn") yield* rest;
+          yield* one.letGo;
+          if (draw.first === "cancel") {
+            yield* reach("the cancel's answer", () => answers.length > 0);
+            yield* one.start.letGo;
+          }
+          yield* reach("the cancel's answer", () => answers.length > 0);
+          yield* rest;
+          if (w.queued() > 0) {
+            const wire = yield* w.next;
+            yield* reach("the harness hears the cancel", () => w.p.notifications.length > 0);
+            yield* w.answer(wire, { stopReason: "cancelled" });
+          }
+          yield* w.hears(reference);
+          yield* quiet;
+          const sent = w.prompts().length;
+          expect(answers).toEqual([true]);
+          expect(w.told(reference)).toEqual([sent ? "cancelled" : "refused"]);
+          expect(w.p.notifications.map((n) => n.method)).toEqual(sent ? ["session/cancel"] : []);
+          // A saved cancel lets no claim through after it.
+          if (save === "after cancel") expect(sent).toBe(stand === "after dispatch" ? 1 : 0);
+          if (save === "before cancel" && draw.first === "turn") expect(sent).toBe(1);
+        }).pipe(Effect.provide(services)),
+      runs,
+    );
+  }
+
+it.effect.prop(
+  "A8 a worker does not accept a cancel for a turn that another one runs",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const one = yield* w.life();
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const call = w.calls.find((c) => c._tag === "prompt" && c.reference === reference);
+      const { turn } = Object(call) as { turn: TurnId };
+      const two = yield* w.life();
+      const { data } = yield* w.issue({ _tag: "cancel", turn });
+      const origin = w.calls[0]!;
+      const input = {
+        _tag: "cancel" as const,
+        agent: origin.agent,
+        delivery: Program.DeliveryId.make(crypto.randomUUID()),
+        reference: data.reference,
+      };
+      expect(yield* two.host.provider.call(input)).toBe(false);
+      expect(w.p.notifications).toEqual([]);
+      // The worker that runs it still can.
+      const { data: again } = yield* w.issue({ _tag: "cancel", turn });
+      const next = { ...input, reference: again.reference };
+      expect(yield* one.host.provider.call(next)).toBe(true);
+      yield* reach("the harness hears the cancel", () => w.p.notifications.length > 0);
+      yield* w.answer(wire, { stopReason: "cancelled" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 it.effect.prop(
   "A9 a wait is not a no and holds no other job",
   {
@@ -514,7 +610,7 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
         const shown = w.paid.shown(reference);
         if (cut || silent) {
           expect(shown.ends).toEqual(proof ? ["stuck"] : []);
-          expect(shown.cost).toEqual(proof ? null : undefined);
+          expect(shown.cost).toEqual(proof ? usd(total) : undefined);
           expect(w.load.stuckEarly).toBe(false);
         } else {
           expect(shown.ends).toEqual([

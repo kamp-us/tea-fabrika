@@ -4,6 +4,7 @@ import { Process } from "@kalfa/program";
 import { Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { AgentsUnavailable } from "./ledger.ts";
 import { reasons } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { reach, settle } from "./ProgramTurn.test-support.ts";
@@ -74,7 +75,13 @@ interface Turn {
   readonly after?: readonly Total[];
   /** Worked out by hand, in the same unit. */
   readonly cost: Total;
+  /** Totals that could not be used, by hand too. */
+  readonly seen?: { readonly lowerTotal?: Total; readonly otherCurrency?: Total; unreadable?: true };
 }
+const money = (total: Total, unit: number) => {
+  const [n, currency] = typeof total === "object" && total ? total : [total, "USD"];
+  return n === null ? null : { amount: n * unit, currency };
+};
 const accounts: Readonly<Record<string, readonly Turn[]>> = {
   "two totals": [
     { during: [1], cost: 1 },
@@ -96,12 +103,12 @@ const accounts: Readonly<Record<string, readonly Turn[]>> = {
   ],
   "a falling total": [
     { during: [2], cost: 2 },
-    { during: [1], cost: null },
+    { during: [1], cost: null, seen: { lowerTotal: 1 } },
     { during: [4], cost: 3 },
   ],
   "another currency": [
     { during: [1], cost: 1 },
-    { during: [[2, "EUR"]], cost: null },
+    { during: [[2, "EUR"]], cost: null, seen: { otherCurrency: [2, "EUR"] } },
     { during: [[5, "EUR"]], cost: [3, "EUR"] },
   ],
   "a late total": [
@@ -111,6 +118,32 @@ const accounts: Readonly<Record<string, readonly Turn[]>> = {
   "only a late total": [
     { during: [], after: [2], cost: 2 },
     { during: [3], cost: 1 },
+  ],
+  "a falling total after a known cost": [
+    { during: [3, 1], cost: 3, seen: { lowerTotal: 1 } },
+    { during: [4], cost: 3 },
+  ],
+  "another currency after a known cost": [
+    { during: [3, [1, "EUR"]], cost: 3, seen: { otherCurrency: [1, "EUR"] } },
+  ],
+  "a lower total after the ending": [
+    { during: [2], after: [3, 1], cost: 3, seen: { lowerTotal: 1 } },
+    { during: [5], cost: 4 },
+  ],
+  "another currency after the ending": [
+    { during: [3], after: [[4, "EUR"]], cost: 3, seen: { otherCurrency: [4, "EUR"] } },
+  ],
+  "a higher total after both": [
+    {
+      during: [2],
+      after: [1, [4, "EUR"], 5],
+      cost: 5,
+      seen: { lowerTotal: 1, otherCurrency: [4, "EUR"] },
+    },
+  ],
+  "a total nobody can read": [
+    { during: [2], after: [[3, ""]], cost: 2, seen: { unreadable: true } },
+    { during: [-1], after: [[9, "x".repeat(33)], 6], cost: 4, seen: { unreadable: true } },
   ],
   "a reopened session": [
     { during: [1], cost: 1 },
@@ -164,7 +197,128 @@ for (const [name, turns] of Object.entries(accounts)) {
           expect(w.paid.shown(references[i]!).cost).toEqual(
             n === null ? null : { amount: n * unit, currency },
           );
+          const { lowerTotal, otherCurrency, unreadable } = turn.seen ?? {};
+          expect(w.paid.shown(references[i]!).seen).toEqual(
+            turn.seen && {
+              ...(lowerTotal === undefined ? {} : { lowerTotal: money(lowerTotal, unit) }),
+              ...(otherCurrency === undefined ? {} : { otherCurrency: money(otherCurrency, unit) }),
+              ...(unreadable ? { unreadable } : {}),
+            },
+          );
         }
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+const Said = Schema.Struct({
+  units: Schema.Literals([-1, 0, 1, 2, 3, 4, 5, 6]),
+  currency: Schema.Literals(["USD", "EUR", ""]),
+});
+type Said = typeof Said.Type;
+/** The rule, written a second time from the plan: the first readable currency is the turn's. */
+const rule = (all: readonly Said[], unit: number) => {
+  const usable = all.filter((s) => s.units >= 0 && s.currency !== "");
+  const own = usable.filter((s) => s.currency === usable[0]?.currency);
+  const lower = own.filter((s, i) => own.slice(0, i).some((earlier) => earlier.units > s.units));
+  const other = usable.filter((s) => s.currency !== usable[0]?.currency).at(-1);
+  const plain = (s: Said) => ({ amount: s.units * unit, currency: s.currency });
+  const seen = {
+    ...(lower.length ? { lowerTotal: plain(lower.at(-1)!) } : {}),
+    ...(other ? { otherCurrency: plain(other) } : {}),
+    ...(usable.length < all.length ? { unreadable: true } : {}),
+  };
+  const most = own.toSorted((a, b) => b.units - a.units)[0];
+  return {
+    cost: most ? plain(most) : null,
+    seen: Object.keys(seen).length ? seen : undefined,
+  };
+};
+it.effect.prop(
+  "A7 a known cost never goes back, whatever is said and whenever the project hears it",
+  {
+    ...inputs,
+    during: Schema.Array(Said).check(Schema.isMaxLength(4)),
+    after: Schema.Array(Said).check(Schema.isMaxLength(6)),
+    lost: Schema.Literals([0, 1, 2, 3]),
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const unit = cost(draw.n);
+      const w = yield* world(draw);
+      let left = draw.lost;
+      w.paid.parts.before = (report) =>
+        report._tag === "cost" && left-- > 0
+          ? new AgentsUnavailable({ reason: w.outage })
+          : Effect.void;
+      yield* w.life();
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const say = Effect.fnUntraced(function* (all: readonly Said[]) {
+        for (const { units, currency } of all) {
+          w.spend(wire, units * unit, currency);
+          yield* settle;
+        }
+      });
+      yield* say(draw.during);
+      yield* w.answer(wire);
+      yield* w.shows(reference);
+      yield* say(draw.after);
+      yield* quiet;
+      expect(w.paid.shown(reference)).toMatchObject({
+        ends: ["end_turn"],
+        ...rule([...draw.during, ...draw.after], unit),
+      });
+      // In the order of their counts, no report takes away what an earlier one said.
+      const told = w.paid.reports.flatMap((r) => (r._tag === "cost" ? [r] : []));
+      told.sort((a, b) => a.count - b.count);
+      for (const [i, report] of told.entries()) {
+        const before = told[i - 1];
+        if (!before) continue;
+        if (before.cost) {
+          expect(report.cost?.currency).toBe(before.cost.currency);
+          expect(report.cost?.amount).toBeGreaterThanOrEqual(before.cost.amount);
+        }
+        expect(Object.keys(report.seen ?? {})).toEqual(
+          expect.arrayContaining(Object.keys(before.seen ?? {})),
+        );
+      }
+    }).pipe(Effect.provide(services)),
+  { arbitrary: { runs: 40 } },
+);
+
+for (const end of ["a crash", "a closed connection"] as const) {
+  it.effect.prop(
+    "A7 a cost seen before the turn was lost still counts: " + end,
+    { ...inputs, said: Schema.Array(Said).check(Schema.isMaxLength(4)) },
+    (draw) =>
+      Effect.gen(function* () {
+        const unit = cost(draw.n);
+        const w = yield* world(draw);
+        const proof = { exited: () => w.load.running === 0 };
+        const one = yield* w.life(proof);
+        const reference = yield* w.send();
+        const wire = yield* w.next;
+        const expected = rule(draw.said, unit);
+        for (const { units, currency } of draw.said) w.spend(wire, units * unit, currency);
+        if (draw.said.length) yield* w.landed("spending");
+        yield* rest;
+        // A saved amount is no ending, so nothing is told while the turn runs.
+        expect(w.paid.reports).toEqual([]);
+        if (end === "a crash") {
+          yield* one.crash;
+          yield* (yield* w.life(proof)).again;
+        } else wire.respond("eof");
+        // Nor does it hold another job once the turn is lost.
+        const beside = yield* w.send(undefined, { ...w.work, job: "beside" });
+        yield* w.answer(yield* w.next);
+        yield* w.hears(beside);
+        expect(w.told(reference)).toEqual([]);
+        w.load.running--;
+        yield* w.hears(reference);
+        yield* quiet;
+        expect(w.told(reference)).toEqual(["stuck"]);
+        expect(w.paid.shown(reference)).toMatchObject({ ends: ["stuck"], ...expected });
       }).pipe(Effect.provide(services)),
     runs,
   );

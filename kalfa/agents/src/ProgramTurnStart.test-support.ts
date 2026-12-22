@@ -14,7 +14,8 @@ type Changes = NonNullable<Parameters<Fixture["connect"]>[1]>;
 
 /** One place a worker can stop: around a saved row, or around a message. */
 export type Point =
-  | `${"before" | "after"} ${"life" | "ready" | "dispatch" | "ended"}`
+  | `${"before" | "after"} ${"life" | "ready" | "dispatch" | "ended" | "cancel" | "spending"}`
+  | "no worker"
   | "ask on its way"
   | "answer on its way"
   | "report on its way"
@@ -22,7 +23,11 @@ export type Point =
   | "step told"
   | "opening";
 
-class Cut extends Error {}
+class Cut extends Error {
+  constructor(readonly by: object) {
+    super();
+  }
+}
 
 /** Holds one worker once it reaches its point: every later call, or only the one at the point. */
 const valve = (at: Point | undefined, only: boolean) => {
@@ -79,7 +84,7 @@ const behind = (book: Ledger["Service"], v: ReturnType<typeof valve>) =>
             return step({
               ...tx,
               append: (name, id, row) => {
-                if (v.at === "before " + row.type && !v.done()) throw new Cut();
+                if (v.at === "before " + row.type && !v.done()) throw new Cut(v);
                 kinds.add(row.type);
                 return tx.append(name, id, row);
               },
@@ -89,7 +94,7 @@ const behind = (book: Ledger["Service"], v: ReturnType<typeof valve>) =>
       );
       return run.pipe(
         Effect.catchDefect((defect) =>
-          defect instanceof Cut ? Effect.andThen(v.here(v.at as Point), run) : Effect.die(defect),
+          defect instanceof Cut && defect.by === v ? Effect.andThen(v.here(v.at as Point), run) : Effect.die(defect),
         ),
         Effect.tap(() =>
           v.at?.startsWith("after ") && kinds.has(v.at.slice("after ".length))
@@ -142,14 +147,19 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       exited?: () => boolean;
       changes?: Changes;
       book?: Ledger["Service"];
+      /** A second point, for the prompt alone. Nothing else of the worker waits there. */
+      prompt?: Point;
     } = {},
   ) {
     const v = valve(options.at, options.only ?? false);
+    const start = valve(options.prompt, true);
+    const here = (point: Point) => Effect.andThen(v.here(point), start.here(point));
     const connections = yield* Scope.make();
     const scope = yield* Scope.make();
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         yield* v.letGo;
+        yield* start.letGo;
         yield* Scope.close(connections, Exit.void);
         yield* Scope.close(scope, Exit.void);
       }),
@@ -162,31 +172,36 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     const counts = { exited: 0, sent: 0 };
     const host = yield* f
       .connect(
-        behind(options.book ?? f.local, v),
+        behind(behind(options.book ?? f.local, start), v),
         {
+          authorize: (origin, action, as) =>
+            Effect.andThen(
+              as === "starting" && action === "accept" ? here("no worker") : Effect.void,
+              f.callbacks.authorize(origin, action, as),
+            ),
           project: {
             admit: (ask) =>
               Effect.gen(function* () {
-                yield* v.here("ask on its way");
+                yield* here("ask on its way");
                 const decision = yield* f.paid.host.admit(ask);
-                yield* v.here("answer on its way");
+                yield* here("answer on its way");
                 return decision;
               }),
             changed: f.paid.host.changed,
             record: (report) =>
               Effect.gen(function* () {
-                yield* v.here("report on its way");
+                yield* here("report on its way");
                 yield* f.paid.host.record(report);
-                yield* v.here("report saved");
+                yield* here("report saved");
               }),
           },
-          transport: (server) => Effect.andThen(v.here("opening"), f.callbacks.transport(server)),
+          transport: (server) => Effect.andThen(here("opening"), f.callbacks.transport(server)),
           send: (receipt, message) =>
             Effect.gen(function* () {
               yield* v.pass;
               const sent = yield* f.callbacks.send(receipt, message);
               if (sent) counts.sent++;
-              yield* v.here("step told");
+              yield* here("step told");
               return sent;
             }),
           ...(exited
@@ -211,6 +226,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       agents,
       counts,
       reached: reach(options.at ?? "no point", v.done),
+      start: { ...start, reached: reach(options.prompt ?? "no point", start.done) },
       /** Nothing of this worker runs again. Its harness loses the connection and may work on. */
       crash: Effect.gen(function* () {
         crashed = true;
