@@ -59,8 +59,10 @@ const Row = Schema.TaggedUnion({
 });
 const read = Schema.decodeUnknownEffect(Row);
 
-/** What macOS keeps of one certificate. */
-type Kept = "trusted" | "certificate" | "setting" | "absent";
+/** What macOS keeps of one certificate. With `?` its trust settings could not be read, only the keychain. */
+type Kept = "trusted" | "certificate" | "setting" | "absent" | "certificate?" | "absent?";
+const unread = (kept: Kept | undefined) =>
+  kept === undefined || kept === "certificate?" || kept === "absent?";
 type Plist = string | readonly Plist[] | ReadonlyMap<string, Plist>;
 
 /** Reads the parts of Apple's XML that a trust export uses, and throws on anything else. */
@@ -181,14 +183,16 @@ export const pageTrust = (options: Trusting): PageTrust => {
     }).pipe(Effect.orElseSucceed(() => undefined));
   });
   const sha1 = (cert: X509Certificate) => cert.fingerprint.replaceAll(":", "");
-  /** What macOS keeps of each of these now, or nothing if it can't be told. */
+  /** What macOS keeps of each of these now, or nothing if the keychain can't be read. */
   const look = Effect.fnUntraced(function* (certs: readonly X509Certificate[]) {
     const found = yield* certificates;
     const set = yield* settings;
-    if (!found || !set) return undefined;
+    if (!found) return undefined;
     return certs.map((cert): Kept => {
+      const here = found.has(cert.raw.toString("hex"));
+      if (!set) return here ? "certificate?" : "absent?";
       const setting = set.get(sha1(cert));
-      if (!found.has(cert.raw.toString("hex"))) return setting === undefined ? "absent" : "setting";
+      if (!here) return setting === undefined ? "absent" : "setting";
       return setting ? "trusted" : "certificate";
     });
   });
@@ -196,7 +200,7 @@ export const pageTrust = (options: Trusting): PageTrust => {
   /** Takes out both halves of exactly this certificate, and says what is left. */
   const takeOut = Effect.fnUntraced(function* (cert: X509Certificate) {
     let now = yield* see(cert);
-    if (now === "trusted" || now === "certificate") {
+    if (now === "trusted" || now === "certificate" || now === "certificate?") {
       yield* security(["delete-certificate", "-t", "-Z", sha1(cert), keychain]);
       now = yield* see(cert);
     }
@@ -231,6 +235,8 @@ export const pageTrust = (options: Trusting): PageTrust => {
     if (reach !== "exact") return yield* say(reach === "none" ? words.oldHome : words.tooWide);
     if (place === "not a Mac") return yield* say(words.notMac);
     yield* certificate(file.ca);
+    // Unread settings alone are no reason to stop: with none at all, macOS says so in the person's own language. After a
+    // yes there is one, and it can be read.
     const now = yield* see(cert);
     if (now === undefined) return yield* cannotTell(file);
     if (now === "trusted") {
@@ -261,9 +267,9 @@ export const pageTrust = (options: Trusting): PageTrust => {
     }
     let now = before && (yield* see(cert));
     // A refused password may leave the certificate alone. Only what this run added goes out again.
-    if (before === "absent" && (now === "certificate" || now === "setting"))
+    if ((before === "absent" || before === "absent?") && now !== undefined && now !== "trusted")
       now = yield* takeOut(cert);
-    if (now === undefined) yield* cannotTell(file);
+    if (now === undefined || unread(now)) yield* cannotTell(file);
     else if (now === "trusted") yield* say(words.trusts(name));
     else if (now === "absent" || (now === "setting" && before === "setting"))
       yield* say(words.nothing);
@@ -292,15 +298,17 @@ export const pageTrust = (options: Trusting): PageTrust => {
     const before = yield* look(certs);
     if (!before) return yield* cannotTell(file);
     const gone = (kept: readonly Kept[]) => kept.every((one) => one === "absent");
+    // With no certificate and no word on the settings, there is nothing that kalfa could take out.
+    if (before.every((one) => one === "absent?")) return yield* cannotTell(file);
     if (gone(before) && !cut) return yield* say(words.nothing);
     if (!gone(before)) {
       if (place === "over SSH") return yield* say(words.ssh);
       yield* append({ _tag: "stopping" });
       for (const [index, cert] of certs.entries())
-        if (before[index] !== "absent") yield* takeOut(cert);
+        if (before[index] !== "absent" && before[index] !== "absent?") yield* takeOut(cert);
     }
     const now = yield* look(certs);
-    if (!now) return yield* cannotTell(file);
+    if (!now || now.some(unread)) return yield* cannotTell(file);
     if (!gone(now)) return yield* left(now);
     // The keychain is the truth. Without this row, the next start only looks once more.
     yield* Effect.ignore(append({ _tag: "stopped" }));
@@ -312,8 +320,8 @@ export const pageTrust = (options: Trusting): PageTrust => {
     const { certs, cut } = yield* offered(file);
     if (!cut) return;
     const now = yield* look(certs);
-    if (!now) return yield* cannotTell(file);
-    if (now.some((one) => one !== "absent")) yield* left(now);
+    if (!now || now.includes("certificate?")) return yield* cannotTell(file);
+    if (now.some((one) => one !== "absent" && one !== "absent?")) yield* left(now);
   });
   return {
     trusted: current.pipe(

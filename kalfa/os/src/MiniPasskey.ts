@@ -4,10 +4,10 @@ import { createInterface } from "node:readline";
 import type { Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ConnectWait } from "@kalfa/transport";
-import { Console, Effect, Schema, Stream } from "effect";
+import { Console, Effect, Option, Schema, Stream } from "effect";
 
 import { type Operation, Reply } from "./ApprovalWire.ts";
-import { terminal } from "./ApprovalWords.ts";
+import { terminal, trust as trustWords } from "./ApprovalWords.ts";
 import { Computer } from "./Computer.ts";
 import { settings } from "./HostSettings.ts";
 import { credential, folder, profile } from "./MiniHome.ts";
@@ -100,27 +100,46 @@ export const passkeyLines = Effect.fnUntraced(function* (
   };
 });
 
+/** This laptop's home. The project computer holds a command key, which may never add a passkey or trust for a person. */
+const own = Effect.fnUntraced(function* (refusal: string) {
+  const home = yield* profile();
+  if (home.intent._tag !== "mini") return home;
+  yield* Console.log(refusal);
+  return yield* access();
+});
+/** What the person types in a command that runs on its own. */
+const lines = Stream.unwrap(
+  Effect.map(
+    Effect.acquireRelease(
+      Effect.sync(() => createInterface({ input: process.stdin, terminal: false })),
+      (reader) =>
+        Effect.sync(() => {
+          reader.close();
+          process.stdin.pause();
+        }),
+    ),
+    (reader) => Stream.fromAsyncIterable(reader, storage),
+  ),
+);
+
+/** `kalfa trust` and `kalfa trust stop` on their own. They need this laptop alone, so the project may be away. */
+export const trustCommand = Effect.fnUntraced(function* (stopping: boolean) {
+  const { ledger } = yield* own(trustWords.noDevice);
+  const mac = macTrust(ledger);
+  if (stopping) return yield* mac.stop;
+  yield* mac.trust;
+  // No line at all is no yes.
+  if (mac.asking()) yield* mac.answer(Option.getOrElse(yield* Stream.runHead(lines), () => ""));
+});
+
 /** `kalfa passkey` and `kalfa passkey check` on their own. */
 export const passkeyCommand = Effect.fnUntraced(function* (checking: boolean) {
-  const { ledger, issuer, intent, project, human } = yield* profile();
-  // The project computer holds a command key, which may never add a passkey.
-  if (intent._tag === "mini") {
-    yield* Console.log(terminal.noDevice);
-    return yield* access();
-  }
+  const { ledger, issuer, project, human } = yield* own(terminal.noDevice);
   const prompt = yield* prompting(ledger, { project, human, issuer }, macTrust(ledger));
   if (checking) return yield* prompt.check;
   yield* prompt.add;
   if (!prompt.asking()) return;
-  const lines = yield* Effect.acquireRelease(
-    Effect.sync(() => createInterface({ input: process.stdin, terminal: false })),
-    (reader) =>
-      Effect.sync(() => {
-        reader.close();
-        process.stdin.pause();
-      }),
-  );
-  const typed = Stream.fromAsyncIterable(lines, storage).pipe(
+  const typed = lines.pipe(
     Stream.takeWhile((line) => line !== "stop"),
     Stream.runForEachWhile((line) => Effect.map(prompt.code(line), prompt.asking)),
   );

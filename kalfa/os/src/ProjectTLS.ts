@@ -17,7 +17,7 @@ import { approvalPage, untraced } from "./ApprovalPage.ts";
 import { limit, makeAuthority } from "./Authority.ts";
 import { gateway } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
-import { type HostSettings, settings } from "./HostSettings.ts";
+import { type HostSettings, policyOf, settings } from "./HostSettings.ts";
 import { type PageOptions, withPage } from "./Passkey.ts";
 import { directory } from "./Personal.ts";
 import {
@@ -143,14 +143,12 @@ const listen = Effect.fnUntraced(function* (
       }),
   );
   const scope = yield* Effect.scope;
-  const { page } = config;
   let served = host;
+  // The page's address needs the port, and the port opens before the page is ready. A request in between waits for it.
+  const early: Parameters<Effect.Success<ReturnType<typeof mounted>>>[] = [];
+  const keep = (...request: (typeof early)[number]) => void early.push(request);
   // Nobody is ever asked to trust an authority that could vouch for any site, so an old home has no page.
-  if (page && limited) {
-    const opened = yield* withPage(host, { ...page, name, ledger: host.ledger });
-    served = opened.host;
-    server.on("request", yield* mounted({ ...page, pages: opened.pages }));
-  }
+  if (limited) server.on("request", keep);
   const accept = Effect.fnUntraced(
     function* (ws: WebSocket) {
       const connection = yield* socket(() => ws, config.connectWait);
@@ -182,6 +180,18 @@ const listen = Effect.fnUntraced(function* (
   // A failed bind leaves the previous authority current. Only serve the new
   // identity after its certificate is durable in the project history.
   yield* publish;
+  if (limited) {
+    const policy = yield* Effect.try({
+      try: () => policyOf(`https://${hostname}:${address.port}`)!,
+      catch: storage,
+    });
+    const { page } = config;
+    const opened = yield* withPage(host, { ...page, policy, name, ledger: host.ledger });
+    served = opened.host;
+    const answer = yield* mounted({ ...page, policy, pages: opened.pages });
+    server.off("request", keep).on("request", answer);
+    for (const request of early) answer(...request);
+  }
   published = true;
   const renew = Effect.gen(function* () {
     let current = leaf;
@@ -350,7 +360,7 @@ export function projectService(
     const config = yield* settings;
     const at = new URL(`https://${options.hostname}:${options.port}`).origin;
     // A laptop opens only a page at the address that it connects to.
-    if (config.page && config.page.policy.origin !== at)
+    if (config.policy && config.policy.origin !== at)
       return yield* storage(new Error("a page's address has the name and port it listens on"));
     const { ca, publish } = yield* authority(action, config, options.hostname);
     const reach = limit(ca.cert, options.hostname);
