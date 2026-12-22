@@ -75,6 +75,8 @@ type Wait = Data.TaggedEnum<{
   Unsaved: {};
   /** A saved check can still ask: its process is not gone for good, or its work goes on. */
   Coming: { readonly recipients: ReadonlyArray<typeof Process.Id.Type> };
+  /** The build host holds builds of this commit that CI's record lacks. */
+  Unrecorded: { readonly builds: ReadonlyArray<Build.BuildId> };
 }>;
 const Wait = Data.taggedEnum<Wait>();
 
@@ -133,10 +135,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       for (const other of waiting.values())
         if (other.operation === "check" && other.commit === commit && !other.saved)
           return Wait.Unsaved();
-      const followed = Effect.map(service.get(Read.Read.slots), (slots) =>
-        select(slots, commit, values.jobs),
-      );
-      const found = yield* followed;
+      const found = select(yield* service.get(Read.Read.slots), commit, values.jobs);
       if (Option.isSome(found)) return found;
       const saved = yield* ledger.read(choices, Revision.make(0)).pipe(
         Stream.mapEffect((row) => Schema.decodeUnknownEffect(Selection, strict)(row.body)),
@@ -160,8 +159,16 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         if (Arr.isReadonlyArrayNonEmpty(coming))
           return Wait.Coming({ recipients: Arr.dedupe(coming.map((check) => check.recipient)) });
       }
-      // A request that landed since the first read is on CI's record before its build can start.
-      return yield* followed;
+      const held = yield* builds.ofCommit(commit);
+      // A request is on CI's record before its build can start, so this read comes after the host's
+      // and sees each one that landed during this look.
+      const slots = yield* service.get(Read.Read.slots);
+      const landed = select(slots, commit, values.jobs);
+      if (Option.isSome(landed)) return landed;
+      const unrecorded = held.filter((id) => Option.isNone(slots.build(id)));
+      return Arr.isReadonlyArrayNonEmpty(unrecorded)
+        ? Wait.Unrecorded({ builds: unrecorded })
+        : landed;
     });
     const run = Effect.fnUntraced(function* (input: Input, self: Waiting) {
       const { operation } = self;
