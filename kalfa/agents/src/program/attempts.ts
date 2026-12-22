@@ -39,8 +39,9 @@ const Told = Schema.Struct({
   what: Schema.Literals(["end", "unknown", "cost"]),
   count: Schema.Natural,
 });
-/** When the worker was made, in milliseconds. */
-const Life = Schema.Struct({ made: Schema.Finite });
+/** When the worker was made, in milliseconds, and the last life it could see then. Null when storage
+ * was away. */
+const Life = Schema.Struct({ made: Schema.Finite, seen: Schema.NullOr(Revision) });
 const Closed = Schema.Struct({ reference: Uuid });
 const Stopped = Schema.Struct({ start: Process.Id });
 
@@ -110,12 +111,21 @@ export const store = (book: Ledger["Service"], now: number) => {
   const step = <A>(run: Step<A>) => write(book.transaction(run));
   const cancelId = (origin: Origin, turn: TurnId) => idOf(key(origin), turn);
   /** Whether a worker made after this one has begun. When one began says nothing: a worker made
-   * earlier can begin later. */
-  const newer = (tx: Transaction) =>
-    every(tx, lives, before).some((row) => {
-      const other = Schema.decodeUnknownSync(Life)(row.body).made;
-      return other > made || (other === made && row.id > life);
+   * earlier can begin later. What each had seen comes first, and the clock only settles the rest,
+   * so any two workers agree on which of them is newer. */
+  const newer = (tx: Transaction) => {
+    // A life this worker saw is older. That holds even for one that could not see any itself.
+    const rows = every(tx, lives, before);
+    const mine = rows.find((row) => row.id === life)?.revision;
+    return rows.some((row) => {
+      const other = Schema.decodeUnknownSync(Life)(row.body);
+      if (other.seen !== null) {
+        if (mine !== undefined && other.seen >= mine) return true;
+        if (before !== undefined && other.seen !== before) return other.seen > before;
+      }
+      return other.made > made || (other.made === made && row.id > life);
     });
+  };
   const newest = (tx: Transaction) => born && !newer(tx);
 
   /** Read once, as the worker is made. It writes nothing yet: a worker without a turn leaves no row. */
@@ -133,7 +143,7 @@ export const store = (book: Ledger["Service"], now: number) => {
     if (born || passed) return;
     passed = yield* step((tx) => {
       if (newer(tx)) return true;
-      put(tx, lives, EntryId.make(life), "life", Life.make({ made }));
+      put(tx, lives, EntryId.make(life), "life", Life.make({ made, seen: before ?? null }));
       for (const attempt of open(tx)) retire(tx, attempt.id);
       return false;
     });
