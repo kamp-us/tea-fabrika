@@ -4,7 +4,6 @@ import { Journal, Process, Program, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
 
-import { guardFor } from "./Execution.ts";
 import { copy, delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -53,7 +52,7 @@ export const opened = Effect.fnUntraced(function* (
         available: () => true,
         authorize: () => true,
         registry: Effect.fnUntraced(function* (given) {
-          guard = guardFor(given.runner, computer, root);
+          guard = given.guard;
           const saved = yield* Layer.build(
             Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
               Layer.provide(Layer.succeed(RemoteLedger, given.runner)),

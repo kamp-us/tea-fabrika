@@ -7,7 +7,6 @@ import { Context, Effect, Layer, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
-import { guardFor } from "./Execution.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
@@ -288,7 +287,7 @@ export const lab = Effect.fnUntraced(function* (
       [Watch.key, contract],
       [Other.key, other],
     ]),
-    registry: Effect.fnUntraced(function* ({ runner, services, programs, versions }) {
+    registry: Effect.fnUntraced(function* ({ runner, services, programs, versions, guard }) {
       state.opens++;
       const provided = yield* Layer.build(
         Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
@@ -312,7 +311,7 @@ export const lab = Effect.fnUntraced(function* (
         versions,
         root,
         place: computer.place,
-        guard: guardFor(runner, computer, root),
+        guard,
       }).pipe(Effect.provideContext(runtime));
     }),
     available: () => state.root,

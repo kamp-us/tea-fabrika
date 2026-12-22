@@ -7,6 +7,7 @@ import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { guardFor } from "./Execution.ts";
 import {
   type Choice,
   type Decision,
@@ -62,6 +63,26 @@ function status(tx: Transaction, start: Start) {
   const { life, holder } = registration(tx, start.name, start.id);
   if (holder?.id !== start.id || life.closing) return "stopped";
   return life.fate._tag === "live" ? "running" : "waiting";
+}
+/**
+ * Whether this exact process is a start-file process: the start book names its id, it has not ended, and its program still has the grants its
+ * start needs. Only this function says so. A line that is only reserved names no process, so it counts once its own registration is there.
+ */
+function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" | "id">) {
+  const { holder, life } = registration(tx, name);
+  // The book keeps the id of an ended process, and so does its name once it ran out of restarts.
+  const open =
+    life.fate._tag === "down"
+      ? life.local?._tag === "restart"
+      : life.fate._tag !== "gone" || !life.started;
+  if (holder?.id !== id || life.closing || !open) return false;
+  const saved = book(tx, host);
+  const known = saved.actual.get(name);
+  if (known?.id === id) return !!granted(tx, host, known);
+  const claim = saved.pending.get(name);
+  const proof = claim && evidence(tx, host, claim.choice, claim.position);
+  if (!claim || !proof || proof === "refused") return false;
+  return (proof === "starting" || proof.start.id === id) && !!granted(tx, host, claim.choice);
 }
 function gate(
   tx: Transaction,
@@ -319,6 +340,9 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       programs: installation.programs,
       versions: installation.versions,
       services: Context.add(capabilities(host), KnownPrograms, declarationsOf(host.installation)),
+      guard: guardFor(ledger, computer, root, undefined, undefined, (tx, job) =>
+        started(tx, host, job),
+      ),
     })
     .pipe(
       Effect.mapError(history),
