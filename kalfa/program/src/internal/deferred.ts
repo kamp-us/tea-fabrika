@@ -1,6 +1,5 @@
 import { Cause, Effect, Exit, Option, Schema, SchemaAST, Tracer } from "effect";
 
-import { isDenied } from "./guard.ts";
 import type { Requested } from "./machine.ts";
 import type { Parts } from "./parts.ts";
 import { UseKey } from "./self.ts";
@@ -162,7 +161,6 @@ const attempt = Effect.fnUntraced(function* (
     return yield* Effect.orDie(Effect.failCause(exit.cause));
   }
   const error = Cause.findErrorOption(exit.cause);
-  if (Option.isSome(error) && isDenied(error.value)) return yield* error.value;
   if (Option.isNone(error) || !Schema.is(tool.error)(error.value)) return undefined;
   return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(tool.error))(error.value).pipe(
     Effect.orDie,

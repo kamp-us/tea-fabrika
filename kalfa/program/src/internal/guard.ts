@@ -1,4 +1,4 @@
-import { Context, Effect, Schema } from "effect";
+import { Context, Effect, Fiber, Schema } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { Ticket } from "./deferred.ts";
@@ -7,10 +7,49 @@ import type { Id, Name } from "./schemas.ts";
 /** The host refuses this step for its sender. The step fails with it, its input is dropped, and the process goes on. */
 export class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
 export const isDenied = Schema.is(HandoffDenied);
-/** Refuse the running step so from inside a call it made. The call has no error of its own, so its type names none. */
-export const deny: Effect.Effect<never> = Effect.fail(
-  new HandoffDenied({}),
-) as Effect.Effect<never>;
+
+/** The work a refusal ends as a whole: a step, an init, or one hand-off sent again after its step. */
+interface Refusable {
+  refused: boolean;
+  /** Interrupt the work, from whichever fiber the refusal came. */
+  stop: () => void;
+}
+export const Refusable = Context.Reference<Refusable | undefined>("@kalfa/program/Refusable", {
+  defaultValue: () => undefined,
+});
+
+/**
+ * Refuse the running work from inside a request it made. The request never answers, so nothing the program wrote around it can catch the
+ * refusal or try again: the work is interrupted, and `refusable` says why.
+ */
+export const deny: Effect.Effect<never> = Effect.flatMap(Refusable, (work) => {
+  if (!work) return Effect.die(new HandoffDenied({}));
+  work.refused = true;
+  work.stop();
+  return Effect.interruptible(Effect.never);
+});
+/** Go no further in work that was refused already. */
+export const unlessRefused = Effect.flatMap(Refusable, (work) =>
+  work?.refused ? deny : Effect.void,
+);
+/** Refuse the work for a tool that may not run. Unlike `deny` it can be heard, so a script's runner can record what it drops. The work still fails. */
+export const refuseTool = Effect.flatMap(Refusable, (work) => {
+  if (work) work.refused = true;
+  return Effect.fail(new HandoffDenied({}));
+});
+
+/** Run work that a host can refuse. Refused, it fails with `HandoffDenied` once it has closed, however it ended itself. */
+export const refusable = <A, E, R>(run: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const work: Refusable = { refused: false, stop: () => undefined };
+    const fiber = yield* Effect.withFiber<A, E, R>((self) => {
+      work.stop = () => self.interruptUnsafe();
+      return run;
+    }).pipe(Effect.provideService(Refusable, work), Effect.forkChild({ startImmediately: true }));
+    const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber)));
+    if (work.refused) return yield* new HandoffDenied({});
+    return yield* exit;
+  });
 
 export interface Waiting {
   readonly _tag: "waiting";

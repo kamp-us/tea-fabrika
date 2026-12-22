@@ -42,7 +42,7 @@ interface CallHost {
   /** The uses and steps of an installed script, by the start of its runner. */
   readonly shapeOf: (start: Starting) => Shape | undefined;
   readonly declarations: Declarations;
-  /** What the installed programs need. */
+  /** What the installed programs need. Two programs share a service only by the contract object they both wrote, not a declaration's copy. */
   readonly needs: Iterable<Need>;
   /** The host's own services, for a role nobody chose. */
   readonly services: Context.Context<never>;
@@ -97,14 +97,24 @@ const over = (tx: Transaction, start: Starting) => {
   }
   return false;
 };
-/** The use behind a step's need and the provider chosen for it, or none when the step has no script or nobody chose one. */
-const chosenFor = (tx: Transaction, host: CallHost, start: Starting, key: string) => {
-  const { parent } = start;
-  const runner = parent?.id && startOf(tx, parent.process, parent.id);
-  const launch = runner ? Option.getOrUndefined(launchOf(runner.args)) : undefined;
-  const shape = runner && launch && host.shapeOf(runner);
-  if (!shape) return undefined;
-  const slot = shape.steps.findIndex((_, i) => childName(runner.id, i) === start.process);
+const hasOwned = Schema.is(Schema.Struct({ owned: Schema.Unknown }));
+/** Whether a process was started to run a script, also when this host cannot read which one. */
+const isScript = ({ role, args }: Starting) =>
+  args !== undefined && (role === "flow" || hasOwned(args));
+
+/**
+ * The use behind a step's need and the provider chosen for it. `own`: no script started this process, so nobody chose. `over`: its runner is
+ * gone. `unread`: this host cannot read the script's choice, and must not make one itself.
+ */
+const chosenFor = (tx: Transaction, host: CallHost, { parent, process }: Starting, key: string) => {
+  if (!parent?.id || parent.process === "root") return "own";
+  const runner = startOf(tx, parent.process, parent.id);
+  if (!runner) return "over";
+  if (!isScript(runner)) return "own";
+  const launch = Option.getOrUndefined(launchOf(runner.args));
+  const shape = launch && host.shapeOf(runner);
+  if (!shape) return "unread";
+  const slot = shape.steps.findIndex((_, i) => childName(runner.id, i) === process);
   const use = shape.uses.find(
     ({ path, ...rest }) =>
       path.length === 1 &&
@@ -112,12 +122,10 @@ const chosenFor = (tx: Transaction, host: CallHost, start: Starting, key: string
       "need" in rest &&
       rest.need.service.key === key,
   );
-  if (!use) return undefined;
+  if (!use) return "unread";
   const { choice, role } = use;
-  if (choice._tag === "outstanding") {
-    const entry = launch.borrowed.find((one) => one.role === role);
-    return entry && { use, entry };
-  }
+  if (choice._tag === "outstanding")
+    return { use, entry: launch.borrowed.find((one) => one.role === role) };
   const at = shape.steps.findIndex((step) => step.alias === choice.step);
   const version = shape.steps[at]?.version;
   if (version === undefined) return { use, entry: undefined };
@@ -138,7 +146,7 @@ interface Request {
   readonly input: Schema.Json;
 }
 type Look =
-  /** Nobody chose a provider here: the host's own service answers, as for a program with no script. */
+  /** No script chose a provider here: the host's own service answers, as for a program with no script. */
   | { readonly _tag: "own" }
   | {
       readonly _tag: "sent";
@@ -161,11 +169,13 @@ function look(tx: Transaction, host: CallHost, request: Request, now: number, wa
   const start = startOf(tx, job.name, job.id);
   if (!start) return { _tag: "over" };
   const found = chosenFor(tx, host, start, request.service);
-  if (!found) return { _tag: "own" };
+  if (found === "own") return { _tag: "own" };
   const held = host.guard.held(tx, job);
-  if (held === false || over(tx, start)) return { _tag: "over" };
+  if (held === false || found === "over" || over(tx, start)) return { _tag: "over" };
   if (held !== undefined) return { _tag: "held", wake: wake(host.ledger, held) };
-  const { sent, open, save } = historyOf(tx, request.stream);
+  if (found === "unread") return { _tag: "ends", reason: BindingRefused };
+  const history = historyOf(tx, request.stream);
+  const { sent, open, save } = history;
 
   let to: To | undefined;
   if (sent) {
@@ -196,20 +206,38 @@ function look(tx: Transaction, host: CallHost, request: Request, now: number, wa
       const { operation, version } = contract;
       const sender = metadata.identity ?? null;
       if (!sent) save({ _tag: "sent", to, job, delivery, call, operation, version, input, sender });
-      else if (open) save(sent);
+      else met(history);
       return { _tag: "sent", to, provider };
     }
   }
-  // A provider that lives and is not open here has not left. Everyone else is a miss, and the job has one deadline for all of them.
-  const opening = to !== undefined && there;
-  if (open && (opening || !open.opening)) return { _tag: "waiting", deadline: open.deadline };
+  const deadline = missed(tx, request, history, to !== undefined && there, now, wait);
+  return now >= deadline ? { _tag: "ends", reason: BindingExpired } : { _tag: "waiting", deadline };
+}
+
+/**
+ * Nobody can take this call now. Save its wait, if this is news, and answer the deadline. A provider that lives and is not open here has not
+ * left, so that wait has a limit of its own. Everyone else is a miss, and the job has one deadline for all of them.
+ */
+function missed(
+  tx: Transaction,
+  { acting: { job } }: Request,
+  { open, save }: ReturnType<typeof historyOf>,
+  opening: boolean,
+  now: number,
+  wait: number,
+) {
+  if (open && (opening || !open.opening)) return open.deadline;
   const own = open?.deadline ?? now + wait;
-  const deadline = opening
-    ? own
-    : Math.min(own, jobDeadline(tx, rootOf(tx, start)?.id ?? job.id, own));
-  if (now >= deadline) return { _tag: "ends", reason: BindingExpired };
-  save({ _tag: "waiting", deadline, ...(opening && { opening }) });
-  return { _tag: "waiting", deadline };
+  const start = startOf(tx, job.name, job.id);
+  const root = (start && rootOf(tx, start)?.id) ?? job.id;
+  const deadline = opening ? own : Math.min(own, jobDeadline(tx, root, own));
+  if (now < deadline) save({ _tag: "waiting", deadline, ...(opening && { opening }) });
+  return deadline;
+}
+
+/** The call was answered, or can be again: a wait that opened since it left is over. */
+function met({ sent, open, save }: ReturnType<typeof historyOf>) {
+  if (open && sent) save(sent);
 }
 
 /** Read the process a call left for, while the call is in flight. Answers why the job ends, if that process cannot answer any more. */
@@ -226,13 +254,10 @@ function watch(
     to.id,
   );
   if (standing === "gone") return BindingLost;
-  const { sent, open, save } = historyOf(tx, request.stream);
-  if (standing === "live" && host.supply(to, request.contract)) {
-    if (open && sent) save(sent);
-    return undefined;
-  }
-  if (!open) save({ _tag: "waiting", deadline: now + wait, opening: true });
-  return open && now >= open.deadline ? BindingExpired : undefined;
+  const history = historyOf(tx, request.stream);
+  if (standing === "live" && host.supply(to, request.contract)) return void met(history);
+  const deadline = missed(tx, request, history, standing === "live", now, wait);
+  return now >= deadline ? BindingExpired : undefined;
 }
 
 /**
@@ -323,7 +348,11 @@ export function boundCalls(host: CallHost): Context.Context<never> {
         );
         if (answer === "again") yield* Effect.sleep(recheck);
         else if ("reason" in answer) return yield* host.end(answer.reason);
-        else return answer.value;
+        else {
+          // Only now is the wait over for a step that runs again. A host that stops before this lost the answer too.
+          yield* Effect.orDie(host.ledger.transaction((tx) => met(historyOf(tx, request.stream))));
+          return answer.value;
+        }
       }
     });
     context = Context.add(context, service, { contract, call });

@@ -20,7 +20,7 @@ import { DeliveryId, type Metadata, Step } from "../Step.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
-import { Guard, isDenied } from "./guard.ts";
+import { Guard, isDenied, refusable } from "./guard.ts";
 import { lifeOn, storeFor, timerOrigin } from "./journal.ts";
 import {
   type Part,
@@ -727,7 +727,7 @@ export const bootLife = (
             const { id, source } = request;
             if (guard && !(yield* guard.handoff(request, source))) continue;
             // The step that handed this off is over, so its delivery and its sender come from the request.
-            const failure = yield* retry.run.pipe(
+            const failure = yield* refusable(retry.run).pipe(
               Effect.provideService(Step, { id, metadata: source ?? {} }),
               Effect.provideService(SelfKey, {
                 ...lived.self,

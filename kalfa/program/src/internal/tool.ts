@@ -4,7 +4,7 @@ import { Base64Url } from "effect/encoding";
 
 import { type DeliveryId } from "../Step.ts";
 import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
-import { Guard, HandoffDenied, isDenied } from "./guard.ts";
+import { deny, Guard, refuseTool, unlessRefused } from "./guard.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
 import { SelfKey, UseKey } from "./self.ts";
 import type { Link } from "./timers.ts";
@@ -15,7 +15,7 @@ export const beforeRetry = Effect.gen(function* () {
   if (!guard) return;
   const self = yield* Effect.serviceOption(SelfKey);
   const metadata = Option.getOrUndefined(self)?.source;
-  if (!metadata || !(yield* guard.retry(metadata))) return yield* Effect.die(new HandoffDenied({}));
+  if (!metadata || !(yield* guard.retry(metadata))) return yield* deny;
 });
 
 /** A tool's key: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, a Ledger entry id as it is. `Tool.Key` is this schema. */
@@ -114,7 +114,7 @@ const json = (schema: Erased) => Schema.toCodecJson(schema);
 
 /**
  * The answer a first run's exit leaves, in its JSON form: its success, or its typed error, which must encode with the tool's `error` schema
- * or the use dies. A defect or an interrupt leaves none, so the use runs again. Nor does a denial, which refuses the whole step.
+ * or the use dies. A defect or an interrupt leaves none, so the use runs again.
  */
 const answerOf = (
   tool: Declared,
@@ -130,7 +130,7 @@ const answerOf = (
   const error =
     Cause.hasDies(exit.cause) || Cause.hasInterrupts(exit.cause)
       ? Option.none()
-      : Option.filter(Cause.findErrorOption(exit.cause), (failed) => !isDenied(failed));
+      : Cause.findErrorOption(exit.cause);
 
   return Option.match(error, {
     onNone: () => Effect.succeedNone,
@@ -163,6 +163,7 @@ const runUse = (
   { n, part }: { n: number; part: number },
 ): Effect.Effect<unknown, unknown, unknown> =>
   Effect.gen(function* () {
+    yield* unlessRefused;
     const saved = uses.saved.find((answered) => answered.use === n);
 
     if (saved !== undefined) {
@@ -210,11 +211,13 @@ const runUse = (
         (yield* SelfKey).source,
       ))
     )
-      return yield* new HandoffDenied({});
+      return yield* refuseTool;
     const exit = yield* Effect.suspend(() => tool.execute(params, key)).pipe(
       Effect.provideService(UseKey, key),
       Effect.exit,
     );
+    // A tool can catch the interrupt of a refusal and answer all the same.
+    yield* unlessRefused;
     const answer = yield* answerOf(tool, exit);
 
     if (Option.isSome(answer)) {
@@ -263,6 +266,7 @@ export const use = (tool: Declared, params: unknown): Effect.Effect<unknown, unk
 export const handOff = (tool: Definition, params: unknown) =>
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.gen(function* () {
+      yield* unlessRefused;
       const uses = usesIn(context);
       if (uses === undefined)
         return yield* Effect.die(new Error("tool " + tool.name + " was used outside a step"));
@@ -296,8 +300,9 @@ export const handOff = (tool: Definition, params: unknown) =>
       };
       if (uses.saved.some((one) => one.use === n && one._tag === "returned")) return;
       yield* uses.keep(request, part);
-      if (guard && !(yield* guard.handoff(request, source))) return yield* new HandoffDenied({});
+      if (guard && !(yield* guard.handoff(request, source))) return yield* refuseTool;
       const failure = yield* Effect.flatten(prepare(uses.program, tool, request));
+      yield* unlessRefused;
       yield* uses.keep(
         {
           _tag: "returned",

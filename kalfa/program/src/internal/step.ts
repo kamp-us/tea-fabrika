@@ -3,6 +3,7 @@ import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effec
 import type * as State from "../State.ts";
 import { Metadata, Step } from "../Step.ts";
 import { type Declaration, isFinal } from "./declaration.ts";
+import { refusable, Refusable } from "./guard.ts";
 import { Ended as Reason } from "./schemas.ts";
 import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey, UseKey } from "./self.ts";
@@ -283,7 +284,16 @@ const stepContext = (
 export const withoutStep = (context: Context.Context<never>): Context.Context<unknown> =>
   Context.merge(
     erased,
-    Context.omit(BufferKey, Step, UsesKey, SelfKey, InTool, UseKey, Tracer.ParentSpan)(context),
+    Context.omit(
+      BufferKey,
+      Step,
+      UsesKey,
+      SelfKey,
+      InTool,
+      UseKey,
+      Refusable,
+      Tracer.ParentSpan,
+    )(context),
   );
 
 /** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
@@ -361,7 +371,7 @@ export const runStep = (
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
-    Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
+    Effect.flatMap((message) => refusable(Effect.suspend(() => body(message, given)))),
     Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes): Ended => {

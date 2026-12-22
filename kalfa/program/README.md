@@ -91,6 +91,8 @@ A host can bind a service to one running process and save which one a call was s
 - **Both carry the step's one delivery id.** So a provider that keeps its receipt by that id does the work once.
 - **A request that left keeps its recipient,** also when a crash runs the step again. If that process ended for good, the
   host ends the job. It never sends the request to a replacement.
+- **A refusal is not yours to handle.** When the sender may not make a call, the host refuses the whole step. A catch or a
+  retry around the call does not see it. The step closes, keeps none of its writes, and the process takes its next input.
 
 ## Install
 
