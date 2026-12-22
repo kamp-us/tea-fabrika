@@ -9,11 +9,12 @@ const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedg
 /**
  * What one look found. `blocked`: a source cannot be read, or a sender has no access now, so the next round looks again also when no source
  * changed. `id`: there is news, and this is the id of the one message that says so. Every look at the same saved state gives the same id.
+ * `late`: not at the first look of a life, since a host may open for a moment, for someone else, and find what the job's own host would not.
  */
 export type Look =
   | "nothing"
   | { readonly blocked: string }
-  | { readonly id: typeof Program.DeliveryId.Type };
+  | { readonly id: typeof Program.DeliveryId.Type; readonly late?: true };
 
 /** What a waiting process waits for, all of it read from saved rows. */
 export interface Wait {
@@ -38,6 +39,7 @@ export function watcher(ledger: Ledger["Service"]) {
     first: boolean,
   ) {
     let seen: string | undefined;
+    let opening = first;
     let trouble: string | undefined;
     const say = (reason: string | undefined, cause?: unknown) => {
       const same = reason === trouble;
@@ -61,7 +63,9 @@ export function watcher(ledger: Ledger["Service"]) {
       const found = yield* look;
       seen = found === "nothing" ? heads : undefined;
       yield* say(typeof found === "object" && "blocked" in found ? found.blocked : undefined);
-      return typeof found === "object" && "id" in found ? yield* tell(found.id) : "nothing";
+      if (typeof found === "string" || "blocked" in found || (opening && found.late))
+        return "nothing";
+      return yield* tell(found.id);
     }).pipe(
       Effect.catchCause((cause) => {
         const error = Cause.squash(cause);
@@ -70,7 +74,10 @@ export function watcher(ledger: Ledger["Service"]) {
       }),
     );
     if (!first) yield* Effect.sleep(recheck);
-    while ((yield* round) !== "gone") yield* Effect.sleep(recheck);
+    while ((yield* round) !== "gone") {
+      opening = false;
+      yield* Effect.sleep(recheck);
+    }
   });
   return {
     /** Watch for this process, in place of its last watch. With no `wait` it does not wait now. */

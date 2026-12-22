@@ -527,7 +527,7 @@ const committed = (
       if (Result.isFailure(valid)) {
         if (passing(valid.failure)) return { blocked: "unavailable " + id };
         if (shut(valid.failure)) return { blocked: "access " + id };
-        return { id: local("news-over", turn) };
+        return { id: local("news-over", turn), late: true as const };
       }
       const nested = yield* host.ledger.transaction((tx) => {
         const { original } = Result.getOrThrow(ProcessLedger.registration(tx, name, id));

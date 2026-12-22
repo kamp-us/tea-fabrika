@@ -524,7 +524,8 @@ for (const action of ["stop", "kill"] as const)
     depth,
   );
 
-// I17. Plant: say nothing when the scripts of a waiting job no longer hold, and it waits for ever.
+// I17. Plants: say nothing when the scripts of a waiting job no longer hold, and it waits for ever; or say it at the first look too, and a host
+// that opens for a moment for someone who may not read them ends the job.
 for (const reason of ["ended", "invalid"] as const)
   it.effect.prop(
     `I17 a waiting job whose scripts can never be read again ends by its next look, as by its next message (${reason})`,
@@ -536,6 +537,17 @@ for (const reason of ["ended", "invalid"] as const)
         yield* f.says(0, "one");
         yield* f.heard(["one"].length);
         expect(f.kept).toEqual(["one"]);
+        yield* f.down;
+        refuses = reason;
+        yield* f.up;
+        yield* settle;
+        yield* real;
+        yield* settle;
+        yield* f.down;
+        refuses = undefined;
+        yield* f.up;
+        yield* still(f.ledger);
+        expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("started");
         refuses = reason;
         yield* f.says(1, "two");
         yield* still(f.ledger);
