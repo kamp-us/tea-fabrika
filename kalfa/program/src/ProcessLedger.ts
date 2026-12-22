@@ -266,7 +266,7 @@ export const currentDelivery = Effect.contextWith((context: Context.Context<neve
 });
 
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
-export { Starting } from "./internal/facts.ts";
+export { isShared, Starting } from "./internal/facts.ts";
 /** A blocked host action releases the opening registry without releasing this process. */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 

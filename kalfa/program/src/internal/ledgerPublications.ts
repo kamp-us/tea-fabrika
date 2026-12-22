@@ -63,34 +63,31 @@ const occurrence = (
   event: { _tag: "ended", reason },
 });
 
-type Hold = (name: Name) => boolean;
-
-// With `hold`, a job kept after its restarts run out ends only when its registration closes. Until
-// then an approval can still give it another life under the same id.
-function permanent(entries: readonly Entry[], id: Id, hold?: Hold): Occurrence | undefined {
+// `parked` is the `ended` of a held job, while no later life or stop has followed it.
+function permanent(
+  entries: readonly Entry[],
+  id: Id,
+): { readonly exit?: Occurrence; readonly parked?: Position } {
   let active = false;
   let kept = false;
-  let parked = false;
+  let parked: Position | undefined;
   let life: facts.Started | undefined;
   let down: facts.Exited | undefined;
   for (const row of entries) {
     const fact = Option.getOrThrow(facts.decode(row.body));
     if ("request" in fact && "journal" in fact) {
       active = fact.id === id;
-      kept =
-        !!hold &&
-        (facts.keepOnExhaustion(fact, hold) ||
-          (!!fact.restart && fact.restart.exhaustion !== "end"));
+      kept = facts.canBeHeld(fact);
     }
     if (active && (fact._tag === "closing" || fact._tag === "released")) {
-      if (parked && life && down) return occurrence(row, id, life, down.reason);
+      if (parked && life && down) return { exit: occurrence(row, id, life, down.reason) };
     }
     if (fact._tag === "released") active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
       life = fact;
       down = undefined;
-      parked = false;
+      parked = undefined;
       continue;
     }
     if (!life || !("pid" in fact) || life.pid !== fact.pid) continue;
@@ -103,7 +100,7 @@ function permanent(entries: readonly Entry[], id: Id, hold?: Hold): Occurrence |
       continue;
     }
     if (fact._tag === "ended" && kept) {
-      parked = true;
+      parked = row.position;
       continue;
     }
     const reason = Match.valueTags(fact, {
@@ -111,9 +108,9 @@ function permanent(entries: readonly Entry[], id: Id, hold?: Hold): Occurrence |
       ended: () => down?.reason,
       owed: () => undefined,
     });
-    if (reason) return occurrence(row, id, life, reason);
+    if (reason) return { exit: occurrence(row, id, life, reason) };
   }
-  return undefined;
+  return parked ? { parked } : {};
 }
 
 // Let tea validate its own sequence, answer ids and saved transitions. Keep the Ledger
@@ -223,7 +220,7 @@ function matches({ cmd, value }: typeof Success.Type, next: Model) {
 type Copy = (key: string) => readonly Entry[];
 
 // Capture one exact registration from a transaction or a bounded Ledger prefix.
-function capture(copy: Copy, name: Name, id: Id, hold?: Hold) {
+function capture(copy: Copy, name: Name, id: Id) {
   const stream = processesOf(name);
   const entries = copy(stream);
   const history = factsIn(entries, name, stream, id);
@@ -237,7 +234,7 @@ function capture(copy: Copy, name: Name, id: Id, hold?: Hold) {
     ),
   );
   if (!ready) return;
-  const exit = permanent(entries, id, hold);
+  const { exit, parked } = permanent(entries, id);
   const key = "journal/" + start.journal;
   const all = copy(key);
   if (all[0]?.type !== "opened" || !all.every(framed)) return;
@@ -316,21 +313,19 @@ function capture(copy: Copy, name: Name, id: Id, hold?: Hold) {
       handoff: handoffs.size > 0 || returning.size > 0,
     });
   });
-  return { start, exit, read };
+  return { start, exit, parked, read };
 }
 
 /** Check a delivery against the exact saved command, including a reply saved
- * before its application. A cursor says nothing about whether a handler ran.
- * `hold` names the flows that wait for repair, not end, once their restarts run out. */
+ * before its application. A cursor says nothing about whether a handler ran. */
 export function deliveryResult(
   tx: Pick<Transaction, "read">,
   name: Name,
   id: Id,
   entry: Entry,
   message: Schema.Json,
-  hold: Hold,
 ) {
-  const snapshot = capture((stream) => rows(tx, stream), name, id, hold);
+  const snapshot = capture((stream) => rows(tx, stream), name, id);
   if (!snapshot) return Effect.succeedNone;
   return Effect.map(
     snapshot.read,
@@ -474,7 +469,8 @@ function project(
   const { parts } = runnableOf(program);
   const snapshot = capture(copy, name, id);
   if (!snapshot) return Effect.succeedNone;
-  const { start, exit, read } = snapshot;
+  const { start, exit, parked, read } = snapshot;
+  const over = exit?.position ?? parked;
   if (
     start.version !== version ||
     start.program !== (selection ?? parts.name) ||
@@ -519,16 +515,16 @@ function project(
       if (terminal) break;
       if (!collect(saved)) return Option.none();
     }
-    // A live process will apply its pending answer. Once the registration is permanently
-    // gone it cannot recover. Validate the answered command and fold its writes here.
+    // A live process will apply its pending answer. A held job has no life to apply it now, and
+    // once the registration is permanently gone it cannot recover. Validate the answered command and fold its writes here.
     for (const saved of pending.values()) {
       if (
         terminal ||
-        (exit && saved.position >= exit.position) ||
+        (over !== undefined && saved.position >= over) ||
         (before !== undefined && saved.position >= before)
       )
         continue;
-      if (!exit) {
+      if (over === undefined) {
         if (follow || saved.answer.value.events?.length) return Option.none();
         continue;
       }

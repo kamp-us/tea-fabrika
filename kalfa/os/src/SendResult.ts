@@ -3,7 +3,6 @@ import { type Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
-import { isShared } from "./Pause.ts";
 import { evidence, failure, keyOf } from "./Send.ts";
 
 export const Notice = Schema.Struct({
@@ -88,7 +87,7 @@ export const outcomeOf = Effect.fnUntraced(function* (
       const refusal = Option.getOrUndefined(tx.get("os/refusals", key));
       admission(row, saved, entry, take, refusal);
       return {
-        read: ProcessLedger.deliveryResult(tx, job.name, job.id, entry, message, isShared),
+        read: ProcessLedger.deliveryResult(tx, job.name, job.id, entry, message),
         taken: !!take,
         refused: refusal?.id,
       };
