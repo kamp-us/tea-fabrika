@@ -137,7 +137,9 @@ export function treeAdmissions(project: ProjectId, key: KeyId | undefined) {
         for (const row of saved.success)
           if (Result.isFailure(state.advance(row, project))) return no;
         if (entry.stream === accessStream)
-          return installer && entry.type === "approved" && isApproval(entry.body) ? Result.void : no;
+          return installer && entry.type === "approved" && isApproval(entry.body)
+            ? Result.void
+            : no;
         if (entry.stream === stream)
           return installer && Result.isSuccess(apply(state.view, entry)) ? Result.void : no;
         const change = decode({ type: entry.type, body: entry.body });

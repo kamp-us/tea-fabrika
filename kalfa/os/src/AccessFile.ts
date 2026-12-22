@@ -162,16 +162,16 @@ export const refuseRow = (text: string, { path, message }: Fault) =>
     Effect.andThen(Effect.die(new Error("the fault was not found"))),
   );
 /** The rows of an approved file. Other bytes, or a row that is wrong within the file, give none. */
-export const readAccess = Effect.fn("os.access.read")(
-  function* ({ text, digest: approved }: ApprovedFile) {
-    const digest = yield* Digest.Digest;
-    const found = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
-    if (found !== approved) return yield* new ProjectRefused({ reason: lines.otherFile(found) });
-    const { access } = yield* rowsWith(text, Rows);
-    const fault = faultOf(access);
-    if (fault) return yield* refuseRow(text, fault);
-    const is = Schema.is(BranchSettings.relationship(access.repository));
-    return { ...access, relationships: access.relationships.filter(is) } satisfies Access;
-  },
-  Effect.provide(Digest.layerWebCrypto),
-);
+export const readAccess = Effect.fn("os.access.read")(function* ({
+  text,
+  digest: approved,
+}: ApprovedFile) {
+  const digest = yield* Digest.Digest;
+  const found = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
+  if (found !== approved) return yield* new ProjectRefused({ reason: lines.otherFile(found) });
+  const { access } = yield* rowsWith(text, Rows);
+  const fault = faultOf(access);
+  if (fault) return yield* refuseRow(text, fault);
+  const is = Schema.is(BranchSettings.relationship(access.repository));
+  return { ...access, relationships: access.relationships.filter(is) } satisfies Access;
+}, Effect.provide(Digest.layerWebCrypto));

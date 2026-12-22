@@ -2517,7 +2517,7 @@ for (const operation of OPERATIONS)
           const { actsFor } = Schema.decodeUnknownSync(Schema.Struct({ actsFor: Schema.String }))(
             f.caller,
           );
-          for (const relation of ["owner", "reader", "user"])
+          for (const relation of ["reader", "user", "owner"])
             yield* change(
               f,
               app.ledger,

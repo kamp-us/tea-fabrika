@@ -93,7 +93,10 @@ class Applied {
       const { everyone, allow = [], deny = [] } = overrides.get(room)?.[action] ?? {};
       const named = (roles: boolean) =>
         new Map(
-          [...deny.map((who) => [who, "deny"] as const), ...allow.map((who) => [who, "allow"] as const)]
+          [
+            ...deny.map((who) => [who, "deny"] as const),
+            ...allow.map((who) => [who, "allow"] as const),
+          ]
             .filter(([who]) => who.startsWith("role:") === roles)
             .map(([who, rule]) => [subjectOf(who), rule]),
         );
@@ -164,10 +167,13 @@ function told(state: State, me: string) {
   const rooms = new Map<string, RoomAccess>();
   const people = (id: string, list: List): People => {
     let room = id;
-    while (view.rooms.get(room)?.detail.access === "inherited") room = view.rooms.get(room)!.parent!;
+    while (view.rooms.get(room)?.detail.access === "inherited")
+      room = view.rooms.get(room)!.parent!;
     if (room === "public") return "everyone";
     const { human, agent, role } = relations[list];
-    const names = new Set([human, agent].flatMap((relation) => saved(state, "room:" + room, relation)));
+    const names = new Set(
+      [human, agent].flatMap((relation) => saved(state, "room:" + room, relation)),
+    );
     for (const linked of saved(state, "room:" + room, role))
       for (const relation of ["member", "agentMember"])
         for (const who of saved(state, linked, relation)) names.add(who);
@@ -205,15 +211,21 @@ function plan(
   return Result.gen(function* () {
     const change = (body: typeof TreeChange.Type) =>
       Result.map(view.apply(body), () => save(treeStream, { type: "changed", body }));
-    const fact = (type: Permissions.Change["type"], object: string, relation: string, subject: string) =>
-      save(Permissions.STREAM, { type, body: { object, relation, subject } });
+    const fact = (
+      type: Permissions.Change["type"],
+      object: string,
+      relation: string,
+      subject: string,
+    ) => save(Permissions.STREAM, { type, body: { object, relation, subject } });
     /** `owner` comes first for a role and last for a room, as the tree's rules want it. */
     const settle = (object: string, wanted: Facts, known: readonly string[]) => {
       for (const relation of known) {
         const have = new Set(saved(state, object, relation));
         const want = wanted.get(relation) ?? new Set();
-        for (const subject of want) if (!have.has(subject)) fact("Write", object, relation, subject);
-        for (const subject of have) if (!want.has(subject)) fact("Delete", object, relation, subject);
+        for (const subject of want)
+          if (!have.has(subject)) fact("Write", object, relation, subject);
+        for (const subject of have)
+          if (!want.has(subject)) fact("Delete", object, relation, subject);
       }
     };
     const ownerOf = (object: string) => saved(state, object, "owner")[0];
@@ -256,7 +268,10 @@ function plan(
       settle(object, factsOf(who.map((name) => [memberOf(name), subjectOf(name)])), members);
     }
 
-    const ids = new Map([["/public", "public"], ...access.rooms.map((r) => [r.path, r.id] as const)]);
+    const ids = new Map([
+      ["/public", "public"],
+      ...access.rooms.map((r) => [r.path, r.id] as const),
+    ]);
     const all = access.rooms
       .map((room, at) => ({
         ...room,
@@ -451,7 +466,9 @@ export const applyAccess = Effect.fn("os.access.apply")(function* (
           idle: idleIn(after, now, me),
           outdated,
           others: [...after.view.rooms.keys()].filter(
-            (id) => /^(?:users|private)$/u.test(topOf(after.view, id) ?? "") && id !== topOf(after.view, id),
+            (id) =>
+              /^(?:users|private)$/u.test(topOf(after.view, id) ?? "") &&
+              id !== topOf(after.view, id),
           ).length,
         });
       }),

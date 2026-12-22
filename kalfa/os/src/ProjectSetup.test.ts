@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Ledger, Revision } from "@kalfa/ledger";
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, FileSystem, Layer, Result, Schema, Stream } from "effect";
@@ -149,9 +149,7 @@ it.effect.prop(
         yield* f.put(files);
         yield* Effect.promise(() => bad("[ci.jobs]\nlint = { counts = true }"));
         yield* refused(
-          lines.settings(
-            "access is required, and nothing sets it. Set it in kalfa.toml.",
-          ),
+          lines.settings("access is required, and nothing sets it. Set it in kalfa.toml."),
         );
         yield* Effect.promise(() => bad(settingsOf(files).replace(files.owner + "/", "")));
         expect(reasonOf(yield* Effect.result(f.set))).toMatch(/^kalfa\.toml, line 2: /u);
@@ -280,30 +278,90 @@ it("the words a person types and reads about a setup", () => {
     "project configure",
     "kalfa project configure start.fab kalfa.toml <commit> <sha256>",
   ]);
+  const run = "kalfa project configure start.fab kalfa.toml <commit> <sha256>";
+  const { read, write, use } = { read: ["human:b", "agent:scout"], write: ["human:b"], use: [] };
   expect({
     ...lines,
     noFile: lines.noFile("start.fab"),
     settings: lines.settings(".kalfa/kalfa.toml, line 2: this is not valid TOML."),
     otherRepository: lines.otherRepository("a/b", "a/c"),
+    otherFile: lines.otherFile("0a"),
+    openRoom: lines.openRoom("/public/hall"),
+    followsRoom: lines.followsRoom("/public/work/notes", "/public/work"),
+    listedRoom: lines.listedRoom("/public/work", { read, write, use }),
+    leftOut: lines.leftOut("/public/hall"),
+    notNamed: lines.notNamed("/bin"),
+    noPlace: lines.noPlace("/packs/a/b"),
   }).toEqual({
-    usage: "Use: kalfa project configure start.fab kalfa.toml",
+    usage: "Use: " + run,
     noComputer: "Set up the project computer first: kalfa project init HOST BIND PORT",
     noHistory:
       "The project's history could not be opened. Run this in your home folder, with no other kalfa running.",
     noFile:
       "start.fab is missing or is not private. Put it in your home folder and run: chmod 600 start.fab",
-    settings:
-      "kalfa.toml, line 2: this is not valid TOML. Fix the file and run: kalfa project configure start.fab kalfa.toml",
+    settings: "kalfa.toml, line 2: this is not valid TOML. Fix the file and run: " + run,
     otherRepository: "This project uses a/b. It cannot change to a/c.",
+    otherFile:
+      "kalfa.toml is not the approved file: its SHA-256 is 0a. Get the file of that commit, or approve this one, and run: " +
+      run,
+    openRoom: "/public/hall · open to every member",
+    followsRoom: "/public/work/notes · the same people as /public/work",
+    listedRoom:
+      "/public/work · read: human:b, agent:scout · write: human:b · use: only the project's own person",
+    leftOut:
+      "kalfa.toml leaves out the room /public/hall. A room cannot be removed: keep its row and empty its lists.",
+    notNamed:
+      "Somebody was given a right on /bin, which kalfa.toml cannot name. Nothing was changed.",
+    noPlace:
+      "The project has another entry at /packs/a/b, so the program cannot be saved there. Nothing was changed.",
+    noKey: "This computer's key may not set up the project.",
     noGit:
       "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
-    notSaved:
-      "The project's setup could not be saved. Run it again: kalfa project configure start.fab kalfa.toml",
-    unfinished:
-      "The project's setup is not finished. Run: kalfa project configure start.fab kalfa.toml",
+    notSaved: "The project's setup could not be saved. Run it again: " + run,
+    unfinished: "The project's setup is not finished. Run: " + run,
     noPrograms:
       "This kalfa holds no programs for the start file. Use the one that was built with them.",
     notLoaded: "The programs in this kalfa do not load.",
     notStarted: "The start file could not be started.",
   });
 });
+
+it.effect.prop(
+  "L8 property: configure tells every room before it saves, and takes no other bytes than the approved ones",
+  { files: Arbitrary.schema(Files), at: Arbitrary.schema(Schema.Int) },
+  Effect.fnUntraced(
+    function* ({ files, at }) {
+      const f = yield* lab;
+      const rows = { ...files, more: "rows" } as const;
+      yield* f.put(rows);
+      const approved = yield* f.approval;
+      const empty = yield* f.held;
+      const other = approve(approved.text + "#", Math.abs(at));
+      const refused = yield* Effect.flip(configure(f.home, f.folder, f.ledger, other));
+      expect(refused.reason).toBe(lines.otherFile(approved.digest));
+      expect(yield* f.held).toEqual(empty);
+      const told: string[] = [];
+      const seen: unknown[] = [];
+      yield* configure(f.home, f.folder, f.ledger, approved, (room) =>
+        Effect.gen(function* () {
+          told.push(room);
+          seen.push(yield* f.held);
+        }).pipe(Effect.orDie),
+      );
+      expect(told).toEqual([lines.openRoom("/public/a")]);
+      expect(seen).toEqual([empty]);
+      expect((yield* f.get)?.approved).toEqual(approved);
+      // A setup of a kalfa that asked for no approval gave no rights. It is made again.
+      const [row] = (yield* f.held).rows;
+      const { revision, ...old } = Schema.decodeUnknownSync(Schema.JsonObject)(row);
+      expect(revision).toBe(approved.revision);
+      yield* f.ledger.append("os/setup", EntryId.make("old"), { type: "setup", body: old });
+      expect((yield* Effect.flip(f.get)).reason).toBe(lines.unfinished);
+      yield* f.set;
+      expect((yield* f.get)?.approved).toEqual(approve(approved.text));
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  depth,
+);

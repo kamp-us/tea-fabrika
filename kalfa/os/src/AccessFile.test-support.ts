@@ -83,7 +83,8 @@ export interface Row {
 const subject = (who: Who, helper: string) =>
   who === "helper" ? "agent:" + helper : who.startsWith("r") ? "role:" + who : "human:" + who;
 export const rowsOf = (plan: Plan, people: { readonly b: string; readonly helper: string }) => {
-  const name = (who: Who) => JSON.stringify(who === "b" ? "human:" + people.b : subject(who, people.helper));
+  const name = (who: Who) =>
+    JSON.stringify(who === "b" ? "human:" + people.b : subject(who, people.helper));
   const all = (whos: readonly Who[]) => "[" + whos.map(name).join(", ") + "]";
   const rows: Row[] = [
     { key: "access", text: "[access]" },
@@ -109,7 +110,9 @@ export const rowsOf = (plan: Plan, people: { readonly b: string; readonly helper
       { key: key("path"), text: `path = "${pathOf(plan, i)}"` },
     );
     if (!room.lists) rows.push({ key: key("follows"), text: "follows = true" });
-    else for (const list of lists) rows.push({ key: key(list), text: `${list} = ${all(room.lists[list])}` });
+    else
+      for (const list of lists)
+        rows.push({ key: key(list), text: `${list} = ${all(room.lists[list])}` });
     for (const action of actions) {
       const rule = room.rules[action];
       if (!rule) continue;
@@ -126,7 +129,9 @@ export const lineOf = (rows: readonly Row[], key: string) =>
 /** Replaces one row, or takes it out. */
 export const edit = (rows: readonly Row[], key: string, text?: string): readonly Row[] => {
   if (!rows.some((row) => row.key === key)) throw new Error("no row " + key);
-  return rows.flatMap((row) => (row.key !== key ? [row] : text === undefined ? [] : [{ key, text }]));
+  return rows.flatMap((row) =>
+    row.key !== key ? [row] : text === undefined ? [] : [{ key, text }],
+  );
 };
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");

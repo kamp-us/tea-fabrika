@@ -35,7 +35,8 @@ export const lines = {
     `${files.settings} leaves out the room ${path}. A room cannot be removed: keep its row and empty its lists.`,
   notNamed: (path: string) =>
     `Somebody was given a right on ${path}, which ${files.settings} cannot name. Nothing was changed.`,
-  noPlace: (path: string) => `The project has another entry at ${path}, so the program cannot be saved there.`,
+  noPlace: (path: string) =>
+    `The project has another entry at ${path}, so the program cannot be saved there. Nothing was changed.`,
   noKey: "This computer's key may not set up the project.",
   noGit:
     "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",

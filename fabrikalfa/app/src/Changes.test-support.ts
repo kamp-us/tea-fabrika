@@ -16,7 +16,7 @@ import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import { Change, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, type Ledger, LedgerMiddleware, RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { EntryId, Ledger, LedgerMiddleware, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, type ControlAuthority, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
@@ -173,14 +173,24 @@ interface Broken {
   readonly how: "fails" | "dies";
 }
 
+/** A project that its own approved file set up: who opens it, and what the setup gave. */
+export interface SetUp {
+  readonly people: Record<"caller" | "alternate", typeof Sender.cases.command.Type>;
+  readonly access: Effect.Success<ReturnType<typeof Node.setUp>>;
+  readonly verify: ControlAuthority["verify"];
+}
+
 /** One project file with the reviewed pack mounted. Each `open` is a fresh runner on it, for one of two senders. */
 export const prepare = Effect.fnUntraced(function* (
   file: string,
   installed: Pack,
   initial: boolean,
   poll: Duration.Duration,
+  given?: SetUp,
 ) {
-  const { caller, alternate, device } = yield* mounted(file, installed, initial);
+  const { caller, alternate, device } = given
+    ? { ...given.people, device: undefined }
+    : yield* mounted(file, installed, initial);
   const people = { caller, alternate };
   const tree = Tree.layer({ project, computer: place, senders: [people.caller] });
   /** What the app's installer makes of a pack. */
@@ -190,7 +200,7 @@ export const prepare = Effect.fnUntraced(function* (
         const db = Sqlite.fromNodeSqlite(yield* database(file));
         return yield* installChanges(from, {
           repository,
-          relationships: [
+          relationships: given?.access.relationships ?? [
             {
               subject: "program:fabrika/changerequest",
               relation: "pusher",
@@ -258,7 +268,8 @@ export const prepare = Effect.fnUntraced(function* (
         programs: [program],
         versions: new Map([[program, version]]),
         senders,
-        authority,
+        authority: given ? { ...authority, verify: given.verify } : authority,
+        ...(given ? { access: given.access } : {}),
       },
       (host) => {
         trusted = host;
@@ -390,7 +401,7 @@ export const prepare = Effect.fnUntraced(function* (
       /** From now on nobody may use the room, though all stay members. */
       close: change({ _tag: "restricted", room: "team" }),
       /** Every member may use the closed room again. */
-      reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+      reopen: Effect.forEach(["reader", "user", "owner"], (relation) =>
         append(Permissions.STREAM, relation === "owner" ? "First" : "Write", {
           object: "room:team",
           relation,
@@ -453,8 +464,36 @@ export const prepare = Effect.fnUntraced(function* (
         pid,
       });
     });
+    /** Starts the program in a room under a name of its own, with nothing asked of it. */
+    const begin = (name: typeof Process.Name.Type, room: string) =>
+      runner
+        .start(
+          { name, room, id: Program.DeliveryId.make(name) },
+          {
+            name,
+            program,
+            version,
+            args: { repository: String(repository), branch: "work/" + name, target: "main" },
+          },
+        )
+        .pipe(
+          Effect.provide(Tree.layer({ project, computer: place, senders })),
+          Effect.provideService(Ledger, ledger),
+        );
+    /** Ends a process for good, by the line a member types. */
+    const kill = Effect.fnUntraced(function* (to: Parameters<typeof runner.submit>[0]) {
+      const { pid } = yield* Effect.flatMap(runner.whereis(to.name), Effect.fromOption);
+      return yield* runner.control(`kill @${to.name} --yes`, "prompt", {
+        action: "kill",
+        to: { ...to, pid },
+        local: Program.DeliveryId.make(crypto.randomUUID()),
+        confirmation: "confirmed",
+      });
+    });
     return {
       events,
+      begin,
+      kill,
       fall,
       rise,
       /** What the host tells this process about one of its requests. */

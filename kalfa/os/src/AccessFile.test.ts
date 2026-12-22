@@ -24,8 +24,12 @@ const read = (text: string) => Effect.result(readAccess(approve(text)));
 /** Each class of bad row: the changed rows, the row that must be named, and a word the message needs. */
 function faultsOf(rows: readonly Row[]) {
   const listed = rows.find(({ key }) => key.endsWith(".use"))?.key.slice(0, -4);
-  const after = (key: string, ...more: Row[]) => rows.flatMap((row) => (row.key === key ? [row, ...more] : [row]));
-  const more = (...texts: [string, string][]) => [...rows, ...texts.map(([key, text]) => ({ key, text }))];
+  const after = (key: string, ...more: Row[]) =>
+    rows.flatMap((row) => (row.key === key ? [row, ...more] : [row]));
+  const more = (...texts: [string, string][]) => [
+    ...rows,
+    ...texts.map(([key, text]) => ({ key, text })),
+  ];
   const room = (id: string, path: string): [string, string][] => [
     ["x", "[[access.rooms]]"],
     ["x.id", `id = "${id}"`],
@@ -37,7 +41,8 @@ function faultsOf(rows: readonly Row[]) {
     ["y.relation", `relation = "${relation}"`],
     ["y.object", `object = "${object}"`],
   ];
-  const push = (...texts: [string, string][]) => more(...texts).filter(({ key }) => key !== "relationships");
+  const push = (...texts: [string, string][]) =>
+    more(...texts).filter(({ key }) => key !== "relationships");
   const own = (list: string, value: string) => edit(rows, `${listed}.${list}`, value);
   const both = (rule: string): [string, string][] => [
     ...room("x", "/public/x"),
@@ -47,44 +52,128 @@ function faultsOf(rows: readonly Row[]) {
     ["x.kill", "kill = " + rule],
   ];
   const cases: Record<string, readonly [readonly Row[], string, RegExp]> = {
-    "two rooms with one id": [more(...room("r-0", "/public/x"), ["x.f", "follows = true"]), "x.id", /share this id/u],
-    "two rooms with one path": [more(...room("x", "/public/room0"), ["x.f", "follows = true"]), "x.path", /share this path/u],
-    "two roles with one id": [more(["z", "[[access.roles]]"], ["z.id", 'id = "r0"'], ["z.m", "members = []"]), "z.id", /share this id/u],
-    "a room above that is not there": [more(...room("x", "/public/none/x"), ["x.f", "follows = true"]), "x.path", /above/u],
-    "a path outside /public": [more(...room("x", "/users/b/x"), ["x.f", "follows = true"]), "x.path", /under \/public/u],
-    "a path that climbs": [more(...room("x", "/public/../bin"), ["x.f", "follows = true"]), "x.path", /under \/public/u],
+    "two rooms with one id": [
+      more(...room("r-0", "/public/x"), ["x.f", "follows = true"]),
+      "x.id",
+      /share this id/u,
+    ],
+    "two rooms with one path": [
+      more(...room("x", "/public/room0"), ["x.f", "follows = true"]),
+      "x.path",
+      /share this path/u,
+    ],
+    "two roles with one id": [
+      more(["z", "[[access.roles]]"], ["z.id", 'id = "r0"'], ["z.m", "members = []"]),
+      "z.id",
+      /share this id/u,
+    ],
+    "a room above that is not there": [
+      more(...room("x", "/public/none/x"), ["x.f", "follows = true"]),
+      "x.path",
+      /above/u,
+    ],
+    "a path outside /public": [
+      more(...room("x", "/users/b/x"), ["x.f", "follows = true"]),
+      "x.path",
+      /under \/public/u,
+    ],
+    "a path that climbs": [
+      more(...room("x", "/public/../bin"), ["x.f", "follows = true"]),
+      "x.path",
+      /under \/public/u,
+    ],
     "no list and no follows": [more(...room("x", "/public/x")), "x", /follows = true/u],
-    "a missing list": [more(...room("x", "/public/x"), ["x.read", "read = []"], ["x.write", "write = []"]), "x", /follows = true/u],
-    "a list beside follows": [more(...room("x", "/public/x"), ["x.f", "follows = true"], ["x.read", "read = []"]), "x", /follows = true/u],
-    "follows = false": [more(...room("x", "/public/x"), ["x.f", "follows = false"]), "x.f", /true/u],
-    "a misspelled follows": [more(...room("x", "/public/x"), ["x.f", "folows = true"]), "x.f", /no other keys/u],
+    "a missing list": [
+      more(...room("x", "/public/x"), ["x.read", "read = []"], ["x.write", "write = []"]),
+      "x",
+      /follows = true/u,
+    ],
+    "a list beside follows": [
+      more(...room("x", "/public/x"), ["x.f", "follows = true"], ["x.read", "read = []"]),
+      "x",
+      /follows = true/u,
+    ],
+    "follows = false": [
+      more(...room("x", "/public/x"), ["x.f", "follows = false"]),
+      "x.f",
+      /true/u,
+    ],
+    "a misspelled follows": [
+      more(...room("x", "/public/x"), ["x.f", "folows = true"]),
+      "x.f",
+      /no other keys/u,
+    ],
     "a control on a room that follows": [
-      more(...room("x", "/public/x"), ["x.f", "follows = true"], ["x.kill", 'kill = { everyone = "deny" }']),
+      more(
+        ...room("x", "/public/x"),
+        ["x.f", "follows = true"],
+        ["x.kill", 'kill = { everyone = "deny" }'],
+      ),
       "x.kill",
       /parent's controls/u,
     ],
-    "one name allowed and denied": [more(...both('{ allow = ["human:b"], deny = ["human:b"] }')), "x.kill", /both allowed and denied/u],
-    "a control for a role that is not there": [more(...both('{ deny = ["role:none"] }')), "x.kill", /role is not in the file/u],
+    "one name allowed and denied": [
+      more(...both('{ allow = ["human:b"], deny = ["human:b"] }')),
+      "x.kill",
+      /both allowed and denied/u,
+    ],
+    "a control for a role that is not there": [
+      more(...both('{ deny = ["role:none"] }')),
+      "x.kill",
+      /role is not in the file/u,
+    ],
     "a misspelled everyone": [more(...both('{ everyon = "deny" }')), "x.kill", /no other keys/u],
-    "a misspelled table": [after("repository", { key: "x", text: "room = []" }), "x", /no other keys/u],
-    "a misspelled control": [after("controls.kill", { key: "x", text: 'kil = "deny"' }), "x", /no other keys/u],
-    "a program that is no path": [push(...right("program:changerequest", "pusher", `branches:${repository}/work/**`)), "y", /right/u],
+    "a misspelled table": [
+      after("repository", { key: "x", text: "room = []" }),
+      "x",
+      /no other keys/u,
+    ],
+    "a misspelled control": [
+      after("controls.kill", { key: "x", text: 'kil = "deny"' }),
+      "x",
+      /no other keys/u,
+    ],
+    "a program that is no path": [
+      push(...right("program:changerequest", "pusher", `branches:${repository}/work/**`)),
+      "y",
+      /right/u,
+    ],
     "another repository's branches": [
       push(...right("program:fabrika/changerequest", "pusher", "branches:other/shop/work/**")),
       "y",
       /right/u,
     ],
-    "another repository's queue": [push(...right("program:fabrika/deliver", "queuer", "queue:other/shop")), "y", /right/u],
-    "a right nobody knows": [push(...right("program:fabrika/deliver", "owner", `queue:${repository}`)), "y", /right/u],
+    "another repository's queue": [
+      push(...right("program:fabrika/deliver", "queuer", "queue:other/shop")),
+      "y",
+      /right/u,
+    ],
+    "a right nobody knows": [
+      push(...right("program:fabrika/deliver", "owner", `queue:${repository}`)),
+      "y",
+      /right/u,
+    ],
   };
   for (const key of ["repository", "relationships", "controls.kill"])
-    cases["no " + key] = [edit(rows, key), key === "controls.kill" ? "controls" : "access", /every key/u];
+    cases["no " + key] = [
+      edit(rows, key),
+      key === "controls.kill" ? "controls" : "access",
+      /every key/u,
+    ];
   cases["no roles"] = [rows.filter(({ key }) => !key.startsWith("role")), "access", /every key/u];
   cases["no rooms"] = [rows.filter(({ key }) => !key.startsWith("room")), "access", /every key/u];
   if (listed) {
     cases["a misspelled use"] = [own("use", "uses = []"), listed + ".use", /no other keys/u];
-    cases["a role that is not there"] = [own("read", 'read = ["role:none"]'), listed + ".read", /role is not in the file/u];
-    cases["a name with no kind"] = [own("write", 'write = ["b"]'), listed + ".write", /human:<id>/u];
+    cases["a role that is not there"] = [
+      own("read", 'read = ["role:none"]'),
+      listed + ".read",
+      /role is not in the file/u,
+    ];
+    cases["a name with no kind"] = [
+      own("write", 'write = ["b"]'),
+      listed + ".write",
+      /human:<id>/u,
+    ];
   }
   return cases;
 }
@@ -123,7 +212,12 @@ it.effect.prop(
   ({ world }) =>
     Effect.gen(function* () {
       const file = approve(textOf(rowsOf(planOf(world), people)));
-      for (const text of [file.text + " ", file.text.slice(1), "", file.text.replace("acme", "acmd")]) {
+      for (const text of [
+        file.text + " ",
+        file.text.slice(1),
+        "",
+        file.text.replace("acme", "acmd"),
+      ]) {
         const refused = yield* Effect.flip(readAccess({ ...file, text }));
         expect(refused._tag).toBe("ProjectRefused");
       }

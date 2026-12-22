@@ -130,14 +130,14 @@ A project keeps its repository for good. The start file and the rows of `kalfa.t
 
 The table `[access]` names every room under `/public` and every right in it.
 
-| Row                      | What it says                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repository`             | The one repository the project works on                                                                                                                                                                              |
-| `roles`                  | Groups of people and agents: an `id`, and `members` as `human:<id>` or `agent:<id>`                                                                                                                                 |
-| `controls`               | Whether people who may read and use a room may `pause`, `resume`, `stop` and `kill` its jobs                                                                                                                        |
-| `[[access.rooms]]`       | One room: an `id` that never changes, a `path` whose last name may change, and either `follows = true` or the lists `read`, `write` and `use`. A list holds `human:<id>`, `agent:<id>` and `role:<id>`              |
-| A control in a room      | That room's own rule, as `kill = { everyone = "deny", allow = ["human:b"], deny = ["agent:scout"] }`. `everyone` replaces the project's rule. Then the roles count, where an allow wins, and a rule for one name wins |
-| `[[access.relationships]]` | A program's right to push branches or to queue changes, with `subject`, `relation` and `object`                                                                                                                     |
+| Row                        | What it says                                                                                                                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository`               | The one repository the project works on                                                                                                                                                                               |
+| `roles`                    | Groups of people and agents: an `id`, and `members` as `human:<id>` or `agent:<id>`                                                                                                                                   |
+| `controls`                 | Whether people who may read and use a room may `pause`, `resume`, `stop` and `kill` its jobs                                                                                                                          |
+| `[[access.rooms]]`         | One room: an `id` that never changes, a `path` whose last name may change, and either `follows = true` or the lists `read`, `write` and `use`. A list holds `human:<id>`, `agent:<id>` and `role:<id>`                |
+| A control in a room        | That room's own rule, as `kill = { everyone = "deny", allow = ["human:b"], deny = ["agent:scout"] }`. `everyone` replaces the project's rule. Then the roles count, where an allow wins, and a rule for one name wins |
+| `[[access.relationships]]` | A program's right to push branches or to queue changes, with `subject`, `relation` and `object`                                                                                                                       |
 
 - A room that follows its parent has the parent's people and controls. Under `/public` that is every member.
 - The person whose command key runs the project owns every room, and always has read, write and use there. Only the project's own person can use a room with empty lists.

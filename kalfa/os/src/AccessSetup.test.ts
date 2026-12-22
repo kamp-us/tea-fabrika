@@ -49,7 +49,12 @@ const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0]) {
       sender = f.host,
     } = {},
   ) =>
-    applyAccess(ledger, { file: approve(text, n), project: f.project, sender, installed: programs });
+    applyAccess(ledger, {
+      file: approve(text, n),
+      project: f.project,
+      sender,
+      installed: programs,
+    });
   /** Every row of every stream, in order. */
   const held = Effect.gen(function* () {
     const rows = [];
@@ -97,7 +102,10 @@ it.effect.prop(
       const f = yield* lab({ ...draw, order: true });
       const plan = planOf({
         ...world,
-        rooms: [...world.rooms.slice(0, 2), { ...world.rooms[0]!, under: 0, follows: false, on: "none" }],
+        rooms: [
+          ...world.rooms.slice(0, 2),
+          { ...world.rooms[0]!, under: 0, follows: false, on: "none" },
+        ],
       });
       const at = plan.rooms.length - 1;
       const rows = rowsOf(plan, f.people);
@@ -117,7 +125,8 @@ it.effect.prop(
       });
       const path = pathOf(plan, at);
       const key = "room" + at;
-      const drop = (which: string) => rows.filter((row) => row.key !== which && !row.key.startsWith(which + "."));
+      const drop = (which: string) =>
+        rows.filter((row) => row.key !== which && !row.key.startsWith(which + "."));
       yield* refused("removed", drop(key), undefined, [path, "keep its row and empty its lists"]);
       const follows = drop(key).concat(
         { key, text: "[[access.rooms]]" },
@@ -148,9 +157,12 @@ it.effect.prop(
             { key: "y.object", text: `object = "branches:${repository}/work/**"` },
           );
       yield* refused("a program nobody installed", right("other"), "y.subject", ["program"]);
-      yield* refused("another repository", edit(rows, "repository", 'repository = "acme/other"'), undefined, [
-        lines.otherRepository(repository, "acme/other"),
-      ]);
+      yield* refused(
+        "another repository",
+        edit(rows, "repository", 'repository = "acme/other"'),
+        undefined,
+        [lines.otherRepository(repository, "acme/other")],
+      );
       yield* refused("somebody who is no member's key", rows, undefined, [], {
         n: 2,
         sender: { ...f.host, key: f.device.key },
@@ -203,21 +215,30 @@ const good = (plan: Plan, { what, next }: typeof Step.Type): Plan => {
       rooms: plan.rooms.map((room) => {
         const row = plan.rooms.flatMap(({ parent }, i) => (parent === room.parent ? [i] : []));
         const i = plan.rooms.indexOf(room);
-        return { ...room, name: names[row[(row.indexOf(i) + 1) % row.length]!]! + (row.length === 1 ? "x" : "") };
+        return {
+          ...room,
+          name: names[row[(row.indexOf(i) + 1) % row.length]!]! + (row.length === 1 ? "x" : ""),
+        };
       }),
     };
   }
   if (what === "adds")
     return {
       ...plan,
-      rooms: plan.rooms.concat({ ...other.rooms[0]!, id: "n" + plan.rooms.length, name: "n" + plan.rooms.length }),
+      rooms: plan.rooms.concat({
+        ...other.rooms[0]!,
+        id: "n" + plan.rooms.length,
+        name: "n" + plan.rooms.length,
+      }),
     };
   if (what === "lists" || what === "opens")
     return {
       ...plan,
       rooms: plan.rooms.map((room, i) => {
         const { lists: drawn, rules } = other.rooms[i % other.rooms.length]!;
-        return (what === "lists" && !room.lists) || !drawn ? room : { ...room, lists: drawn, rules };
+        return (what === "lists" && !room.lists) || !drawn
+          ? room
+          : { ...room, lists: drawn, rules };
       }),
     };
   return plan;
@@ -236,7 +257,8 @@ it.effect.prop(
       const f = yield* lab({ ...draw, order: true });
       // A grant and a role that were there before the first file, and that it does not name.
       yield* f.add("public", "r-0", "before", "own");
-      for (const relation of ["reader", "writer", "user"]) yield* f.fact("room:r-0", relation, f.me);
+      for (const relation of ["reader", "writer", "user"])
+        yield* f.fact("room:r-0", relation, f.me);
       yield* f.fact("role:old", "owner", f.me, "First");
       yield* f.fact("role:old", "member", f.them);
       yield* f.fact("room:r-0", "useRole", "role:old");
@@ -267,7 +289,11 @@ it.effect.prop(
           const bad =
             step.what === "removes"
               ? rows.filter(({ key }) => key !== last && !key.startsWith(last + "."))
-              : edit(rows, last + (step.what === "moves" ? ".path" : ".id"), step.what === "moves" ? 'path = "/public/a/b"' : 'id = "a b"');
+              : edit(
+                  rows,
+                  last + (step.what === "moves" ? ".path" : ".id"),
+                  step.what === "moves" ? 'path = "/public/a/b"' : 'id = "a b"',
+                );
           expect(refusal(yield* Effect.result(f.apply(textOf(bad), { n: ++n })))).not.toBe("taken");
           expect(yield* f.held).toEqual(before);
         } else {
@@ -321,7 +347,9 @@ it.effect.prop(
       const cuts = new Set<string>();
       for (const replacing of [false, true]) {
         const old = planOf(first);
-        const plan = replacing ? good(good(old, { what: "lists", next }), { what: "roles", next }) : old;
+        const plan = replacing
+          ? good(good(old, { what: "lists", next }), { what: "roles", next })
+          : old;
         const text = textOf(rowsOf(plan, { b: "b", helper: "h" }));
         for (let at = -1, done = false; !done; at++) {
           const f = yield* lab({ ...draw, order: replacing });
@@ -360,7 +388,11 @@ it.effect.prop(
       const text = textOf(rowsOf(planOf(world), f.people));
       const first = yield* f.apply(text);
       expect(first.outdated).toEqual([]);
-      const updated = [installed[0], program("worker", version("b")), program("next", version("b"))];
+      const updated = [
+        installed[0],
+        program("worker", version("b")),
+        program("next", version("b")),
+      ];
       const second = yield* f.apply(text, { programs: updated });
       expect(second.outdated).toEqual(["/packs/sample/worker"]);
       const { entries } = yield* (yield* f.browser()).open("/packs/sample");
@@ -372,7 +404,10 @@ it.effect.prop(
       yield* f.apply(text, { programs: updated });
       expect(yield* f.held).toEqual(before);
       for (const taken of [
-        [installed[0], { ...program("worker", "room"), entry: { kind: "room", name: "worker", id: "w" } }],
+        [
+          installed[0],
+          { ...program("worker", "room"), entry: { kind: "room", name: "worker", id: "w" } },
+        ],
         [{ ...installed[0], entry: { ...installed[0].entry, id: "pack-other" } }],
         [installed[0], { ...program("late", version("c")), parent: "nowhere" }],
         [installed[0], program("late", "no version")],
@@ -393,7 +428,14 @@ it.effect.prop(
       const plan = planOf({
         ...world,
         rooms: [
-          { ...world.rooms[0]!, follows: false, read: ["b", "ghost"], write: ["b"], use: ["helper"], on: "none" },
+          {
+            ...world.rooms[0]!,
+            follows: false,
+            read: ["b", "ghost"],
+            write: ["b"],
+            use: ["helper"],
+            on: "none",
+          },
           { ...world.rooms[0]!, under: 0, follows: true },
         ],
         roles: [["b"], []],
@@ -402,23 +444,32 @@ it.effect.prop(
       const agent = "agent:" + f.people.helper;
       const first = yield* f.apply(textOf(rowsOf(plan, f.people)));
       expect(first.changed).toEqual([
-        { path: "/public/room0", read: [me, f.them, "human:ghost"], write: [me, f.them], use: [me, agent] },
+        {
+          path: "/public/room0",
+          read: [me, f.them, "human:ghost"],
+          write: [me, f.them],
+          use: [me, agent],
+        },
         { path: "/public/room1", read: "everyone", write: "everyone", use: "everyone" },
       ]);
       expect(first.waiting).toEqual(expect.arrayContaining(["human:ghost"]));
       expect(first.waiting).not.toContain(f.them);
       // An agent whose person is not in the list can do nothing there.
-      expect(first.idle).toEqual([
-        { path: "/public/room0", list: "use", agent, person: f.them },
-      ]);
+      expect(first.idle).toEqual([{ path: "/public/room0", list: "use", agent, person: f.them }]);
       const empty = {
         ...plan,
         rooms: [{ ...plan.rooms[0]!, lists: { read: [], write: [], use: [] } }, plan.rooms[1]!],
       };
       const second = yield* f.apply(textOf(rowsOf(empty, f.people)), { n: 2 });
-      expect(second.changed).toEqual([{ path: "/public/room0", read: [me], write: [me], use: [me] }]);
+      expect(second.changed).toEqual([
+        { path: "/public/room0", read: [me], write: [me], use: [me] },
+      ]);
       expect(yield* f.seen(empty)).toEqual(modeled(empty));
-      for (const list of lists) expect(["b", "helper"].map((who) => may(empty, who as Caller, 0, list))).toEqual([false, false]);
+      for (const list of lists)
+        expect(["b", "helper"].map((who) => may(empty, who as Caller, 0, list))).toEqual([
+          false,
+          false,
+        ]);
       expect((yield* f.apply(textOf(rowsOf(empty, f.people)), { n: 2 })).changed).toEqual([]);
     }),
   depth,

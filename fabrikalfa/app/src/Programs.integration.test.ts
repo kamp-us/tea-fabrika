@@ -2,6 +2,7 @@
 // real Git folder, and finds the same process again after a kill. Fixed: it is one path through one installation. The
 // refusals and a second project are in kalfa/os, ProjectComputer.integration.test.ts.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { copyFile, cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -93,17 +94,27 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
     const give = (name: string, text: string) => writeFile(join(home, name), text, { mode: 0o600 });
     await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
     // L9 with the setting the pack's host really reads: which jobs a commit must pass has no default.
-    await give("kalfa.toml", '[access]\nrepository = "sample/one"\n');
-    await step(home, "project configure start.fab kalfa.toml");
+    const access = [
+      "[access]",
+      'repository = "sample/one"',
+      "roles = []",
+      "rooms = []",
+      "relationships = []",
+      "[access.controls]",
+      ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
+      "",
+    ].join("\n");
+    const configure = async (text: string) => {
+      await give("kalfa.toml", text);
+      const digest = createHash("sha256").update(text).digest("hex");
+      await step(home, `project configure start.fab kalfa.toml ${"c".repeat(40)} ${digest}`);
+    };
+    await configure(access);
     const early = open(home, "project serve invitation.json answer.json members.json");
     const stopped = await early.next();
     expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
     expect(await early.ended).toBe(1);
-    await give(
-      "kalfa.toml",
-      '[access]\nrepository = "sample/one"\n[ci.jobs]\nlint = { counts = true }\n',
-    );
-    await step(home, "project configure start.fab kalfa.toml");
+    await configure(access + "[ci.jobs]\nlint = { counts = true }\n");
     const first = open(home, "project serve invitation.json answer.json members.json");
     const started = await first.next();
     expect(started).toEqual({

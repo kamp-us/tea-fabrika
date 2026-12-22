@@ -8,7 +8,8 @@ import { Door } from "@kalfa/kernel";
 import { EntryId, Ledger, LedgerMiddleware, type NewEntry, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { type Array as Arrays, Context, Effect, Result, Schema, Stream } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { type Array as Arrays, Context, Effect, Option, Result, Schema, Stream } from "effect";
 
 import {
   actions,
@@ -25,9 +26,11 @@ import {
 } from "./AccessFile.test-support.ts";
 import type { Applied } from "./AccessSetup.ts";
 import { approvals } from "./Control.test-support.ts";
-import { Tree } from "./index.ts";
+import { SendDoor, Tree } from "./index.ts";
 import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { Computer, openWith, type ProjectHost, setUp } from "./node.ts";
+import { native, source, version } from "./Pack.test-support.ts";
+import { prepare, withoutActions } from "./Project.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
 
 const draw = { id: draws.id, word: draws.word };
@@ -71,8 +74,8 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
   });
   yield* Effect.scoped(open([f.host]));
   yield* seed(file, f.ledger);
-  const set = (text: string, n = 1) =>
-    setUp({ file, computer, sender: f.host, approved: approve(text, n), installed: [] });
+  const set = (text: string, n = 1, installed: Parameters<typeof setUp>[0]["installed"] = []) =>
+    setUp({ file, computer, sender: f.host, approved: approve(text, n), installed });
   const chains: Record<Caller, Arrays.NonEmptyReadonlyArray<Sender>> = {
     a: [f.host],
     b: [f.guest],
@@ -96,7 +99,13 @@ it.effect.prop(
       const plan = planOf({
         ...world,
         rooms: [
-          { ...world.rooms[0]!, follows: false, read: ["b", "helper"], use: ["b", "helper"], on: "kill" },
+          {
+            ...world.rooms[0]!,
+            follows: false,
+            read: ["b", "helper"],
+            use: ["b", "helper"],
+            on: "kill",
+          },
           ...world.rooms.slice(1, 3),
         ],
       });
@@ -112,7 +121,12 @@ it.effect.prop(
                 .start({ name, room, id: delivery(name) }, { name, program: job })
                 .pipe(Effect.provideService(Door, door));
               const { id, pid } = started(answer);
-              found.push({ who, at, part, to: { name, room, id, pid, computer: f.computer.place } });
+              found.push({
+                who,
+                at,
+                part,
+                to: { name, room, id, pid, computer: f.computer.place },
+              });
             }
         return found;
       }).pipe(Effect.scoped);
@@ -122,9 +136,10 @@ it.effect.prop(
           const { runner, tree } = yield* f.open(f.chains[who], access);
           for (const [at, { id }] of plan.rooms.entries())
             for (const list of lists)
-              expect(Result.isSuccess(yield* Effect.result(tree.check(id, list))), `${who} ${id} ${list}`).toBe(
-                may(plan, who, at, list),
-              );
+              expect(
+                Result.isSuccess(yield* Effect.result(tree.check(id, list))),
+                `${who} ${id} ${list}`,
+              ).toBe(may(plan, who, at, list));
           for (const { at, part, to } of jobs.filter((one) => one.who === who)) {
             // The process has another pid since this open.
             const { pid } = yield* Effect.flatMap(runner.whereis(to.name), Effect.fromOption);
@@ -132,7 +147,12 @@ it.effect.prop(
             for (const action of actions) {
               if ((action === "kill") !== (part === "killed")) continue;
               const local = delivery(to.name + "-" + action);
-              const ending = { to: target, local, action: action as "stop" | "kill", confirmation: "c" + local };
+              const ending = {
+                to: target,
+                local,
+                action: action as "stop" | "kill",
+                confirmation: "c" + local,
+              };
               f.book.approve(ending, f.chains[who]);
               const outcome =
                 action === "pause" || action === "resume"
@@ -169,15 +189,26 @@ it.effect.prop(
       const { digest, revision } = approve(text, 7);
       const added = (id: string) => ({
         type: "changed",
-        body: { _tag: "added", parent: "public", entry: { kind: "room", id, name: id }, access: "own" },
+        body: {
+          _tag: "added",
+          parent: "public",
+          entry: { kind: "room", id, name: id },
+          access: "own",
+        },
       });
       const entries: readonly (readonly [string, (id: string) => NewEntry])[] = [
         [Tree.stream, added],
         [
           Permissions.STREAM,
-          () => ({ type: "Write", body: { object: "room:r-0", relation: "user", subject: "human:other" } }),
+          () => ({
+            type: "Write",
+            body: { object: "room:r-0", relation: "user", subject: "human:other" },
+          }),
         ],
-        ["os/access", () => ({ type: "approved", body: { revision, digest, repository: "acme/shop" } })],
+        [
+          "os/access",
+          () => ({ type: "approved", body: { revision, digest, repository: "acme/shop" } }),
+        ],
       ];
       const tree = { project: f.project, sentAt: 1 };
       const stamped = Effect.fnUntraced(function* (
@@ -200,16 +231,30 @@ it.effect.prop(
           const own = yield* stamped([f.host], entry);
           const bad: Record<string, readonly [Ledger["Service"], NewEntry]> = {
             "the runner": [agentLedger, { ...entry, metadata: { tree } }],
-            "the runner's stamp": [ledger, yield* stamped([f.host], entry, { writer: { _tag: "runner" } })],
-            "a client's stamp": [ledger, yield* stamped([f.host], entry, { writer: { _tag: "client" } })],
+            "the runner's stamp": [
+              ledger,
+              yield* stamped([f.host], entry, { writer: { _tag: "runner" } }),
+            ],
+            "a client's stamp": [
+              ledger,
+              yield* stamped([f.host], entry, { writer: { _tag: "client" } }),
+            ],
             "another member": [ledger, yield* stamped([f.guest], entry)],
             "an agent": [ledger, yield* stamped([f.helper], entry)],
-            "the installer with another behind it": [ledger, yield* stamped([f.host, f.guest], entry)],
+            "the installer with another behind it": [
+              ledger,
+              yield* stamped([f.host, f.guest], entry),
+            ],
             "no sender": [ledger, { ...entry, metadata: { tree } }],
             "no project": [ledger, yield* stamped([f.host], entry, {}, null)],
             "another project": [
               ledger,
-              yield* stamped([f.host], entry, {}, { ...tree, project: ProjectId.make(f.project + "x") }),
+              yield* stamped(
+                [f.host],
+                entry,
+                {},
+                { ...tree, project: ProjectId.make(f.project + "x") },
+              ),
             ],
             "another shape": [ledger, { ...own, type: "other" }],
           };
@@ -253,7 +298,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(drawn);
       const texts = [first, next].map((world) =>
-        textOf(rowsOf(planOf({ ...world, rooms: [{ ...first.rooms[0]!, follows: false }] }), f.people)),
+        textOf(
+          rowsOf(planOf({ ...world, rooms: [{ ...first.rooms[0]!, follows: false }] }), f.people),
+        ),
       );
       const refused = Effect.fnUntraced(function* (access?: Applied) {
         let ran = false;
@@ -297,6 +344,104 @@ it.effect.prop(
       yield* refused(theirs);
       // SAFETY: a copy is what a caller past the types would hand in. The host must tell it from the real one.
       yield* refused({ ...back } as Applied);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  { ...depth, timeout: 60_000 },
+);
+
+it.effect.prop(
+  "F8 property: after an update the project opens, nobody starts a name that holds the older version, and its job waits for it",
+  { world: worlds, ...draw },
+  ({ world, ...drawn }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(drawn);
+      const text = textOf(rowsOf(planOf(world), f.people));
+      const calls: unknown[] = [];
+      const door = SendDoor.bound(f.project, f.computer.place, [f.host]);
+      /** A kalfa that holds this version of the pack: its setup, and the host it opens. */
+      const build = Effect.fnUntraced(function* (n: number) {
+        const files = [native("worker", source("worker", "v" + n, calls), version(n))];
+        const ready = yield* prepare(
+          { packs: [{ name: "sample", files }], install: () => Effect.succeed(Context.empty()) },
+          { restart: ProcessLedger.restartAfter([10]) },
+        );
+        const access = yield* f.set(text, 1, ready.changes);
+        const open = Effect.gen(function* () {
+          let ledger: Ledger["Service"] | undefined;
+          const { installation } = ready;
+          const runner = yield* openWith(
+            {
+              file: f.file,
+              computer: f.computer,
+              access,
+              programs: [],
+              senders: [f.host],
+              startup: { installation, grants: withoutActions },
+            },
+            (host) => {
+              ledger = host.ledger;
+              return Effect.succeed(Context.empty());
+            },
+          );
+          const packs = new Map([["sample", installation.packs[0]!]]);
+          const prompt = yield* runner.fabsh({ packs }).prompt("/public");
+          return { runner, prompt, ledger: ledger! };
+        });
+        return { outdated: access.outdated, open };
+      });
+      const line = "from /packs/sample use worker";
+      const rowsOfJob = (ledger: Ledger["Service"], name: string) =>
+        Stream.runCollect(ledger.read("processes/" + name, Revision.make(0)));
+
+      const old = yield* build(1);
+      expect(old.outdated).toEqual([]);
+      const { job: made, rows } = yield* Effect.gen(function* () {
+        const { runner, prompt, ledger } = yield* old.open;
+        expect((yield* prompt.line(line))._tag).toBe("local");
+        expect((yield* prompt.line("worker as one"))._tag).toBe("accepted");
+        const [sent] = yield* runner.find();
+        const step = yield* Effect.repeat(runner.step(sent!.send), { until: (value) => !!value });
+        if (step?.result._tag !== "started") return yield* Effect.die("not started");
+        const { to } = step.result;
+        yield* Effect.repeat(runner.whereis(to.name), { until: Option.isSome });
+        return { job: to, rows: yield* rowsOfJob(ledger, to.name) };
+      }).pipe(Effect.provideService(SendDoor, door), Effect.scoped);
+      expect(calls).toContainEqual(["init", "v1"]);
+      calls.length = 0;
+
+      const next = yield* build(2);
+      expect(next.outdated).toEqual(["/packs/sample/worker"]);
+      yield* Effect.gen(function* () {
+        const { runner, prompt, ledger } = yield* next.open;
+        const before = yield* runner.find();
+        const refused = {
+          _tag: "refused",
+          fault: { code: "unknown-program", explanation: "This program is unavailable." },
+        };
+        expect(yield* prompt.line(line)).toMatchObject(refused);
+        expect(yield* prompt.line("worker as two")).toMatchObject(refused);
+        expect(yield* runner.find()).toEqual(before);
+        // The job keeps every saved row and gets none. It is not live, since this build has another version.
+        expect(yield* runner.whereis(made.name)).toEqual(Option.none());
+        expect(yield* rowsOfJob(ledger, made.name)).toEqual(rows);
+        expect(calls).toEqual([]);
+        // The start file does not read the tree, so it starts the version this build has.
+        const [report] = yield* runner.startup!.deploySource(line + "\nsummon worker as three\n");
+        expect(report).toMatchObject({
+          name: "three",
+          status: "started",
+          actual: { version: version(2) },
+        });
+      }).pipe(Effect.provideService(SendDoor, door), Effect.scoped);
+      calls.length = 0;
+
+      // Back to the older build: the same job is there again.
+      const back = yield* build(1);
+      expect(back.outdated).toEqual([]);
+      yield* Effect.gen(function* () {
+        const { runner } = yield* back.open;
+        const found = yield* runner.whereis(made.name);
+        expect(Option.map(found, ({ id }) => id)).toEqual(Option.some(made.id));
+      }).pipe(Effect.provideService(SendDoor, door), Effect.scoped);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },
 );
