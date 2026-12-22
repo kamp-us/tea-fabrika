@@ -595,6 +595,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
             const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
             if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
+            // A role nobody fills is the project's process of that name, so the start file must have a line for it.
+            const roles = (script?.contract.uses ?? []).flatMap((use) =>
+              use.choice._tag !== "outstanding" ||
+              "need" in use ||
+              lent.some(({ role }) => role === use.role)
+                ? []
+                : [Process.Name.make(use.role)],
+            );
+            const lacking = roles.length ? yield* admission.rooms!.unsupplied(roles) : undefined;
+            if (lacking) {
+              yield* tree.check(read.room, "use");
+              return refuse("service", node.range, "TODO " + lacking.why + lacking.name);
+            }
             message = {
               ...call,
               start: bindings ? Object.assign({}, started, { bindings }) : started,
