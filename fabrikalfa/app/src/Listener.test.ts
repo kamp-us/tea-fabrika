@@ -15,6 +15,7 @@ import {
   defects,
   gated,
   KINDS,
+  LARGEST,
   localHost,
   pick,
   readErrors,
@@ -32,7 +33,7 @@ const check = (fast: number, full: number) => ({
 const LIMIT = 30_000;
 const values: Pick<Values, "readTimeout" | "answerBytes"> = {
   readTimeout: Setting.DurationText.make("30 seconds"),
-  answerBytes: 198_000,
+  answerBytes: LARGEST,
 };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const checks = { subject: { _tag: "checks", repository: REPO, commit: COMMIT } } as const;
