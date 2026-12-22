@@ -5,7 +5,7 @@ import { Check, RefRule, RefRuleSettings, type RepositoryPath } from "@kalfa/cod
 import type { RefRules } from "@kalfa/codehost/local";
 import { SettingGroup } from "@kalfa/config";
 import * as Ref from "@kalfa/git/Ref";
-import { BranchSettings, ciPaths } from "@kalfa/os";
+import { BranchSettings, ciPaths, TurnSettings } from "@kalfa/os";
 import { Array as Arr, Effect, Equal, Option, Schema } from "effect";
 
 const file = ".kalfa/kalfa.toml";
@@ -26,6 +26,8 @@ export interface ProjectRows {
   readonly commands: Commands;
   /** The rule of each target branch. */
   readonly rules: ReadonlyMap<Ref.BranchName, RefRule.RefRule>;
+  /** The dollars one job may spend on paid turns before its person is asked. At zero no paid turn starts. */
+  readonly budget: number;
 }
 
 const group = SettingGroup.make(
@@ -34,6 +36,7 @@ const group = SettingGroup.make(
   Builds.commands,
   RefRuleSettings.rules,
   BranchSettings.ci,
+  TurnSettings.budget,
 );
 
 /** Reads the project's file in this folder. A job without a command, or a command without a job, is refused. */
@@ -67,7 +70,7 @@ export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: st
       RefRuleSettings.toRule(table, terms),
     ]),
   );
-  return { required, commands, rules } satisfies ProjectRows;
+  return { required, commands, rules, budget: values.budget } satisfies ProjectRows;
 });
 
 /** Stops on a build host that runs something else than the file says, and names the jobs it is about. */

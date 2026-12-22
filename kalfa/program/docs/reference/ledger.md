@@ -167,6 +167,11 @@ a restored or newly started process inherits. A step that links during replay ca
 for the local pid to be ready before writing inbox messages. It stops when the life ends, loses its
 journal or leaves scope.
 
+Several registries can share one Ledger. `ProcessLedger.recover` takes back only the starts of its own `place`. With a
+`root`, it also leaves the starts that have no parent, and the children of every start it leaves, since another registry
+started those. It writes nothing about them. `ProcessLedger.foreignStarts` gives their ids. A child and a parent of two
+places stop the recovery, as other damaged history does.
+
 A monitor or link sees the live pid just before its operation in Ledger order. A stale observation or
 a name without a live pid gives `noproc`. A monitor keeps its ref across retries and watcher restarts.
 A new registration inherits no watches. A link joins two pids until either unlinks or ends. Only

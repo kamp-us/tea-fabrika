@@ -17,6 +17,7 @@ import { routing } from "./Routing.ts";
 import { Operation } from "./RoutingLedger.ts";
 import { known, startLines, startsHost, unknown } from "./ScriptStarts.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
+import { underRoot } from "./StartOwner.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -166,6 +167,44 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "W4 every start from a prompt is under the project's root: the room, a program, a script and its step, a start again after a stop, and a reopen",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* startsHost(draw);
+      const owner = { place: f.computer, root: f.root };
+      const name = "a" + draw.id;
+      const action = draw.order ? "stop" : "kill";
+      const tab = yield* screen(f, f.p.fabsh(f.options), "/public", true, 30);
+      yield* submit(tab, f.use, "plain as empty", "task as " + name);
+      yield* f.decided(2);
+      const first = yield* f.job(name);
+      yield* tab.wake();
+      yield* printed(tab, 2);
+      yield* submit(tab, `${action} @${name}`);
+      yield* shows(tab, (last) => last.includes(`? Tab  ${action} @${name} --yes`));
+      yield* tab.send(key("tab"), enter);
+      yield* f.released(first);
+      yield* submit(tab, "task as " + name);
+      yield* f.decided(3);
+      const second = yield* f.job(name);
+      expect(second.id).not.toBe(first.id);
+      yield* close(tab);
+      const starts = yield* underRoot(f.ledger, owner);
+      const names = starts.map((start) => start.process);
+      expect(starts[0]!.process).toMatch(/^rooms\//u);
+      expect(names.filter((found) => found === first.name)).toHaveLength(2);
+      expect(names).toContain("flow/" + first.id + "/0");
+      expect(names).toContain("flow/" + second.id + "/0");
+      const again = yield* f.reopen;
+      for (const start of starts.filter(({ id }) => id === second.id || id === starts[0]!.id))
+        expect(Option.getOrUndefined(yield* again.whereis(start.process))?.id).toBe(start.id);
+      expect(yield* underRoot(f.ledger, owner)).toEqual(starts);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+it.effect.prop(
   "F9 the printed total is what the job sends when one turn is heard twice",
   draws,
   (draw) =>
@@ -231,7 +270,11 @@ it.effect.prop(
       yield* tab.wake();
       yield* draft(tab);
       expect(startLines(tab.log)).toEqual([]);
-      const before = (yield* history(f.ledger)).length;
+      // A joined prompt also saves how far it has read each job. Nothing else may be written.
+      const saved = Effect.map(history(f.ledger), (rows) =>
+        rows.filter(({ stream }) => !stream.startsWith("os/follows/")),
+      );
+      const before = yield* saved;
 
       f.controls.hidden = false;
       yield* tab.wake();
@@ -248,7 +291,7 @@ it.effect.prop(
         known("job", f.repeated),
         known("lost", 1),
       ]);
-      expect(yield* history(f.ledger)).toHaveLength(before);
+      expect(yield* saved).toEqual(before);
       expect(f.calls).toEqual(["retry"]);
     }).pipe(Effect.scoped),
   slow,
