@@ -16,6 +16,7 @@ import {
   type ControlFailed,
   type TreeRefused,
 } from "@kalfa/kernel";
+import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -23,6 +24,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import type { Binding as JobBinding } from "./Confirmation.ts";
+import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
@@ -259,6 +261,11 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
+  /** Read something for the sender of this work, once they may do it. */
+  readonly look?: <A>(
+    work: Work,
+    read: (tx: Transaction) => A,
+  ) => Effect.Effect<A, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly starts?: ReadStarts<SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
@@ -577,6 +584,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         }
         let message: Schema.Json;
         let to: To | undefined;
+        /** Why a program this line's `with` chose has no answer for a default the line leaves out. */
+        let unanswerable: ((tx: Transaction) => Fault | undefined) | undefined;
         if (call._tag === "input" && actor) {
           if (actor.registration.split("/").at(-1) !== actor.declaration.name)
             return refuse("declaration", node.range);
@@ -595,6 +604,26 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
             const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
             if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
+            const line = node._tag === "summon" ? node.start : node;
+            if (script && "bindings" in line && line.bindings) {
+              const { args } = call.start;
+              const pairs = line.bindings;
+              unanswerable = (tx) => {
+                for (const { field, value } of pairs) {
+                  const { text } = value;
+                  const why = unaccepted(
+                    tx,
+                    script.contract.uses,
+                    args,
+                    field.text,
+                    text,
+                    endpoints.get(text)!,
+                  );
+                  if (why) return faultOf("binding", value.range, why);
+                }
+                return undefined;
+              };
+            }
             message = {
               ...call,
               start: bindings ? Object.assign({}, started, { bindings }) : started,
@@ -632,6 +661,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           })),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
+        if (unanswerable && admission.look) {
+          const fault = yield* admission
+            .look(work, unanswerable)
+            .pipe(Effect.provideContext(proof));
+          if (fault) return { _tag: "refused", fault } as const;
+        }
         if (shared && admission.resolve) {
           const before = waiting.get(line.id);
           if (before && !Equal.equals(before, work))

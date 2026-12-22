@@ -614,7 +614,8 @@ export function runner(
             : contract.defaults.filter(({ arg }) => !Object.hasOwn(launch.args as object, arg));
           /** Someone who sent something is told once what to do. A timer has nobody to tell. */
           const denied = Effect.fnUntraced(function* (arg: string | undefined) {
-            if (arg !== undefined && !timer) yield* Effect.logWarning(unanswered(arg, "access"));
+            if (arg !== undefined && !timer)
+              yield* Effect.logWarning(unanswered(arg, "access", ""));
             held = blocked?.held ?? [];
             return yield* without();
           });
@@ -677,9 +678,9 @@ export function runner(
               ),
             );
             if (Result.isFailure(read)) {
-              const { arg, cause } = read.failure;
+              const { arg, cause, program } = read.failure;
               if (cause === "access") return yield* denied(arg);
-              yield* Effect.logWarning(unanswered(arg, cause));
+              yield* Effect.logWarning(unanswered(arg, cause, program));
               return yield* ProcessLedger.propagate(DefaultRefused);
             }
             defaults = read.success;

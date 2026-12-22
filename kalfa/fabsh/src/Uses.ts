@@ -79,7 +79,22 @@ export interface Default {
   readonly version: string;
   /** The argument's own type, which the answer fits. */
   readonly answer: Field;
+  /** In a caller's uses: the call gives a value, so nobody is asked. */
+  readonly given?: true;
 }
+
+/** A called script's own defaults, with the ones its call gives a value for marked. */
+const givenBy =
+  ({ args }: Start) =>
+  (use: Traced): Traced =>
+    "need" in use || !use.defaults || use.path.length > 0
+      ? use
+      : {
+          ...use,
+          defaults: use.defaults.map((asked) =>
+            args.some(({ name }) => name.text === asked.arg) ? { ...asked, given: true } : asked,
+          ),
+        };
 
 /** An operation that takes nothing: a default asks with no input. */
 const takesNothing = ({ ast }: Field) =>
@@ -242,7 +257,7 @@ export function usesOf(
     };
     const given = selected.uses ?? needsOf(selected.declaration);
     for (const { path } of given) spend(work, 2 + path.length);
-    const inner = given.map(within(step));
+    const inner = given.map(givenBy(start)).map(within(step));
     const decided = new Map<string, (use: Traced) => Traced>();
     for (const { field, value } of start.bindings ?? []) {
       spend(work, inner.length + slot);

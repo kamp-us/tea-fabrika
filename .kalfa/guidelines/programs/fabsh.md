@@ -370,6 +370,10 @@ one value for both passes it.
 - A sender who may not use `@config`'s room gets no value and no sign of whether there is one. Their input is set
   aside, as for any service, and the log says `Cannot get the default for --reviewMaxAge. Supply --reviewMaxAge or
   ask for access.`
+- `land with { config: @other }` asks the program of `@other` for this job alone. The project must have accepted an answer
+  of that program. Without one the line is refused before anything starts: `@other has no accepted answer for
+  reviewMaxAge, so --reviewMaxAge cannot ask it. Supply --reviewMaxAge.` A line that gives the value is not refused
+  for this.
 - If the project has accepted no answer, or none for the version the script was checked with, the job ends with
   `DefaultRefused` before any step starts. It never fills in a value of its own. The log says to supply the argument.
 - `help --program land` says whom an omitted argument asks. `help --process @land` shows it as pending until the job's

@@ -921,6 +921,12 @@ export function commands(
   });
   const inspect = inspection(ledger, computer, senders, executable);
   const starts = startReader(ledger, computer, senders, executable);
+  const mayDo = (tx: Transaction, door: SendDoor["Service"], work: Work) =>
+    Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
+      Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
+        ? Result.fail(failure("denied"))
+        : Result.void,
+    );
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
@@ -948,14 +954,19 @@ export function commands(
         const door = yield* SendDoor;
         return yield* rooms!.resolve(
           work.room.room,
-          (tx) =>
-            Result.flatMap(authenticate(tx, door, computer, senders), (gate) =>
-              Result.isFailure(gate.check(work.room.room, "use")) || !validWork(tx, senders, work)
-                ? Result.fail(failure("denied"))
-                : Result.void,
-            ),
+          (tx) => mayDo(tx, door, work),
           options.confirm,
         );
+      }),
+      look: Effect.fnUntraced(function* (work, read) {
+        const door = yield* SendDoor;
+        return yield* ledger
+          .transaction((tx) => Result.map(mayDo(tx, door, work), () => read(tx)))
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+          );
       }),
       open: Effect.gen(function* () {
         const door = yield* SendDoor;

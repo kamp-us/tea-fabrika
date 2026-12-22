@@ -1,4 +1,5 @@
 /** An argument a start leaves out is asked for once, on the computer whose project accepted the answer, and saved with what was asked. */
+import type { Traced } from "@kalfa/fabsh";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -102,7 +103,7 @@ export interface Asked extends Pick<DefaultRead["request"], "to" | "program" | "
   /** Whether the argument takes this answer. */
   readonly takes: (answer: Schema.Json) => boolean;
 }
-type Unanswered = "access" | "elsewhere" | "empty" | "unfit" | "conflict";
+type Unanswered = "access" | "elsewhere" | "empty" | "unheard" | "unfit" | "conflict";
 
 /**
  * Read every default a job left out, in one transaction. Whoever asks now must have access before a saved row is even looked for. A
@@ -114,10 +115,13 @@ export function readDefaults(
   sender: Program.Metadata,
   asked: readonly Asked[],
   permits: (room: string) => boolean,
-): Result.Result<readonly Pinned[], { readonly arg: string; readonly cause: Unanswered }> {
+): Result.Result<
+  readonly Pinned[],
+  { readonly arg: string; readonly cause: Unanswered; readonly program: string }
+> {
   const found: { row: DefaultRead; role: string; saved: boolean }[] = [];
   for (const { arg, role, takes, operation, program, version, to } of asked) {
-    const refuse = (cause: Unanswered) => Result.fail({ arg, cause });
+    const refuse = (cause: Unanswered) => Result.fail({ arg, cause, program });
     if (!permits(to.room)) return refuse("access");
     if (to.computer !== from.computer) return refuse("elsewhere");
     const send = sendOf(from.id, arg);
@@ -137,6 +141,7 @@ export function readDefaults(
     const given = answers.find(
       (a) => a.program === program && a.version === version && a.operation === operation,
     );
+    if (!given && !answers.some((a) => a.program === program)) return refuse("unheard");
     if (!given || !takes(given.answer)) return refuse("unfit");
     const { answer, source } = given;
     const row = { request: { ...question, sender, to }, answer, source, activation };
@@ -159,6 +164,36 @@ export function readDefaults(
   );
 }
 
+/**
+ * Why a program that a start line's `with` chose for a role cannot answer the defaults asked of it, or none when it can. The project accepts
+ * answers of its own programs, so a job would find nothing there. A default the line or a called script's own call gives a value for asks
+ * nobody, and the program the script means by itself is asked by the job. Ask this only for a sender who may use the chosen process.
+ */
+export function unaccepted(
+  tx: Transaction,
+  uses: ReadonlyArray<Traced>,
+  args: object,
+  role: string,
+  by: string,
+  { registration, version }: { readonly registration: string; readonly version: string },
+): string | undefined {
+  for (const use of uses) {
+    if ("need" in use || use.role !== role || use.choice._tag !== "outstanding") continue;
+    if (use.requirement.program === registration) continue;
+    for (const { arg, operation, given } of use.defaults ?? []) {
+      if (given || (use.path.length === 0 && Object.hasOwn(args, arg))) continue;
+      const accepted = Result.getOrThrow(latestActivation(tx))?.answers ?? [];
+      if (
+        !accepted.some(
+          (a) => a.program === registration && a.version === version && a.operation === operation,
+        )
+      )
+        return `@${by} has no accepted answer for ${operation}, so --${arg} cannot ask it. Supply --${arg}.`;
+    }
+  }
+  return undefined;
+}
+
 /** The default a job took for this argument, once its first step has started. Until then it may still be refused, so nothing is shown. */
 export function takenDefault(tx: Transaction, job: typeof Process.Id.Type, arg: string) {
   const first = ProcessLedger.streamOf(childName(job, 0));
@@ -169,11 +204,12 @@ export function takenDefault(tx: Transaction, job: typeof Process.Id.Type, arg: 
 }
 
 /** Why an argument got no default, and what to do. Without access it says nothing about the settings, not even whether there are any. */
-export const unanswered = (arg: string, cause: Unanswered): string =>
+export const unanswered = (arg: string, cause: Unanswered, program: string): string =>
   ({
     access: `Cannot get the default for --${arg}. Supply --${arg} or ask for access.`,
     elsewhere: `The default for --${arg} is on another computer. Supply --${arg}.`,
     empty: `The project has no accepted settings yet. Supply --${arg}.`,
+    unheard: `The project has no accepted answer from ${program}. Supply --${arg}.`,
     unfit: `The project's accepted settings do not fit this script's version. Supply --${arg}.`,
     conflict: `The saved default for --${arg} belongs to another request. Start again and supply --${arg}.`,
   })[cause];

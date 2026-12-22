@@ -7,6 +7,7 @@ import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "ef
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { unaccepted } from "./Defaults.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor } from "./Execution.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
@@ -342,6 +343,13 @@ function choose(
         if (Result.isFailure(served))
           return refused(name, unserved(use, need.name, served.failure));
       }
+      const none =
+        plan &&
+        unaccepted(tx, plan.uses, Object(def.args), need.role, need.name, {
+          registration,
+          version,
+        });
+      if (none) return refused(name, none);
       if ("dispatch" in provider) {
         first ??= provider.dispatch;
         continue;
