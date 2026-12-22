@@ -147,10 +147,10 @@ type Surviving = ReadonlyMap<string, number>;
 const keyOf = ({ source, event }: Pick<Route, "source" | "event">) => source + "/" + event;
 const refillKey = (route: Route) => (route.limit?.refill ? keyOf(route.limit.refill) : "");
 
-function endingsOf(routes: readonly Route[]) {
+function endingsOf(routes: readonly Route[], stops: (route: Route) => boolean) {
   const endings = new Map<string, Map<string, Route[]>>();
   for (const route of routes) {
-    if (!Target.guards.ending(route.target)) continue;
+    if (!stops(route)) continue;
     const trigger = keyOf(route);
     const groups = endings.get(trigger) ?? new Map<string, Route[]>();
     const key = refillKey(route);
@@ -509,6 +509,7 @@ function activeRoutes(
   saved: ReadonlyMap<number, number> | undefined,
   emissions: Emissions,
   orders: Orders,
+  stops: (route: Route) => boolean,
 ) {
   const slot = (i: number) => ids.indexOf(ids[i]!);
   const bound = routes.map((r) => {
@@ -525,7 +526,7 @@ function activeRoutes(
     };
     return { ...r, source, limit };
   });
-  const endings = endingsOf(bound);
+  const endings = endingsOf(bound, stops);
   const available = new Map<string, number>();
   const supply = (trigger: Pick<Route, "source" | "event">, final: boolean) => {
     const n = emissions.get(ids[trigger.source]!)?.get(trigger.event)?.total ?? Infinity;
@@ -666,6 +667,7 @@ function expand(
   counts: Saved,
   flows: Flow[],
   triggers: Trigger[],
+  counting: boolean,
 ) {
   const { canAnswer } = connection;
   let clash: ReturnType<typeof invalid> | undefined;
@@ -732,7 +734,15 @@ function expand(
     const origin = (source: number, name: string) => event(ids[source]!, name);
     const saved = counts.get(key);
     flows.push({ key, ids, routes: paths.routes, saved, asks: question });
-    const { active, order, fatal } = activeRoutes(paths.routes, ids, saved, emissions, orders);
+    const { active, order, fatal } = activeRoutes(
+      paths.routes,
+      ids,
+      saved,
+      emissions,
+      orders,
+      // The turn that opens a question still makes its sends, and the count stops there.
+      (route) => Target.guards.ending(route.target) || (counting && question(route)),
+    );
     orders.set(key, order);
     for (const { route } of active) {
       if (!("event" in route.target)) continue;
@@ -1094,34 +1104,46 @@ function outcomesOf(paths: Paths, hops: readonly Hop[], certain: Certain) {
 /** Recheck the selected calls with the actual bindings, saved counts and answer policy. */
 export function checkPaths(paths: Paths, options: Options = {}) {
   return Result.gen(function* () {
-    const hops: Hop[] = [];
-    const caps: Allowance[] = [];
-    const flows: Flow[] = [];
-    const triggers: Trigger[] = [];
-    const emissions: Emissions = new Map();
-    const orders: Orders = new Map();
-    const certain: Certain = { says: new Map(), ends: new Map() };
     const connections = [{ paths, ...options }, ...(options.existing ?? [])];
     const counts = yield* savedCounts(connections);
-    for (const [index, connection] of connections.entries())
-      yield* expand(
-        connection,
-        index,
-        hops,
-        caps,
-        emissions,
-        orders,
-        certain,
-        counts,
-        flows,
-        triggers,
-      );
+    const expanded = (counting: boolean) =>
+      Result.gen(function* () {
+        const hops: Hop[] = [];
+        const caps: Allowance[] = [];
+        const flows: Flow[] = [];
+        const triggers: Trigger[] = [];
+        const emissions: Emissions = new Map();
+        const orders: Orders = new Map();
+        const certain: Certain = { says: new Map(), ends: new Map() };
+        for (const [index, connection] of connections.entries())
+          yield* expand(
+            connection,
+            index,
+            hops,
+            caps,
+            emissions,
+            orders,
+            certain,
+            counts,
+            flows,
+            triggers,
+            counting,
+          );
+        return { hops, caps, flows, triggers, certain };
+      });
+    const { hops, caps, flows, triggers, certain } = yield* expanded(false);
     yield* liveAnswers(hops, certain);
-    const total = yield* limits(hops, caps);
-    // The arithmetic never comes out too low. One run that sends as often shows that it is not too high.
+    const whole = yield* limits(hops, caps);
+    // An answer lets the work go on, so only the count may stop at a question.
+    const counted = yield* expanded(true);
+    const asked = yield* limits(counted.hops, counted.caps);
+    // Neither limit is ever too low, so the smaller one is not either. One run that sends as often shows it is not too high.
+    const rounds = Math.min(
+      ...[whole, asked].map((t) => (t._tag === "known" ? t.rounds : Infinity)),
+    );
     const worstCase =
-      total._tag === "known" && attains(flows, triggers, total.rounds)
-        ? total
+      rounds < Infinity && attains(flows, triggers, rounds)
+        ? { _tag: "known" as const, rounds }
         : { _tag: "unknown" as const };
     const outcomes = yield* outcomesOf(paths, hops, certain);
     return { worstCase, outcomes, caps };

@@ -59,6 +59,8 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
       if (route.limit)
         counts.set(lineOf(flow, route), flow.saved?.get(route.line) ?? route.limit.count);
 
+  // An event heard once spends once, so a refill of its line never loses a send.
+  const once = new Set(triggers.flatMap((t) => (t.final ? [t.producer + "/" + t.event] : [])));
   const take = (world: World, trigger: Trigger): Turn => {
     const counts = new Map(world.counts);
     const ended = new Set(world.ended);
@@ -83,7 +85,8 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
           if (!otherwise && refill && ids[refill.source] === producer && refill.event === event) {
             const n = counts.get(line)!;
             if (route.send && n < limit.count) rearmed = Math.max(rearmed, n ? 1 : 2);
-            if (route.send && !matches) waste += n;
+            const spends = ids[route.source] + "/" + route.event;
+            if (route.send && !matches && !once.has(spends)) waste += n;
             if (Target.guards.ending(target) && !n) waste++;
             counts.set(line, limit.count);
             refilled.add(line);

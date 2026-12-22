@@ -354,6 +354,34 @@ sink as s
     ]),
   })),
   {
+    name: "a question in one child beside an ending from another",
+    rounds: 2,
+    job: job(
+      [
+        "kid",
+        `from . use native, sink
+inputs go a.go
+       other b.go
+outputs closed { commit }
+native as a
+native as b
+sink as s
+@a: fin -> x max 2 per @a: fin then -> @b.go { notes: commit }
+@a: step -> ? -> @b.go
+@b: step -> closed!
+@b: fin -> ${record} max 2 then -> ${record}`,
+      ],
+      [
+        "top",
+        parent(
+          "kid",
+          `@c: x -> ${record} max 2 then -> @c.go { notes: commit }\n@c: closed -> ${record} max 3 then -> x`,
+          "       other c.other\n",
+        ),
+      ],
+    ),
+  },
+  {
     name: "a chain of refills that ends in a line heard once",
     rounds: 6,
     job: job([
