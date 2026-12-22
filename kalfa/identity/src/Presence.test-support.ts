@@ -1,6 +1,6 @@
 // A disposable platform credential. Node supplies both ES256 and the independent
 // hash of the order. No part of the browser response comes from Identity's verifier.
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 
 import { Result, Schema } from "effect";
 
@@ -109,4 +109,39 @@ export const proof = (scene: Scene, text: string, count: number, eligible = true
     message,
     present,
   };
+};
+
+/** What a browser gives for a new passkey, with each part open to change. */
+export const newPasskey = ({
+  size,
+  synced,
+}: {
+  readonly size: number;
+  readonly synced: boolean;
+}) => {
+  const { publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spki = publicKey.export({ type: "spki", format: "der" });
+  const point = spki.subarray(-65);
+  const id = randomBytes(size);
+  const challenge = randomBytes(32).toString("base64url");
+  const client = { type: "webauthn.create", challenge, origin: policy.origin, crossOrigin: false };
+  // The attested key, as CTAP2 orders its fields: EC2, ES256, P-256, x, y.
+  const auth = Buffer.concat([
+    authenticator(synced ? 93 : 69),
+    Buffer.alloc(16),
+    Buffer.from([0, id.length]),
+    id,
+    Buffer.from("a5010203262001215820", "hex"),
+    point.subarray(1, 33),
+    Buffer.from("225820", "hex"),
+    point.subarray(33),
+  ]);
+  const answer = (parts: { client?: Buffer; auth?: Buffer; spki?: Buffer }): Presence.New => ({
+    credential: id.toString("base64url"),
+    publicKey: (parts.spki ?? spki).toString("base64url"),
+    authenticatorData: (parts.auth ?? auth).toString("base64url"),
+    clientDataJSON: (parts.client ?? Buffer.from(JSON.stringify(client))).toString("base64url"),
+  });
+  const key = PasskeyId.make(`es256:${point.toString("base64url")}`);
+  return { key, challenge, client, auth, spki, answer };
 };

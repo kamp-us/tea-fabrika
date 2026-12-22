@@ -1,0 +1,325 @@
+// A project with the rules its installed Ledger has, two people's laptops on real connections, and a browser made of
+// the page's own calls. A law can lose any reply, and can act between any two Ledger calls.
+import { expect } from "@effect/vitest";
+import { Change, type HumanId, type Presence, Signed } from "@kalfa/identity";
+import { type Entry, type Ledger, Revision } from "@kalfa/ledger";
+import { Arbitrary, Clock, Effect, Exit, Fiber, Schema, type Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import { grace, passkey, type Passkey, policies, wait } from "./Approval.test-support.ts";
+import type { Pages } from "./Approval.ts";
+import { Reply, type Operation } from "./ApprovalWire.ts";
+import { connect } from "./Connection.ts";
+import { projectHost, type ProjectHost } from "./Gateway.ts";
+import { membership } from "./MiniMember.ts";
+import { delivery } from "./node.test-support.ts";
+import { type PageOptions, withPage } from "./Passkey.ts";
+import { passkeyPrompt } from "./PasskeyPrompt.ts";
+import type { Personal } from "./Preparation.ts";
+import { laptop } from "./Project.test-support.ts";
+import { failed } from "./ProjectFile.ts";
+import { wire } from "./Routing.test-support.ts";
+import { id } from "./Send.test-support.ts";
+import { type Fixture, interrupted, plainLedger } from "./SignedChange.test-support.ts";
+import { draws, fixture } from "./Tree.test-support.ts";
+
+/** What becomes of one question: lost on its way there or back, or this computer stops at that moment. */
+export type Fault =
+  | "lose the question"
+  | "lose the reply"
+  | "stop at the question"
+  | "stop at the reply";
+const Kept = Schema.Struct({ signed: Schema.Struct({ body: Schema.String }) });
+type Draw = Parameters<typeof fixture>[0];
+export const settle = Effect.repeat(Effect.yieldNow, { times: 30 });
+
+interface Opening {
+  readonly raw: Ledger["Service"];
+  readonly register: ProjectHost["register"];
+  /** The host with no page, and the host with one. */
+  readonly base?: ProjectHost;
+  readonly page: (options: PageOptions) => ReturnType<typeof withPage>;
+}
+const plain = Effect.fnUntraced(function* (
+  f: Fixture,
+): Effect.fn.Return<Opening, unknown, Scope.Scope> {
+  const raw = yield* plainLedger(f);
+  const base = yield* projectHost(raw, { project: f.project, place: f.computer }, id(), []);
+  return { raw, register: base.register, base, page: (options) => withPage(base, options) };
+});
+
+export const house = Effect.fnUntraced(function* (
+  draw: Draw,
+  options: {
+    readonly policy?: Presence.Policy;
+    readonly page?: false;
+    readonly mayAdd?: PageOptions["mayAdd"];
+    readonly name?: string;
+    /** Opens the project another way than in memory. */
+    readonly open?: (f: Fixture) => ReturnType<typeof plain>;
+  } = {},
+) {
+  const f = yield* fixture(draw);
+  const { raw, register: join, base, page } = yield* options.open?.(f) ?? plain(f);
+  // A law may act just before any call of the project's Ledger.
+  const { calls, ledger } = interrupted(raw);
+  const members = yield* membership(raw);
+  const submit = (change: Change.Change, signer = f.device) =>
+    Signed.make(change, signer).pipe(Effect.flatMap((signed) => members.submit(signed)));
+  const policy = options.policy ?? policies[0]!;
+  const start: Effect.Effect<
+    { readonly host: ProjectHost; readonly pages: Pages | undefined },
+    never,
+    Scope.Scope
+  > =
+    options.page === false && base
+      ? Effect.succeed({ host: base, pages: undefined })
+      : page({
+          policy,
+          name: options.name ?? "tracker",
+          ledger,
+          wait,
+          grace,
+          ...(options.mayAdd ? { mayAdd: options.mayAdd } : {}),
+        });
+  const project = { now: yield* start };
+  const computer = Effect.fnUntraced(function* (human: HumanId, device: typeof f.device) {
+    const own = yield* laptop(human);
+    const prepared = yield* own.home.prepare(f.project, human, device);
+    yield* join(prepared);
+    return { human, device, ledger: own.ledger, home: own.home as Personal, prepared };
+  });
+  type Computer = Effect.Success<ReturnType<typeof computer>>;
+  const mine = yield* computer(f.member, f.other);
+  const theirs = yield* computer(f.owner, f.device);
+  const open = Effect.fnUntraced(function* (from: Computer) {
+    const socket = yield* wire(project.now.host);
+    return yield* connect(socket, from.prepared, yield* from.home.signer(from.prepared));
+  });
+  const replies: Reply[] = [];
+  const ask = (from: Computer, op: Operation) =>
+    open(from).pipe(
+      Effect.flatMap((link) => link.exchange(op)),
+      Effect.flatMap((outcome) => Schema.decodeUnknownEffect(Reply)(outcome)),
+      Effect.orDie,
+      Effect.tap((reply) => Effect.sync(() => replies.push(reply))),
+      Effect.scoped,
+    );
+  /** One run of the prompt on a laptop. `fault` sees each question's number and says what becomes of it. */
+  const session = (
+    from: Computer,
+    how: {
+      readonly trusted?: Effect.Effect<boolean>;
+      readonly fault?: (n: number) => Fault | undefined;
+      /** Runs with each line, as it is said. */
+      readonly heard?: (line: string) => Effect.Effect<unknown>;
+      readonly opener?: (link: string) => Effect.Effect<boolean>;
+    } = {},
+  ) => {
+    const said: string[] = [];
+    const opened: string[] = [];
+    const asked: Operation[] = [];
+    const prompt = passkeyPrompt({
+      ask: (op) =>
+        Effect.suspend(() => {
+          asked.push(op);
+          const fault = how.fault?.(asked.length - 1);
+          const lost = fault?.startsWith("stop")
+            ? Effect.die(new Error("stopped"))
+            : Effect.fail(failed("temporary")());
+          if (fault?.endsWith("question")) return lost;
+          const reply = ask(from, op);
+          return fault ? Effect.andThen(reply, lost) : reply;
+        }),
+      say: (line) =>
+        Effect.suspend(() => {
+          said.push(line);
+          return Effect.asVoid(how.heard?.(line) ?? Effect.void);
+        }),
+      open: (link) =>
+        Effect.suspend(() => {
+          opened.push(link);
+          return how.opener?.(link) ?? Effect.succeed(true);
+        }),
+      project: f.project,
+      device: from.device,
+      ledger: from.ledger,
+      ...(how.trusted ? { trusted: how.trusted } : {}),
+    });
+    return { prompt, said, opened, asked };
+  };
+  const claim = Effect.fnUntraced(function* (link: string) {
+    const { pages } = project.now;
+    if (!pages) return expect.fail("no page");
+    const shown = yield* pages.claim(link.split("#")[1] ?? "");
+    if (shown._tag !== "view") return expect.fail("no view: " + shown._tag);
+    return { ...shown, pages };
+  });
+  /** The page's side of adding a passkey, up to the code a person reads there. */
+  const register = Effect.fnUntraced(function* (link: string, key: Passkey = passkey()) {
+    const { view, tab, pages } = yield* claim(link);
+    if (view.kind !== "add") return expect.fail("not the page that adds");
+    const end = yield* pages.answer(tab, key.register(view.challenge, policy));
+    if (end._tag !== "done") return expect.fail("not registered: " + end._tag);
+    return { key, code: end.told.page.code ?? "", view, tab };
+  });
+  const isPasskey = ({ body }: Entry) =>
+    String(Schema.is(Kept)(body) && body.signed.body).includes('"kind":"passkey"');
+  const saved = Effect.map(
+    Stream.runCollect(raw.read("identity/membership", Revision.make(0))),
+    (rows) => rows.filter(isPasskey),
+  ).pipe(Effect.orDie);
+  return {
+    f,
+    raw,
+    calls,
+    submit,
+    policy,
+    project,
+    restart: Effect.map(start, (next) => {
+      project.now = next;
+    }),
+    computer,
+    mine,
+    theirs,
+    open,
+    ask,
+    replies,
+    session,
+    claim,
+    register,
+    saved,
+    isPasskey,
+    checks: Stream.runCollect(raw.read("os/passkey-checks", Revision.make(0))),
+  };
+});
+export type House = Effect.Success<ReturnType<typeof house>>;
+
+/** Runs a prompt's step while time passes, and `browser` for each link as it opens. */
+export const drive = Effect.fnUntraced(function* <A, E>(
+  running: Effect.Effect<A, E>,
+  opened: readonly string[] = [],
+  browser: (link: string) => Effect.Effect<unknown> = () => Effect.void,
+  seconds = 900,
+) {
+  const fiber = yield* Effect.forkChild(running);
+  let seen = opened.length;
+  const end = (yield* Clock.currentTimeMillis) + seconds * 1000;
+  for (;;) {
+    for (let i = 0; i < 20 && fiber.pollUnsafe() === undefined; i++) yield* settle;
+    if (fiber.pollUnsafe() !== undefined) return yield* Fiber.join(fiber);
+    const next = opened[seen];
+    if (next !== undefined) {
+      seen++;
+      yield* browser(next);
+      continue;
+    }
+    if ((yield* Clock.currentTimeMillis) > end) return expect.fail("the prompt never came back");
+    yield* TestClock.adjust("1 second");
+  }
+});
+
+const int = (maximum: number) =>
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
+export const encode = Schema.encodeSync(Signed.Json);
+export const request = delivery("r1");
+export const granted = (h: House, key: Passkey, signer = h.mine.device, project = h.f.project) =>
+  Signed.make(key.granted(project), signer).pipe(Effect.map(encode));
+/** A page opened on this laptop, answered by a browser, with its code. */
+export const proposed = Effect.fnUntraced(function* (h: House, from = h.mine, local = request) {
+  const page = yield* h.ask(from, { _tag: "addPasskey", request: local });
+  if (page._tag !== "addPage") return expect.fail("no page: " + page._tag);
+  return { page, ...(yield* h.register(page.link)) };
+});
+export const count = (h: House, n: number, why?: string) =>
+  Effect.map(h.saved, (rows) => expect(rows, why).toHaveLength(n));
+
+/** When a computer is removed, and by which key. */
+export const removals = {
+  draw: Arbitrary.all(draws),
+  // Before the page, while it is open, before the code, and before each Ledger call that saves the grant.
+  at: Arbitrary.schema(Schema.Literals(["page", "register", "code", "save", "save", "save"])),
+  call: int(14),
+  other: int(14),
+  how: Arbitrary.schema(Schema.Literals(["computer", "device"])),
+};
+type Removal = {
+  readonly at: "page" | "register" | "code" | "save";
+  readonly call: number;
+  readonly other: number;
+  readonly how: "computer" | "device";
+};
+/** Whenever a removal comes, a grant is taken only from a current computer's own key. */
+export const ownKey = Effect.fnUntraced(function* (h: House, { at, call, other, how }: Removal) {
+  const { mine, f } = h;
+  const own = yield* f.key("second");
+  yield* h.submit(
+    Change.Granted.make({ project: f.project, kind: "human", key: own.key }),
+    f.other,
+  );
+  const second = yield* h.computer(f.member, own);
+  const key = how === "computer" ? mine.prepared.key : mine.device.key;
+  const remove = h
+    .submit(Change.Revoked.make({ project: f.project, key }), own)
+    .pipe(Effect.orDie, Effect.asVoid);
+  const noise = h
+    .submit(
+      Change.Granted.make({
+        project: f.project,
+        kind: "command",
+        key: (yield* f.key("noise")).key,
+      }),
+      own,
+    )
+    .pipe(Effect.orDie, Effect.asVoid);
+  if (at === "page") yield* remove;
+  const page = yield* h.ask(mine, { _tag: "addPasskey", request }).pipe(Effect.exit);
+  if (at === "page") {
+    expect(Exit.isSuccess(page) && page.value._tag === "addPage").toBe(false);
+    return yield* count(h, 0);
+  }
+  const { code, key: fresh } = yield* proposed(h);
+  const link = yield* h.open(mine);
+  if (at === "register") yield* remove;
+  yield* link.exchange({ _tag: "newPasskey", request, code });
+  if (at === "code") yield* remove;
+  // The same person's other computer may not send this one's grant, nor this one the other's.
+  for (const [from, signer] of [
+    [mine, own],
+    [second, mine.device],
+    // The page was opened from the first computer, so only that one may finish.
+    [second, own],
+  ] as const) {
+    yield* h
+      .ask(from, { _tag: "grantPasskey", signed: yield* granted(h, fresh, signer) })
+      .pipe(Effect.exit);
+    yield* count(h, 0, "another computer's key");
+  }
+  const signed = yield* granted(h, fresh);
+  let removed = at !== "save";
+  if (at === "save") {
+    const from = h.calls.count;
+    let moved = false;
+    h.calls.before = (n) =>
+      Effect.suspend(() => {
+        if (!moved && n - from >= other) {
+          moved = true;
+          // Somebody else's change moves the head, so the save has to read and decide again.
+          return noise;
+        }
+        if (removed || n - from < call) return Effect.void;
+        removed = true;
+        return remove;
+      });
+  }
+  yield* link.exchange({ _tag: "grantPasskey", signed }).pipe(Effect.exit);
+  h.calls.before = () => Effect.void;
+  const types = (yield* Stream.runCollect(h.raw.read("identity/membership", Revision.make(0)))).map(
+    (row) => (h.isPasskey(row) ? "passkey" : row.type),
+  );
+  // Saved only if it came first.
+  const first = types.indexOf("passkey");
+  if (!removed) expect(first).toBeGreaterThan(0);
+  if (first >= 0 && removed) expect(first).toBeLessThan(types.indexOf("revoked"));
+  expect(types.filter((type) => type === "passkey").length).toBeLessThanOrEqual(1);
+});

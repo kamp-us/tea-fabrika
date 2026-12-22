@@ -15,6 +15,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { gateway } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { type HostSettings, settings } from "./HostSettings.ts";
+import { type PageOptions, withPage } from "./Passkey.ts";
 import { directory } from "./Personal.ts";
 import {
   certificate,
@@ -352,5 +353,6 @@ export function projectService(
     listen: (options: Endpoint) => start("start", options),
     replace: (options: Endpoint, previous: string) => start({ previous }, options),
     confirm,
+    page: (options: PageOptions) => withPage(host, options),
   };
 }

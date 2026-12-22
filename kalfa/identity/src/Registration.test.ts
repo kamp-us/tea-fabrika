@@ -1,0 +1,79 @@
+import { expect, it } from "@effect/vitest";
+import { Arbitrary, Effect, Result, Schema } from "effect";
+
+import { Presence } from "./index.ts";
+import { SEED } from "./Keys.test-support.ts";
+import { newPasskey, policy, settings } from "./Presence.test-support.ts";
+
+const bytes = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 })));
+const draw = { size: bytes, synced: Arbitrary.schema(Schema.Boolean), seed: bytes };
+const flip = (data: Buffer, at: number) => {
+  const copy = Buffer.from(data);
+  copy[at] = copy[at]! ^ 1;
+  return copy;
+};
+const EXTRA = 128;
+
+// Plants, one each: skip the check of the type, the challenge, the origin, a frame of another site, the RP id's hash,
+// each mark, the length, the algorithm, the key, or the credential's id.
+it.effect.prop(
+  "K1 a browser's new passkey gives its key, id and backup marks, and any one thing wrong is refused",
+  draw,
+  ({ size, synced, seed }) =>
+    Effect.sync(() => {
+      const fresh = newPasskey({ size, synced });
+      const good = fresh.answer({});
+      const read = (answer: Presence.New) => Presence.registered(policy, fresh.challenge, answer);
+      expect(Result.getOrThrow(read(good))).toEqual({
+        key: fresh.key,
+        passkey: { credential: good.credential, backupEligible: synced, backedUp: synced },
+      });
+      const { auth, client, spki } = fresh;
+      const at = (offset: number) => auth.length - 77 + offset;
+      const other = newPasskey({ size, synced });
+      const text = (more: object) => Buffer.from(JSON.stringify({ ...client, ...more }));
+      const flags = (mark: number) => {
+        const copy = Buffer.from(auth);
+        copy[32] = copy[32]! ^ mark;
+        return copy;
+      };
+      const wrong: Record<string, Parameters<typeof fresh.answer>[0]> = {
+        type: { client: text({ type: "webauthn.get" }) },
+        challenge: { client: text({ challenge: other.challenge }) },
+        origin: { client: text({ origin: "https://evil.shop.example:8443" }) },
+        framed: { client: text({ crossOrigin: true }) },
+        "not text": { client: Buffer.from([0xff, 0xfe]) },
+        "rp id": { auth: flip(auth, seed % 32) },
+        present: { auth: flags(1) },
+        verified: { auth: flags(4) },
+        "has a key": { auth: flags(64) },
+        extensions: { auth: flags(EXTRA) },
+        "backed up alone": { auth: flags(synced ? 8 : 16) },
+        longer: { auth: Buffer.concat([auth, Buffer.from([0])]) },
+        shorter: { auth: auth.subarray(0, -1) },
+        "id length": { auth: flip(auth, 54) },
+        "credential id": { auth: flip(auth, 55 + (seed % size)) },
+        algorithm: { auth: flip(auth, at(4)) },
+        curve: { auth: flip(auth, at(6)) },
+        key: { auth: flip(auth, at(10 + (seed % 32))) },
+        "reported key": { spki: other.spki },
+        "reported form": { spki: flip(spki, seed % 26) },
+        "both keys off the curve": {
+          auth: flip(auth, auth.length - 1),
+          spki: flip(spki, spki.length - 1),
+        },
+      };
+      for (const [name, patch] of Object.entries(wrong))
+        expect(Result.isFailure(read(fresh.answer(patch))), name).toBe(true);
+      expect(Result.isFailure(read({ ...good, credential: other.answer({}).credential }))).toBe(
+        true,
+      );
+      expect(Result.isFailure(Presence.registered(policy, other.challenge, good))).toBe(true);
+      expect(
+        Result.isFailure(
+          Presence.registered({ ...policy, rpId: "pay.shop.example" }, fresh.challenge, good),
+        ),
+      ).toBe(true);
+    }),
+  { arbitrary: { ...settings.arbitrary, seed: SEED } },
+);

@@ -7,6 +7,7 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
+import { operations as approvals, Reply as ApprovalReply } from "./ApprovalWire.ts";
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { Query, Snapshot } from "./Requests.ts";
@@ -186,6 +187,7 @@ export const Operation = Schema.TaggedUnion({
   ...roomOperations,
   inspect: { ...Query.fields, agent },
   ...operations,
+  ...approvals,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -215,6 +217,7 @@ export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
   ShareReply,
+  ApprovalReply,
   RoomOutcome,
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
