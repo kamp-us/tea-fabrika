@@ -50,10 +50,10 @@ export const seeder = new Commit.Signature({
 const account = (id: number, name: string, kind: "person" | "bot") =>
   new HostAccount.HostAccount({ id: HostAccount.AccountId.make(id), name, kind });
 /** The person who asks for each delivery here, and the one the host's rule lists. */
-export const starter = account(1, "ada", "person");
+const starter = account(1, "ada", "person");
 export const robot = account(2, "robot", "bot");
 const ci = Check.CheckName.make("ci");
-export const need = (...paths: [string, ...string[]]): RefRule.Need => ({
+const need = (...paths: [string, ...string[]]): RefRule.Need => ({
   paths,
   approvals: 1,
   from: [starter.id, robot.id],
@@ -63,7 +63,7 @@ export const review = { _tag: "review", paths: [".github/**"], person: true } as
 export const waiting = (...missing: readonly object[]) => ({ _tag: "waiting", missing, more: 0 });
 export const queued = (commit: string) => ({ _tag: "queued", commit, missing: [] });
 export const landed = (commit: string | undefined) => ({ _tag: "landed", commit });
-export const row = {
+const row = {
   subject: "program:fabrika/deliver",
   relation: "queuer",
   object: `queue:${repository}`,

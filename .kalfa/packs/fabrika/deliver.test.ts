@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Result, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Schema, Stream } from "effect";
 
 import * as deliver from "./deliver.fab.ts";
 

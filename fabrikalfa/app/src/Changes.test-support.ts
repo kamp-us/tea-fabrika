@@ -20,7 +20,7 @@ import { BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
-import { Process, Program } from "@kalfa/program";
+import { Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
