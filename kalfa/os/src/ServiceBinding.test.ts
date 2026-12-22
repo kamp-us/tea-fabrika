@@ -292,7 +292,7 @@ for (const kind of kinds)
 for (const kind of kinds)
   // Plant: wait for the launch's version also when another process of the program holds the name.
   it.effect.prop(
-    `J9 property: after a switch, a process of the same program under a new id still takes the role (${kind})`,
+    `J9 property: after a switch, a process of the same program under a new id takes the role on any version (${kind})`,
     draws,
     ({ id, order }) =>
       Effect.gen(function* () {
@@ -302,7 +302,8 @@ for (const kind of kinds)
         expect(yield* w.woken(job)).toBe("waits");
         yield* stop(w.project(), w.f.root, w.service);
         const again = yield* w.project().use(key("again"), [w.service.name]);
-        expect(again).toMatchObject({ _tag: "ready" });
+        if (again._tag !== "ready") return yield* Effect.die(again);
+        yield* w.change(again.starts[0]!, 1, 3);
         if (order) yield* w.renamed(yield* w.other);
         expect(yield* w.woken(job)).toBe("started");
       }).pipe(Effect.scoped),

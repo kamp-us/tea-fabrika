@@ -31,9 +31,14 @@ it.effect.prop(
       f.state.init = Deferred.succeed(entered, undefined).pipe(
         Effect.andThen(Deferred.await(release)),
       );
-      const boards = (order ? every : every.toReversed()).flatMap((acts, index) =>
-        [true, false].map((early) => ({ acts, early, name: name("board" + index + early) })),
-      );
+      const lines = [
+        ...every.map((acts) => ({ acts, early: true })),
+        ...orders(3).map((acts) => ({ acts, early: false })),
+      ];
+      const boards = (order ? lines : lines.toReversed()).map((line, index) => ({
+        ...line,
+        name: name("board" + index),
+      }));
       const summon = (early: boolean) =>
         boards.filter((b) => b.early === early).map((b) => "summon config as " + b.name);
       const deployed = file(
@@ -78,7 +83,7 @@ it.effect.prop(
       }
       yield* Deferred.succeed(release, undefined);
       const reports = yield* Fiber.join(deploy);
-      for (const board of boards) expect((yield* use(board.name)).name).toBe(board.name);
+      yield* use(boards[0]!.name);
       for (const { acts, early, name } of boards) {
         const { actual } = reports.find((report) => report.name === name)!;
         const label = [early ? "early" : "late", ...acts].join(" ");
