@@ -1451,6 +1451,7 @@ it.live(
       const app = yield* f.open("caller", { beside: yield* f.beside("probe") });
       yield* app.startOther("probe as p", "/public", "probe");
       const [keys] = yield* probed.found(1);
+      expect(app.ports).toEqual([changerequest.Publish.key, changerequest.Outcome.key]);
       expect(keys).toContain(changerequest.Publish.key);
       expect(keys).not.toContain(BranchHosts.key);
       expect(keys).not.toContain(ChangeHosts.key);

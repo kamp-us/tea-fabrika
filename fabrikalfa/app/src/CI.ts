@@ -112,6 +112,7 @@ interface Waiting {
   why: Wait | Judged | undefined;
 }
 
+/** Runs the `ci` program's checks and observes on this app's build host. The hosts it takes must outlive each runner opened on it. */
 export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   repository: Build.Repository,

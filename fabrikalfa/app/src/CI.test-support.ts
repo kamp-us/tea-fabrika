@@ -180,7 +180,14 @@ export const prepare = Effect.fnUntraced(function* (
       }),
     );
   const { version } = yield* onTree(pack.inspect("/packs/fabrika", "ci"));
-  /** A fresh start of the app: it installs the program on these hosts, then opens the runner without them. */
+  const install = (hosts: Context.Context<Local.Builds | BuildHost.BuildHost>) =>
+    onTree(installCI(pack, repository, settings, poll, why).pipe(Effect.provideContext(hosts)));
+  /** One install for the same hosts, however many runners open on it, so the laws see whatever an install keeps between runners. */
+  const installs = new Map<
+    Parameters<typeof install>[0],
+    Effect.Success<ReturnType<typeof install>>
+  >();
+  /** Opens a runner without the hosts, on the install that has them. */
   const open = Effect.fnUntraced(function* (
     hosts: Context.Context<Local.Builds | BuildHost.BuildHost>,
     different = false,
@@ -189,12 +196,12 @@ export const prepare = Effect.fnUntraced(function* (
     messageBytes?: number,
     beside: Beside = { programs: [], versions: new Map() },
   ) {
-    const selected = yield* onTree(
-      installCI(pack, repository, settings, poll, why).pipe(Effect.provideContext(hosts)),
-    );
+    const selected = installs.get(hosts) ?? (yield* install(hosts));
+    installs.set(hosts, selected);
     const { program } = selected;
     let trusted: Node.ProjectHost | undefined;
     let provider: ci.Check["Service"] | undefined;
+    const ports: string[] = [];
     const asked: Parameters<ci.Check["Service"]["call"]>[0][] = [];
     const runner = yield* Node.openWith(
       {
@@ -223,6 +230,7 @@ export const prepare = Effect.fnUntraced(function* (
                 : host,
             ),
           );
+          ports.push(...given.mapUnsafe.keys());
           const real = Context.get(given, ci.Check);
           provider = real;
           const services = Context.add(given, ci.Check, {
@@ -250,6 +258,8 @@ export const prepare = Effect.fnUntraced(function* (
       ledger.wait(stream, Revision.make(count - 1)).pipe(Effect.andThen(read(ledger, stream)));
     return {
       runner,
+      /** What the installer handed the runner for its programs, by name. */
+      ports,
       asked,
       hand,
       prompt,

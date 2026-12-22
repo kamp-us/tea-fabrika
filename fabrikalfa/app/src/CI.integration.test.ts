@@ -195,6 +195,17 @@ const scene = Effect.fnUntraced(function* (
   const host = as();
   const starts: Build.BuildId[] = [];
   const accepted = yield* Queue.unbounded<Build.BuildId>();
+  const own = yield* Layer.build(host);
+  /** The hosts the installer takes. They stay while runners come and go. */
+  const kept = Context.add(own, BuildHost.BuildHost, {
+    ...Context.get(own, BuildHost.BuildHost),
+    start: (id, head, jobs) => {
+      starts.push(id);
+      return Context.get(own, BuildHost.BuildHost)
+        .start(id, head, jobs)
+        .pipe(Effect.tap(() => Queue.offer(accepted, id)));
+    },
+  });
   const open = Effect.fnUntraced(function* (
     different = false,
     uncounted: Build.JobName | false = false,
@@ -208,16 +219,7 @@ const scene = Effect.fnUntraced(function* (
     const ctx = yield* Layer.build(host);
     const local = Context.get(ctx, BuildHost.BuildHost);
     const builds = Context.get(ctx, Local.Builds);
-    const hosts = ctx.pipe(
-      Context.add(Local.Builds, asked ? asked(builds) : builds),
-      Context.add(BuildHost.BuildHost, {
-        ...local,
-        start: (id, head, jobs) => {
-          starts.push(id);
-          return local.start(id, head, jobs).pipe(Effect.tap(() => Queue.offer(accepted, id)));
-        },
-      }),
-    );
+    const hosts = asked ? Context.add(kept, Local.Builds, asked(builds)) : kept;
     const app = yield* install.open(hosts, different, hold, wrap, messageBytes, beside);
     const begin = (alias = "after") =>
       start(app, alias).pipe(Effect.provideService(SendDoor, installation.door));
@@ -3004,6 +3006,7 @@ it.live(
       expect((yield* type("from /packs/fabrika use probe"))._tag).toBe("local");
       expect((yield* type("probe as p"))._tag).toBe("accepted");
       const [keys] = yield* probed.found(1);
+      expect(app.ports).toEqual([ci.Check.key, ci.Observe.key]);
       expect(keys).toContain(ci.Check.key);
       expect(keys).not.toContain(Local.Builds.key);
       expect(keys).not.toContain(BuildHost.BuildHost.key);

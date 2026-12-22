@@ -237,6 +237,7 @@ export const prepare = Effect.fnUntraced(function* (
     const senders = [sender] as const;
     let trusted: Node.PublishingHost | undefined;
     let outcome: Context.Service.Shape<typeof changerequest.Outcome> | undefined;
+    const ports: string[] = [];
     let looks = 0;
     let broken: Broken | undefined;
     let early = false;
@@ -285,6 +286,7 @@ export const prepare = Effect.fnUntraced(function* (
               );
             },
           });
+          ports.push(...provided.mapUnsafe.keys());
           const real = Context.get(provided, changerequest.Publish);
           outcome = Context.get(provided, changerequest.Outcome);
           return Context.add(provided, changerequest.Publish, {
@@ -347,6 +349,8 @@ export const prepare = Effect.fnUntraced(function* (
       start,
       /** Starts one process of any program in the pack. */
       startOther: hands.start,
+      /** What the installer handed the runner for its programs, by name. */
+      ports,
       ledger,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,

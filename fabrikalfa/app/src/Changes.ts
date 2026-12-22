@@ -51,7 +51,7 @@ const refused = (why: changerequest.Why): changerequest.Answer => ({
   head: null,
 });
 
-/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. */
+/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. The hosts it takes must outlive each runner opened on it. */
 export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   { repository, relationships, poll }: Options,
