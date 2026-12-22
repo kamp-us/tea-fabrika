@@ -166,10 +166,10 @@ it.effect.prop(
   depth,
 );
 
-// O16. Plants: answer `ready` for the saved id without checking its declaration, and the known half is red; drop the room or the
+// O16. Plants: answer `ready` for the saved id without checking its declaration, and the first two are red; drop the room or the
 // computer from the replacement check, and that half is red.
 it.effect.prop(
-  "O16 property: a saved process is ready unless its known declaration does not serve the use, and a replacement is ready only in the same room and on the same computer",
+  "O16 property: a saved process is ready only when its version is known to serve the use, and a replacement is ready only in the same room and on the same computer",
   { ...draws, serves: Arbitrary.schema(Schema.Boolean) },
   ({ serves, ...draw }) =>
     Effect.gen(function* () {
@@ -184,7 +184,7 @@ it.effect.prop(
       expect(known).toEqual(
         serves ? { _tag: "ready", to: first } : { _tag: "waiting", role: "changes" },
       );
-      expect(yield* ask(first, () => undefined)).toEqual({ _tag: "ready", to: first });
+      expect(yield* ask(first, () => undefined)).toEqual({ _tag: "waiting", role: "changes" });
       yield* f.stop(first.name);
       const second = yield* f.start("svc");
       expect(yield* ask(first)).toEqual({ _tag: "ready", to: second });
@@ -520,6 +520,7 @@ it.effect.prop(
       const f = yield* world(draw);
       const svc = yield* f.start(draw.order ? "svc" : "changes");
       const job = yield* f.launchSaved([{ ...svc, role: "changes" }]);
+      yield* settled(f, job);
       yield* job.submit({ _tag: inputs.i1, data: { n: draw.word } });
       expect(yield* Effect.raceFirst(f.called(1), f.released(f.job))).toEqual([
         { to: svc.name, id: svc.id, n: draw.word },

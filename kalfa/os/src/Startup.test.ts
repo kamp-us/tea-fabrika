@@ -664,13 +664,7 @@ it.effect.prop(
             args: {
               name: tracker,
               version: actual.version,
-              borrowed: [
-                {
-                  _tag: "process",
-                  role: "provider",
-                  to: { name: board, id: provider.id, room: provider.room },
-                },
-              ],
+              borrowed: [{ role: "provider", name: board, id: provider.id, room: provider.room }],
             },
           });
           const client = Sender.cases.command.make({
@@ -789,13 +783,7 @@ it.effect.prop(
       const rows = yield* read(ledger, ProcessLedger.streamOf(relay));
       expect(rows.find((e) => e.type === "starting")?.body).toMatchObject({
         args: {
-          borrowed: [
-            {
-              _tag: "process",
-              role: "provider",
-              to: { name: name("board"), id: board.id, room: board.room },
-            },
-          ],
+          borrowed: [{ role: "provider", name: name("board"), id: board.id, room: board.room }],
         },
       });
       expect(calls.filter((c) => typeof c === "string" && c.startsWith("flow/"))).toEqual([]);

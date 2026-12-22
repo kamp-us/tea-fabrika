@@ -470,7 +470,7 @@ export const world = Effect.fnUntraced(function* (
       new Map([...versions, [before, spec.version!]]),
     ).pipe(Scope.provide(earlier));
     const args = { ...spec.args, borrowed } as Schema.Json;
-    const child = { name: job, room, program: before, version: spec.version!, args };
+    const child = { ...spec, program: before, args };
     const { id } = started(yield* old.start(child, { ...installed.call, id: "launch" }));
     yield* Scope.close(earlier, Exit.void);
     scope = yield* Scope.fork(yield* Effect.scope);
@@ -479,7 +479,7 @@ export const world = Effect.fnUntraced(function* (
     const submit = (message: Schema.Json) =>
       f.run((owned ? f.p : p).submit(to, delivery("send-" + sent++), message));
     yield* submit(wake);
-    return { to, submit };
+    return { to, submit, step: (slot: number) => Script.childName(id!, slot) };
   });
   const journal = (to: { readonly name: string; readonly id: string }) =>
     "journal/" + to.name + "#" + to.id;
