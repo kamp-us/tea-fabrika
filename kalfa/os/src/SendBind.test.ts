@@ -6,7 +6,7 @@ import { Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
 
 import { delivery } from "./node.test-support.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
-import { askers, Decision } from "./Send.ts";
+import { acceptedOn, askers, Decision } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 type Draw = { id: number; word: number; order: boolean };
@@ -204,6 +204,18 @@ const teamed = Effect.fnUntraced(function* (draw: Draw) {
       { name, version },
     )(delivery(id)).pipe(Effect.provideService(ProcessLedger.Recipient, recipient));
   };
+  /** The accepted messages of this program, or of another name or version, as this Ledger tells them. */
+  const list = (
+    other: {
+      readonly name?: string;
+      readonly version?: string;
+      readonly ledger?: Ledger["Service"];
+    } = {},
+  ) => {
+    const { ledger, ...program } = { name: "text", version: "version", ledger: f.ledger, ...other };
+    return acceptedOn(ledger, { ...program, program: f.programs[0]! })(() => true);
+  };
+  const listed = [{ process: to.name, recipient: to.id, id: delivery(answer.entry) }];
   const life = {
     id: to.id,
     process: to.name,
@@ -219,7 +231,7 @@ const teamed = Effect.fnUntraced(function* (draw: Draw) {
     stop: f.fact({ _tag: "closing", process: to.name, id: to.id }),
     release: f.fact({ _tag: "released", process: to.name, id: to.id }),
   };
-  return { ...f, bind, lose, regain: f.grant(room, "user"), ask, steps, stored };
+  return { ...f, bind, lose, regain: f.grant(room, "user"), ask, list, listed, steps, stored };
 });
 
 it.effect.prop(
@@ -416,6 +428,71 @@ it.effect.prop(
       const last = [1, 2, 3][draw.word % 3]!;
       const down = Effect.orDie(steps.down);
       expect((yield* ask({ ledger: met(last, down) }))._tag, "down at " + last).toBe("Held");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "AO4 a message is listed while its process holds its name, with access or without, and only for its own program and version",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, lose, regain, list, listed, steps } = yield* teamed(draw);
+      const starting = wrap(ledger, (tx) => ({
+        ...tx,
+        read: (...args) => {
+          const page = tx.read(...args);
+          return { ...page, entries: page.entries.filter(({ type }) => type !== "started") };
+        },
+      }));
+      expect(yield* list({ ledger: starting }), "starting").toEqual(listed);
+      expect(yield* list({ name: "other" }), "another program").toEqual([]);
+      expect(yield* list({ version: "version" + draw.word }), "another version").toEqual([]);
+      const reads = Effect.fnUntraced(function* (expected: typeof listed, at: string) {
+        expect(yield* list(), at).toEqual(expected);
+        yield* lose;
+        expect(yield* list(), at + ", no access").toEqual(expected);
+        yield* regain;
+      });
+      yield* reads(listed, "started");
+      for (const step of ["down", "end", "back"] as const) {
+        yield* steps[step];
+        yield* reads(listed, step);
+      }
+      for (const step of ["stop", "release"] as const) {
+        yield* steps[step];
+        yield* reads([], step);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "AO5 a Ledger that fails, dies or holds a damaged row gives a failure, never a shorter list",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, inbox, list } = yield* teamed(draw);
+      const cause = Redacted.make(new Error("down"));
+      for (const outage of [Effect.fail(new StorageFailed({ cause })), Effect.die(cause)])
+        expect(
+          (yield* Effect.flip(
+            list({ ledger: Ledger.of({ ...ledger, transaction: () => outage }) }),
+          )).reason,
+        ).toBe("unavailable");
+      const damage = (entry: Entry): Entry => ({ ...entry, body: null });
+      for (const damaged of ["os/sends", inbox, "processes/" + inbox.slice("inbox/".length)]) {
+        const source = wrap(ledger, (tx) => ({
+          ...tx,
+          get: (stream, key) =>
+            stream === damaged ? Option.map(tx.get(stream, key), damage) : tx.get(stream, key),
+          read: (stream, ...rest) => {
+            const page = tx.read(stream, ...rest);
+            return stream === damaged ? { ...page, entries: page.entries.map(damage) } : page;
+          },
+        }));
+        expect((yield* Effect.flip(list({ ledger: source }))).reason, damaged).toBe("unavailable");
+      }
     }).pipe(Effect.scoped),
   depth,
 );
