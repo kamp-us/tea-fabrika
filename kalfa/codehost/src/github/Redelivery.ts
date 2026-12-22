@@ -8,7 +8,7 @@
  * the caller does not listen to, and the receiver answers that one as it answers any other.
  */
 import * as GitHub from "@kalfa/github";
-import { Clock, DateTime, Duration, Effect, Result, Schema, Stream } from "effect";
+import { Clock, DateTime, Duration, Effect, Result, Schema, Semaphore, Stream } from "effect";
 
 import { HostRefused, HostUnavailable, type ReadError } from "../Errors.ts";
 import { readError } from "./Client.ts";
@@ -57,7 +57,7 @@ export interface RedeliveryOptions {
   readonly window: Duration.Duration;
   /** How far before the last complete pass the next one looks again, for an attempt GitHub listed late. */
   readonly overlap: Duration.Duration;
-  /** The least time between two requests to send one again. GitHub asks for a second between writes. */
+  /** The least time from the end of one request to send one again to the next, in any pass. GitHub asks for a second between writes. */
   readonly pause: Duration.Duration;
   /** How long one request may take before GitHub counts as unavailable. */
   readonly timeout: Duration.Duration;
@@ -72,11 +72,15 @@ export interface RedeliveryOptions {
  * memory how far it got, so a later pass reads only what is new; made anew, it reads the whole window, and what GitHub lists as tried again
  * stays done. A pass that fails gives its error, and the next one covers all of it again. A refusal to send one delivery again, for any reason
  * but `login`, is not such a failure: it is that delivery's answer. The pass logs a warning with the reason, goes on, and does not ask for it
- * again while the memory lasts; `requested` counts only what GitHub accepted. Run one pass at a time.
+ * again while the memory lasts; `requested` counts only what GitHub accepted.
+ *
+ * Passes take turns: one that begins while another runs waits for it. Every request waits out what is left of `pause` since the last one ended,
+ * in the same pass or an earlier one, and whether that one was answered, failed or was canceled.
  *
  * **Gotchas**
  *
  * A new attempt that GitHub does not list yet, after the memory was lost, is asked for once more. The receiver drops it by its delivery id.
+ * The time of the last request is only in memory too, so the first request of a new redeliverer does not wait.
  *
  * @category constructors
  */
@@ -94,6 +98,9 @@ export const redeliverer = Effect.fnUntraced(function* (
   let mark: number | undefined;
   /** What was asked for, by guid, with the time of the delivery: GitHub may list the new attempt later. */
   const asked = new Map<string, number>();
+  /** When the last request ended, on the clock that nobody can set back. */
+  let last: bigint | undefined;
+  const turn = Semaphore.makeUnsafe(1);
 
   const late = () => new HostUnavailable({});
 
@@ -108,10 +115,23 @@ export const redeliverer = Effect.fnUntraced(function* (
       Effect.map((pages) => pages.flat()),
     );
 
+  const rest = Effect.gen(function* () {
+    if (last === undefined) return;
+    const since = Duration.nanos((yield* Clock.monotonicTimeNanos) - last);
+    if (Duration.isLessThan(since, options.pause))
+      yield* Effect.sleep(Duration.subtract(options.pause, since));
+  });
+
   const ask = (id: number) =>
     GitHub.call(Redeliver, { params: { delivery_id: id } }).pipe(
       Effect.mapError(readError),
       Effect.timeoutOrElse({ duration: options.timeout, orElse: () => Effect.fail(late()) }),
+      // (from its end, not its beginning: the client may have waited out a rate limit and sent it again)
+      Effect.ensuring(
+        Effect.map(Clock.monotonicTimeNanos, (now) => {
+          last = now;
+        }),
+      ),
     );
 
   const pass = Effect.gen(function* () {
@@ -135,13 +155,13 @@ export const redeliverer = Effect.fnUntraced(function* (
       .toReversed();
 
     let requested = 0;
-    for (const [n, attempt] of wanted.entries()) {
+    for (const attempt of wanted) {
       // Past 2^53 the number read here may be another delivery's.
       if (!Number.isSafeInteger(attempt.id)) {
         yield* Effect.logWarning("A webhook delivery was not asked for: its id is too large");
         continue;
       }
-      if (n > 0) yield* Effect.sleep(options.pause);
+      yield* rest;
       const answer = yield* Effect.result(ask(attempt.id));
       if (Result.isSuccess(answer)) requested += 1;
       else {
@@ -156,7 +176,7 @@ export const redeliverer = Effect.fnUntraced(function* (
     }
     mark = began;
     return { requested };
-  }).pipe(Effect.provideService(GitHub.GitHub, github));
+  }).pipe(turn.withPermit, Effect.provideService(GitHub.GitHub, github));
 
   return { pass };
 });

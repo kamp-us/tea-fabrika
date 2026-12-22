@@ -71,7 +71,10 @@ failed one again, under its own delivery id. It gives how many it asked for, or 
   of it. One request is different: when GitHub refuses to send one delivery again, for any reason but `login`, that is
   the delivery's answer. The pass logs a warning with the reason, goes on and ends well, and does not ask for it again
   while the memory lasts. `requested` counts only what GitHub accepted. A refused list still fails the pass.
-- **Pace:** requests to send again are at least `pause` apart. Run one pass at a time.
+- **Pace:** a request to send again goes out at least `pause` after the last one ended, whether that one was answered,
+  failed, timed out or was canceled, in the same pass or an earlier one. Once that time has passed there is no wait. Each
+  `redeliverer` counts its own pause, in memory, so the first request of a new one does not wait.
+- **Turns:** passes of one `redeliverer` run one at a time. One that begins while another runs waits for it.
 
 An App has one webhook URL, so a pass covers every repository the App is installed in. It can ask for a delivery about a
 repository nobody listens to here; the receiver answers that one as it always does.
