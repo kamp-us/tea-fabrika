@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
 import { Change, PasskeyId, Signed } from "@kalfa/identity";
+import { EntryId } from "@kalfa/ledger";
 import { Effect, Schema } from "effect";
 
 import { actions, job, line } from "./Confirmation.test-support.ts";
@@ -11,6 +12,7 @@ import { type ControlAuthority } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
 import { interrupt } from "./Posts.test-support.ts";
+import { connected } from "./ProjectConnection.ts";
 import { network } from "./Routing.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -209,43 +211,53 @@ it.effect.prop(
   depth,
 );
 
+const projectJob = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
+  const n = yield* network(draw);
+  // Replace the raw adapter fixture with a real root-owned registration.
+  yield* n.f.fact({ _tag: "released", process: n.f.name, id: n.third.to.id });
+  const registration = id();
+  const life = {
+    process: n.f.name,
+    id: registration,
+    journal: n.f.name + "#" + registration,
+    program: "text",
+    place: n.f.computer,
+    parent: { id: n.f.root, process: "root", pid: "root" },
+  };
+  yield* n.f.fact({
+    ...life,
+    _tag: "starting",
+    room: "public",
+    shutdown: 1,
+    request: JSON.stringify([JSON.stringify(["root", n.f.root]), registration]),
+  });
+  yield* n.f.runner.append("journal/" + life.journal, EntryId.make("opened:1"), {
+    type: "opened",
+    body: { record: { _tag: "opened", count: 1, id: "first" } },
+  });
+  const pid = id();
+  yield* n.f.fact({ ...life, _tag: "started", pid });
+  const link = yield* n.open(n.a);
+  const prompt = id();
+  const source = (draw.order ? "kill" : "stop") + " @" + n.f.name;
+  const query = {
+    _tag: "prepareControl",
+    pin: yield* n.A.remote(link).posts.open("/public"),
+    path: "/public",
+    source,
+    prompt,
+    local: delivery("q"),
+    entry: "prompt",
+  } as const;
+  return { n, registration, pid, link, query, prompt, source };
+});
+
 it.effect.prop(
   "F12 an authenticated exchange reparses the control and retains the device on reconnect",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const n = yield* network(draw);
-      // Replace the raw adapter fixture with a real root-owned registration.
-      yield* n.f.fact({ _tag: "released", process: n.f.name, id: n.third.to.id });
-      const registration = id();
-      const life = {
-        process: n.f.name,
-        id: registration,
-        journal: n.f.name + "#" + registration,
-        program: "text",
-        place: n.f.computer,
-        parent: { id: n.f.root, process: "root", pid: "root" },
-      };
-      yield* n.f.fact({
-        ...life,
-        _tag: "starting",
-        room: "public",
-        shutdown: 1,
-        request: JSON.stringify([JSON.stringify(["root", n.f.root]), registration]),
-      });
-      yield* n.f.fact({ ...life, _tag: "started", pid: id() });
-      const link = yield* n.open(n.a);
-      const prompt = id();
-      const source = (draw.order ? "kill" : "stop") + " @" + n.f.name;
-      const query = {
-        _tag: "prepareControl",
-        pin: yield* n.A.remote(link).posts.open("/public"),
-        path: "/public",
-        source,
-        prompt,
-        local: delivery("q"),
-        entry: "prompt",
-      } as const;
+      const { n, link, query, prompt, source } = yield* projectJob(draw);
       const answer = yield* link.exchange(query);
       expect(answer).toMatchObject({
         _tag: "controlReply",
@@ -285,6 +297,51 @@ it.effect.prop(
       expect((yield* read(n.f.ledger, signals))[0]?.metadata.identity).toMatchObject({
         senders: [n.left.sender],
       });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F21 a reconnected sender reads its own result and the project reply to a lost confirmation",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { n, registration, pid, link, query, prompt, source } = yield* projectJob(draw);
+      const lost = interrupt(link, "decideControl", false);
+      const client = n.A.remote(lost.link);
+      const local = delivery("check");
+      const request = yield* client.prepare(
+        prompt,
+        query.path,
+        {
+          entry: "prompt",
+          source: source + " --yes",
+          id: local,
+          choices: [],
+        },
+        query.pin,
+      );
+      if (request._tag !== "dispatch") return yield* Effect.die("missing dispatch");
+      const { routed } = Schema.decodeUnknownSync(Schema.Struct({ routed: Schema.Json }))(
+        request.request,
+      );
+      const to = { ...n.third.to, id: registration };
+      yield* n.send(n.A, n.project, to, n.local);
+      yield* n.A.sync(link);
+      yield* n.accepted(n.A, n.local);
+      if (draw.order) {
+        yield* n.f.fact({ _tag: "exited", pid, reason: { _tag: "normal" } });
+        yield* n.f.fact({ _tag: "released", process: to.name, id: registration });
+      }
+      expect(yield* client.admit(local, routed)).toEqual({ _tag: "pending" });
+      const retry = yield* n.open(n.a);
+      const reopened = connected(n.A, retry);
+      yield* reopened.sync;
+      const notices = yield* reopened.remote.notices!(query.pin);
+      expect(JSON.stringify(notices)).toContain(draw.order ? "No such job" : source + " --yes");
+      const result = yield* reopened.result(n.local);
+      expect(result).toEqual(draw.order ? { _tag: "untouched" } : undefined);
+      expect(yield* read(n.f.ledger, signals)).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );

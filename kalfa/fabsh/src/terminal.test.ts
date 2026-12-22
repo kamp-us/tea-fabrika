@@ -705,8 +705,12 @@ it.effect.prop(
       yield* s.until("private-cost");
       yield* s.send(key("tab"));
       yield* s.until("updated");
+      yield* s.show({ ...notice("risk", "late-charge"), transient: true });
+      yield* s.until("late-charge");
       yield* s.send(back);
-      expect(strip(yield* s.next)).not.toContain("private-cost");
+      const history = strip(yield* s.next);
+      expect(history).not.toContain("private-cost");
+      expect(history).not.toContain("late-charge");
       yield* Fiber.interrupt(s.fiber);
     }).pipe(Effect.scoped),
   depth,
