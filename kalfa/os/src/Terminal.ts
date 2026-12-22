@@ -95,7 +95,7 @@ export const inTerminal = Effect.fnUntraced(function* (
   updates: Stream.Stream<Update>,
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, notices, answered, issuer } = yield* prompt.display;
+  const { pin, read, notices, questions, answered, issuer } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   // A contributor can see a later refusal without seeing a waiting row.
   // Keep checking the authorized view even if the last read failed.
@@ -155,6 +155,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       reader: identity(pin),
       finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
+      recovered: questions,
       refresh: (source, id) => prompt.line(source, id),
       submit: (source, id, question) =>
         prompt.submit({ source, ...(question ? { question } : {}) }, id).pipe(

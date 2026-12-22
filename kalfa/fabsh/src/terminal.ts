@@ -15,11 +15,13 @@ export type Submit = (
   id: Program.DeliveryId,
   question?: string,
 ) => Effect.Effect<Reply & { readonly occurrence?: string }>;
+type Offer = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
   readonly reader: string;
   readonly submit: Submit;
   readonly refresh?: Submit;
+  readonly recovered?: Effect.Effect<readonly Offer[], E, R>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
 }
@@ -71,7 +73,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
   const answered = new Set<string>();
   let edit = initial;
   let failed = false;
-  type Offer = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
+
   const offers = new Map<string, Offer>();
   const sourceOf = new Map<string, Entry>();
   const displayQuestion = ({ id, at }: Entry, offer: Offer) => {
@@ -145,6 +147,21 @@ export const run = Effect.fnUntraced(function* <E, R>(
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
+        if (options.recovered) {
+          const current = yield* options.recovered;
+          for (const [key, offer] of offers) {
+            if (sourceOf.has(key) || current.some((item) => item.id === key)) continue;
+            offers.delete(key);
+            if (edit.text === offer.line) {
+              selected = undefined;
+              edit = (yield* change({ _tag: "clear" })).edit;
+            }
+          }
+          for (const offer of current) {
+            offers.set(offer.id, offer);
+            if (selected?.id === offer.id) selected = offer;
+          }
+        }
         if (options.refresh) {
           for (const [key, offer] of offers) {
             const source = sourceOf.get(key);

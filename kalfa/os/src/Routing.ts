@@ -231,21 +231,25 @@ export function routing(settings: Settings) {
   const outgoingControls = "os/outgoing-controls";
   const Remote = Schema.Struct({ reference: EntryId, line: Operation.cases.prepareControl });
   const restore = Schema.decodeUnknownSync(Remote, strict);
-  const remember = Effect.fnUntraced(function* (r: typeof Remote.Type, done: boolean) {
+  const remember = Effect.fnUntraced(function* (
+    r: typeof Remote.Type,
+    type: "control" | "offered" | "finished",
+  ) {
     const { runner } = yield* Effect.scoped(stamped(raw, senders, settings.build));
-    const key = done ? child(EntryName.make("finished"), r.reference) : r.reference;
-    yield* runner
-      .append(outgoingControls, key, { type: done ? "finished" : "control", body: r })
-      .pipe(Effect.mapError(storage));
+    const key = type === "control" ? r.reference : child(EntryName.make(type), r.reference);
+    yield* runner.append(outgoingControls, key, { type, body: r }).pipe(Effect.mapError(storage));
   });
   const outstanding = ledger
     .transaction((tx) => {
-      const found = new Map<EntryId, typeof Remote.Type>();
+      const found = new Map<EntryId, { item: typeof Remote.Type; offered: boolean }>();
       for (const row of Result.getOrThrow(rows(tx, outgoingControls))) {
         const item = restore(row.body);
         if (!Equal.equals(row.metadata.identity, { _tag: "stamped", senders })) continue;
-        if (row.type === "control" && item.reference === row.id) found.set(row.id, item);
-        else if (row.type === "finished" && Equal.equals(found.get(item.reference), item))
+        if (row.type === "control" && item.reference === row.id)
+          found.set(row.id, { item, offered: false });
+        else if (row.type === "offered" && Equal.equals(found.get(item.reference)?.item, item))
+          found.set(item.reference, { item, offered: true });
+        else if (row.type === "finished" && Equal.equals(found.get(item.reference)?.item, item))
           found.delete(item.reference);
         else throw new Error("invalid outgoing control");
       }
@@ -253,7 +257,7 @@ export function routing(settings: Settings) {
     })
     .pipe(Effect.mapError(storage));
   const resume = Effect.fnUntraced(function* (link: Link) {
-    for (const item of yield* outstanding) {
+    for (const { item, offered } of yield* outstanding) {
       const known = yield* link.exchange({
         _tag: "readControl",
         reference: item.reference,
@@ -267,10 +271,14 @@ export function routing(settings: Settings) {
               reference: item.reference,
               ...agent,
             });
-      // A changed question or refusal still belongs to the original prompt.
-      // Keep its reference until the caller can read it. Never cache its text.
-      if (answer._tag === "controlReply" && answer.reply._tag === "ended")
-        yield* remember(item, true);
+      if (answer._tag !== "controlReply") continue;
+      if (answer.reply._tag === "confirmationRequired" && answer.reply.question) {
+        if (!offered) yield* remember(item, "offered");
+      } else if (offered || answer.reply._tag === "ended") {
+        // An earlier question has been consumed or superseded. A missing
+        // question is not a second refusal of the line that answered it.
+        yield* remember(item, "finished");
+      }
     }
   });
   const sync = Effect.fnUntraced(
@@ -381,9 +389,42 @@ export function routing(settings: Settings) {
           }
         : answer;
     };
+    const recovered = Effect.fnUntraced(function* (
+      pin: (typeof Remote.Type)["line"]["pin"],
+      questions: boolean,
+    ) {
+      if (!verify(link)) return yield* failure("denied");
+      const replies: { item: typeof Remote.Type; reply: Reply }[] = [];
+      const pending = yield* outstanding.pipe(Effect.mapError(unavailable));
+      for (const { item, offered } of pending) {
+        if (offered !== questions) continue;
+        if (!Equal.equals(item.line.pin, pin)) continue;
+        const current = yield* link
+          .exchange({
+            _tag: "readControl",
+            reference: item.reference,
+            ...agent,
+          })
+          .pipe(
+            Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
+          );
+        if (current._tag !== "controlReply") continue;
+        const reply = show(current);
+        replies.push({ item, reply });
+      }
+      return replies;
+    });
     const uncertain = new Set<Program.DeliveryId>();
     return {
       posts: posts(link),
+      questions: (pin) =>
+        recovered(pin, true).pipe(
+          Effect.map((items) =>
+            items.flatMap(({ reply }) =>
+              reply._tag === "confirmationRequired" && reply.question ? [reply.question] : [],
+            ),
+          ),
+        ),
       notices: (pin) =>
         Effect.gen(function* () {
           if (!verify(link)) return yield* failure("denied");
@@ -397,30 +438,13 @@ export function routing(settings: Settings) {
           if (result._tag !== "notices")
             return yield* failure(result._tag === "failed" ? result.reason : "invalid");
           const items = [...result.items];
-          const pending = yield* outstanding.pipe(Effect.mapError(unavailable));
-          for (const item of pending) {
-            if (!Equal.equals(item.line.pin, pin)) continue;
-            const current = yield* link
-              .exchange({
-                _tag: "readControl",
-                reference: item.reference,
-                ...agent,
-              })
-              .pipe(
-                Effect.mapError(
-                  (connection) => new SendFailed({ reason: "unavailable", connection }),
-                ),
-              );
-            if (current._tag !== "controlReply") continue;
-            const reply = show(current);
+          for (const { item, reply } of yield* recovered(pin, false)) {
             const lines =
               reply._tag === "refused"
                 ? [item.line.source + " · " + reply.fault.explanation]
-                : reply._tag === "confirmationRequired" && reply.question
-                  ? [...reply.question.details, reply.question.line]
-                  : reply._tag === "ending"
-                    ? ["Ending @" + reply.name + "."]
-                    : [];
+                : reply._tag === "ending"
+                  ? ["Ending @" + reply.name + "."]
+                  : [];
             for (const text of lines)
               items.push({
                 id: JSON.stringify([item.reference, text]),
@@ -498,13 +522,13 @@ export function routing(settings: Settings) {
                 child(EntryName.make(item.line.prompt), keyOf({ issuer: root, local }))
             )
               return fault;
-            yield* remember(item, false);
+            yield* remember(item, "control");
             const answer = yield* link.exchange({
               _tag: "decideControl",
               reference: item.reference,
               ...agent,
             });
-            if (answer._tag === "controlReply") yield* remember(item, true);
+            if (answer._tag === "controlReply") yield* remember(item, "finished");
             return show(answer);
           }
           const call = yield* Schema.decodeUnknownEffect(Call, strict)(request);

@@ -33,6 +33,12 @@ type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 export interface Fabsh {
   readonly remote?: {
     readonly posts: PostClient<never>;
+    readonly questions?: (
+      pin: Read,
+    ) => Effect.Effect<
+      readonly NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>[],
+      SendFailed
+    >;
     readonly notices?: (pin: Read) => Effect.Effect<readonly Notice[], SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
@@ -213,6 +219,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       return {
         pin,
         read,
+        questions: options.remote?.questions?.(pin) ?? Effect.succeed([]),
         notices: (options.remote ?? admission).notices?.(pin) ?? Effect.succeed([]),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
