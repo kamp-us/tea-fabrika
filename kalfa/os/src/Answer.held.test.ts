@@ -171,17 +171,19 @@ for (const [at, name] of names.entries())
             const { id } = yield* said(line);
             const by = yield* f.device;
             const gone = event === "refused" || n % 2 === 0;
-            if (event === "paused") expect((yield* ada.exec("pause @t7"))._tag).toBe("accepted");
-            else if (event === "away") yield* f.unserve;
-            else if (event === "refused") f.strikes(way[n % way.length]!, by.revoke);
             const answer = Effect.gen(function* () {
               expect((yield* by.answer(line, id))._tag).toBe("accepted");
             });
-            if (event === "cut") {
-              yield* f.cut(way[(n >> 1) % way.length]!, answer);
-              if (gone) yield* by.revoke;
+            if (event === "refused") yield* f.between(way[n % way.length]!, answer, by.revoke);
+            else if (event === "cut") {
+              const stop = Effect.andThen(f.close, gone ? by.revoke : Effect.void);
+              yield* f.between(way[(n >> 1) % way.length]!, answer, stop, "os/takes");
               yield* f.reopen;
-            } else yield* answer;
+            } else {
+              if (event === "paused") expect((yield* ada.exec("pause @t7"))._tag).toBe("accepted");
+              else yield* f.unserve;
+              yield* answer;
+            }
             if (event === "paused" || event === "away") {
               yield* f.tick;
               expect(yield* ada.answer(line, id)).toMatchObject({ _tag: "refused" });

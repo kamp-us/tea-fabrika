@@ -3,7 +3,18 @@ import { Change, type Sender } from "@kalfa/identity";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Deferred, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
+import {
+  type Array,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { controls } from "./Control.ts";
@@ -30,7 +41,7 @@ const Report = Schema.Struct({
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
 const Said = Schema.Struct({ data: notes });
 const address = Schema.decodeUnknownSync(
-  Schema.Struct({ to: Schema.Struct({ name: Schema.String }) }),
+  Schema.Struct({ to: Schema.Struct({ name: Schema.String, id: Schema.String }) }),
 );
 const By = Schema.Struct({ id: Schema.String });
 const verdict = Schema.Struct({ ...commit.fields, ...notes.fields });
@@ -236,6 +247,8 @@ interface Options {
   readonly authority?: () => ControlAuthority;
   /** A program whose version this host does not have, for the people who read here. */
   readonly absent?: { program?: string };
+  /** A version that this host has, under the name of another one. */
+  readonly known?: ReadonlyMap<string, string>;
   /** The room of the project's service, for scripts that borrow it. */
   readonly service?: string;
 }
@@ -260,39 +273,30 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const programs = [...plan.programs, ...(options.service ? [listener.program] : [])];
   const versions = new Map(plan.versions).set(listener.program, listener.version);
   const base = yield* lab(draw, [...programs, shared.program]);
-  // Between one saved message and whatever reads it, a test can change the project. Everybody else waits for that.
-  let strike: { job: string; on: string; run: Effect.Effect<unknown, unknown> } | undefined;
-  let busy: Deferred.Deferred<void> | undefined;
-  const turn = Effect.suspend(() => (busy ? Deferred.await(busy) : Effect.void));
+  // Between one saved message and the job that reads it, a test can change the project. The job waits for that.
+  let strike: { job: string; on: string } | undefined;
+  let busy: { id: string; over: Deferred.Deferred<void> } | undefined;
   const ledger = Ledger.of({
     ...base.ledger,
     transaction: (step) =>
       Effect.gen(function* () {
-        yield* turn;
-        let hit: typeof strike;
+        const me = yield* ProcessLedger.Recipient;
+        if (busy && busy.id === me) yield* Deferred.await(busy.over);
         const saved = yield* base.ledger.transaction((tx) =>
           step({
             ...tx,
             append: (stream, id, entry, ...rest) => {
-              if (strike?.on === stream && address(entry.body).to.name === strike.job) {
-                hit = strike;
-                busy ??= Deferred.makeUnsafe();
+              const to = strike?.on === stream ? address(entry.body).to : undefined;
+              if (to && to.name === strike?.job) {
+                strike = undefined;
+                busy = { id: to.id, over: Deferred.makeUnsafe() };
               }
               return tx.append(stream, id, entry, ...rest);
             },
           }),
         );
-        if (hit) {
-          strike = undefined;
-          const free = Effect.suspend(() => {
-            const waiting = busy!;
-            busy = undefined;
-            return Deferred.succeed(waiting, undefined);
-          });
-          if (hit.on === "os/takes") yield* free;
-          yield* Effect.orDie(hit.run);
-          if (hit.on !== "os/takes") yield* free;
-        }
+        // A take is saved by the job itself. It stops there.
+        if (busy && busy.id === me) yield* Deferred.await(busy.over);
         return saved;
       }),
   });
@@ -326,7 +330,12 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       f.root,
       raw,
       rooms,
-      (start) => (start.program === options.absent?.program ? undefined : rooms.executable(start)),
+      (start) => {
+        const version = options.known?.get(start.version ?? "") ?? start.version;
+        return start.program === options.absent?.program
+          ? undefined
+          : rooms.executable(version === undefined ? start : { ...start, version });
+      },
       (shell) =>
         projectPosts(
           runner,
@@ -412,6 +421,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     services.set("svc", { to, declaration, version, registration } as never);
   });
   const unserve = registry.terminateChild(svc, own());
+  if (options.service && options.service !== "public") {
+    yield* f.add("public", options.service, options.service, "own");
+    yield* f.setup(options.service);
+  }
   if (options.service) yield* serve;
   // A digest comes back from another thread, and no number of turns here waits for one. One that is asked for later comes back later,
   // so waiting for a few of our own lets the project's come back before the clock moves on without them.
@@ -495,21 +508,26 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     });
   });
   const rows = read(f.ledger, "os/question-answers");
-  /** Do this right after a message of this job is saved, before anybody can take it. */
-  const strikes = (job: Pick<To, "name">, run: Effect.Effect<unknown, unknown>) => {
-    strike = { job: job.name, on: "inbox/" + job.name, run };
-  };
-  /** Stop every job when this one has begun its next message and saved nothing of it. */
-  const cut = Effect.fnUntraced(function* <R>(
+  /** Hold a job once `send` has saved its next message, or once it has begun that one, until `run` is done. */
+  const between = Effect.fnUntraced(function* <A, E, R, R2>(
     job: Pick<To, "name">,
     send: Effect.Effect<unknown, unknown, R>,
+    run: Effect.Effect<A, E, R2>,
+    on = "inbox/" + job.name,
   ) {
-    const taken = yield* Deferred.make<void>();
-    const run = Effect.andThen(Deferred.succeed(taken, undefined), Effect.never);
-    strike = { job: job.name, on: "os/takes", run };
-    yield* send;
-    yield* Deferred.await(taken);
-    yield* Scope.close(scope, Exit.void);
+    strike = { job: job.name, on };
+    const sending = yield* Effect.forkScoped(send);
+    yield* settle(
+      Effect.sync(() => busy),
+      Boolean,
+      "a message to hold " + job.name + " at",
+    );
+    const answer = yield* run;
+    const { over } = busy!;
+    busy = undefined;
+    yield* Deferred.succeed(over, undefined);
+    yield* Fiber.join(sending);
+    return answer;
   });
   let devices = 0;
   /** One more device of the member, which can be taken away again. */
@@ -572,8 +590,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     runs,
     serve,
     unserve,
-    strikes,
-    cut,
+    between,
     device,
     /** Stop every job, as a host that goes away does. */
     close: Effect.suspend(() => Scope.close(scope, Exit.void)),

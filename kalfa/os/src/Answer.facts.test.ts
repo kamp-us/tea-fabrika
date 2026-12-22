@@ -12,7 +12,9 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 const fix = '@t7 fix --notes "rename the flag"';
 const paid = { actions: ["turn"], description: "Start a paid turn." };
-const questionOf = (reply: object) => ("question" in reply ? reply.question : undefined);
+const questionOf = (reply: { readonly question?: Shown | undefined } | object) =>
+  "question" in reply ? (reply.question as Shown | undefined) : undefined;
+type Shown = { readonly id: string; readonly details: readonly string[] };
 const between = (minimum: number, maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 
@@ -699,6 +701,46 @@ it.effect.prop(
         expect(h.calls).toEqual([]);
         expect(yield* h.rows).toEqual([]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const Hex = (length: number) =>
+  Schema.String.check(Schema.isPattern(new RegExp(`^[0-9a-f]{${length}}$`, "u")));
+const Other = Schema.Union([
+  Schema.Literals(["42", "fade", "1.5", "yes", "."]),
+  Schema.TemplateLiteral([Hex(32), ".", Hex(15)]),
+  Schema.TemplateLiteral([Hex(31), ".", Hex(16)]),
+  Schema.TemplateLiteral([Hex(32), ".", Hex(17)]),
+  Hex(32),
+]);
+it.effect.prop(
+  "Q6 exec leaves a program its own answer, unless it has the form of a question's id",
+  { ...draws, value: Arbitrary.schema(Other) },
+  (draw) =>
+    Effect.gen(function* () {
+      const got: string[] = [];
+      const poll = Program.make("poll", {
+        ...blank,
+        inputs: { vote: Schema.Struct({ answer: Schema.String }).annotate({ actions: [] }) },
+        events: {},
+      });
+      const implementation = Program.implement(poll, {
+        inputs: { vote: ({ answer }) => Effect.sync(() => void got.push(answer)) },
+      });
+      const f = yield* answers(draw, {
+        extra: [native("poll", { declaration: poll, implementation }, version(11))],
+        files: {
+          land: asks
+            .replace("use build, verify, deliver", "use build, verify, deliver, poll")
+            .replace("       end builder.end", "       vote poll.vote")
+            .replace("deliver as deliver", "deliver as deliver\npoll as poll"),
+        },
+      });
+      for (const value of ["42", draw.value])
+        expect(yield* f.ada.exec("@t7 vote --answer " + value)).toMatchObject({ _tag: "accepted" });
+      yield* f.quiet;
+      expect(got).toEqual(["42", draw.value]);
     }).pipe(Effect.scoped),
   depth,
 );
