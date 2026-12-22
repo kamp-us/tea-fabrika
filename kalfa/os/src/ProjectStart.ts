@@ -90,7 +90,7 @@ const barred = (tx: Transaction, host: Host, name: Name, { program }: Choice) =>
   refused(
     name,
     permitted(tx, host, program)
-      ? 'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.'
+      ? 'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".'
       : denied,
   );
 function status(tx: Transaction, start: Start) {

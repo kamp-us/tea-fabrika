@@ -450,32 +450,57 @@ it.effect.prop(
   depth,
 );
 
+const ended =
+  'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".';
 it.effect.prop(
-  "L17 property: a program whose provider has ended is refused for that, and never as if the project lacked the right",
+  "L17 property: a line whose provider has ended is refused for that, and starts once it has both another provider and a new name, never with one of them alone",
   { ...draws, more: Arbitrary.schema(Schema.Boolean) },
   Effect.fnUntraced(function* ({ more, ...draw }) {
-    const f = yield* lab(draw, {
-      names: ["ci", "good"],
-      needs: more ? needs : [needs[0]],
-      serving: ["good", "ended"],
-    });
-    const p = yield* f.open([f.host]);
-    const roles = more ? "ci: @good, board: @ended" : "ci: @ended";
-    const reports = yield* p.deploy(
-      f.file("one", [
-        "summon good as good",
-        "summon good as ended",
-        "summon ci with { " + roles + " } as ci",
-      ]),
-    );
-    expect(reports.map((r) => r.status)).toEqual(["started", "started", "started"]);
-    yield* p.stop(reports[1]!.actual!);
-    expect(yield* p.use(EntryId.make("ended"), [nameOf("ci")])).toMatchObject({
-      _tag: "refused",
-      name: "ci",
-      reason:
-        'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.',
-    });
-  }, Effect.scoped),
+    // The line's program runs already, or its start was cut right after its claim.
+    for (const cut of [false, true])
+      for (const change of ["with", "as", "both"] as const)
+        yield* Effect.gen(function* () {
+          const why = JSON.stringify({ cut, change });
+          const f = yield* lab(draw, {
+            names: ["ci", "good"],
+            needs: more ? needs : [needs[0]],
+            serving: ["good", "ended"],
+          });
+          const file = (request: string, provider: string, name: string) =>
+            f.file(request, [
+              "summon good as good",
+              "summon good as ended",
+              `summon ci with { ${more ? "ci: @good, board" : "ci"}: @${provider} } as ${name}`,
+            ]);
+          let { ledger } = f;
+          if (cut) {
+            yield* Effect.scoped(
+              Effect.flatMap(f.open([f.host]), (p) => p.deploy(file("one", "ended", "ci"))),
+            );
+            // The third claim is the line's own.
+            const claims = (yield* f.history(ledger)).filter((row) => row.type === "requested");
+            ledger = yield* f.cut(ledger, claims[2]!.position);
+          }
+          const p = yield* f.open([f.host], ledger);
+          if (!cut)
+            expect(
+              (yield* p.deploy(file("one", "ended", "ci"))).map((report) => report.status),
+              why,
+            ).toEqual(["started", "started", "started"]);
+          const provider = Option.getOrThrow(yield* p.registry.whereis(nameOf("ended")));
+          yield* p.stop({ name: nameOf("ended"), id: provider.id! });
+          const refusal = cut
+            ? (yield* p.deploy(file("again", "ended", "ci")))[2]
+            : yield* p.use(EntryId.make("ended"), [nameOf("ci")]);
+          expect(refusal, why).toMatchObject({ name: "ci", reason: ended });
+          const before = f.seen.inits.length;
+          const [, , line] = yield* p.deploy(
+            file("next", change === "as" ? "ended" : "good", change === "with" ? "ci" : "again"),
+          );
+          const alone = { with: cut ? "refused" : "changed", as: "pending", both: "started" };
+          expect(line?.status, why).toBe(alone[change]);
+          expect(f.seen.inits.slice(before), why).toEqual(change === "both" ? ["ci"] : []);
+        }).pipe(Effect.scoped);
+  }),
   depth,
 );
