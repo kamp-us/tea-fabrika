@@ -246,9 +246,10 @@ it.effect.prop(
   check(40, 300),
 );
 
-// LW21. Plant: save a large answer as its hash alone, or keep fewer watches, and the bound is never near.
+// LW21. Plants: save a large answer as its hash alone, or keep fewer watches, and the bound is never near; drop the credit's limit; or save
+// the whole watch in `closing`.
 it.effect(
-  "LW21 scenario: 30 watches with every field at its longest, and 20 canceled ids, are saved in 140,000 to 147,000 bytes",
+  "LW21 scenario: 30 watches with every field at its longest, and 20 canceled ids, are saved in 140,000 to 147,000 bytes, and in no more once each is sent a far larger delivery; all of them canceled during a read take 22,000",
   () =>
     Effect.gen(function* () {
       const repo = "x".repeat(140);
@@ -290,6 +291,15 @@ it.effect(
       expect(Object.keys(watches)).toHaveLength(30);
       expect(sizeOf(f.model())).toBeGreaterThanOrEqual(140_000);
       expect(sizeOf(f.model())).toBeLessThanOrEqual(147_000);
+      const ada = { _tag: "Account", account: { id: 7, name: "ada" } } as const;
+      for (const [w, { subject }] of Object.entries(watches))
+        yield* f.send(
+          deliver("big" + w.slice(0, 4), about(subject, { list: filled("x", 5000) }, ada)),
+        );
+      expect(sizeOf(f.model()), "after the larger deliveries").toBeLessThanOrEqual(147_000);
+      for (const w of everyWatchOf(f.model())) yield* f.send(cancel(w, longId("cancel"), 2));
+      expect(closingOf(f.model())).toHaveLength(30);
+      expect(sizeOf(f.model()), "an id and a step for each").toBeLessThanOrEqual(22_000);
     }),
 );
 
@@ -306,10 +316,10 @@ const answerOf = (kind: Kind, version: number, near: boolean) => {
     kind === "whole"
       ? { version, text: "d".repeat(1100) }
       : kind === "outlined"
-        ? { kind, text }
+        ? { kind, text, edge: "e".repeat(1100) }
         : { kind, version, text };
   const outline = kind === "whole" ? value : { ...value, text: { long: utf8(text) } };
-  const size = kind === "hashed" ? (near ? 2501 : 9000) : near ? 2500 : 1200;
+  const size = kind === "hashed" ? (near ? 2501 : 9000) : near ? 2500 : 1400;
   const list = (of: typeof value | typeof outline) => ({
     ...of,
     list: [] as Array<string>,
