@@ -40,8 +40,9 @@ Commit the laws first, on their own, with no product code. The commit body carri
 
 ## Build
 
-- Build what the plan and its decided notes say, with nothing added. Where the plan leaves a choice, take your lean at
-  80% sure or more and say so with the percentage; under that, build the plan's reading and name the doubt.
+- Build what the plan and its decided notes say, with nothing added. Where the plan leaves a choice, settle it by a
+  check on a real caller or source, as [Open questions](../plan/SKILL.md#open-questions) says. Where no check settles
+  it, build the plan's reading and name the doubt.
 - Plain names by the repo's rules, small modules with one job, invalid states unrepresentable. In `fabrika/`, Effect all
   the way.
 - A law that turns out wrong gets a new laws commit with its plant; it is never bent to pass. A fix to a type or lint
@@ -84,5 +85,5 @@ head, then fix. Law and fix are separate commits.
 ## Report
 
 For a reader who saw none of the work, the answer first: every law green, yes or no. Then each law's title, file and
-plant result; each call you took with its percentage; any gap in the plan; what could not run here and why; each
-check's result; and the new head. End with one line: `answer: done <why>` or `answer: send plan <why>`.
+plant result; each call you took, its check and how sure you are; any gap in the plan; what could not run here and why;
+each check's result; and the new head. End with one line: `answer: done <why>` or `answer: send plan <why>`.
