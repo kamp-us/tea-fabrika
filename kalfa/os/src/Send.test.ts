@@ -748,7 +748,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: check the size of a waiting send before its sender's use, or never check it. Each is red.
+// Plants: check the size of a waiting send before its sender's use, never check it, or let it change its words. Each is red.
 it.effect.prop(
   "S11 a send that waits when the size limit is lowered keeps waiting without use, is told the size with use, and is delivered once it fits again",
   draws,
@@ -768,6 +768,9 @@ it.effect.prop(
       const again = f.run(lower.submit(f.to, f.local, message));
       yield* f.down;
       expect(yield* tried(f.p)).toMatchObject({ success: { _tag: "pending" } });
+      // Only an answer may change its words while it waits.
+      const other = f.run(f.p.admit(f.to, f.local, "other"));
+      expect((yield* Effect.flip(other)).reason).toBe("conflict");
       yield* f.lose;
       expect(yield* tried(lower)).toMatchObject({ success: { _tag: "pending" } });
       yield* f.regain;

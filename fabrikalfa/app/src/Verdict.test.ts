@@ -464,8 +464,6 @@ it.prop(
       expect(bytesOf(again)).toBeLessThanOrEqual(bytes);
       expect(shorten(again, bytes)).toBe(again);
       if (bytes >= bytesOf(full)) expect(again).toBe(full);
-      // A list of jobs that lost its start says so too, once there is room to say it.
-      else if (bytes < bytesOf(line) && bytes > 200) expect(again.startsWith(cut)).toBe(true);
       else if (bytes >= bytesOf(line)) {
         expect(again.startsWith(line)).toBe(true);
         const kept = again.slice(line.length);
@@ -478,4 +476,18 @@ it.prop(
     }
   },
   { arbitrary: { runs: runsFor({ fast: 100, full: 1000 }) } },
+);
+
+// Plant: cut the list without the words, and it is red.
+it.each([300, 800])(
+  "O5 a saved list of failed jobs that does not fit in %i bytes keeps its end and says it was cut",
+  (bytes) => {
+    const notes = Array.from({ length: 200 }, (_, n) => "job" + n + " exit 1");
+    const line = notes.join(", ");
+    const why = shorten(line + "\n\n" + "tests:\nlost", bytes);
+    expect(bytesOf(why)).toBeLessThanOrEqual(bytes);
+    expect(why.startsWith(cut)).toBe(true);
+    expect(why.length).toBeGreaterThan(cut.length);
+    expect(line.endsWith(why.slice(cut.length))).toBe(true);
+  },
 );
