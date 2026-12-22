@@ -1,4 +1,4 @@
-// C1 to C8: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
+// C1 to C11: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
 // second law run the real program, bound as its host binds it, on one memory journal.
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
@@ -23,6 +23,7 @@ import {
   pick,
   type Played,
   propose,
+  recording,
   SEED,
   requestOn,
   spoiled,
@@ -57,6 +58,9 @@ const inputOf = (msg: writer.Msg, tokens: ReadonlyMap<string, Call["token"]>) =>
     : { _tag: "@published" as const, data: Tool.succeed(token, { request, answer }) };
 };
 
+/** A host where no request has ended yet. C11 has one where some have. */
+const none = writer.Outcome.of({ contract: writer.outcome, call: () => Effect.succeed(null) });
+
 /** One memory journal, a recording host, and lives run on both. */
 const lab = Effect.gen(function* () {
   const opened = yield* Journal.use((journal) => journal.open("changerequest")).pipe(
@@ -78,6 +82,7 @@ const lab = Effect.gen(function* () {
       Stream.runCollect,
       Effect.provide(journal),
       Effect.provideService(writer.Publish, host),
+      Effect.provideService(writer.Outcome, none),
       Effect.map((outputs) => outputs.at(-1)),
     );
   return { calls, host, life };
@@ -87,7 +92,7 @@ const J1 = { job: "J1", turn: "t1" };
 
 // C1. Plant: import `@kalfa/codehost` in the pack file.
 it.effect(
-  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and one need the plan names, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
+  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and two needs the plans name, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
   () =>
     Effect.gen(function* () {
       const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
@@ -111,13 +116,19 @@ it.effect(
       ]);
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "publish"],
+        ["codehost", "outcome"],
       ]);
       expect(pack.exports["./changerequest"]).toBe("./changerequest.fab.ts");
 
       const { calls, host } = yield* lab;
       const run = Stream.make(
         Program.deliver(propose(J1, BASE, goodCommits(1, "a")), { id: id("d1") }),
-      ).pipe(program(args), Stream.runDrain, Effect.provide(Journal.layerMemory));
+      ).pipe(
+        program(args),
+        Stream.runDrain,
+        Effect.provide(Journal.layerMemory),
+        Effect.provideService(writer.Outcome, none),
+      );
       for (const provider of [
         undefined,
         { ...host, contract: { ...host.contract } },
@@ -529,4 +540,61 @@ it.effect.prop(
       expect(sent.map((commit) => Object.entries(commit.edit))).toEqual([Object.entries(edit)]);
     }).pipe(Effect.scoped),
   check(20, 60),
+);
+
+// C11. https://github.com/kamp-us/tea-fabrika/issues/4057: an asker that lost access cannot be given its answer, and the next one goes on.
+// Plants: emit the first request's event at once; forget it; settle without asking the host.
+it.effect.prop(
+  "C11 property: a request that waits is settled by the next one when the host says how it ended; the next is judged as if the answer had come first and is told nothing of it, and the answer itself, when it comes, tells its own asker once and changes nothing",
+  {
+    run: moves,
+    asker: pick([J1, { job: "J9", turn: "t9" }]),
+    fits: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ run, asker, fits }) =>
+    Effect.gen(function* () {
+      const played = yield* started().play(run);
+      for (const one of played) {
+        const { msg, before } = one;
+        if (msg._tag !== "Answered" || !counts(one)) continue;
+        const { request, answer } = msg;
+        const settled = one.after;
+        const on = fits ? settled : { ...settled, head: "elsewhere" };
+        const next = {
+          _tag: "Asked",
+          request: id("next"),
+          message: requestOn(on, asker, goodCommits(1, "n")),
+        } as const;
+        const wanted = recording();
+        const after = yield* writer.step(wanted.ports, args, settled, next);
+
+        const { ports, take } = recording();
+        const asked: Array<string> = [];
+        const host = (known: typeof answer | null) => ({
+          ...ports,
+          outcome: (of: typeof request) =>
+            Effect.sync(() => {
+              asked.push(of);
+              return known;
+            }),
+        });
+        const waits = { writer: before, kept: [] };
+        // Nobody can say yet how it ended, so the next one is refused and nothing is lost.
+        const still = yield* writer.turn(host(null), args, waits, next);
+        expect(still).toEqual(waits);
+        expect(take().events).toMatchObject([{ _tag: "refused", ...asker, request: "next" }]);
+
+        const taken = yield* writer.turn(host(answer), args, waits, next);
+        expect(asked).toEqual([request, request]);
+        expect(taken.writer).toEqual(after);
+        expect(take()).toEqual(wanted.take());
+
+        const late = yield* writer.turn(host(null), args, taken, msg);
+        expect(late.writer).toEqual(after);
+        expect(take()).toEqual({ asks: [], events: one.events });
+        expect(yield* writer.turn(host(null), args, late, msg)).toEqual(late);
+        expect(take()).toEqual({ asks: [], events: [] });
+      }
+    }),
+  check(200, 1000),
 );

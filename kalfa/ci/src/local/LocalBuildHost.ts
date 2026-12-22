@@ -1,3 +1,4 @@
+import type { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
 import type { Database } from "@kalfa/ledger/sqlite";
 import {
@@ -44,6 +45,8 @@ export class Builds extends Context.Service<
   Builds,
   {
     readonly read: (id: BuildId) => Effect.Effect<Option.Option<typeof Evidence.Type>, HostError>;
+    /** The builds this host holds of a commit, and each one whose commit it cannot tell. */
+    readonly ofCommit: (commit: CommitId) => Effect.Effect<ReadonlyArray<BuildId>, HostError>;
   }
 >()("@kalfa/ci/local/Builds") {}
 
@@ -91,7 +94,9 @@ export const layer = (
           ),
         ),
       });
-      return Context.make(BuildHost, host).pipe(Context.add(Builds, { read: store.read }));
+      return Context.make(BuildHost, host).pipe(
+        Context.add(Builds, { read: store.read, ofCommit: store.ofCommit }),
+      );
     }),
   );
 

@@ -281,9 +281,8 @@ const catalogValue = (name: string): string | undefined =>
 
 // P3. Plant: add an entry for the engine at the catalog's version under the patched dependencies, with a comment that
 // links a demlik issue above it.
-it("P3 scenario: program ships on no patch of the engine: the workspace file's patched dependencies hold no entry for the engine at the version the default catalog gives program, while an entry for another version of it, today's version's, is allowed", () => {
-  // scenario: the workspace file at head; no generated input says what a file says. Both classes are live in it: the
-  // engine at the catalog's version, and today's version's engine at another.
+it("P3 scenario: program ships on no patch of the engine: the workspace file's patched dependencies hold no entry for the engine at the version the default catalog gives program, while an entry for another version is allowed", () => {
+  // scenario: the workspace file at head. This checks the catalog's version against the patched dependencies.
   const tea = part("@dem", "lik/tea");
   const version = catalogValue(tea);
   const keys = (workspace().get("patchedDependencies") ?? []).flatMap((line) => {

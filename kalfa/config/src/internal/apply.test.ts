@@ -9,7 +9,7 @@
 // - `reported(started, after)` gives each setting's origin: a live setting's from `after`, a restart setting's from the
 //   start.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Option } from "effect";
 
 import {

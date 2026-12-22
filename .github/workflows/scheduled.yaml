@@ -1,9 +1,8 @@
 name: scheduled
 
-# The full run: every test of every package, on main's head. Pull requests and the merge queue run only the
-# plain tests their change reaches (check.yaml, turbo `--affected`); this runs everything, the integration and visual
-# tests included, at full depth. Every push to main starts it, and a daily catch-up. GitHub's concurrency group holds
-# one run per ref and at most one waiting, so landings close together test the newest head once the running one ends.
+# Full depth across every package, including integration and visual tests. A push to main can replay the Git
+# comparison when its inputs match. Daily and manual runs execute every integration file fresh. Pull requests
+# and the merge queue run only the plain tests their change reaches (check.yaml, turbo `--affected`).
 # A red run is the record, and on main it opens one ticket. Its page annotates a failing test by name when the error's
 # stack reaches the test file; a failure from inside an async fast-check property is not annotated yet, and its name is
 # in the failed job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
@@ -18,17 +17,16 @@ on:
   # Every push to main.
   push:
     branches: [main]
-  # The daily catch-up, at 03:17 UTC: at night for Europe, and at minute 17, since GitHub delays and drops runs queued
-  # on the hour. The push does the real work.
+  # The daily fresh integration check starts at 03:17 UTC. GitHub delays and drops runs queued on the hour.
   schedule:
     - cron: "17 3 * * *"
   # By hand, on main or on a branch: the full run of that ref.
   workflow_dispatch:
 
-# One run per ref at a time; a running one is never cut short; a newer run replaces the one waiting (GitHub's default
-# queue). So two quick pushes leave one running and one waiting, and the waiting one tests the newer head.
+# A newer push can replace a waiting run on its ref. Daily runs have their own group so a landing cannot
+# displace the fresh check. Manual runs still share their ref's group with pushes.
 concurrency:
-  group: scheduled-${{ github.ref }}
+  group: scheduled-${{ github.event_name == 'schedule' && 'daily' || github.ref }}
   cancel-in-progress: false
 
 # `contents: read` is the checkout's. The broken-main job alone takes `issues: write`, in its own map.
@@ -45,9 +43,8 @@ env:
 jobs:
   # The plain and integration tests, in one matrix of two legs: `test` runs every package's plain tests, `integration`
   # every package's `test:integration`. `fail-fast` is off, so a red leg never cancels the other and one run shows both
-  # legs' failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo runs each package's own script,
-  # nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is not installed here, as in
-  # check.yaml. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
+  # legs' failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo selects each package's own script
+  # at full depth. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
   # test file prints an annotation that names it on the run's page. A failure from inside an async fast-check property
   # prints none yet; its name is in the job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
   tests:
@@ -88,7 +85,36 @@ jobs:
           CONCURRENCY: 2
           VITEST_MAX_WORKERS: 2
         run: |-
-          pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
+          # Only full pushes can reuse a comparison. Hand runs, the daily check and any incomplete
+          # observation keep the original fresh graph. Hash host tools outside the frozen install.
+          if [[ $TASKS == test:integration && $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
+                $FABRIKA_TEST_DEPTH == full && $KALFA_QUALITY_VITEST_DEPTH == full && -d $RUNNER_TEMP ]] &&
+             kernel=$(uname -srvm) &&
+             node_version=$(node --version) &&
+             pnpm_version=$(pnpm --version) &&
+             git_build=$(git version --build-options) &&
+             git_bin=$(command -v git) && git_path=$(realpath -e "$git_bin") &&
+             git_digest=$(sha256sum "$git_path") &&
+             language=$(locale) &&
+             zone=$(node -p 'Intl.DateTimeFormat().resolvedOptions().timeZone') &&
+             temp=$(node -p 'require("node:os").tmpdir()') && real_temp=$(realpath -e "$temp") &&
+             runtime=$(jq -cen --args '$ARGS.positional | select(all(.[]; length > 0))' \
+                "$RUNNER_OS" "$RUNNER_ARCH" "$ImageOS" "$ImageVersion" "$kernel" \
+                "$node_version" "$pnpm_version" "$git_build" "$git_path" "$git_digest" \
+                "$language" "$zone" "$PWD" "$temp" "$real_temp" "$VITEST_MAX_WORKERS" "$CONCURRENCY"); then
+            # A package opts in with its own sibling script. --continue runs its fresh files even
+            # after a failed comparison, and still fails the job. Only the sibling can be a hit.
+            # Append to preserve the token exclusion. Strict mode passes TURBO_* by default.
+            jq '.tasks["test:integration:reuse"].cache = true
+                | .tasks["test:integration"].dependsOn += ["test:integration:reuse"]
+                | .tasks["test:integration"].passThroughEnv += ["INTEGRATION_REMAINDER"]' \
+               turbo.json > "$RUNNER_TEMP/integration.json"
+            INTEGRATION_RUNTIME="$runtime" INTEGRATION_REMAINDER=1 \
+               pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY" \
+               --root-turbo-json="$RUNNER_TEMP/integration.json"
+          else
+            pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
+          fi
 
   # The visual tests, in Playwright's own image: the browsers and their system libraries are in it, so no step runs apt
   # or downloads a browser. The tag is the lockfile's `playwright` (pnpm-workspace.yaml's catalog), pinned by digest
@@ -154,10 +180,13 @@ jobs:
   # A broken main opens one ticket. After the other jobs, on any result, on main alone: when one of them did not end
   # `success`, a job stopped at its limit included, the step opens a ticket with the commit, those jobs and the run's
   # link. While a ticket labeled `broken-main` is open it opens no second one. A person closes it, never this job. A
-  # waiting run that a newer one replaced starts no job, so it opens nothing. The concurrency group above runs one full
-  # run of main at a time, so two never open two tickets. A step that cannot write fails, and the run shows it. `needs`
-  # folds the two test legs into `tests`; the run's page says which. A new job here joins this `needs`.
+  # waiting run that a newer one replaced starts no job. Daily checks can overlap pushes, so serialize the ticket
+  # lookup and creation across both groups. A step that cannot write fails, and the run shows it. `needs` folds the
+  # two test legs into `tests`. The run's page says which. A new job here joins this `needs`.
   broken-main:
+    concurrency:
+      group: scheduled-broken-main
+      cancel-in-progress: false
     needs: [tests, visual, dead-exports]
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -190,4 +219,4 @@ jobs:
 
           $red
 
-          Follow [Incidents](https://github.com/$GH_REPO/blob/main/.kalfa/issue-tracker.md#incidents). Later red runs add nothing here, so read main's newest full run too. Close this once a full run with the fix passes."
+          Follow [Incidents](https://github.com/$GH_REPO/blob/main/.kalfa/issue-tracker.md#incidents). Later red runs add nothing here, so read main's newest full run too. Close this after a full run with the fix passes and every previously failing test has passed on a fresh run. A push can replay the Git comparison. If it failed, verify that it ran and passed, or check a daily or manual run."

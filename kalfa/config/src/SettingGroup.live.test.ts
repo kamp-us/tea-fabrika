@@ -17,7 +17,7 @@
 // The oracle of V1, V3, V6 and V8 is a fresh start of the same group on the texts a script has left: what the layer
 // gives while running must be what a start gives on the same files.
 import { describe, expect, it } from "@effect/vitest";
-import { Recorder, runsFor } from "@kampus/vitest";
+import { Recorder, runsFor } from "@kalfa/quality/vitest";
 import type { Context } from "effect";
 import {
   ConfigProvider,

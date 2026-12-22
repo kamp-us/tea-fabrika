@@ -1,6 +1,6 @@
 // Ticket 1067, law L3: `TestConsole.warnLines`, `infoLines` and `debugLines`, the readers for the `Console.warn`,
 // `Console.info` and `Console.debug` calls TestConsole keeps. effect 4.2.0 ships them (Effect 10665), so this law
-// guards upstream's on the build pin; today's version gets them from patches/effect@4.1.3.patch.
+// guards the upstream readers on the build pin.
 import { Console, Effect } from "effect";
 import { TestConsole } from "effect/testing";
 import fc from "fast-check";

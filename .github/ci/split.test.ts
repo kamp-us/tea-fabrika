@@ -1,10 +1,10 @@
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
 
 import { matrix, split } from "./split.ts";
 
-// Today's CI, serving both versions. Covers split.ts, the plan job's split of turbo's test tasks over parallel test
+// Covers split.ts, the plan job's split of turbo's test tasks over parallel test
 // jobs (ticket 3552, laws S1 to S9 of .kalfa/quests/3552-PLAN.md; ticket 3663 weighs a task by count, not by a time;
 // W1 reads the real repo, so it is split.turbo.test.ts). The input is turbo's `--dry=json` as the job reads it and the
 // three settings. The oracle is a model written here: a task's reach by a plain walk, units as the connected pieces of

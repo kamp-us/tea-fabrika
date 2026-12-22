@@ -16,6 +16,7 @@ import {
   BranchRefused,
   BranchWrites,
   permission,
+  standing,
 } from "./BranchWrites.ts";
 import { ChangeHosts } from "./ChangeHosts.ts";
 import { waiting } from "./Pause.ts";
@@ -127,13 +128,15 @@ const rowOf = ({ b }: Run) => ({ ...placeOf(b), request: b.request });
 const save = (run: Run, row: Row, ...at: readonly number[]) =>
   commit((tx) => append(tx, keyOf(row._tag, run.owner, ...at), row));
 
-/** The branch is ours to move, or nobody's yet, and every sender may still push it. */
+/** The branch is ours to move, or nobody's yet, and every sender may still push it. A held process may come back, so it waits. */
 const admit = (tx: Transaction, { b, claim }: Run) =>
   Result.gen(function* () {
+    const attempt = { ...b, attempt: b.request };
+    if ((yield* standing(tx, attempt)) === "held") return yield* Result.fail(new Pending({}));
     const claimed = yield* get(tx, "claimed", claim);
     if (Option.exists(claimed, ({ _tag, ...holder }) => !Equal.equals(holder, placeOf(b))))
       return Option.none();
-    const { proof } = yield* permission(tx, { ...b, attempt: b.request }, b.repository, b.branch);
+    const { proof } = yield* permission(tx, attempt, b.repository, b.branch);
     return Result.isSuccess(proof) ? Option.some(Option.isSome(claimed)) : Option.none();
   });
 

@@ -1,12 +1,11 @@
 # @kampus/fabrika-design
 
 fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti UI's tokens set
-from them. This is `fabrika/`'s copy: its windows import it, until `@kalfa/design` replaces it (3431). Today's app keeps
-its own, in `frozen/packages/fabrika-design`. What it holds comes from the settled themes
-and color principles, not from how today's app is built.
+from them. The package follows the settled theme and color principles. Fabrika uses it until
+`@kalfa/design` replaces it (3431).
 
 Changed 2026-11-08: design foundations PR 1 builds one `--focus`, slate a9 in both looks, for
-today's version. `--tile-edge-on` reads it, and the two focus bends become one, leaving four.
+the previous app. `--tile-edge-on` reads it, and the two focus bends become one, leaving four.
 The turn's text is `--turn-text`; its fill is `--turn-fill` in CSS and `turn-fill` in the themes.
 
 ```ts
@@ -23,7 +22,7 @@ terminalTheme(fabrika).background; // "#111113", slate 1
 ```
 
 ```css
-/* a window's stylesheet, in this order (today's app's build.ts joins them into one file) */
+/* a window's stylesheet, in this order */
 @import "@manti-ui/styles/index.css"; /* Manti's parts, in its own cascade layers */
 @import "@kampus/fabrika-design/tokens.css"; /* our tokens, and Manti's set from them */
 /* then the window's own rules, which name the tokens */
