@@ -524,7 +524,7 @@ it.effect(
           );
           expect(github.asked, "the missed delivery, once").toEqual(["d"]);
         }),
-      // (the list is held open while the listener takes seven more messages, so one request may take long)
+      // (the list is held open while the listener takes five more messages, so one request may take long)
       HELD,
     ),
 );
