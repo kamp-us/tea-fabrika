@@ -1,9 +1,17 @@
-import { type Entry, EntryId, type Ledger, Position, Revision } from "@kalfa/ledger";
+import {
+  type Entry,
+  EntryId,
+  type Ledger,
+  Position,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { type Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
 
-import { evidence, failure, keyOf } from "./Send.ts";
+import { Origin } from "./ScriptDecision.ts";
+import { evidence, failure, keyOf, type Visible } from "./Send.ts";
 
 export const Notice = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -58,9 +66,24 @@ const refusedWords = ({ program, reason, waited }: typeof Refusal.Type) => {
 };
 
 const Waits = Schema.Struct({ reason: Schema.Literal("question"), line: Schema.NonEmptyString });
-/** The line that waits for an answer, when that is why this refusal was saved. */
-export const waitsOn = (row: Option.Option<Entry>) =>
-  Option.isSome(row) && Schema.is(Waits)(row.value.body) ? row.value.body.line : undefined;
+/** What the sender of a message to a script reads when a question, or the end of a step, is why it went nowhere. */
+export function unsent(
+  tx: Pick<Transaction, "get">,
+  { send, decision, held, outcome }: Visible,
+): string | undefined {
+  const answers = held?.by.startsWith("answer");
+  if (held && decision._tag === "refused" && decision.reason === "NoProcess")
+    return `${held.step} ended. ${answers ? "Your notes weren't sent" : "Not sent: " + held.words}.`;
+  if (outcome ? outcome._tag !== "refused" : decision._tag === "accepted") return;
+  const row = Option.getOrUndefined(tx.get("os/refusals", keyOf(send)));
+  const mail =
+    decision._tag === "accepted" ? tx.get(decision.stream, decision.entry) : Option.none();
+  const { origin } = Option.getOrUndefined(mail)?.metadata ?? {};
+  const mark = held ?? (Schema.is(Origin)(origin) ? origin : undefined);
+  // An answer that was refused before its script took it leaves its question open.
+  const line = Schema.is(Waits)(row?.body) ? row.body.line : mark?.by === "answer" && mark.words;
+  return line ? line + " waits for an answer. Nothing was sent." : undefined;
+}
 /** Whether this is the saved refusal of this message, for either of the two reasons. */
 export const refuses = (body: Schema.Json, fact: object) =>
   Equal.equals(

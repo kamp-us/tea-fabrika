@@ -38,6 +38,7 @@ import { indexChild } from "./Job.ts";
 import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
+import { Origin } from "./ScriptDecision.ts";
 import { endsWait } from "./ScriptRunner.ts";
 import {
   authenticate,
@@ -372,8 +373,11 @@ export function guardFor(
           );
         if (permit !== false) return permit;
         // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted". Nobody hears of a wake-up,
-        // and only a refusal lets the job's host send the next one.
-        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record)) return false;
+        // and only a refusal lets the job's host send the next one. A script saved nothing of an answer yet, and only a refusal opens its question.
+        const { origin } = current.metadata;
+        const answers = Schema.is(Origin)(origin) && origin.by === "answer";
+        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record) && !answers)
+          return false;
         Result.getOrThrow(
           tx.append(refusals, receipt, { type: "refused", body: { ...fact, reason: "denied" } }),
         );

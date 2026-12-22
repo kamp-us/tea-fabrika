@@ -42,9 +42,9 @@ import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { aliasOf, type ScriptAction } from "./ScriptDecision.ts";
+import { aliasOf, Origin, type ScriptAction } from "./ScriptDecision.ts";
 import { ScriptHost, wake } from "./ScriptRunner.ts";
-import { type Notice, outcomeOf, sentence, type SendResult, waitsOn } from "./SendResult.ts";
+import { type Notice, outcomeOf, sentence, type SendResult, unsent } from "./SendResult.ts";
 export { ScriptHost };
 import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
@@ -89,8 +89,8 @@ const Claim = Schema.Struct({
   to: Destination,
   sourceHash: Schema.optionalKey(Schema.String),
   post: Schema.optionalKey(Schema.String),
-  /** The step this message waited for behind a question, and the event it came from. */
-  held: Schema.optionalKey(Schema.Struct({ step: Schema.String, words: Schema.String })),
+  /** The step this message waited for behind a question, or goes to as an answer, and what it came from. */
+  held: Schema.optionalKey(Schema.Struct({ step: Schema.String, ...Origin.fields })),
   fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
 });
 type Claim = typeof Claim.Type;
@@ -120,7 +120,9 @@ export const permitted = (
   Option.isNone(tx.get("os/post-mentions", keyOf(saved.send))) &&
   (Equal.equals(saved.requester, requester) ||
     (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester))));
-type Visible = Pick<Saved, "send" | "to" | "decision" | "held"> & { readonly outcome?: SendResult };
+export type Visible = Pick<Saved, "send" | "to" | "decision" | "held"> & {
+  readonly outcome?: SendResult;
+};
 export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
@@ -594,9 +596,7 @@ export function commands(
         senders: readers,
         to,
         ...(checked?.source !== undefined ? { sourceHash: yield* digest(checked.source) } : {}),
-        ...(mark?.held && mark.origin
-          ? { held: { step: mark.held, words: mark.origin.words } }
-          : {}),
+        ...(mark?.held && mark.origin ? { held: { step: mark.held, ...mark.origin } } : {}),
       };
       const fingerprint = yield* digest({ ...request, message });
       const claim = { ...request, fingerprint };
@@ -1024,18 +1024,12 @@ export function commands(
     const { endings, lines } = yield* ledger
       .transaction((tx) => ({
         endings: controlsHere.ended(tx, pin.room),
-        lines: history.map(({ send, outcome }) =>
-          outcome?._tag === "refused" ? waitsOn(tx.get(refusals, keyOf(send))) : undefined,
-        ),
+        lines: history.map((sent) => unsent(tx, sent)),
       }))
       .pipe(Effect.mapError(unavailable));
-    for (const [i, { send, outcome, decision, held }] of history.entries()) {
-      const id = "send:" + keyOf(send);
-      const line = lines[i];
-      if (line) show(id, actor, line + " waits for an answer. Nothing was sent.");
-      else if (outcome) show(id, actor, sentence(send, outcome), outcome.risks);
-      else if (held && decision._tag === "refused" && decision.reason === "NoProcess")
-        show(id, actor, held.step + " ended. Not sent: " + held.words + ".");
+    for (const [i, { send, outcome }] of history.entries()) {
+      const text = lines[i] ?? (outcome && sentence(send, outcome));
+      if (text) show("send:" + keyOf(send), actor, text, lines[i] ? [] : outcome?.risks);
     }
     for (const item of endings) show("end:" + item.id, item.actor, item.text, item.risks);
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));

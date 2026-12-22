@@ -27,7 +27,7 @@ import {
   waitingAt,
 } from "./ScriptDecision.ts";
 import { Launch } from "./ScriptRunner.ts";
-import { canonical } from "./Send.ts";
+import { canonical, evidence, keyOf, refusals } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
 /** Whether these senders may answer a question. The permission starts off for agents, wherever one stands in the chain. */
@@ -48,10 +48,9 @@ const Row = Schema.Struct({
   seen: Schema.NonEmptyString,
   owner: To,
   input: Schema.NonEmptyString,
-  send: Send,
+  /** Its send to the job that the line names, then the one to each script further down. The asking job sees the last. */
+  sends: Schema.NonEmptyArray(Send),
   senders: Schema.NonEmptyArray(Reader),
-  /** The send that the asking job will see. A script around it sends the answer on under an id of its own. */
-  arrives: Send,
   /** The commit it was about, when the event that asked named one. */
   work: Schema.optionalKey(Schema.String),
 });
@@ -64,24 +63,35 @@ const ownerTag = (owner: Id) => short(owner, 8);
 const questionId = ({ owner, trigger, line, branch }: Question) =>
   ownerTag(owner) +
   short([owner, trigger.source, trigger.revision, trigger.index, line, branch], 24);
-const keyOf = (owner: Id, question: string) => child(EntryName.make(owner), EntryId.make(question));
-/** The saved answer to a script's question. */
-function answerTo(tx: Pick<Transaction, "get">, owner: Id, question: string) {
-  const row = Option.getOrUndefined(tx.get(stream, keyOf(owner, question)));
-  if (!row) return;
-  const answer = Schema.decodeUnknownSync(Row, strict)(row.body);
-  if (
-    row.type !== type ||
-    answer.question !== question ||
-    !Equal.equals(row.metadata.writer, writer)
-  )
-    throw new Error("invalid answer");
-  return answer;
+/** Whether a saved row says that this message was refused. That is final: a job never takes it later. */
+const refusedAt = (tx: Pick<Transaction, "get">, send: typeof Send.Type) => {
+  const key = keyOf(send);
+  const row = Option.getOrUndefined(tx.get("os/sends", key));
+  const { decision } = row ? evidence(tx, row).saved : {};
+  return decision?._tag === "refused" || Option.isSome(tx.get(refusals, key));
+};
+/** The answer that a script's question has now, and the key of its next one. An answer that was refused on its way leaves the question open. */
+function answersTo(tx: Pick<Transaction, "get">, owner: Id, question: string) {
+  let key = child(EntryName.make(owner), EntryId.make(question));
+  for (;;) {
+    const row = Option.getOrUndefined(tx.get(stream, key));
+    if (!row) return { key };
+    const answer = Schema.decodeUnknownSync(Row, strict)(row.body);
+    if (
+      row.type !== type ||
+      answer.question !== question ||
+      !Equal.equals(row.metadata.writer, writer)
+    )
+      throw new Error("invalid answer");
+    if (!answer.sends.some((send) => refusedAt(tx, send))) return { key, answer };
+    key = child(EntryName.make("again"), key);
+  }
 }
+const answerTo = (...args: Parameters<typeof answersTo>) => answersTo(...args).answer;
 
 /** The send that a waiting question takes, once its answer is saved. */
 export const arrival = (tx: Pick<Transaction, "get">, question: Question) =>
-  answerTo(tx, question.owner, questionId(question))?.arrives;
+  answerTo(tx, question.owner, questionId(question))?.sends.at(-1);
 
 const Write = Schema.Struct({
   record: Schema.Struct({
@@ -402,28 +412,28 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     shown: ({ seen, blocked }) => (look || blocked || seen === undefined ? undefined : [seen]),
     display: ({ shown }) => ({ _tag: "confirmationRequired", question: shown }),
     commit: ({ facts, question, way }) => {
-      // A question that opens on the way, in a script around the one that asked, holds this message like one of its own lines.
-      const placed = place({ by: "line", words: line });
+      const placed = place({ by: "answer", words: line });
       if (Result.isFailure(placed) || !Schema.is(Accepted)(placed.success)) return placed;
       const { level } = way.at(-1)!;
-      const send = { issuer, local: id };
-      let arrives = send;
+      const sends: [typeof Send.Type, ...(typeof Send.Type)[]] = [{ issuer, local: id }];
       let turn = Program.DeliveryId.make(placed.success.entry);
       for (const { level, slot } of way.slice(0, -1)) {
         turn = local("input-" + slot, turn);
-        arrives = { issuer: level.job.id, local: turn };
+        sends.push({ issuer: level.job.id, local: turn });
       }
       const body: typeof Row.Type = {
         question: questionId(question),
         seen: facts,
         owner: level.job,
         input,
-        send,
+        sends,
         senders: readersOf(host.senders),
-        arrives,
         ...workOf(question),
       };
-      const saved = tx.append(stream, keyOf(level.job.id, body.question), { type, body });
+      const saved = tx.append(stream, answersTo(tx, level.job.id, body.question).key, {
+        type,
+        body,
+      });
       if (Result.isFailure(saved)) throw saved.failure;
       return placed;
     },

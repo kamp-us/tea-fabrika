@@ -9,7 +9,8 @@ import { Effect, type Option, Result, Schema } from "effect";
  * or a line that somebody typed. A message from before this mark was saved counts as typed.
  */
 export const Origin = Schema.Struct({
-  by: Schema.Literals(["line", "typed"]),
+  /** An answer keeps its mark until the script that asked takes it. If it is refused before that, its question is still open. */
+  by: Schema.Literals(["line", "typed", "answer", "answered"]),
   words: Schema.String,
 });
 type Origin = typeof Origin.Type;
@@ -19,7 +20,7 @@ export const ScriptAction = Schema.Struct({
   message: Schema.Json,
   metadata: Program.Metadata,
   origin: Schema.optionalKey(Origin),
-  /** The step this message waited for behind a question, by its name in the script. */
+  /** The step that this message goes to after it waited behind a question, or as an answer to one, by its name in the script. */
   held: Schema.optionalKey(Schema.String),
 });
 type Action = typeof ScriptAction.Type;
@@ -266,8 +267,8 @@ export const forward = Effect.fnUntraced(function* (
       metadata,
       local: local("input-" + target.slot, turn),
       message: { _tag: target.input, data },
-      // An answer is used up here. A question deeper down holds it, as it holds what this script's own lines send.
-      origin: answer ? { ...mark, by: "line" } : mark,
+      origin: answer ? { ...mark, by: "answered" } : mark,
+      ...(mark.by.startsWith("answer") ? { held: stepAlias(contract, target.slot) } : {}),
     },
     !!answer,
   );
