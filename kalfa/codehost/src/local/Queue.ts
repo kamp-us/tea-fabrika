@@ -111,7 +111,8 @@ export const queue = (held: Held) => {
       .atomically((rows): Result.Result<ChangeRequest.QueueEntry, Refusal> => {
         const first = Option.map(rows.entry(request), (each) => each.entry);
 
-        // The same ask again gets its first answer, whatever became of the entry. Another ask under its name is a caller's mistake.
+        // The same ask again gets its first entry, whatever became of it. Another ask under its name is a caller's mistake. A refused ask is
+        // not saved, so the same one sent again is judged anew.
         if (Option.isSome(first)) {
           return Equal.equals(first.value.change, id) && first.value.commit === commit
             ? Result.succeed(first.value)

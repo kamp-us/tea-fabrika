@@ -47,8 +47,8 @@ export interface CommentAsk {
 }
 
 /**
- * What a queue write asks: this change request, at this commit, under these terms. `request` names the ask: a host that answers a repeated
- * one with its first entry takes the same `request` twice as one ask.
+ * What a queue write asks: this change request, at this commit, under these terms. `request` names the ask: a host answers a repeated one
+ * with the entry it first made. A refused ask made none and is not saved, so the same `request` sent again is judged anew.
  *
  * @category models
  */

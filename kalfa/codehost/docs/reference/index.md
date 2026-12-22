@@ -10,7 +10,7 @@ The root exports namespaces: `import { CodeHost, Read, Write } from "@kalfa/code
 
 | Page                            | Covers                                                                                                                                      |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`CodeHost`](CodeHost.md)       | The reading service, the five writer services, `RepositoryVariables` and `make`.                                                            |
+| [`CodeHost`](CodeHost.md)       | The reading service, the writer services, one for each kind of write, `RepositoryVariables` and `make`.                                     |
 | [`Read`](Read.md)               | Every read: what it answers, what it fails, what the core checks. `Reads`, for adapters.                                                    |
 | [Writes](Write.md)              | `Write`, every kind of write, the host commit and comment rules, `ChangeRequests` and `Check.postCheck`.                                    |
 | [Values](values.md)             | `RepositoryPath`, `HostAccount`, `Author`, `ChangeRequest`, `Issue`, `Comment`, `HostCommit`, `Check`, `Review`, `RefRule`, `HostSettings`. |
@@ -21,12 +21,12 @@ The root exports namespaces: `import { CodeHost, Read, Write } from "@kalfa/code
 
 ## The other entry points
 
-| Import                           | Page                                 | Holds                                                                                        |
-| -------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `@kalfa/codehost/memory`         | [The memory host](memory.md)         | A host as a plain value, its controls and layers, for tests.                                 |
-| `@kalfa/codehost/github`         | [GitHub](github.md)                  | The layers over `@kalfa/github`, every route each call sends, and how GitHub's answers map.  |
-| `@kalfa/codehost/github/webhook` | [GitHub webhooks](github-webhook.md) | The events a watch wakes on, and what one checked delivery describes.                        |
-| `@kalfa/codehost/local`          | [The local host](local.md)           | The layer over Git repositories and one SQLite file, its patch sets and its review stand-in. |
+| Import                           | Page                                 | Holds                                                                                                                  |
+| -------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/codehost/memory`         | [The memory host](memory.md)         | A host as a plain value, its controls and layers, for tests.                                                           |
+| `@kalfa/codehost/github`         | [GitHub](github.md)                  | The layers over `@kalfa/github`, every route each call sends, and how GitHub's answers map.                            |
+| `@kalfa/codehost/github/webhook` | [GitHub webhooks](github-webhook.md) | The events a watch wakes on, and what one checked delivery describes.                                                  |
+| `@kalfa/codehost/local`          | [The local host](local.md)           | The layer over Git repositories and one SQLite file, its patch sets, its ref rules, its merge queue and its stand-ins. |
 
 ## The rules every entry point shares
 

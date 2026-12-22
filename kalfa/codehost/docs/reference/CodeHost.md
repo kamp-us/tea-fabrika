@@ -41,6 +41,7 @@ of no other.
 | `CodeHost.CloseWriter`        | `"close"`        | `ChangeRequest.Closed`                      |
 | `CodeHost.CloseNoteWriter`    | `"closeNote"`    | `Comment.Posted`                            |
 | `CodeHost.PostCheckWriter`    | `"postCheck"`    | `Check.Check`                               |
+| `CodeHost.QueueWriter`        | `"queue"`        | `ChangeRequest.QueueEntry`                  |
 
 A host that does not offer a kind gives no writer for it, so a program that writes that kind over it keeps the writer
 as a requirement and does not compile. Over two hosts' layers composed, each kind's writer is the one the host that
@@ -48,6 +49,9 @@ gave it made. A writer never retries. Every writer a host gives is frozen.
 
 The delete branch writer checks the exact branch against the expected commit. A missing or changed branch
 returns `RefMoved` with the observed commit or none. [GitHub](github.md#branch-deletion) takes two calls.
+
+The queue writer asks a host to merge a change request by itself, and never merges one. Today only
+[the local host](local.md#the-queue) gives it.
 
 ## `CodeHost.RepositoryVariables`
 

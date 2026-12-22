@@ -114,7 +114,10 @@ export class Reviews extends Context.Service<
       id: ChangeRequest.ChangeRequestId,
       review: Review.Review,
     ) => Effect.Effect<void, WriteError | NoSuchChangeRequest | ChangeRequestEnded>;
-    /** Takes back every answer an account gave on the change request. An account that gave none is `HostRefused` with `missing`. */
+    /**
+     * Takes back every answer an account gave on the change request, on every commit, so an older approval cannot count again. An account
+     * that gave none is `HostRefused` with `missing`.
+     */
     readonly dismiss: (
       id: ChangeRequest.ChangeRequestId,
       reviewer: AccountId,
@@ -158,7 +161,10 @@ export class Queue extends Context.Service<
     readonly read: (
       change: ChangeRequest.ChangeRequestId,
     ) => Effect.Effect<Option.Option<ChangeRequest.QueueEntry>, ReadError>;
-    /** The entry the host merged the change request from, which holds the commit it merged, or none when no entry of it merged. */
+    /**
+     * The entry the host merged the change request from, or none when no entry of it merged. A merged change request says what it was merged
+     * as and its newest commit, which can be a later push, so only this says which commit was merged.
+     */
     readonly merged: (
       change: ChangeRequest.ChangeRequestId,
     ) => Effect.Effect<Option.Option<ChangeRequest.QueueEntry>, ReadError>;
