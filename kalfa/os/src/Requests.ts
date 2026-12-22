@@ -391,7 +391,8 @@ function details(
       ? "resume"
       : state === "ended"
         ? "none"
-        : state === "idle" && !pending && !waits.length
+        : // A held job has no life now, and it refuses input.
+          state === "idle" && life.fate._tag === "live" && !pending && !waits.length
           ? "send input"
           : "wait";
   return {
