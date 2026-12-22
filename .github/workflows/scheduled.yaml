@@ -2,7 +2,8 @@ name: scheduled
 
 # Full depth across every package, including integration and visual tests. A push to main can replay the Git
 # comparison when its inputs match. Daily and manual runs execute every integration file fresh. Pull requests
-# and the merge queue run only the plain tests their change reaches (check.yaml, turbo `--affected`).
+# and the merge queue run only the plain tests their change reaches (check.yaml, turbo `--affected`), except that a
+# pull request that reaches @kalfa/os also runs its integration tests.
 # A red run is the record, and on main it opens one ticket. Its page annotates a failing test by name when the error's
 # stack reaches the test file; a failure from inside an async fast-check property is not annotated yet, and its name is
 # in the failed job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
