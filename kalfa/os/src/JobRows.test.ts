@@ -455,7 +455,8 @@ it.effect.prop(
         { ...pin, room: "secret" },
         { ...pin, since: Position.make(pin.since + 1) },
       ])
-        expect((yield* Effect.flip(guest.ask({ read }))).reason).toBe("denied");
+        // With nothing new to tell, only the first check can refuse it.
+        expect((yield* Effect.flip(guest.ask({ read, after }))).reason).toBe("denied");
     }).pipe(Effect.scoped),
   depth,
 );
