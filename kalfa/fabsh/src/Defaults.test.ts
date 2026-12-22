@@ -269,18 +269,11 @@ it("D11 scenario: a value may go to a called script that has its own default and
           else refusal(checkGiven(inspected, {}));
         }
   // Nothing requires it here, so it stays optional.
-  const free = file("from . use withd\nargs --age\nwithd --age $age", undefined, programs);
-  const { declaration } = success(inspectScript(free));
+  const free = file("from . use withd\nargs --age\nwithd --age $age", undefined, programs, "free");
+  const { declaration, uses, paths } = success(inspectScript(free));
+  const called = new Map([["free", { ...select(declaration, "r1"), uses, paths }]]);
   expect(
-    success(
-      inspectScript(
-        file(
-          "from . use free\nfree",
-          undefined,
-          new Map([["free", select({ ...declaration, name: "free" })]]),
-        ),
-      ),
-    ).slots,
+    success(inspectScript(file("from . use free\nfree", undefined, called))).slots,
   ).toHaveLength(1);
 });
 
