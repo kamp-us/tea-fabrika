@@ -1,7 +1,19 @@
 import { expect, it } from "@effect/vitest";
 import type { JobRequest, PauseRequest } from "@kalfa/kernel";
+import { StorageFailed } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Deferred, Effect, Exit, Fiber, Option, Result, Schema, Scope } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
@@ -389,6 +401,48 @@ it.effect.prop(
   depth,
 );
 
+// Plant: start a life after a switch whose journal did not open.
+it.effect.prop(
+  "U9 property: when the journal does not open for the version a switch chose, the version before it takes no more, and a stop or a reopen settles the message",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      [true, false],
+      (stopped) =>
+        Effect.gen(function* () {
+          const w = yield* world(draw);
+          let lost = false;
+          const journal = "journal/" + w.change.name + "#" + w.change.id;
+          yield* w.reopen(w.a, w.revisions, {
+            ...w.ledger,
+            append: (stream, id, entry, options) =>
+              lost && stream === journal && entry.type === "opened"
+                ? Effect.fail(new StorageFailed({ cause: Redacted.make("full") }))
+                : w.ledger.append(stream, id, entry, options),
+          });
+          lost = true;
+          expect((yield* w.project().changeService(w.change))._tag).toBe("selected");
+          yield* w.addressed(w.change.id, draw.word, "work");
+          yield* TestClock.adjust("1 minute");
+          yield* quiet;
+          expect(w.events).toHaveLength(1);
+          expect((yield* w.rows).at(-1)?.type).toBe("selected");
+          if (stopped) {
+            const action = draw.order ? "stop" : "kill";
+            expect((yield* w.end(action))._tag).toBe("ending");
+            yield* w.over(w.change.to, action, null);
+            expect(yield* w.outcomes).toEqual(["untouched"]);
+            return;
+          }
+          yield* w.reopen();
+          yield* until(Effect.sync(() => w.events.length === 3));
+          expect(w.events[1]).toEqual(["b", draw.word, draw.id, draw.id, "work", w.change.id]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  depth,
+);
+
 const waiting = [
   "from . use config",
   "summon config as board",
@@ -418,8 +472,8 @@ for (const action of actions)
             const { place } = f.host.computer;
             const to = { name: name("mine"), id: job.id, room: job.room, computer: place };
             const ask = jobOf(to, action, "end");
-            if (closed) yield* d.reopen;
-            expect((yield* submit(line(ask), "prompt", ask))._tag).toBe("ending");
+            const end = submit(line(ask), "prompt", ask);
+            expect((yield* closed ? d.closedFor(end) : end)._tag).toBe("ending");
             const facts = read(f.ledger, ProcessLedger.streamOf(name("mine")));
             yield* TestClock.adjust("6 seconds");
             yield* until(Effect.map(facts, (all) => all.at(-1)?.type === "released"));

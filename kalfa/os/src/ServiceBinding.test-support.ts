@@ -63,10 +63,15 @@ export const drive = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<t
   });
   let live = yield* open;
   let serial = 0;
-  const reopen = Effect.gen(function* () {
-    yield* Scope.close(live.scope, Exit.void);
-    live = yield* open;
-  });
+  /** Does this work while the project is closed, then opens it again. */
+  const closedFor = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      yield* Scope.close(live.scope, Exit.void);
+      const answer = yield* work;
+      live = yield* open;
+      return answer;
+    });
+  const reopen = closedFor(Effect.void);
   /** Opens the project again with the programs another build of it names. */
   const renamed = (other: typeof f) => {
     host = { ...host, installation: other.host.installation };
@@ -130,6 +135,7 @@ export const drive = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<t
   });
   return {
     change,
+    closedFor,
     deadlines,
     deploy,
     launch,
