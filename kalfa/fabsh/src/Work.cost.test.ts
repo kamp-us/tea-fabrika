@@ -282,6 +282,15 @@ it("one long value given to many steps of a start draws on the work, however few
   });
 });
 
+it("steps inside steps can start, or are refused for their size, however deep they are", () => {
+  const nest = (depth: number) =>
+    script("deep", "k" + " --s (k".repeat(depth) + ")".repeat(depth), big(none));
+  for (const depth of [1, 10, 100, 200])
+    success(checkArgs(success(inspectWithin(nest(depth), allWork())), {}));
+  for (const depth of [1000, 5000, 40_000])
+    expect(refusal(inspectWithin(nest(depth), allWork())).code).toBe("size");
+});
+
 it("a long name draws on the work in each script that reads it again, also where no text says it", () => {
   const spent = (length: number) => {
     const long = "x".repeat(length);
