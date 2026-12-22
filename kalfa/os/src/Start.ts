@@ -66,6 +66,11 @@ export class StartupHost extends Context.Service<
     }) => Effect.Effect<Registry, unknown, Scope.Scope>;
     /** The original operation object is shared by declarations using the same service key. */
     readonly contracts: ReadonlyMap<string, Program.Operation>;
+    /**
+     * The optional members this host has of each service, by the service's key, with the contracts the programs list. Every provider it
+     * supplies for that service has exactly these. Processes share one service value, so what a program finds there is settled at the open.
+     */
+    readonly optional?: ReadonlyMap<string, Readonly<Record<string, Program.Operation>>>;
     readonly available: (tx: Reads) => boolean;
     readonly authorize: (tx: Reads, request: EntryId) => boolean;
     readonly grants: (

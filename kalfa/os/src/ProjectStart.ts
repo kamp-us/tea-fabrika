@@ -3,7 +3,7 @@ import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
+import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
@@ -49,6 +49,58 @@ function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room"
   const entry = permitted(tx, host, c.program);
   return entry && entry.version === c.version && entry.source.room === c.room && entry;
 }
+type Provider = Program.Provider<Program.Operation>;
+type Need = Program.Declaration["needs"][number];
+/** Everything a program could find on a provider beside its contract and its call, on its class too. */
+function membersOf(value: object) {
+  const found = new Set<PropertyKey>();
+  for (let at = value; at && at !== Object.prototype; at = Object.getPrototypeOf(at))
+    for (const key of Reflect.ownKeys(at))
+      if (key !== "contract" && key !== "call" && (key !== "constructor" || at === value))
+        found.add(key);
+  return found;
+}
+const memberOf = (provider: Provider, key: PropertyKey): unknown => Reflect.get(provider, key);
+const serving = (value: unknown, contract: Program.Operation): value is Provider =>
+  Predicate.hasProperty(value, "contract") &&
+  value.contract === contract &&
+  Predicate.hasProperty(value, "call") &&
+  typeof value.call === "function";
+/**
+ * Why a provider's optional members cannot be passed on, or none when they can: they are the ones the host offers, and the ones the program
+ * lists. Any other would be lost to the program without a word.
+ */
+function misfit(host: Host, { service, contract, optional }: Need, provider: Provider) {
+  const offered = new Map<PropertyKey, Program.Operation>(
+    Object.entries(host.optional?.get(service.key) ?? {}),
+  );
+  const listed = new Map<PropertyKey, Program.Operation>(Object.entries(optional ?? {}));
+  const told = (key: PropertyKey, how: string) =>
+    `The provider for ${JSON.stringify(contract.role)} ${how}: ${JSON.stringify(String(key))}.`;
+  for (const key of new Set([...offered.keys(), ...membersOf(provider)])) {
+    const member = memberOf(provider, key);
+    const wanted = offered.get(key);
+    if (member === undefined && !wanted) continue;
+    if (member === undefined) return told(key, "is missing a part that this project offers");
+    if (
+      !wanted ||
+      listed.get(key) !== wanted ||
+      !serving(member, wanted) ||
+      membersOf(member).size > 0
+    )
+      return told(key, "has a part that cannot be passed on");
+  }
+  return undefined;
+}
+/** Why the project may not start a program, or go on with it. */
+function denial(host: Host, c: Choice) {
+  for (const need of host.installation.entries.get(c.program)?.declaration.needs ?? []) {
+    const provider = host.supply(c, need.contract);
+    const reason = provider && misfit(host, need, provider);
+    if (reason) return reason;
+  }
+  return "Startup denied.";
+}
 function allowed(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
   return (
@@ -57,9 +109,9 @@ function allowed(tx: Transaction, host: Host, c: Choice) {
       const { holder, life } = registration(tx, b.name);
       return holder?.id === b.id && life.fate._tag === "live";
     }) &&
-    entry.declaration.needs.every(({ contract }) => {
-      const provider = host.supply(c, contract);
-      return provider?.contract === contract && typeof provider.call === "function";
+    entry.declaration.needs.every((need) => {
+      const provider = host.supply(c, need.contract);
+      return serving(provider, need.contract) && misfit(host, need, provider) === undefined;
     })
   );
 }
@@ -137,32 +189,45 @@ function capabilities(host: Host) {
       keys.add(service.key);
       const contract = host.contracts.get(service.key);
       if (!contract) continue;
-      const call = Effect.fnUntraced(function* (input: unknown) {
-        const id = yield* ProcessLedger.Recipient;
-        const provider = yield* transaction(host.ledger, (tx) => {
-          const saved = book(tx, host);
-          const choices = [
-            ...saved.actual.values(),
-            ...Array.from(saved.pending.values(), (p) => p.choice),
-          ];
-          const current = choices.find(
-            (c) =>
-              id !== undefined &&
-              registration(tx, c.name).holder?.id === id &&
-              (!("id" in c) || c.id === id),
-          );
-          if (!current || !allowed(tx, host, current)) throw fail("invalid")();
-          const need = host.installation.entries
-            .get(current.program)
-            ?.declaration.needs.find((n) => n.service.key === service.key);
-          if (!need) throw fail("invalid")();
-          const supplied = host.supply(current, need.contract);
-          if (supplied?.contract !== need.contract) throw fail("invalid")();
-          return supplied;
-        }).pipe(Effect.orDie);
-        return yield* provider.call(input);
+      // The operation and each optional member go through this one look, at every use.
+      const through = (key?: string) =>
+        Effect.fnUntraced(function* (input: unknown) {
+          const id = yield* ProcessLedger.Recipient;
+          const provider = yield* transaction(host.ledger, (tx) => {
+            const saved = book(tx, host);
+            const choices = [
+              ...saved.actual.values(),
+              ...Array.from(saved.pending.values(), (p) => p.choice),
+            ];
+            const current = choices.find(
+              (c) =>
+                id !== undefined &&
+                registration(tx, c.name).holder?.id === id &&
+                (!("id" in c) || c.id === id),
+            );
+            if (!current || !allowed(tx, host, current)) throw fail("invalid")();
+            const need = host.installation.entries
+              .get(current.program)
+              ?.declaration.needs.find((n) => n.service.key === service.key);
+            if (!need) throw fail("invalid")();
+            const supplied = host.supply(current, need.contract);
+            if (supplied?.contract !== need.contract) throw fail("invalid")();
+            if (key === undefined) return supplied;
+            const member = memberOf(supplied, key);
+            const listed = need.optional?.[key];
+            if (!listed || !serving(member, listed)) throw fail("invalid")();
+            return member;
+          }).pipe(Effect.orDie);
+          return yield* provider.call(input);
+        });
+      const members = Object.entries(host.optional?.get(service.key) ?? {}).map(
+        ([key, contract]) => [key, { contract, call: through(key) }] as const,
+      );
+      context = Context.add(context, service, {
+        ...Object.fromEntries(members),
+        contract,
+        call: through(),
       });
-      context = Context.add(context, service, { contract, call });
     }
   }
   return context;
@@ -196,7 +261,7 @@ function choose(
     if (known && (operation === "deploy" || status(tx, known) !== "stopped"))
       return operation === "deploy" || allowed(tx, host, known)
         ? known
-        : refused(name, "Startup denied.");
+        : refused(name, denial(host, known));
     if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
       return refused(
         name,
@@ -208,7 +273,7 @@ function choose(
       const answer = evidence(tx, host, claim.choice, claim.position);
       if (answer === "starting" || host.available(readOnly(tx)) !== true)
         return { _tag: "pending", name };
-      if (!allowed(tx, host, claim.choice)) return refused(name, "Startup denied.");
+      if (!allowed(tx, host, claim.choice)) return refused(name, denial(host, claim.choice));
       return { dispatch: claim.choice };
     }
     const read = registration(tx, name);
@@ -299,7 +364,7 @@ function choose(
       request: local,
       bindings,
     };
-    if (!allowed(tx, host, choice)) return refused(name, "Startup denied.");
+    if (!allowed(tx, host, choice)) return refused(name, denial(host, choice));
     if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
     return { dispatch: choice };
   };
