@@ -39,6 +39,7 @@ export const lab = Effect.fnUntraced(function* (
     home = place,
     scope = project,
     standIn = false,
+    pageRows?: number,
   ) {
     const { runner, client } = yield* stamped(Context.make(Ledger, source), senders);
     const check = standIn
@@ -68,6 +69,9 @@ export const lab = Effect.fnUntraced(function* (
           senders,
           content,
           options,
+          undefined,
+          undefined,
+          pageRows,
         ).client,
     );
     const run = <A, E, R>(effect: Effect.Effect<A, E, SendDoor | R>) =>

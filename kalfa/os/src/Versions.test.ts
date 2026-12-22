@@ -933,3 +933,67 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const [place, versioned, installed] of [
+  ["here", false, false],
+  ["here", true, false],
+  ["here", true, true],
+  ["away", false, false],
+  ["away", true, false],
+  ["away", true, true],
+] as const)
+  it.effect.prop(
+    `V11 a start of another registry is not the project's need, place ${place}, versioned ${versioned}, installed ${installed}`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* environment(draw);
+        const agent = Program.make("agent").pipe(Program.inputs(Schema.Int, () => Effect.void));
+        const release = version(7);
+        const { own, left } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* f.open([f.a]);
+            const services = yield* Layer.build(
+              Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
+                Layer.provide(Layer.succeed(RemoteLedger, host.runner)),
+              ),
+            );
+            const p = yield* ProcessLedger.recoverOn(host.runner, {
+              programs: [agent],
+              versions: new Map(versioned ? [[agent, release]] : []),
+              place: place === "here" ? f.computer : Process.Place.make("away" + draw.id),
+            }).pipe(Effect.provideContext(services));
+            const name = Process.Name.make("agent" + draw.id);
+            const spec = { name, program: agent, ...(versioned ? { version: release } : {}) };
+            const { id } = started(
+              yield* p.startChild(spec, { id: "summon" }).pipe(Effect.provideContext(services)),
+            );
+            // A helper of the agent is no need of the project either.
+            const helper = Process.Name.make(name + "/helper");
+            const pid = Option.getOrThrow(yield* p.whereis(name)).pid;
+            yield* p
+              .startChild({ ...spec, name: helper }, { id: "help", caller: { name, pid } })
+              .pipe(Effect.provideContext(services));
+            return { own: yield* host.start(f.a), left: { id, names: [name, helper] } };
+          }),
+        );
+        const rows = Effect.forEach(left.names, (name) =>
+          read(f.ledger, ProcessLedger.streamOf(name)),
+        );
+        const before = yield* rows;
+        for (const _ of [1, 2])
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const host = yield* f.open([f.a], installed ? { extra: [[agent, release]] } : {});
+              const status = yield* host.rooms.availability();
+              expect(status._tag).toBe("ready");
+              expect(new Set(status.required.map((item) => item.id))).toEqual(new Set([own.id]));
+              expect(Option.getOrThrow(yield* host.registry.whereis(f.name)).id).toBe(own.id);
+            }),
+          );
+        expect(yield* rows).toEqual(before);
+        const code = yield* read(f.ledger, "os/code");
+        expect(code.filter((row) => row.type === "code.refused")).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
