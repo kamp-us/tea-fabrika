@@ -12,6 +12,7 @@ import { ChildProcess } from "effect/process";
 
 import { buildFor, JobName, RequestId } from "../Build.ts";
 import { BuildHost } from "../BuildHost.ts";
+import { Start } from "../Slots.ts";
 import * as Local from "./index.ts";
 
 it.live(
@@ -61,7 +62,12 @@ it.live(
         yield* TestDatabase.open(`${root}/db`, { wait: "5 seconds" }),
       );
       const build = buildFor(RequestId.make("original"));
-      const read = Local.Builds.use(({ read }) => Effect.map(read(build), Option.getOrThrow)).pipe(
+      const work = new Start({
+        build,
+        commit: CommitId.make(first),
+        jobs: [JobName.make("job")],
+      });
+      const read = Local.Builds.use(({ read }) => Effect.map(read(work), Option.getOrThrow)).pipe(
         Effect.provide(
           Local.layer({ database, poll: Duration.millis(20) }).pipe(
             Layer.provide(Layer.mock(Repository, {})),
@@ -130,10 +136,13 @@ it.live(
       const saved = yield* Effect.gen(function* () {
         yield* BuildHost.use((host) => host.start(build, commit, jobs));
         const { read } = yield* Local.Builds;
-        return yield* Effect.repeat(read(build).pipe(Effect.map(Option.getOrThrow)), {
-          until: ({ state }) => Predicate.isTagged(state, "HostEnded"),
-          schedule: Schedule.spaced("20 millis"),
-        });
+        return yield* Effect.repeat(
+          read(new Start({ build, commit, jobs })).pipe(Effect.map(Option.getOrThrow)),
+          {
+            until: ({ state }) => Predicate.isTagged(state, "HostEnded"),
+            schedule: Schedule.spaced("20 millis"),
+          },
+        );
       }).pipe(
         Effect.provide(Local.layer(options).pipe(Layer.provide(Layer.mock(Repository, {})))),
         // Well before the child that holds the pipes exits.

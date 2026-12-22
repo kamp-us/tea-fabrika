@@ -52,7 +52,8 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
 
 it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone, and only the fast-times label plans tasks the change does not reach", () => {
   // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`; or drop `--affected`
-  // from the unlabeled command; or give it to the labeled one.
+  // from the unlabeled command; or give it to the labeled one; or add a third planning command that
+  // gives `merge_group` the task by name, as an `elif` of its own or as a line that overwrites dry.json before split.ts.
   const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
   const [, labeled = "", other = ""] =
     /"\$FORCED" = true \]; then\s+pnpm exec turbo run (.+) --dry=json[^]*?\selse\s+pnpm exec turbo run (.+) --dry=json/.exec(
@@ -64,6 +65,13 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
   const plain = dry(["test"])
     .tasks.filter((each) => each.command !== NONE)
     .map((each) => each.taskId);
+
+  // The two commands read below are all that plan: the step's script calls turbo twice, however it is spelled, and
+  // split.ts reads two plans.
+  const [, script = ""] = /id: split\n[^]*?run: \|-\n((?: {10}.*\n|\n)*)/.exec(workflow) ?? [];
+
+  expect(script.match(/\bturbo\b/g), "the step's turbo calls").toHaveLength(2);
+  expect(workflow.match(/split\.ts --dry/g), "the plans").toHaveLength(2);
 
   // The `fast-times` label lists every task; every other run, only those the change reaches.
   expect(labeled.split(" "), "the labeled command").not.toContain("--affected");
