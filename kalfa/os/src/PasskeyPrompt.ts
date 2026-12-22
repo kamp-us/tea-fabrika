@@ -12,7 +12,7 @@ import type { Operation, Reply } from "./ApprovalWire.ts";
 import { check as checking, endings, terminal } from "./ApprovalWords.ts";
 import { type ConnectionFailed, failed, storage } from "./ProjectFile.ts";
 
-export interface Prompting {
+interface Prompting {
   readonly ask: (op: Operation) => Effect.Effect<Reply, ConnectionFailed>;
   readonly say: (line: string) => Effect.Effect<void>;
   /** Opens the person's browser, and says whether it could. */
@@ -25,7 +25,7 @@ export interface Prompting {
   /** Whether this computer's browser trusts the page, where that can be told. */
   readonly trusted?: Effect.Effect<boolean>;
 }
-export interface PasskeyPrompt {
+interface PasskeyPrompt {
   /** Says what setup still needs, or that it is finished. Silent where there is no page. */
   readonly setup: Effect.Effect<void, ConnectionFailed>;
   readonly add: Effect.Effect<void, ConnectionFailed>;

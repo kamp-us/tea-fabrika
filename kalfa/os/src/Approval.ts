@@ -39,7 +39,7 @@ export interface Approvable {
 export class DecideFailed extends Schema.TaggedError<DecideFailed>()("DecideFailed", {
   cause: Schema.Redacted(Schema.Unknown),
 }) {}
-export class ApprovalRefused extends Schema.TaggedError<ApprovalRefused>()("ApprovalRefused", {
+class ApprovalRefused extends Schema.TaggedError<ApprovalRefused>()("ApprovalRefused", {
   reason: Schema.Literals(["project", "conflict", "noPasskey", "invalid", "unavailable"]),
 }) {}
 
@@ -71,7 +71,7 @@ export interface Opened {
   readonly added: readonly number[];
 }
 type Over = { readonly told: Told };
-export type State =
+type State =
   | { readonly _tag: "waiting" }
   | ({ readonly _tag: "done" } & Over)
   | ({ readonly _tag: "declined" } & Over)
@@ -81,7 +81,7 @@ export type State =
   | { readonly _tag: "gone" };
 export type End = Exclude<State, { readonly _tag: "waiting" | "gone" }>;
 
-export class Approvals extends Context.Service<
+class Approvals extends Context.Service<
   Approvals,
   {
     readonly open: <A extends Approvable, I extends Schema.Json, R>(
@@ -205,7 +205,7 @@ interface Entry {
  * Every page this project has open. Each move is one synchronous step, so two events never both end a request: the
  * first one wins and the other reads its end.
  */
-export const makePages = Effect.fnUntraced(function* ({
+const makePages = Effect.fnUntraced(function* ({
   policy,
   wait,
   grace,
@@ -360,7 +360,7 @@ export const makePages = Effect.fnUntraced(function* ({
 
 const decode = Schema.decodeUnknownOption(Presence.Assertion, { onExcessProperty: "error" });
 /** What a row keeps of its proof. A reader needs nothing else to check the row again. */
-export const Kept = Schema.Struct({ policy: Presence.Policy, assertion: Presence.Assertion });
+const Kept = Schema.Struct({ policy: Presence.Policy, assertion: Presence.Assertion });
 
 /** The service for one project. A host with no address never makes one. */
 export const approvals = Effect.fnUntraced(function* (options: Options) {

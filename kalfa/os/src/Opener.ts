@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { Effect } from "effect";
 
 /** Starts a program with one argument. Gives its exit code, or nothing if it could not start. */
-export type Run = (command: string, link: string) => Effect.Effect<number | undefined>;
+type Run = (command: string, link: string) => Effect.Effect<number | undefined>;
 const commands: Partial<Record<NodeJS.Platform, string>> = { darwin: "open", linux: "xdg-open" };
 
 export const opener =

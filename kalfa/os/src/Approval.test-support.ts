@@ -84,7 +84,7 @@ export type Passkey = ReturnType<typeof passkey>;
 
 const base = { project: ProjectId, request: EntryId };
 /** The three bodies the named callers will ask about. */
-export const Offer = Schema.TaggedUnion({
+const Offer = Schema.TaggedUnion({
   restart: { ...base, name: Schema.String, id: Schema.String, failed: Schema.Int },
   replace: {
     ...base,
@@ -100,7 +100,7 @@ export const Offer = Schema.TaggedUnion({
     question: Schema.String,
   },
 });
-export type Offer = typeof Offer.Type;
+type Offer = typeof Offer.Type;
 const text = Arbitrary.schema(
   Schema.Literals([
     "tracker",
@@ -155,7 +155,7 @@ export const offer = (draw: Draw, project: ProjectId, request: string): Offer =>
 };
 
 /** The project as this transaction reads it. */
-export const projectAt = (tx: Transaction): Project => {
+const projectAt = (tx: Transaction): Project => {
   let project: Project | undefined;
   for (const row of Result.getOrThrow(rows(tx, "identity/membership")))
     project = Result.getOrThrow(take(project, row));
@@ -163,7 +163,7 @@ export const projectAt = (tx: Transaction): Project => {
   return project;
 };
 
-export type Answer =
+type Answer =
   | { readonly _tag: "written"; readonly by: string; readonly pid: number }
   | { readonly _tag: "refused" };
 export const wait = Duration.minutes(5);

@@ -41,7 +41,7 @@ import { stamped } from "./Writers.ts";
  * The one rule for who may add a first passkey. Identity's own check still decides last. A passkey that was removed
  * counts too, until the person starts over.
  */
-export const mayAdd = (project: Project, human: HumanId): May => {
+const mayAdd = (project: Project, human: HumanId): May => {
   const joins = Option.map(project.human(human), ({ joins }) => joins.length);
   const own = project.keys.filter((key) => key.human === human);
   if (!own.some((key) => key.kind === "human" && key.state._tag === "in"))

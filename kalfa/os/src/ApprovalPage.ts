@@ -9,7 +9,7 @@ import { HttpMiddleware, HttpServerRequest, HttpServerResponse } from "effect/ht
 import type { End, Pages } from "./Approval.ts";
 import { css, html, script } from "./ApprovalScreen.ts";
 
-export interface Door {
+interface Door {
   readonly policy: Presence.Policy;
   readonly pages: Pages;
   /** The most bytes a post may hold. */
