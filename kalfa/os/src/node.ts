@@ -69,7 +69,7 @@ interface Installation<P extends Programs> extends Local {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer" | "inspect" | "followJobs"
+  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer" | "inspect"
 > {
   readonly files: Effect.Success<ReturnType<typeof installFiles>>["files"] | undefined;
   readonly fileDoor: Effect.Success<ReturnType<typeof installFiles>>["door"] | undefined;

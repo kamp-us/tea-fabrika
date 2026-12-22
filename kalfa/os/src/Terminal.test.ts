@@ -1940,10 +1940,7 @@ for (const loses of [false, true])
         yield* post("end");
         yield* TestClock.adjust("11 seconds");
         expect(yield* first.see("end")).toContain(draft);
-        yield* TestClock.adjust("11 seconds");
-        yield* first.latest;
-        yield* TestClock.adjust("11 seconds");
-        yield* first.latest;
+        yield* logged(first, "end", "right: passed");
         yield* first.send(key("c", undefined, true));
         const printed = [...opening, ...first.log];
         // Reading the history again finds every row again, and prints none of them twice.

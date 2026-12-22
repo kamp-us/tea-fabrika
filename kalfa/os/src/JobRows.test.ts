@@ -1,14 +1,19 @@
 import { expect, it } from "@effect/vitest";
-import { type Entry, Position, Revision, type Transaction } from "@kalfa/ledger";
-import { Effect, Option } from "effect";
+import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
+import { Context, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 
 import { setup, spoken } from "./JobRows.test-support.ts";
-import type { JobQuery } from "./JobRows.ts";
 import { delivery } from "./node.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
+import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
+import { type Rooms, shared } from "./RoomFlow.ts";
+import type { JobQuery } from "./RoutingLedger.ts";
 import { review, send, stream } from "./ScriptOrder.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
 
 const settle = TestClock.adjust("10 seconds");
 const without =
@@ -45,6 +50,17 @@ const never =
         .filter((row) => row.revision !== gone)
         .map((row, i) => ({ ...row, revision: Revision.make(i + 1) }));
       return { entries: kept.filter((row) => row.revision > (after ?? 0)), next: Option.none() };
+    },
+  });
+const spoiled =
+  (name: string) =>
+  (tx: Transaction): Transaction => ({
+    ...tx,
+    read: (stream, after, options) => {
+      const page = tx.read(stream, after, options);
+      return stream === name
+        ? { ...page, entries: page.entries.map((row) => ({ ...row, body: "spoiled" })) }
+        : page;
     },
   });
 const missing =
@@ -333,8 +349,14 @@ it.effect.prop(
       yield* f.publish(0, "one", "a");
       yield* two.publish(0, "two", "b");
       const query = { follow, after: first.after!, history: true } as const;
-      const offline = yield* f.reader([f.guest], { missing: true });
-      expect(yield* offline.ask(query)).toEqual({ rows: [], after: first.after, more: false });
+      // A row that cannot be read proves no loss. The job keeps its place, and is asked again.
+      const broken = yield* f.reader([f.guest], {
+        alter: spoiled(stream(f.children[0]!)),
+      });
+      const unread = yield* broken.ask(query);
+      expect(unread.rows.map((r) => r.job.id)).toEqual([two.to.id, two.to.id]);
+      const place = (jobs: typeof unread.after.jobs) => jobs.find((j) => j.target === f.to.id);
+      expect(place(unread.after.jobs)).toEqual(place(first.after!.jobs));
       const holed = yield* f.reader([f.guest], {
         alter: without(stream(f.children[0]!), (row) => row.revision === 2),
       });
@@ -434,6 +456,72 @@ it.effect.prop(
         after = reply.after;
       }
       expect(rows.filter((text) => text === "right: passed")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const lost =
+  "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
+
+it.effect.prop(
+  "F7 a job whose version is gone says so to a reader who may open it, and goes on when it is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* jobs(draw, Effect.void, shared, "vault");
+      yield* f.grant("vault", "reader");
+      const memory = yield* f.memory(undefined, undefined, [f.host]);
+      const owner = yield* memory.connect([f.host]);
+      const prompt = yield* owner.prompt();
+      yield* prompt.line("from /public/vault use ci");
+      expect((yield* prompt.line(f.first))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 1);
+      const { to } = (yield* memory.rooms.local(f.room, "after"))!;
+      expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
+      yield* f.received(1);
+      const reader = yield* memory.connect([f.guest]);
+      const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.guest]);
+      const hosts = builds(f, memory, to.id);
+      const origin = { _tag: "project", project: f.project, root: f.root } as const;
+      const posts = (rooms: Rooms = memory.rooms) =>
+        projectPosts(runner, f.computer, origin, [f.guest], memoryContent(), {}, rooms).client;
+      const pin = yield* reader.run(posts().open(f.path));
+      const follow = delivery("rows");
+      const ask = (build: string, after?: JobQuery["after"]) =>
+        reader.run(
+          posts(hosts[build]).followJobs({
+            read: pin,
+            follow,
+            history: true,
+            ...(after ? { after } : {}),
+          }),
+        );
+      const told = (reply: Effect.Success<ReturnType<typeof ask>>) =>
+        reply.rows.map(({ text, result, job }) => ({ text, result, name: job.name }));
+      const first = yield* ask("installed");
+      // The program's own words and result stand in place of the event's name.
+      expect(told(first)).toEqual([
+        { text: "running", name: "after" },
+        { text: "job-words", result: "failed", name: "after" },
+      ]);
+      const gone = draw.order ? "missing" : "updated";
+      for (const after of [undefined, first.after]) {
+        const reply = yield* ask(gone, after);
+        expect(told(reply)).toEqual([{ text: lost, name: "after" }]);
+        expect(reply.more).toBe(false);
+      }
+      const { after } = yield* ask(gone, first.after);
+      expect((yield* owner.exec("@after pause"))._tag).toBe("accepted");
+      expect((yield* owner.exec("@after verify"))._tag).toBe("accepted");
+      yield* Effect.repeat(memory.registry.whereis(to.name), { until: Option.isNone });
+      expect(told(yield* ask("installed", after)).map((r) => r.text)).toEqual(["progress", "done"]);
+      yield* f.grant("vault", "reader", f.them, "Delete");
+      for (const from of [undefined, first.after])
+        expect(yield* ask(gone, from)).toMatchObject({
+          rows: [],
+          after: { jobs: [] },
+          more: false,
+        });
     }).pipe(Effect.scoped),
   depth,
 );

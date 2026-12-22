@@ -7,7 +7,6 @@ import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
-import type { JobQuery, JobReply } from "./JobRows.ts";
 import { oversize } from "./MessageSize.ts";
 import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
@@ -325,7 +324,6 @@ export function routing(settings: Settings) {
     link: Link,
   ): NonNullable<Fabsh["remote"]> & {
     readonly inspect: NonNullable<NonNullable<Fabsh["remote"]>["inspect"]>;
-    readonly followJobs: NonNullable<NonNullable<Fabsh["remote"]>["followJobs"]>;
     readonly posts: ReturnType<typeof posts>;
   } => {
     const fault = {
@@ -369,23 +367,6 @@ export function routing(settings: Settings) {
         if (reply._tag === "failed") return yield* failure(reply.reason);
         if (reply._tag !== "requests") return yield* failure("invalid");
         return { ...reply.snapshot, local };
-      }),
-      followJobs: Effect.fnUntraced(function* (
-        query: JobQuery,
-      ): Effect.fn.Return<JobReply, SendFailed> {
-        if (!verify(link)) return yield* failure("unauthenticated");
-        const answer = yield* link.exchange({ _tag: "followJobs", ...query, ...agent }).pipe(
-          Effect.mapError(
-            (connection) =>
-              new SendFailed({
-                reason: connection.reason === "temporary" ? "unavailable" : "unauthenticated",
-                connection,
-              }),
-          ),
-        );
-        if (answer._tag === "failed") return yield* failure(answer.reason);
-        if (answer._tag !== "jobRows") return yield* failure("invalid");
-        return answer.reply;
       }),
       prepare: (prompt, path, line) =>
         Effect.gen(function* () {

@@ -1,12 +1,13 @@
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Result, Schema } from "effect";
+import { Context, Effect, Result, Schema } from "effect";
 
-import { type JobQuery, type JobReply, type JobRow } from "./JobRows.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { projectPosts } from "./Posts.ts";
+import { roomHost, shared } from "./RoomFlow.ts";
+import { type JobQuery, type JobReply, type JobRow } from "./RoutingLedger.ts";
 import { setup as scripts, stream, success } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands, keyOf } from "./Send.ts";
@@ -101,12 +102,11 @@ export const setup = Effect.fnUntraced(function* (
       readonly alter?: (tx: Transaction) => Transaction;
       /** Runs after each transaction, with the streams read so far. */
       readonly between?: Between;
-      readonly missing?: boolean;
     } = {},
   ) {
-    const { alter = (tx) => tx, between, missing } = options;
+    const { alter = (tx) => tx, between } = options;
     const host = yield* f.install(senders);
-    const selected = installation(missing ? [] : f.plan.programs, f.plan.versions);
+    const selected = installation(f.plan.programs, f.plan.versions);
     const seen = new Set<string>();
     const base = wrap(host.runner, (tx) => {
       const changed = alter(tx);
@@ -125,7 +125,23 @@ export const setup = Effect.fnUntraced(function* (
           .transaction(step)
           .pipe(Effect.tap(() => (between ? Effect.orDie(between(seen)) : Effect.void))),
     });
-    const rooms = (settings?: Parameters<typeof projectPosts>[5]) =>
+    const raw = Context.make(Ledger, f.ledger);
+    const rooms = {
+      ...roomHost(
+        {
+          computer,
+          flow: shared,
+          programs: f.plan.programs,
+          versions: f.plan.versions,
+        },
+        host.runner,
+        f.root,
+        raw,
+      ),
+      executable: (start: Parameters<typeof selected.executable>[0]) =>
+        start.program === "/public/secret/tool" ? tool : selected.executable(start),
+    };
+    const posts = (settings?: Parameters<typeof projectPosts>[5]) =>
       projectPosts(
         ledger,
         f.computer,
@@ -133,8 +149,9 @@ export const setup = Effect.fnUntraced(function* (
         senders,
         f.postContent,
         settings,
+        rooms,
       ).client;
-    const { followJobs, fabsh } = commands(
+    const { fabsh } = commands(
       ledger,
       computer,
       senders,
@@ -142,15 +159,14 @@ export const setup = Effect.fnUntraced(function* (
       f.root,
       undefined,
       undefined,
-      (start) =>
-        !missing && start.program === "/public/secret/tool" ? tool : selected.executable(start),
-      rooms,
+      rooms.executable,
+      posts,
     );
-    const client = rooms();
+    const client = posts();
     const pin = yield* host.run(client.open("/public"));
     const follow = delivery(crypto.randomUUID());
     const ask = (query: Partial<JobQuery> = { history: true }) =>
-      host.run(followJobs({ read: pin, follow, ...query }, client.membership));
+      host.run(client.followJobs({ read: pin, follow, ...query }));
     /** Ask until a reply is not full, as a prompt does. */
     const all = Effect.fnUntraced(function* (query: Partial<JobQuery> = { history: true }) {
       const rows: JobRow[] = [];
