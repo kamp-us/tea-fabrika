@@ -13,7 +13,6 @@
   },
   "devDependencies": {
     "@kalfa/quality": "workspace:*",
-    "@kampus/vitest": "workspace:*",
     "fast-check": "catalog:",
     "vitest": "catalog:"
   },

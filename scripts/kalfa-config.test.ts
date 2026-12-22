@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import * as App from "@kalfa/config/App";
 import * as Load from "@kalfa/config/Load";
 import * as TomlParser from "@kalfa/config/TomlParser";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { Digest } from "effect/crypto";
 

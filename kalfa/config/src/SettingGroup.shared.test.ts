@@ -14,7 +14,7 @@
 // law is the draw's own account of what it wrote, and the twin is the second witness.
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, Scope } from "effect";
 
 import { filePlace } from "./SettingGroup.edit.test-support.ts";
