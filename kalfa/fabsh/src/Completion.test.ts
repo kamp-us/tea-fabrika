@@ -547,3 +547,64 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Node readline reports a lone ESC as meta + escape with no input string.
+// NodeTerminal keeps the modifiers and drops the raw sequence.
+const metaKey = (name: string, input?: string): Terminal.UserInput => ({
+  ...key(name, false, input),
+  key: { name, ctrl: false, meta: true, shift: false },
+});
+const nodeEscape = metaKey("escape");
+
+it.effect.prop(
+  "T4 Node Escape leaves history and restores the draft",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      for (const size of [small, large]) {
+        const s = yield* session(visible(), {}, size);
+        const draft = "stop @" + name;
+        yield* s.press(type(draft), back);
+        expect(s.output.at(-1)).toContain("\x1b[?1049h");
+        expect(yield* s.press(nodeEscape)).toContain("land-7> " + draft);
+        expect(s.output.at(-1)).toContain("\x1b[?1049l");
+        expect(s.sent).toEqual([]);
+        yield* s.press(enter);
+        expect(s.sent).toEqual([draft]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C7 Node Escape cancels Tab while Meta chords and paste leave completion alone",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      for (const size of [small, large]) {
+        const s = yield* session(visible(["scout", "scour"]), {}, size);
+        const draft = "stop @Sc";
+        expect(yield* s.press(type(draft), tab, tab)).toContain("(2)");
+        yield* s.press(
+          metaKey("x"),
+          metaKey("x", "x"),
+          key("paste-start"),
+          nodeEscape,
+          key("paste-end"),
+          enter,
+        );
+        expect(s.sent).toEqual(["stop @scou"]);
+        yield* s.press(type(draft), tab, tab, nodeEscape, enter);
+        expect(s.sent).toEqual(["stop @scou", draft]);
+        yield* s.press(
+          type(name),
+          key("paste-start"),
+          metaKey("escape", "\x1b"),
+          key("paste-end"),
+          enter,
+        );
+        expect(s.sent.at(-1)).toBe(name + "\x1b");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
