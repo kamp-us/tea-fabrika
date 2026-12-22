@@ -1,10 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
 import { Arbitrary, Effect, Fiber, Result, Schema } from "effect";
 
+import { PaidTurns } from "./index.ts";
 import { ids, lab, draws, type Lab, uuid } from "./PaidTurns.test-support.ts";
-import { wrap } from "./Send.test-support.ts";
+import { decisions, setup } from "./RoomFlow.test-support.ts";
+import { read, wrap } from "./Send.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 
 const yes = { _tag: "yes" };
@@ -341,6 +344,95 @@ it.effect.prop(
       expect(yield* g.shown(g.next.id)).toEqual([]);
       const again = yield* g.ask({ reservation: 2 }, g.binding(g.last));
       expect(yield* g.admit(again)).toEqual(yes);
+    }),
+  depth,
+);
+
+// Plants: count a waiting turn as open; hold until a known cost; keep `unknown` as a hold after the ending came.
+it.effect.prop(
+  "B7 every way a turn can end lets the waiting ones go on, one at a time, and only `unknown` holds without an end",
+  {
+    ...draws,
+    how: Schema.Literals(["ended", "malformed", "stuck", "refused"]),
+    unknown: Schema.Boolean,
+    costFirst: Schema.Boolean,
+    known: Schema.Boolean,
+    cents,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      f.work.budget = 1000;
+      const turns = [yield* f.ask(), yield* f.ask({ work: "side" }), yield* f.ask()];
+      expect(yield* f.admit(turns[0]!)).toEqual(yes);
+      for (const [i, now] of turns.entries()) {
+        const later = turns.slice(i + 1);
+        for (const one of later) expect(yield* f.admit(one)).toMatchObject(wait("running"));
+        if (draw.unknown) {
+          yield* f.end(now, "unknown");
+          for (const one of later) expect(yield* f.admit(one)).toMatchObject(wait("unknown"));
+        }
+        const paid = f.cost(now, draw.known ? draw.cents / 100 : null);
+        // The worker sends no cost for a turn that never started.
+        const reports =
+          draw.how === "refused" ? [f.end(now, "refused")] : [f.end(now, draw.how), paid];
+        for (const report of draw.costFirst ? reports.toReversed() : reports) yield* report;
+        if (later[0]) expect(yield* f.admit(later[0])).toEqual(yes);
+      }
+      expect(yield* f.shown()).toEqual([]);
+    }),
+  depth,
+);
+
+// Plant: compare the whole saved request with the room's own record of the start.
+it.effect.prop(
+  "B7 a job started in a room pays from its own budget, and the first sender of its start may raise it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { exec, runner } = yield* f.memory();
+      yield* exec(f.first);
+      const [decision] = yield* decisions(f.ledger, 1);
+      const { result } = Schema.decodeUnknownSync(
+        Schema.Struct({
+          result: Schema.Struct({ to: Schema.Struct({ id: Process.Id, name: Process.Name }) }),
+        }),
+      )(decision);
+      const [starter] = f.chain;
+      const turns = PaidTurns.make(
+        { project: f.project, computer: f.computer, root: f.root },
+        { current: () => Result.fail("unused"), budget: () => Result.succeed(1) },
+      );
+      const mine = ids();
+      yield* turns
+        .ask(
+          {
+            project: f.project,
+            computer: f.computer,
+            room: f.room,
+            senders: f.chain,
+            ...result.to,
+            program: f.registration,
+            version: f.release,
+            request: EntryId.make("send"),
+          },
+          {
+            reference: mine.reference,
+            agent: yield* f.summon,
+            work: "w",
+            reservation: 1,
+            about: "a",
+          },
+        )
+        .pipe(Effect.provideService(Ledger, runner));
+      expect((yield* read(f.ledger, "os/turns")).map(({ body }) => body)).toMatchObject([
+        {
+          job: result.to.id,
+          budget: { key: result.to.id, person: starter.actsFor },
+          person: starter.actsFor,
+        },
+      ]);
     }),
   depth,
 );
