@@ -1,5 +1,4 @@
-# The root workspace: kalfa/, fabrika/, fabrikalfa/ and the tooling. Today's version is frozen/, its own workspace (ADR-3519).
-# fabrika/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
+# The root workspace: kalfa/, fabrika/, fabrikalfa/, project packs and tooling.
 packages:
   - kalfa/*
   - .github/ci
@@ -18,8 +17,7 @@ packages:
   - fabrika/packages/*
   - fabrika/programs/*
   - fabrika/apps/*
-  # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 2626).
+  # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare (decision 2626).
   - fabrikalfa/*
   # Project packages supply the reviewed rooms under /packs.
   - .kalfa/packs/*
@@ -202,7 +200,7 @@ patchedDependencies:
   # tea-fabrika#2758: a dead tsgo server is one line with its signal, not an EPIPE stack.
   # tea-fabrika#2780: once Node has reaped it, no request is sent, since its fd numbers may
   # belong to another file.
-  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
+  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml is another workspace, so
   # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
   # kamp-us/demlik#1045: configFiles and configImports, a package's config files may import what
   # its src/ may not (lint:boundaries).

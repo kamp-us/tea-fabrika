@@ -5,7 +5,7 @@ summary: Write a program for fabrika/, a pure tea machine plus what it declares
 # Write a program for `fabrika/`
 
 For anyone writing a program for `fabrika/`, the new version of fabrika. **Every claim here is about
-`fabrika/`** and was read from main's source, cited as `path:line`. The old tutorials teach today's version (`@kampus/fabrika-old`), not this one.
+`fabrika/`** and was read from main's source, cited as `path:line`. The earlier tutorials teach the [retired app](../../README.md#retired-app-and-pipeline) (`@kampus/fabrika-old`).
 
 A program is a pure tea machine plus what it declares: its saved state, its view, when it refuses an
 input, who may send each input, and when it wants to wake. It gets no clock, key, ledger or service

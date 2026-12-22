@@ -1,5 +1,4 @@
 // The design package's CSS rules (fabrika/packages/fabrika-design), design foundations PR 3. Every CSS rule blocks from day one.
-// Today's version (frozen/) has its own CSS and is not read here (3519).
 import { join } from "node:path";
 
 import { Array as Arr } from "effect";
