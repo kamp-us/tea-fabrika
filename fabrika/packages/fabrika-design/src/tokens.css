@@ -69,8 +69,8 @@
 
   /*
 	 * Type: Inter for the UI, mono only for typed things. The scale is px: each size is the number
-	 * its name says (Linear's body is 13px, macOS's 13pt). Not rem: today's app's root is 14px, so a
-	 * rem size drew 12.5% small (tracker ticket 108).
+	 * its name says (Linear's body is 13px, macOS's 13pt). The previous app had a 14px root, so rem
+	 * sizes drew 12.5% small (tracker ticket 108).
 	 */
   --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;

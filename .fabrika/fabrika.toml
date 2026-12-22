@@ -55,9 +55,6 @@ typecheck = ["nice", "-n", "15", "pnpm", "typecheck"]
 # failure.
 run = ["node_modules/.bin/oxfmt", "--no-error-on-unmatched-pattern", "{files}"]
 
-[review]
-rubrics = "frozen/packages/pipeline/rubrics"
-
 [checks]
 # GitHub's CI runs the whole suite. The two here are the quick ones.
 github = "every"

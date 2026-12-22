@@ -118,7 +118,7 @@ const Writer = Schema.Struct({
   patchSets: Schema.Array(
     Schema.Struct({ patchSet: Positive, commit: Commit, parent: Commit, ...asker }),
   ),
-  /** The publish in flight. It stays until its own answer comes. */
+  /** The publish in flight. It stays until its own answer comes, or until the next request learns from the host how it ended. */
   unsettled: Schema.NullOr(Schema.Struct({ ...asker, parent: Commit })),
   /** The move that stopped this writer, with the exact commit found. */
   moved: Schema.NullOr(Moved),
@@ -209,45 +209,55 @@ const asked = <R>(
     return { ...writer, unsettled: { job, turn, request, parent: parentOf(message) } };
   });
 
-const answered = <R>(
-  ports: Ports<R>,
+/** The writer once its unsettled request has ended, and the one event that tells its asker. None when the answer is for another request. */
+const settle = (
   { repository }: Args,
   writer: Writer,
+  request: DeliveryId,
+  answer: Answer,
+): { readonly writer: Writer; readonly event: Event } | undefined => {
+  const { unsettled } = writer;
+  if (unsettled?.request !== request) return undefined;
+  const { parent, ...asker } = unsettled;
+  const settled = { ...writer, unsettled: null };
+  return Answer.match(answer, {
+    pushed: ({ change, patchSet, commit, account }) => ({
+      writer: {
+        ...settled,
+        change,
+        head: commit,
+        patchSets: [...writer.patchSets, { patchSet, commit, parent, ...asker }],
+      },
+      event: { _tag: "pushed", repository, change, patchSet, commit, ...asker, account } as const,
+    }),
+    refused: ({ why, head: confirmed }) => {
+      const head = confirmed ?? writer.head;
+      return {
+        writer: { ...settled, head },
+        event: { _tag: "refused", ...asker, why, head } as const,
+      };
+    },
+    moved: ({ expected, found, head: confirmed }) => {
+      const moved = { ...asker, expected, found };
+      return {
+        writer: { ...settled, head: confirmed ?? writer.head, moved },
+        event: { _tag: "moved", ...moved } as const,
+      };
+    },
+  });
+};
+
+const answered = <R>(
+  ports: Ports<R>,
+  args: Args,
+  writer: Writer,
   { request, answer }: Extract<Msg, { _tag: "Answered" }>,
-): Program.Effect<Writer, never, R> =>
+) =>
   Program.gen(function* () {
-    const { unsettled } = writer;
-    if (unsettled?.request !== request) return writer;
-    const { parent, ...asker } = unsettled;
-    const settled = { ...writer, unsettled: null };
-    return yield* Answer.match(answer, {
-      pushed: ({ change, patchSet, commit, account }) =>
-        Program.gen(function* () {
-          yield* ports.emit({
-            _tag: "pushed",
-            repository,
-            change,
-            patchSet,
-            commit,
-            ...asker,
-            account,
-          });
-          const patchSets = [...writer.patchSets, { patchSet, commit, parent, ...asker }];
-          return { ...settled, change, head: commit, patchSets };
-        }),
-      refused: ({ why, head: confirmed }) =>
-        Program.gen(function* () {
-          const head = confirmed ?? writer.head;
-          yield* ports.emit({ _tag: "refused", ...asker, why, head });
-          return { ...settled, head };
-        }),
-      moved: ({ expected, found, head: confirmed }) =>
-        Program.gen(function* () {
-          const moved = { ...asker, expected, found };
-          yield* ports.emit({ _tag: "moved", ...moved });
-          return { ...settled, head: confirmed ?? writer.head, moved };
-        }),
-    });
+    const ended = settle(args, writer, request, answer);
+    if (!ended) return writer;
+    yield* ports.emit(ended.event);
+    return ended.writer;
   });
 
 /** One message, applied to the saved writer: the new writer, after the outside work the rules ask. */
@@ -264,6 +274,42 @@ export const step = <R>(
       return answered(ports, args, writer, msg);
   }
 };
+
+/** The writer, with each event whose request was settled before its own answer came. */
+export interface Turning {
+  readonly writer: Writer;
+  /** Only the answer to its request sends one, so it goes to the one who asked and to nobody else. */
+  readonly kept: ReadonlyArray<Event>;
+}
+
+/**
+ * `step`, for a writer whose answers can fail to come: an asker who lost access is given none, for as long as that lasts. So a request that
+ * finds another one unsettled first asks the host how that one ended. The writer takes that in, and the event waits for its own answer.
+ */
+export const turn = <R>(
+  ports: Ports<R> & {
+    readonly outcome: (request: DeliveryId) => Program.Effect<Answer | null, never, R>;
+  },
+  args: Args,
+  { writer, kept }: Turning,
+  msg: Msg,
+): Program.Effect<Turning, never, R> =>
+  Program.gen(function* () {
+    if (msg._tag === "Answered") {
+      const late = kept.find(({ request }) => request === msg.request);
+      if (!late) return { writer: yield* step(ports, args, writer, msg), kept };
+      yield* ports.emit(late);
+      return { writer, kept: kept.filter((event) => event !== late) };
+    }
+    const request = writer.unsettled?.request;
+    const answer = request === undefined ? null : yield* ports.outcome(request);
+    const ended =
+      request === undefined || answer === null ? undefined : settle(args, writer, request, answer);
+    return {
+      writer: yield* step(ports, args, ended?.writer ?? writer, msg),
+      kept: ended ? [...kept, ended.event] : kept,
+    };
+  });
 
 // ---- the shell: the declared program, which runs `step` on its saved state with the real ports
 
@@ -298,6 +344,29 @@ export class Publish extends Program.Service<Publish, Program.Provider<typeof pu
   "@kalfa/fabrika/changerequest/Publish",
 ) {}
 
+/** Asks the host how one of this process's own requests ended. Null while nobody can say yet. */
+export const outcome = {
+  role: "codehost",
+  path: [],
+  operation: "outcome",
+  version: "1",
+  input: Schema.Struct({ request: Program.DeliveryId }),
+  answer: Schema.NullOr(Answer),
+  events: {},
+} as const;
+export class Outcome extends Program.Service<Outcome, Program.Provider<typeof outcome>>()(
+  "@kalfa/fabrika/changerequest/Outcome",
+) {}
+
+const ended = Tool.make("changerequest.outcome", {
+  parameters: outcome.input,
+  success: outcome.answer,
+  execute: (input) =>
+    Program.gen(function* () {
+      return yield* (yield* Outcome).call(input);
+    }),
+});
+
 export const declaration = Program.make("changerequest", {
   args,
   inputs: {
@@ -308,13 +377,22 @@ export const declaration = Program.make("changerequest", {
   events,
   outputs: Writer.fields,
   startup: { actions: [] },
-  needs: [{ service: Publish, contract: publish }],
+  needs: [
+    { service: Publish, contract: publish },
+    { service: Outcome, contract: outcome },
+  ],
 });
 
 const Saved = State.make("writer", { schema: Writer, defaultValue: () => empty });
 
-const ports: Ports<Program.Step | Publish | Program.Listed<typeof published.answer.Type>> = {
+/** Not an output: these are for the ones who asked. */
+const Kept = State.make("kept", { schema: Schema.Array(Event), defaultValue: () => [] });
+
+const ports: Parameters<
+  typeof turn<Program.Step | Publish | Outcome | Program.Listed<typeof published.answer.Type>>
+>[0] = {
   publish: published,
+  outcome: (request) => ended({ request }),
   emit: (event) =>
     Event.match(event, {
       pushed: ({ _tag, ...body }) => Program.emit(declaration, "pushed", body),
@@ -325,7 +403,14 @@ const ports: Ports<Program.Step | Publish | Program.Listed<typeof published.answ
 
 const run = (args: Args, msg: Msg) =>
   Program.gen(function* () {
-    yield* Saved.set(yield* step(ports, args, yield* Saved, msg));
+    const { writer, kept } = yield* turn(
+      ports,
+      args,
+      { writer: yield* Saved, kept: yield* Kept },
+      msg,
+    );
+    yield* Saved.set(writer);
+    yield* Kept.set(kept);
   });
 
 const ask = (args: Args, message: Message) =>

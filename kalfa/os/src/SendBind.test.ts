@@ -5,8 +5,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Redacted, Schema } from "effect";
 
 import { delivery } from "./node.test-support.ts";
-import { id, lab, wrap } from "./Send.test-support.ts";
-import { Decision } from "./Send.ts";
+import { id, lab, read, wrap } from "./Send.test-support.ts";
+import { askers, Decision } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 type Draw = { id: number; word: number; order: boolean };
@@ -158,6 +158,215 @@ it.effect.prop(
       expect((yield* bind(host, stored)).senders).toEqual(senders);
       yield* revoke;
       expect((yield* Effect.flip(bind(host, stored))).reason).toBe("unauthenticated");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** One accepted send by the guest to a job in a room of its own, which the guest may use until `lose`. */
+const teamed = Effect.fnUntraced(function* (draw: Draw) {
+  const f = yield* lab(draw);
+  const room = "team" + draw.word;
+  yield* f.add("public", room, room, "own");
+  yield* f.setup(room);
+  yield* f.grant(room, "reader");
+  yield* f.grant(room, "user");
+  const { to, pid } = yield* f.start(room, "text", "version");
+  const stored = { _tag: "work", id: draw.id };
+  const sender = yield* f.install([f.guest]);
+  const answer = yield* sender.run(sender.p.submit(to, f.local, stored));
+  if (!Decision.guards.accepted(answer)) return yield* Effect.die(new Error("not accepted"));
+  const { p } = yield* f.install([yield* f.neighbor]);
+  const bind = p
+    .bind("text", "version", delivery(answer.entry), stored)
+    .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+  const lose = f.grant(room, "user", f.them, "Delete");
+  /** The shared read, as the installer of this program makes it for this message, or as another caller does. */
+  const ask = (
+    other: {
+      readonly recipient?: typeof Process.Id.Type | undefined;
+      readonly name?: string;
+      readonly version?: string;
+      readonly id?: string;
+      readonly ledger?: Ledger["Service"];
+    } = {},
+  ) => {
+    const { recipient, name, version, id, ledger } = {
+      recipient: to.id,
+      name: "text",
+      version: "version",
+      id: answer.entry,
+      ledger: f.ledger,
+      ...other,
+    };
+    return askers(
+      ledger,
+      { project: f.project, place: f.computer },
+      { name, version },
+    )(delivery(id)).pipe(Effect.provideService(ProcessLedger.Recipient, recipient));
+  };
+  const life = {
+    id: to.id,
+    process: to.name,
+    journal: to.name + "#" + to.id,
+    program: "text",
+    place: to.computer,
+  };
+  /** The steps of one process that goes down, is given up, comes back, and is stopped for good. */
+  const steps = {
+    down: f.fact({ _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Stop" } }),
+    end: f.fact({ _tag: "ended", pid }),
+    back: f.fact({ ...life, _tag: "started", pid: crypto.randomUUID() }),
+    stop: f.fact({ _tag: "closing", process: to.name, id: to.id }),
+    release: f.fact({ _tag: "released", process: to.name, id: to.id }),
+  };
+  return { ...f, bind, lose, regain: f.grant(room, "user"), ask, steps, stored };
+});
+
+it.effect.prop(
+  "SB4 bind says denied when its sender's key still works but its use of a private room is gone, and binds again once it is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { guest, bind, lose, regain } = yield* teamed(draw);
+      expect((yield* bind).senders).toEqual([guest]);
+      yield* lose;
+      expect((yield* Effect.flip(bind)).reason).toBe("denied");
+      yield* regain;
+      expect((yield* bind).senders).toEqual([guest]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "SB5 an answer whose sender lost use of the room after bind fails denied and saves nothing, so it can be sent again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, bind, lose } = yield* teamed(draw);
+      const { answer } = yield* bind;
+      const before = yield* read(ledger);
+      yield* lose;
+      for (const _again of [1, 2])
+        expect((yield* Effect.flip(answer("token" + draw.word, null))).reason).toBe("denied");
+      expect(yield* read(ledger)).toEqual(before);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "SB5 an answer whose process is held after bind saves no refusal, and is decided once the process is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, bind, steps } = yield* teamed(draw);
+      const { answer } = yield* bind;
+      const token = "token" + draw.word;
+      yield* steps.down;
+      yield* steps.end;
+      const before = yield* read(ledger);
+      expect((yield* Effect.flip(answer(token, null))).reason).toBe("denied");
+      expect(yield* read(ledger)).toEqual(before);
+      const decided = Effect.fnUntraced(function* (key: string) {
+        expect(yield* answer(key, null)).toBe(false);
+        return (yield* read(ledger)).at(-1)!.body;
+      });
+      yield* steps.back;
+      // This program asks for nothing, so the back process is found and then refuses the answer itself.
+      const refused = (reason: string) => ({ decision: { _tag: "refused", reason } });
+      expect(yield* decided(token)).toMatchObject(refused("invalid"));
+      yield* steps.stop;
+      expect(yield* decided("other" + token)).toMatchObject(refused("NoProcess"));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "SB6 an asker is gone, held, without access or live, read in that order, whatever bind says",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, bind, lose, regain, ask, steps, stored } = yield* teamed(draw);
+      // A step run again at boot can hand its use over before the new life is saved as started.
+      const starting = wrap(ledger, (tx) => ({
+        ...tx,
+        read: (...args) => {
+          const page = tx.read(...args);
+          return { ...page, entries: page.entries.filter(({ type }) => type !== "started") };
+        },
+      }));
+      expect(yield* ask({ ledger: starting }), "starting").toEqual({ _tag: "Held" });
+      const live = { _tag: "Live", message: stored };
+      const lost = { _tag: "Lost", message: stored };
+      const reads = Effect.fnUntraced(function* (may: object, mayNot: object, at: string) {
+        expect(yield* ask(), at).toEqual(may);
+        yield* lose;
+        expect(yield* ask(), at + ", no access").toEqual(mayNot);
+        expect((yield* Effect.flip(bind)).reason, at).toBe("denied");
+        yield* regain;
+      });
+      yield* reads(live, lost, "started");
+      for (const step of ["down", "end"] as const) {
+        yield* steps[step];
+        yield* reads({ _tag: "Held" }, { _tag: "Held" }, step);
+      }
+      expect((yield* Effect.flip(bind)).reason, "a held process").toBe("denied");
+      yield* steps.back;
+      yield* reads(live, lost, "back");
+      for (const step of ["stop", "release"] as const) {
+        yield* steps[step];
+        yield* reads({ _tag: "Gone" }, { _tag: "Gone" }, step);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "SB7 another process, program or version learns nothing of a saved request, nor does one that was never sent it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ask } = yield* teamed(draw);
+      for (const other of [
+        { recipient: id() },
+        { recipient: undefined },
+        { name: "other" },
+        { version: "version" + draw.word },
+        { id: "other" + draw.id },
+      ])
+        expect(yield* ask(other), Object.keys(other)[0]).toEqual({ _tag: "Gone" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "SB8 an asker that goes down during the read is held, never one without access, and a failed read is no outcome",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, lose, ask, steps } = yield* teamed(draw);
+      yield* lose;
+      expect((yield* ask())._tag).toBe("Lost");
+      const met = (nth: number, meets: Effect.Effect<unknown, StorageFailed>) => {
+        let calls = 0;
+        return Ledger.of({
+          ...ledger,
+          transaction: (step) =>
+            Effect.suspend(() =>
+              ++calls === nth
+                ? Effect.andThen(meets, ledger.transaction(step))
+                : ledger.transaction(step),
+            ),
+        });
+      };
+      const cause = Redacted.make(new Error("down"));
+      for (const nth of [1, 2, 3])
+        for (const outage of [Effect.fail(new StorageFailed({ cause })), Effect.die(cause)])
+          expect((yield* Effect.flip(ask({ ledger: met(nth, outage) }))).reason, "at " + nth).toBe(
+            "unavailable",
+          );
+      const last = [1, 2, 3][draw.word % 3]!;
+      const down = Effect.orDie(steps.down);
+      expect((yield* ask({ ledger: met(last, down) }))._tag, "down at " + last).toBe("Held");
     }).pipe(Effect.scoped),
   depth,
 );
