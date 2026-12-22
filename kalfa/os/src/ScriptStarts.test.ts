@@ -121,15 +121,21 @@ it.effect.prop(
       }
       expect(yield* looks).toBe(before);
       const [start] = yield* read(f.ledger, "inbox/" + job.name);
-      yield* f.p.scripts.watch(job, start!.metadata, {
-        streams: Effect.succeed([]),
-        look: Effect.succeed({ id: delivery("news") }),
-      });
-      for (let round = 0; round < 2; round++) {
-        yield* TestClock.adjust("10 seconds");
-        yield* tab.latest;
+      for (const news of ["news", "news-aside"]) {
+        const last = yield* looks;
+        yield* f.p.scripts.watch(job, start!.metadata, {
+          streams: Effect.succeed([]),
+          look: Effect.succeed({ id: delivery(news) }),
+        });
+        for (let round = 0; round < 2; round++) {
+          yield* TestClock.adjust("10 seconds");
+          yield* tab.latest;
+        }
+        expect(yield* looks).toBeGreaterThan(last);
       }
-      expect(yield* looks).toBeGreaterThan(before);
+      // One of them is set aside, as when its sender loses access for a moment. It is no work either.
+      yield* f.p.scripts.setAside(job, delivery("news-aside"));
+      yield* f.p.scripts.watch(job, start!.metadata);
       yield* tab.send(key("tab"), enter);
       yield* f.released(job);
       const [ending, ...more] = yield* endings;

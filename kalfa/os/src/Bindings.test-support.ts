@@ -118,6 +118,8 @@ interface Options {
   readonly natives?: ReadonlyArray<ReturnType<typeof native>>;
   /** Runs before the installed guard decides on a message a process takes. */
   readonly beforeInput?: (process: string, id: string) => Effect.Effect<void>;
+  /** Runs once the guard has decided on it, before the process saves it. */
+  readonly afterInput?: (process: string, id: string) => Effect.Effect<void>;
   /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
   readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
   /** While it answers a reason, the script sources refuse the runners' reads with it. */
@@ -336,7 +338,10 @@ export const world = Effect.fnUntraced(function* (
                 input: (...asked: Parameters<typeof job.input>) =>
                   Effect.andThen(
                     options.beforeInput?.(job.owner.name, asked[0].id) ?? Effect.void,
-                    job.input(...asked),
+                    Effect.tap(
+                      job.input(...asked),
+                      () => options.afterInput?.(job.owner.name, asked[0].id) ?? Effect.void,
+                    ),
                   ),
                 handoff: (...work: Parameters<typeof job.handoff>) =>
                   Effect.tap(

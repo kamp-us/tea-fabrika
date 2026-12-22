@@ -245,13 +245,16 @@ const talk = Effect.fnUntraced(function* (
   return { ...f, on: job, kept, says, service, lose: grant("Delete"), regain: grant("Write") };
 });
 
-// I7. Plants: use the same id again after a refusal; send without reading the access first; or set no watch in a life whose first step was
-// refused, as the one is that a host left behind when access was lost.
+// I7. Plants: use the same id again after a refusal; send without reading the access first;set no watch in a life whose first step was
+// refused; set none beside a timer; or leave no refusal for a wake-up that was let in and never run.
 // Access goes when the event is saved, when the wake-up is, or after one of the two checks of the turn, which uses its tools after the last.
-// `aside` and `down` also stop the host: once the message is set aside, or inside the turn, which then runs again at the opening.
+// `timer`: before the timer of the job's next turn, which the guard then skips. The host also stops in three of them: `admitted`, once the
+// guard let the wake-up in and before the job saved it; `aside`, once the message is set aside; `down`, inside the turn, which then runs again.
 for (const [at, check] of [
   ["event", 0],
   ["taken", 0],
+  ["admitted", 0],
+  ["timer", 0],
   ["turn", 1],
   ["turn", 2],
   ["aside", 1],
@@ -269,6 +272,7 @@ for (const [at, check] of [
       Effect.gen(function* () {
         let lose = Effect.void;
         let hold = Effect.void;
+        let admitted = Effect.void;
         let aside = Effect.void;
         let turn = false;
         let checks = 0;
@@ -282,13 +286,17 @@ for (const [at, check] of [
           // The guard is asked about the wake-up: it is saved, and not taken yet.
           beforeInput: (name, id) =>
             Effect.suspend(() => {
-              if (name !== job || !id.includes("news")) return Effect.void;
+              if (name !== job) return Effect.void;
+              if (at === "timer" && turn && id.startsWith("timer:")) return strike;
+              if (!id.includes("news")) return Effect.void;
               turn = true;
               return at === "taken" ? strike : Effect.void;
             }),
+          afterInput: (name, id) =>
+            Effect.suspend(() => (name === job && id.includes("news") ? admitted : Effect.void)),
           afterVerify: () =>
             Effect.suspend(() => {
-              if (!turn || at === "event" || at === "taken") return Effect.void;
+              if (!turn || check === 0) return Effect.void;
               return Effect.andThen(
                 hold,
                 Effect.suspend(() => (++checks === check ? strike : Effect.void)),
@@ -302,6 +310,7 @@ for (const [at, check] of [
           turn = false;
           const reached = yield* Deferred.make<void>();
           const stop = Effect.andThen(Deferred.succeed(reached, undefined), Effect.never);
+          if (at === "admitted") admitted = stop;
           if (at === "aside") aside = stop;
           if (at === "down") hold = stop;
           checks = 0;
@@ -311,11 +320,14 @@ for (const [at, check] of [
           yield* f.says(draw.order ? 0 : 1, word);
           if (at === "event") yield* strike;
           yield* round;
-          if (at === "aside" || at === "down") {
+          if (at === "admitted" || at === "aside" || at === "down") {
             yield* Deferred.await(reached);
             hold = Effect.void;
+            admitted = Effect.void;
             aside = Effect.void;
-            yield* f.restart;
+            yield* f.down;
+            if (at === "admitted") yield* strike;
+            yield* f.up;
           }
           yield* rounds(3);
           const lost = yield* sizes(f.ledger);
@@ -326,8 +338,12 @@ for (const [at, check] of [
           yield* rounds(3);
           // Access can go after the turn's last use of it. Then the event was handled already.
           expect(f.kept, at).toEqual(words);
-          if (at === "event" || at === "taken") expect(told, at).toEqual(words.slice(0, -1));
+          if (at === "event" || at === "taken" || at === "admitted")
+            expect(told, at).toEqual(words.slice(0, -1));
         }
+        yield* f.says(1, "last");
+        yield* rounds(3);
+        expect(f.kept, at).toEqual([...words, "last"]);
       }).pipe(Effect.scoped),
     depth,
   );

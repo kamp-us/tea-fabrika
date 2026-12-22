@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Logger, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Logger, Redacted, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { lab, read } from "./Send.test-support.ts";
@@ -234,6 +234,30 @@ it.effect.prop(
           yield* f.ledger.transaction((tx) => ProcessLedger.registration(tx, f.to.name)),
         ),
       ).toBe(true);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// W6. Plant: keep a process's place after its life ends, and its next life waits a recheck for the first look.
+it.effect.prop(
+  "W6 the watch of a process ends with the life that set it, and the next life in the same host is looked at at once",
+  { ...draws, waiting: Arbitrary.schema(Schema.Boolean) },
+  ({ waiting, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* watched(draw);
+      const life = yield* Scope.make();
+      yield* f.watches.set(f.to, f.wait).pipe(Scope.provide(life));
+      yield* settle;
+      if (!waiting) yield* f.watches.set(f.to).pipe(Scope.provide(life));
+      yield* Scope.close(life, Exit.void);
+      const looks = f.looks();
+      yield* f.save;
+      yield* round;
+      yield* round;
+      expect(f.looks()).toBe(looks);
+      yield* f.watches.set(f.to, f.wait);
+      yield* settle;
+      expect(f.told).toEqual(names(1));
     }).pipe(Effect.scoped),
   depth,
 );
