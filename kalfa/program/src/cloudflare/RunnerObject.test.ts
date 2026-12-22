@@ -109,12 +109,12 @@ it("R18 scenario: the constructor throws, naming it, for a name that is no place
 void (() => import("./plain-node.test-support.ts"));
 
 /** What the thread posted. A thread has Node's own loader, where Vitest has replaced it here. One that fails to load ends in its error. */
-const plainNode = Effect.callback<Thrown, unknown>((resume) => {
+const plainNode = Effect.callback<Thrown>((resume) => {
   const thread = new Worker(new URL("./plain-node.test-support.ts", import.meta.url));
 
   thread.once("message", (message: Thrown) => resume(Effect.succeed(message)));
-  thread.once("error", (cause) => resume(Effect.fail(cause)));
-  thread.once("exit", (code) => resume(Effect.fail(new Error(`the thread exited with ${code}`))));
+  thread.once("error", (cause) => resume(Effect.die(cause)));
+  thread.once("exit", (code) => resume(Effect.die(new Error(`the thread exited with ${code}`))));
 
   return Effect.promise(() => thread.terminate());
 });
