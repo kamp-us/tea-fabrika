@@ -60,8 +60,12 @@ above 0, a gap in the set numbers, and a set whose commit the repository lacks.
 - **A host commit** follows the [host commit rule](Write.md), with Git's lease on the branch. After it lands, the host
   catches up every live change request whose source the branch is.
 - **Open** refuses a source in another repository (`HostRefused` `denied`) before it writes anything, then needs both
-  branches (`NoSuchBranch`). In one transaction it answers `AlreadyOpen` when a live change request has the same source
-  and target, else it takes the next number. Catching up then records patch set 1.
+  branches (`NoSuchBranch`), and answers `AlreadyOpen` when a live change request has the same source and target. It
+  makes patch set 1 at the source's commit under the next free number, then saves the change request in one transaction
+  that checks both again, then catches up. An open that ends before the save leaves at most a
+  `refs/changes/<number>/1` that no change request names. A later open at that commit may use it; otherwise the number is
+  skipped, so numbers can have gaps. One cut off after the save leaves a change request that reads, also when its source
+  branch is deleted.
 - **Catching up** reads the last recorded set first and the source branch second, and records the branch's commit as
   the next set only if no ref is there yet. A lost race reads again, three times at most, then fails `HostUnavailable`.
   Every read of a live change request or its patch sets catches up first, so a branch moved with plain Git becomes a

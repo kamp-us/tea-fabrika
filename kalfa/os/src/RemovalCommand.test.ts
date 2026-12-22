@@ -119,7 +119,7 @@ it.effect.prop(
       for (const line of ["computers", "remove 1", "remove 1 yes"])
         yield* says(
           terminal(mine, b3)(line),
-          "Check this laptop’s access on the mini. [os.access]",
+          "Check this laptop’s access on the project computer. [os.access]",
         );
       const offline = terminal({ exchange: () => Effect.fail(failed("temporary")()) }, a);
       for (const line of ["computers", "remove 2 yes"])

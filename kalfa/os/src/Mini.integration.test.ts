@@ -50,6 +50,7 @@ const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       state: Schema.String,
+      role: Schema.optionalKey(Schema.String),
       receipt: Schema.optionalKey(Schema.Json),
       issuer: Schema.optionalKey(Schema.String),
       target: Schema.optionalKey(Schema.String),
@@ -131,7 +132,7 @@ const scenario = (lostLaptop: boolean) => async () => {
     await child.ask("", ok ? "saved" : "refused");
     await child.close(ok ? 0 : 1);
   };
-  const init = (port: number) => "mini init mini.local 127.0.0.1 " + port;
+  const init = (port: number) => "project init mini.local 127.0.0.1 " + port;
   const listener = createServer();
   try {
     await Promise.all(homes.map((path) => mkdir(path, { mode: 0o700 })));
@@ -150,17 +151,17 @@ const scenario = (lostLaptop: boolean) => async () => {
     if (lostLaptop) {
       await step(mini, init(port));
       await Promise.all([a, b].map((home) => transfer(mini, home, "project")));
-      await step(b, "mini candidate project.json");
+      await step(b, "project candidate project.json");
       await transfer(b, a, "candidate");
-      await step(a, "mini invite project.json candidate.json");
+      await step(a, "project invite project.json candidate.json");
       for (const home of [b, mini]) await transfer(a, home, "invitation");
-      await step(b, "mini accept invitation.json");
+      await step(b, "project accept invitation.json");
       for (const home of [a, mini]) await transfer(b, home, "answer");
-      await step(a, "mini finish answer.json");
+      await step(a, "project finish answer.json");
       await transfer(a, mini, "members");
       listener.close();
       await once(listener, "close");
-      let projectHost = run(mini, "mini serve invitation.json answer.json members.json");
+      let projectHost = run(mini, "project serve invitation.json answer.json members.json");
       await projectHost.ask("", "ready");
       for (const home of [a, b]) await transfer(mini, home, "connection");
       const right = run(b, "up connection.json");
@@ -182,7 +183,7 @@ const scenario = (lostLaptop: boolean) => async () => {
       expect((await left.ask("remove 2 yes", "removed")).say).toEqual(["Computer 2 is removed."]);
       await step(b, "up connection.json", false);
       await projectHost.stop();
-      projectHost = run(mini, "mini serve");
+      projectHost = run(mini, "project serve");
       await projectHost.ask("", "ready");
       await left.until("sync", "synced");
       expect(await list()).toEqual([own, "2 · b · added DAY · removed DAY"]);
@@ -222,32 +223,33 @@ const scenario = (lostLaptop: boolean) => async () => {
     await chmod(b, 0o755);
     await Promise.all([
       step(mini, init(port === 65535 ? 1 : port + 1), false),
-      step(b, "mini candidate project.json", false),
+      step(b, "project candidate project.json", false),
     ]);
     await chmod(b, 0o700);
-    await step(b, "mini candidate project.json");
+    await step(b, "project candidate project.json");
     await transfer(b, a, "candidate");
-    await step(a, "mini invite project.json candidate.json");
+    await step(a, "project invite project.json candidate.json");
     await transfer(a, b, "invitation");
     await transfer(a, mini, "invitation");
-    await step(b, "mini accept invitation.json");
+    await step(b, "project accept invitation.json");
     await transfer(b, a, "answer");
     await transfer(b, mini, "answer");
-    await step(a, "mini finish answer.json");
+    await step(a, "project finish answer.json");
     await transfer(a, mini, "members");
-    const serve = "mini serve invitation.json answer.json members.json";
+    const serve = "project serve invitation.json answer.json members.json";
     await step(mini, serve, false);
     listener.close();
     await once(listener, "close");
     let projectHost = run(mini, serve);
-    await projectHost.ask("", "ready");
+    expect((await projectHost.ask("", "ready")).role).toBe("project");
 
+    expect(await readFile(join(mini, "connection.json"), "utf8")).toContain('"name":"project"');
     for (const home of [a, b, copy]) await transfer(mini, home, "connection");
     const up = "up connection.json";
 
     await symlink(join(a, "connection.json"), join(a, "bad.json"));
     await Promise.all([
-      step(mini, "mini serve", false),
+      step(mini, "project serve", false),
       step(copy, up, false),
       step(a, "up bad.json", false),
     ]);
@@ -335,7 +337,28 @@ const scenario = (lostLaptop: boolean) => async () => {
     expect(await inspect(cold, "b r42")).toEqual(local);
     await cold.stop();
     expect(names()).toEqual(["local", "remote", "newer"]);
-    projectHost = run(mini, "mini serve");
+    // The project is stopped and whole here, so only the word itself can refuse the old one.
+    await step(mini, "mini serve", false);
+    // A project installed before the rename saved the name mini. It opens with that name and keeps its file.
+    const file = join(mini, "connection.json");
+    const rename = async (from: string, to: string) => {
+      const swap = (text: string) => text.replace(`"name":"${from}"`, `"name":"${to}"`);
+      await writeFile(file, swap(await readFile(file, "utf8")));
+      const db = new DatabaseSync(join(mini, ".kalfa-mini", "history.db"));
+      db.prepare(
+        "UPDATE ledger_entries SET body = replace(body, ?, ?) WHERE stream = 'os/mini/published'",
+      ).run(`"name":"${from}"`, `"name":"${to}"`);
+      db.close();
+    };
+    await rename("project", "mini");
+    const kept = await readFile(file, "utf8");
+    expect(kept).toContain('"name":"mini"');
+    projectHost = run(mini, "project serve");
+    await projectHost.ask("", "ready");
+    expect(await readFile(file, "utf8")).toBe(kept);
+    await projectHost.stop();
+    await rename("mini", "project");
+    projectHost = run(mini, "project serve");
     await projectHost.ask("", "ready");
     right = run(b, "up");
     expect(await right.ask("", "ready")).toEqual(second);
@@ -370,7 +393,7 @@ const scenario = (lostLaptop: boolean) => async () => {
     await projectHost.stop();
     await Promise.all([left.until("sync", "refused"), right.until("sync", "refused")]);
     await left.until("send r45 away", "waiting");
-    projectHost = run(mini, "mini serve");
+    projectHost = run(mini, "project serve");
     await projectHost.ask("", "ready");
     await Promise.all([left.until("sync", "synced"), right.until("sync", "synced")]);
     const { receipt } = await left.until("status r45", "accepted");
@@ -392,7 +415,7 @@ const scenario = (lostLaptop: boolean) => async () => {
     await left.stop();
     // A removed laptop must not keep the project down for the other one.
     await projectHost.stop();
-    projectHost = run(mini, "mini serve");
+    projectHost = run(mini, "project serve");
     await projectHost.ask("", "ready");
     await right.until("sync", "synced");
     await step(a, "up", false);
