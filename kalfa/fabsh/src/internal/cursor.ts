@@ -1,4 +1,4 @@
-import type { Fault, Hint, Range, SourceHandle, Text, Token } from "../Syntax.ts";
+import type { Argument, Fault, Hint, Range, SourceHandle, Text, Token } from "../Syntax.ts";
 import { fault, locate } from "./location.ts";
 
 type At = Pick<Hint, "expected" | "actor" | "room">;
@@ -19,7 +19,16 @@ export class Cursor {
   readonly #end: CursorToken;
   readonly #position: number | undefined;
   #index = 0;
-  completion: Hint | undefined;
+  call:
+    | {
+        program?: string;
+        actor?: string;
+        input?: string;
+        args: readonly Argument[];
+        field?: string;
+      }
+    | undefined;
+  completion: (Hint & { call?: NonNullable<Cursor["call"]> }) | undefined;
   readonly range: (start: number, end: number) => Range;
 
   constructor(
@@ -62,18 +71,26 @@ export class Cursor {
     if (at.expected === undefined || position === undefined) return;
     const token = this.peek();
     const previous = this.peek(-1);
+    const context = this.call ? { ...at, call: this.call } : at;
+    if (
+      this.completion &&
+      previous.kind === "word" &&
+      previous.range.end === position &&
+      token.kind === "sign"
+    )
+      return;
     if (
       token.kind !== "end" &&
       token.kind !== "break" &&
       token.range.start <= position &&
       position <= token.range.end
     ) {
-      this.completion = { range: token.range, ...at };
+      this.completion = { range: token.range, ...context };
     } else if (
       (this.#index === 0 || previous.range.end < position) &&
       position <= token.range.start
     ) {
-      this.completion = { range: this.range(position, position), ...at };
+      this.completion = { range: this.range(position, position), ...context };
     }
   }
 

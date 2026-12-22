@@ -1,11 +1,12 @@
 import { NodeTerminal } from "@effect/platform-node";
-import { run, type Row } from "@kalfa/fabsh/terminal";
+import { run, type Row, type Preferences } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
 import { Effect, Equal, Queue, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
+import { settings } from "./HostSettings.ts";
 import type { Read } from "./Read.ts";
 import { PostRow } from "./RoutingLedger.ts";
 import { keyOf } from "./Send.ts";
@@ -25,6 +26,7 @@ type Shell = Pick<ReturnType<typeof fabsh>, "prompt">;
 export type Update = void | {
   readonly read: Read;
   readonly reply: Reply;
+  readonly actorNames?: readonly string[];
   readonly describe: (event: Event) => Description | undefined;
 };
 const human = (id: string) => ({ id, name: id, starter: id });
@@ -84,9 +86,10 @@ export const inTerminal = Effect.fnUntraced(function* (
   shell: Shell,
   path: string,
   updates: Stream.Stream<Update>,
+  preferences: Partial<typeof Preferences.Type> = {},
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, answered, issuer } = yield* prompt.display;
+  const { pin, read, answered, issuer, refresh: project } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const wakes = Stream.succeed<Update>(undefined).pipe(
     Stream.concat(Stream.merge(updates, Stream.fromQueue(refresh))),
@@ -102,17 +105,32 @@ export const inTerminal = Effect.fnUntraced(function* (
     const visible = yield* permitted;
     return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
   });
+  const actors = new Set<string>();
   const rows = wakes.pipe(
-    Stream.mapEffect((update) =>
-      refreshRows(update).pipe(
-        // A temporary outage leaves the local line available for a fresh Enter.
-        // Never show an event while the authority cannot check this reader.
-        Effect.catchTag("SendFailed", (cause) =>
-          cause.connection?.reason === "temporary" ? Effect.succeed([]) : Effect.fail(cause),
+    Stream.flatMap((update) =>
+      Stream.succeed({ invalidate: true } as const).pipe(
+        Stream.concat(
+          Stream.fromEffect(
+            refreshRows(update).pipe(
+              Effect.map((rows) => {
+                if (update && Equal.equals(update.read, pin) && update.actorNames) {
+                  actors.clear();
+                  for (const name of update.actorNames) actors.add(name);
+                }
+                for (const row of rows)
+                  if ("senders" in row) for (const sender of row.senders) actors.add(sender.name);
+                return [{ refresh: project([...actors]) }, ...rows];
+              }),
+              // A temporary outage leaves the local line available for a fresh Enter.
+              // Never show an event while the authority cannot check this reader.
+              Effect.catchTag("SendFailed", (cause) =>
+                cause.connection?.reason === "temporary" ? Effect.succeed([]) : Effect.fail(cause),
+              ),
+            ),
+          ).pipe(Stream.flattenIterable),
         ),
       ),
     ),
-    Stream.flattenIterable,
   );
   const senders = pin.readers.map((actor) =>
     Reader.match(actor, {
@@ -122,6 +140,7 @@ export const inTerminal = Effect.fnUntraced(function* (
   );
   yield* run(
     {
+      preferences,
       project: pin.project,
       room: pin.room,
       label: path.split("/").at(-1) || "/",
@@ -147,5 +166,7 @@ export const terminal = Effect.fnUntraced(function* (
   updates: Stream.Stream<Update>,
 ) {
   const service = yield* NodeTerminal.make(() => false);
-  yield* inTerminal(shell, path, updates).pipe(Effect.provideService(Terminal.Terminal, service));
+  yield* inTerminal(shell, path, updates, (yield* settings).preferences).pipe(
+    Effect.provideService(Terminal.Terminal, service),
+  );
 }, Effect.scoped);
