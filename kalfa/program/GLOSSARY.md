@@ -86,11 +86,12 @@ _Avoid_: Output (what is true now), message (one value from the input stream), s
 
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
-keeps going, unless its program answers once.
+keeps going.
 _Avoid_: Exception
 
 **Answers once**:
-A declared program whose events are all final, at least one of them. An **error** ends it.
+A declared program whose events are all final, at least one of them. It can ask a provider with `Program.ask`,
+and a refusal ends it. Any other **error** leaves it open.
 _Avoid_: one-shot, single-use
 
 **Defect**:

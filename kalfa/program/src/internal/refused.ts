@@ -1,23 +1,23 @@
-import { Clock, Context, Duration, Effect, Option, Random, Schema } from "effect";
+import { Cause, Clock, Context, Duration, Effect, Option, Random, Schema } from "effect";
 
 import { Private, type Reason, refusal } from "./schemas.ts";
 import { mayRetry } from "./tool.ts";
 
 /**
- * A provider's refusal, as the typed error of a step. It ends a program that answers once: others read only that it ended, and the reason goes
- * to whoever asked.
+ * The ending `ask` asks for when a provider refuses. The runner ends a program that answers once on it: others read only that it ended, and
+ * the reason goes to whoever asked. Every other typed error leaves its process open.
  */
 export class Refused extends Schema.TaggedError<Refused>()("Refused", {
   ...refusal,
   waited: Private.fields.waited,
 }) {}
 
-/** What the journal keeps for whoever asked, from the error a step failed with. */
-export const privately = (error: Option.Option<unknown>): Private =>
-  Option.match(Option.filter(error, Schema.is(Refused)), {
-    onNone: () => ({}),
-    onSome: ({ reason, waited }) => ({ reason, ...(waited === undefined ? {} : { waited }) }),
-  });
+/** The refusal a step ended with, as the journal keeps it for whoever asked. None for any other typed error. */
+export const refusalIn = (cause: Cause.Cause<unknown>): Option.Option<Private> =>
+  Option.map(
+    Option.filter(Cause.findErrorOption(cause), Schema.is(Refused)),
+    ({ reason, waited }) => ({ reason, ...(waited === undefined ? {} : { waited }) }),
+  );
 
 /** How long `ask` asks an unavailable provider again: one minute. */
 export const AskWait = Context.Reference<Duration.Duration>("@kalfa/program/AskWait", {

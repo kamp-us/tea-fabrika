@@ -148,8 +148,8 @@ const result = yield * Program.ask(() => host.call({ args, id, metadata }));
   try comes at the limit, `Program.AskWait`, one minute by default. A restart of the process starts the wait again.
 - Each try must be the same request with the same delivery id. Access is checked before each try after the first.
 - `denied` and `invalid` at once, and `unavailable` at the limit, fail with `Program.Refused { reason, waited? }`. `waited` is
-  the limit in milliseconds, when it was reached. That error ends a program that
-  [answers once](./failures.md#a-program-that-answers-once).
+  the limit in milliseconds, when it was reached. That ends the program. Use
+  `ask` only in a program that [answers once](./failures.md#a-program-that-answers-once).
 
 ## `Step`
 

@@ -192,12 +192,10 @@ export const refusal = { reason: Reason };
 /** The one ending a refused step leaves where others read it. It is the same for every reason. */
 export const refusedEnd = { _tag: "ended", reason: { _tag: "defect", class: "Refused" } } as const;
 
-/** What the journal keeps for whoever asked. A typed error of another kind has no reason to give. */
+/** What the journal keeps for whoever asked. */
 export const Private = Schema.Struct({
-  reason: Schema.optionalKey(Reason),
+  reason: Reason,
   /** The milliseconds `ask` tried for, when the provider was still unavailable at its limit. */
   waited: Schema.optionalKey(Schema.Finite),
-  /** What a `refused` entry on the output stream names, for a host that writes one. */
-  tag: Schema.optionalKey(Schema.String),
 });
 export type Private = typeof Private.Type;

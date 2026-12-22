@@ -7,7 +7,7 @@
  * `init`, which runs once when a process starts, before its first message. Calling the program with its args gives a function from the
  * input stream to the output stream. The stream needs a `Journal` and whatever the init and the steps use, and nothing per state. A step's
  * typed error drops its writes and goes to Effect's `ErrorReporter`, with the step's `Program.Step` in the reporting fiber's context, and the
- * process goes on, or ends when every event its declaration has is final; a defect, a step that interrupts itself among them, ends the stream, and a typed error beside a defect is a defect too, as `Effect.orDie` makes it: same value, same place among
+ * process goes on; a defect, a step that interrupts itself among them, ends the stream, and a typed error beside a defect is a defect too, as `Effect.orDie` makes it: same value, same place among
  * the step's reasons. A failed init stops the start: no step runs, its typed errors fail the stream, and anything else ends it as a
  * defect. The stream's error is the input's and the init's, so a `mapError` or `tapError` on the stream never sees a step's error.
  *

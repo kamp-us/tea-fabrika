@@ -38,7 +38,7 @@ import {
   machine,
 } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
-import { privately } from "./refused.ts";
+import { refusalIn } from "./refused.ts";
 import { Pid, refusedEnd } from "./schemas.ts";
 import { type Hooks, rawHooks, type Self, SelfKey } from "./self.ts";
 import {
@@ -400,17 +400,15 @@ export const bootLife = (
               const heard = ErrorReporter.report(exit.cause).pipe(
                 Effect.provideService(Step, delivery),
               );
-              // Nothing else could ever end this program, so its failed step does. The end and the reason are one record, and none of the step's
-              // writes, timers or events is in it.
-              if (!names.flow && answersOnce(parts.declaration))
+              // `Program.ask` asks for this ending, in a program that has one answer to give. The end and the reason are one record, and none
+              // of the step's writes, timers or events is in it. Any other typed error leaves the process open.
+              const refusal = refusalIn(exit.cause);
+              if (Option.isSome(refusal) && !names.flow && answersOnce(parts.declaration))
                 return Effect.as(heard, {
                   writes: {},
                   finish: true as const,
                   events: [refusedEnd],
-                  refused: {
-                    ...privately(Cause.findErrorOption(exit.cause)),
-                    ...(lived.refusal ? { tag: lived.refusal(exit.cause) } : {}),
-                  },
+                  refused: refusal.value,
                   ...(replay ? { replayed: true as const } : {}),
                 });
 

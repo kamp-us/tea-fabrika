@@ -740,13 +740,14 @@ it.effect.prop(
       };
       const words = {
         answer: "Your input answer was answered.",
-        other: refused("other"),
         denied: "look_up was refused: you may not do this here.",
         invalid: "look_up was refused: the project could not use the values it was given.",
         unavailable:
           "look_up gave up: the project's record could not be reached" +
           ({ ...time, 120000: " for 2 minutes" } as const)[waited] +
           ". Start it again later.",
+        // Last, since the member who stops this job is told of the stop.
+        other: refused("other"),
       };
       const mine = yield* f.sender([f.guest]);
       const reader = yield* f.reader([f.guest]);
@@ -765,7 +766,7 @@ it.effect.prop(
         const row = yield* answer(f.ledger, to, open ? "step_err" : "step_ok", sent.entry);
         expected.push(f.place(text, sent, row));
         yield* f.end(to, open ? "stop" : "normal");
-        others.push({ files: yield* other.files(), told: yield* other.told });
+        if (!open) others.push({ files: yield* other.files(), told: yield* other.told });
         if (how !== "answer" && !open) room.push(Option.getOrThrow(yield* f.published(to)));
       }
       // The room's record, which a follow and an export read, is the same for each reason.

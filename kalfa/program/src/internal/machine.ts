@@ -78,7 +78,7 @@ const Model = Schema.Struct({
   inbox: Schema.optionalKey(Positive),
   /** The last delivery, kept even for a timeout or local answer that moved no inbox cursor. */
   finished: Schema.optionalKey(Id),
-  /** That delivery ended the program by failing, so it shows nothing. This is what its `refused` entry names. */
+  /** That delivery ended the program on a refusal, so it shows nothing. This is what its `refused` entry names. */
   refused: Schema.optionalKey(Schema.String),
   /** The latest replay's output can still be missing from the host after journal confirmation. */
   replayed: Schema.optionalKey(
@@ -156,7 +156,7 @@ const Ended = Schema.Struct({
   timers: Schema.optionalKey(Changes),
   finish: Schema.optionalKey(Schema.Literal(true)),
   replayed: Schema.optionalKey(Schema.Literal(true)),
-  /** The step failed and ended a program that answers once. The reason is for whoever asked, and never an event. */
+  /** `Program.ask` was refused and ended the program. The reason is for whoever asked, and never an event. */
   refused: Schema.optionalKey(Private),
 });
 
@@ -224,9 +224,7 @@ export const applySuccess = (model: Model, answer: typeof Success.Type): Model =
     ? {
         ...next,
         finished: answer.cmd.id,
-        ...(answer.value.refused
-          ? { refused: answer.value.refused.tag ?? refusedEnd.reason.class }
-          : {}),
+        ...(answer.value.refused ? { refused: refusedEnd.reason.class } : {}),
       }
     : next;
 };

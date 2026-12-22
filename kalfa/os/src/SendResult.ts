@@ -104,7 +104,7 @@ export function settle(
     return {
       _tag: "refused",
       position: refused,
-      ...(refusal?.reason ? { refusal: { ...refusal, reason: refusal.reason } } : {}),
+      ...(refusal ? { refusal } : {}),
     } as const;
   if (ending)
     return { _tag: admitted || taken ? "interrupted" : "untouched", position: ending } as const;

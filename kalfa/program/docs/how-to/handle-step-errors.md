@@ -30,7 +30,7 @@ const counter = Program.make("counter").pipe(
 );
 ```
 
-A declared program whose events are all final ends instead, since it could never answer. See
+To end a program that has one answer to give when its provider refuses, ask with `Program.ask`. See
 [A program that answers once](../reference/failures.md#a-program-that-answers-once).
 
 ## Hear each typed error
