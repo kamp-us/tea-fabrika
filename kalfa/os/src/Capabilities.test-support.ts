@@ -23,7 +23,7 @@ type To = typeof ProcessLedger.Addressed.fields.to.Type;
 type Reads = Pick<Transaction, "read">;
 
 /** What `capabilities` reads and calls. */
-export interface CapabilityHost {
+interface CapabilityHost {
   readonly ledger: Pick<Ledger["Service"], "transaction">;
   readonly verify: (metadata: Program.Metadata, room: string) => Effect.Effect<boolean>;
   readonly supply: (
@@ -34,7 +34,7 @@ export interface CapabilityHost {
 }
 
 /** Each script's uses and steps by its registration, and how to read its launch's borrowed list. */
-export type Plans = ReadonlyMap<string, Shape>;
+type Plans = ReadonlyMap<string, Shape>;
 
 const Launched = Schema.Struct({
   registration: Schema.String,
