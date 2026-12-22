@@ -1493,7 +1493,11 @@ export const makeRegistry = (
 
     // The host supplies a registration from the committed operation. Read it again
     // while holding the registry lock. Join cleanup only after releasing the lock.
-    const finish = (start: Starting, check: Effect.Effect<boolean>, action: "stop" | "kill") =>
+    const finish = <E>(
+      start: Starting,
+      check: Effect.Effect<boolean, E>,
+      action: "stop" | "kill",
+    ) =>
       Effect.gen(function* () {
         const wait = yield* locked(
           Effect.gen(function* () {

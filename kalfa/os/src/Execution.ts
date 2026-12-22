@@ -361,23 +361,30 @@ export function guardFor(
   const consume: NonNullable<ProcessLedger.InstallationGuard["consume"]> = (finish) =>
     Effect.forever(
       Effect.gen(function* () {
-        const { work, revision } = yield* ledger
-          .transaction((tx) => ({
-            work: pending(tx).map(({ choice }) => ({
-              start: registration(tx, choice.target).original!,
-              operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
-              action: choice.claim.request.action,
-            })),
-            revision: tx.head(endings).revision,
-          }))
-          .pipe(checked);
+        const { work, revision } = yield* ledger.transaction((tx) => ({
+          work: pending(tx).map(({ choice }) => ({
+            start: registration(tx, choice.target).original!,
+            operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
+            action: choice.claim.request.action,
+          })),
+          revision: tx.head(endings).revision,
+        }));
         yield* Effect.forEach(
           work,
           ({ start, operation, action }) => finish(start, operation, action),
           { concurrency: "unbounded" },
         );
-        yield* ledger.wait(endings, revision).pipe(Effect.timeoutOption(recheck), checked);
-      }).pipe(Effect.catchDefect(() => Effect.sleep(recheck))),
+        yield* ledger.wait(endings, revision).pipe(Effect.timeoutOption(recheck));
+      }).pipe(
+        Effect.catch((error) => {
+          const reason = error._tag === "ProgramUnavailable" ? error.reason : error;
+          return reason._tag === "Unreachable" ||
+            reason._tag === "StorageFailed" ||
+            reason._tag === "RevisionConflict"
+            ? Effect.sleep(recheck)
+            : Effect.die(error);
+        }),
+      ),
     );
   return {
     forJob,

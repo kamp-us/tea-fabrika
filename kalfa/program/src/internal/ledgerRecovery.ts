@@ -1,6 +1,7 @@
 import { type RemoteLedger, Revision } from "@kalfa/ledger";
 import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
+import { ProgramUnavailable } from "../JournalLedger.ts";
 import type { Any } from "../Program.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
@@ -166,11 +167,18 @@ export const recoverable = Effect.fnUntraced(function* (
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.
-  const finish = ({ start, pending, children, operation }: Closing): Effect.Effect<void> =>
+  const storage = (error: unknown) =>
+    error instanceof ProgramUnavailable ? Effect.fail(error) : Effect.die(error);
+  const finish = ({
+    start,
+    pending,
+    children,
+    operation,
+  }: Closing): Effect.Effect<void, ProgramUnavailable> =>
     Effect.gen(function* () {
       if (operation) {
         // A crash may have committed closing before the pid's final fact.
-        const { entries } = yield* Effect.orDie(readFacts(ledger, start.process));
+        const { entries } = yield* readFacts(ledger, start.process);
         const read = Result.getOrThrow(
           factsIn(
             entries.filter((e) => e.type !== "closing"),
@@ -180,24 +188,22 @@ export const recoverable = Effect.fnUntraced(function* (
         );
         const { fate } = read.life;
         if (fate._tag === "live")
-          yield* Effect.orDie(
-            appendFact(ledger, start.process, {
-              _tag: "exited",
-              pid: fate.pid,
-              reason: { _tag: operation === "kill" ? "killed" : "shutdown" },
-            }),
-          );
+          yield* appendFact(ledger, start.process, {
+            _tag: "exited",
+            pid: fate.pid,
+            reason: { _tag: operation === "kill" ? "killed" : "shutdown" },
+          });
         else if (fate._tag === "down" || fate._tag === "owed")
-          yield* Effect.orDie(appendFact(ledger, start.process, { _tag: "ended", pid: fate.last }));
+          yield* appendFact(ledger, start.process, { _tag: "ended", pid: fate.last });
       }
-      yield* Effect.orDie(registrations.close(start));
+      yield* registrations.close(start).pipe(Effect.catch(storage));
       for (const child of children.toReversed()) yield* finish(child);
-      yield* Effect.orDie(
-        registrations.finish(
+      yield* registrations
+        .finish(
           start,
           pending ? { _tag: "not_started", reason: notStarted(Exit.interrupt()) } : undefined,
-        ),
-      );
+        )
+        .pipe(Effect.catch(storage));
     }).pipe(
       Effect.provideService(
         Writer,

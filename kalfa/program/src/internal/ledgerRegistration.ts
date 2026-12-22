@@ -50,7 +50,7 @@ export interface InstallationGuard {
       start: import("./facts.ts").Starting,
       operation: string,
       action: "stop" | "kill",
-    ) => Effect.Effect<void>,
+    ) => Effect.Effect<void, ProgramUnavailable>,
   ) => Effect.Effect<never>;
   readonly endedBy?: (
     operation: string,

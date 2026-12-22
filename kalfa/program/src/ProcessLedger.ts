@@ -52,7 +52,7 @@ import { selfIn, Writer } from "./internal/self.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
 import {
-  type ProgramUnavailable,
+  ProgramUnavailable,
   Settings as JournalSettings,
   defaults as journalDefaults,
 } from "./JournalLedger.ts";
@@ -384,17 +384,22 @@ export const recoverOn = <const P extends readonly Any[]>(
     if (options.guard?.consume) {
       const consume = options.guard.consume((start, operation, action) =>
         options.installation?.waiting.has(start.id)
-          ? Effect.orDie(finishMissing(start, operation, action))
-          : registry.finish(
-              start,
-              readFacts(ledger, start.process).pipe(
-                Effect.map(
-                  ({ holder, life }) => holder?.id === start.id && life.stopping === operation,
+          ? finishMissing(start, operation, action)
+          : registry
+              .finish(
+                start,
+                readFacts(ledger, start.process).pipe(
+                  Effect.map(
+                    ({ holder, life }) => holder?.id === start.id && life.stopping === operation,
+                  ),
                 ),
-                Effect.orDie,
+                action,
+              )
+              .pipe(
+                Effect.catchDefect((cause) =>
+                  cause instanceof ProgramUnavailable ? Effect.fail(cause) : Effect.die(cause),
+                ),
               ),
-              action,
-            ),
       );
       yield* Effect.forkIn(consume, scope);
     }
