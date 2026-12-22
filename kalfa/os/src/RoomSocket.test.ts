@@ -47,7 +47,7 @@ const draws = {
 const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
   const net = yield* network(draw);
   const { f, a, b, A, B, open } = net;
-  const wakes = new Set<(room: string) => void>();
+  const wakes = new Set<(room?: string) => void>();
   let heard: (tell: () => void) => void = (tell) => tell();
   const wake = (room: string) => heard(() => wakes.forEach((tell) => tell(room)));
   const link = yield* open(a).pipe(Effect.provideService(Woken, wake));
@@ -702,6 +702,35 @@ it.effect.prop(
       // Six slow looks, each a handful of requests. That is 24 today.
       expect(quiet.length).toBeGreaterThanOrEqual(6);
       expect(quiet.length).toBeLessThanOrEqual(60);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "W10 a connection that comes back makes each joined prompt look once, one after the other",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { command, connect, link, other, wakes, wire } = yield* laptop(draw);
+      const tabs = [yield* command(), yield* command(), yield* command()];
+      for (const s of tabs) yield* joinRoom(s);
+      // The post is made while this laptop is away, so its wake never comes.
+      connect({ _tag: "away" });
+      wire(() => {});
+      yield* other.submit(yield* other.open("/public"), delivery("away"), "away" + draw.id);
+      const { asked, line } = counted(link);
+      connect(line);
+      for (const wake of wakes) wake();
+      yield* tabs[0]!.see("#  away" + draw.id);
+      yield* Effect.repeat(Effect.yieldNow, { times: 1000 });
+      expect(tabs.map((s) => times(s, "#  away"))).toEqual([1, 0, 0]);
+      const each = asked.length;
+      yield* TestClock.adjust("1 second");
+      for (const s of tabs)
+        yield* s.see("#  away" + draw.id).pipe(Effect.when(Effect.succeed(s !== tabs[0])));
+      yield* Effect.repeat(Effect.yieldNow, { times: 1000 });
+      expect(tabs.map((s) => times(s, "#  away"))).toEqual([1, 1, 1]);
+      expect(asked).toHaveLength(3 * each);
     }).pipe(Effect.scoped),
   depth,
 );
