@@ -1,9 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { Ledger, Unreachable } from "@kalfa/ledger";
+import { EntryId, Ledger, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Redacted, Schema } from "effect";
+import { Arbitrary, Effect, Redacted, Result, Schema } from "effect";
 
 import { draws, type Ids, ids, lab, type Lab, uuid } from "./PaidTurns.test-support.ts";
+import { book, spend } from "./TurnRows.ts";
 
 /** What one request came to, in whole cents. Written from the plan's table, and shares no code with the product. */
 interface Turn {
@@ -47,6 +48,7 @@ const classes = [
   "a cost above the budget",
   "a cost on an ended job",
   "raised",
+  "raised to what is spent",
   "a raise from an old row",
   "the work moved",
 ];
@@ -232,7 +234,11 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
         reach("a raise from an old row");
         continue;
       }
-      job.budget += value % 3 ? 0 : value % 900;
+      // Now and then to the very cent that is spent, which still covers nothing more.
+      if (spent(t.job) > job.budget && value % 2) {
+        job.budget = spent(t.job);
+        reach("raised to what is spent");
+      } else job.budget += value % 3 ? 0 : value % 900;
       yield* f.raise(job.budget / 100, mine.at(-1)!.id, by, key);
       job.looked = clock;
       reach("raised");
@@ -259,7 +265,11 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
     );
     expect(starts).toHaveLength([...t.attempts.values()].filter((a) => a === "yes").length);
   }
-  for (const [index, job] of [f.job, f.next].entries())
+  for (const [index, job] of [f.job, f.next].entries()) {
+    const { counted } = yield* f.ledger.transaction((tx) => ({
+      counted: Result.map(book(tx), ({ all }) => spend(all.values(), EntryId.make(job.id))),
+    }));
+    expect(Math.round(Result.getOrThrow(counted).known * 100)).toBe(spent(index));
     expect(
       (yield* f.shown(job.id)).map((turn) => [turn.id, "amount" in turn ? turn.amount : undefined]),
     ).toEqual(
@@ -267,6 +277,7 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
         .filter((t) => t.job === index && unsettled(t))
         .map((t) => [t.ids.reference, t.cents === undefined ? null : t.cents / 100]),
     );
+  }
 });
 
 it.effect.prop(

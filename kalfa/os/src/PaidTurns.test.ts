@@ -491,6 +491,24 @@ it.effect.prop(
         evidence: { spend: { known: 0, missing: 0 } },
       });
       expect((yield* f.rows).filter((row) => row.type === "told")).toHaveLength(6);
+      // The job that goes on counts the most it heard, whichever report came last.
+      const g = yield* lab({ ...draw, order: draw.order[0]! % 2 === 0 });
+      const paid = yield* g.ask();
+      expect(yield* g.admit(paid)).toEqual(yes);
+      const later = [
+        g.cost(paid, null, 0),
+        g.cost(paid, 5, 1),
+        g.cost(paid, null, 2),
+        g.cost(paid, 4, 3),
+        g.cost(paid, 8, 4),
+        g.cost(paid, null, 5),
+        g.end(paid),
+      ].map((run, index) => ({ run, at: draw.order[index]! }));
+      for (const { run } of later.toSorted((a, b) => a.at - b.at)) yield* run;
+      expect(yield* g.admit(yield* g.ask())).toEqual(yes);
+      expect((yield* g.rows).at(-1)?.body).toMatchObject({
+        evidence: { spend: { known: 8, missing: 0 } },
+      });
     }),
   depth,
 );
@@ -631,6 +649,14 @@ it.effect.prop(
         yield* f.admit(mine);
         expect(yield* evidence).toEqual(first);
       }
+      const f = yield* lab(draw);
+      const running = yield* f.ask();
+      expect(yield* f.admit(running)).toEqual(yes);
+      const lost = yield* f.ask({ reservation: 2 });
+      expect(yield* f.admit(lost)).toEqual(no("lost"));
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({
+        evidence: { open: [running.reference] },
+      });
     }),
   depth,
 );

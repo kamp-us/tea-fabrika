@@ -20,12 +20,13 @@ it.effect.prop(
       const hosts = turnHosts(db.host, budget);
       const job = yield* startJob(db, origin, 20);
       const next = yield* startJob(db, origin, 30, "build");
-      const look = (reserved = { work: "land", version: 1 }, brief = before) => {
+      const look = (reserved = { work: "land", version: 1 }, brief = before, more = {}) => {
         // Only these fields are read. The rest of the request is the OS's own business.
         const asked = {
           project: origin.project,
           computer: origin.computer,
           ...turnFor(brief, reserved),
+          ...more,
         } as unknown as Parameters<typeof hosts.current>[1];
         return db.ledger
           .transaction((tx) => ({ found: hosts.current(tx, asked) }))
@@ -57,6 +58,9 @@ it.effect.prop(
         same: false,
         about: "no ticket",
       });
+      // Work on one ticket never goes by the brief of another.
+      const other = turnFor({ ...before, ticket: 2 }, { work: "land", version: 1 });
+      expect(yield* look(undefined, before, { about: other.about })).toMatchObject({ same: false });
     }),
   depth,
 );
