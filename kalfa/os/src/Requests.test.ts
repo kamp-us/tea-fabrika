@@ -214,6 +214,12 @@ it.effect.prop(
             body({ parent: { ...object(object(r.body).parent!), ...patch } })(r),
           ),
         ),
+        // The process registry requires both launch and readiness to name the same parent.
+        wrong(
+          "processes/" + a.name,
+          (r) => body({ parent: { ...object(object(r.body).parent!), process: "root" } })(r),
+          [1, 2],
+        ),
         wrong(
           "os/steps",
           (r) => body({ result: { _tag: "started", to: r.revision === 1 ? b : a } })(r),
