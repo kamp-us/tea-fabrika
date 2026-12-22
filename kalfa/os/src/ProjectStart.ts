@@ -7,7 +7,7 @@ import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
-import { operations } from "./Ending.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor } from "./Execution.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import {
@@ -346,7 +346,10 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     for (const { choice } of saved.pending.values())
       if (!allowed(tx, host, choice)) throw fail("invalid")();
   });
-  const saved = yield* run(operations);
+  const saved = yield* reopened(ledger).pipe(
+    Effect.mapError(history),
+    Effect.catchDefect((cause) => Effect.fail(history(cause))),
+  );
   const registry = yield* host
     .registry({
       runner: ledger,

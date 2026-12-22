@@ -6,9 +6,10 @@ import { TestClock } from "effect/testing";
 import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
-import { read } from "./Send.test-support.ts";
+import { read, wrap } from "./Send.test-support.ts";
 import { lab as startLab, until as eventually } from "./StartActs.test-support.ts";
 import { file, key, lab, name } from "./Startup.test-support.ts";
+import { openStartup, StartupHost } from "./startup.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const source = [
@@ -75,6 +76,64 @@ for (const action of actions)
           expect((yield* types("board")).at(-1)).toBe("started");
         }).pipe(Effect.scoped),
     );
+
+// Plant: do not index the saved steps when the project opens, and the question names no step.
+for (const action of actions)
+  it.live(
+    `F20 ${action} names and ends a step that an earlier version of a start file project started`,
+    () =>
+      Effect.gen(function* () {
+        const f = yield* lab(21, 0, "script");
+        const outer = yield* Effect.scope;
+        const scope = yield* Scope.fork(outer);
+        // An earlier version saved the steps and no index of them.
+        const earlier = StartupHost.of({
+          ...f.host,
+          ledger: wrap(f.ledger, (tx) => ({
+            ...tx,
+            append: (stream, entry, value) =>
+              stream === "os/children"
+                ? tx.append("test/dropped", entry, value)
+                : tx.append(stream, entry, value),
+          })),
+        });
+        const first = yield* openStartup.pipe(
+          Effect.provideService(StartupHost, earlier),
+          Scope.provide(scope),
+        );
+        const reports = yield* first.deploy(file("start", source));
+        const job = reports.find((report) => report.name === "mine")!.actual!;
+        const { runner, submit } = yield* f.controller;
+        const step = "flow/" + job.id + "/0";
+        const rows = (process: string) => read(f.ledger, ProcessLedger.streamOf(name(process)));
+        const has = (process: string, type: string) =>
+          eventually(Effect.map(rows(process), (all) => all.some((row) => row.type === type)));
+        yield* runner.append("inbox/mine", key("wake"), {
+          type: "message",
+          body: { _tag: "@wake" },
+        });
+        yield* has(step, "started");
+        expect(yield* read(f.ledger, "os/children")).toEqual([]);
+        yield* Scope.close(scope, Exit.void);
+        yield* f.open;
+        const { place } = f.host.computer;
+        const to = { name: name("mine"), id: job.id, room: job.room, computer: place };
+        const ask = jobOf(to, action, "ask", { _tag: "ask" });
+        expect(yield* submit(line(ask), "prompt", ask)).toMatchObject({
+          question: { details: expect.arrayContaining(["Step " + step]) },
+        });
+        const yes = jobOf(to, action, "yes");
+        expect((yield* submit(line(yes), "prompt", yes))._tag).toBe("ending");
+        const [ending] = yield* read(f.ledger, "os/endings");
+        expect(ending).toMatchObject({ body: { choice: { owned: [{ name: step }] } } });
+        for (const process of ["mine", step]) {
+          yield* has(process, "released");
+          const types = (yield* rows(process)).map((row) => row.type);
+          expect(types).toContain("stopping");
+          expect(types.at(-1)).toBe("released");
+        }
+      }).pipe(Effect.scoped),
+  );
 
 // Plant: open the project without its saved stops, and the closed one does not open again.
 for (const action of actions)

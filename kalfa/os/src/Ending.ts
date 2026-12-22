@@ -12,11 +12,11 @@ import {
 } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Equal, Option, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { inspect } from "./Consequences.ts";
 import { buildOf, type Host, keyOf, writer } from "./ControlAdmission.ts";
-import { Choice } from "./Job.ts";
+import { Choice, indexChild } from "./Job.ts";
 import { appendChecked } from "./JobAdmission.ts";
 import { pauses } from "./Pause.ts";
 import { access } from "./Read.ts";
@@ -240,8 +240,18 @@ export function pending(tx: Transaction, saved = Result.getOrThrow(rows(tx, endi
   return saved.map((row) => validate(tx, row)).filter((e) => e.remaining.length > 0);
 }
 
+/** Before any work resumes: index the steps that an earlier version started, and answer what each saved stop or kill still owes. */
+export const reopened = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  const histories = yield* ProcessLedger.registrationsOn(ledger);
+  return yield* ledger.transaction((tx) => {
+    for (const { starts } of histories)
+      for (const { start, position } of starts) indexChild(tx, start, position);
+    return operations(tx);
+  });
+});
+
 /** What each job with a saved stop or kill still owes, for the guard of a registry that opens. A child of a killed job is only stopped. */
-export function operations(tx: Transaction): ReadonlyMap<string, "stop" | "kill"> {
+function operations(tx: Transaction): ReadonlyMap<string, "stop" | "kill"> {
   return new Map(
     pending(tx).flatMap(({ choice, remaining, decision }) =>
       remaining.map(

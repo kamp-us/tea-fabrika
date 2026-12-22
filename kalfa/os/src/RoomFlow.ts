@@ -14,10 +14,9 @@ import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream 
 import { SecureRandom } from "effect/crypto";
 
 import { KnownPrograms } from "./Bindings.ts";
-import { operations } from "./Ending.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
-import { indexChild } from "./Job.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
@@ -412,14 +411,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
   ) {
-    const histories = yield* ProcessLedger.registrationsOn(ledger);
-    const saved = yield* ledger
-      .transaction((tx) => {
-        for (const { starts } of histories)
-          for (const { start, position } of starts) indexChild(tx, start, position);
-        return operations(tx);
-      })
-      .pipe(Effect.orDie);
+    const saved = yield* reopened(ledger).pipe(Effect.orDie);
     yield* installed.load(ledger);
     const registry = yield* ProcessLedger.recoverOn(
       protectedLedger(ledger, options.mentions, options.computer, installed, root),
