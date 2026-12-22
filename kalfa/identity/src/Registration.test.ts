@@ -13,9 +13,16 @@ const flip = (data: Buffer, at: number) => {
   return copy;
 };
 const EXTRA = 128;
+/** The same data with the mark for extensions, and what a security key then says after its public key. */
+const extended = (auth: Buffer) => {
+  const said = Buffer.concat([auth, Buffer.from("a16b6372656450726f7465637403", "hex")]);
+  said[32] = said[32]! ^ EXTRA;
+  return said;
+};
 
 // Plants, one each: skip the check of the type, the challenge, the origin, a frame of another site, the RP id's hash,
-// each mark, the length, the algorithm, the key, the credential's id or spelling, or bytes that are no text.
+// each mark, the length, the algorithm, the key, the credential's id or spelling, or bytes that are no text; take bytes
+// with no mark, or the mark with no bytes.
 it.effect.prop(
   "K1 a browser's new passkey gives its key, id and backup marks, and any one thing wrong is refused",
   draw,
@@ -25,10 +32,11 @@ it.effect.prop(
       const good = fresh.answer({});
       const read = (answer: Presence.RegistrationResponse) =>
         Presence.registered(policy, fresh.challenge, answer);
-      expect(Result.getOrThrow(read(good))).toEqual({
-        key: fresh.key,
-        passkey: { credential: good.credential, backupEligible: synced, backedUp: synced },
-      });
+      for (const each of [good, fresh.answer({ auth: extended(fresh.auth) })])
+        expect(Result.getOrThrow(read(each))).toEqual({
+          key: fresh.key,
+          passkey: { credential: good.credential, backupEligible: synced, backedUp: synced },
+        });
       const { auth, client, spki } = fresh;
       const at = (offset: number) => auth.length - 77 + offset;
       const other = newPasskey({ size, synced });
@@ -52,7 +60,7 @@ it.effect.prop(
         present: { auth: flags(1) },
         verified: { auth: flags(4) },
         "has a key": { auth: flags(64) },
-        extensions: { auth: flags(EXTRA) },
+        "extensions, with none said": { auth: flags(EXTRA) },
         "backed up alone": { auth: flags(synced ? 8 : 16) },
         longer: { auth: Buffer.concat([auth, Buffer.from([0])]) },
         shorter: { auth: auth.subarray(0, -1) },
@@ -69,8 +77,14 @@ it.effect.prop(
           spki: flip(spki, spki.length - 1),
         },
       };
-      for (const [name, patch] of Object.entries(wrong))
+      for (const [name, patch] of Object.entries(wrong)) {
         expect(Result.isFailure(read(fresh.answer(patch))), name).toBe(true);
+        // What a security key says at the end excuses nothing before it. Bytes with no mark are "longer" already.
+        if (name !== "longer" && name !== "shorter") {
+          const more = { ...patch, auth: extended(patch.auth ?? auth) };
+          expect(Result.isFailure(read(fresh.answer(more))), "extended: " + name).toBe(true);
+        }
+      }
       expect(Result.isFailure(read({ ...good, credential: other.answer({}).credential }))).toBe(
         true,
       );
