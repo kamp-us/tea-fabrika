@@ -8,7 +8,17 @@ import { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import * as TestDatabase from "@kalfa/quality/vitest/TestDatabase";
-import { Duration, Effect, Fiber, FileSystem, Layer, Option, Predicate, Schedule, Stream } from "effect";
+import {
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Predicate,
+  Schedule,
+  Stream,
+} from "effect";
 import { ChildProcess } from "effect/process";
 
 import { buildFor, JobName, RequestId } from "../Build.ts";
@@ -212,9 +222,9 @@ it.live(
         Layer.provide(Layer.mock(Repository, {})),
       );
       const start = (name: string) =>
-        BuildHost.use((builds) =>
-          builds.start(buildFor(RequestId.make(name)), commit, jobs),
-        ).pipe(Effect.provide(layer));
+        BuildHost.use((builds) => builds.start(buildFor(RequestId.make(name)), commit, jobs)).pipe(
+          Effect.provide(layer),
+        );
       const ended = (name: string) =>
         Local.Builds.use(({ read }) =>
           Effect.repeat(
