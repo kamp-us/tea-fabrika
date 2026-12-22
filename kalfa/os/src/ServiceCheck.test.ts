@@ -155,7 +155,14 @@ it.effect.prop(
       const hidden = yield* p.line("task as job");
       expect(hidden).toMatchObject(refused("The computer cannot accept this line."));
       expect(JSON.stringify(hidden)).not.toContain("@own");
-      expect(hidden).not.toHaveProperty("fault.expected");
+      // The same answer as for a process that does not exist. Only its place in the line differs.
+      const missing = yield* p.line("task with { own: @ghost } as job");
+      const fault = (reply: typeof hidden) => {
+        if (reply._tag !== "refused") throw new Error("not refused");
+        const { range: _, ...said } = reply.fault;
+        return JSON.stringify(said);
+      };
+      expect(fault(hidden)).toBe(fault(missing));
       yield* f.grant(vault, "reader");
       yield* f.use(vault, "Delete");
       expect(yield* p.line("task as job")).toMatchObject(refused(words.taken("own")));

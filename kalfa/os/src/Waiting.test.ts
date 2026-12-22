@@ -27,6 +27,12 @@ import { rowsOf, type Session, waitingLab, words } from "./Waiting.test-support.
 const waits = (text: string) => ({ _tag: "pending", request: { text } });
 const refused = (explanation: string) => ({ _tag: "refused", fault: { explanation } });
 const waitUntil = (done: () => boolean) => Effect.repeat(Effect.yieldNow, { until: done });
+/** The private lines a prompt shows now. */
+const shownIn = (session: Session, prompt: Effect.Success<ReturnType<Session["prompt"]>>) =>
+  Effect.gen(function* () {
+    const { waiting } = yield* prompt.display;
+    return (yield* session.run(waiting!)).map(({ text }) => text);
+  });
 const endings = (session: Session) =>
   Effect.map(session.remote.requests.list, (items) => items.map(({ ending }) => ending?._tag));
 const lab1 = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -129,7 +135,7 @@ it.effect.prop(
         expect(yield* w.project.prepared).toEqual([]);
         expect(yield* w.project.sends).toEqual([]);
         expect(yield* s.exec("stop --request r2")).toMatchObject(refused(words.ended("r2")));
-        expect(yield* s.history).toEqual([words.canceled("r1"), words.unknown("r2")]);
+        expect(yield* s.history()).toEqual([words.canceled("r1"), words.unknown("r2")]);
       }),
     ),
   depth,
@@ -380,14 +386,14 @@ it.effect.prop(
           { ending: { _tag: "refused", why: "denied" } },
           { ending: { _tag: "changed" } },
         ]);
-        expect(yield* s.history).toEqual([words.denied("r1"), words.access("r2")]);
+        expect(yield* s.history()).toEqual([words.denied("r1"), words.access("r2")]);
         expect(yield* w.project.sends).toEqual([]);
       }),
     ),
   depth,
 );
 
-// Plants: skip the comparison of the version; skip the comparison of the room; dispatch on `changed`.
+// Plants: skip the comparison of the version; skip the comparison of the room; dispatch on `changed`; look for the old room alone; tell only the first tab.
 it.effect.prop(
   "W8 property: a launch goes to the room its prompt opened and on the version it saved, or it ends as changed",
   draws,
@@ -414,7 +420,15 @@ it.effect.prop(
         expect(item!.ending).toEqual(
           draw.order ? { _tag: "changed", program: "ci" } : { _tag: "changed" },
         );
-        if (draw.order) expect(yield* s.history).toEqual([words.version("r1")]);
+        const text = draw.order ? words.version("r1") : words.access("r1");
+        expect(yield* s.history()).toEqual([text]);
+        // Another tab may look first. The one the launch was typed in hears it too, and a later one does not.
+        for (const [tab, lines] of [
+          [yield* s.prompt(), [text]],
+          [p, [text]],
+          [yield* s.prompt(), []],
+        ] as const)
+          expect(yield* shownIn(s, tab)).toEqual(lines);
         expect(yield* w.project.sends).toEqual([]);
         // Typing the line again is the new consent.
         const fresh = yield* s.prompt();
@@ -482,6 +496,7 @@ it.effect.prop(
       yield* activate(f.ledger, at, "named", "from . use config\nsummon config as own");
       expect(yield* wait("two")).toMatchObject({ _tag: "dispatched" });
       const [sent] = yield* remote.requests.sent(prompt);
+      expect(yield* remote.requests.sent(id())).toEqual([]);
       expect((yield* f.sends).filter((row) => row.id === keyOf(sent!.send))).toHaveLength(1);
       expect(sent).toMatchObject({ send: { local: "two" }, checked: { shared: true } });
       yield* f.serve("own");
@@ -490,7 +505,7 @@ it.effect.prop(
         why: { name: "own", why: "name-taken" },
       });
       expect((yield* f.sends).filter((row) => row.id.endsWith("three"))).toEqual([]);
-      const lines = yield* remote.requests.lines("/public", pin);
+      const lines = yield* remote.requests.lines("/public", pin, prompt);
       expect(lines.map(({ text }) => text)).toEqual([
         words.line("r1", "own"),
         words.taken("r3", "own"),
@@ -619,6 +634,120 @@ it.effect.prop(
   depth,
 );
 
+// Plant: keep one version for all prompts.
+it.effect.prop(
+  "W14 property: a launch keeps the version its own prompt was told, also when another prompt was told a newer one",
+  draws,
+  (draw) =>
+    lab1(
+      Effect.gen(function* () {
+        const w = yield* waitingLab(draw);
+        const s = yield* w.open();
+        const p = yield* s.prompt();
+        yield* p.line(w.use);
+        yield* w.upgrade;
+        const q = yield* s.prompt();
+        yield* q.line(w.use);
+        w.net.down = true;
+        for (const prompt of draw.order ? [p, q] : [q, p]) yield* prompt.line(w.launch);
+        w.net.down = false;
+        yield* s.sync;
+        expect(yield* endings(s)).toEqual(
+          draw.order ? ["changed", "dispatched"] : ["dispatched", "changed"],
+        );
+        expect(yield* w.project.sends).toHaveLength(1);
+      }),
+    ),
+  depth,
+);
+
+// Plant: end the launch when the project cannot read its own storage.
+it.effect.prop(
+  "W15 property: a project that cannot answer now leaves the launch waiting, and it goes out once later",
+  draws,
+  (draw) =>
+    lab1(
+      Effect.gen(function* () {
+        const w = yield* waitingLab(draw);
+        const s = yield* w.open();
+        const p = yield* s.prompt();
+        yield* p.line(w.use);
+        w.net.down = true;
+        yield* p.line(w.launch);
+        w.net.down = false;
+        w.net.says = (op) =>
+          op._tag === "prepare" ? { _tag: "failed", reason: "unavailable" } : undefined;
+        yield* s.sync;
+        expect(yield* endings(s)).toEqual([undefined]);
+        w.net.says = () => undefined;
+        yield* s.sync;
+        yield* s.sync;
+        expect(yield* endings(s)).toEqual(["dispatched"]);
+        expect(yield* w.project.sends).toHaveLength(1);
+      }),
+    ),
+  depth,
+);
+
+// Plants: show a launch in every room; list it in every room's history; ignore the job that was asked for.
+it.effect.prop(
+  "W16 property: a waiting launch shows only in the room it is for, and in history only under its own job",
+  draws,
+  (draw) =>
+    lab1(
+      Effect.gen(function* () {
+        const w = yield* waitingLab(draw);
+        const s = yield* w.open();
+        const p = yield* s.prompt();
+        const other = yield* s.prompt("/public/kit");
+        yield* p.line(w.use);
+        w.net.down = true;
+        yield* p.line(w.launch);
+        expect(yield* shownIn(s, p)).toEqual([words.connection("r1")]);
+        expect(yield* shownIn(s, other)).toEqual([]);
+        w.net.down = false;
+        const line = words.history("r1");
+        expect(yield* s.history()).toEqual([line]);
+        expect(yield* s.history(w.path, "t7")).toEqual([line]);
+        expect(yield* s.history(w.path, "t8")).toEqual([]);
+        expect(yield* s.history("/public/kit")).toEqual([]);
+      }),
+    ),
+  depth,
+);
+
+// Plant: save a line that already left as one that waits.
+it.effect.prop(
+  "W17 property: a line that left and whose answer was lost never becomes a waiting launch, so no cancel says that nothing was sent",
+  draws,
+  (draw) =>
+    lab1(
+      Effect.gen(function* () {
+        const w = yield* waitingLab(draw);
+        const s = yield* w.open();
+        const p = yield* s.prompt();
+        yield* p.line(w.use);
+        const prompt = id();
+        const { line } = w.net.asked.find((op) => op._tag === "prepare")!;
+        const typed = { ...line, id: delivery("typed"), source: w.launch };
+        const choices = [{ room: "/public/kit", name: "ci", origin: { start: 0, end: 2 } }];
+        const ask = s.remote.prepare(prompt, w.path, { ...typed, choices });
+        const first = yield* ask;
+        if (first._tag !== "dispatch") throw new Error("not prepared");
+        const { routed } = first.request as { routed: Schema.Json };
+        w.net.loses = (op) => op._tag === "commit";
+        expect(yield* s.remote.admit(typed.id, routed)).toEqual({ _tag: "pending" });
+        w.net.loses = () => false;
+        w.net.down = true;
+        expect(yield* ask).toEqual(first);
+        expect(yield* rowsOf(s)).toEqual([]);
+        expect(yield* s.exec("stop --request r1")).toMatchObject(refused(words.none("r1")));
+        expect(yield* w.project.sends).toHaveLength(1);
+      }),
+    ),
+  depth,
+);
+
 // Fixed: the words are the requirement. Plant: change one word; show an ending twice; drop the lines when the connection is lost.
 it.effect("W13 the room, request history and a one-line command say where a launch stands", () =>
   lab1(
@@ -671,7 +800,7 @@ it.effect("W13 the room, request history and a one-line command say where a laun
       const next = yield* terminal();
       yield* next.see(words.connection("r4"));
       expect(own(next.log)).toEqual([words.connection("r4")]);
-      expect(yield* s.history).toEqual([
+      expect(yield* s.history()).toEqual([
         words.canceled("r1"),
         words.invalid("r3"),
         words.history("r4"),

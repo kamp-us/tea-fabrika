@@ -417,7 +417,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               waiting: Effect.gen(function* () {
                 for (const { send, checked } of yield* requests.sent(issuer))
                   starts.remember(options.remote?.starts, send, checked);
-                return yield* requests.lines(path, pin);
+                return yield* requests.lines(path, pin, issuer);
               }),
             }
           : {}),
@@ -671,8 +671,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               // Only a person who may read the room of that process hears that it has the name.
               const seen =
                 lacking.lacking.why === "no-line" ||
-                lacking.room === undefined ||
-                Result.isSuccess(yield* Effect.result(tree.check(lacking.room, "read")));
+                (lacking.room !== undefined &&
+                  Result.isSuccess(yield* Effect.result(tree.check(lacking.room, "read"))));
               return seen
                 ? lacks(lacking.lacking, node.range)
                 : refuse("unknown-actor", node.range);

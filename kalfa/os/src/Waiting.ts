@@ -239,12 +239,13 @@ export function waitingRequests(
           ? refusal("left", label + " already left · no process stopped", range)
           : refusal("ended", label + " already ended · nothing sent", range);
       }),
-    /** The lines the asker's room shows now. How a launch ended is shown once. */
-    lines: Effect.fnUntraced(function* (path: string, { room }: Read) {
+    /** The lines the asker's room shows now. The prompt the launch was typed in shows how it ended, and one other does. */
+    lines: Effect.fnUntraced(function* (path: string, { room }: Read, prompt: Launch["prompt"]) {
       const shown: { readonly id: string; readonly text: string }[] = [];
       for (const item of yield* list) {
-        if (item.room === "unknown" ? item.path !== path : item.room.room !== room) continue;
-        if (item.told || item.ending?._tag === "canceled") continue;
+        // Another room may have the path by now. Its asker still looks there.
+        if (item.path !== path && (item.room === "unknown" || item.room.room !== room)) continue;
+        if (item.ending?._tag === "canceled" || (item.told && item.prompt !== prompt)) continue;
         const { id, text } = said(item);
         if (text === undefined) continue;
         if (item.ending) yield* tell(item.reference);
@@ -257,8 +258,10 @@ export function waitingRequests(
       Effect.map(list, (items) =>
         items.flatMap((item) => {
           const { id, text } = said(item);
-          if (text === undefined || (item.room !== "unknown" && item.room.room !== read.room))
-            return [];
+          if (text === undefined) return [];
+          // The room itself may be what changed, so such a launch shows in every room of its asker.
+          const moved = item.ending?._tag === "changed" && item.ending.program === undefined;
+          if (!moved && item.room !== "unknown" && item.room.room !== read.room) return [];
           if (job !== undefined && job !== jobOf(item.line)) return [];
           return [
             {

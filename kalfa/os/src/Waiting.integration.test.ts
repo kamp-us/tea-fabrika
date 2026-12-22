@@ -18,7 +18,7 @@ import { words } from "./Waiting.test-support.ts";
 // Fixed: real files and real loopback connections. The orders are drawn in `Waiting.test.ts`.
 // Plants: have the reconnect ignore the decision; keep the wait in the prompt's memory; send a launch whose version was not known.
 it.live(
-  "W14 scenario: launches typed offline outlive the prompt, a canceled one and one of an unknown version never leave, and the other leaves once on a real reconnect",
+  "W18 scenario: launches typed offline outlive the prompt, a canceled one and one of an unknown version never leave, and the other leaves once on a real reconnect",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

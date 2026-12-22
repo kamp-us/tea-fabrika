@@ -635,13 +635,24 @@ export function routing(settings: Settings) {
         ),
       );
       if (!result || result._tag === "pending") {
-        const saved = yield* waits.save({
+        // A line that left before it had to wait is asked about again. It never waits, so nobody can cancel it.
+        const left = [...(yield* saved.pending("outgoing")).values()].find(
+          ({ call }) => own(call) && !!call.checked && call.send.local === line.id,
+        );
+        if (left)
+          return left.source === line.source
+            ? {
+                _tag: "dispatch",
+                request: { routed: { call: left.call, source: line.source } },
+              }
+            : another(range);
+        const kept = yield* waits.save({
           ...asked,
           room: pin ?? "unknown",
           selections: result && Schema.is(Chosen)(result) ? result.selections : knownFor(asked),
         });
-        if (result) waits.roomless.add(saved.reference);
-        return waits.reply(saved, range);
+        if (result) waits.roomless.add(kept.reference);
+        return waits.reply(kept, range);
       }
       if (result._tag === "confirmationRequired") return result;
       if (result._tag === "launchRefused")

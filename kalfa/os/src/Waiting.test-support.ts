@@ -15,6 +15,7 @@ import { facts, setup } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
+import type { Outcome } from "./RoutingLedger.ts";
 import { read } from "./Send.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 
@@ -26,6 +27,8 @@ interface Net {
   before: (op: Op) => Effect.Effect<unknown, unknown>;
   after: (op: Op) => Effect.Effect<unknown, unknown>;
   loses: (op: Op) => boolean;
+  /** Another answer than the project's own. */
+  says: (op: Op) => Outcome | undefined;
 }
 const folder = "kit";
 
@@ -47,6 +50,7 @@ export const waitingLab = Effect.fnUntraced(function* (draw: Parameters<typeof s
     before: () => Effect.void,
     after: () => Effect.void,
     loses: () => false,
+    says: () => undefined,
   };
   const temporary = Effect.suspend(() => Effect.fail(failed("temporary")()));
   // A room of its own, so a test can take the person's use of it away.
@@ -85,7 +89,8 @@ export const waitingLab = Effect.fnUntraced(function* (draw: Parameters<typeof s
         Effect.suspend(() => {
           if (net.down) return temporary;
           net.asked.push(op);
-          return live.exchange(op);
+          const other = net.says(op);
+          return other ? Effect.succeed(other) : live.exchange(op);
         }),
       ),
       Effect.tap(() => Effect.orDie(net.after(op))),
@@ -143,9 +148,11 @@ export const waitingLab = Effect.fnUntraced(function* (draw: Parameters<typeof s
       /** A prompt that has no connection at all, only what this computer saved. */
       alone: (line: string) => run(runner.fabsh({ requests: calls.requests }).exec(path, line)),
       /** What request history shows of the launches that never left. */
-      history: Effect.gen(function* () {
-        const { pin } = yield* run(Effect.flatMap(shell.prompt(path), ({ display }) => display));
-        const { unsent } = yield* calls.remote(link).inspect({ read: pin });
+      history: Effect.fnUntraced(function* (at = path, job?: string) {
+        const { pin } = yield* run(Effect.flatMap(shell.prompt(at), ({ display }) => display));
+        const { unsent } = yield* calls
+          .remote(link)
+          .inspect({ read: pin, ...(job ? { job } : {}) });
         return unsent!.map(({ detail }) => detail);
       }),
       close: Scope.close(inside, Exit.void),
