@@ -5,6 +5,7 @@ import { BlockList } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
+import { NodeHttpServer } from "@effect/platform-node";
 import type { KeyId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Cause, Duration, Effect, Exit, Predicate, Schema, Scope, Stream } from "effect";
@@ -12,6 +13,7 @@ import { Socket } from "effect/socket";
 import { generate } from "selfsigned";
 import { WebSocket, WebSocketServer } from "ws";
 
+import { approvalPage, untraced } from "./ApprovalPage.ts";
 import { gateway } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { type HostSettings, settings } from "./HostSettings.ts";
@@ -134,10 +136,18 @@ const listen = Effect.fnUntraced(function* (
       }),
   );
   const scope = yield* Effect.scope;
+  const { page } = config;
+  let served = host;
+  if (page) {
+    const opened = yield* withPage(host, { ...page, name, ledger: host.ledger });
+    served = opened.host;
+    const door = approvalPage({ ...page, pages: opened.pages });
+    server.on("request", yield* untraced(NodeHttpServer.makeHandler(door, { scope })));
+  }
   const accept = Effect.fnUntraced(
     function* (ws: WebSocket) {
       const connection = yield* socket(() => ws, config.connectWait);
-      return yield* gateway(host, connection, config.ping);
+      return yield* gateway(served, connection, config.ping);
     },
     Effect.scoped,
     (effect) => Effect.ignore(effect),
