@@ -16,4 +16,5 @@ export {
   type Provider,
   type Traced,
   unserved,
+  usesOf,
 } from "./Uses.ts";
