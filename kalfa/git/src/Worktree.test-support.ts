@@ -3,6 +3,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Config, Duration, Effect, Result, Schema, Stream, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as CommitId from "./CommitId.ts";
@@ -12,7 +13,7 @@ import * as Repository from "./Repository.ts";
 import type * as Settings from "./Settings.ts";
 import * as Worktree from "./Worktree.ts";
 
-type Needs = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem;
+type Needs = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path;
 
 /** A program that did not answer: it ended with another code than 0, said more than the limit or took longer. */
 export class ReadFailed extends Schema.TaggedError<ReadFailed, { readonly brand: unique symbol }>()(

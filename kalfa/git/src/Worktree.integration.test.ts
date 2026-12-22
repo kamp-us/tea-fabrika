@@ -143,7 +143,7 @@ it.live(
           ["intent to add", `${TWO} echo q > iq; git add -N iq`, "2 index files"],
           [
             "a name in info/exclude",
-            `${TWO} echo new >> .git/info/exclude; echo n > new`,
+            `${TWO} mkdir -p .git/info; echo new >> .git/info/exclude; echo n > new`,
             "2 files",
           ],
           [
@@ -212,7 +212,7 @@ const PROGRAMS: ReadonlyArray<readonly [name: string, plant: string, start: stri
 const planting = (where: string) => `
 mkdir -p "$ROOT/ran"
 RUN=$ROOT/run
-printf '#!/bin/sh\\ntouch "%s/ran/$1"\\ncat\\n' "$ROOT" > "$RUN"
+printf '#!/bin/sh\\ntouch "%s/ran/$1"\\ncase $1 in clean|smudge) cat ;; esac\\n' "$ROOT" > "$RUN"
 printf '#!/bin/sh\\nexec "%s" gpg\\n' "$RUN" > "$RUN.gpg"
 chmod +x "$RUN" "$RUN.gpg"
 hook() { mkdir -p .git/hooks; printf '#!/bin/sh\\nexec "%s" %s </dev/null\\n' "$RUN" "$1" > ".git/hooks/$1"; chmod +x ".git/hooks/$1"; }
@@ -409,7 +409,8 @@ it.live(
             "2 files",
           ],
           ["an empty repository in the worktree", `${TWO} git init -q n`, "refused worktree"],
-          ["a pipe in the place of a file", `${TWO} rm b.txt; mkfifo b.txt`, "2 files"],
+          ["a pipe in the place of a file", `${TWO} rm b.txt; mkfifo b.txt`, "refused worktree"],
+          ["a new pipe, which git never holds", `${TWO} mkfifo p`, "2"],
         ]);
 
         const secret = (yield* agent(from.dir, `echo ${SECRET} | git hash-object --stdin`)).trim();
@@ -572,11 +573,6 @@ it.live(
         const from = yield* each(
           [
             [
-              "a .git entry",
-              `${TWO} T=$(printf '100644 blob %s\\t.git\\n' "$(git rev-parse HEAD:a.txt)" | git mktree); git update-ref refs/heads/work "$(git commit-tree "$(printf '040000 tree %s\\tev\\n' "$T" | git mktree)" -p HEAD~1 -m bad)"`,
-              "refused bundle",
-            ],
-            [
               "a swapped object",
               `${TWO} f() { echo .git/objects/$(git rev-parse "$1" | sed 's/^../&\\//'); }; rm -f "$(f HEAD:a.txt)"; cp "$(f HEAD:a.test.ts)" "$(f HEAD:a.txt)"; echo two > a.txt`,
               "refused bundle",
@@ -609,7 +605,14 @@ it.live(
         expect(yield* said({ commits: 1 }), "more commits than the limit").toBe("refused size");
         expect(yield* said({ limit: { ...LIMIT, bytes: 200 } }), "too large").toBe("refused size");
         expect(
-          yield* said({ parent: idFrom(yield* agent(at.folder, "git rev-parse HEAD~1")) }),
+          yield* said({
+            parent: idFrom(
+              yield* agent(
+                at.folder,
+                "for n in 1 2; do git commit -q --allow-empty -m $n; done; git rev-parse HEAD~1",
+              ),
+            ),
+          }),
           "a parent we lack",
         ).toBe("refused parent");
 
@@ -617,13 +620,20 @@ it.live(
         const good = yield* Worktree.take(read, { ...at, parent: from.base, limit: LIMIT });
         yield* agent(
           at.folder,
-          `git branch other; git bundle create -q "$ROOT/two" ${from.base}..work other`,
+          `git branch other; git bundle create -q "$ROOT/two" ${from.base}..work other
+T=$(printf '100644 blob %s\\t.git\\n' "$(git rev-parse HEAD:a.txt)" | git mktree)
+T=$(printf '040000 tree %s\\tev\\n' "$T" | git mktree)
+C=$(git commit-tree "$T" -p ${from.base} -m bad)
+C=$(git commit-tree "$T" -p "$C" -m index)
+git update-ref refs/heads/work "$(git commit-tree "$T" -p "$C" -m files)"
+git bundle create -q "$ROOT/entry" ${from.base}..work`,
           { ROOT: at.outside },
         );
         const fs = yield* FileSystem.FileSystem;
         const refs = yield* git(from.dir, ["for-each-ref"]);
 
         for (const [label, bundle] of [
+          ["a .git entry", yield* fs.readFile(`${at.outside}/entry`)],
           ["two refs", yield* fs.readFile(`${at.outside}/two`)],
           ["cut short", good.subarray(0, good.length - 30)],
           ["cut in its header", good.subarray(0, 20)],
@@ -654,7 +664,11 @@ it.live(
             "2",
           ],
           ["a file becomes a folder", `rm b.txt; mkdir b.txt; echo 1 > b.txt/c; ${TWO}`, "2"],
-          ["a folder becomes a file", `rm -r d; echo 1 > d; ${TWO}`, "2"],
+          [
+            "a folder becomes a file, which no edit makes",
+            `rm -r d; echo 1 > d; ${TWO}`,
+            "refused path",
+          ],
           ["a file that is not text", `printf '\\000\\001' > bin; ${TWO}`, "2"],
           ["a removed executable", `git rm -q run; ${TWO}`, "2"],
           ["an empty commit", `git commit -q --allow-empty -m none; ${TWO}`, "3"],
