@@ -40,7 +40,7 @@ type Drawn = {
 const PACKAGES = [
   "@kalfa/git",
   "@kalfa/cli",
-  "@kampus/libfabrika",
+  "@kampus/fabrikalfa",
   "@tea-fabrika/ci",
   "plain",
   "@kalfa/effect-peers-4.2.0",
