@@ -89,6 +89,7 @@ export const programFor = Effect.fnUntraced(function* (
             publish: { _tag: "step", at, result: "failed", text: "job-words" },
             note: { _tag: "notice", at, text: "noted" },
             ask: { _tag: "question", at, question: "q1", text: "Proceed?" },
+            empty: { _tag: "step", at, text: "", result: "passed" },
             answer: { _tag: "answer", at, question: "q1", text: "Yes" },
             echo: {
               _tag: "line",

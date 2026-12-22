@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
-import { Context, Effect, Option } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { setup, spoken } from "./JobRows.test-support.ts";
@@ -9,9 +9,10 @@ import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
 import { type Rooms, shared, stepDecision } from "./RoomFlow.ts";
-import type { JobQuery } from "./RoutingLedger.ts";
+import { type JobQuery, JobReply } from "./RoutingLedger.ts";
 import { review, send, stream } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
+import { digest } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -704,11 +705,16 @@ const world = Effect.fnUntraced(function* (draw: Parameters<typeof jobs>[0], nam
   const posts = (rooms: Rooms = memory.rooms, ledger = runner) =>
     projectPosts(ledger, f.computer, origin, [f.guest], memoryContent(), {}, rooms).client;
   const pin = yield* reader.run(posts().open(f.path));
-  const ask = (rooms: Rooms | undefined, after?: JobQuery["after"], ledger = runner) =>
+  const ask = (
+    rooms: Rooms | undefined,
+    after?: JobQuery["after"],
+    ledger = runner,
+    key = "rows",
+  ) =>
     reader.run(
       posts(rooms, ledger).followJobs({
         read: pin,
-        follow: delivery("rows"),
+        follow: delivery(key),
         history: true,
         ...(after ? { after } : {}),
       }),
@@ -789,11 +795,17 @@ it.effect.prop(
       expect(f.told(yield* f.ask(f.hosts.installed, waits.after))).toEqual(words("after"));
       // The job's own records cannot be read at its opening. Only who may read all of its launch keeps a place.
       const own = "processes/" + f.tos[0]!.name;
-      const blind = [spoiled(own), without(own, (row) => row.revision === 1)];
-      for (const alter of blind) {
-        const opened = yield* f.ask(f.hosts.installed, undefined, wrap(f.runner, alter));
+      const blind = [
+        spoiled(own),
+        ...[1, 2].map((gone) => without(own, (row) => row.revision === gone)),
+      ];
+      for (const [i, alter] of blind.entries()) {
+        const key = "blind" + i;
+        const altered = wrap(f.runner, alter);
+        const opened = yield* f.ask(f.hosts.installed, undefined, altered, key);
         expect(f.told(opened)).toEqual(words("next"));
-        expect(f.told(yield* f.ask(f.hosts.installed, opened.after))).toEqual(words("after"));
+        const later = yield* f.ask(f.hosts.installed, opened.after, f.runner, key);
+        expect(f.told(later)).toEqual(words("after"));
       }
       // A missing version and a damaged inbox at once. Only that job says nothing.
       const inbox = "inbox/" + f.tos[0]!.name;
@@ -802,6 +814,68 @@ it.effect.prop(
         const damaged = yield* f.ask(f.hosts.missing, undefined, broken);
         expect(f.told(damaged)).toEqual([{ text: lost, name: "next" }]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F3 a job refused by its own records keeps no place, whatever its start would allow",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after"]);
+      expect((yield* f.ask(undefined)).after.jobs).toHaveLength(1);
+      // Its program's folder can still be read, but its saved path no longer leads there.
+      yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "moved" });
+      for (const build of ["installed", "missing"]) {
+        const reply = yield* f.ask(f.hosts[build], undefined, f.runner, "again" + build);
+        expect(reply).toMatchObject({ rows: [], after: { through: 0, jobs: [] }, more: false });
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F3 a job whose records cannot be read keeps a place only for a reader of every folder its start names",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after"]);
+      yield* f.add("public", "side", "side", "own");
+      yield* f.setup("side");
+      const { entry, to } = stepDecision((yield* read(f.ledger, "os/steps"))[0]!);
+      const mails = yield* read(f.ledger, "inbox/" + to.name);
+      const object = Schema.decodeUnknownSync(Schema.JsonObject);
+      const mail = object(mails.find((row) => row.id === entry)!.body);
+      const message = object(mail.message);
+      const receipts = yield* read(f.ledger, "os/sends");
+      const [step] = yield* read(f.ledger, "os/steps");
+      const receipt = receipts.find((row) => row.id === step!.id)!;
+      const { decision: _, fingerprint: _old, source: _source, ...request } = object(receipt.body);
+      // The same accepted line, sent while the prompt had one more program in use.
+      const extra = { registration: "/public/side/x", room: "side" };
+      const list = Schema.decodeUnknownSync(Schema.Array(Schema.Json))(message.selections);
+      const changed = { ...message, selections: [...list, extra] };
+      const fingerprint = yield* digest({ ...request, message: changed });
+      const own = spoiled("processes/" + f.tos[0]!.name);
+      const blind = wrap(f.runner, (tx) => ({
+        ...own(tx),
+        get: (stream, key) =>
+          Option.map(tx.get(stream, key), (row) => {
+            if (stream === receipt.stream && row.id === receipt.id)
+              return { ...row, body: { ...object(row.body), fingerprint } };
+            return row.id === entry && stream === "inbox/" + to.name
+              ? { ...row, body: { ...mail, message: changed } }
+              : row;
+          }),
+      }));
+      const ask = (key: string) => f.ask(f.hosts.installed, undefined, blind, key);
+      const none = { rows: [], after: { through: 0, jobs: [] }, more: false };
+      expect(yield* ask("private")).toEqual(none);
+      yield* f.grant("side", "reader");
+      expect(yield* ask("open")).toMatchObject({ rows: [], after: { jobs: [{}] } });
+      yield* f.grant("vault", "reader", f.them, "Delete");
+      expect(yield* ask("closed")).toEqual(none);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -831,15 +905,19 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* world(draw, ["after"]);
       const { after } = yield* f.ask(undefined);
-      for (const [i, word] of ["note", "ask", "echo", "answer"].entries()) {
+      for (const [i, word] of ["note", "ask", "echo", "empty", "answer"].entries()) {
         expect((yield* f.owner.exec("@after check --commit " + word))._tag).toBe("accepted");
         yield* f.received(i + 2);
       }
       const last = f.host.actsFor + ": Yes";
       const reply = yield* f.ask(undefined, after);
-      expect(reply.rows.map(({ text, question }) => ({ text, question }))).toEqual([
+      // As it is sent: a result may come with no words, and must not cost the room its reply.
+      const sent = yield* Schema.encodeEffect(JobReply)(reply);
+      const words = sent.rows.map(({ text, question, result }) => ({ text, question, result }));
+      expect(words).toEqual([
         { text: "noted" },
         { text: "Proceed?", question: true },
+        { text: "", result: "passed" },
         { text: last },
       ]);
     }).pipe(Effect.scoped),
