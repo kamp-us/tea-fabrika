@@ -23,6 +23,22 @@ interface Wiring extends Pick<Inspected, "questions" | "routes"> {
 }
 type Id = typeof Process.Id.Type;
 const strict = { onExcessProperty: "error" } as const;
+
+/** The first event, in the order the project saved them, that is past what `progress` says of its source. */
+export function oldestUnhandled(
+  events: Iterable<Occurrence>,
+  progress: Saved["progress"],
+): Occurrence | undefined {
+  const after = (a: Pick<Occurrence, "position" | "index">, b: typeof a) =>
+    a.position > b.position || (a.position === b.position && a.index > b.index);
+  let oldest: Occurrence | undefined;
+  for (const event of events) {
+    const handled = progress.find((p) => p.source === event.source);
+    if (handled && !after(event, handled)) continue;
+    if (!oldest || after(oldest, event)) oldest = event;
+  }
+  return oldest;
+}
 const progress = Schema.Struct({
   source: Process.Id,
   revision: Schema.Natural,
@@ -61,6 +77,8 @@ export const Saved = Schema.Struct({
   actions: Schema.Array(ScriptAction),
   answer: Schema.optionalKey(ProcessLedger.Event),
   timer: Schema.optionalKey(Process.Ref),
+  /** The step that saved this. A journal of an earlier build has none, and a timer set. */
+  turn: Schema.optionalKey(Program.DeliveryId),
   waiting: Schema.optionalKey(
     Schema.Struct({
       source: Process.Id,
@@ -87,16 +105,16 @@ export const Current = State.make("script", {
 export const local = (prefix: string, turn: Program.DeliveryId) =>
   Program.DeliveryId.make(child(EntryName.make(prefix), EntryId.make(turn)));
 
-const recheck = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck;
-
 // The timer, choice, progress, emissions and any finish all belong to this one answer.
 export const save = Effect.fnUntraced(function* (state: Saved, mode: "idle" | "again" | "keep") {
-  const { timer, ...rest } = state;
-  if (mode === "keep" && timer) return yield* Current.set(state);
+  const { timer, ...kept } = state;
+  const rest = { ...kept, turn: (yield* Program.Step).id };
+  if (mode === "keep") return yield* Current.set(timer ? { ...rest, timer } : rest);
   if (timer) yield* Process.cancelTimer(timer);
   if (state.answer) return yield* Current.set(rest);
-  if (mode === "again") yield* Effect.yieldNow;
-  const ref = yield* Process.startTimer(mode === "again" ? 0 : recheck);
+  if (mode === "idle") return yield* Current.set(rest);
+  yield* Effect.yieldNow;
+  const ref = yield* Process.startTimer(0);
   yield* Current.set({ ...rest, timer: ref });
 });
 
