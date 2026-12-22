@@ -1049,10 +1049,9 @@ const JUDGED = readdirSync(join(import.meta.dirname, "..", "tokens", "color")).f
 
 describe("law 18: the token files judge 120 pairs, and one is under its floor", () => {
   it("judges each token on as many backdrops as approved, in both looks", () => {
-    const counts = Object.groupBy(JUDGED, ({ token }) => token);
-    expect(
-      Object.fromEntries(Object.entries(counts).map(([token, pairs]) => [token, pairs?.length])),
-    ).toEqual({
+    const tokens = [...new Set(JUDGED.map(({ token }) => token))];
+    const pairsOf = (name: string) => JUDGED.filter(({ token }) => token === name).length;
+    expect(Object.fromEntries(tokens.map((name) => [name, pairsOf(name)]))).toEqual({
       done: 16,
       focus: 18,
       running: 16,
