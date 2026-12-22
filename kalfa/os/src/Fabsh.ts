@@ -1,4 +1,5 @@
 import {
+  type checkPaths,
   type Fault,
   isName,
   LineHost,
@@ -6,7 +7,6 @@ import {
   type Range,
   type Reply,
   Step,
-  type Traced,
   usesOf,
 } from "@kalfa/fabsh";
 import {
@@ -28,6 +28,8 @@ import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import type { JobQuery } from "./RoutingLedger.ts";
+import type { scriptStart } from "./Script.ts";
+import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
@@ -35,7 +37,12 @@ import { strict } from "./TreeLedger.ts";
 
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
-type Contract = { readonly version: string; readonly declaration: Program.Declaration };
+/** A script's declaration with the checked connections behind it. A native program has none. */
+type Described = {
+  readonly declaration: Program.Declaration;
+  readonly paths?: Parameters<typeof checkPaths>[0];
+};
+type Contract = Described & { readonly version: string };
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
@@ -51,6 +58,7 @@ export interface Fabsh {
     >;
     readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
+    readonly starts?: ReadStarts;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -67,7 +75,10 @@ export interface Fabsh {
   }[];
   readonly direct?: ReadonlyMap<string, Contract & { readonly room: string }>;
   readonly packs?: ReadonlyMap<string, ReturnType<typeof mount>>;
-  readonly script?: (inspection: Inspection) => Effect.Effect<Program.Declaration, PackRefused>;
+  /** A bare declaration serves a prompt line. A personal script also needs the checked paths. */
+  readonly script?: (
+    inspection: Inspection,
+  ) => Effect.Effect<Program.Declaration | Required<Described>, PackRefused>;
   readonly actorNames?: (room: string) => readonly string[];
   readonly local?: (room: string, name: string) => Binding | undefined;
   readonly top?: (name: string) => Binding | undefined;
@@ -96,6 +107,9 @@ export const Request = Schema.Struct({
   shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
+const Routed = Schema.Struct({
+  call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
+});
 const faultOf = (
   code: string,
   range: Range,
@@ -109,6 +123,8 @@ const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
 ): Reply => (cause.reason === "unavailable" ? { _tag: "pending" } : refuse(cause.reason, range));
+// A pending reply may have lost the receipt for a start the project already accepted.
+const dispatched = ({ _tag }: Reply) => _tag === "accepted" || _tag === "pending";
 const encode = Effect.fnUntraced(function* (
   schema: Schema.Codec<unknown, unknown>,
   value: unknown,
@@ -116,6 +132,7 @@ const encode = Effect.fnUntraced(function* (
   return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value);
 });
 type Programs = ReturnType<typeof selection>["programs"];
+type StartedScript = NonNullable<ReturnType<typeof scriptStart>>;
 const start = Effect.fnUntraced(function* (
   value: Step,
   programs: Programs,
@@ -174,7 +191,7 @@ const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json =
 const bound = Effect.fnUntraced(function* <E, R>(
   node: Node,
   programs: Programs,
-  uses: ReadonlyMap<string, readonly Traced[]>,
+  scripts: ReadonlyMap<string, StartedScript>,
   endpoints: Map<string, Binding>,
   lookup: (name: string) => Effect.Effect<Binding | undefined, E, R>,
 ) {
@@ -182,7 +199,7 @@ const bound = Effect.fnUntraced(function* <E, R>(
   if (!("program" in line) || !line.bindings?.length) return;
   const no = (code: string, range: Range) => Effect.fail(faultOf(code, range));
   const { source, ...selected } = programs.get(line.program.text)!;
-  const open = uses.get(source.registration);
+  const open = scripts.get(source.registration)?.contract.uses;
   if (!open) return yield* no("unsupported", line.range);
   for (const { value } of line.bindings) {
     const binding = yield* lookup(value.text);
@@ -224,6 +241,7 @@ interface Admission {
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
+  readonly starts?: ReadStarts<SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
     issuer: typeof Process.Id.Type,
@@ -248,6 +266,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       );
     let pinned = pin ? yield* pin : undefined;
     const replies = new Set<Program.DeliveryId>();
+    const starts = promptStarts();
     const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
       if (admission.rooms) {
         const saved = yield* admission.rooms.local(read.room, name);
@@ -342,6 +361,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               TreeRefused: () => Effect.succeed(undefined),
             }),
           ),
+        ...(options.remote?.starts || admission.starts
+          ? {
+              starts: {
+                read: (closing: boolean) =>
+                  starts.read(pin, closing).pipe(Effect.provideContext(proof)),
+                shown: starts.shown,
+              },
+            }
+          : {}),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),
@@ -482,7 +510,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
         const choices = new Map<string, Schema.JsonObject>();
-        const uses = new Map<string, readonly Traced[]>();
+        const scripts = new Map<string, StartedScript>();
         if (shared) {
           for (const { source, declaration, program } of programs.values()) {
             const found = admission.rooms!.matches(
@@ -495,7 +523,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             if (found.script) {
               yield* found.script.fresh;
               choices.set(source.registration, found.script.choice);
-              uses.set(source.registration, found.script.contract.uses);
+              scripts.set(source.registration, found.script);
             }
           }
         }
@@ -514,7 +542,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         } else {
           if (call._tag === "start" || call._tag === "summon") {
             const started = yield* start(call.start, programs);
-            const bindings = yield* bound(node, programs, uses, endpoints, lookup);
+            const bindings = yield* bound(node, programs, scripts, endpoints, lookup);
+            // The room asks the same check again before it starts the job. A line it would refuse is answered here.
+            const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
+            const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
+            if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
             message = {
               ...call,
               start: bindings ? Object.assign({}, started, { bindings }) : started,
@@ -620,7 +652,16 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       post,
       admit: (id, raw) => {
         if (options.remote && Schema.is(Schema.Struct({ routed: Schema.Json }))(raw))
-          return options.remote.admit(id, raw.routed);
+          return options.remote.admit(id, raw.routed).pipe(
+            Effect.tap((reply) =>
+              Effect.sync(() => {
+                const routed = Schema.decodeUnknownOption(Routed)(raw.routed);
+                if (!dispatched(reply) || routed._tag === "None") return;
+                const { send, checked } = routed.value.call;
+                starts.remember(options.remote?.starts, send, checked);
+              }),
+            ),
+          );
         if (Schema.is(Control)(raw)) {
           const { ask, source, entry, range } = raw;
           if (!admission.control || ask.local !== id)
@@ -642,13 +683,17 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         )(raw).pipe(
           Effect.orDie,
           Effect.flatMap((request) =>
-            admission
-              .send(issuer, id, request)
-              .pipe(
-                Effect.catchTag("SendFailed", (cause) =>
-                  Effect.succeed(trouble(cause, request.range)),
-                ),
+            admission.send(issuer, id, request).pipe(
+              Effect.catchTag("SendFailed", (cause) =>
+                Effect.succeed(trouble(cause, request.range)),
               ),
+              Effect.tap((reply) =>
+                Effect.sync(() => {
+                  if (dispatched(reply))
+                    starts.remember(admission.starts, { issuer, local: id }, request);
+                }),
+              ),
+            ),
           ),
           Effect.provideContext(proof),
         );
