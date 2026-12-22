@@ -1815,11 +1815,43 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "U3 Mark read on posts from before the join refuses nothing and moves nothing",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, B, b, open } = yield* network(draw);
+      const peer = B.remote(yield* open(b)).posts;
+      const other = yield* peer.open("/public");
+      const last = "earlier" + draw.word;
+      yield* peer.submit(other, delivery("one"), "first");
+      yield* peer.submit(other, delivery("two"), last);
+      const remote = A.remote(yield* open(a));
+      const pin = yield* remote.posts.open("/public");
+      yield* remote.posts.change(join(pin, draw.id));
+      const tab = yield* screen(f, f.p.fabsh({ remote }));
+      yield* tab.see(last);
+      yield* tab.resize(100, 12);
+      yield* tab.send(back);
+      expect(yield* tab.see("M Mark read")).toContain(last);
+      yield* tab.send(mark);
+      const after = yield* tab.latest;
+      expect(after).toContain("0 unread");
+      expect(after).toContain("M Mark read");
+      expect(after).not.toMatch(/Unread posts above|more below/u);
+      yield* peer.submit(other, delivery("three"), "news");
+      expect(yield* remote.posts.unread!(pin)()).toMatchObject({ unread: 1 });
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "U6 the setting decides which prompt line and single bell a new post gets, never the count",
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const { f, shell, post, check } = yield* reminder(draw);
+      const { f, shell, post, check, disconnect } = yield* reminder(draw);
       const bells = (...tabs: Screen[]) =>
         tabs.flatMap((t) => t.output).filter((frame) => frame.includes("\x07")).length;
       const a = yield* screen(f, shell);
@@ -1851,16 +1883,37 @@ it.effect.prop(
       yield* deliver("loud");
       for (const t of [a, b]) expect(yield* t.latest).toContain("2 unread · 0 mentions\r\n");
       expect(bells(a, b)).toBe(1);
+      // Posts that a lost connection missed are catch-up in every prompt.
+      disconnect(true);
+      yield* post("missed", "missed" + draw.word);
+      for (const t of tabs) {
+        yield* t.wake();
+        yield* t.latest;
+      }
+      disconnect(false);
+      for (const t of tabs) {
+        yield* t.wake();
+        yield* t.see("missed" + draw.word);
+      }
+      for (const t of [a, b]) expect(yield* t.latest).toContain("3 unread · 0 mentions\r\n");
+      expect(bells(a, b)).toBe(1);
       yield* choose("Quiet");
       yield* deliver("silent");
       for (const t of [a, b]) expect(yield* t.latest).not.toContain("unread");
       expect(bells(a, b)).toBe(1);
-      expect(yield* choose("Mentions")).toContain("3 unread");
-      expect(yield* choose("All")).toContain("3 unread");
+      expect(yield* choose("Mentions")).toContain("4 unread");
+      // Two quick presses move two settings.
+      yield* a.send(back, type("A"), type("A"));
+      yield* a.latest;
+      expect(yield* check).toMatchObject({ mode: "quiet", unread: 4 });
+      yield* a.send(type("A"), type("A"), type("A"), type("A"), type("A"));
+      yield* a.latest;
+      expect(yield* check).toMatchObject({ mode: "all", unread: 4 });
+      yield* a.send(key("escape"));
       const late = yield* screen(f, shell);
-      expect(yield* late.latest).toContain("3 unread");
+      expect(yield* late.latest).toContain("4 unread");
       expect(bells(a, b, late)).toBe(1);
-      expect(yield* check).toMatchObject({ unread: 3 });
+      expect(yield* check).toMatchObject({ unread: 4 });
       yield* a.send(back, type("l"));
       expect(yield* a.see("j Join for updates")).not.toMatch(/unread|Mark read/u);
       expect(yield* a.latest).not.toMatch(/unread|Mark read/u);
@@ -1964,6 +2017,13 @@ it.effect.prop(
       yield* tab.send(key("escape"));
       yield* tab.see("behind");
       expect(yield* check).toMatchObject({ unread: 2 });
+      expect(yield* tab.latest).toContain("2 unread");
+      // With room for one row above the prompt, the waiting question has it.
+      yield* tab.resize(100, 2);
+      const low = yield* tab.latest;
+      expect(low).toContain("@scout");
+      expect(low).not.toContain("unread");
+      expect(low.split("\r\n")).toHaveLength(2);
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
     }).pipe(Effect.scoped),
