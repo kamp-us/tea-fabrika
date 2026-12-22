@@ -221,12 +221,21 @@ it.effect.prop(
         expect(yield* read(f.ledger, "os/endings")).toEqual([]);
       }
       const other = yield* f.connect([f.host]);
+      const plain = job(to, "stop", "ask-other", { _tag: "ask" });
+      const offer = yield* other.submit(line(plain), "prompt", plain);
+      if (offer._tag !== "confirmationRequired" || !offer.question)
+        return yield* Effect.die("missing question");
       const results = yield* Effect.all(
         [f.submit(line(stop), "exec", stop), other.submit(line(kill), "prompt", kill)],
         { concurrency: "unbounded" },
       );
       expect(results[0]._tag).toBe("ending");
       expect(results[1]).toEqual(results[0]);
+      const answer = job(to, "stop", "answered-other", {
+        _tag: "answer",
+        question: offer.question.id,
+      });
+      expect(yield* other.submit(line(answer), "exec", answer)).toEqual(results[0]);
       expect(yield* read(f.ledger, signals)).toHaveLength(1);
       expect(yield* read(f.ledger, "os/endings")).toHaveLength(1);
       const device = yield* f.connect([yield* f.neighbor]);

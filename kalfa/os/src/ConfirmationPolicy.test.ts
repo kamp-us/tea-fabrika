@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
 import { Change, PasskeyId, Signed } from "@kalfa/identity";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { actions, job, line } from "./Confirmation.test-support.ts";
 import { denied, signals } from "./Control.test-support.ts";
@@ -10,6 +10,7 @@ import { controls } from "./Control.ts";
 import { type ControlAuthority } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
+import { interrupt } from "./Posts.test-support.ts";
 import { network } from "./Routing.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -43,12 +44,21 @@ it.effect.prop(
       const hash = (value: string | Buffer) => createHash("sha256").update(value).digest();
       const auth = Buffer.concat([hash(rpId), Buffer.from([5, 0, 0, 0, 1])]);
       let calls = 0;
-      for (const scenario of ["missing", "holder", "origin", "challenge", "human", "valid"]) {
+      let policy = 0;
+      for (const scenario of [
+        "missing",
+        "holder",
+        "origin",
+        "challenge",
+        "human",
+        "change",
+        "valid",
+      ]) {
         const authority: ControlAuthority = {
           ...f.book.authority,
           confirmation: () => ({
             _tag: "passkey",
-            revision: "policy-" + draw.id,
+            revision: "policy-" + draw.id + "-" + policy,
             human: scenario === "human" ? f.owner : f.member,
             policy: {
               origin,
@@ -59,6 +69,7 @@ it.effect.prop(
           prove: (challenge) =>
             Effect.sync(() => {
               calls++;
+              if (scenario === "change") policy++;
               if (scenario === "missing") return;
               const client = Buffer.from(
                 JSON.stringify({
@@ -88,7 +99,14 @@ it.effect.prop(
         const send = install.forRunner(f.runner, f.root);
         const request = job(to, draw.order ? "kill" : "stop", id());
         const result = yield* send(line(request), "exec", request);
-        if (scenario === "valid") {
+        if (scenario === "change") {
+          expect(result).toMatchObject({
+            _tag: "confirmationRequired",
+            question: { id: expect.any(String) },
+          });
+          expect(yield* send(line(request), "exec", request)).toEqual(result);
+          expect(yield* read(f.ledger, signals)).toHaveLength(0);
+        } else if (scenario === "valid") {
           expect(result._tag).toBe("ending");
           const count = calls;
           expect(yield* send(line(request), "exec", request)).toEqual(result);
@@ -231,6 +249,27 @@ it.effect.prop(
       if (prepared._tag !== "controlPrepared") return yield* Effect.die("missing preparation");
       const decide = { _tag: "decideControl", reference: prepared.reference } as const;
       expect((yield* (yield* n.open(n.b)).exchange(decide))._tag).toBe("failed");
+      const probe = { ...decide, _tag: "readControl" } as const;
+      expect(yield* link.exchange(probe)).toEqual(prepared);
+      expect(yield* read(n.f.ledger, signals)).toHaveLength(0);
+      const interrupted = interrupt(link, "decideControl", draw.order);
+      const client = n.A.remote(interrupted.link);
+      const local = delivery("lost");
+      const transfer = yield* client.prepare(
+        prompt,
+        query.path,
+        { entry: "prompt", source: retry.source, id: local, choices: [] },
+        query.pin,
+      );
+      if (transfer._tag !== "dispatch") return yield* Effect.die("missing dispatch");
+      const { routed } = Schema.decodeUnknownSync(Schema.Struct({ routed: Schema.Json }))(
+        transfer.request,
+      );
+      expect(yield* client.admit(local, routed)).toEqual({ _tag: "pending" });
+      const connected = interrupt(yield* n.open(n.a), "complete", false);
+      yield* n.A.sync(connected.link);
+      expect(connected.sent.find((o) => o._tag === "readControl")).toBeDefined();
+      expect(connected.sent.some((o) => o._tag === "decideControl")).toBe(!draw.order);
       const result = yield* link.exchange(decide);
       expect(result).toMatchObject({ _tag: "controlReply", reply: { _tag: "ending" } });
       expect(yield* (yield* n.open(n.a)).exchange(decide)).toEqual(result);
