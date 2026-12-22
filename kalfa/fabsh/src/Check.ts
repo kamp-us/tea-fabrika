@@ -173,8 +173,8 @@ const withOrigin = (problem: Fault, selected: Selected): Fault =>
     ? problem
     : { ...problem, related: [...problem.related, selected.origin] };
 
-// Only inspection can put this marker in a frame. Never hand it to a child or codec.
-const unresolved = Symbol("unresolved argument");
+// Inspection, and a start that leaves a default out, put this marker in a frame. Never hand it to a child or codec.
+export const unresolved = Symbol("unresolved argument");
 function finish(call: Call, values: ReadonlyMap<string, unknown>): Answer<Payload> {
   const entries: Array<[string, unknown]> = [];
   for (const [name, field] of call.fields) {
@@ -284,7 +284,10 @@ function argumentsFor(
       current = frame(child.success, { field, arg: argument, child: child.success });
       continue;
     }
-    if (substitutions === unresolved && hasReference(value)) {
+    if (
+      hasReference(value) &&
+      (substitutions === unresolved || substitutions?.[value.text] === unresolved)
+    ) {
       values.set(name.text, unresolved);
       continue;
     }
