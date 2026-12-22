@@ -382,6 +382,7 @@ it.effect.prop(
         const [first, last] = [{ text: "first" }, { text: "last" }];
         const step = { author: "job", text: words.worker };
         const gap = { _tag: "gap", author: "sub", text: lost };
+        let own: Schema.JsonObject[] | undefined;
         for (const [programs, row] of [
           [options.programs, step],
           [without(root + "/inner"), gap],
@@ -391,9 +392,15 @@ it.effect.prop(
             [f.host, true],
             [f.guest, readable],
           ] as const) {
-            const rows = yield* files(sender, programs);
+            const all = yield* files(sender, programs);
+            const rows = all.filter((each) => !receipt(each));
             expect(rows).toMatchObject(sees ? [first, row, last] : [first, last]);
             expect(rows).toHaveLength(sees ? 3 : 2);
+            // The host sent the script's inputs. Its own results stay, whichever version is missing, and are only in its file.
+            const receipts = all.filter(receipt);
+            own ??= receipts;
+            expect(own.length).toBeGreaterThan(0);
+            expect(receipts).toEqual(sender === f.host ? own : []);
           }
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
