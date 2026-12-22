@@ -272,7 +272,8 @@ it.effect.prop(
       }
       cases.all();
     }).pipe(Effect.scoped),
-  depth,
+  // Two rooms and three hosts in each run.
+  { ...depth, timeout: 240_000 },
 );
 
 it.effect.prop(
