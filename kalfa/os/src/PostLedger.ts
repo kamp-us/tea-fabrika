@@ -116,6 +116,15 @@ export const bodyOf = ({ project, owner, room, send, senders, content, sentAt }:
 export const removalId = (request: PostAttempt) =>
   EntryId.make("removed-" + fingerprint(request.send));
 
+/** The room of each posted entry of `os/post-decisions`, once. */
+export const postedIn = (entries: readonly Entry[]) =>
+  new Set(
+    entries.flatMap(({ body }) => {
+      const { request, decision } = decode(body);
+      return decision?._tag === "posted" ? [request.room] : [];
+    }),
+  );
+
 /** Validate both directions of the receipt link before disclosing any row. */
 export function projectRoom(
   tx: Transaction,

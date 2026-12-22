@@ -5,41 +5,27 @@ import { DateTime, Effect, Option, Predicate, Schema } from "effect";
 
 import { BuildId, JobName, type JobVerdict, type Report } from "../Build.ts";
 import { HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
+import { Evidence as Proof } from "../Builds.ts";
 import { HostError } from "../Errors.ts";
 
-const Request = Schema.Struct({
-  build: BuildId,
-  commit: CommitId,
-  jobs: Schema.NonEmptyArray(JobName).check(Schema.isUnique()),
-});
+const Request = Proof.fields.request;
 export type Request = typeof Request.Type;
-const Status = Schema.TaggedUnion({
-  Exited: { code: Schema.Int },
-  Signaled: { signal: Schema.NonEmptyString },
-});
-const Outcomes = Schema.Record(JobName, Status);
-const report = (jobs: Request["jobs"], outcomes: typeof Outcomes.Type): Report | undefined => {
+type Outcomes = Proof["outcomes"];
+/** How a local job ends. */
+type Status = Extract<Outcomes[JobName], { readonly _tag: "Exited" | "Signaled" }>;
+const report = (jobs: Request["jobs"], outcomes: Outcomes): Report | undefined => {
   const entries: Array<[JobName, JobVerdict]> = [];
   for (const name of jobs) {
     const status = outcomes[name];
-    if (!Object.hasOwn(outcomes, name) || !status || Status.guards.Signaled(status))
+    if (!Object.hasOwn(outcomes, name) || !status || !Predicate.isTagged(status, "Exited"))
       return undefined;
     entries.push([name, status.code === 0 ? "passed" : "failed"]);
   }
   return Object.fromEntries(entries);
 };
 
-/** The submitted request and what this host can prove about its execution. */
-export const Evidence = Schema.Struct({
-  request: Request,
-  actual: Schema.optionalKey(CommitId),
-  outcomes: Outcomes,
-  /** The end of what each finished job printed. A job whose output could not be read has none. */
-  logs: Schema.optionalKey(Schema.Record(JobName, Schema.String)),
-  /** The account that first asked to cancel. It proves nothing until the state is `HostCanceled`. */
-  cancelAccount: Schema.optionalKey(Schema.NonEmptyString),
-  state: Schema.Union([HostRunning, HostEnded, HostCanceled]),
-}).check(
+/** The proof a local host can write: its jobs run in order, by their exits, and none waits at a gate. */
+export const Evidence = Proof.check(
   Schema.makeFilter(({ request, actual, outcomes, logs = {}, cancelAccount, state }) => {
     if (request.build !== state.build || (actual !== undefined && actual !== request.commit))
       return false;
@@ -47,12 +33,14 @@ export const Evidence = Schema.Struct({
     if (count > request.jobs.length || (count > 0 && !actual)) return false;
     for (const [i, name] of request.jobs.entries()) {
       const present = i < count;
+      if (present && Predicate.isTagged(outcomes[name], "Concluded")) return false;
       if (Object.hasOwn(outcomes, name) !== present) return false;
       if (i < count - 1 && Predicate.isTagged(outcomes[name], "Signaled")) return false;
     }
     if (!Object.keys(logs).every((name) => Object.hasOwn(outcomes, name))) return false;
     if (Predicate.isTagged(state, "HostCanceled")) return state.account === cancelAccount;
-    if (!Predicate.isTagged(state, "HostEnded")) return true;
+    if (Predicate.isTagged(state, "HostRunning")) return true;
+    if (!Predicate.isTagged(state, "HostEnded")) return false;
     const expected = report(request.jobs, outcomes);
     return (
       expected !== undefined &&
@@ -63,7 +51,6 @@ export const Evidence = Schema.Struct({
     );
   }),
 );
-type Evidence = typeof Evidence.Type;
 const json = Schema.fromJsonString(Schema.toCodecJson(Evidence));
 const encode = Schema.encodeSync(json);
 const decode = Schema.decodeUnknownSync(json, { onExcessProperty: "error" });
@@ -72,6 +59,12 @@ const position = Schema.decodeUnknownSync(Schema.Int);
 const flag = Schema.decodeUnknownSync(Schema.Literals([0, 1]));
 const parseRequest = Schema.decodeUnknownSync(Request);
 const same = Schema.toEquivalence(Request);
+
+/** Each job the host can run, with its program and arguments. */
+export const Commands = Schema.Record(JobName, Schema.NonEmptyArray(Schema.NonEmptyString));
+const commandsJson = Schema.fromJsonString(Commands);
+const encodeCommands = Schema.encodeSync(commandsJson);
+const decodeCommands = Schema.decodeUnknownSync(commandsJson, { onExcessProperty: "error" });
 
 export const failure = (reason: string) =>
   Effect.andThen(Effect.annotateCurrentSpan("error.type", reason), Effect.fail(new HostError()));
@@ -92,6 +85,12 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
   const { run, transaction } = database;
   yield* sql(() =>
     transaction(() => {
+      // One row. A file from before the host saved its commands gains the table here.
+      const addHost = () =>
+        run(
+          "CREATE TABLE IF NOT EXISTS host(id INTEGER PRIMARY KEY CHECK(id=1), commands TEXT NOT NULL) STRICT",
+          [],
+        );
       // SQLite increments schema_version on every schema change, even a DROP.
       // Only an untouched file can be initialized as an empty host database.
       if (run("PRAGMA schema_version", [])[0]?.["schema_version"] !== 0) {
@@ -100,6 +99,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
           [],
         );
         if (tables.length !== 2) throw new HostError();
+        addHost();
         return;
       }
       run(
@@ -111,6 +111,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         [],
       );
       run("CREATE INDEX changes_by_build ON changes(id)", []);
+      addHost();
     }),
   );
 
@@ -139,7 +140,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     }
     return current(id, row);
   };
-  const save = (data: Evidence, now: DateTime.Utc, notify: boolean) => {
+  const save = (data: Proof, now: DateTime.Utc, notify: boolean) => {
     const raw = encode(data);
     const id = data.request.build;
     run(
@@ -160,7 +161,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
       throw new HostError();
     return row;
   };
-  const cancelNow = (data: Evidence, at: DateTime.Utc) => {
+  const cancelNow = (data: Proof, at: DateTime.Utc) => {
     const { request, cancelAccount: account } = data;
     const state = new HostCanceled({ build: request.build, at, ...(account ? { account } : {}) });
     save({ ...data, state }, at, true);
@@ -234,7 +235,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     record: (
       request: Request,
       job: JobName,
-      status: typeof Status.Type,
+      status: Status,
       { log, stopped = false }: { readonly log?: string; readonly stopped?: boolean } = {},
     ) =>
       write((at) => {
@@ -255,7 +256,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         const jobs = report(request.jobs, outcomes);
         const state = jobs ? new HostEnded({ build: request.build, at, jobs }) : data.state;
         save({ ...data, outcomes, state }, at, jobs !== undefined);
-        return !jobs && Status.guards.Exited(status);
+        return !jobs && Predicate.isTagged(status, "Exited");
       }),
     list: (since: DateTime.Utc) =>
       sql(() =>
@@ -270,11 +271,22 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
       sql(() =>
         run("SELECT position,id,evidence FROM changes WHERE position>? ORDER BY position", [
           cursor,
-        ]).map((row) => ({
-          position: position(row["position"]),
-          state: checked(readId(row["id"]), row["evidence"]).state,
-        })),
+        ]).map((row) => {
+          const { request, state } = checked(readId(row["id"]), row["evidence"]);
+          return { position: position(row["position"]), request, state };
+        }),
       ),
+    saveCommands: (commands: typeof Commands.Type) =>
+      sql(() =>
+        transaction(() =>
+          run("INSERT OR REPLACE INTO host VALUES(1,?)", [encodeCommands(commands)]),
+        ),
+      ),
+    commands: sql(() =>
+      Option.map(Option.fromUndefinedOr(run("SELECT commands FROM host", [])[0]), (row) =>
+        decodeCommands(row["commands"]),
+      ),
+    ),
   };
 });
 export type Store = Effect.Success<ReturnType<typeof open>>;

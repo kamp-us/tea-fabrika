@@ -31,6 +31,7 @@ import {
   everyOf,
   everyWatchOf,
   failure,
+  hashOf,
   id,
   Interval,
   limits,
@@ -89,6 +90,7 @@ it.effect.prop(
         _tag: "seen",
         answer: later,
         checked: at(gap),
+        hash: hashOf(later),
       });
     }),
   check(40, 300),
@@ -219,6 +221,7 @@ it.effect.prop(
         _tag: "seen",
         answer: value,
         checked: at(checked),
+        hash: hashOf(value),
       });
       expect(told, "no event for a").toEqual([]);
       expect(fresh(model, a, Duration.millis(age), at(checked + age)), "fresh up to the age").toBe(
@@ -610,6 +613,7 @@ it.effect.prop(
         _tag: "seen",
         answer: reordered(r0),
         checked: at(restart),
+        hash: hashOf(r0),
       });
       expect(fresh41(), "41 is fresh after its reply").toBe(true);
     }),

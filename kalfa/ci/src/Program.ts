@@ -10,6 +10,7 @@ const RequestError = Schema.Union([
   Errors.UnknownJob,
   Errors.NothingCounts,
   Errors.NoSuchCommit,
+  Errors.NoBranch,
   Errors.CiRefused,
   Errors.CiUnavailable,
 ]);

@@ -14,6 +14,7 @@ import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import { EntryId } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import { BranchHosts, ChangeHosts } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -43,12 +44,14 @@ import {
   gitSettings,
   type Handed,
   pack,
+  packWith,
   prepare,
   repository,
   swapped,
   write,
 } from "./Changes.test-support.ts";
 import { database, read } from "./CI.test-support.ts";
+import { probe } from "./Runner.test-support.ts";
 
 const seeder = new Commit.Signature({
   name: "seed",
@@ -62,7 +65,7 @@ const denied = new Errors.HostRefused({ reason: "denied", cause: Redacted.make("
 type Down = "none" | "read" | "commit" | "open" | "opened" | "silent" | "denied";
 
 /** One project file and one local host over memory Git. The host stays while runners come and go. */
-const scene = Effect.gen(function* () {
+const sceneOf = Effect.fnUntraced(function* (from: typeof pack) {
   const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   const seeded = yield* Git.tree(
     Git.empty,
@@ -122,7 +125,7 @@ const scene = Effect.gen(function* () {
       return answer;
     }),
   });
-  const installation = yield* prepare(dir + "/project.db", yield* pack, true, poll);
+  const installation = yield* prepare(dir + "/project.db", yield* from, true, poll, host.context);
   return {
     ...installation,
     ...host,
@@ -145,8 +148,6 @@ const scene = Effect.gen(function* () {
     }),
     /** Waits until a publish met the failing host. */
     met: Effect.repeat(Effect.sleep("5 millis"), { until: () => refusals > 0 }),
-    open: (...args: Parameters<typeof installation.open>) =>
-      installation.open(...args).pipe(Effect.provideContext(host.context)),
     text: (at: CommitId, path: string) =>
       Effect.map(git.readText(at, Path.make(path)), Option.getOrUndefined),
     /** Moves a branch with plain Git, as another person would. */
@@ -170,6 +171,7 @@ const scene = Effect.gen(function* () {
     }),
   };
 });
+const scene = sceneOf(pack);
 
 const word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{0,8}$/u));
 const chain = Arbitrary.array(
@@ -1437,4 +1439,21 @@ it.live(
         ],
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plants: take the hosts when a runner opens; return them with the ports.
+it.live(
+  "A7 scenario: the installer takes its hosts when it is installed, so the services of the runner name none of them",
+  () =>
+    Effect.gen(function* () {
+      const probed = probe();
+      const f = yield* sceneOf(packWith([probed.file]));
+      const app = yield* f.open("caller", { beside: yield* f.beside("probe") });
+      yield* app.startOther("probe as p", "/public", "probe");
+      const [keys] = yield* probed.found(1);
+      expect(app.ports).toEqual([changerequest.Publish.key, changerequest.Outcome.key]);
+      expect(keys).toContain(changerequest.Publish.key);
+      expect(keys).not.toContain(BranchHosts.key);
+      expect(keys).not.toContain(ChangeHosts.key);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );

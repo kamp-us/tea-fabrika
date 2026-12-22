@@ -6,6 +6,7 @@ import { Clock, Effect, Equal, Result, Schema } from "effect";
 
 import { door, readersOf } from "./Access.ts";
 import type { Fabsh } from "./Fabsh.ts";
+import { membership } from "./Membership.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
 import { oversize } from "./MessageSize.ts";
@@ -28,6 +29,7 @@ import { roomClient, roomPage } from "./RoomPages.ts";
 import {
   type ExportChoice,
   fingerprint,
+  Membership,
   type Owner,
   type PostAttempt,
   type PostDecision,
@@ -37,7 +39,8 @@ import {
 } from "./RoutingLedger.ts";
 import { authenticate, current, failure, keyOf, type SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
-import { strict } from "./TreeLedger.ts";
+import { rows, strict } from "./TreeLedger.ts";
+import { unread } from "./Unread.ts";
 
 type Chain = PostAttempt["senders"];
 type Send = PostAttempt["send"];
@@ -381,9 +384,22 @@ export function projectPosts(
       }),
     );
   });
+  /** May these senders be told that the room has a new post? Only while they may read it and have joined. */
+  const joined = (room: string) =>
+    check((tx, gate) =>
+      Result.gen(function* () {
+        const stream = yield* Result.mapError(
+          roomAt(room, gate).read((name) => name),
+          treeError,
+        );
+        const entries = Result.getOrThrow(rows(tx, stream));
+        return Membership.guards.joined(membership(tx, origin, stream, entries).current(senders));
+      }),
+    );
   return {
     exchange,
     decide,
+    joined,
     client: postClient(ledger, origin, senders, exchange, undefined, limit),
   };
 }
@@ -396,9 +412,12 @@ export function postClient<R>(
   exchange: Dispatch<R>,
   writer?: Effect.Effect<Ledger["Service"]>,
   limit?: number,
+  /** Posts a prompt is sending now. Clients that share saved attempts must share this. */
+  sending = new Set<string>(),
 ) {
   const issuer = issuerOf(origin);
   const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
+  const room = roomClient(issuer, senders, exchange, load);
   const arrive = Effect.fnUntraced(function* (op: Arrival) {
     const result = yield* exchange({ ...op, request: handoff(op.request) });
     if (result._tag !== "postResult") return yield* unavailable();
@@ -477,16 +496,25 @@ export function postClient<R>(
       !Equal.equals(namesOf(request), names)
     )
       return yield* unavailable();
-    if (writer)
-      yield* transaction(yield* writer, (tx) => {
-        save(tx, "post-attempts", request);
-        return Result.void;
-      });
-    return yield* attempt({ _tag: "post", request, words });
+    const key = keyOf(send);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => sending.add(key)),
+      () =>
+        Effect.gen(function* () {
+          if (writer)
+            yield* transaction(yield* writer, (tx) => {
+              save(tx, "post-attempts", request);
+              return Result.void;
+            });
+          return yield* attempt({ _tag: "post", request, words });
+        }),
+      () => Effect.sync(() => sending.delete(key)),
+    );
   });
   const sync = Effect.gen(function* () {
-    for (const { request, decision } of (yield* load).values()) {
-      if (!decision && own(request, origin, senders))
+    for (const [key, { request, decision }] of yield* load) {
+      // Settling a post that has not left yet would close it before its words arrive.
+      if (!decision && !sending.has(key) && own(request, origin, senders))
         yield* arrive({ _tag: "settle", request }).pipe(
           // Lost read access hides this outcome. Other rooms can still recover.
           Effect.catchTag("SendFailed", (cause) =>
@@ -544,7 +572,10 @@ export function postClient<R>(
     remove,
     sync,
     exportRoom,
-    ...roomClient(issuer, senders, exchange, load),
+    ...room,
+    ...(writer && origin._tag === "personal"
+      ? { unread: (read: Read) => unread(room, writer, senders, read) }
+      : {}),
   };
 }
 export type PostClient<R> = ReturnType<typeof postClient<R>>;

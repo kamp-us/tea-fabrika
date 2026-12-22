@@ -320,11 +320,14 @@ watch_request --request 42 as normal
   If a required project service has run out of restarts, [the steps wait](#when-a-launch-waits). Once the static
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
-- If a running script finds a role that can never be served (its process never held the name, was started as another
-  program than the one chosen, or, at the script's first start, is in a room its sender may not use), it ends with
-  `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
-  ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)). Once the script runs, an input whose sender may not use
-  that room is dropped alone, and the script goes on for everyone else.
+- If a running script finds a role that can never be served (its process never held the name, or was started as another
+  program than the one chosen), it ends with `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
+  ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)).
+- An input whose sender may not use the job, or the room of a service it uses, is set aside alone, whether or not the
+  script has started, and also when the access ends while the script takes it up, starts its steps for it or sends it
+  on. The job stays as it was. The next input whose sender may use both starts the script or goes on with it. What was
+  set aside is on record as `denied`, and it stays set aside after a restart or when the access comes back. A nested
+  script whose own start was set aside starts with the next input that reaches it.
 - If a service a running script uses goes away, or has not finished opening after a restart, the script waits with its
   inputs held. It looks again every 5 seconds until its limit, 15 minutes from the start of the wait, and once more
   100 ms before that limit. A service that is open at one of those looks is used, and the script answers its inputs in
@@ -468,6 +471,11 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   The program declares events and final answers separately. Accepting a fix does not promise a push
   ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
   [3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
+  The checker refuses a script when it finds no route from its `fix` input to the promised result. A route
+  whose steps can each happen, but not all in one run, can still pass. So an
+  accepted fix does not always work. In drawn scripts of one and two levels, 10 of 87,850 accepted fixes were dead.
+  At three levels it was 8 of 2,845, a small sample. [4183](https://github.com/kamp-us/tea-fabrika/issues/4183) closes
+  this gap.
 - Landing names a planner, builder and reviewer. Review requires an independent reviewer identity and refuses
   an agent that builds in that room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
 
@@ -591,6 +599,13 @@ a project ticket and need no provider argument. An outside issue is brought into
 - fabsh prints a flow's worst case in one line when the flow starts. It counts automatic rounds before the next
   question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask.
   The count must include loops inside the called scripts.
+- One check of a script does a fixed amount of work, counted in steps and not in time, so a script passes or fails
+  alike on every computer. A script that needs more is refused as too large. The proof of the worst case has a part of
+  its own: when that runs out, only the printed count is `unknown`, and everything else is still checked.
+- The prompt makes the same check as the room before it saves a start, with the roles the line names. What the room
+  would refuse is answered there. If a saved line is still refused later, the start is refused and the room goes on.
+  The runner cannot deliver a line on a borrowed process yet, so a start with such a line, in its own script or in any
+  script it calls, is refused there too, before its worst case is printed.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.
