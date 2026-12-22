@@ -38,7 +38,8 @@ const check = async (path: string, publishing = false): Promise<boolean> => {
   }
   return info !== undefined;
 };
-const read = (path: string) =>
+/** The text of a private file: the person's own, with one name, and closed to everybody else. */
+export const read = (path: string) =>
   io(async () => {
     if (!(await check(path))) throw new Error("Missing transfer");
     return readFile(path, "utf8");

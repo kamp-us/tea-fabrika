@@ -81,7 +81,8 @@ const replacement = { ...field, assignee: Person };
 /** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
 const reasons = new Map([
   ["Request refused", "the request was refused"],
-  ["No local ticket", "this project has no such ticket"],
+  ["Request changed", "the request changed after it was sent"],
+  ["No local ticket", "no such ticket, or this person cannot read it"],
   ["Assignment changed", "someone else changed the assignee"],
   ["Invalid ticket brief", "the ticket's details do not match its record"],
 ]);
@@ -111,7 +112,7 @@ const landing = Schema.TaggedUnion({
   failed: events.failed.fields,
 });
 const results = {
-  assigned: { ...numbers, assignee: Person },
+  assigned: { ...numbers, assignee: Person, brief },
   changed: numbers,
   rejected: events.failed.fields,
 };
@@ -125,7 +126,12 @@ export const assign = {
     ...delivery,
     change: Schema.TaggedUnion({ assign: replacement, if_empty: { brief } }),
   }),
-  answer: Schema.TaggedUnion({ ...results, landing: { answer: landing }, unavailable: {} }),
+  answer: Schema.TaggedUnion({
+    ...results,
+    landing: { answer: landing },
+    unavailable: {},
+    failed: Program.refusal,
+  }),
 } as const;
 export class AssignTicket extends Program.Service<AssignTicket, Program.Provider<typeof assign>>()(
   "@kalfa/fabrika/tickets/AssignTicket",
@@ -133,15 +139,14 @@ export class AssignTicket extends Program.Service<AssignTicket, Program.Provider
 const call = Tool.make(assign.operation, {
   parameters: assign.input,
   success: Schema.TaggedUnion({ ...results, landing: { answer: landing } }),
+  error: Program.Refused,
   execute: (input) =>
     Program.gen(function* () {
       const provider = yield* AssignTicket;
-      return yield* Program.retryWhile(
-        () => provider.call(input),
-        assign.answer.guards.unavailable,
-      );
+      return yield* Program.ask(() => provider.call(input));
     }),
 });
+const Result = Schema.TaggedUnion({ ...results, landing: { answer: landing } });
 const answer = Schema.NullOr(Schema.Union([Schema.TaggedUnion(results), landing]));
 const latest = State.make("latest", { schema: answer, defaultValue: () => null });
 const actions = ["assign_ticket"];
@@ -161,9 +166,14 @@ const submit = (change: typeof assign.input.fields.change.Type) =>
     const { id, metadata } = yield* Program.Step;
     const request = { change, id, metadata };
     const result = yield* call(request);
-    if (!assign.answer.guards.landing(result)) return yield* latest.set(result);
-    yield* latest.set(result.answer);
-    yield* landing.match(result.answer, {
+    const shown = Result.match(result, {
+      landing: ({ answer }): typeof landing.Type => answer,
+      assigned: ({ brief }): typeof landing.Type => ({ _tag: "assigned", brief }),
+      changed: (): typeof landing.Type => ({ _tag: "failed", why: "Assignment changed" }),
+      rejected: ({ why }): typeof landing.Type => ({ _tag: "failed", why }),
+    });
+    yield* latest.set(Result.guards.landing(result) ? result.answer : result);
+    yield* landing.match(shown, {
       assigned: ({ brief }) => Program.emit(declaration, "assigned", { brief }),
       kept: ({ brief }) => Program.emit(declaration, "kept", { brief }),
       failed: ({ why }) => Program.emit(declaration, "failed", { why }),
