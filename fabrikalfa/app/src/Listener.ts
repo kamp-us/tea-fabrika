@@ -5,8 +5,7 @@
  * listener to catch up.
  */
 import { CodeHost, type Errors, Subject } from "@kalfa/codehost";
-import * as CodeHostGitHub from "@kalfa/codehost/github";
-import { describe } from "@kalfa/codehost/github/webhook";
+import { describe, redeliverer } from "@kalfa/codehost/github/webhook";
 import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import { GitHub } from "@kalfa/github";
@@ -338,7 +337,7 @@ export const catchingUp = Effect.fnUntraced(function* (
  */
 const redelivering = Effect.fnUntraced(function* (github: GitHub["Service"], values: Values) {
   const scope = yield* Effect.scope;
-  const { pass } = yield* CodeHostGitHub.redeliverer({
+  const { pass } = yield* redeliverer({
     window: span(values.redeliverWindow),
     overlap: span(values.redeliverOverlap),
     pause: span(values.redeliverPause),

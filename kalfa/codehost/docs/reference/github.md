@@ -18,32 +18,11 @@ It needs `@kalfa/github`, an optional peer. No route, Schema or error of the cli
 | `granted(grant, settings, options?)` | The same services as `layer`, sent with one grant's secret.                                                                                                                       |
 | `Options`                            | `{ deliveries?: Stream<Delivery> }`: webhook deliveries the app already checked. See [Watches](#watches).                                                                         |
 | `events`                             | The six webhook events a watch wakes on, to hand `Webhook.verify`.                                                                                                                |
-| `redeliverer(options)`               | `Effect<{ pass }, never, GitHub>`: asks for the failed webhook deliveries again. See [Redeliveries](#redeliveries).                                                               |
-| `RedeliveryOptions`                  | `{ window, overlap, pause, timeout }`, each a `Duration`.                                                                                                                         |
 | `Delivery`                           | What `Webhook.verify(secret, delivery, events)` gives: `{ id, _tag, payload }`.                                                                                                   |
 | `branchDeletion(grant)`              | `Layer<DeleteBranchWriter, never, GitHub>` with a push grant for the repository.                                                                                                  |
 | `repositoryVariables(grant)`         | `Layer<RepositoryVariables, never, GitHub>`, sent with one grant's secret.                                                                                                        |
 
 `layer` works with any login: a person's token, an App's installation, or `@kalfa/github/test`'s fake.
-
-## Redeliveries
-
-GitHub tries a webhook delivery once. `redeliverer(options)` makes `{ pass }`, an effect that asks GitHub to send each
-failed one again, under its own delivery id. It gives how many it asked for, or a [read's failure](#read-failures).
-
-- **Login:** `GET /app/hook/deliveries`, 100 a page, and `POST /app/hook/deliveries/{delivery_id}/attempts` both go out
-  with the App's own JWT. The `GitHub` service must be logged in as the App or as an installation of it.
-- **What it asks for:** a delivery of one of the six `events`, inside the range, whose one listed attempt has a status
-  code outside 200 to 399, or none. One that was already tried again is left alone, whatever came of it. An id past
-  2^53 is skipped with a warning.
-- **How far it looks:** `window` back the first time, then from `overlap` before the last pass that ended well. That
-  mark is only in memory: keep one `redeliverer` for as long as the app runs.
-- **Failure:** a page or a request that fails, or takes longer than `timeout`, ends the pass, and the next one covers all
-  of it. A delivery GitHub refuses to send does not hold up the others, but the pass fails at its end.
-- **Pace:** requests to send again are at least `pause` apart. Run one pass at a time.
-
-An App has one webhook URL, so a pass covers every repository the App is installed in. It can ask for a delivery about a
-repository nobody listens to here; the receiver answers that one as it always does.
 
 ## Branch deletion
 
