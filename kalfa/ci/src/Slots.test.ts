@@ -350,6 +350,10 @@ it.effect.prop(
         slots = Result.getOrThrow(slots.apply(Result.getOrThrow(back))).slots;
       };
       const waiting = new Set<number>();
+      // One from before the host gave places.
+      const first = requestFact("old", "a".repeat(40), klass, [{ name: "job", counts: true }]);
+      take(first);
+      take(seatFact(buildText("old")));
       for (const [index, { n }] of order.entries()) {
         take(requested(n, 10 * (n + 1)));
         waiting.add(n);
@@ -363,9 +367,10 @@ it.effect.prop(
         }
       }
       take(requested(rolls.length));
-      expect(slots.builds.map(({ asked }) => asked.build)).toEqual(
-        Array.from({ length: rolls.length + 1 }, (_, n) => buildText(id(n))),
-      );
+      expect(slots.builds.map(({ asked }) => asked.build)).toEqual([
+        buildText("old"),
+        ...Array.from({ length: rolls.length + 1 }, (_, n) => buildText(id(n))),
+      ]);
     }),
   { arbitrary: { runs: 100 } },
 );

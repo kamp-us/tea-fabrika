@@ -10,6 +10,7 @@ import * as Memory from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
+  Clock,
   Context,
   Duration,
   Effect,
@@ -71,6 +72,13 @@ const both = Effect.fnUntraced(function* (slots: number) {
     ),
   );
   const real = Context.get(file, BuildHost.BuildHost);
+  // A jittered wait leaves the test clock between two milliseconds, where a real clock never is.
+  const clock = yield* Clock.Clock;
+  const whole = Effect.provideService(Clock.Clock, {
+    ...clock,
+    currentTimeMillisUnsafe: () => Math.floor(clock.currentTimeMillisUnsafe()),
+    currentTimeMillis: Effect.map(clock.currentTimeMillis, Math.floor),
+  });
   const { ask } = real;
   const ledger = Layer.succeed(RemoteLedger, {
     ...inner,
@@ -92,12 +100,12 @@ const both = Effect.fnUntraced(function* (slots: number) {
           ask: (work) =>
             meet(
               "tell",
-              Effect.tap(ask(work), () => hear(work.build)),
+              Effect.tap(whole(ask(work)), () => hear(work.build)),
               noHost,
             ),
         }
       : {}),
-    start: (...args) => meet("start", real.start(...args), noHost),
+    start: (...args) => meet("start", whole(real.start(...args)), noHost),
   });
   const values: Settings.Values = {
     classes: [high, normal],

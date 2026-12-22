@@ -302,6 +302,30 @@ it.effect.prop(
   check,
 );
 
+// Plants: take a waiting row with a result; read a row that cannot be read as an ask.
+it.effect.prop(
+  "A2 a damaged row is an error and never an ask: one that waits and holds a result, or one that is no JSON",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, read, ofCommit } = yield* scene(input);
+      const { after } = yield* Local.history({ database: db });
+      yield* host.ask?.(new Start({ build, commit, jobs })) ?? Effect.void;
+      const [row] = db.run("SELECT evidence FROM changes", []);
+      const asked = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(
+        row?.["evidence"],
+      );
+      const damage = (evidence: string) => db.run("UPDATE changes SET evidence=?", [evidence]);
+      damage(JSON.stringify({ ...asked, actual: commit }));
+      expect(yield* rejected(after(0))).toBe("HostError");
+      damage("no json");
+      expect(yield* rejected(after(0))).toBe("HostError");
+      expect(yield* rejected(read(build))).toBe("HostError");
+      expect(yield* ofCommit(commit)).toEqual([build]);
+    }),
+  check,
+);
+
 it.effect.prop(
   "L2 validate every name and each detached checkout before running a command",
   draw,

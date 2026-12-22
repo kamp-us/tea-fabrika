@@ -52,7 +52,8 @@ same Ledger answers as the old one did.
    commit: no is `NoSuchCommit`. A host that knows the commit and found it on no branch or candidate ref says `NoBranch`: then CI looks
    the build up, takes the request when the host has that build already, and otherwise fails `NoBranch` and keeps nothing.
    On a host with `ask`, CI then tells the host of the build. The host answers its place among every build it heard of,
-   and a tell that fails keeps nothing: the caller asks again under the same id.
+   and a tell that fails puts nothing on CI's record: the caller asks again under the same id. If only its answer was
+   lost, the host keeps the ask, and the repeat gets the same place.
 4. The `Requested` fact, with that place, is appended under the request id with no expected revision, since it chooses nothing.
 5. The seating rounds: read, fold, take `slots.seat()`, and append it with the expected revision of the head read. A
    conflict reads again, at most `ci.conflicts` times in a row; past that the call is `CiUnavailable` with the last
@@ -350,8 +351,9 @@ and starts, cancels and writes no build:
 
 A build's first row is its ask, in the state `HostWaiting`, and its position is the build's place. So the order of the
 first rows says which build of a commit is the newest, also of one that has not started. `lookup`, `list` and `Builds`
-do not know a build until its start. If the project dies after the ask and before its own record, that row stays: the
-build is the commit's newest and waits until it is asked for again under the same id, or a later build ends.
+do not know a build until its start. If the project dies after the ask and before its own record, or the
+Ledger fails or refuses that record, the row stays: the build is the commit's newest and waits until the same request is
+asked again under the same id, or a later build ends.
 
 A row that cannot be read is `HostError`, never left out.
 
