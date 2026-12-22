@@ -4,16 +4,18 @@ import { writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
-import { Build, BuildHost } from "@kalfa/ci";
+import { Build, BuildHost, CI, Read as CiRead, Settings } from "@kalfa/ci";
 import { Builds } from "@kalfa/ci/local";
 import { ChangeRequest, CodeHost, Read, Write } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
+import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import { Context, Effect, Exit, Option, Schema, Stream } from "effect";
+import { Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 
 import { FILE, jobs, law, main, repository, scene, until } from "./LocalHosts.test-support.ts";
+import { select } from "./Verdict.ts";
 
 /** Builds a commit and answers its checks once none is pending, through the project's own hosts. */
 const checked = Effect.fnUntraced(function* (commit: CommitId, id: string) {
@@ -109,6 +111,111 @@ it.live.each(["before", "after"] as const)(
         ).toEqual([only![0], second![0]]);
       }),
     ),
+);
+
+// The run of ticket 4314. Plants: order by the start of a build; tell the build host of a check only as it starts.
+it.live(
+  "a check whose start fails while the build host's file is held never hides that a later check of the commit failed, over restarts of both processes",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { base, push, child, ready, bare, write, place } = yield* scene;
+        // The first build passes, the second fails, and each later one passes.
+        const flips = `n=$(cat ${place.builds}.runs 2>/dev/null || echo 0); echo $((n+1)) > ${place.builds}.runs; [ $n -ne 1 ]`;
+        write(
+          FILE.replace(
+            '["git", "cat-file", "-e", "HEAD:good"]',
+            JSON.stringify(["sh", "-c", flips]),
+          ),
+        );
+        const commit = push("work/one", "one");
+        const builds = yield* child("builds");
+        const first = yield* child("queue");
+        const hosts = yield* ready;
+        const db = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(":memory:")),
+          (opened) => Effect.sync(() => opened.close()),
+        );
+        const klass = Build.PriorityClass.make("normal");
+        const today = [
+          { name: jobs[0], counts: true },
+          { name: jobs[1], counts: true },
+        ] as const;
+        const context = yield* Layer.build(
+          CI.layer(
+            {
+              classes: [klass],
+              slots: Settings.SlotCount.make(2),
+              jobs: today,
+              conflicts: Settings.ConflictLimit.make(5),
+            },
+            Build.Repository.make("local/try"),
+          ).pipe(
+            Layer.provide([
+              Sqlite.layer(Sqlite.fromNodeSqlite(db)),
+              Layer.succeed(BuildHost.BuildHost, Context.get(hosts, BuildHost.BuildHost)),
+            ]),
+          ),
+        );
+        const ci = Context.get(context, CI.CI);
+        const ask = (id: string) =>
+          ci.request(new Build.BuildRequest({ commit, class: klass }), Build.RequestId.make(id));
+        /** The newest build of the commit by `ci`, once every build on its record is over. */
+        const newest = until(
+          "the end of every build",
+          ci.get(CiRead.Read.slots),
+          ({ builds: all }) =>
+            all.length > 0 && all.every(({ _tag }) => _tag === "Ended" || _tag === "Canceled"),
+        ).pipe(
+          Effect.map((slots) =>
+            slots.build(Option.getOrThrow(select(slots, commit, today)).build).pipe(
+              Option.map(({ build, _tag }) => ({ build, _tag })),
+              Option.getOrThrow,
+            ),
+          ),
+        );
+        const buildOf = (id: string) => Build.buildFor(Build.RequestId.make(id));
+        const { host } = Context.get(hosts, ChangeHosts);
+        const states = host
+          .get(Read.Read.checks(repository, commit))
+          .pipe(
+            Effect.map(({ checks }) =>
+              Object.fromEntries(checks.map(({ name, state }): [string, string] => [name, state])),
+            ),
+          );
+
+        yield* ask("old");
+        yield* until("the first pass", states, ({ tests }) => tests === "Passed");
+        yield* first.kill({ killSignal: "SIGKILL" });
+        yield* queued("work/one", commit).pipe(Effect.provideContext(hosts));
+
+        yield* builds.kill({ killSignal: "SIGKILL" });
+        const holder = new DatabaseSync(place.builds);
+        holder.exec("BEGIN EXCLUSIVE");
+        expect(Exit.isFailure(yield* Effect.exit(ask("a")))).toBe(true);
+        holder.close();
+        yield* ask("b");
+        // A start that failed is tried again after a second, before any build runs.
+        yield* Effect.sleep("1500 millis");
+        yield* child("builds");
+        expect(yield* newest).toEqual({ build: buildOf("b"), _tag: "Failed" });
+
+        yield* child("queue");
+        yield* until("the red check", states, ({ tests }) => tests === "Failed", 5);
+        yield* Effect.sleep("500 millis");
+        expect(bare("rev-parse", "main")).toBe(base);
+
+        // Asked again, the check is the newest, passes and frees the change.
+        yield* ask("a");
+        yield* until(
+          "the merge",
+          Effect.sync(() => bare("rev-parse", "main")),
+          (head) => head !== base,
+        );
+        expect(yield* newest).toEqual({ build: buildOf("a"), _tag: "Passed" });
+      }),
+    ),
+  60_000,
 );
 
 // Plant: give the project the local host's whole context.
