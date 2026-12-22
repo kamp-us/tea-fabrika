@@ -495,7 +495,7 @@ it.effect.prop(
 
 it.effect.prop(
   "A21 an ending waits out a storage outage",
-  { ...inputs, stop: Schema.Boolean, seconds: Schema.Literals([1, 4, 20]) },
+  { ...inputs, stop: Schema.Boolean, words: Schema.Boolean, seconds: Schema.Literals([1, 4, 20]) },
   (draw) =>
     Effect.gen(function* () {
       const w = yield* world(draw);
@@ -509,7 +509,8 @@ it.effect.prop(
       yield* rest;
       if (draw.stop) yield* one.host.provider.retire(w.origin.start, "stop");
       book.at.away = true;
-      wire.notify(chunk("late words"));
+      // Without words the ending itself is the first row that meets the outage.
+      if (draw.words) wire.notify(chunk("late words"));
       yield* w.answer(wire);
       yield* rest;
       yield* TestClock.adjust((draw.seconds + " seconds") as "1 seconds");
@@ -519,7 +520,9 @@ it.effect.prop(
       yield* quiet;
       expect(w.paid.shown(reference)).toMatchObject({ ends: ["end_turn"], cost: usd(amount) });
       if (!draw.stop) expect(w.told(reference)).toEqual(["end_turn"]);
-      expect((yield* all(w.local)).filter((r) => r.type === "updated")).toHaveLength(2);
+      expect((yield* all(w.local)).filter((r) => r.type === "updated")).toHaveLength(
+        draw.words ? 2 : 1,
+      );
     }).pipe(Effect.provide(services)),
   runs,
 );
