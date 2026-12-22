@@ -25,13 +25,13 @@ const temporary = Effect.acquireRelease(
   (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
 );
 
-// The lines of `limitedFields` in the Mac test of ticket 4199, word for word.
+// The fields are the lines of `limitedFields` in the Mac test of ticket 4199, word for word.
 const lines = (host: string) => `[req]
 distinguished_name=dn
 x509_extensions=ext
 prompt=no
 [dn]
-CN=Kalfa name limit test
+CN=Kalfa project p
 [ext]
 basicConstraints=critical,CA:TRUE,pathlen:0
 keyUsage=critical,keyCertSign,cRLSign
@@ -65,7 +65,7 @@ it.live.prop(
           return `key name, ${field.critical ? "critical" : "not critical"}`;
         });
       expect(fields(mine.cert)).toEqual(fields(theirs));
-      expect(limit(theirs, host)).toBe("exact");
+      expect(limit(theirs, { project: "p", hostname: host })).toBe("exact");
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 8, full: 40 }) } },
 );

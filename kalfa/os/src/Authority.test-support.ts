@@ -140,8 +140,15 @@ const wrong = {
 type Wrong = keyof typeof wrong;
 export const wrongs = Object.keys(wrong) as Wrong[];
 
-/** The same authority made again with one thing changed, or nothing. */
-export const remade = async (pem: string, host: string, how?: Wrong): Promise<string> => {
+type Subject = ConstructorParameters<typeof x509.Name>[0];
+/** The same authority made again with one thing changed, or nothing. It may also be given another subject. */
+export const remade = async (
+  pem: string,
+  host: string,
+  how?: Wrong,
+  subject?: Subject,
+  issuer = subject,
+): Promise<string> => {
   const source = new x509.X509Certificate(pem);
   const shape: Shape = how ? wrong[how] : { fields: (own) => own };
   const make = (curve: string) =>
@@ -156,8 +163,8 @@ export const remade = async (pem: string, host: string, how?: Wrong): Promise<st
   const mine = source.extensions.map((field) => (field.type === name.type ? name : field));
   const made = await x509.X509CertificateGenerator.create({
     serialNumber: source.serialNumber,
-    subject: source.subjectName,
-    issuer: shape.issuer ?? source.issuerName,
+    subject: subject === undefined ? source.subjectName : new x509.Name(subject),
+    issuer: shape.issuer ?? (issuer === undefined ? source.issuerName : new x509.Name(issuer)),
     notBefore: source.notBefore,
     notAfter: source.notAfter,
     publicKey: keys.publicKey,

@@ -55,7 +55,7 @@ it("A1 pinned: the product's fields, marks and order are the bytes openssl wrote
   expect(hex(theirs[3]!.value)).toBe(wanted[3]);
   mine[3] = wanted[3]!;
   expect(mine).toEqual(wanted);
-  expect(limit(fixture, "mini.local")).toBe("exact");
+  expect(limit(fixture, { project: "example", hostname: "mini.local" })).toBe("exact");
 });
 
 // Plants: the ones above; write the name as it was typed; keep the project's id out of the name.
@@ -67,10 +67,10 @@ it.effect.prop(
       const expires = Date.now() + life * weeks;
       const { key, cert } = await makeAuthority({ project, hostname, expires });
       const read = new X509Certificate(cert);
-      expect(limit(cert, hostname)).toBe("exact");
-      expect(limit(cert, hostname.toUpperCase())).toBe("exact");
-      expect(limit(cert, "x." + hostname)).toBe("other");
-      expect(limit(cert, "a" + hostname)).toBe("other");
+      expect(limit(cert, { project, hostname })).toBe("exact");
+      expect(limit(cert, { project, hostname: hostname.toUpperCase() })).toBe("exact");
+      expect(limit(cert, { project, hostname: "x." + hostname })).toBe("other");
+      expect(limit(cert, { project, hostname: "a" + hostname })).toBe("other");
       expect(read.publicKey.asymmetricKeyDetails?.namedCurve).toBe("prime256v1");
       expect(read.signatureAlgorithm).toBe("ecdsa-with-SHA256");
       expect(read.verify(read.publicKey)).toBe(true);
@@ -92,12 +92,55 @@ it.effect.prop(
     Effect.promise(async () => {
       const made = await makeAuthority({ project, hostname, expires: Date.now() + weeks });
       const { cert } = made;
-      expect(limit(await remade(cert, hostname), hostname)).toBe("exact");
+      expect(limit(await remade(cert, hostname), { project, hostname })).toBe("exact");
       for (const how of wrongs)
-        expect(limit(await remade(cert, hostname, how), hostname), how).toBe("other");
-      expect(limit(respelled(made), hostname), "written another way").toBe("other");
-      expect(limit((await earlier(project)).cert, hostname)).toBe("none");
-      for (const text of ["", "x", cert.slice(0, 200)]) expect(limit(text, hostname)).toBe("other");
+        expect(limit(await remade(cert, hostname, how), { project, hostname }), how).toBe("other");
+      expect(limit(respelled(made), { project, hostname }), "written another way").toBe("other");
+      expect(limit((await earlier(project)).cert, { project, hostname })).toBe("none");
+      for (const text of ["", "x", cert.slice(0, 200)])
+        expect(limit(text, { project, hostname })).toBe("other");
     }),
   { arbitrary: { runs: runsFor({ fast: 4, full: 20 }) } },
+);
+
+const word = Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9 .-]{1,40}$/u)));
+// Plants: leave the subject out of the comparison; look only for the common name in it; compare it as text.
+it.effect.prop(
+  "A1 the authority's name is compared too: exactly one common name, for this project",
+  {
+    hostname: hosts,
+    id: Arbitrary.schema(Schema.Union([Schema.String, Schema.Literal(project)])),
+    word,
+  },
+  ({ hostname, id, word }) =>
+    Effect.promise(async () => {
+      const { cert } = await makeAuthority({ project, hostname, expires: Date.now() + weeks });
+      const read = async (subject: Parameters<typeof remade>[3], issuer = subject) =>
+        limit(await remade(cert, hostname, undefined, subject, issuer), { project, hostname });
+      const text = (utf8String: string) => [{ utf8String }];
+      const name = "Kalfa project " + project;
+      expect(await read([{ CN: text(name) }])).toBe("exact");
+      const others: Record<string, Parameters<typeof remade>[3]> = {
+        "another common name": [{ CN: text(word) }],
+        "more in the common name": [{ CN: text(name + word) }],
+        "another spelling": [{ CN: text(name.toUpperCase()) }],
+        "another kind of text": [{ CN: [{ printableString: name }] }],
+        "a part before": [{ O: text(word) }, { CN: text(name) }],
+        "a part after": [{ CN: text(name) }, { OU: text(word) }],
+        "a part beside": [{ CN: text(name), O: text(word) }],
+        "a second common name": [{ CN: text(name) }, { CN: text(word) }],
+        "no common name": [{ O: text(name) }],
+        "no name": [],
+        ...(id === project ? {} : { "another project": [{ CN: text("Kalfa project " + id) }] }),
+      };
+      for (const [how, subject] of Object.entries(others))
+        expect(await read(subject), how).toBe("other");
+      // The two names count as one for the signature check. Each must still be the exact one.
+      const [exact, like] = [[{ CN: text(name) }], [{ CN: text(name.toUpperCase()) }]];
+      expect(await read(exact, like), "another spelling of the issuer").toBe("other");
+      expect(await read(like, exact), "another spelling of the subject").toBe("other");
+      if (id !== project)
+        expect(limit(cert, { project: id, hostname }), "asked for another project").toBe("other");
+    }),
+  { arbitrary: { runs: runsFor({ fast: 10, full: 60 }) } },
 );

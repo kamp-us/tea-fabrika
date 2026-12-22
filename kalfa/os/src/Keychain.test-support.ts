@@ -8,7 +8,7 @@ import { join } from "node:path";
 /** One person's keychain and trust settings. It is plain JSON, so a stand-in program can keep it in a file. */
 export interface Keychain {
   readonly certificates: string[];
-  /** By a certificate's SHA-1: the XML of its `trustSettings`. */
+  /** By a certificate's SHA-1: the XML of its `trustSettings`, or nothing where the entry has none. */
   readonly settings: Record<string, string>;
 }
 interface Answer {
@@ -38,7 +38,9 @@ export const yes = list(setting(result(1)));
 /** Every kind of setting a person can have on a certificate, and whether a browser may trust it then. */
 export const kinds: Readonly<Record<string, { readonly xml: string; readonly trusts: boolean }>> = {
   "yes for the web": { xml: yes, trusts: true },
-  "always, with no list": { xml: "<array/>", trusts: true },
+  // Apple leaves the whole list out when it would be empty.
+  "always, with no list": { xml: "", trusts: true },
+  "always, with an empty list": { xml: "<array/>", trusts: true },
   "no result, which means yes": { xml: list(setting("")), trusts: true },
   "yes for everything": { xml: list(`<dict>${result(1)}\n</dict>`), trusts: true },
   "yes, and yes for an expired one": {
@@ -85,9 +87,7 @@ const plist = (settings: Keychain["settings"]) => `<?xml version="1.0" encoding=
 			<data>
 			FThf
 			</data>
-			<key>trustSettings</key>
-			${xml}
-		</dict>`,
+${xml && `			<key>trustSettings</key>\n			${xml}\n`}		</dict>`,
     )
     .join("")}
 	</dict>

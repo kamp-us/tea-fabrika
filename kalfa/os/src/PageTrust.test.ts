@@ -291,6 +291,7 @@ it.effect.prop(
         }
         return expect.fail("no true line: " + String(line));
       };
+      let open = false;
       for (const { does, at, fine, ...fault } of steps) {
         if (does === "the project replaces its authority") {
           offered.push(yield* Effect.promise(() => made("mini.local")));
@@ -320,11 +321,15 @@ it.effect.prop(
           );
         if (Exit.isSuccess(ran)) honest(k.said.at(-1), before);
         expect(yield* k.trusted).toBe(m.real(m.file.now.ca).trusted);
+        // What the person wants now: a stop counts from its first command until it said that it is done, and a later
+        // yes takes it back.
+        if (does === "trust") open = false;
+        else if (k.said.at(-1) === words.stopped("tea-fabrika")) open = false;
+        else if (acted(m.calls).length > first) open = true;
         // The next start speaks of a stop that was cut or refused, and of nothing else.
         const next = m.start();
         yield* next.report;
         const left = offered.map(m.real).some((one) => one.certificate || one.setting);
-        const open = (yield* m.rows).at(-1)?.type === "stopping";
         expect(next.said).toHaveLength(open && left ? 1 : 0);
         if (next.said.length) honest(next.said[0], before);
       }
@@ -524,11 +529,86 @@ it.effect.prop(
   many,
 );
 
+// Plant: say nothing at a start that can't read the keychain.
+it.effect.prop(
+  "A8 the start after a cut stop says so when kalfa can't read what is left",
+  {
+    blind: oneOf("did not run", "another error", "cut short", "nothing at all"),
+    unread: oneOf("certificates", "settings"),
+    cut: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ blind, unread, cut }) =>
+    Effect.gen(function* () {
+      const ca = yield* Effect.promise(() => made("mini.local"));
+      const m = yield* mac({ ca });
+      const k = m.start();
+      yield* k.trust;
+      yield* k.answer("yes");
+      if (cut) {
+        m.world.fault = () => ({ reach: "none", says: "nothing", stops: "before" });
+        expect(Exit.isSuccess(yield* Effect.exit(k.stop))).toBe(false);
+      }
+      m.world.blind = (args) =>
+        (args[0] === "find-certificate") === (unread === "certificates") ? blind : undefined;
+      const next = m.start();
+      yield* next.report;
+      expect(next.said).toEqual(cut ? [words.cannotTell("Kalfa project " + project)] : []);
+    }),
+  few,
+);
+
+// Plant: leave the cut stop open when the person trusts again.
+it.effect.prop(
+  "A8 a person who trusts again after a cut stop hears nothing more of that stop",
+  { stops: oneOf("before", "no"), says: oneOf("the truth", "done", "nothing") },
+  ({ stops, says }) =>
+    Effect.gen(function* () {
+      const ca = yield* Effect.promise(() => made("mini.local"));
+      const m = yield* mac({ ca });
+      const k = m.start();
+      yield* k.trust;
+      yield* k.answer("yes");
+      m.world.fault = () => ({ reach: "none", says, stops });
+      yield* Effect.exit(k.stop);
+      m.world.fault = () => undefined;
+      const cut = m.start();
+      yield* cut.report;
+      expect(cut.said).toEqual([words.still]);
+      yield* cut.trust;
+      expect(cut.said.at(-1)).toBe(words.already("tea-fabrika"));
+      const next = m.start();
+      yield* next.report;
+      expect(next.said).toEqual([]);
+      yield* next.stop;
+      expect(m.real(ca)).toEqual(none);
+    }),
+  few,
+);
+
+// Plant: ask without looking at the certificate's own dates.
+it.effect.prop(
+  "A6 an authority that has ended is never offered",
+  { days: int(-5000, 0) },
+  ({ days }) =>
+    Effect.gen(function* () {
+      const ca = yield* Effect.promise(() => made("mini.local", days));
+      const m = yield* mac({ ca });
+      const k = m.start();
+      expect((yield* Effect.flip(k.trust)).reason).toBe("file");
+      expect(k.said).toEqual([]);
+      expect(k.asking()).toBe(false);
+      expect(yield* k.answer("yes")).toBe(false);
+      expect(acted(m.calls)).toEqual([]);
+      expect(yield* m.rows).toEqual([]);
+    }),
+  few,
+);
+
 // Plants: skip the check of the limit; ask over SSH; ask away from a Mac.
 it.effect.prop(
   "A4 an authority that could vouch for more is never offered, and neither is any where macOS can't ask for the password",
   {
-    how: oneOf("an old home", "another name", ...wrongs),
+    how: oneOf("an old home", "another name", "another project", ...wrongs),
     place: oneOf("at the Mac", "over SSH", "not a Mac"),
   },
   ({ how, place }) =>
@@ -537,8 +617,8 @@ it.effect.prop(
       const ca = yield* Effect.promise(async () =>
         how === "an old home"
           ? (await earlier(project)).cert
-          : how === "another name"
-            ? made("other.local")
+          : how === "another name" || how === "another project"
+            ? made(how === "another name" ? "other.local" : "mini.local", 728, how)
             : remade(good, "mini.local", how),
       );
       const wide = yield* mac({ ca, place });

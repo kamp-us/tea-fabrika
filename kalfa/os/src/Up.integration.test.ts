@@ -36,6 +36,7 @@ import { vi } from "vitest";
 import { WebSocket } from "ws";
 
 import { earlier, secretsOf } from "./Authority.test-support.ts";
+import { makeAuthority } from "./Authority.ts";
 import { freePort } from "./Browser.test-support.ts";
 import { fileOf, seed } from "./node.test-support.ts";
 import { Computer, open, prepare, connectProject, confirmTrust } from "./node.ts";
@@ -510,6 +511,33 @@ it.live("A3 a project whose name is not the one its authority is limited to does
     // The same name in another spelling is the same name.
     for (const hostname of ["mini.local", "MINI.local"])
       expect((yield* Effect.scoped(service.listen({ ...options, hostname }))).ca).toBe(ca);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plant: give the check no project to compare with.
+it.live("A3 a project whose authority has another project's name does not start", () =>
+  Effect.gen(function* () {
+    for (const own of [false, true]) {
+      const { f, host } = yield* room({ id: 36, word: 18, order: own });
+      const folder = yield* temporary;
+      yield* Effect.promise(async () => {
+        const made = await makeAuthority({
+          project: own ? f.project : f.project + "x",
+          hostname: options.hostname,
+          expires: Date.now() + 86_400_000,
+        });
+        await fs.writeFile(
+          join(folder, host.root + "-1.json"),
+          JSON.stringify({ root: host.root, project: f.project, ...made }),
+          { mode: 0o600 },
+        );
+      });
+      const service = projectService(host, f.runner, folder);
+      const started = yield* Effect.result(Effect.scoped(service.setup(options)));
+      expect(started._tag).toBe(own ? "Success" : "Failure");
+      if (started._tag === "Failure") expect(started.failure.reason).toBe("trust");
+      expect((yield* read(f.ledger, "os/authority")).length).toBe(own ? 1 : 0);
+    }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
