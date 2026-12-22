@@ -91,8 +91,9 @@ npm install @kalfa/program effect
 The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`, and on `@demlik/tea`, its engine,
 at one exact version. It ships JavaScript, its type files and its source. Any package manager installs it, npm too.
 
-Only `@kalfa/program/cloudflare` needs more. It runs in a Worker and loads `@kalfa/ledger/cloudflare`, so install
-`@kalfa/transport` beside the package, and `@cloudflare/workers-types`, an optional peer, for its types:
+Only `@kalfa/program/cloudflare` needs more. It runs in a Worker and loads `@kalfa/ledger/cloudflare`. It also loads
+outside a Worker, as a deploy tool does in Node, but a runner object can be made only in one. Install `@kalfa/transport`
+beside the package, and `@cloudflare/workers-types`, an optional peer, for its types:
 
 ```sh
 npm install @kalfa/transport

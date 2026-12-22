@@ -298,18 +298,19 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "only a failed start of a kept seat schedules recovery and closing CI stops it",
+  "a failed start of a kept seat and a failed save of a seat each schedule recovery and closing CI stops it",
   { drawn: recoveryTexture },
   ({ drawn }) =>
     Effect.forEach(
-      ["open", "closed", "start succeeded", "append failed"],
+      ["open", "closed", "start succeeded", "append failed", "append failed, closed"],
       (caseName) =>
         Effect.scoped(
           Effect.gen(function* () {
             const test = yield* scene(drawn);
+            const appendFails = caseName.startsWith("append failed");
             const run = Effect.gen(function* () {
               const ci = yield* test.open;
-              if (caseName === "append failed") {
+              if (appendFails) {
                 yield* test.trouble({ append: { type: "Seated", error: disk } });
               }
               if (caseName !== "start succeeded") {
@@ -317,24 +318,34 @@ it.effect.prop(
               }
               const answer = yield* Effect.exit(Effect.scoped(Effect.provide(test.ask, ci)));
               expect(Exit.isSuccess(answer)).toBe(caseName === "start succeeded");
+              if (appendFails) {
+                expect(failure(answer)).toEqual(new CiUnavailable({ reason: disk }));
+              }
             });
 
-            if (caseName === "closed") {
+            if (caseName.endsWith("closed")) {
               yield* Effect.scoped(run);
             } else {
               yield* run;
             }
             yield* test.restoreStart;
             yield* test.trouble({});
+            if (appendFails) {
+              yield* TestClock.adjust(`${drawn.before} millis`);
+              expect(yield* test.startCalls, "no start before the save is tried again").toEqual([]);
+            }
             yield* TestClock.adjust("30 seconds");
 
             const wanted =
-              caseName === "append failed"
+              caseName === "append failed, closed"
                 ? []
                 : caseName === "open"
                   ? [test.work, test.work]
                   : [test.work];
             expect(yield* test.startCalls).toEqual(wanted);
+            if (caseName === "append failed, closed") {
+              expect(yield* test.facts, "the save is not tried again").toEqual(["Requested"]);
+            }
           }),
         ),
       { discard: true },

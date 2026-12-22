@@ -55,21 +55,12 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
   } satisfies Details;
 });
 
-// Join the decision, exact inbox entry and original sender before considering a
-// delivery taken. A colliding local id can land under a different entry id.
-const receipts = Effect.fnUntraced(function* (
-  details: Details,
+/** Join each decision, exact inbox entry and original sender. This needs no program. */
+export const deliveries = Effect.fnUntraced(function* (
+  { start, inbox }: Pick<Source, "start" | "inbox">,
   boundary: Pick<Boundary, "project" | "place">,
 ) {
-  const { source, view, taken } = details;
-  const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
-  const declaration = Program.binding(program).declaration;
-  const changes = source.facts.flatMap(({ body, position }) =>
-    Schema.is(ProcessLedger.Selected)(body) && body.id === start.id
-      ? [{ fact: body, position }]
-      : [],
-  );
   for (const [key, { row, mail, decision }] of inbox) {
     const record = evidence(
       {
@@ -91,6 +82,25 @@ const receipts = Effect.fnUntraced(function* (
       !Equal.equals(record.message, mail.message)
     )
       return yield* unavailable();
+  }
+});
+
+// Consider a delivery taken only after its records agree. A colliding local id
+// can land under a different entry id.
+const receipts = Effect.fnUntraced(function* (
+  details: Details,
+  boundary: Pick<Boundary, "project" | "place">,
+) {
+  const { source, view, taken } = details;
+  const { start, program, inbox } = source;
+  const declaration = Program.binding(program).declaration;
+  const changes = source.facts.flatMap(({ body, position }) =>
+    Schema.is(ProcessLedger.Selected)(body) && body.id === start.id
+      ? [{ fact: body, position }]
+      : [],
+  );
+  yield* deliveries(source, boundary);
+  for (const [key, { row, mail }] of inbox) {
     const input = view.inputs.find((i) => EntryId.make(i.input.id) === row.id);
     if (!input) continue;
     if (
@@ -131,6 +141,16 @@ const receipts = Effect.fnUntraced(function* (
     )
       taken.set(key, input);
   }
+});
+
+export const observations = Effect.fnUntraced(function* (
+  source: Source,
+  boundary: Pick<Boundary, "project" | "place">,
+  mode: true | "history",
+) {
+  const details = yield* see(source, mode);
+  if (details) yield* receipts(details, boundary);
+  return details;
 });
 
 function matched(action: Action, destination: Details, owner: Id) {
@@ -280,14 +300,13 @@ export const project = Effect.fnUntraced(function* (
       version: start.version!,
       ...(point.owner ? { owner: point.owner } : {}),
     };
-    const details = yield* see(source, mode);
+    const details = yield* observations(source, boundary, mode);
     if (!details) {
       steps.push({ ...base, worked: false, activity: "starting", outputs: {} });
       finished = false;
       continue;
     }
     all.set(id, details);
-    yield* receipts(details, boundary);
     const { view } = details;
     const first = Array.from(details.taken.values()).sort((a, b) => a.position - b.position)[0];
     if (first && from && first.revision > from.journal)
