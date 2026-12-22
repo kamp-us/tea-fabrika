@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { EntryId } from "@kalfa/ledger";
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -677,6 +678,26 @@ for (const order of orders) {
     runs,
   );
 }
+
+it.effect.prop(
+  "A12 a worker made after the machine's clock went back still takes over",
+  { ...inputs, ahead: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1e9 })) },
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      // An earlier worker began before this one was made, and its clock was far ahead.
+      yield* w.local.append("agents/lives", EntryId.make(crypto.randomUUID()), {
+        type: "life",
+        body: { made: Number.MAX_SAFE_INTEGER - draw.ahead },
+      });
+      yield* w.life();
+      const reference = yield* w.send();
+      yield* w.answer(yield* w.next);
+      yield* w.hears(reference);
+      expect(w.told(reference)).toEqual(["end_turn"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 
 for (const left of ["claimed", "asked"] as const) {
   it.effect.prop(
