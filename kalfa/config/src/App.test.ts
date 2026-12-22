@@ -17,7 +17,7 @@
 // - `Files.validate`, `Sources.resolve`, `Snapshot.read`, `Reference.rows`, `Reference.warnings`
 //   and `Print` keep the signatures they have today, and read the app from the declarations.
 import { describe, expect, it } from "@effect/vitest";
-import { Recorder, runsFor } from "@kampus/vitest";
+import { Recorder, runsFor } from "@kalfa/quality/vitest";
 import {
   Effect,
   Exit,

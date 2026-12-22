@@ -10,7 +10,7 @@
 // that has not hidden it twice makes it: a raw failure, as `stop` takes it, and `stop` hides it once.
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, PlatformError, Redacted, Result, Schema } from "effect";
 
 import { SettingGroup } from "./index.ts";

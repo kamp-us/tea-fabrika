@@ -1,7 +1,7 @@
 // The remote match of `kalfa records search` (ticket 3667, .kalfa/quests/records-search-PLAN.md, law L23): two remotes
 // name one repo when both, cut to `host/path`, are equal, the host's case aside.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 
 import {
   NEAR,

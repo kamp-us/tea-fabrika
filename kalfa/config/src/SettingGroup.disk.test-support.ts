@@ -35,7 +35,7 @@ import { inspect } from "node:util";
  */
 import { expect } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { Recorder, runsFor } from "@kampus/vitest";
+import { Recorder, runsFor } from "@kalfa/quality/vitest";
 import {
   Cause,
   ConfigProvider,

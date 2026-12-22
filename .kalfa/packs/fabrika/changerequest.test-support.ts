@@ -25,7 +25,7 @@ type DeliveryId = typeof Program.DeliveryId.Type;
 type Proposal = Extract<Message, { _tag: "propose" }>["data"];
 type Addition = Extract<Message, { _tag: "push" }>["data"];
 type NewCommit = Proposal["commits"][number];
-type Edit = NewCommit["edits"][number];
+type Edit = NewCommit["edit"];
 
 export const id = (text: string): DeliveryId => Program.DeliveryId.make(text);
 
@@ -77,17 +77,15 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): readonly [A, ...Array<A>] => {
 };
 
 /** A plain edit the writer has no reason to refuse. */
-const plain = (path: string, text: string): Extract<Edit, { _tag: "write" }> => ({
-  _tag: "write",
-  path,
-  base64: Buffer.from(text).toString("base64"),
+const plain = (path: string, text: string): Edit => ({
+  [path]: Buffer.from(text).toString("base64"),
 });
 
 /** `count` commits with no fault. Each writes one path and removes another. */
 export const goodCommits = (count: number, tag: string): ReadonlyArray<NewCommit> =>
   Array.from({ length: count }, (_, n) => ({
     message: `${tag} ${n + 1}`,
-    edits: [plain(`${tag}/a.ts`, `${tag}${n}`), { _tag: "remove", path: `${tag}/b.ts` }],
+    edit: { ...plain(`${tag}/a.ts`, `${tag}${n}`), [`${tag}/b.ts`]: "absent" },
   }));
 
 interface Asker {
@@ -155,11 +153,8 @@ export const faultsOf = (model: Model, message: Message): ReadonlyArray<Why> => 
   const faults: Array<Why> = [];
   const commits: ReadonlyArray<NewCommit> = message.data.commits;
   const head = model.heads.at(-1);
-  for (const { edits } of commits) {
-    if (edits.some((edit) => "needs" in edit)) faults.push("mode");
-    const paths = edits.map((edit) => edit.path);
-    if (paths.some((path, at) => paths.indexOf(path) !== at)) faults.push("repeated");
-  }
+  for (const { edit } of commits)
+    if (Object.values(edit).some((file) => typeof file === "object")) faults.push("mode");
   if (message._tag === "propose" && model.opened) faults.push("exists");
   else if (message._tag === "push" && !model.opened) faults.push("none");
   else if (head === undefined ? commits.length === 0 : parentOf(message) !== head)
@@ -399,44 +394,31 @@ export const standing = (from: (typeof Standing)[number]) =>
 
 // ---- (e) commits with one bad edit
 
-type Fault = "executable" | "symlink" | "written twice" | "written and removed";
-
-/** The commits with one fault put into the commit at `at`, before or after its other edits. */
+/** The commits with one file that needs more than bytes put into the commit at `at`, before or after its other files. */
 export const spoiled = (
   commits: ReadonlyArray<NewCommit>,
   at: number,
-  fault: Fault,
+  needs: "executable" | "symlink",
   inside: "first" | "last",
 ): ReadonlyArray<NewCommit> =>
   commits.map((commit, n) => {
     if (n !== at) return commit;
-    const [{ path }] = commit.edits;
-    const bad: Edit =
-      fault === "written twice"
-        ? plain(path, "again")
-        : fault === "written and removed"
-          ? { _tag: "remove", path }
-          : { ...plain("odd", "x"), needs: fault };
+    const bad: Edit = { odd: { needs } };
     return {
       ...commit,
-      edits: inside === "first" ? [bad, ...commit.edits] : [...commit.edits, bad],
+      edit: inside === "first" ? { ...bad, ...commit.edit } : { ...commit.edit, ...bad },
     };
   });
 
-/** The commits as JSON, with the commit at `at` broken so that no schema may take it: no edits, or bytes that are not base64. */
+/** The commits as JSON, with the commit at `at` broken so that no schema may take it: it names no path, or one more file is wrong. */
 export const malformed = (
   commits: ReadonlyArray<NewCommit>,
   at: number,
-  edits: "none" | { readonly base64: string },
+  wrong: "none" | Readonly<Record<string, Schema.Json>>,
 ): ReadonlyArray<Schema.Json> =>
-  commits.map(({ message, edits: good }, n) => ({
+  commits.map(({ message, edit }, n) => ({
     message,
-    edits:
-      n !== at
-        ? good
-        : edits === "none"
-          ? []
-          : [...good, { _tag: "write", path: "odd", base64: edits.base64 }],
+    edit: n !== at ? edit : wrong === "none" ? {} : { ...edit, ...wrong },
   }));
 
 /** Text that is not base64: a letter outside its alphabet, the URL-safe one's included, a letter short, or padding inside. */

@@ -3,7 +3,7 @@
 // (cli.search.test-support.ts), and compares what it printed and reported with the plan's model. No law reads the real
 // repo, starts git or names a real record.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Effect, Exit, Schema } from "effect";
 
 import { HOME_FOLDER, unsafeStem, unsafeText, withSummary } from "./cli.list.test-support.ts";
