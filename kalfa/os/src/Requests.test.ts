@@ -306,7 +306,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const { f, old, source, again } = yield* missingReply(draw);
+      const { f, old, local, source, again } = yield* missingReply(draw);
       const { child, replacement, recorded, remote } = yield* again;
       const read = yield* remote.posts.open(f.path);
       const outputs = [...f.outputs];
@@ -329,6 +329,9 @@ it.effect.prop(
       expect(f.starts).toEqual([draw.id, draw.id + 1]);
       expect(f.inputs).toEqual([]);
       expect(f.outputs).toEqual(outputs);
+      const { posts, prepare, admit } = remote;
+      const legacy = yield* local.prompt(f.path, { remote: { posts, prepare, admit } });
+      expect((yield* legacy.display).inspect).toBeUndefined();
     }).pipe(Effect.scoped),
   depth,
 );
