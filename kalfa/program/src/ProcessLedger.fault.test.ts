@@ -1,4 +1,4 @@
-// DE1 to DE17: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
+// DE1 to DE18: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
 // the next open. They run on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
 import {
@@ -9,7 +9,18 @@ import {
   TooBig,
   Unreachable,
 } from "@kalfa/ledger";
-import { Arbitrary, Cause, Effect, Exit, Layer, Redacted, Schema, Scope, Stream } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Effect,
+  Exit,
+  Layer,
+  Redacted,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
@@ -786,3 +797,62 @@ for (const [how, ends] of [
       }).pipe(Effect.scoped),
     depth,
   );
+
+const lookup = {
+  role: "desk",
+  path: ["lookup"],
+  operation: "look",
+  version: "1",
+  input: Schema.Int,
+  answer: Schema.Void,
+  events: {},
+} as const;
+class Lookup extends Program.Service<Lookup, Program.Provider<typeof lookup>>()("law/Lookup") {}
+const looks = Program.make("looks", {
+  args: {},
+  inputs: { look: Schema.Int.annotate({ actions: [] }) },
+  outputs: {},
+  events: {},
+  startup: { actions: [] },
+  needs: [{ service: Lookup, contract: lookup }],
+});
+
+// DE18. Plant: check the providers inside the program's own code, and the open without one ends it.
+it.effect.prop(
+  "DE18 property: a program whose declared provider is missing at an open is saved no end, and goes on at an open where it is there",
+  draw,
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const name = nameOf(drawn);
+      let hold = true;
+      let took = 0;
+      const implementation = Program.implement(looks, {
+        inputs: {
+          look: (n) =>
+            Effect.gen(function* () {
+              if (hold) return yield* Effect.never;
+              yield* (yield* Lookup).call(n);
+              took += 1;
+            }),
+        },
+      });
+      const program = Result.getOrThrow(Program.bind({ declaration: looks, implementation }));
+      const there = Lookup.of({ contract: lookup, call: () => Effect.void });
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const p = yield* recover(program);
+          yield* p.startChild({ name, program }, { id: "start" });
+          yield* p.send(name, { _tag: "look", data: 1 }, { id: "go" });
+          yield* settle(500);
+        }),
+      ).pipe(Effect.provideService(Lookup, there));
+      hold = false;
+      yield* Effect.exit(reopen(ledger, program));
+      expect(yield* kinds(ledger, name)).toEqual(["starting", "started"]);
+      yield* reopen(ledger, program).pipe(Effect.provideService(Lookup, there));
+      expect(took).toBe(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
