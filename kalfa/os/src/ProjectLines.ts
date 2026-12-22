@@ -11,6 +11,22 @@ export const usage = `kalfa ${configure} ${files.start} ${files.settings}`;
 const named = (problem: string) =>
   problem.replaceAll(/(?<!~\/)\.kalfa\/kalfa\.toml/gu, files.settings);
 
+const absent = {
+  version: "this kalfa has another version of it",
+  part: "this kalfa has another version of a program it runs",
+  gone: "this kalfa does not have its program",
+} as const;
+export type Absent = keyof typeof absent;
+const again = ', or give the line a new name after "as"';
+/** Why a start file's program is down, and what to do, for the person who reads the start report. */
+export const down = (name: string, why: Absent, inFile = true) =>
+  `${name} is not running: ${absent[why]}. Go back to the earlier kalfa${
+    inFile ? (why === "gone" ? "" : again) : " to run it"
+  }.`;
+/** A program that a line uses has ended or changed. */
+export const lost =
+  'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".';
+
 export const lines = {
   usage: `Use: ${usage}`,
   noComputer: `Set up the project computer first: kalfa ${computer} init HOST BIND PORT`,
