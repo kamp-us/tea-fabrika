@@ -259,8 +259,8 @@ export function routing(settings: Settings) {
     const tag = parse(line.source, line.entry).nodes[0]?._tag;
     return tag === "input" || tag === "edge" || pausing(line);
   };
-  // Lines whose own prompt still waits for the reply. It hears the answer itself.
-  const admitting = new Set<EntryId>();
+  // Lines whose own prompt waits for the reply, or has a pause or a resume answered. It hears that answer itself.
+  const answering = new Set<EntryId>();
   const outgoingControls = "os/outgoing-controls";
   const Remote = Schema.Struct({ reference: EntryId, line: Operation.cases.prepareControl });
   const restore = Schema.decodeUnknownSync(Remote, strict);
@@ -479,7 +479,7 @@ export function routing(settings: Settings) {
       return replies;
     });
     const uncertain = new Set<Program.DeliveryId>();
-    // What a pause or a resume came to after its reply was lost, for as long as this prompt is open.
+    // What a pause or a resume came to, for as long as this prompt is open. One whose line was refused at once is not here.
     const settled = new Map<EntryId, { item: typeof Remote.Type; reply: Reply }>();
     return {
       posts: posts(link),
@@ -538,7 +538,7 @@ export function routing(settings: Settings) {
           const now = yield* recovered(pin, false);
           for (const found of now) {
             if (!pausing(found.item.line) || found.reply._tag === "pending") continue;
-            if (admitting.has(found.item.reference)) continue;
+            if (answering.has(found.item.reference)) continue;
             settled.set(found.item.reference, found);
             yield* remember(found.item, "finished").pipe(Effect.mapError(unavailable));
           }
@@ -677,17 +677,30 @@ export function routing(settings: Settings) {
                 child(EntryName.make(item.line.prompt), keyOf({ issuer: root, local }))
             )
               return fault;
+            let answered = false;
             return yield* Effect.gen(function* () {
-              admitting.add(item.reference);
+              answering.add(item.reference);
               yield* remember(item, "control");
               const answer = yield* link.exchange({
                 _tag: "decideControl",
                 reference: item.reference,
                 ...agent,
               });
-              if (answer._tag === "controlReply") yield* remember(item, "finished");
-              return show(answer);
-            }).pipe(Effect.ensuring(Effect.sync(() => admitting.delete(item.reference))));
+              const reply = show(answer);
+              if (answer._tag !== "controlReply") return reply;
+              answered = pausing(item.line);
+              if (answered && reply._tag === "accepted")
+                settled.set(item.reference, { item, reply });
+              yield* remember(item, "finished");
+              return reply;
+            }).pipe(
+              // A look that began before this answer may end after it, so an answered line stays marked.
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (!answered) answering.delete(item.reference);
+                }),
+              ),
+            );
           }
           const { call, source } = yield* Schema.decodeUnknownEffect(
             Schema.Struct({ call: Call, source: Schema.String }),

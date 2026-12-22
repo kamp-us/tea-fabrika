@@ -504,7 +504,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const joined = !!options.remote && !/^\/users\/[^/]+\/computers\//u.test(path);
         if (joined && options.remote && (node?._tag === "input" || node?._tag === "edge")) {
           yield* admission.open.pipe(Effect.provideContext(proof));
-          return yield* options.remote.prepare(issuer, path, line);
+          // A connection names no program, and where this prompt's imports came from stays on this laptop.
+          const sent = node._tag === "edge" ? { ...line, choices: [] } : line;
+          return yield* options.remote.prepare(issuer, path, sent);
         }
         if (joined && options.remote && node?._tag === "control") {
           if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);

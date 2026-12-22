@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
-import { Effect, type Scope } from "effect";
+import { Deferred, Effect, Fiber, type Scope } from "effect";
 
 import { released } from "./Confirmation.test-support.ts";
 import { connect, type Link } from "./Connection.ts";
@@ -210,6 +210,89 @@ for (const kind of kinds)
       }
     }),
   );
+
+// Plants: say the words only for a lost reply; forget at once that a line had its own answer.
+law("J7 an ordinary pause or resume is said once, also when the notices were read too early", (r) =>
+  Effect.gen(function* () {
+    const texts = (prompt: Effect.Success<ReturnType<typeof r.open>>) =>
+      Effect.flatMap(prompt.display, (d) => d.notices).pipe(r.ask);
+    for (const [kind, words] of [
+      ["pause", "Paused @t7."],
+      ["resume", "Resumed @t7."],
+    ] as const)
+      for (const early of [false, true])
+        for (const name of ["t7", "nobody", "denied"]) {
+          const decided = yield* Deferred.make<void>();
+          const read = yield* Deferred.make<void>();
+          const answered = yield* Deferred.make<void>();
+          const prompt = yield* r.open({
+            ...r.link,
+            exchange: (op) =>
+              Effect.gen(function* () {
+                // The project has decided. The notices are read now, and their answer comes after the line's own.
+                const decides = op._tag === "decideControl" || op._tag === "readControl";
+                const reply =
+                  name === "denied" && decides
+                    ? ({
+                        _tag: "controlReply",
+                        reply: { _tag: "refused", reason: "denied" },
+                      } as const)
+                    : yield* r.link.exchange(op);
+                if (early && op._tag === "decideControl") {
+                  yield* Deferred.succeed(decided, undefined);
+                  yield* Deferred.await(read);
+                }
+                if (early && op._tag === "readControl") {
+                  yield* Deferred.succeed(read, undefined);
+                  yield* Deferred.await(answered);
+                }
+                return reply;
+              }),
+          });
+          const line = prompt
+            .line(lines[kind].replace("t7", name === "nobody" ? name : "t7"))
+            .pipe(r.ask);
+          const run = yield* Effect.forkScoped(line);
+          const racing = early && name !== "nobody";
+          if (racing) yield* Deferred.await(decided);
+          const seen = racing ? yield* Effect.forkScoped(texts(prompt)) : undefined;
+          expect((yield* Fiber.join(run))._tag).toBe(name === "t7" ? "accepted" : "refused");
+          yield* Deferred.succeed(answered, undefined);
+          const first = seen ? yield* Fiber.join(seen) : [];
+          const all = [...first, ...(yield* texts(prompt)), ...(yield* texts(prompt))];
+          const own = new Map(
+            // The two starts before this say that they were answered.
+            all
+              .filter((row) => !row.text.startsWith("Your input "))
+              .map((row) => [row.id, row.text]),
+          );
+          expect([...own.values()], [kind, early, name].join(" ")).toEqual(
+            name === "t7" ? [words] : [],
+          );
+        }
+  }),
+);
+
+law("J3 a connection carries none of the prompt's imports, wherever they came from", (r) =>
+  Effect.gen(function* () {
+    const sent: unknown[] = [];
+    const prompt = yield* r.open({
+      ...r.link,
+      exchange: (op) => {
+        if (op._tag === "prepare") sent.push(op.line.choices);
+        return r.link.exchange(op);
+      },
+    });
+    for (const from of ["./x", "~/bin"]) {
+      yield* prompt.line(`from ${from} use mine`).pipe(r.ask);
+      for (const kind of ["edge", "input"] as const)
+        expect(yield* prompt.line(lines[kind]).pipe(r.ask), from).toMatchObject({
+          _tag: "accepted",
+        });
+    }
+    expect(sent.slice(-4)).toEqual([[], [], [], []]);
+  }),
+);
 
 // Plant: save the line on the laptop before the project has answered.
 law("J8 a line typed offline is refused at once, and a reconnect sends nothing", (r) =>
