@@ -86,7 +86,7 @@ export const writeSignal = (
       const append = ledger.append(inboxOf(self.name), id, {
         type,
         body,
-        metadata: { signal, ...(operation ? { operation } : {}) },
+        metadata: { signal, ...(self.guarded && operation ? { operation } : {}) },
       });
       const result = yield* Effect.result(append);
       if (Result.isSuccess(result)) return result.success.revision;

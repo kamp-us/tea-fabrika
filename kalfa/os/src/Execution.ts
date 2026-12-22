@@ -51,15 +51,15 @@ const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
  * Whom the end of another process, or a stop, is handled for: whoever asked for the saved operation behind it. Only the runner's own rows
  * count, and a row that names nobody stands for nobody.
  */
-const askerOf = (tx: Transaction, { type, metadata }: Entry): Program.Metadata | undefined => {
+const askerOf = (tx: Transaction, { metadata }: Entry): Program.Metadata | undefined => {
   const { operation } = metadata;
-  if (!/^(?:down|exit):/u.test(type) || !isRunner(metadata) || !isEntryId(operation)) return;
+  if (!isRunner(metadata) || !isEntryId(operation)) return;
   const row = Option.getOrUndefined(tx.get(ProcessLedger.SIGNALS, operation));
   if (!row || !isRunner(row.metadata)) return;
   const { initiator, identity, signal } = row.metadata;
   if (isMetadata(initiator)) return initiator;
   // A person's own command writes a stop itself, under that person's stamp.
-  return row.type === "exit" && isApp(signal) && identity !== undefined
+  return isApp(signal) && identity !== undefined
     ? { identity, writer: { _tag: "runner" } }
     : undefined;
 };

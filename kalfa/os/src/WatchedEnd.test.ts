@@ -10,8 +10,8 @@ import { signals } from "./Control.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { delivery } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
-import { id, read } from "./Send.test-support.ts";
-import { until } from "./StartActs.test-support.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
+import { quiet, until } from "./StartActs.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const names = {
@@ -240,6 +240,30 @@ for (const way of ends) {
   );
 }
 
+it.effect.prop(
+  "W2 a paused process handles the end after its resume, for the one it began to watch for",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.open;
+      const { to, target } = yield* f.started(yield* f.host.open);
+      const it = yield* target;
+      const by = draw.order ? "monitor" : "link";
+      yield* f.send(to, "watch", by);
+      yield* f.saw(by);
+      const before = (yield* f.admitted).length;
+      expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
+      yield* f.host.send(it, "end", "finish");
+      yield* f.told;
+      yield* quiet;
+      expect(f.steps).toEqual([]);
+      expect((yield* f.control(to, "resume"))._tag).toBe("accepted");
+      yield* f.actedFor([f.guest], before);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Who asks for each move, in order. The guest is always the one the process began to watch for.
 const pairs = [
   { moves: ["guest: link", "host: link"] },
@@ -407,6 +431,52 @@ it.effect.prop(
       ).forJob(to, Effect.void);
       const given = { id: key, inbox: mail.revision, metadata: mail.metadata, message };
       expect(yield* own.input(given)).toEqual(draw.order && { metadata: initiator });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "W5 a saved exit goes by its own stamp only when a person's command wrote it, not a process",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { to } = yield* f.started(yield* f.host.open);
+      const operation = EntryId.make(id());
+      const writer = { _tag: "runner" };
+      const signal = draw.order
+        ? { _tag: "app" }
+        : { _tag: "process", name: names.target, pid: "pid", id: id() };
+      const key = delivery(id());
+      const ref = Process.Ref.make(id());
+      const message = { _tag: "down", process: names.target, ref, reason: { _tag: "noproc" } };
+      yield* f.host.runner.append("inbox/" + names.worker, EntryId.make(key), {
+        type: "down:" + to.id,
+        body: message,
+        metadata: { signal: { stream: signals, id: operation }, operation },
+      });
+      const mail = (yield* f.rows("inbox/" + names.worker)).find(
+        (e) => e.id === EntryId.make(key),
+      )!;
+      const identity = { _tag: "stamped", senders: [f.guest] };
+      // The project's own admission refuses a process's exit, so this Ledger shows the saved row instead.
+      const saved = {
+        ...mail,
+        id: operation,
+        type: "exit",
+        metadata: { identity, writer, signal },
+      };
+      const ledger = wrap(f.runner, (tx) => ({
+        ...tx,
+        get: (stream, entry) =>
+          stream === signals && entry === operation ? Option.some(saved) : tx.get(stream, entry),
+      }));
+      const own = guardFor(ledger, { project: f.project, place: f.computer }, f.root).forJob(
+        to,
+        Effect.void,
+      );
+      const given = { id: key, inbox: mail.revision, metadata: mail.metadata, message };
+      expect(yield* own.input(given)).toEqual(draw.order && { metadata: { identity, writer } });
     }).pipe(Effect.scoped),
   depth,
 );

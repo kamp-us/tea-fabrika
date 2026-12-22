@@ -133,7 +133,7 @@ export const signalsOn = (
           const target = (yield* registry).find((life) => life.pid === pid);
           if (!target) {
             // A no-op and a concurrent real exit must compete for the same receipt.
-            yield* save(ledger, id, { _tag: "noproc", pid }, sender, caller?.source);
+            yield* save(ledger, id, { _tag: "noproc", pid }, sender);
             return;
           }
           yield* save(
@@ -147,7 +147,6 @@ export const signalsOn = (
               ...(target.id === undefined ? {} : { id: target.id }),
             },
             sender,
-            caller?.source,
           );
         }).pipe(Effect.orDie),
     };

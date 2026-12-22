@@ -234,6 +234,8 @@ export interface SignalRecipient {
   readonly name: Name;
   readonly id: Id;
   readonly pid: Pid;
+  /** A guard decides whom this process's steps act for, so its messages say which operation they answer. */
+  readonly guarded: boolean;
   readonly ready: Effect.Effect<void>;
   readonly arrive: (
     arrival: Arrival<Ended>,
@@ -645,6 +647,7 @@ export const makeRegistry = (
                 name: child.name,
                 id,
                 pid,
+                guarded: guardFor !== undefined,
                 ready: Deferred.await(admitted),
                 arrive: (arrival, from, trap) =>
                   locked(
