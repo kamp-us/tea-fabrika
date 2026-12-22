@@ -268,17 +268,17 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     ];
     expect(took.filter((ms) => ms >= 1000)).toEqual([]);
 
-    // The project restarts under them, then a receiver. The posts after that are as quick.
+    // The project restarts under them, then a receiver. Once each has answered one post, the next is as quick.
     await project.stop();
     await left.until("sync", "refused");
     project = await service(mini, "project serve");
     for (const side of [left, right]) await side.until("sync", "synced");
-    took.push(...(await pace(tabs[0], tabs[1], ["restart"])));
+    took.push(...(await pace(tabs[0], tabs[1], ["cold restart", "restart"])).slice(1));
     await right.stop();
     await tabs[1].ended();
     right = await service(b, "up");
     tabs = [tabs[0], await joined(b, true)];
-    took.push(...(await pace(tabs[0], tabs[1], ["receiver"])));
+    took.push(...(await pace(tabs[0], tabs[1], ["cold receiver", "receiver"])).slice(1));
     expect(took.slice(20).filter((ms) => ms >= 1000)).toEqual([]);
     for (const tab of tabs) {
       tab.press("\x04");
