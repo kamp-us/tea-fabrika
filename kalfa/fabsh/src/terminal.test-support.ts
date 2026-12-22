@@ -97,7 +97,15 @@ export const open = Effect.fnUntraced(function* (
       }),
   });
   const fiber = yield* run(
-    { ...room, label, reader, senders: [person], submit, destination },
+    {
+      ...room,
+      label,
+      reader,
+      senders: [person],
+      submit,
+      destination,
+      ...(destination ? { membership: { joined: false, revision: 0 } } : {}),
+    },
     Stream.fromQueue(rows).pipe(Stream.ensuring(done("rows"))),
   ).pipe(
     Effect.provideService(Terminal.Terminal, terminal),

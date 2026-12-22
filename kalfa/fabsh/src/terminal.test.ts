@@ -667,3 +667,24 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "R2 room controls never skip a row between history pages",
+  { count: integer(7, 14) },
+  ({ count }) =>
+    Effect.gen(function* () {
+      const s = yield* open(undefined, { size: large, label: "room", destination: "pinned" });
+      const items = Array.from({ length: count }, (_, i) => notice("row-" + i + "."));
+      yield* s.show(...items);
+      yield* s.until(items.at(-1)!.text);
+      yield* s.send(back);
+      const first = strip(yield* s.next);
+      expect(first).toContain("Posting in pinned");
+      expect(first).toContain(items.at(-3)!.text);
+      yield* s.send(back);
+      expect(strip(yield* s.next)).toContain(items.at(-4)!.text);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);

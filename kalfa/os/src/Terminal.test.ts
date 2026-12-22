@@ -12,7 +12,7 @@ import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
-import { read } from "./Send.test-support.ts";
+import { lab, read, wrap } from "./Send.test-support.ts";
 import { inTerminal, type Update } from "./Terminal.ts";
 import { depth } from "./Tree.test-support.ts";
 
@@ -188,6 +188,7 @@ it.effect.prop(
       expect(before.sent.filter((op) => op._tag === "post")).toHaveLength(1);
       expect(recorded.sent.filter((op) => op._tag === "post")).toHaveLength(2);
       const roomLog = yield* read(f.ledger, "os/rooms/public");
+      expect(roomLog).toHaveLength(4);
       expect(roomLog.filter((row) => row.type === "posted")).toHaveLength(3);
       expect(roomLog.filter((row) => row.type === "joined")).toHaveLength(1);
       expect(yield* f.run(f.p.submit(third.to, f.local, { value: draw.id }))).toMatchObject({
@@ -633,7 +634,7 @@ it.effect.prop(
       yield* second.send(key("escape"));
       yield* second.send(type("!"), enter);
       const edited = other.slice(1, -1) + "!" + other.slice(-1);
-      yield* second.see(edited);
+      yield* second.see("#  " + edited);
       const reopened = yield* screen(f, shell, "/public/renamed");
       expect(yield* reopened.see(edited)).not.toContain(draft);
       expect((yield* peer.read(f.room)).map((row) => row.words)).toEqual([tail, edited]);
@@ -647,50 +648,97 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "R3 opening and posting work before Join while only a joined reader receives peer updates",
+  "R3 before Join, show own posts and drain all history pages on reopen",
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const { f, A, a, B, b, open, local } = yield* network(draw);
-      const shell = f.p.fabsh({ remote: A.remote(yield* open(a)) });
-      const peer = B.remote(yield* open(b)).posts;
-      const pin = yield* peer.open("/public");
+      const f = yield* lab(draw);
+      const source = wrap(f.ledger, (tx) => ({
+        ...tx,
+        read: (name, after, options) =>
+          name === "os/rooms/public"
+            ? tx.read(name, after, { limit: 1 })
+            : tx.read(name, after, options),
+      }));
+      const reader = yield* f.install([f.guest], source);
+      const author = yield* f.install([f.host]);
+      const shell = reader.p.fabsh({});
+      const post = (text: string) => author.run(author.p.fabsh({}).exec("/public", "#" + text));
       const earlier = "history" + draw.id;
       const silent = "silent" + draw.word;
       const mine = "mine" + draw.id;
-      yield* peer.submit(pin, f.local, earlier);
-      const tab = yield* screen(f, shell);
+      expect(yield* post(earlier)).toMatchObject({ _tag: "accepted" });
+      const tab = yield* screen(reader, shell);
       yield* tab.see(earlier);
-      yield* peer.submit(pin, local, silent);
+      expect(yield* post(silent)).toMatchObject({ _tag: "accepted" });
       yield* tab.wake();
       yield* tab.send(type("# " + mine), enter);
       yield* tab.see("#   " + mine);
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
       expect(tab.log.join("")).not.toContain(silent);
-      const next = yield* screen(f, shell);
+      const next = yield* screen(reader, shell);
       yield* next.see(silent);
+      yield* next.see(mine);
+      yield* next.end;
+      yield* Fiber.join(next.fiber);
+      expect(next.log.filter((row) => row.includes("#  "))).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R7 Leave in another prompt drops updates held behind history until an explicit read",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const author = yield* f.install([f.host]);
+      const shell = f.p.fabsh({});
+      const post = (text: string) => author.run(author.p.fabsh({}).exec("/public", "#" + text));
+      const next = yield* screen(f, shell);
       yield* joinRoom(next);
       const also = yield* screen(f, shell);
-      yield* also.see(mine);
       const caught = "missed" + draw.id;
-      yield* peer.submit(pin, delivery("tail"), caught);
+      expect(yield* post(caught)).toMatchObject({ _tag: "accepted" });
       yield* TestClock.adjust("11 seconds");
       for (const t of [next, also]) yield* t.see(caught);
-      yield* next.send(key("pageup"));
-      yield* next.see("Joined for updates");
+      for (const t of [next, also]) {
+        yield* t.send(key("pageup"));
+        yield* t.see("Joined for updates");
+      }
+      const held = "held" + draw.word;
+      expect(yield* post(held)).toMatchObject({ _tag: "accepted" });
+      yield* TestClock.adjust("11 seconds");
       yield* next.send(key("l", "l"));
       yield* next.see("Join for updates");
-      yield* next.send(key("escape"));
-      const later = "later" + draw.word;
-      yield* peer.submit(pin, delivery("later"), later);
       for (const t of [next, also]) {
-        yield* t.wake();
-        yield* t.end;
-        yield* Fiber.join(t.fiber);
+        yield* t.send(key("escape"));
+        yield* t.see("> ");
+      }
+      const later = "later" + draw.word;
+      expect(yield* post(later)).toMatchObject({ _tag: "accepted" });
+      yield* TestClock.adjust("11 seconds");
+      for (const t of [next, also]) {
+        expect(t.log.join("")).not.toContain(held);
         expect(t.log.join("")).not.toContain(later);
       }
-      expect((yield* peer.read("public")).at(-1)?.words).toBe(later);
+      yield* also.send(key("pageup"));
+      yield* also.see("Join for updates");
+      yield* also.send(key("h", "h"), key("escape"));
+      yield* also.see(later);
+      for (const t of [next, also]) {
+        yield* t.end;
+        yield* Fiber.join(t.fiber);
+      }
+      expect(next.log.join("")).not.toContain(later);
+      expect((yield* read(f.ledger, "os/rooms/public")).map((entry) => entry.type)).toEqual([
+        "joined",
+        "posted",
+        "posted",
+        "left",
+        "posted",
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -726,6 +774,15 @@ it.effect.prop(
         key("paste-end"),
       );
       yield* tab.see(prefix + "jl");
+      yield* tab.send(
+        key("pageup"),
+        key("paste-start"),
+        key("j", "j"),
+        key("paste-end"),
+        key("escape"),
+      );
+      yield* tab.see("> " + prefix + "jl");
+      expect(lost.sent).toHaveLength(0);
       yield* joinRoom(tab);
       const original = lost.sent.find((op) => op._tag === "changeMembership");
       expect(original).toBeDefined();
