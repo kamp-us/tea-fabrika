@@ -326,7 +326,8 @@ watch_request --request 42 as normal
   inputs held. It looks again every 5 seconds until its limit, 15 minutes from the start of the wait, and once more
   100 ms before that limit. A service that is open at one of those looks is used, and the script answers its inputs in
   order, each once. One that opens after the last of them may be missed. At the limit the script ends with
-  `BindingExpired` and does not look again, after a pause or a restart too.
+  `BindingExpired` and does not look again, after a pause or a restart too. These times are fixed until a host reads
+  its settings for them ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)).
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
