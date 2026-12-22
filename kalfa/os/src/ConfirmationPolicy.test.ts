@@ -2,18 +2,21 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
 import { Change, PasskeyId, Signed } from "@kalfa/identity";
-import { child, type Entry, EntryId, EntryName, Position } from "@kalfa/ledger";
+import { STREAM } from "@kalfa/identity/ledger";
+import { child, type Entry, EntryId, EntryName, Ledger, Position } from "@kalfa/ledger";
 import { Deferred, Effect, Fiber, Schema } from "effect";
 
 import { actions, job, line } from "./Confirmation.test-support.ts";
 import type { Link } from "./Connection.ts";
 import { denied, signals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
+import { projectHost } from "./Gateway.ts";
 import { type ControlAuthority } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
 import { interrupt } from "./Posts.test-support.ts";
 import { connected } from "./ProjectConnection.ts";
+import { everyPlace, interposed } from "./Removal.test-support.ts";
 import { network, register } from "./Routing.test-support.ts";
 import { Operation } from "./RoutingLedger.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
@@ -336,6 +339,49 @@ const prepareYes = Effect.fnUntraced(function* (
   );
   return client.admit(local, routed);
 });
+
+// Plants: read who may act before the transaction that saves the end, or let a computer that is out ask again.
+it.effect.prop(
+  "F26 a laptop removed while its yes is on the way ends the job whole or not at all, and never after its removal",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const seen = new Set<number>();
+      yield* everyPlace((at) =>
+        Effect.gen(function* () {
+          const { n, query, registration, source } = yield* projectJob(draw);
+          const { f, left } = n;
+          const revoked = Change.Revoked.make({ project: f.project, key: left.sender.key });
+          const step = interposed(f.ledger, at, f.submit(revoked, f.other));
+          const computer = { project: f.project, place: f.computer };
+          // The right to end a job is installed for the store's own read, so that one stays.
+          const ledger = Ledger.of({ ...step.ledger, read: f.ledger.read });
+          const host = yield* projectHost(ledger, computer, f.root, f.programs);
+          const asked = yield* host.exchange(left, { ...query, source: source + " --yes" });
+          if (asked._tag !== "controlPrepared") return yield* Effect.die("missing reference");
+          const yes = { _tag: "decideControl", reference: asked.reference } as const;
+          step.arm();
+          const answer = yield* host.exchange(left, yes);
+          const past = step.past();
+          yield* step.finish;
+          const again = yield* host.exchange(left, yes);
+          expect(again, "place " + at).toMatchObject({ _tag: "failed" });
+          const out = (yield* read(f.ledger, STREAM)).at(-1)!.position;
+          const ended = yield* read(f.ledger, "os/endings");
+          const sent = yield* read(f.ledger, signals);
+          expect(sent, "place " + at).toHaveLength(ended.length);
+          for (const row of [...ended, ...sent]) expect(row.position).toBeLessThan(out);
+          if (ended.length) expect(ended.map((row) => row.id)).toEqual([registration]);
+          else expect(JSON.stringify(answer), "place " + at).not.toContain("ending");
+          seen.add(ended.length);
+          return past;
+        }).pipe(Effect.scoped),
+      );
+      // The removal came both before the end was saved and after it.
+      expect([...seen].sort()).toEqual([0, 1]);
+    }),
+  depth,
+);
 
 const hold = Effect.fnUntraced(function* (link: Link, tag: "decideControl" | "readControl") {
   const ready = yield* Deferred.make<void>();

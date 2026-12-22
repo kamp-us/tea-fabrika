@@ -20,6 +20,10 @@
     "vitest-aliases-cloudflare-workers-to-this-stand-in": {
       "files": "{src/cloudflare/workers,src/workers}.test-support.ts",
       "exports": ["DurableObject"]
+    },
+    "vitest-calls-this-global-setup-by-export-name": {
+      "files": "src/InstalledFolder.test-support.ts",
+      "exports": ["setup"]
     }
   },
   "testSupportFilePatterns": {
