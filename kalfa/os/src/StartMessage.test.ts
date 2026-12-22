@@ -21,15 +21,18 @@ import { stamped } from "./Writers.ts";
 type Draw = Parameters<typeof fixture>[0];
 const Work = Schema.Struct({ ticket: Schema.Int });
 /** Lets the host's own work run between two looks. A law that never sees what it waits for fails by what it expects, not by a hang. */
-const until = <A, E, R>(look: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
+const until = <A, E, R>(look: Effect.Effect<A, E, R>, ready: (value: A) => boolean, looks = 300) =>
   Effect.gen(function* () {
-    for (let left = 1000; ; left--) {
+    for (let left = looks; ; left--) {
       const value = yield* look;
       if (ready(value) || left === 0) return value;
       yield* Effect.promise(() => new Promise((next) => setImmediate(next)));
     }
   });
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+const sent = Schema.decodeUnknownSync(
+  Schema.Struct({ to: Schema.Struct({ id: Schema.optionalKey(Process.Id) }) }),
+);
 const nothing = Schema.Record(Schema.String, Schema.Never).annotate({ actions: [] });
 
 const lab = Effect.fnUntraced(function* (draw: Draw) {
@@ -141,6 +144,11 @@ plain as second
   /** Waits until this many rows stand in the inbox and gives their messages. */
   const mail = (name: typeof Process.Name.Type, count: number) =>
     until(inbox(name), (rows) => rows.length >= count);
+  /** Every send to this process the project saved, a refused one too. */
+  const sends = (id: typeof Process.Id.Type) =>
+    Effect.map(read(f.ledger), (rows) =>
+      rows.map((row) => sent(row.body)).filter(({ to }) => to.id === id),
+    );
   const started = Effect.fnUntraced(function* (n: number) {
     const decision = Schema.decodeUnknownSync(
       Schema.Struct({
@@ -150,7 +158,7 @@ plain as second
     )((yield* decisions(f.ledger, n + 1))[n]);
     return decision;
   });
-  return { ...f, plan, open, inbox, mail, started, worked, went, senders };
+  return { ...f, plan, open, inbox, mail, sends, started, worked, went, senders };
 });
 type Lab = Effect.Success<ReturnType<typeof lab>>;
 
@@ -249,9 +257,10 @@ for (const [what, saves] of Object.entries<(stream: string, type: string) => boo
           ticket: draw.id,
           identity: { _tag: "stamped", senders: f.senders },
         });
-        const sent = yield* f.inbox(result.to.name);
-        expect(sent).toHaveLength(1);
-        expect(mailOf(sent[0]!)).toMatchObject({ send: { issuer: to.id }, to: result.to });
+        const mail = yield* f.inbox(result.to.name);
+        expect(mail).toHaveLength(1);
+        expect(yield* until(f.sends(result.to.id), (rows) => rows.length > 1, 30)).toHaveLength(1);
+        expect(mailOf(mail[0]!)).toMatchObject({ send: { issuer: to.id }, to: result.to });
       }).pipe(Effect.scoped),
     depth,
   );
@@ -274,6 +283,7 @@ it.effect.prop(
           finals(f, "task", { ...result.to, owner: to.id }),
         ),
         (events) => events.length > 0,
+        100,
       );
       expect(events).toMatchObject([{ name: "done", data: { ticket: draw.id } }]);
       expect(f.worked).toHaveLength(1);
@@ -304,6 +314,8 @@ it.effect.prop(
       expect((yield* f.mail(target, 1)).map((row) => mailOf(row).message)).toEqual([
         { _tag: "go", data: { ticket: 1 } },
       ]);
+      const { id } = Option.getOrThrow(yield* host.registry.whereis(target));
+      expect(yield* f.sends(id!)).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );
