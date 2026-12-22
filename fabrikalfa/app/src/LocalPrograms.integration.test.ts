@@ -1,17 +1,22 @@
 // AC5 and the rest of T2 of ticket 4192, whole: push, build, queue and merge with the project's real programs in three real processes. A
 // test types a person's lines in the project and reads what the hosts then hold. It carries nothing from one host to another.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Read } from "@kalfa/codehost";
+import * as changerequest from "@kalfa/fabrika/changerequest";
+import * as ci from "@kalfa/fabrika/ci";
+import * as deliver from "@kalfa/fabrika/deliver";
 import { CommitId } from "@kalfa/git/CommitId";
 import { ChangeHosts } from "@kalfa/os";
-import { Context, Effect, Schema } from "effect";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Context, Effect, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { law, repository, scene, until } from "./LocalHosts.test-support.ts";
 import { Place } from "./LocalHosts.ts";
-import { BRANCH, type Mode, Seen } from "./LocalPrograms.process.test-support.ts";
+import { BRANCH, LINES, type Mode, Order, Seen } from "./LocalPrograms.process.test-support.ts";
 
 const whole = Effect.gen(function* () {
   const s = yield* scene;
@@ -21,7 +26,7 @@ const whole = Effect.gen(function* () {
   const queue = yield* s.child("queue");
   // Only to read what the hosts hold.
   const { host } = Context.get(yield* s.ready, ChangeHosts);
-  const project = (mode: typeof Mode.Type) =>
+  const project = (mode: typeof Mode.Type, order: typeof Order.Type = []) =>
     ChildProcess.make(
       process.execPath,
       [
@@ -30,6 +35,7 @@ const whole = Effect.gen(function* () {
         root,
         Schema.encodeSync(Schema.fromJsonString(Place))(s.place),
         s.base,
+        Schema.encodeSync(Order)(order),
       ],
       { stdin: "ignore", stdout: "inherit", stderr: "inherit" },
     );
@@ -71,6 +77,11 @@ it.live(
         const asked = yield* seen("green");
         expect(asked.built).toMatchObject({ name: "passed", data: { commit } });
         expect(asked.shown).toMatchObject({ look: { _tag: "queued", commit } });
+        expect(asked.ports).toEqual(
+          [ci.Check, ci.Observe, changerequest.Publish, changerequest.Outcome, deliver.Follow]
+            .map(({ key }) => key)
+            .toSorted(),
+        );
         yield* asking.kill({ killSignal: "SIGKILL" });
         expect(bare("rev-parse", "main")).toBe(base);
 
@@ -93,14 +104,23 @@ it.live(
     ),
 );
 
-// Plant: copy a failed job as passed.
-it.live(
-  "T2 whole: no line to the running programs makes a failed build's check pass or queues its commit",
-  () =>
+const order = Arbitrary.array(Arbitrary.schema(Schema.Finite), {
+  minLength: LINES.length,
+  maxLength: LINES.length,
+}).pipe(
+  Arbitrary.map((keys) =>
+    LINES.toSorted((a, b) => keys[LINES.indexOf(a)]! - keys[LINES.indexOf(b)]!),
+  ),
+);
+// Plants: copy the second build of a commit as passed; let both `deliver` and the host pass over a failed check.
+it.live.prop(
+  "T2 whole: every line the three programs take, in any order after a failed build, leaves its check failed and its commit out of the queue, and a program's own word from a person is refused",
+  { order },
+  ({ order }) =>
     law(
       Effect.gen(function* () {
-        const { base, project, wrote, seen, checks, go, bare } = yield* whole;
-        yield* project("red");
+        const { base, place, project, wrote, seen, checks, go, bare } = yield* whole;
+        yield* project("red", order);
         const commit = yield* wrote("built");
         const red = { lint: "Passed", tests: "Failed" };
         yield* until("the checks", checks(commit), ({ tests }) => tests === "Failed");
@@ -110,10 +130,18 @@ it.live(
         expect(asked.shown).toMatchObject({
           look: { _tag: "waiting", missing: [{ _tag: "checks", names: ["tests"] }] },
         });
-        yield* Effect.sleep("500 millis");
+        expect(asked.forged).toBe("refused");
+        // The second build of the commit is over, and each program has looked again.
+        yield* Effect.sleep("1 second");
         expect(yield* checks(commit)).toEqual(red);
+        const file = new DatabaseSync(place.changes, { readOnly: true });
+        expect(file.prepare("SELECT position FROM queue_entries").all()).toEqual([]);
+        file.close();
         expect(bare("rev-parse", "main")).toBe(base);
-        expect(bare("rev-parse", BRANCH)).toBe(commit);
+        const pushed = bare("rev-parse", BRANCH);
+        expect(bare("rev-parse", pushed + "^")).toBe(commit);
+        expect(yield* checks(pushed), "nobody asked for its build").toEqual({});
       }),
     ),
+  { arbitrary: { seed: 4192, runs: runsFor({ fast: 3, full: 5 }) } },
 );

@@ -32,8 +32,19 @@ import { handsOn } from "./Runner.test-support.ts";
 /** What this process does: ask for a change to land, ask for a red one, or only come back after it was killed. */
 export const Mode = Schema.Literals(["green", "red", "back"]);
 export const Seen = Schema.fromJsonString(
-  Schema.Struct({ built: Schema.Json, events: Schema.Json, shown: Schema.Json }),
+  Schema.Struct({
+    built: Schema.Json,
+    events: Schema.Json,
+    shown: Schema.Json,
+    /** Every service this project's runner was given for its programs. */
+    ports: Schema.Array(Schema.String),
+    /** What became of the line that `ci` alone may say. */
+    forged: Schema.optionalKey(Schema.String),
+  }),
 );
+/** Every line a person may send to the three programs once the build of a commit failed, and one that only a program may say. */
+export const LINES = ["check", "observe build", "ready", "observe", "push", "forged"] as const;
+export const Order = Schema.fromJsonString(Schema.Array(Schema.Literals(LINES)));
 export const BRANCH = "fabrikalfa/tea";
 // The reviewed programs themselves, under a fixed version, so every process of one law installs the same ones.
 const version = ProgramVersion.make("c".repeat(64));
@@ -49,6 +60,7 @@ const run = Effect.fnUntraced(function* (
   root: string,
   place: Place,
   base: string,
+  order: typeof Order.Type,
 ) {
   const inside = (name: string) => `${root}/${name}`;
   const file = inside("project.db");
@@ -67,11 +79,16 @@ const run = Effect.fnUntraced(function* (
     { subject: "program:fabrika/deliver", relation: "queuer", object: `queue:${repository}` },
   ]).pipe(Effect.provide(tree));
   let ledger: Node.ProjectHost["ledger"] | undefined;
+  let ports: string[] = [];
   const runner = yield* Node.openWith(
     { file, computer, programs, versions, senders: [caller] },
     (host) => {
       ledger = host.ledger;
-      return services(host);
+      return Effect.tap(services(host), (given) =>
+        Effect.sync(() => {
+          ports = [...given.mapUnsafe.keys()].toSorted();
+        }),
+      );
     },
   );
   const held = ledger ?? (yield* Effect.die("installer missing"));
@@ -105,8 +122,8 @@ const run = Effect.fnUntraced(function* (
           Effect.flatMap(lander.view(target), (seen) => Effect.die(JSON.stringify(seen?.outputs))),
       }),
     );
-  const tell = Effect.fnUntraced(function* (seen: typeof Seen.Type) {
-    writeFileSync(inside("seen.part"), Schema.encodeSync(Seen)(seen));
+  const tell = Effect.fnUntraced(function* (seen: Omit<typeof Seen.Type, "ports">) {
+    writeFileSync(inside("seen.part"), Schema.encodeSync(Seen)({ ...seen, ports }));
     // Nobody reads half of it.
     writeFileSync(inside(mode + ".json"), readFileSync(inside("seen.part")));
     return yield* Effect.never;
@@ -118,7 +135,7 @@ const run = Effect.fnUntraced(function* (
     yield* Effect.sleep("1 second");
     const events = yield* eventsOf("deliver", target);
     const shown = (yield* lander.view(target))?.outputs ?? null;
-    return yield* tell({ built: null, events, shown } as typeof Seen.Type);
+    return yield* tell({ built: null, events, shown } as Omit<typeof Seen.Type, "ports">);
   }
 
   const writer = hands("changerequest");
@@ -151,24 +168,65 @@ const run = Effect.fnUntraced(function* (
   const shown = yield* shows(target, (text) =>
     text.includes(mode === "red" ? '"checks"' : '"queued"'),
   );
+  let forged: string | undefined;
   if (mode === "red") {
-    // Every other line a person may send about this commit, and one that `ci` alone may say.
-    yield* lander.submit(to, "observe", { _tag: "observe", data: { commit } });
-    yield* checker.submit(builds.to, "observe-build", { _tag: "observe", data: { commit } });
-    yield* Effect.exit(checker.submit(builds.to, "forged", { _tag: "passed", data: { commit } }));
-    yield* eventsOf("ci", builds.target, 2);
+    const about = { commit };
+    const lines = {
+      check: checker.submit(builds.to, "check-again", { _tag: "check", data: about }),
+      "observe build": checker.submit(builds.to, "observe-build", {
+        _tag: "observe",
+        data: about,
+      }),
+      ready: lander.submit(to, "ready-again", { _tag: "ready", data: about }),
+      observe: lander.submit(to, "observe", { _tag: "observe", data: about }),
+      push: writer.submit(change.to, "push", {
+        _tag: "push",
+        data: {
+          job: "tea",
+          turn: "2",
+          parent: commit,
+          commits: [
+            {
+              message: "More tea",
+              edit: { more: Base64.encode(new TextEncoder().encode("tea\n")) },
+            },
+          ],
+        },
+      }),
+      forged: checker.submit(builds.to, "forged", { _tag: "passed", data: about }),
+    } as const;
+    for (const name of order) {
+      if (name === "forged")
+        forged = yield* Effect.match(lines.forged, {
+          onFailure: ({ reason }) => String(reason),
+          onSuccess: ({ _tag }) => _tag,
+        });
+      else {
+        const { _tag } = yield* lines[name];
+        if (_tag !== "accepted") return yield* Effect.die(`${name}: ${_tag}`);
+      }
+    }
+    // The answers to `check` and `observe`, beside the first one, and the second push.
+    yield* eventsOf("ci", builds.target, 3);
+    yield* eventsOf("changerequest", change.target, 2);
   }
-  return yield* tell({ built, events: null, shown: JSON.parse(shown) } as typeof Seen.Type);
+  return yield* tell({
+    built,
+    events: null,
+    shown: JSON.parse(shown),
+    ...(forged === undefined ? {} : { forged }),
+  } as Omit<typeof Seen.Type, "ports">);
 });
 
 if (import.meta.main) {
-  const [mode, root = "", place, base = ""] = process.argv.slice(2);
+  const [mode, root = "", place, base = "", order = "[]"] = process.argv.slice(2);
   await Effect.runPromise(
     run(
       Schema.decodeUnknownSync(Mode)(mode),
       root,
       Schema.decodeUnknownSync(Schema.fromJsonString(Place))(place),
       base,
+      Schema.decodeUnknownSync(Order)(order),
     ).pipe(
       Effect.tapCause((cause) =>
         Effect.sync(() => {
