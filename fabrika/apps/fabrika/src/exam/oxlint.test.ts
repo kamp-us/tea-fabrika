@@ -1,11 +1,11 @@
 // L2 (ticket 3660): oxlint's configs sit where its nearest-config lookup needs them. Every package under fabrika/ that
 // has a tracked .tsx, and only such a package, has an .oxlintrc.json that extends the root config and the shared React
 // file and repeats the root's skip list, which oxlint reads only from the nearest config; it holds nothing else.
-// X1 (ticket 2667), O6 (ticket 3802), B1 (ticket 2168), W10 (ticket 1960), P1 (ticket 3551), H9 (ticket 2211)
-// and the Program exit admission (ticket 3981) restrict imports that code-graph
-// cannot see. Each rule lives in the package it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
-// names no package. No oxlint rule reads a config file, so this law reads them: every tracked .tsx under fabrika/ and
-// every tracked .oxlintrc.json.
+// X1 (ticket 2667), O6 (ticket 3802), I1 (ticket 4082), B1 (ticket 2168), W10 (ticket 1960), P1 (ticket 3551),
+// H9 (ticket 2211) and the Program exit admission (ticket 3981) restrict imports that code-graph cannot see. Each rule
+// lives in the package it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
+// names no package. No oxlint rule reads a config file, so this law reads every tracked .tsx under fabrika/ and every
+// tracked .oxlintrc.json.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -133,7 +133,8 @@ describe("L2: where oxlint's configs sit", () => {
         "node_modules/oxlint/configuration_schema.json",
       );
       const overrides = config.overrides ?? [];
-      expect(overrides).toHaveLength(file === W10 ? 2 : 1);
+      const expectedOverrides = file === O6 ? 5 : file === W10 ? 2 : 1;
+      expect(overrides).toHaveLength(expectedOverrides);
       if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
       for (const override of overrides) {
         expect(Object.keys(override.rules)).toEqual(["no-restricted-imports"]);
@@ -288,8 +289,15 @@ describe("L2: where oxlint's configs sit", () => {
     ]);
   });
 
-  it("scenario: only OS programs have the O6 import restriction", () => {
-    expect(decode(read(O6)).overrides).toEqual([
+  it("scenario: the OS guards programs and build files with only the named adapter exceptions", () => {
+    const buildPattern = {
+      regex: "^(node:)?(fs|path|crypto)(/|$)",
+      caseSensitive: true,
+      message: expect.any(String),
+    };
+
+    // Oxlint uses the last matching rule, so the build adapters follow the ordinary build override.
+    expect(read(O6)).toHaveProperty("overrides", [
       {
         files: ["src/programs/**"],
         rules: {
@@ -304,6 +312,59 @@ describe("L2: where oxlint's configs sit", () => {
                 },
               ],
             },
+          ],
+        },
+      },
+      {
+        files: [
+          "src/build.ts",
+          "src/build-*.ts",
+          "src/BuildError.ts",
+          "src/Installed.ts",
+          "src/version.ts",
+        ],
+        excludeFiles: ["**/*.test.ts", "**/*.test-support.ts"],
+        rules: {
+          "no-restricted-imports": ["error", { patterns: [buildPattern] }],
+        },
+      },
+      {
+        files: ["src/build-sync.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  ...buildPattern,
+                  allowImportNames: [
+                    "existsSync",
+                    "readFileSync",
+                    "readdirSync",
+                    "realpathSync",
+                    "statSync",
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/build-external.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            { patterns: [{ ...buildPattern, allowImportNames: ["statSync"] }] },
+          ],
+        },
+      },
+      {
+        files: ["src/build-output.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            { patterns: [{ ...buildPattern, allowImportNames: ["cp"] }] },
           ],
         },
       },
