@@ -103,7 +103,7 @@ _Avoid_: batch, bulk read, shared read (a shared watch is one with no interval o
 
 **Last successful check**:
 When the newest read of a watch that answered was asked, whether the answer changed or not. A read that failed or is
-still in flight does not move it.
+still in flight does not move it. An answer too large to give clears it, since the last answer no longer stands.
 _Avoid_: last seen, last update, heartbeat, last poll
 
 **Catch-up**:
