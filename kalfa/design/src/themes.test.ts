@@ -1,17 +1,19 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import * as radix from "@radix-ui/colors";
 import fc from "fast-check";
+import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
 
 // The design package's laws: the
 // built-in `fabrika` and `fabrika-light` themes,
 // Radix 3.0.0, gray slate, accent indigo, and the one stylesheet of tokens, tokens.css, with Manti's
 // --manti-* tokens set from them. Every value below is a Radix
-// step, read from experiments/177-themes/schemes/radix-colors-3.0.0.json, and named beside it; the
-// bends color principles records are named where they stand. Laws 1 to 14 and 16 of the P31 plan;
-// law 15 is in themes.frame.test.ts. The laws about the app's own rules stay in the app
-// (apps/fabrika/src/window/colors.test.ts): a package does not read its app.
+// step, read from the installed @radix-ui/colors 3.0.0, and named beside it; the
+// bends color principles records are named where they stand. Laws 1 to 14 of the P31 plan, then
+// laws 17 and 18: every token's value, and every contrast floor. Laws 15 and 16 stayed with the old
+// window (https://github.com/kamp-us/tea-fabrika/issues/4126).
 // Ask desk's decided look adds a slate 3 card in both looks.
 // Color principles' step 3 is a component background; the card joins the contrast checks below.
 //
@@ -23,22 +25,6 @@ import { describe, expect, it } from "vitest";
 const TOKENS_CSS = readFileSync(join(import.meta.dirname, "tokens.css"), "utf8");
 const THEMES_TS = readFileSync(join(import.meta.dirname, "themes.ts"), "utf8");
 const INDEX_TS = readFileSync(join(import.meta.dirname, "index.ts"), "utf8");
-
-const RADIX: unknown = JSON.parse(
-  readFileSync(
-    join(
-      import.meta.dirname,
-      "..",
-      "..",
-      "..",
-      "experiments",
-      "177-themes",
-      "schemes",
-      "radix-colors-3.0.0.json",
-    ),
-    "utf8",
-  ),
-);
 
 type Look = "dark" | "light";
 const LOOKS: readonly Look[] = ["dark", "light"];
@@ -246,24 +232,22 @@ const BENDS: Record<string, string> = {
 
 // ---- Radix's steps -----------------------------------------------------------------------------
 
+const RADIX = new Map<string, object>(Object.entries(radix));
+
 /** One Radix scale in one key (light, dark, lightA, darkA): twelve hex colors, step 1 first. */
 const stepsOf = (color: string, key: string): readonly string[] => {
-  const scales =
-    typeof RADIX === "object" && RADIX !== null && "scales" in RADIX ? RADIX.scales : undefined;
-  const scale =
-    typeof scales === "object" && scales !== null
-      ? Object.entries(scales).find(([name]) => name === color)?.[1]
-      : undefined;
-  const steps =
-    typeof scale === "object" && scale !== null
-      ? Object.entries(scale).find(([name]) => name === key)?.[1]
-      : undefined;
+  const alpha = key.endsWith("A") ? "A" : "";
+  const scale = RADIX.get(`${color}${key.startsWith("dark") ? "Dark" : ""}${alpha}`) ?? {};
+  const steps = new Map(Object.entries(scale));
+  return Array.from({ length: 12 }, (_, i) => {
+    const step: unknown = steps.get(`${color}${alpha}${i + 1}`);
 
-  if (!Array.isArray(steps) || steps.length !== 12) {
-    throw new Error(`no ${color} ${key} in Radix`);
-  }
+    if (typeof step !== "string") {
+      throw new Error(`no ${color} ${key} in Radix`);
+    }
 
-  return steps.map((s) => String(s).toLowerCase());
+    return step.toLowerCase();
+  });
 };
 
 const KEYS = ["light", "dark", "lightA", "darkA"];
@@ -837,13 +821,7 @@ const modulesIn = (ts: string) =>
 describe("law 13: the top level imports nothing and runs anywhere", () => {
   it("index.ts exports the themes and nothing else", async () => {
     const top = await import("./index.ts");
-    expect(Object.keys(top).sort()).toEqual([
-      "fabrika",
-      "fabrikaLight",
-      "followLook",
-      "frameColor",
-      "terminalTheme",
-    ]);
+    expect(Object.keys(top).sort()).toEqual(["fabrika", "fabrikaLight"]);
   });
 
   // Design foundations PR 2: the sixteen colors come from the generated theme-colors.ts, which
@@ -879,7 +857,7 @@ describe("law 13: the top level imports nothing and runs anywhere", () => {
   });
 });
 
-// ---- laws 14 and 16: the terminal --------------------------------------------------------------
+// ---- law 14: the terminal ---------------------------------------------------------------------
 
 describe("law 14: the terminal reads", () => {
   it.each(LOOKS)("text 4.5:1, cursor 3:1, fills aside, %s", async (look) => {
@@ -897,50 +875,203 @@ describe("law 14: the terminal reads", () => {
   });
 });
 
-/** ghostty-web's `ITheme` names for the palette, in ANSI order. */
-const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+// ---- law 17: every token's value ---------------------------------------------------------------
 
-const ANSI_NAMES = [
-  ...ANSI,
-  ...ANSI.map((n) => `bright${n.slice(0, 1).toUpperCase()}${n.slice(1)}`),
+/**
+ * Every token and its value in light and in dark. Chromium computed these from the old package's
+ * tokens.css at 996c7f9, and they were typed in from the plan
+ * (https://github.com/kamp-us/tea-fabrika/issues/4126#issuecomment-7937556465). Never generate this
+ * table from our own code: it is what the code is checked against.
+ */
+const VALUES: readonly (readonly [light: string, dark: string, tokens: readonly string[]])[] = [
+  ["#00002f26", "#d6ebfd30", ["--border", "--manti-border", "--manti-panel-border"]],
+  ["#00002d17", "#d3edf81d", ["--border-faint", "--tile-edge"]],
+  ["#00062e32", "#d9edff40", ["--border-strong", "--manti-border-strong", "--tile-edge-hover"]],
+  [
+    "#0007149f",
+    "#f1f7feb5",
+    [
+      "--closed",
+      "--manti-text-muted",
+      "--manti-text-subtle",
+      "--text-faint",
+      "--tile-edge-loud",
+      "--tile-text",
+    ],
+  ],
+  ["#203c25", "#71d083", ["--done"]],
+  [
+    "cubic-bezier(0.23, 1, 0.32, 1)",
+    "cubic-bezier(0.23, 1, 0.32, 1)",
+    ["--ease-out", "--manti-ease-smooth", "--manti-ease-soft"],
+  ],
+  ["120ms", "120ms", ["--fast", "--manti-duration-fast"]],
+  ["#00051d74", "#dfebfd6d", ["--focus", "--manti-focus-ring", "--tile-edge-on"]],
+  [
+    'Inter, system-ui, -apple-system, "Segoe UI", sans-serif',
+    'Inter, system-ui, -apple-system, "Segoe UI", sans-serif',
+    ["--font", "--manti-font-sans"],
+  ],
+  ["13px", "13px", ["--fs-body", "--manti-text-base"]],
+  ["15px", "15px", ["--fs-head", "--manti-text-xl"]],
+  ["11px", "11px", ["--fs-micro", "--manti-kbd-font-size", "--manti-text-xs"]],
+  ["14px", "14px", ["--fs-prose", "--manti-text-lg"]],
+  [
+    "12px",
+    "12px",
+    [
+      "--fs-small",
+      "--manti-radius-2xl",
+      "--manti-radius-lg",
+      "--manti-radius-xl",
+      "--manti-text-sm",
+      "--r-xl",
+      "--s-3",
+    ],
+  ],
+  ["22px", "22px", ["--fs-title", "--manti-text-2xl"]],
+  ["#3e63dd", "#3e63dd", ["--manti-accent-fill", "--turn-fill"]],
+  ["#f9f9fb", "#0c0d0e", ["--manti-bg", "--manti-surface-sunken", "--surface-sunken"]],
+  ["#fcfcfd", "#111113", ["--manti-bg-subtle", "--manti-surface", "--surface"]],
+  ["44px", "44px", ["--manti-control-height-lg", "--row-2h"]],
+  ["32px", "32px", ["--manti-control-height-md", "--row-h", "--s-8"]],
+  ["28px", "28px", ["--manti-control-height-sm"]],
+  [
+    "#641723",
+    "#ff9592",
+    ["--manti-danger-border", "--manti-danger-icon", "--manti-danger-text", "--stuck"],
+  ],
+  [
+    "#0000330f",
+    "#ddeaf814",
+    [
+      "--manti-fill",
+      "--manti-fill-subtle",
+      "--manti-panel-tint-pressed",
+      "--surface-hover",
+      "--tile-wash-on",
+    ],
+  ],
+  ["#0009321f", "#d9edfe25", ["--manti-fill-strong", "--manti-selection-bg", "--surface-selected"]],
+  ["2px", "2px", ["--manti-focus-ring-offset", "--manti-focus-ring-width"]],
+  [
+    'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace',
+    'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace',
+    ["--manti-font-mono", "--mono"],
+  ],
+  ["1px", "1px", ["--manti-kbd-border-width"]],
+  [
+    "4px",
+    "4px",
+    [
+      "--manti-kbd-padding-x",
+      "--manti-kbd-radius",
+      "--manti-radius-xs",
+      "--manti-space-1",
+      "--r-sm",
+      "--s-1",
+    ],
+  ],
+  ["0", "0", ["--manti-kbd-padding-y"]],
+  [
+    "#1c2024",
+    "#edeef0",
+    ["--manti-link", "--manti-selection-text", "--manti-text", "--text-primary", "--tile-text-on"],
+  ],
+  ["#00000066", "#00000099", ["--manti-overlay", "--scrim"]],
+  ["none", "none", ["--manti-panel-blur"]],
+  [
+    "#fcfcfd",
+    "#18191b",
+    [
+      "--manti-panel-tint",
+      "--manti-panel-tint-strong",
+      "--manti-surface-raised",
+      "--surface-raised",
+    ],
+  ],
+  ["8px", "8px", ["--manti-radius-md", "--r-lg", "--s-2"]],
+  ["6px", "6px", ["--manti-radius-sm", "--r"]],
+  ["#ffffff", "#ffffff", ["--manti-text-on-accent", "--turn-fg"]],
+  ["#4f3422", "#ffca16", ["--manti-warning-text", "--running"]],
+  ["40px", "40px", ["--s-10"]],
+  ["16px", "16px", ["--s-4"]],
+  ["20px", "20px", ["--s-5"]],
+  ["24px", "24px", ["--s-6"]],
+  ["#f0f0f3", "#212225", ["--surface-card"]],
+  ["#00005506", "#d8f4f609", ["--tile-wash"]],
+  ["#3358d4", "#5472e4", ["--turn-fill-hover"]],
+  ["#002bb7c5", "#9eb1ff", ["--turn-text"]],
+  ["#00083046", "#d9edff5d", ["--wire"]],
 ];
 
-describe("law 16: the terminal's names keep ANSI order", () => {
-  it("gives the built-ins' colors by ghostty-web's names", async () => {
-    const { fabrika, fabrikaLight, terminalTheme } = await import("./themes.ts");
-    const named = (t: (typeof TERMINALS)[Look]) => ({
-      foreground: t.foreground,
-      background: t.background,
-      cursor: t.cursor,
-      selectionBackground: t.selection,
-      ...Object.fromEntries(ANSI_NAMES.map((n, i) => [n, t.palette[i]])),
-    });
-    expect(terminalTheme(fabrika)).toEqual(named(TERMINALS.dark));
-    expect(terminalTheme(fabrikaLight)).toEqual(named(TERMINALS.light));
+describe("law 17: every token has its written value, and none is missing or extra", () => {
+  it.each(LOOKS)("each token tokens.css defines, once, %s", (look) => {
+    const got = RULES.flatMap(({ says }) =>
+      [...says]
+        .filter(([name]) => name.startsWith("--"))
+        .map(([name, value]) => `${name}: ${valueIn(value, look)}`),
+    );
+    const want = VALUES.flatMap(([light, dark, tokens]) =>
+      tokens.map((name) => `${name}: ${look === "light" ? light : dark}`),
+    );
+    expect(got.sort()).toEqual(want.sort());
   });
 
-  it("for any sixteen colors: black to white are 0 to 7, the brights 8 to 15, the rest passed through", async () => {
-    const { fabrika, terminalTheme } = await import("./themes.ts");
-    const hex = fc.stringMatching(/^[0-9a-f]{6}$/).map((digits): `#${string}` => `#${digits}`);
-    fc.assert(
-      fc.property(
-        fc.tuple(hex, hex, hex, hex, hex, hex, hex, hex, hex, hex, hex, hex, hex, hex, hex, hex),
-        fc.tuple(hex, hex, hex, hex),
-        (palette, [foreground, background, cursor, selection]) => {
-          const theme = {
-            ...fabrika,
-            terminal: { foreground, background, cursor, selection, palette },
-          };
-          expect(terminalTheme(theme)).toEqual({
-            foreground,
-            background,
-            cursor,
-            selectionBackground: selection,
-            ...Object.fromEntries(ANSI_NAMES.map((n, i) => [n, palette[i]])),
-          });
-        },
-      ),
-      { seed: 119120, numRuns: 200 },
-    );
+  it("a keycap's other declarations are as written", () => {
+    const kbd = RULES.find((r) => r.selector === '[data-scope="kbd"][data-part="root"]');
+    const plain = [...(kbd?.says ?? [])].filter(([name]) => !name.startsWith("--"));
+    expect(Object.fromEntries(plain)).toEqual({
+      "box-sizing": "border-box",
+      "min-width": "17px",
+      height: "17px",
+      background: "transparent",
+      color: "var(--text-faint)",
+      "font-family": "var(--manti-font-sans)",
+      "line-height": "1",
+    });
+  });
+});
+
+// ---- law 18: every contrast floor ---------------------------------------------------------------
+
+/** Each token with a floor, and each backdrop it is judged on, in both looks. */
+const JUDGED = readdirSync(join(import.meta.dirname, "..", "tokens", "color")).flatMap((file) => {
+  const path = join(import.meta.dirname, "..", "tokens", "color", file);
+  const { on, floor } = parse(readFileSync(path, "utf8"));
+  const token = file.replace(/\.toml$/, "");
+  return typeof floor === "number" && Array.isArray(on)
+    ? on.flatMap((backdrop) =>
+        LOOKS.map((look) => ({ token, backdrop: String(backdrop), look, floor })),
+      )
+    : [];
+});
+
+describe("law 18: the token files judge 120 pairs, and one is under its floor", () => {
+  it("judges each token on as many backdrops as approved, in both looks", () => {
+    const counts = Object.groupBy(JUDGED, ({ token }) => token);
+    expect(
+      Object.fromEntries(Object.entries(counts).map(([token, pairs]) => [token, pairs?.length])),
+    ).toEqual({
+      done: 16,
+      focus: 18,
+      running: 16,
+      stuck: 16,
+      "text-faint": 16,
+      "text-primary": 16,
+      "turn-fg": 4,
+      "turn-fill": 2,
+      "turn-text": 16,
+    });
+    expect(JUDGED).toHaveLength(120);
+  });
+
+  it("only white on the hovered turn fill, dark, is under its floor, at 4.28", () => {
+    const pairs = JUDGED.map(({ token, backdrop, look, floor }) => {
+      const [top = "", page] = backdrop.split("/").map((name) => `--${name}`);
+      const bg = page === undefined ? tokenIn(top, look) : rowOver(top, page, look);
+      return [`${token} on ${backdrop}, ${look}`, tokenIn(`--${token}`, look), bg, floor] as const;
+    });
+    expect(under(pairs)).toEqual(["turn-fg on turn-fill-hover, dark 4.28 < 4.5"]);
   });
 });

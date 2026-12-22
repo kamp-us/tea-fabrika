@@ -7,18 +7,19 @@ import { join } from "node:path";
 import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 
-const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
 const TILE = "fabrika/packages/tuval/src/window/style.css";
 
+/** Each rule, and how many times its bad fixture breaks it. */
 const RULES = [
-  "token-exists",
-  "no-raw-color",
-  "no-primitive-var",
-  "part-token-owner",
-  "motion-under-guard",
-  "font-size-from-scale",
-];
+  ["token-exists", 4],
+  ["no-raw-color", 23],
+  ["no-primitive-var", 3],
+  ["part-token-owner", 2],
+  ["motion-under-guard", 12],
+  ["font-size-from-scale", 7],
+] as const;
 
 const fired = async (side: "bad" | "good", rule: string, as?: string) => {
   const path = join(import.meta.dirname, "fixtures", side, `${rule}.css`);
@@ -32,8 +33,12 @@ const fired = async (side: "bad" | "good", rule: string, as?: string) => {
 };
 
 describe("the design package's CSS rules", () => {
-  it.each(RULES)("%s fails its bad fixture and passes its good one", async (rule) => {
-    expect(await fired("bad", rule)).toContain(`fabrika/${rule}`);
-    expect(await fired("good", rule, rule === "part-token-owner" ? TILE : undefined)).toEqual([]);
-  });
+  it.each(RULES)(
+    "%s fires %i times on its bad fixture and passes its good one",
+    async (rule, times) => {
+      const bad = await fired("bad", rule);
+      expect(bad.filter((name) => name === `fabrika/${rule}`)).toHaveLength(times);
+      expect(await fired("good", rule, rule === "part-token-owner" ? TILE : undefined)).toEqual([]);
+    },
+  );
 });

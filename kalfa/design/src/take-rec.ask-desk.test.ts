@@ -91,7 +91,7 @@ const mix = (a: string, percent: number, b: string) => {
   return fromLab([0, 1, 2].map((i) => A[i]! * p + B[i]! * (1 - p)) as [number, number, number]);
 };
 
-const manti = createRequire(new URL("../../../apps/fabrika/package.json", import.meta.url));
+const manti = createRequire(import.meta.url);
 const mantiCss = readFileSync(manti.resolve("@manti-ui/styles/index.css"), "utf8");
 
 /** The text between the matching parens that open at `from`, and the index after the close. */
