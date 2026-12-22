@@ -322,3 +322,41 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "Q3 a person whose answer came after its step had ended reads that their notes were not sent",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const land = asks + "\n@builder: ended -> gone";
+      const f = yield* answers(draw, {
+        files: { land, outer: around(asks) + "\n@child: gone -> gone" },
+        start: draw.order ? "outer" : "land",
+      });
+      const { ada, noor } = f;
+      const owner = draw.order ? yield* f.child(f.to, 0) : f.to;
+      const line = `@t7 ${draw.order ? "repair" : "fix"} --notes "late"`;
+      yield* f.report(owner, 1, "failed", "c4");
+      const { id } = yield* noor.question(line);
+      const builder = yield* f.child(owner, 0);
+      // The answer is saved, and its step ends before the script that asked takes it.
+      yield* f.between(
+        owner,
+        Effect.gen(function* () {
+          expect((yield* noor.answer(line, id))._tag).toBe("accepted");
+        }),
+        Effect.gen(function* () {
+          yield* ada.submit(builder, "end", { _tag: "end", data: {} });
+          yield* f.settle(f.released(builder), Boolean, "the end");
+        }),
+      );
+      const says = "builder ended. Your notes weren't sent.";
+      yield* f.settle(noor.told, (all) => all.includes(says), "the private notice");
+      yield* f.reopen;
+      yield* f.quiet;
+      expect((yield* noor.told).filter((t) => t === says)).toHaveLength(1);
+      expect((yield* ada.told).filter((t) => t.includes("notes"))).toEqual([]);
+      expect(f.calls).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
