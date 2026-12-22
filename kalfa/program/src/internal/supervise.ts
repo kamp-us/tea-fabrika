@@ -127,9 +127,9 @@ export const runSupervised = (
       let policy = initialPolicy;
       let restarts = local?.remaining?.used ?? 0;
       let unknown = local?.remaining?.unknown ?? false;
-      let step = yield* Schedule.toStep(
-        local ? bounded(unknown ? [] : local.waits.slice(restarts)) : policy,
-      );
+      let spent = hooks.spent ?? false;
+      const waits = () => (unknown || spent ? [] : (local?.waits.slice(restarts) ?? []));
+      let step = yield* Schedule.toStep(local || spent ? bounded(waits()) : policy);
       let legacy = local?.start.waits === undefined;
 
       const commit = Effect.fnUntraced(function* (
@@ -157,7 +157,7 @@ export const runSupervised = (
 
       let first = true;
       // A life that met an outage while it booted. It boots again and is no new restart.
-      let same: Pid | undefined;
+      let same = hooks.next;
       const life = (
         restarted: Effect.Effect<void> = Effect.void,
       ): Stream.Stream<Labelled, unknown, unknown> =>
@@ -187,7 +187,7 @@ export const runSupervised = (
                 checkOwner: local !== undefined,
                 link: hooks.link,
                 // A version change cannot refill the allowance of an unsettled retry.
-                spentRetry: () => (restarts > 0 || unknown) && watch.started === 0,
+                spentRetry: () => (restarts > 0 || unknown || spent) && watch.started === 0,
                 replace: (next) => {
                   replacement = next;
                 },
@@ -209,6 +209,7 @@ export const runSupervised = (
                     restore = next.restore;
                     restarts = 0;
                     unknown = false;
+                    spent = false;
                     legacy = false;
                     policy = next.policy;
                     step = yield* Schedule.toStep(policy);
@@ -272,6 +273,7 @@ export const runSupervised = (
           if (watch.started >= 2) {
             step = yield* Schedule.toStep(local ? bounded(local.waits) : policy);
             unknown = false;
+            spent = false;
             restarts = 0;
           }
 

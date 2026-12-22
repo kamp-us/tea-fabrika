@@ -210,10 +210,20 @@ const install = Effect.fnUntraced(function* <
     rootAvailable = Effect.succeed(true),
     source = f.ledger,
     operator: Array.NonEmptyReadonlyArray<Sender> = chain,
+    build?: string,
   ) {
     const raw = Context.make(Ledger, source);
-    const { runner, client } = yield* stamped(raw, operator);
-    const rooms = roomHost({ ...installed, rootAvailable }, runner, root, raw);
+    const { runner, client } = yield* stamped(
+      raw,
+      operator,
+      build === undefined ? undefined : { registration: "/bin/runner", version: build },
+    );
+    const rooms = roomHost(
+      { ...installed, rootAvailable, ...(build ? { build } : {}) },
+      runner,
+      root,
+      raw,
+    );
     const connect = Effect.fnUntraced(function* (senders: Array.NonEmptyReadonlyArray<Sender>) {
       const { runner } = yield* stamped(raw, senders);
       const p = commands(runner, place, senders, rooms.programs, root, raw, rooms);
