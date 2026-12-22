@@ -412,10 +412,11 @@ it.effect.prop(
           };
           const target = { ...first, ticket };
           const evidence = proof(target);
-          const each = Effect.gen(function* () {
-            const op = operations(env, store);
-            const line = connectCriteria(env, store);
-            const read = yield* env.connect(store).readTicket(ticket);
+          const each = Effect.fnUntraced(function* (host = store.host) {
+            const db = { ...store, host };
+            const op = operations(env, db);
+            const line = connectCriteria(env, db);
+            const read = yield* env.connect(db).readTicket(ticket);
             const dropped = yield* line.drop("drop", target, "why" + text);
             const reopened = yield* line.reopen("reopen", target);
             const met = yield* line.meet("meet", target, evidence, verified(evidence, "one"));
@@ -431,17 +432,17 @@ it.effect.prop(
               expected: { assignmentVersion: 1, assignee: member },
             });
             const landed = yield* op.land("land", job, { ...before, ticket });
-            return { read, dropped, reopened, met, assigned, cleared, landed };
+            // What the job leaves in the room's record, which every member of the room can read.
+            const room = yield* runWithJournal(
+              "assign_ticket",
+              op.deliver("room", job, { ...before, ticket }),
+            );
+            return { read, dropped, reopened, met, assigned, cleared, landed, room };
           });
-          const once = yield* each;
-          const again = yield* each;
-          const host = tracker();
-          const later = yield* operations(env, { ...db, host }).edit("assign", {
-            _tag: "assign",
-            ticket,
-            expected: empty,
-            assignee: member,
-          });
+          const once = yield* each();
+          const again = yield* each();
+          // The project starts again: a new installation over the same record.
+          const later = yield* each(tracker());
           const rows = (yield* env.api.rows).map(({ id }) => id);
           return { once, again, later, reads, own: own.length, rows: rows.length };
         });
@@ -456,6 +457,10 @@ it.effect.prop(
         assigned: rejected,
         cleared: rejected,
         landed: [{ answer: { _tag: "failed", why } }],
+        room: {
+          outputs: [{ answer: { _tag: "failed", why } }],
+          events: [{ _tag: "ending", name: "failed", data: { why } }],
+        },
       });
       expect(absent.rows).toBe(absent.own);
       expect(hidden.rows).toBe(hidden.own + 1);

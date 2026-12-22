@@ -724,15 +724,16 @@ it.effect.prop(
   depth,
 );
 
-// Plants: show the reason to every reader; leave the program's folder in its name; say that a refused step was answered.
+// Plants: show the reason to every reader; put it in the public event; leave the program's folder in its name; say that a refused step was answered.
 it.effect.prop(
   "E29 only the sender reads why a step that answers once was refused, at the prompt and in their own export",
-  { ...draws, waited: Schema.Literals([0, 1_000, 60_000, 90_000, 120_000]) },
+  { ...draws, waited: Schema.Literals([0, 400, 1_000, 60_000, 90_000, 120_000]) },
   ({ waited, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* rig(draw);
       const time = {
         0: "",
+        400: " for 1 second",
         1000: " for 1 second",
         60000: " for 1 minute",
         90000: " for 90 seconds",
@@ -752,6 +753,7 @@ it.effect.prop(
       const other = yield* f.reader([f.host]);
       const expected: Item[] = [];
       const others: unknown[] = [];
+      const room: unknown[] = [];
       for (const [how, text] of Object.entries(words)) {
         const to = yield* f.begin(f.room, asker);
         const sent = yield* mine.send(to, how, "", {
@@ -762,7 +764,13 @@ it.effect.prop(
         expected.push(f.place(text, sent, row));
         yield* f.end(to, "normal");
         others.push({ files: yield* other.files(), told: yield* other.told });
+        if (how !== "answer") room.push(Option.getOrThrow(yield* f.published(to)));
       }
+      // The room's record, which a follow and an export read, is the same for each reason.
+      const bare = { _tag: "ended", reason: { _tag: "defect", class: "Refused" } };
+      expect(room).toEqual(room.map(() => ({ events: [bare], outputs: {} })));
+      expect(room).toHaveLength(4);
+      for (const seen of others) expect(seen).toEqual(others[0]);
       check(yield* reader.files(), expected);
       const told = (yield* reader.told).map(({ text }) => text);
       expect(told.filter((text) => /look_up|Your input/u.test(text))).toEqual(Object.values(words));

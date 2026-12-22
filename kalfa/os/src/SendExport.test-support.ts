@@ -4,6 +4,7 @@ import * as Identity from "@kalfa/identity/ledger";
 import type { PauseRequest } from "@kalfa/kernel";
 import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   Exit,
   Scope,
@@ -317,6 +318,25 @@ export const rig = Effect.fnUntraced(function* (
     reader,
     sender,
     settled,
+    /** The events of a look-up job, as every member of its room reads them. */
+    published: (to: To) =>
+      f.ledger
+        .transaction((tx) => ({
+          view: ProcessLedger.publications(tx, {
+            name: to.name,
+            id: to.id!,
+            owner: f.root,
+            program: lookUp,
+            // The rig starts jobs without a version.
+            version: undefined as never,
+          }),
+        }))
+        .pipe(
+          Effect.flatMap(({ view }) => view),
+          Effect.map(
+            Option.map(({ events, outputs }) => ({ events: events.map((e) => e.event), outputs })),
+          ),
+        ),
     place,
     begin,
     end,
