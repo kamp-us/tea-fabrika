@@ -38,7 +38,7 @@ Sketch of the direction, not a shipped flow or an API:
    [#2605](https://github.com/kamp-us/tea-fabrika/issues/2605) maps that cleanup. The standard-tools ruling came after
    ADR 1712. It records a tooling correction, not the cause of the whole architecture: the
    [side-by-side rewrite](https://github.com/kamp-us/tea-fabrika/blob/996c7f9449aeda07c080b0a077be8238ee0c3867/.kalfa/decisions/3519-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md) kept the daily tracker available, and the
-   [library/client split](../decisions/0045-fabrika-rebuilds-on-libfabrika.md) addressed repeated CLI calls and brittle
+   [library/client split](https://github.com/kamp-us/tea-fabrika/blob/dc2143ffa8e2481efa8d882e0d82360c844724e2/.kalfa/decisions/0045-fabrika-rebuilds-on-libfabrika.md) addressed repeated CLI calls and brittle
    exit-code handling.
 4. **Kalfa is the reusable layer, not a renamed factory.**
    [ADR 1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md) chooses small Effect libraries, one domain
@@ -57,8 +57,11 @@ Sketch of the direction, not a shipped flow or an API:
    [the first bot job or board feed](https://github.com/kamp-us/tea-fabrika/issues/2659). Real repo work is how the app
    is meant to prove the libraries' boundaries, not a claim that the whole migration has been proved.
 
-**Keep the versions straight.** Today's `packages/`, `programs/` and `apps/` keep running, with `tsh`.
-[New Fabrika](../../fabrika/AGENTS.md) grows in `next/`, with `fabsh` and a client on `libfabrika`; read today's code and
+**Keep the versions straight.** This paragraph describes the former setup. See the [retirement notes](../../README.md#retired-app-and-pipeline)
+for both source trees and the routes into current work.
+
+Today's `packages/`, `programs/` and `apps/` keep running, with `tsh`.
+[New Fabrika](https://github.com/kamp-us/tea-fabrika/blob/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/AGENTS.md) grows in `next/`, with `fabsh` and a client on `libfabrika`; read today's code and
 tests as evidence, not code to copy across. [`fabrikalfa/`](../../fabrikalfa/GLOSSARY.md) is neither generation. A
 search can find all three and several parked versions of the same idea.
 

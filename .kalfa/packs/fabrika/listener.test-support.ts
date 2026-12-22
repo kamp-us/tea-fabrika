@@ -1,5 +1,7 @@
 // What the listener's laws share: the generators the plan names ((s) subjects, (i) intervals, (a) answers), times as `Utc`, recording
 // ports, which note every timer, read and event `step` asks for and hand out refs of their own, and the real program on one memory journal.
+import { createHash } from "node:crypto";
+
 import { Journal, Process, Program, Tool } from "@kalfa/program";
 import { Arbitrary, DateTime, Duration, Effect, Layer, Result, Schema, Stream } from "effect";
 
@@ -130,6 +132,13 @@ export const canonical = (value: Schema.Json): string =>
       : one,
   );
 
+/** The hash a host sends beside an answer: the same for equal answers, whatever their key order. The laws' own, not the app's. */
+export const hashOf = (value: Schema.Json): string =>
+  createHash("sha256").update(canonical(value)).digest("hex");
+
+/** How many UTF-8 bytes a value's JSON is. */
+export const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
 /** A drawn answer: any JSON, or an object of a few keys, so reordering it changes its text. */
 export const answers: Arbitrary.Arbitrary<Schema.Json> = Arbitrary.all({
   any: Arbitrary.schema(Schema.Json),
@@ -151,15 +160,15 @@ export type Call =
   /** One ask to have the host send its failed deliveries again. */
   | { readonly _tag: "redeliver" };
 
-/** Ports that note each call and hand out refs `r1`, `r2`, ... */
-export const recording = () => {
+/** Ports that note each call and hand out refs `r1`, `r2`, ..., or the ones `refOf` names. */
+export const recording = (refOf = (n: number) => `r${n}`) => {
   const calls: Array<Call> = [];
   let next = 0;
   const ports: Ports<never> = {
     arm: (due) =>
       Effect.sync(() => {
         next += 1;
-        const ref = Process.Ref.make(`r${next}`);
+        const ref = Process.Ref.make(refOf(next));
         calls.push({ _tag: "arm", at: DateTime.toEpochMillis(due), ref });
         return ref;
       }),
@@ -194,9 +203,9 @@ export const only = <T extends Call["_tag"]>(calls: ReadonlyArray<Call>, tag: T)
 export const id = (text: string): WatchId => Program.DeliveryId.make(text);
 
 /** A listener started at the epoch on recording ports, and a way to feed it messages. */
-export const started = (bounds: Limits) =>
+export const started = (bounds: Limits, refOf?: (n: number) => string) =>
   Effect.gen(function* () {
-    const recorder = recording();
+    const recorder = recording(refOf);
     let model: Listening = yield* listener.start(recorder.ports.arm, bounds, listener.empty, at(0));
     const send = (...msgs: ReadonlyArray<Heard>) =>
       Effect.gen(function* () {
@@ -236,6 +245,7 @@ export const answer = (
   _tag: "Answered",
   read,
   answer: value,
+  hash: hashOf(value),
   step,
   now: at(now),
 });
@@ -287,6 +297,31 @@ export const readOf = (stepId: string, watch: WatchId): ReadId => ({
 
 /** The ids of the live watches. */
 export const everyWatchOf = (model: Listening) => Object.keys(model.watches).map(id);
+
+/** What a refused request is told: the reason, the shortest interval and the most watches as values, and the reason in words with its limit. */
+export const refusal = (
+  watch: WatchId,
+  reason: "interval" | "repository" | "full",
+  minimum: Duration.Duration,
+): Event => {
+  const seconds = Duration.toSeconds(minimum);
+  const shortest = [
+    ...(seconds >= 60 ? [`${Math.floor(seconds / 60)}m`] : []),
+    ...(seconds % 60 > 0 ? [`${seconds % 60}s`] : []),
+  ].join(" ");
+  return {
+    _tag: "refused",
+    watch,
+    reason,
+    minimum,
+    most: 30,
+    why: {
+      interval: `The shortest interval this listener allows is ${shortest}.`,
+      repository: `This listener watches ${REPO} only.`,
+      full: "This repository's listener already has 30 watches, the most it keeps. Cancel one you no longer need, and ask again once its last read has ended.",
+    }[reason],
+  };
+};
 
 /** The events among the calls, in order. */
 export const emitted = (calls: ReadonlyArray<Call>) =>
@@ -500,7 +535,7 @@ export const deliveredOf = (id: string, data: Delivered) =>
 /** The host's answer to one read. */
 export const replyOf = (call: Asked, value: Schema.Json) => ({
   _tag: "@read" as const,
-  data: Tool.succeed(call.token, { read: call.read, answer: value }),
+  data: Tool.succeed(call.token, { read: call.read, answer: value, hash: hashOf(value) }),
 });
 
 /** The distinct reads asked, by token: a read sent again after a restart keeps its token. */

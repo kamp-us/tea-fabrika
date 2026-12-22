@@ -148,7 +148,7 @@ time, starts a fresh **child** then and watches it. The program it starts does n
 reading that nobody types. Not a timer: a timer is one message at a set time, which a schedule is built on. Designed,
 not built yet.
 _Avoid_: Cron job, trigger (as a noun for the schedule; as the name of its input it is right), alarm, timer;
-`Program.schedule` (a wrapper that was never built), scheduled job, `ScheduledJob` (fabrika/'s today's names)
+`Program.schedule` (a wrapper that was never built), scheduled job, `ScheduledJob` (the retired app's names)
 
 **Skipped**:
 A due time of a **schedule** that passed while the last **child** was still running. No child starts for it.
@@ -209,7 +209,7 @@ _Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 A tool whose answer comes later, as a message to the program, such as a build's verdict. Until the
 answer arrives, the hand-off is sent again on each wake. A hand-off failure the tool lists as an
 error is the answer; any other failure is tried again. The work may be done anywhere, on another computer too.
-_Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (fabrika/'s today's names for one call and its
+_Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (the retired app's names for one call and its
 record)
 
 **Token** (a deferred tool's):
@@ -237,7 +237,7 @@ _Avoid_: Address, handle, key; registered name (OTP's: an OTP name is registered
 **Pid**:
 The id of one life of a process, from its start to its exit. A restart under the same process name
 is a new pid.
-_Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (fabrika/'s today's names)
+_Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (the retired app's names)
 
 **Id**:
 The UUID assigned before init at a fresh start, kept across restarts and never used again. A pid is
@@ -250,7 +250,7 @@ last step successfully without being asked to stop ends with `normal`. A defect'
 names the error's class, never its message. A monitor or a link on a name with no live process is
 answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
 `taken_over` reaches no link and no monitor.
-_Avoid_: Exit code, status, cause; `crashed` and `kill` (fabrika/'s today's names for `defect` and `killed`)
+_Avoid_: Exit code, status, cause; `crashed` and `kill` (the retired app's names for `defect` and `killed`)
 
 **Exit signal**:
 What one process sends to end another: `shutdown` asks it to stop, `kill` stops it at once.
@@ -357,7 +357,7 @@ _Avoid_: Pending restart, backoff
 Handing one **message** to one **process**, in order from the same caller, as in OTP's `send`. The installed runner
 keeps the target **id** from the first lookup even if the **process name** changes hands.
 A send refused for lack of permission stays refused, so using newly granted access takes a fresh send.
-_Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (fabrika/'s today's names)
+_Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (the retired app's names)
 
 **Send id**:
 The local id the issuing **process** pairs with its own stable **id** to identify one **send**
@@ -396,7 +396,7 @@ _Avoid_: Pending send, retry, waiting press
 **Registry**:
 The list of live processes, each name with its id, pid, computer and program. On the Ledger every
 computer reads the same facts streams. Older hosted entries can lack an id.
-_Avoid_: Directory, process table, lookup; `ProcessManager` (fabrika/'s today's name)
+_Avoid_: Directory, process table, lookup; `ProcessManager` (the retired app's name)
 
 **Computer**:
 Anything that runs processes and keeps their journals, such as one browser tab, one Mac or one server. A computer can
@@ -487,7 +487,7 @@ The Ledger stream that holds the messages sent to one process name, `inbox/<proc
 runner admits an addressed message only for the exact **id** while it is live or owed a restart. A process reads
 its own messages in order. It skips mail for another id and anything before its first ready entry.
 _Avoid_: Mailbox (OTP's is in memory and dies with its pid; this one is kept, per name), queue, topic; inbox alone for
-a process's feed; `Mailbox`, inbox (fabrika/'s today's names)
+a process's feed; `Mailbox`, inbox (the retired app's names)
 
 **Feed**:
 Inside one process, the one-message queue its lives take from in turn: its input, pulled only when a
@@ -519,12 +519,12 @@ _Avoid_: SentAt, timestamp, created at
 **Quota**:
 The most writes and storage a program's processes may use on the Ledger. A write past it is refused by an admission
 (Ledger), so it is refused inside the append and never kept.
-_Avoid_: Budget, allowance, cap; `Quotas` and `Exceeded` (fabrika/'s today's names)
+_Avoid_: Budget, allowance, cap; `Quotas` and `Exceeded` (the retired app's names)
 
 **Recovery reserve**:
 Room kept back for recovery's own writes, apart from a program's quota, so a program that has used up its quota can
 still be recovered.
-_Avoid_: Recovery budget, headroom; `RecoveryReserveExhausted` (fabrika/'s today's name for running out of it)
+_Avoid_: Recovery budget, headroom; `RecoveryReserveExhausted` (the retired app's name for running out of it)
 
 **Runner**:
 The part of kalfa that runs one **computer**'s **processes** on its **platform**. The Node.js runner runs a project or personal computer. The Cloudflare runner runs a hosted computer.

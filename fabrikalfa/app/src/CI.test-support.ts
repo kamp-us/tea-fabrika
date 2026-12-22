@@ -153,7 +153,7 @@ export const prepare = Effect.fnUntraced(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   initial: boolean,
   poll: Duration.Duration,
-  optional = false,
+  uncounted: Build.JobName | false = false,
   why = 8192,
 ) {
   const { caller, alternate } = yield* mounted(file, pack, initial);
@@ -163,8 +163,8 @@ export const prepare = Effect.fnUntraced(function* (
     ...values,
     classes: [Build.PriorityClass.make("normal")],
     jobs: [
-      { name: jobs[0], counts: true },
-      { name: jobs[1], counts: !optional },
+      { name: jobs[0], counts: jobs[0] !== uncounted },
+      { name: jobs[1], counts: jobs[1] !== uncounted },
     ],
   };
   const selected = yield* Effect.scoped(

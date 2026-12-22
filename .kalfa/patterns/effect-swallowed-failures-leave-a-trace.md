@@ -1,9 +1,11 @@
 ---
-where: "fabrika/"
+where: "Effect cleanup and best-effort work"
 when: "Reaching for `Effect.ignore`, a catch-all, or a finalizer"
 ---
 
 # A failure we swallow still leaves a trace
+
+The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 sequenceDiagram
@@ -71,10 +73,10 @@ carry content.
 
 ## Where it applies
 
-Every place in `fabrika/` that catches a failure and goes on. Stops at a failure the caller must see:
+Use it where a service catches a failure and goes on. Stops at a failure the caller must see:
 that one propagates, typed ([errors keep their cause](./effect-errors-keep-their-cause.md)).
 
-## Today's code breaks this
+## Findings in the retired tree
 
 Ticket 444 sweeps it. On main `d48cb774`, in `fabrika/` product code: 7 bare `Effect.ignore` in 4 files
 (`fabrika/packages/libfabrika/src/node/dev/dev.ts:208`, `:237`, `:318`, `:319`, `runtime/Runner.ts:682`,
@@ -89,7 +91,7 @@ nothing anywhere says so.
 
 ## Holds it
 
-- Lint, on: `fabrika/effect-functions` in `fabrika/` (`.oxlintrc.json:347`) holds the span names.
+- In the retired tree, the lint rule `fabrika/effect-functions` in `fabrika/` (`.oxlintrc.json:347`) holds the span names.
 - Effect diagnostics: `catchToIgnore` (5 hits, 0 false alarms) rewrites `catch(() => Effect.void)` to
   `Effect.ignore`, which is the shape, not the record; ticket 438. Nothing built in flags a bare
   `Effect.ignore`.
