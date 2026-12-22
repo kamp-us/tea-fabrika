@@ -15,6 +15,8 @@ const paid = { actions: ["turn"], description: "Start a paid turn." };
 const questionOf = (reply: { readonly question?: Shown | undefined } | object) =>
   "question" in reply ? (reply.question as Shown | undefined) : undefined;
 type Shown = { readonly id: string; readonly details: readonly string[] };
+const questionsOf = (reply: object) =>
+  "questions" in reply ? (reply.questions as readonly Shown[]) : [];
 const between = (minimum: number, maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 
@@ -349,6 +351,73 @@ const probe = Program.make("probe", {
     fine: Schema.Struct({ commit: Schema.String }),
   },
 });
+it.effect.prop(
+  "Q5 a payer hears the notes only for the step they go to, and held messages are told with the paid turns they start",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const asked: unknown[] = [];
+      const book = costs({ payer: "ada", amount: 20 });
+      const file =
+        asks
+          .replace("build as builder", "build as builder\nbuild as second")
+          .replace(
+            "@checks: failed -> ? -> @builder.fix",
+            "@checks: failed -> ? -> @builder.fix\n@checks: failed -> @builder.fix { notes: notes }",
+          ) + "\n@builder: pushed -> @second.fix { notes: commit }\n@second: pushed -> changed";
+      // The same steps, also with the input that takes the answer one script further down.
+      const inner = file.replace("@checks: failed -> ? -> @builder.fix\n", "");
+      const f = yield* answers(draw, {
+        files: draw.order
+          ? { land: file }
+          : {
+              land: inner,
+              outer: around(
+                asks,
+                "? -> @child.fix\n@checks: failed -> @child.fix { notes: notes }",
+              ),
+            },
+        start: draw.order ? "land" : "outer",
+        work: paid,
+        authority: () => ({
+          ...book.authority(),
+          cost: (_step, _input, data) => {
+            asked.push(data);
+            return { payer: "ada", amount: 20 };
+          },
+        }),
+      });
+      const { ada, to } = f;
+      const [line, step, at] = draw.order ? ["@t7 fix", "builder", 2] : ["@t7 repair", "child", 1];
+      const say = line + ' --notes "rename the flag"';
+      yield* f.report(to, at, "failed", "c4");
+      asked.length = 0;
+      const first = yield* ada.question(say);
+      expect(asked).toEqual([{ notes: "rename the flag" }, undefined]);
+      const turns = "It may start another paid turn.";
+      expect(first.details.at(-1)).toBe(
+        `Then ${step} also gets 1 held message: checks failed. ${turns}`,
+      );
+      yield* f.report(to, at, "failed", "c5");
+      const both = questionsOf(yield* ada.ask(say));
+      const open = `another question about ${line} is still open.`;
+      expect(both.map((q) => q.details.at(-1))).toEqual([
+        `2 held messages stay: ${open}`,
+        `2 held messages stay: ${open}`,
+      ]);
+      // An answer that is saved closes its question, before its job takes it.
+      yield* f.close;
+      expect((yield* ada.answer(say, both[0]!.id))._tag).toBe("accepted");
+      expect((yield* ada.question(say)).details.at(-1)).toBe(
+        `Then ${step} also gets 2 held messages: checks failed, checks failed. ${turns}`,
+      );
+      yield* f.reopen;
+      yield* f.quiet;
+      expect(f.calls[0]).toBe("rename the flag");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "Q5 the question shows how many tries its answer has left, and says so when nobody can know",
   { ...draws, spent: between(0, 3) },
