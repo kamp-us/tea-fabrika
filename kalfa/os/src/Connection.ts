@@ -181,13 +181,17 @@ export const connect = Effect.fnUntraced(
     // Drop that exact reply before the next request goes out.
     let owed: typeof Exchange.Type | undefined;
     const receive = Effect.fnUntraced(function* ({ ref, op }: typeof Exchange.Type) {
-      const reply = yield* Queue.take(replies);
-      owed = undefined;
+      yield* Queue.peek(replies);
+      // Take the reply and clear the debt in one step, so no interrupt lands between.
+      const reply = yield* Effect.suspend(() => {
+        owed = undefined;
+        return Queue.takeUnsafe(replies)!;
+      });
       if (reply.ref !== ref || !Equal.equals(reply.op, evidence(op))) return yield* trust();
       return reply.outcome;
     });
     const request = Effect.fnUntraced(
-      function* (value: Operation, canceled = () => false) {
+      function* (value: Operation, canceled?: Deferred.Deferred<void>) {
         const op = yield* Schema.decodeUnknownEffect(
           Operation,
           strict,
@@ -195,9 +199,12 @@ export const connect = Effect.fnUntraced(
         const ref = crypto.randomUUID();
         const frame = yield* encode(format, "call", { ref, op }).pipe(Effect.mapError(access));
         const attempt = Effect.gen(function* () {
-          if (owed) yield* receive(owed);
-          if (canceled()) return yield* temporary();
+          if (owed) {
+            const settled = Effect.asVoid(receive(owed));
+            yield* canceled ? Effect.raceFirst(settled, Deferred.await(canceled)) : settled;
+          }
           if (yield* Deferred.isDone(cut)) return yield* temporary();
+          if (canceled && (yield* Deferred.isDone(canceled))) return yield* temporary();
           yield* writer.write(frame).pipe(
             Effect.mapError(classify),
             Effect.onInterrupt(() => Deferred.fail(cut, temporary())),
@@ -220,16 +227,12 @@ export const connect = Effect.fnUntraced(
       if (value._tag !== "exportRoom") return yield* permit.withPermit(request(value));
       // A canceled export can leave the prompt open. Skip it if not yet sent.
       // Once sent, drain its matching reply under the connection's permit.
-      let abandoned = false;
-      return yield* request(value, () => abandoned).pipe(
+      const canceled = yield* Deferred.make<void>();
+      return yield* request(value, canceled).pipe(
         permit.withPermit,
         Effect.forkIn(scope),
         Effect.flatMap(Fiber.join),
-        Effect.onInterrupt(() =>
-          Effect.sync(() => {
-            abandoned = true;
-          }),
-        ),
+        Effect.onInterrupt(() => Deferred.succeed(canceled, undefined)),
       );
     });
     const submit = Effect.fnUntraced(function* (request: Submission) {
