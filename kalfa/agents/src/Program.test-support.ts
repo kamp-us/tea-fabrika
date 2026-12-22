@@ -80,7 +80,7 @@ export const homeOf = (caller: Home["caller"], room: Home["room"] = roomed): Hom
   root: Process.Id.make(caller.pid),
   room,
 });
-export const roomed: Home["room"] = (agent) => Effect.succeed("room-of-" + agent);
+const roomed: Home["room"] = (agent) => Effect.succeed("room-of-" + agent);
 export const root = { name: "root", pid: Process.Pid.make("6f1d8a52-9f0c-4e1b-8a53-1c1f7f2f9a01") };
 const top = homeOf(root);
 export const calls = (who = first, home = top) =>

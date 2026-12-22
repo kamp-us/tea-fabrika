@@ -27,12 +27,13 @@ it.effect.prop(
     Effect.gen(function* () {
       for (const ending of ["stop", "kill"] as const)
         yield* Effect.gen(function* () {
-          const { request, process, address, human } = yield* setup(draw);
+          const { request, process, members, address, human } = yield* setup(draw);
           const log: Call[] = [];
           const home = homeOf(caller, (agent) =>
             Effect.gen(function* () {
               // Only an agent that has joined is asked about, and nothing about its person or name is said.
-              expect((yield* view).agentsFor(human)).toMatchObject([{ id: agent }]);
+              const project = Option.getOrThrow(yield* Effect.orDie(members.view));
+              expect(project.agentsFor(human)).toMatchObject([{ id: agent }]);
               log.push(["room", agent]);
               return "room-of-" + agent;
             }),
