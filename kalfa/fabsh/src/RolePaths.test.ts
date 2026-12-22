@@ -390,6 +390,28 @@ listener with { a: @r, b: @${b} } as l
   success(checkPaths(paths, { bindings: pair(false) }));
   expect(refusal(checkPaths(paths, { bindings: pair(true) })).code).toBe("cycle");
   expect(refusal(inspectScript(host("x"))).code).toBe("cycle");
+  // A saved count two roles away belongs to the process the earlier step was given.
+  const capped = nested(
+    script(
+      "capped",
+      `from . use worker, sink
+worker as w
+sink as s
+@w: edited -> edited
+@w: edited -> @s.edit { notes: commit } max 3 then -> seen`,
+      [pick(worker), pick(sink)],
+    ),
+  );
+  const limited = {
+    ...host("y"),
+    actors: new Map([
+      ["x", capped],
+      ["y", pick(worker)],
+    ]),
+  };
+  const counts = [{ path: [1, 0, 0], line: 1, remaining: 1 }];
+  const { worstCase } = success(checkPaths(success(inspectScript(limited)).paths, { counts }));
+  expect(worstCase).toEqual({ _tag: "known", rounds: 1 });
 });
 it("joint the total counts the process `with` chose, not the project's", () => {
   const caller = (name: string, count: number) =>
