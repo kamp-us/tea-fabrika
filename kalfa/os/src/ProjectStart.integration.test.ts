@@ -96,14 +96,14 @@ it.live.prop(
   depth,
 );
 
-// A guarded act of each kind: a timer set in `init` and set again by each timer, and a send in the timer's own step.
+// A guarded act of each kind: a timer set in `init` and set again by each timer, and a child it asks for in the timer's step.
 it.live.prop(
   "L14 property: a start file's process works on its timers after its start and after a reopen, and a room's copy beside it keeps its person's rules",
   { ...draws, copies: Arbitrary.schema(Schema.Literals([1, 2])) },
   ({ copies, ...draw }) =>
     Effect.gen(function* () {
       const own = {
-        what: "send",
+        what: "child",
         by: "timer",
         repeats: true,
         peer: Process.Name.make("peer"),
@@ -131,11 +131,11 @@ it.live.prop(
       /** What this process answered its own timers since the last look. */
       const answers = (id: typeof Process.Id.Type, from: number) =>
         f.seen.own.filter((_, i) => i >= from && f.seen.by[i] === id);
-      const acted = (id: typeof Process.Id.Type, from: number, what: string) =>
+      const acted = (id: typeof Process.Id.Type, from: number) =>
         Effect.gen(function* () {
           for (let left = 400; left > 0 && answers(id, from).length < 2; left--)
             yield* Effect.sleep(5);
-          expect(answers(id, from).slice(0, 2), what).toEqual([what, what]);
+          return answers(id, from).slice(0, 2);
         });
       let room: typeof Process.Id.Type | undefined;
       const ids: Array<typeof Process.Id.Type> = [];
@@ -153,8 +153,16 @@ it.live.prop(
             "the start answered",
           ).toEqual(lines.map(() => (n === 0 ? "started" : "running")));
           const started = reports!.slice(1).map((r) => r.actual!.id);
+          if (n === 0) ids.push(...started);
+          expect(started).toEqual(ids);
+          // Nobody stands behind the start file's process, so it gets no child, also when the copy's child has the name.
+          for (const id of ids) {
+            const own = yield* acted(id, from);
+            expect(own, "its own timers").toHaveLength(2);
+            expect(own).not.toContain('"started"');
+            if (n === 0) expect(own[0]).toBe('"not_started"');
+          }
           if (n === 0) {
-            ids.push(...started);
             const prompt = yield* p.fabsh({ packs: f.packs }).prompt("/public");
             status(yield* prompt.line("from /packs/sample use ci"), "local");
             status(yield* prompt.line("ci as job", delivery("job")), "accepted");
@@ -163,10 +171,10 @@ it.live.prop(
             if (step?.result._tag !== "started") return yield* Effect.die(step);
             room = step.result.to.id;
           }
-          expect(started).toEqual(ids);
-          // Nobody stands behind the start file's process, so its send is refused; the person's copy may send.
-          for (const id of ids) yield* acted(id, from, "failed");
-          yield* acted(room!, from, "null");
+          // The person's copy gets one, once.
+          const copy = yield* acted(room!, from);
+          expect(copy).toHaveLength(2);
+          if (n === 0) expect(copy[0]).toBe('"started"');
         }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,

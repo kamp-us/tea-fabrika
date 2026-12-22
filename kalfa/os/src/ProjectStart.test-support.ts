@@ -341,7 +341,7 @@ export const lab = Effect.fnUntraced(function* (
             ? { ...provider(bound.id, contract.role), contract }
             : undefined;
         },
-        registry: ({ runner, services: chosen }) =>
+        registry: ({ runner, services: chosen, starts }) =>
           (unguarded
             ? ProcessLedger.recoverOn(runner, {
                 place: f.computer,
@@ -352,7 +352,7 @@ export const lab = Effect.fnUntraced(function* (
                 ]),
                 root,
               })
-            : rooms.recover(caller.p.sendFrom, caller.p.scripts, runner)
+            : rooms.recover(caller.p.sendFrom, caller.p.scripts, { runner, starts })
           ).pipe(Effect.provideContext(Context.merge(services, chosen))),
       },
     );
