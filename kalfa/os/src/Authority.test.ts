@@ -19,17 +19,17 @@ import { limit, makeAuthority } from "./Authority.ts";
 
 // Made by openssl 3.0.13 from the lines `limitedFields("mini.local")` of the Mac test in ticket 4199.
 const fixture = `-----BEGIN CERTIFICATE-----
-MIIB7zCCAZagAwIBAgIUFThfchygSV9y8dpTsryW/ebMfUgwCgYIKoZIzj0EAwIw
-IDEeMBwGA1UEAwwVS2FsZmEgcHJvamVjdCBleGFtcGxlMCAXDTI2MTIyMjE4NDYx
-NVoYDzIxMjYxMTI4MTg0NjE1WjAgMR4wHAYDVQQDDBVLYWxmYSBwcm9qZWN0IGV4
-YW1wbGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARdbgHXcOOBXi+fBdxHlTgG
-K2BO5euBHXqcAbX6i7tUU0JZ5fewTUNEu1zpC+WftpKe3rpGxP506RGfKJ3adVJ6
+MIIB8DCCAZagAwIBAgIUVvpjBoUbRsCi8ajVYdaobHGeDxgwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAxMVS2FsZmEgcHJvamVjdCBleGFtcGxlMCAXDTI2MTIyMjIxMjIx
+NloYDzIxMjYxMTI4MjEyMjE2WjAgMR4wHAYDVQQDExVLYWxmYSBwcm9qZWN0IGV4
+YW1wbGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASlsPI4bqlkdPywb1qY+v98
+cyDJl1gd+xrRDbF0CUL0x98odpQJz9agOPYbLjpKxB7cyiN/zDSrUMao1wZwHhlV
 o4GrMIGoMBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYDVR0PAQH/BAQDAgEGMBMGA1Ud
-JQQMMAoGCCsGAQUFBwMBMB0GA1UdDgQWBBQbT6T6kWzB527LdmYTj2zMKmHA/zBO
+JQQMMAoGCCsGAQUFBwMBMB0GA1UdDgQWBBQqGBU8GOPez6awJ90Vsr3KsyCBVDBO
 BgNVHR4BAf8ERDBCoA4wDIIKbWluaS5sb2NhbKEwMAqHCAAAAAAAAAAAMCKHIAAA
-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAoGCCqGSM49BAMCA0cAMEQC
-IAVZBmBDidQzz0ls8e9qwZY9uoRn6cAQZYPMdbJoXxi5AiAVH3GfZvxzEctj8wCl
-wCrBo3e8TLV0Bg+5GC9EVqs9tg==
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAoGCCqGSM49BAMCA0gAMEUC
+IQClgQIjSHifORRD+Yr7RwJG1QkFysG5yzaz9lry9xsKuAIgF546W6BzRP1nocZp
+kjSNqo+IaZVJS/D+DfUtjiQuSmQ=
 -----END CERTIFICATE-----
 `;
 const project = "7c0c8a5e-6a5e-4a37-9a51-a2d35e3f0b11";
@@ -117,14 +117,14 @@ it.effect.prop(
       const { cert } = await makeAuthority({ project, hostname, expires: Date.now() + weeks });
       const read = async (subject: Parameters<typeof remade>[3], issuer = subject) =>
         limit(await remade(cert, hostname, undefined, subject, issuer), { project, hostname });
-      const text = (utf8String: string) => [{ utf8String }];
+      const text = (value: string) => [value];
       const name = "Kalfa project " + project;
       expect(await read([{ CN: text(name) }])).toBe("exact");
       const others: Record<string, Parameters<typeof remade>[3]> = {
         "another common name": [{ CN: text(word) }],
         "more in the common name": [{ CN: text(name + word) }],
         "another spelling": [{ CN: text(name.toUpperCase()) }],
-        "another kind of text": [{ CN: [{ printableString: name }] }],
+        "another kind of text": [{ CN: [{ utf8String: name }] }],
         "a part before": [{ O: text(word) }, { CN: text(name) }],
         "a part after": [{ CN: text(name) }, { OU: text(word) }],
         "a part beside": [{ CN: text(name), O: text(word) }],

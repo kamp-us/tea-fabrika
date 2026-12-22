@@ -30,6 +30,7 @@ const lines = (host: string) => `[req]
 distinguished_name=dn
 x509_extensions=ext
 prompt=no
+string_mask=default
 [dn]
 CN=Kalfa project p
 [ext]
