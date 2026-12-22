@@ -5,13 +5,13 @@ import { CodeHost } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, LedgerMiddleware } from "@kalfa/ledger";
+import { EntryId, LedgerMiddleware, type StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Layer, Schema } from "effect";
+import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 
 import {
   computer,
@@ -44,6 +44,37 @@ export const failed: Effect.Effect<never, SendFailed> = Effect.suspend(() =>
   Effect.fail(new SendFailed({ reason: "unavailable" })),
 );
 
+/** What a law puts around the listener's check of a delivery: `call` around the whole check, `read` around the check's read of the Ledger. */
+export interface Checking {
+  readonly call: (check: Effect.Effect<boolean>) => Effect.Effect<boolean>;
+  readonly read: Effect.Effect<void, StorageFailed>;
+}
+
+/** Who gives the listener its services: an app of today, or a host written before deliveries, which has no `root` or gives the Reader alone. */
+export type Giving = "an app" | "a host with no root" | "a host with the Reader alone";
+
+/** Whether a read of the Ledger is the check's own, so a law's fault reaches no other read. */
+const Checks = Context.Reference<boolean>("t3520/Checks", { defaultValue: () => false });
+
+/**
+ * The script door the project host gives its installer, by its key: the one door that sends as another issuer than the project
+ * host, a flow, through the host's own checks. A law forges with it what a script of a member's would send.
+ */
+class ScriptDoor extends Context.Service<
+  ScriptDoor,
+  {
+    readonly dispatch: (
+      issuer: typeof Process.Id.Type,
+      action: {
+        readonly to: typeof ProcessLedger.Addressed.fields.to.Type;
+        readonly local: Program.DeliveryId;
+        readonly message: Schema.Json;
+        readonly metadata: Program.Metadata;
+      },
+    ) => Effect.Effect<void>;
+  }
+>()("@kalfa/os/ScriptHost") {}
+
 /** Asks until there is a value, on the live clock. The law's own time limit ends a wait for what never comes. */
 export const until = <A, E, R>(
   ask: Effect.Effect<A | undefined, E, R>,
@@ -69,7 +100,11 @@ const Shown = Schema.Struct({
 
 const Event = Schema.Struct({
   name: Schema.String,
-  data: Schema.Struct({ watch: Schema.String, answer: Schema.optionalKey(Schema.Json) }),
+  data: Schema.Struct({
+    watch: Schema.String,
+    answer: Schema.optionalKey(Schema.Json),
+    account: Schema.optionalKey(Schema.Json),
+  }),
 });
 
 /** A project file with the pack in it, and a local code host that outlives every opening of it. */
@@ -77,7 +112,7 @@ export const scene = Effect.fnUntraced(function* (
   file: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
 ) {
-  const { caller } = yield* mounted(file, pack, true);
+  const { caller, device } = yield* mounted(file, pack, true);
   const senders = [caller] as const;
   const local = yield* localHost;
   const host = gated(local.host);
@@ -107,14 +142,18 @@ export const scene = Effect.fnUntraced(function* (
   const open = Effect.fnUntraced(function* (
     answering: Answering = (call) => call,
     other?: "name" | "version",
+    checking: Checking = { call: (check) => check, read: Effect.void },
+    giving: Giving = "an app",
   ) {
     const selected = yield* install(other);
     const { program, version } = selected;
     const offers: Offer[] = [];
     const asked: Asked[] = [];
     const binds: string[] = [];
+    const checks: Array<boolean | "died"> = [];
+    let scripts: ScriptDoor["Service"] | undefined;
     let reader: listener.Reader["Service"] | undefined;
-    let trusted: Node.ProjectHost | undefined;
+    let trusted: Node.RootedHost | undefined;
     const runner = yield* Node.openWith(
       {
         file,
@@ -122,6 +161,7 @@ export const scene = Effect.fnUntraced(function* (
         programs: [program],
         versions: new Map([[program, version]]),
         senders,
+        authorityHome: file + "-authorities",
       },
       (opened) => {
         trusted = opened;
@@ -140,25 +180,53 @@ export const scene = Effect.fnUntraced(function* (
               }),
           }));
         };
-        return selected.services({ ...opened, bind }).pipe(
+        const ledger: Node.ProjectHost["ledger"] = {
+          ...opened.ledger,
+          transaction: (step) =>
+            Effect.flatMap(Checks, (own) =>
+              Effect.andThen(own ? checking.read : Effect.void, opened.ledger.transaction(step)),
+            ),
+        };
+        return Effect.serviceOption(ScriptDoor).pipe(
+          Effect.tap((door) => Effect.sync(() => void (scripts = Option.getOrUndefined(door)))),
+          Effect.andThen(
+            selected.services(
+              giving === "a host with no root" ? { ledger, bind } : { ...opened, ledger, bind },
+            ),
+          ),
           Effect.provideService(CodeHost.CodeHost, host.service),
           Effect.map((services) => {
             const real = Context.get(services, listener.Reader);
+            const { contract, origin } = real;
             reader = real;
+            const call: typeof real.call = (input) =>
+              Effect.suspend(() => {
+                asked.push(input);
+                return real.call(input);
+              });
+            // (what the installer gave goes on as it is: a law of a delivery fails if there was no origin)
+            if (origin === undefined || giving === "a host with the Reader alone") {
+              return Context.make(listener.Reader, { contract, call });
+            }
             return Context.make(listener.Reader, {
-              ...real,
-              call: (input) =>
-                Effect.suspend(() => {
-                  asked.push(input);
-                  return real.call(input);
-                }),
+              contract,
+              call,
+              origin: {
+                ...origin,
+                call: (input) =>
+                  checking.call(origin.call(input).pipe(Effect.provideService(Checks, true))).pipe(
+                    Effect.tap((real) => Effect.sync(() => void checks.push(real))),
+                    Effect.tapDefect(() => Effect.sync(() => void checks.push("died"))),
+                  ),
+              },
             });
           }),
         );
       },
     );
-    if (!trusted || !reader) return yield* Effect.die("installer missing");
-    const { ledger } = trusted;
+    if (!trusted || !reader || !scripts) return yield* Effect.die("installer missing");
+    const { ledger, root } = trusted;
+    const { dispatch } = scripts;
     const provider = reader;
     const seen = publicationsOf(ledger, program, version);
 
@@ -257,7 +325,25 @@ export const scene = Effect.fnUntraced(function* (
       );
     });
 
-    return { offers, asked, binds, start, send, events, answered, told, due, event, hand, close };
+    return {
+      offers,
+      asked,
+      binds,
+      checks,
+      runner,
+      ledger,
+      root,
+      dispatch,
+      start,
+      send,
+      events,
+      answered,
+      told,
+      due,
+      event,
+      hand,
+      close,
+    };
   });
-  return { open, local, reads: host.reads, gate: host.gate };
+  return { open, local, reads: host.reads, gate: host.gate, door, senders, device, file };
 });

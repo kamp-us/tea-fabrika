@@ -14,6 +14,7 @@ import {
   put,
   putAlone,
   putOld,
+  putPermitted,
   putRequested,
   requestOf,
   scene,
@@ -414,7 +415,7 @@ it.effect.prop(
 // D10 of the plan for ticket 3912. Plant: drop the gate's lookup of the start's `Requested` (every miss kept); drop the ask's comparison, the
 // asker's or the digest's, one plant each (that miss kept).
 it.effect.prop(
-  "D10 a start is kept only with its own Requested: one that names no request, one whose request was never kept, and one whose Requested is of another ask, another asker or another digest are refused no_request and keep nothing",
+  "D10 a start of a request kept before permits is kept only with its own Requested: one that names no request, one whose request was never kept, and one whose Requested is of another ask, another asker or another digest are refused no_request and keep nothing",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -457,6 +458,103 @@ it.effect.prop(
           );
           const stream = Target.streamOf(start.target);
           expect(yield* putAlone(start, stream, world.build), each.label).toBe(each.expected);
+          expect(yield* entriesOf(stream), each.label).toHaveLength(
+            each.expected === "kept" ? 1 : 0,
+          );
+        }).pipe(Effect.provide(gated));
+      }
+    }),
+  runs,
+);
+
+// N8 of the plan for ticket 4079. Plants: drop the gate's lookup of the permit, then its ask's comparison, then its target's (that miss kept); ask a
+// permit of a row with no `sends` (its control refused).
+it.effect.prop(
+  "N8 a start of a request whose runs take a send permit is kept only with that request's permit, for the start's own ask and target; every miss is refused no_request and keeps nothing; the ask its Requested names does not matter, and a request kept before permits asks for none",
+  { drawn: scene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = worldOf(drawn);
+      const op = drawn.operation;
+      const [ask, another] = world.asks;
+      const own = { asker: world.asker, ask, ...requestOf(ask) };
+      const target = world.targetOf(op);
+      const elsewhereTarget = world.targetOf(op, { id: drawn.id + 1 });
+      const renamed = world.targetOf(op, { typed: elsewhere(drawn.repository) });
+      const cases: ReadonlyArray<{
+        readonly label: string;
+        readonly requested: Asked;
+        readonly sends?: "by_permit";
+        readonly permit?: readonly [Asked, Target.Target];
+        readonly expected: string;
+      }> = [
+        {
+          label: "control: its own permit",
+          requested: own,
+          sends: "by_permit",
+          permit: [own, target],
+          expected: "kept",
+        },
+        {
+          label: "a rerun's permit: the first ask kept the Requested",
+          requested: { ...own, ask: another },
+          sends: "by_permit",
+          permit: [own, target],
+          expected: "kept",
+        },
+        {
+          label: "the same repository id under another path",
+          requested: own,
+          sends: "by_permit",
+          permit: [own, renamed],
+          expected: "kept",
+        },
+        { label: "no permit", requested: own, sends: "by_permit", expected: "no_request" },
+        {
+          label: "the permit of another ask",
+          requested: own,
+          sends: "by_permit",
+          permit: [{ ...own, ask: another }, target],
+          expected: "no_request",
+        },
+        {
+          label: "a permit for another target",
+          requested: own,
+          sends: "by_permit",
+          permit: [own, elsewhereTarget],
+          expected: "no_request",
+        },
+        {
+          label: "another digest, with its own permit",
+          requested: { ...own, digest: requestOf(another).digest },
+          sends: "by_permit",
+          permit: [own, target],
+          expected: "no_request",
+        },
+        {
+          label: "another asker, with its own permit",
+          requested: { ...own, asker: world.other },
+          sends: "by_permit",
+          permit: [own, target],
+          expected: "no_request",
+        },
+        { label: "control: kept before permits", requested: own, expected: "kept" },
+        {
+          label: "kept before permits, another ask",
+          requested: { ...own, ask: another },
+          expected: "no_request",
+        },
+      ];
+      for (const each of cases) {
+        yield* Effect.gen(function* () {
+          expect(yield* grant(world.granted(ask, op), world.build)).toBe("kept");
+          expect(yield* putRequested(each.requested, own, undefined, each.sends)).toBe("kept");
+          if (each.permit !== undefined) expect(yield* putPermitted(...each.permit)).toBe("kept");
+          const stream = Target.streamOf(target);
+          expect(
+            yield* putAlone(world.start(ask, op, target), stream, world.build),
+            each.label,
+          ).toBe(each.expected);
           expect(yield* entriesOf(stream), each.label).toHaveLength(
             each.expected === "kept" ? 1 : 0,
           );

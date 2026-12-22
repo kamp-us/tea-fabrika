@@ -27,8 +27,7 @@
         "fabrika-program",
         "design",
         "fabrika-vitest",
-        "kalfa-config",
-        "kalfa-turbo-cache"
+        "kalfa-config"
       ],
       "pure": false
     },
@@ -122,6 +121,10 @@
       "imports": [],
       "pure": false
     },
+    "fabrikalfa-turbo-cache": {
+      "imports": ["kalfa-turbo-cache"],
+      "pure": false
+    },
     "fabrikalfa-app": {
       "imports": [
         "fabrika-pack",
@@ -174,7 +177,6 @@
     ".kalfa/packs/fabrika": "fabrika-pack",
     "fabrika/packages/fabrika-design": "design",
     "fabrika/apps/fabrika": "fabrika-app",
-    "fabrika/apps/turbo-cache": "fabrika-app",
     "fabrika/packages/libfabrika": "fabrika-library",
     "fabrika/packages/tuval": "fabrika-tuval",
     "fabrika/packages/vitest": "fabrika-vitest",
@@ -204,6 +206,7 @@
     "kalfa/telemetry": "kalfa-telemetry",
     "kalfa/turbo-cache": "kalfa-turbo-cache",
     "fabrikalfa/app": "fabrikalfa-app",
+    "fabrikalfa/turbo-cache": "fabrikalfa-turbo-cache",
     "kalfa/agents": "kalfa-agents",
     "kalfa/kernel": "kalfa-kernel",
     "kalfa/os": "kalfa-os"
