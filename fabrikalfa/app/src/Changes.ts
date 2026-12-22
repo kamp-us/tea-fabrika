@@ -63,6 +63,9 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       Context.add(ChangeHosts, yield* ChangeHosts),
     );
     const waiting = new Set<string>();
+    /** How each request ended whose asker has not been told yet. A new runner is handed them again, and finds the same answers. */
+    const ended = new Map<string, changerequest.Answer>();
+    const keyOf = (recipient: string | undefined, request: string) => `${recipient}/${request}`;
     /** The request as its sender saved it, with the process it was sent to. None when no later look can find it either. */
     const savedOf = Effect.fnUntraced(function* ({ id, message }: Input) {
       const recipient = yield* ProcessLedger.Recipient;
@@ -93,7 +96,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
     const publish = Effect.fnUntraced(function* (
       { args, id, change, message }: Input,
       { process, room }: { readonly process: typeof Process.Name.Type; readonly room: string },
-      { recipient, senders }: Effect.Success<ReturnType<PublishingHost["bind"]>>,
+      { recipient, senders }: Effect.Success<ReturnType<PublishingHost["asker"]>>,
     ) {
       if (args.repository !== repository) return refused("denied");
       if (!Schema.is(Ref.BranchName)(args.branch)) return refused("host");
@@ -128,20 +131,28 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       const { id, token } = input;
       const saved = yield* savedOf(input);
       if (!saved) return true;
-      const original = yield* host.bind(name, version, id, saved.message).pipe(
+      const request = [name, version, id, saved.message] as const;
+      const asker = yield* host.asker(...request).pipe(
         // The saved request does not fit its own sender, place or project. No later look can change that.
         Effect.catchIf(
           (error) => error.reason === "invalid",
           () => Effect.logWarning("a publish stops, its saved request does not hold"),
         ),
       );
-      if (!original) return true;
-      const answer = yield* publish(input, saved, original);
+      if (!asker) return true;
+      // The request goes to its end first, whoever may hear of it. For an asker who lost access that end takes no more writes.
+      const key = keyOf(asker.recipient, id);
+      const answer = ended.get(key) ?? (yield* publish(input, saved, asker));
+      ended.set(key, answer);
+      // Only an asker who still has access is answered. Until then this fails, and is tried again.
+      const original = yield* host.bind(...request);
       const reply = { _tag: "@published", data: Tool.succeed(token, { request: id, answer }) };
-      return yield* original.answer(
+      const told = yield* original.answer(
         token.id,
         yield* Schema.decodeUnknownEffect(Schema.Json)(reply),
       );
+      if (told) ended.delete(key);
+      return told;
     });
     const call = Effect.fnUntraced(function* (input: Input) {
       const key = input.token.id;
@@ -167,7 +178,16 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
         Effect.forkIn(scope),
       );
     });
-    return Context.make(changerequest.Publish, { contract: changerequest.publish, call });
+    return Context.make(changerequest.Publish, { contract: changerequest.publish, call }).pipe(
+      Context.add(changerequest.Outcome, {
+        contract: changerequest.outcome,
+        call: ({ request }) =>
+          Effect.map(
+            ProcessLedger.Recipient,
+            (recipient) => ended.get(keyOf(recipient, request)) ?? null,
+          ),
+      }),
+    );
   });
   return { program, version, services };
 });

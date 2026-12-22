@@ -872,6 +872,15 @@ for (const when of [
     depth,
   );
 
+type App = Effect.Success<ReturnType<Effect.Success<typeof scene>["open"]>>;
+/** Waits until the installer has looked again and again, so what is asserted after it is not only late. */
+const looked = Effect.fnUntraced(function* (app: App) {
+  const before = app.looks();
+  yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => app.looks() > before + 12 }).pipe(
+    Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no later look came") }),
+  );
+});
+
 /** Where a publish is when its sender loses access: nothing sent, a commit on its way, the change open but its reply lost, or all of it done. */
 for (const when of [
   "the first look",
@@ -925,7 +934,7 @@ for (const when of [
         yield* f.release;
         f.fail("none");
         expect(f.writes()).toBe(sent);
-        const next = Effect.fnUntraced(function* (app: Effect.Success<ReturnType<typeof f.open>>) {
+        const next = Effect.fnUntraced(function* (app: App) {
           const asker = { job: job + 2, turn: "turn2" };
           const commits = commitsOf("second", second);
           // While the host is read the writer is busy, and it may not know yet that a change is open. That ends by itself.
@@ -946,11 +955,9 @@ for (const when of [
             expect(identity).toEqual({ _tag: "stamped", senders: [f.caller] });
             expect(event).toMatchObject({ data: { ...asker, request: "n" + n } });
             if (event._tag === "event" && event.name === "pushed") return n;
-            expect(["busy", "none"].map((why) => ({ name: "refused", why }))).toContainEqual({
-              name: "name" in event ? event.name : event._tag,
-              why: Schema.decodeUnknownSync(Schema.Struct({ why: Schema.String }))(
-                "data" in event ? event.data : {},
-              ).why,
+            expect(event).toMatchObject({
+              name: "refused",
+              data: { why: expect.stringMatching(/^(?:busy|none)$/u) },
             });
             if (n === 30) expect(event, "still refused").toMatchObject({ name: "pushed" });
             yield* Effect.sleep(poll);
@@ -967,8 +974,7 @@ for (const when of [
         if (!reopens) return;
         // A later runner takes up the first request once more. It is over, and its sender is still gone.
         const app = yield* f.open("caller");
-        const before = app.looks();
-        yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => app.looks() > before + 12 });
+        yield* looked(app);
         expect(yield* app.events(process.target, 0)).toHaveLength(count);
         expect(f.writes()).toBe(writes);
       }).pipe(
@@ -994,13 +1000,6 @@ for (const when of ["the first look", "the answer"] as const)
         const reached = yield* Deferred.make<void>();
         const lost = yield* Deferred.make<void>();
         const loses = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(lost));
-        type App = Effect.Success<ReturnType<typeof f.open>>;
-        const looked = Effect.fnUntraced(function* (app: App) {
-          const before = app.looks();
-          yield* Effect.repeat(Effect.sleep("5 millis"), {
-            until: () => app.looks() > before + 12,
-          });
-        });
         const told = Effect.fnUntraced(function* (app: App, target: Parameters<App["events"]>[0]) {
           yield* app.team.reopen;
           const [change] = yield* f.changesOf(branch);

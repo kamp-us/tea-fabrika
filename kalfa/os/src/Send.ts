@@ -297,7 +297,9 @@ function decide(
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
   }
   if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
-  if (Result.isFailure(gate.check(to.room, "use"))) return refuse("denied");
+  if (Result.isFailure(gate.check(to.room, "use")))
+    // Use may come back, and the program still waits for this one answer. A saved refusal would stand for good.
+    return mode === "answer" ? Result.fail(failure("denied")) : refuse("denied");
   if (
     send.local.startsWith("timer:") ||
     !ProcessLedger.acceptsInput(
@@ -822,44 +824,12 @@ export function commands(
       return yield* failure("denied");
     return result;
   });
-  // A deferred use can wake without a Step. Recover the original receipt by
-  // registration and inbox entry, never by the current command caller or name.
-  // `invalid`: the message is not the stored one, or the saved sender, place or project
-  // does not match. Trying it again cannot help. `unavailable`: the Ledger failed, or its
-  // entries are missing, malformed or do not match the receipt.
+  /** `askerOf`, for a sender who may still use the room: `denied` or `unauthenticated` when it may not. */
   const bind = Effect.fnUntraced(
     function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
-      const recipient = yield* ProcessLedger.Recipient;
-      if (!recipient) return yield* failure("denied");
-      const source = yield* ledger
-        .transaction((tx) => {
-          for (const row of Result.getOrThrow(rows(tx, stream))) {
-            const { to, decision, send } = readSaved(row.body);
-            if (
-              to.id !== recipient ||
-              !Decision.guards.accepted(decision) ||
-              decision.entry !== EntryId.make(id)
-            )
-              continue;
-            const live = current(tx, to);
-            if (!live || live.holder.program !== program || live.holder.version !== version) return;
-            const metadata = Option.getOrThrow(tx.get(decision.stream, decision.entry)).metadata;
-            return { route: { to: live.to, send }, metadata };
-          }
-        })
-        .pipe(Effect.mapError(unavailable));
-      if (!source) return yield* failure("denied");
-      const chain = yield* deliveryOf(
-        ledger,
-        source.route,
-        { id, metadata: source.metadata },
-        input,
-        computer,
-      ).pipe(
-        Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
-      );
+      const asker = yield* askerOf(ledger, computer, program, version, id, input);
+      const { recipient, to, senders: chain } = asker;
       const door = SendDoor.bound(project, home, chain);
-      const { to } = source.route;
       yield* ledger
         .transaction((tx) =>
           Result.flatMap(authenticate(tx, door, computer, chain), (gate) =>
@@ -994,3 +964,54 @@ export const deliveryOf = Effect.fnUntraced(function* (
     return yield* failure("invalid");
   return senders;
 });
+
+/**
+ * Who sent the message behind a deferred use, as it was saved. It says nothing of what that sender may do now, so it is no
+ * right to answer or to write. `bind` gives that.
+ *
+ * A deferred use can wake without a Step. Recover the original receipt by
+ * registration and inbox entry, never by the current command caller or name.
+ * `invalid`: the message is not the stored one, or the saved sender, place or project
+ * does not match. Trying it again cannot help. `unavailable`: the Ledger failed, or its
+ * entries are missing, malformed or do not match the receipt.
+ */
+export const askerOf = Effect.fnUntraced(
+  function* (
+    ledger: Ledger["Service"],
+    computer: Computer,
+    program: string,
+    version: string,
+    id: Program.DeliveryId,
+    input: Schema.Json,
+  ) {
+    const recipient = yield* ProcessLedger.Recipient;
+    if (!recipient) return yield* failure("denied");
+    const source = yield* ledger
+      .transaction((tx) => {
+        for (const row of Result.getOrThrow(rows(tx, stream))) {
+          const { to, decision, send } = readSaved(row.body);
+          if (
+            to.id !== recipient ||
+            !Decision.guards.accepted(decision) ||
+            decision.entry !== EntryId.make(id)
+          )
+            continue;
+          const live = current(tx, to);
+          if (!live || live.holder.program !== program || live.holder.version !== version) return;
+          const metadata = Option.getOrThrow(tx.get(decision.stream, decision.entry)).metadata;
+          return { route: { to: live.to, send }, metadata };
+        }
+      })
+      .pipe(Effect.mapError(unavailable));
+    if (!source) return yield* failure("denied");
+    const senders = yield* deliveryOf(
+      ledger,
+      source.route,
+      { id, metadata: source.metadata },
+      input,
+      computer,
+    ).pipe(Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))));
+    return { recipient, senders, to: source.route.to };
+  },
+  Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+);

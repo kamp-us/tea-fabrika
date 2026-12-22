@@ -365,18 +365,19 @@ export const prepare = Effect.fnUntraced(function* (
         to,
         local: Program.DeliveryId.make(crypto.randomUUID()),
       });
-    /** Changes the project's rooms, as this runner's sender. */
-    const change = Effect.fnUntraced(function* (body: Schema.Json) {
+    /** Changes the project's rooms or who may use them, as this runner's sender. */
+    const append = Effect.fnUntraced(function* (stream: string, type: string, body: Schema.Json) {
       const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
         Effect.provide(Identity.stamp),
         Effect.provideService(Identity.Senders, Effect.succeed(senders)),
       );
       yield* ledger.append(
-        Tree.stream,
+        stream,
         EntryId.make(crypto.randomUUID()),
-        stamp({ type: "changed", body, metadata: { tree: { project, sentAt: 1 } } }),
+        stamp({ type, body, metadata: { tree: { project, sentAt: 1 } } }),
       );
     });
+    const change = (body: Schema.Json) => append(Tree.stream, "changed", body);
     /** A room whose use a law can take away. Every member may always use `/public` itself. */
     const team = {
       add: change({
@@ -388,23 +389,13 @@ export const prepare = Effect.fnUntraced(function* (
       /** From now on nobody may use the room, though all stay members. */
       close: change({ _tag: "restricted", room: "team" }),
       /** Every member may use the closed room again. */
-      reopen: Effect.gen(function* () {
-        const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-          Effect.provide(Identity.stamp),
-          Effect.provideService(Identity.Senders, Effect.succeed(senders)),
-        );
-        const subject = "human:" + sender.actsFor;
-        for (const relation of ["owner", "reader", "user"])
-          yield* ledger.append(
-            Permissions.STREAM,
-            EntryId.make(crypto.randomUUID()),
-            stamp({
-              type: relation === "owner" ? "First" : "Write",
-              body: { object: "room:team", relation, subject },
-              metadata: { tree: { project, sentAt: 1 } },
-            }),
-          );
-      }),
+      reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+        append(Permissions.STREAM, relation === "owner" ? "First" : "Write", {
+          object: "room:team",
+          relation,
+          subject: "human:" + sender.actsFor,
+        }),
+      ),
     };
     /** Takes the alternate sender's key away for good. The caller stays a member. */
     const revoke = Effect.gen(function* () {

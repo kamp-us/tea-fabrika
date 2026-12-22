@@ -31,7 +31,7 @@ import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
-import { ScriptHost } from "./Send.ts";
+import { askerOf, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
@@ -120,9 +120,14 @@ export interface RootedHost extends ProjectHost {
 export interface PublishingHost extends RootedHost {
   /**
    * `Publications` on the runner's Ledger, which the installer's own host services run with in their context. The sender
-   * and the request in the binding are believed, so they must come from `bind`.
+   * and the request in the binding are believed, so they must come from `bind` or `asker`.
    */
   readonly publish: ReturnType<typeof publisher>;
+  /**
+   * Who sent a saved request, also once that sender may no longer use the room. `publish` checks access itself before each
+   * write, so such a request ends with a saved answer and no write. Only `bind` may deliver the answer.
+   */
+  readonly asker: (...request: Parameters<ProjectHost["bind"]>) => ReturnType<typeof askerOf>;
 }
 type Services<P extends Programs, R> = (
   host: PublishingHost,
@@ -267,6 +272,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ledger,
         bind,
         publish: publisher(runner),
+        asker: (...request) => askerOf(runner, computer, ...request),
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
           : {}),
