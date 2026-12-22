@@ -262,7 +262,7 @@ function choose(
       )(def.args ?? {});
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
       const spec = plan.spec(name, def.room, args.success, borrowed, chosen);
-      if (Result.isFailure(spec)) return refused(name, "Invalid script arguments.");
+      if (Result.isFailure(spec)) return refused(name, spec.failure.explanation);
       launch = spec.success.args;
     }
     const choice = {

@@ -7,7 +7,6 @@ import {
   type Range,
   type Reply,
   Step,
-  type Traced,
   usesOf,
 } from "@kalfa/fabsh";
 import {
@@ -28,6 +27,7 @@ import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { scriptStart } from "./Script.ts";
 import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
@@ -131,6 +131,7 @@ const encode = Effect.fnUntraced(function* (
   return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value);
 });
 type Programs = ReturnType<typeof selection>["programs"];
+type StartedScript = NonNullable<ReturnType<typeof scriptStart>>;
 const start = Effect.fnUntraced(function* (
   value: Step,
   programs: Programs,
@@ -189,7 +190,7 @@ const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json =
 const bound = Effect.fnUntraced(function* <E, R>(
   node: Node,
   programs: Programs,
-  uses: ReadonlyMap<string, readonly Traced[]>,
+  scripts: ReadonlyMap<string, StartedScript>,
   endpoints: Map<string, Binding>,
   lookup: (name: string) => Effect.Effect<Binding | undefined, E, R>,
 ) {
@@ -197,7 +198,7 @@ const bound = Effect.fnUntraced(function* <E, R>(
   if (!("program" in line) || !line.bindings?.length) return;
   const no = (code: string, range: Range) => Effect.fail(faultOf(code, range));
   const { source, ...selected } = programs.get(line.program.text)!;
-  const open = uses.get(source.registration);
+  const open = scripts.get(source.registration)?.contract.uses;
   if (!open) return yield* no("unsupported", line.range);
   for (const { value } of line.bindings) {
     const binding = yield* lookup(value.text);
@@ -498,7 +499,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
         const choices = new Map<string, Schema.JsonObject>();
-        const uses = new Map<string, readonly Traced[]>();
+        const scripts = new Map<string, StartedScript>();
         if (shared) {
           for (const { source, declaration, program } of programs.values()) {
             const found = admission.rooms!.matches(
@@ -511,7 +512,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             if (found.script) {
               yield* found.script.fresh;
               choices.set(source.registration, found.script.choice);
-              uses.set(source.registration, found.script.contract.uses);
+              scripts.set(source.registration, found.script);
             }
           }
         }
@@ -530,7 +531,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         } else {
           if (call._tag === "start" || call._tag === "summon") {
             const started = yield* start(call.start, programs);
-            const bindings = yield* bound(node, programs, uses, endpoints, lookup);
+            const bindings = yield* bound(node, programs, scripts, endpoints, lookup);
+            // The room asks the same check again before it starts the job. A line it would refuse is answered here.
+            const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
+            const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
+            if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
             message = {
               ...call,
               start: bindings ? Object.assign({}, started, { bindings }) : started,

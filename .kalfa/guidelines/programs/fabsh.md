@@ -595,6 +595,11 @@ a project ticket and need no provider argument. An outside issue is brought into
 - fabsh prints a flow's worst case in one line when the flow starts. It counts automatic rounds before the next
   question or ending, not dollars, and it is `unknown` unless whatever refills a cap must itself stop or ask.
   The count must include loops inside the called scripts.
+- One check of a script does a fixed amount of work, counted in steps and not in time, so a script passes or fails
+  alike on every computer. A script that needs more is refused as too large. The proof of the worst case has a part of
+  its own: when that runs out, only the printed count is `unknown`, and everything else is still checked.
+- The prompt makes the same check as the room before it saves a start, with the roles the line names. What the room
+  would refuse is answered there. If a saved line is still refused later, the start is refused and the room goes on.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.

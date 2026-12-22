@@ -37,6 +37,13 @@ const bindingsOf = (borrowed: readonly Lent[]) =>
         entry._tag === "process" ? entry.to.id : "sibling:" + entry.name,
       ]),
   );
+const undelivered = ({ range }: { readonly range: Fault["range"] }) =>
+  Result.fail<Fault>({
+    code: "unsupported",
+    explanation: "This runner cannot deliver a borrowed connection.",
+    range,
+    related: [],
+  });
 type Spec = {
   name: typeof Process.Name.Type;
   room: string;
@@ -74,6 +81,8 @@ const launches = new WeakMap<
   object,
   {
     readonly spec: Plan["spec"];
+    /** Whether a start with these values and lent processes can run. `spec` refuses for the same reasons. */
+    readonly check: (args: unknown, borrowed: readonly Lent[]) => Result.Result<unknown, Fault>;
     readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
     readonly choice: typeof Choice.Type;
     readonly selections: (typeof Launch.Type)["selections"];
@@ -200,6 +209,14 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         if (nested) yield* nested.fresh;
       }
     }).pipe(Effect.provideService(Tree, preparedTree));
+    // Borrowed publications need their own delivery path. Never poll them
+    // as owned children or silently ignore an installed connection.
+    const lentRoute = contract.routes.find(
+      (r) =>
+        r.source >= children.length ||
+        (r.send && r.send.slot >= children.length) ||
+        (r.limit?.refill && r.limit.refill.source >= children.length),
+    );
     // One start asks this at the prompt, in the room and in its runner. The file was checked once above, and nothing about it
     // can change here, so only its roles are new. The last answer is kept, since one start asks with the same roles each time.
     let last: { readonly roles: string; readonly paths: ReturnType<typeof checkPaths> } | undefined;
@@ -207,7 +224,9 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const bindings = bindingsOf(borrowed);
       const roles = JSON.stringify([...bindings]);
       if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
-      return Result.flatMap(last.paths, () => checkArgs(contract, args));
+      return Result.flatMap(last.paths, () =>
+        lentRoute ? undelivered(lentRoute) : checkArgs(contract, args),
+      );
     };
     const validate = Effect.fnUntraced(function* (
       children: readonly Child[],
@@ -230,21 +249,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         { onExcessProperty: "error" },
       )(launch.args);
       const checked = yield* Effect.fromResult(check(args, launch.borrowed));
-      // Borrowed publications need their own delivery path. Never poll them
-      // as owned children or silently ignore an installed connection.
-      const borrowed = checked.routes.find(
-        (r) =>
-          r.source >= children.length ||
-          (r.send && r.send.slot >= children.length) ||
-          (r.limit?.refill && r.limit.refill.source >= children.length),
-      );
-      if (borrowed)
-        return yield* Effect.fail<Fault>({
-          code: "unsupported",
-          explanation: "This runner cannot deliver a borrowed connection.",
-          range: borrowed.range,
-          related: [],
-        });
       const owner = yield* ProcessLedger.Recipient;
       if (!owner) return yield* mismatch();
       const shape = shapeOf(contract, children);
@@ -310,6 +314,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       launches.set(program, {
         contract,
         spec,
+        check,
         choice,
         selections,
         matches,

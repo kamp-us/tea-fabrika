@@ -12,9 +12,16 @@ export interface Work extends Purse {
   proof: number;
 }
 
-// Together they take about a second to use up, however long, wide or deep the script is. They count work and not time, and are
-// no setting: a script must pass or fail alike on every computer.
-export const allWork = (): Work => ({ left: 450_000, proof: 1_600_000 });
+// One start of a script may hold its host for about a second. A project's script is checked once, when it is installed, and
+// its start draws on what that left. A person's own script is checked up to three times in one start. So one whole check may
+// take about 300 ms, and on the slowest shape we know both parts together take that long to use up.
+//
+// Of the repo's scripts, every script in the tests and 73,718 drawn ones, no check took more than 44,000 steps, and no proof
+// that gave a total took more than 151,286. Each part is over ten times that. The tests of this limit are left out: they
+// are made to reach it.
+//
+// They count steps and not time, and are no setting: a script passes or fails alike on every computer.
+export const allWork = (): Work => ({ left: 1_000_000, proof: 1_600_000 });
 /** For a comparison outside the check of a script. */
 export const uncounted = (): Purse => ({ left: Infinity });
 
@@ -28,7 +35,7 @@ class Spent extends Error {
 
 /** Every loop that grows with a script draws from its purse before it goes on. An empty purse stops the whole check. */
 export function spend(purse: Purse, steps = 1) {
-  purse.left -= steps;
+  purse.left = Math.max(-1, purse.left - steps);
   if (purse.left < 0) throw new Spent(purse);
 }
 

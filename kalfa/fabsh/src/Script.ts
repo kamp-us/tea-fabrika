@@ -107,8 +107,11 @@ export function inspectWithin(file: ScriptFile, work: Work) {
   );
 }
 
+// Reading one character takes about as long as three steps.
+const READ = 3;
 function inspectFile(file: ScriptFile, range: Range, work: Work) {
   return Result.gen(function* () {
+    spend(work, READ * file.source.length);
     const reading = read(file.source, "script", file.handle);
     if (reading.faults[0]) return yield* Result.fail(reading.faults[0]);
     const { nodes } = reading;

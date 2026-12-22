@@ -1,7 +1,7 @@
 import {
   Step,
   check,
-  checkScript,
+  checkArgs,
   inspectScript,
   read,
   type Checked,
@@ -53,6 +53,7 @@ interface Script {
   readonly version: string;
   readonly children: ReadonlyMap<string, Script>;
   readonly declaration: Program.Declaration;
+  readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
 }
 export interface PersonalStart extends Script {
   readonly issuer: typeof Process.Id.Type;
@@ -61,7 +62,7 @@ export interface PersonalStart extends Script {
   readonly path: string;
   readonly room: string;
   readonly checked: Extract<Checked, { _tag: "start" | "summon" }>;
-  readonly steps: Result.Result.Success<ReturnType<typeof checkScript>>;
+  readonly steps: Result.Result.Success<ReturnType<typeof checkArgs>>;
   readonly fresh: Query<void>;
 }
 type Problem = Fault | SendFailed;
@@ -237,6 +238,7 @@ function inspection(host: Host) {
       version,
       children,
       declaration: parsedScript.declaration,
+      contract: parsedScript,
     };
   });
   const advice = (fault: Fault) => {
@@ -289,7 +291,7 @@ function inspection(host: Host) {
 
 const validate = (script: Script, args: unknown): Result.Result<PersonalStart["steps"], Fault> =>
   Result.gen(function* () {
-    const checked = yield* checkScript(script.script, args);
+    const checked = yield* checkArgs(script.contract, args);
     const steps = [...checked.steps];
     for (const step of steps) {
       const child = script.children.get(step.program.name);
