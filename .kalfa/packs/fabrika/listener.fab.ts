@@ -108,27 +108,46 @@ export const Delivered = Schema.Struct({
 });
 export type Delivered = typeof Delivered.Type;
 
+const failed = (reason: string) =>
+  ({ _tag: "step", result: "failed", text: "failed to watch: " + reason }) as const;
+
 /** What the listener tells: a watch's first answer and each change, a refused request, an ended watch, an answer too large to give. */
 const events = {
-  answered: Schema.Struct({
-    watch: WatchId,
-    answer: Schema.Json,
-    checked: Schema.DateTimeUtc,
-    /** Who made the change, when a delivery told of it and the answer shows it. No key when unknown. */
-    account: Schema.optionalKey(Account),
-  }),
-  refused: Schema.Struct({
-    watch: WatchId,
-    reason: Schema.Literals(["interval", "repository", "full"]),
-    minimum: Schema.Duration,
-    /** The most watches the listener keeps. */
-    most: Schema.Int,
-    /** The reason in words, with the limit that was met, for whoever shows it to a person. */
-    why: Schema.NonEmptyString,
-  }),
-  canceled: Schema.Struct({ watch: WatchId }),
+  // Quiet: with many watches, every catch-up would fill the room with rows.
+  answered: Program.say(
+    Schema.Struct({
+      watch: WatchId,
+      answer: Schema.Json,
+      checked: Schema.DateTimeUtc,
+      /** Who made the change, when a delivery told of it and the answer shows it. No key when unknown. */
+      account: Schema.optionalKey(Account),
+    }),
+    () => "quiet",
+  ),
+  refused: Program.say(
+    Schema.Struct({
+      watch: WatchId,
+      reason: Schema.Literals(["interval", "repository", "full"]),
+      minimum: Schema.Duration,
+      /** The most watches the listener keeps. */
+      most: Schema.Int,
+      /** The reason in words, with the limit that was met, for the caller. It names the repository, so a room gets other words. */
+      why: Schema.NonEmptyString,
+    }),
+    ({ reason, most }) =>
+      failed(
+        {
+          interval: "it asks more often than this listener allows",
+          repository: "this listener watches another repository",
+          full: "this listener already has " + most + " watches, the most it keeps",
+        }[reason],
+      ),
+  ),
+  canceled: Program.say(Schema.Struct({ watch: WatchId }), () => "quiet"),
   /** The watch's answer is too large to give. It is told once, and the next answer that fits is told whatever the last one was. */
-  tooMany: Schema.Struct({ watch: WatchId, checked: Schema.DateTimeUtc }),
+  tooMany: Program.say(Schema.Struct({ watch: WatchId, checked: Schema.DateTimeUtc }), () =>
+    failed("the answer is too large to read"),
+  ),
 };
 export const Event = Schema.TaggedUnion({
   answered: events.answered.fields,

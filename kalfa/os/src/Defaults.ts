@@ -195,7 +195,11 @@ export function unaccepted(
 }
 
 /** The default a job took for this argument, once its first step has started. Until then it may still be refused, so nothing is shown. */
-export function takenDefault(tx: Transaction, job: typeof Process.Id.Type, arg: string) {
+export function takenDefault(
+  tx: Pick<Transaction, "get" | "head">,
+  job: typeof Process.Id.Type,
+  arg: string,
+) {
   const first = ProcessLedger.streamOf(childName(job, 0));
   if (tx.head(first).revision === 0) return undefined;
   return Option.getOrUndefined(

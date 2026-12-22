@@ -5,6 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Deferred, Effect, Option, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
+import { childName } from "./Bindings.ts";
 import { answer, on, sources, wire } from "./Defaults.test-support.ts";
 import {
   answers,
@@ -19,14 +20,17 @@ import {
   type InspectHost,
   type Selection,
 } from "./Inspect.ts";
+import { version } from "./Pack.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const metadata: Program.Metadata = {};
+/** A program as the checker selects it for an argument. */
+const chosen = (name: string) => ({ name, version: "1" });
 
 /** A world with `deps` and `help` installed and an inspector that records what it reads. */
 const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
-  readable = () => true,
+  readable: (at: string) => boolean = () => true,
 ) {
   const asked: string[] = [];
   const checked: string[] = [];
@@ -57,18 +61,25 @@ const lab = Effect.fnUntraced(function* (
     ],
   ]);
   host = {
-    select: (name) =>
-      Effect.sync(() => {
-        asked.push(name);
-        return Option.fromUndefinedOr(selections.get(name));
-      }),
-    canRead: (_, at) =>
-      Effect.sync(() => {
-        checked.push(at);
-        return readable();
-      }),
-    defaults: () => [],
-    ledger: f.ledger,
+    read: (_, step) =>
+      f.ledger
+        .transaction((tx) =>
+          step({
+            tx,
+            select: ({ name }) => {
+              asked.push(name);
+              return Option.fromUndefinedOr(selections.get(name));
+            },
+            canRead: (rooms) => {
+              checked.push(...rooms);
+              return rooms.every(readable);
+            },
+            programRoom: (registration) =>
+              registration === f.plan.registration ? "home" : undefined,
+            defaults: () => [],
+          }),
+        )
+        .pipe(Effect.orDie),
   };
   /** Run one of the installed programs until it ends, and answer the final event it published. */
   const answer = Effect.fnUntraced(function* (program: typeof deps | typeof help, args: object) {
@@ -104,7 +115,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(draw);
       const before = (yield* f.registry().whereis(f.job)).pipe(Option.isSome);
-      const answer = yield* f.answer(deps, { program: "outer" });
+      const answer = yield* f.answer(deps, { program: chosen("outer") });
       expect(answer).toEqual({ _tag: "listed", uses: f.plan.uses.map(rowOf) });
       // Two leaves bound to the job's own steps, and one open role each nested script leaves to its caller.
       expect(f.plan.uses.map((u) => [u.path.map((s) => s.step), u.choice._tag, u.role])).toEqual([
@@ -137,10 +148,10 @@ it.effect.prop(
       ]);
       const inspect = answers(f.host);
       const [target, reason] = [
-        [{ program: "outer" }, "denied"],
+        [{ program: chosen("outer") }, "denied"],
         [{ process: job.to.name }, "denied"],
-        [{ program: "nothing" }, "unknown"],
-        [form % 2 ? {} : { program: "outer", process: job.to.name }, "invalid"],
+        [{ program: chosen("nothing") }, "unknown"],
+        [form % 2 ? {} : { program: chosen("outer"), process: job.to.name }, "invalid"],
       ][form]! as [object, string];
       const refused = { _tag: "refused", reason };
       expect(yield* inspect.help(target, metadata)).toEqual(refused);
@@ -179,6 +190,51 @@ it.effect.prop(
   depth,
 );
 
+// I6. Plants: check only the job's own room, skip the program's room or skip the borrowed service's room, and this is red.
+it.effect.prop(
+  "I6 property: help --process answers only when the rooms of the job, its program and each service it was given may all be read",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      let closed: string | undefined;
+      const f = yield* lab(draw, (at) => at !== closed);
+      const svc = yield* f.start("svc", true, "elsewhere");
+      const { to } = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+      const ask = answers(f.host).help({ process: to.name }, metadata);
+      expect(yield* ask).toMatchObject({ _tag: "described", roles: [{ chosen: { to: svc } }] });
+      // Each room alone is enough to refuse.
+      for (closed of [room, "home", "elsewhere"])
+        expect(yield* ask, closed).toEqual({ _tag: "refused", reason: "denied" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I6. Plant: answer each entry as its launch saved it, and this is red.
+it.effect.prop(
+  "I6 property: help --process gives the role alone for a step of the calling script, and only its address for a process",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const svc = yield* f.start("svc");
+      const step = {
+        _tag: "sibling",
+        role: "step",
+        name: childName(svc.id, draw.id % 9),
+        version: version(draw.word),
+      } as const;
+      const lent = { _tag: "process", role: "changes", to: svc } as const;
+      const { to } = yield* f.launch([step, lent]);
+      const answer = yield* answers(f.host).help({ process: to.name }, metadata);
+      expect(answer).toMatchObject({ _tag: "described" });
+      expect("roles" in answer && answer.roles).toEqual([
+        { role: "step" },
+        { role: "changes", chosen: lent },
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // D10. Plants: show the current default for a pending one; show the saved row before the job took it; add the file's line to the source.
 it.effect.prop(
   "D10 property: help shows whom an omitted argument asks, then the value a job took with its safe source, given ones as given and unread ones as pending, and nothing to a reader without access",
@@ -197,29 +253,36 @@ it.effect.prop(
         : Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(taken));
     return on(draw, { atDefault }, (f) =>
       Effect.gen(function* () {
-        let readable = true;
+        let closed: string | undefined;
         const { plan } = f;
         const inspect = answers({
-          select: (name) =>
-            Effect.succeed(
-              name === "land"
-                ? Option.some({
-                    registration: plan.registration,
-                    version: plan.version,
-                    room,
-                    declaration: plan.declaration,
-                    uses: plan.uses,
-                    defaults: plan.defaults,
-                  })
-                : Option.none(),
-            ),
-          defaults: (program, version) =>
-            program === plan.registration && version === plan.version ? plan.defaults : [],
-          canRead: () => Effect.sync(() => readable),
-          ledger: f.ledger,
+          read: (_, step) =>
+            f.ledger
+              .transaction((tx) =>
+                step({
+                  tx,
+                  select: ({ name }) =>
+                    name === "land"
+                      ? Option.some({
+                          registration: plan.registration,
+                          version: plan.version,
+                          room,
+                          declaration: plan.declaration,
+                          uses: plan.uses,
+                          named: [f.service.room],
+                          defaults: plan.defaults,
+                        })
+                      : Option.none(),
+                  canRead: (rooms) => !rooms.includes(closed ?? ""),
+                  programRoom: () => "home",
+                  defaults: (program, version) =>
+                    program === plan.registration && version === plan.version ? plan.defaults : [],
+                }),
+              )
+              .pipe(Effect.orDie),
         });
         const shown = Effect.fnUntraced(function* (
-          target: { program: string } | { process: string },
+          target: { program: ReturnType<typeof chosen> } | { process: string },
         ) {
           const seen = yield* inspect.help(target as Parameters<typeof inspect.help>[0], metadata);
           if (seen._tag === "refused") return seen.reason;
@@ -228,7 +291,7 @@ it.effect.prop(
           return argLines(seen.args);
         });
         yield* f.activate("one", [answer(minutes * 60, source)]);
-        expect(yield* shown({ program: "land" })).toEqual([
+        expect(yield* shown({ program: chosen("land") })).toEqual([
           "--age   Duration   asks @config.maxAge if omitted",
         ]);
         const job = yield* f.register(f.borrowed);
@@ -256,9 +319,10 @@ it.effect.prop(
         expect(yield* shown({ process: given.to.name })).toEqual([
           `--age   ${minutes * 60 + 1}sec   given at launch`,
         ]);
-        readable = false;
-        for (const target of [{ program: "land" }, { process: job.to.name }])
-          expect(yield* shown(target)).toBe("denied");
+        // Its lines name `@config`, so a reader who may not read that room gets none of them, as one who may not read the job.
+        for (closed of [room, f.service.room])
+          for (const target of [{ program: chosen("land") }, { process: job.to.name }])
+            expect(yield* shown(target)).toBe("denied");
       }),
     );
   },

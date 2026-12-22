@@ -9,6 +9,7 @@ import type { Project } from "./Project.ts";
 
 export { Assertion } from "./internal/webauthn.ts";
 export { Registration } from "./Key.ts";
+export { type Registered, registered, RegistrationResponse } from "./Registration.ts";
 
 /** Only keys enrolled with approved holders, or every registered key. */
 export const Holders = Schema.TaggedUnion({ open: {}, only: { keys: Schema.Array(PasskeyId) } });

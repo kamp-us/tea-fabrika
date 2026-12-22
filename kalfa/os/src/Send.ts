@@ -1158,6 +1158,14 @@ export const deliveryOf = Effect.fnUntraced(function* (
   return senders;
 });
 
+/** The room a process works in, by its id: where its accepted messages were sent. */
+export const landing = (tx: Transaction, recipient: typeof Process.Id.Type) => {
+  for (const row of Result.getOrThrow(rows(tx, stream))) {
+    const { to, decision } = readSaved(row.body);
+    if (to.id === recipient && Decision.guards.accepted(decision)) return to.room;
+  }
+};
+
 /** Whether these senders may use the room now. */
 const mayUse = (tx: Transaction, computer: Computer, room: string, senders: Chain) =>
   Result.flatMap(

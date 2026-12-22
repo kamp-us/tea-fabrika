@@ -515,6 +515,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     recover,
     availability,
     executable: installed.executable,
+    candidates: installed.candidates,
     resolveChild: installed.resolveChild,
   };
 }

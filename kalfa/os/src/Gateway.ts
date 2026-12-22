@@ -7,6 +7,7 @@ import { EntryId, Ledger, RemoteLedger, Revision, type Transaction } from "@kalf
 import { Process, Program } from "@kalfa/program";
 import { Context, Effect, Equal, Option, Result, Schedule, Schema, Stream } from "effect";
 
+import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { Request, type Fabsh } from "./Fabsh.ts";
@@ -303,6 +304,8 @@ export const projectHost = Effect.fnUntraced(function* (
       const { sender, issuer } = binding;
       if (op._tag === "submit") return yield* submit(binding, op.request);
       yield* check(origin);
+      // A host with a page answers these before they get here (`Passkey.ts`).
+      if (Schema.is(Passkeys)(op)) return { _tag: "noPage" };
       if (Schema.is(Share)(op)) return yield* shares.exchange(binding, op);
       if (op._tag === "computers") return yield* removals.list(binding);
       if (op._tag === "removeComputer") return yield* removals.remove(binding, op);
@@ -571,6 +574,8 @@ export const projectHost = Effect.fnUntraced(function* (
     watchShares: shares.watch,
     root,
     project,
+    ledger,
+    build: installed?.host,
     register,
     prepared,
     current,

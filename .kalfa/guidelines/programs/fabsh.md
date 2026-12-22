@@ -403,8 +403,15 @@ including `help` and `deps`, as well as the scripts it inspects.
   Each row is one path: the slots and steps from the inspected program down to the step that needs the role, the
   role its caller sees, what that step requires and the step that serves it, or that the caller must supply it.
 
-Both programs check read access. For `--program`, they use the checker's declarations for the version the caller
-selected. Neither starts that program, reads live settings or checks whether a listener is ready.
+Both programs name only what their readers may read. The answer is an event in the room, so each person who reads that room,
+and each of their agents, must be able to open the room of each program and service it names. Otherwise it is `refused` with
+`denied`. `help --process` names the process behind a role. When a step of the calling script serves the role, it gives the
+role alone.
+
+For `--program`, they use the checker's declarations for the version the caller selected. Neither starts that program, reads
+live settings or checks whether a listener is ready. So a listed role does not promise that a start is accepted: the runner
+cannot deliver a borrowed service's events yet, and the prompt refuses a script with such an edge as `unsupported`. `help`
+and `deps` still answer for that script.
 
 ### When a launch waits
 
