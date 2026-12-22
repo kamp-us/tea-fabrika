@@ -3,8 +3,10 @@
 // to a commit its rule allowed, never from `missing`. Q7 with a killed process is in `LocalHost.integration.test.ts`; the judge alone is in
 // `../RefRule.test.ts`.
 import { describe, expect, it } from "@effect/vitest";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect, Layer, Option, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { SEED, withMost } from "../CodeHost.test-support.ts";
@@ -42,6 +44,7 @@ import {
   merge,
   mergedEntry,
   notReady,
+  onRecord,
   openOn,
   post,
   queue,
@@ -49,7 +52,6 @@ import {
   queueWorld,
   rowsOf,
   setRule,
-  stateOf,
   targetAt,
   wordOf,
 } from "./Queue.test-support.ts";
@@ -501,6 +503,46 @@ describe("the local host's queue: asking for it", () => {
       }).pipe(Effect.provide(hostAndWorld(queueWorld(drawn).world.seed, settings))),
     run,
   );
+
+  // Q6, two merges of one entry at once. Plant: make a new commit though the entry has one on this very target.
+  it.effect(
+    "Q6 scenario: a merge under way whose move lands at any point of a second merge leaves one merge commit, the one on record, and the change merged as it",
+    () =>
+      Effect.gen(function* () {
+        const { world } = fixed;
+        const calls = yield* callsOf(fixed, "merge");
+
+        for (let cut = 0; cut <= calls.length + 1; cut += 1) {
+          yield* Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(fixed);
+            yield* queue(askOf(at));
+            // The first merge has saved its commit and not yet moved the target.
+            yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+            yield* merge(world);
+            yield* held.hook({ trouble: Option.none() });
+            const { made } = yield* onRecord(at.id);
+            const m1 = Schema.decodeUnknownSync(CommitId)(made);
+            // A commit made later is another commit, though it merges the same two.
+            yield* TestClock.adjust("1 minute");
+            yield* after(
+              cut,
+              Effect.gen(function* () {
+                // Its move holds the lease every move does.
+                if ((yield* targetAt(world)) === world.base) {
+                  yield* pointBranch(world.repository, world.target, Option.some(m1));
+                }
+              }),
+            );
+            yield* merge(world);
+            yield* merge(world);
+            expect(yield* targetAt(world), `after ${cut}: one merge commit`).toBe(m1);
+            const done = yield* change(at.id);
+            expect(done._tag === "Merged" ? done.mergedAs : done._tag, `after ${cut}`).toBe(m1);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        }
+      }),
+  );
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -568,7 +610,9 @@ describe("the local host's queue: the host's own merge", () => {
             yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
             expect(wordOf(yield* merge(world)), name).toBe("WriteMayHaveApplied");
             yield* held.hook({ trouble: Option.none() });
-            expect(yield* stateOf(at.id), `${name}: its commit is on record`).toEqual(["Merging"]);
+            expect((yield* onRecord(at.id)).state, `${name}: its commit is on record`).toBe(
+              "Merging",
+            );
             expect(yield* targetAt(world), `${name}: the target did not move`).toBe(world.base);
 
             yield* breaks[name].run(at);

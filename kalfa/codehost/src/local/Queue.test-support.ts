@@ -208,17 +208,18 @@ export const rowsOf = (id: ChangeRequest.ChangeRequestId) =>
     ),
   );
 
-/** Where each entry the host keeps of a change stands, as its file says. */
-export const stateOf = (id: ChangeRequest.ChangeRequestId) =>
+/** The state of the one entry the host keeps of a change and the merge commit saved with it, as its file says. */
+export const onRecord = (id: ChangeRequest.ChangeRequestId) =>
   World.use((held) =>
-    Effect.sync(() =>
-      held.db
+    Effect.sync(() => {
+      const [row] = held.db
         .prepare(
-          "SELECT row ->> '$._tag' AS state FROM queue_entries WHERE repository = ? AND number = ?",
+          "SELECT row ->> '$._tag' AS state, row ->> '$.as' AS made FROM queue_entries WHERE repository = ? AND number = ?",
         )
-        .all(id.repository, id.number)
-        .map((each) => each["state"]),
-    ),
+        .all(id.repository, id.number);
+
+      return { state: row?.["state"], made: row?.["made"] };
+    }),
   );
 
 /** The plain words of an answer: `answered`, or the failure's tag, and what a `NotReady` says is missing. */
