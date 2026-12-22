@@ -1,5 +1,5 @@
 // K2 and K3: what the package's own entry points give. K2 reads the root entry point, K3 what every entry point but
-// `/github` (K4, in its own tests) and the internal write file export. They run in memory on every pull request.
+// `/github` (K4) and `/github/webhook` (DE4), in their own tests, and the internal write file export. They run in memory on every pull request.
 // What the package publishes, and which packages of this repository it may import, is held by its build
 // (tsdown.config.ts) and the layer rules, not here.
 import { readFileSync } from "node:fs";
@@ -141,13 +141,13 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       ],
     };
 
-  // `/github` is checked by K4 in `github/CodeHostGitHub.test.ts`: the core's tests do not import the GitHub adapter.
+  // `/github` is checked by K4 in `github/CodeHostGitHub.test.ts` and `/github/webhook` by DE4 in `github/Described.test.ts`: the core's tests do not import the GitHub adapter.
   expect(
     Object.keys(exportsAtHead())
       .filter((each) => each !== "./package.json")
       .toSorted(),
-    "every entry point of the manifest is checked, here or by K4",
-  ).toEqual([...Object.keys(entries), "./github"].toSorted());
+    "every entry point of the manifest is checked, here, by K4 or by DE4",
+  ).toEqual([...Object.keys(entries), "./github", "./github/webhook"].toSorted());
 
   for (const [entry, [module, names]] of Object.entries(entries)) {
     expect(

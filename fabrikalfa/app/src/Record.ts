@@ -17,11 +17,12 @@ import {
   EntryName,
   type Failure,
   type NewEntry,
+  type Placed,
   type Refusal,
   RemoteLedger,
   type Revision,
 } from "@kalfa/ledger";
-import { Effect, Match, Schema } from "effect";
+import { Effect, Match, Predicate, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
 
@@ -388,7 +389,21 @@ export type KeepError =
   | Failure;
 
 /**
- * Appends one entry. A bad entry or a moved head is the app's own fault, so it dies; any other refusal or failure of the ledger fails it.
+ * Appends one entry at the revision its writer read, and answers its place. A head that moved since is a refusal its writer reads.
+ *
+ * @category records
+ */
+export const appendAt = (
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+  expectedRevision: Revision,
+): Effect.Effect<Placed, Refusal | Failure, RemoteLedger> =>
+  RemoteLedger.use((ledger) => ledger.append(stream, id, entry, { expectedRevision }));
+
+/**
+ * Appends one entry and answers its place. A bad entry or a moved head is the app's own fault, so it dies; any other refusal or failure of
+ * the ledger fails it.
  *
  * @category records
  */
@@ -396,10 +411,9 @@ export const append = (
   stream: string,
   id: EntryId,
   entry: NewEntry,
-): Effect.Effect<void, KeepError, RemoteLedger> =>
+): Effect.Effect<Placed, KeepError, RemoteLedger> =>
   RemoteLedger.use((ledger) =>
     ledger.append(stream, id, entry).pipe(
-      Effect.asVoid,
       Effect.catchTags({
         BadEntry: (error) => Effect.die(error),
         RevisionConflict: (error) => Effect.die(error),
@@ -407,21 +421,20 @@ export const append = (
     ),
   );
 
+/** Whether an append failed, so nothing says if it was kept; a refusal says it was not. */
+const isFailure = Predicate.or(
+  Predicate.or(Predicate.isTagged("Unreachable"), Predicate.isTagged("BadRow")),
+  Predicate.isTagged("StorageFailed"),
+);
+
 /**
  * Tries a failed append once more, with the same id and body: one that was kept and lost its reply gets its first answer.
  *
  * @category records
  */
-export const onceMore = <R>(
-  appending: Effect.Effect<void, KeepError, R>,
-): Effect.Effect<void, KeepError, R> =>
-  appending.pipe(
-    Effect.catchTags({
-      Unreachable: () => appending,
-      BadRow: () => appending,
-      StorageFailed: () => appending,
-    }),
-  );
+export const onceMore = <A, E extends Refusal | Failure, R>(
+  appending: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => Effect.retry(appending, { times: 1, while: isFailure });
 
 /**
  * Keeps one record on `stream` (the records stream when left out), under `idOf(record, n)`, as `append` does.
@@ -433,7 +446,7 @@ export const keep = (
   n: number,
   stream: string = STREAM,
 ): Effect.Effect<void, KeepError, RemoteLedger> =>
-  append(stream, idOf(record, n), { type: record._tag, body: encode(record) });
+  Effect.asVoid(append(stream, idOf(record, n), { type: record._tag, body: encode(record) }));
 
 export const variableStream = "fabrikalfa/repository-variables/CI_CONFIG";
 
@@ -441,11 +454,9 @@ export const keepVariable = (
   record: VariableWriteStarted | VariableWriteFinished | VariableWriteResolved,
   expectedRevision: Revision,
 ) =>
-  RemoteLedger.use((ledger) =>
-    ledger.append(
-      variableStream,
-      child(nameOf(record, 0), EntryId.make(record.ask)),
-      { type: record._tag, body: encode(record) },
-      { expectedRevision },
-    ),
+  appendAt(
+    variableStream,
+    child(nameOf(record, 0), EntryId.make(record.ask)),
+    { type: record._tag, body: encode(record) },
+    expectedRevision,
   );
