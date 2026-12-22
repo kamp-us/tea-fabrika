@@ -46,7 +46,7 @@ export const database = (file: string) =>
     (db) => Effect.sync(() => db.close()),
   );
 
-const read = (ledger: Ledger["Service"], stream: string) =>
+export const read = (ledger: Ledger["Service"], stream: string) =>
   Stream.runCollect(ledger.read(stream, Revision.make(0)));
 export const mounted = Effect.fnUntraced(function* (
   file: string,
