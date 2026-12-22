@@ -101,6 +101,10 @@ it.effect.prop(
       const job = yield* f.job(name);
       yield* tab.wake();
       yield* printed(tab, 1);
+      // The prompt can print the start before the script has started its step, and the question names only what has started.
+      yield* Effect.repeat(read(f.ledger, "processes/flow/" + job.id + "/0"), {
+        until: (rows) => rows.some((row) => row.type === "started"),
+      });
       yield* submit(tab, `${action} @${name}`);
       yield* shows(tab, (last) => last.includes(`? Tab  ${action} @${name} --yes`));
       const question = yield* tab.latest;
