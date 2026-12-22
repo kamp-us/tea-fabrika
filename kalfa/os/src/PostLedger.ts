@@ -158,7 +158,7 @@ export const bodyOf = ({ project, owner, room, send, senders, content, sentAt }:
   content,
   sentAt,
 });
-export const removalId = (request: PostAttempt) =>
+export const removalId = (request: Pick<PostAttempt, "send">) =>
   EntryId.make("removed-" + fingerprint(request.send));
 
 /** The room of each posted entry of `os/post-decisions`, once. */
@@ -182,12 +182,23 @@ const rooms = kept(() => ({
   content: undefined as Content | undefined,
 }));
 
-/** Does this row of the room still say what was kept of it? A page asks before it shows the row. */
-export const matches = (entry: Entry, request: PostAttempt | undefined) =>
-  !!request &&
+const posts = (entry: Entry, request: PostAttempt) =>
   entry.type === "posted" &&
+  entry.id === keyOf(request.send) &&
   stamped(entry, request.senders) &&
   Equal.equals(entry.body, bodyOf(request));
+const removes = (entry: Entry, { send }: PostAttempt) =>
+  entry.type === "removed" &&
+  entry.id === removalId({ send }) &&
+  Equal.equals(entry.metadata.writer, { _tag: "runner" }) &&
+  Option.exists(stamp(entry.metadata.identity), ({ senders }) =>
+    Equal.equals(entry.body, { send, senders }),
+  );
+/** Is this row of the room still the one that was kept, as this post or its removal? A page asks before it shows the row. */
+export const matches = (entry: Entry, request: PostAttempt, row: Posted) =>
+  entry.position === row.position
+    ? posts(entry, request)
+    : entry.position === row.removed && removes(entry, request);
 
 /** Validate both directions of the receipt link before disclosing any row. */
 export function projectRoom(
@@ -204,18 +215,11 @@ export function projectRoom(
     for (const entry of next(stream)) {
       if (entry.type === "joined" || entry.type === "left") continue;
       if (entry.type === "removed") {
-        const senders = Option.getOrThrow(stamp(entry.metadata.identity)).senders;
         const { send } = readRemoval(entry.body);
         const key = keyOf(send);
         const prior = room.visible.get(key);
         const request = items.get(key)?.request;
-        if (
-          !request ||
-          entry.id !== removalId(request) ||
-          !Equal.equals(entry.body, { send: request.send, senders }) ||
-          !Equal.equals(entry.metadata.writer, { _tag: "runner" })
-        )
-          throw new Error("bad removal");
+        if (!request || !removes(entry, request)) throw new Error("bad removal");
         if (!prior || prior.removed !== undefined) throw new Error("orphan removal");
         room.lastRemoval = entry.revision;
         room.occurrences.set(entry.revision, key);
@@ -224,7 +228,7 @@ export function projectRoom(
         continue;
       }
       const item = items.get(entry.id);
-      if (!item || !matches(entry, item.request)) throw new Error("bad room post");
+      if (!item || !posts(entry, item.request)) throw new Error("bad room post");
       const { request, decision } = item;
       if (
         decision?._tag !== "posted" ||

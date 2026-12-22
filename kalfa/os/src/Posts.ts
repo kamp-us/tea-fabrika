@@ -447,7 +447,7 @@ export function postClient<R>(
   sending = new Set<string>(),
 ) {
   const issuer = issuerOf(origin);
-  // Later rows join the kept records, so what a caller still needs after its step is copied here.
+  // Later rows join the kept records. `open` is walked while they may, so it is copied. `items` answers for one id at a time, and a newer answer is right too.
   const load = transaction(ledger, (tx, prefix) => {
     const { items, open } = records(tx, prefix, origin, !!writer);
     return Result.succeed({ items, open: [...open] });
