@@ -11,12 +11,13 @@ import {
   Project,
   ProjectId,
 } from "@kalfa/identity";
-import { EntryId, Revision, type Transaction } from "@kalfa/ledger";
-import { Arbitrary, Duration, Effect, Redacted, Result, Schema, Stream } from "effect";
+import { EntryId, Ledger, Revision, type Transaction } from "@kalfa/ledger";
+import { Arbitrary, Context, Duration, Effect, Redacted, Result, Schema, Stream } from "effect";
 
 import { approvals, type Ask, DecideFailed, type End, type Pages, type Proof } from "./Approval.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rows, take } from "./TreeLedger.ts";
+import { stamped } from "./Writers.ts";
 
 const sha = (data: string | Uint8Array) => createHash("sha256").update(data).digest();
 const b64 = (data: Uint8Array) => Buffer.from(data).toString("base64url");
@@ -178,6 +179,8 @@ export const scene = Effect.fnUntraced(function* (draw: Draw, policy: Presence.P
   for (const { passkey, signer } of people) yield* f.submit(passkey.granted(f.project), signer);
   const start = (from = policy) =>
     approvals({ policy: from, project: f.project, name: "mini", ledger: f.ledger, wait, grace });
+  // The project's own Ledger takes a row only with its sender.
+  const { runner: ledger } = yield* stamped(Context.make(Ledger, f.ledger), [f.host]);
   const stream = "test/retries";
   const row = EntryId.make("row:" + draw.id);
   // What the project knows about the failure. A law changes it while a page is open.
@@ -185,7 +188,7 @@ export const scene = Effect.fnUntraced(function* (draw: Draw, policy: Presence.P
   const decided: Proof<Offer>[] = [];
   /** The caller's own transaction: find the row first, then read again, then check. */
   const commit = (human: HumanId, request: string, proof: Proof<Offer>) =>
-    f.ledger
+    ledger
       .transaction((tx): Answer => {
         const prior = tx.get(stream, row);
         if (prior._tag === "Some")
@@ -221,7 +224,7 @@ export const scene = Effect.fnUntraced(function* (draw: Draw, policy: Presence.P
     ...patch,
   });
   const saved = Stream.runCollect(f.ledger.read(stream, Revision.make(0)));
-  return { f, people, start, stream, row, world, decided, commit, ask, saved, ledger: f.ledger };
+  return { f, people, start, stream, row, world, decided, commit, ask, saved };
 });
 export type Scene = Effect.Success<ReturnType<typeof scene>>;
 

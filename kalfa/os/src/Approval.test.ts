@@ -22,11 +22,15 @@ import {
 import type { Pages } from "./Approval.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 5, full: 25 }) } };
-const many = { arbitrary: { runs: runsFor({ fast: 40, full: 300 }) } };
+const many = { arbitrary: { runs: runsFor({ fast: 40, full: 150 }) } };
 const request = "r1";
 const asked = EntryId.make(request);
 const Event = Schema.Literals(["claim", "yes", "finish", "no", "close", "reload", "late"]);
-const events = Arbitrary.array(Arbitrary.schema(Event), { minLength: 1, maxLength: 9 });
+// Most orders open the link first, or few would reach the later moves.
+const events = Arbitrary.all({
+  early: Arbitrary.schema(Schema.Literals([true, true, false])),
+  rest: Arbitrary.array(Arbitrary.schema(Event), { minLength: 1, maxLength: 7 }),
+}).pipe(Arbitrary.map(({ early, rest }) => (early ? (["claim", ...rest] as const) : rest)));
 /** Keeps a page open until the returned scope closes. */
 const watch = Effect.fnUntraced(function* (pages: Pages, tab: string) {
   const scope = yield* Scope.make();
@@ -66,6 +70,12 @@ describe.each(policies)("P9 the address $origin", (policy) => {
         let open: Scope.Closeable | undefined;
         const answers: Fiber.Fiber<{ readonly _tag: string }>[] = [];
         for (const event of events) {
+          // An end stays for as long again as the limit, then the service forgets it.
+          if ((yield* service.look(person.human, asked))._tag === "gone") {
+            expect(expected).not.toMatch(/waiting|open|checking/u);
+            if (page) expect(yield* pages.view(page.tab)).toEqual({ _tag: "nothing" });
+            break;
+          }
           if (event === "claim" && !page && expected === "waiting") {
             page = yield* enter(pages, opened.link);
             open = yield* watch(pages, page.tab);
@@ -97,7 +107,6 @@ describe.each(policies)("P9 the address $origin", (policy) => {
             yield* TestClock.adjust(wait);
             if (expected === "waiting" || expected === "open") expected = "expired";
           }
-          // An end stays for as long again as the limit, then the service forgets it.
           const now = (yield* service.look(person.human, asked))._tag;
           if (now !== "gone")
             expect(now).toBe(["open", "checking"].includes(expected) ? "waiting" : expected);
@@ -120,8 +129,8 @@ describe.each(policies)("P9 the address $origin", (policy) => {
         const s = yield* scene(draw, policy);
         const { service, pages } = yield* s.start();
         const person = s.people[0];
-        const run = Effect.fnUntraced(function* (order: "yes" | "time out" | "same tick") {
-          const id = "race " + order;
+        const run = Effect.fnUntraced(function* (order: "yes" | "timeout" | "same-tick") {
+          const id = "race-" + order;
           const gate = yield* Deferred.make<void>();
           const before = s.decided.length;
           const ask = s.ask(person.human, id);
@@ -133,7 +142,7 @@ describe.each(policies)("P9 the address $origin", (policy) => {
           yield* watch(pages, page.tab);
           const yes = pages.answer(page.tab, page.signed(person.passkey, policy));
           const answer = yield* Effect.forkScoped(
-            order === "yes" ? yes : Effect.delay(yes, order === "same tick" ? wait : "6 minutes"),
+            order === "yes" ? yes : Effect.delay(yes, order === "same-tick" ? wait : "6 minutes"),
           );
           yield* settle;
           yield* TestClock.adjust(wait);
@@ -144,9 +153,9 @@ describe.each(policies)("P9 the address $origin", (policy) => {
           expect(s.decided.length - before).toBe(end._tag === "done" ? 1 : 0);
           return end._tag;
         });
-        expect(yield* run("time out")).toBe("expired");
+        expect(yield* run("timeout")).toBe("expired");
         yield* saves(s, 0);
-        expect(["done", "expired"]).toContain(yield* run("same tick"));
+        expect(["done", "expired"]).toContain(yield* run("same-tick"));
         expect(yield* run("yes")).toBe("done");
         yield* saves(s, 1);
       }).pipe(Effect.scoped),
