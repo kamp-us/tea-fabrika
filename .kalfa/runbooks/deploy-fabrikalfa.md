@@ -215,7 +215,8 @@ An id is spent once a run takes its send permit, the last step before the write.
 body under the same id runs again. That covers a 502 with a `GrantFailed` record, a 503 from before the permit, and a reply
 that went missing before it. Two answers are final though nothing was sent, and a new id is safe after either:
 
-- A 403 stays 403, also once access is given.
+- A 403 to the first send stays 403, also once access is given. A 403 to a retry can also mean that access went away after
+  an earlier send posted: check the issue before you use a new id.
 - A 409 whose `refused` is neither `request_unanswered` nor `request_changed`: the ledger refused the write's start, and
   `refused` says why. The same id answers the same 409, so send again under a new id once the reason is gone.
 

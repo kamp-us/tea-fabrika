@@ -65,7 +65,7 @@ const contentsOf = (drawn: Scene, field: string) =>
   `synthetic private ${field}-${drawn.word}-${drawn.hex.slice(0, 16)} caf\u00e9 \uFFFD`;
 
 /** The bytes of the file a commit ask writes. */
-export const fileOf = (drawn: Scene) => Buffer.from(contentsOf(drawn, "file"));
+const fileOf = (drawn: Scene) => Buffer.from(contentsOf(drawn, "file"));
 
 /** The commit ask's one repository: the only one a host commit takes. */
 const COMMIT_REPOSITORY = "kamp-us/tea-fabrika";
@@ -135,7 +135,7 @@ const WRITES: { readonly [K in Kind]: string } = {
   commit: git.move,
 };
 
-export interface Options {
+interface Options {
   /** Who may do what: everything for both askers, or nothing but the app's key fetch. */
   readonly allowed?: boolean;
   readonly host?: Host;
@@ -426,7 +426,7 @@ export const nodeDigest = (key: string, asker: string, input: Input) =>
 // ---- one request sent again and again (N1 to N11 and N13 of the plan for ticket 4079)
 
 /** A place in a run a law stops or holds it at: the run says it is there, and goes on once let go. */
-export interface Hold {
+interface Hold {
   readonly stalled: Deferred.Deferred<void>;
   readonly release: Deferred.Deferred<void>;
 }
@@ -460,7 +460,7 @@ export type AppendFault =
   | { readonly after: Hold };
 
 /** Breaks one append of a run, every try of it, and leaves the rest as they are. */
-export const breakAppend =
+const breakAppend =
   (pick: Pick, fault: AppendFault) =>
   (inner: RemoteLedger["Service"]): Effect.Effect<RemoteLedger["Service"]> => {
     let n = 0;
