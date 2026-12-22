@@ -148,21 +148,27 @@ it("FH2: the browser the real Playwright finds is the same before freshHome and 
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 
-it("pinned: FH4: a test file run through base finds Playwright's browsers in the cache it had before its home moved", async () => {
-  const cache = mkdtempSync(join(tmpdir(), "fh4-"));
-  const env: NodeJS.ProcessEnv = { ...process.env, XDG_CACHE_HOME: cache };
+it("pinned: FH4: a test file run through base finds the same browser Playwright found before its home moved", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "fh4-"));
+  // A home and a cache folder of its own: each platform's rule reads one of them.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: join(temp, "home"),
+    XDG_CACHE_HOME: join(temp, "cache"),
+  };
   delete env[BROWSERS];
 
   try {
+    const { path } = await ask(env, temp);
+    expect(path.slice(0, temp.length)).toBe(temp);
     const { stdout } = await run(
       join(import.meta.dirname, "..", "..", "node_modules", ".bin", "vitest"),
       ["run", "--config", join(FIXTURES, "vitest.config.ts"), "browsers.fixture"],
       { cwd: join(import.meta.dirname, "..", ".."), env },
     );
-    const found = /browser: (\S+)/.exec(stdout)?.[1];
-    const folder = join(cache, "ms-playwright");
-    expect(found?.slice(0, folder.length)).toBe(folder);
+    // The whole line: the browser's path has spaces on some platforms.
+    expect(/^browser: (.+)$/m.exec(stdout)?.[1]).toBe(path);
   } finally {
-    rmSync(cache, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true });
   }
 });
