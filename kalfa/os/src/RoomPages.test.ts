@@ -265,7 +265,7 @@ it.effect.prop(
       }));
       const host = yield* projectHost(
         project,
-        { project: f.project, place: f.computer },
+        { project: f.project, place: f.computer, pageRows: 1 },
         f.root,
         f.programs,
       );
