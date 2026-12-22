@@ -53,7 +53,7 @@ export const endings = (approve: boolean, wait: number) => ({
   closed: ending(approve, "the page was closed"),
   expired: ending(approve, `nobody answered in ${minutes(wait)}`),
   unknown: {
-    page: { title: "Can't tell yet", lines: ["Look at your terminal."] },
+    page: { title: "Can't tell yet", lines: ["Run the same line again in your terminal to see."] },
     line: "can't tell yet · run the same line again to see",
   },
 });

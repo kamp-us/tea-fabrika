@@ -53,6 +53,10 @@ const Row = Schema.Union([
 const read = Schema.decodeUnknownEffect(Row);
 const text = Schema.encodeSync(Signed.Json);
 
+/** The connection dropped, or a Ledger did not answer. Nobody can tell yet what the project saved. */
+const away = ({ reason }: ConnectionFailed) => reason === "temporary" || reason === "storage";
+const unknown = endings(true, 0).unknown.line;
+
 type Of<T extends Reply["_tag"]> = Extract<Reply, { readonly _tag: T }>;
 
 export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
@@ -63,8 +67,7 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
       const answer = yield* Effect.result(options.ask(op));
       if (answer._tag === "Success" && answer.success._tag !== "busy") return answer.success;
       const error = answer._tag === "Success" ? failed("temporary")() : answer.failure;
-      if (error.reason === "trust" || error.reason === "access" || tries === 30)
-        return yield* error;
+      if (!away(error) || tries === 30) return yield* error;
       yield* Effect.sleep("1 second");
     }
   });
@@ -132,10 +135,14 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
     return false;
   });
 
+  /** Whether the project holds this person's passkey. Then a grant that is still kept here has nothing left to do. */
+  const holds = ({ keys }: Of<"passkeys">) => keys.some((key) => key.in);
+
   const setup = Effect.gen(function* () {
     const mine = yield* ask({ _tag: "passkeys" });
-    if (mine._tag !== "passkeys" || (yield* resume)) return;
-    if (mine.keys.some((key) => key.in)) return yield* complete;
+    if (mine._tag !== "passkeys") return;
+    if (holds(mine)) return yield* complete;
+    if (yield* resume) return;
     // Nothing here can finish setup, so nothing is asked for at every start.
     if (mine.may._tag === "no") return yield* cannot({ ...mine, may: mine.may });
     unfinished = true;
@@ -144,7 +151,7 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
   const add = Effect.gen(function* () {
     const mine = yield* ask({ _tag: "passkeys" });
     if (mine._tag !== "passkeys") return yield* say(terminal.noPage);
-    if (yield* resume) return;
+    if (!holds(mine) && (yield* resume)) return;
     if (mine.may._tag === "no") return yield* cannot({ ...mine, may: mine.may });
     if (yield* distrusted) return yield* say(terminal.trustFirst);
     adding ??= yield* fresh;
@@ -202,37 +209,40 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
     const unsure = (yield* notes).find(([, note]) => note._tag === "unsure");
     const request = unsure?.[1]._tag === "unsure" ? unsure[1].request : yield* fresh;
     const started = yield* Clock.currentTimeMillis;
-    const finish = Effect.fnUntraced(function* ({ line, unknown }: Of<"over">) {
+    const finish = Effect.fnUntraced(function* ({ line, unknown }: Omit<Of<"over">, "_tag">) {
       yield* say(line);
       if (unknown && !unsure) yield* append({ _tag: "unsure", request });
       if (!unknown && unsure) yield* settle(unsure[0]);
     });
-    for (;;) {
-      const page = yield* ask({ _tag: "checkPasskey", request });
-      if (page._tag === "over") return yield* finish(page);
-      if (page._tag === "noPasskey") return yield* say(terminal.noPasskey);
-      if (page._tag !== "checkPage") return yield* say(terminal.noPage);
-      yield* say(checking.asking(page.name));
-      const shown = yield* show(page.link);
-      yield* say((shown ? terminal.opening : terminal.open)(page.link, page.code));
-      for (const at of page.added) yield* say(terminal.uses(at));
-      let now: Reply;
-      do {
-        yield* Effect.sleep("1 second");
-        now = yield* ask({ _tag: "lookPasskey", request });
-      } while (now._tag === "waiting");
-      if (now._tag === "over") return yield* finish(now);
-      // The project restarted and forgot the page. Ask again, unless nobody could still be there to answer.
-      if ((yield* Clock.currentTimeMillis) >= page.until)
-        return yield* finish({
-          _tag: "over",
-          line: endings(true, page.until - started).expired.line,
-        });
-    }
+    const wait = Effect.gen(function* () {
+      for (;;) {
+        const page = yield* ask({ _tag: "checkPasskey", request });
+        if (page._tag === "over") return yield* finish(page);
+        if (page._tag === "noPasskey") return yield* say(terminal.noPasskey);
+        if (page._tag !== "checkPage") return yield* say(terminal.noPage);
+        yield* say(checking.asking(page.name));
+        const shown = yield* show(page.link);
+        yield* say((shown ? terminal.opening : terminal.open)(page.link, page.code));
+        for (const at of page.added) yield* say(terminal.uses(at));
+        let now: Reply;
+        do {
+          yield* Effect.sleep("1 second");
+          now = yield* ask({ _tag: "lookPasskey", request });
+        } while (now._tag === "waiting");
+        if (now._tag === "over") return yield* finish(now);
+        // The project restarted and forgot the page. Ask again, unless nobody could still be there to answer.
+        if ((yield* Clock.currentTimeMillis) >= page.until)
+          return yield* finish({
+            line: endings(true, page.until - started).expired.line,
+          });
+      }
+    });
+    yield* wait.pipe(Effect.catchIf(away, () => finish({ line: unknown, unknown: true })));
   });
   const told = (running: Effect.Effect<void, ConnectionFailed>, gone: string) =>
     running.pipe(
       Effect.catchTag("ConnectionFailed", (error) => {
+        if (away(error)) return say(unknown);
         if (error.reason === "trust") return say(terminal.tooOld);
         return error.reason === "access" ? say(gone) : Effect.fail(error);
       }),

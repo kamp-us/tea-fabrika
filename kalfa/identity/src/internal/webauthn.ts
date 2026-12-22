@@ -24,8 +24,8 @@ const isPoint = (key: string) => {
     !Schema.is(Base64UrlText)(key.slice(PREFIX.length))
   )
     return false;
-  const bytes = point(key);
-  return bytes[0] === 4 && p256.utils.isValidPublicKey(bytes, false);
+  // `false` asks for the whole point: 65 bytes that start with 4, on the curve.
+  return p256.utils.isValidPublicKey(point(key), false);
 };
 export const validPoint = Schema.makeFilter<string>(isPoint);
 
@@ -127,8 +127,8 @@ export const created = (
     return { key, backupEligible: (flags & BE) !== 0, backedUp: (flags & BS) !== 0 };
   } catch {
     // Bytes that are no text and parts that are no base64url have the same public answer.
-    return undefined;
   }
+  return undefined;
 };
 
 /** Check the original client bytes, including browser fields we don't interpret. */
