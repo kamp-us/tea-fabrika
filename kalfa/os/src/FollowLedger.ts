@@ -133,20 +133,13 @@ type Binding = {
   version: string;
 };
 
-export function capture(
+/** The rooms this reader may read now, each with the start of the access that holds. */
+function permission(
   tx: Transaction,
   gate: RoomDoor["Service"],
   senders: Arrays.NonEmptyReadonlyArray<Sender>,
-  scope: Pick<typeof Scope.Type, "project" | "place" | "readers">,
-  name: typeof Process.Name.Type,
-  target: typeof Process.Id.Type,
-  executable: Rooms["executable"] | undefined,
-  previous?: Boundary,
-  replay?: Pick<Boundary, "sources">,
-  /** The launch behind `target`. With it, a missing version is a gap, not a refusal. */
-  launched?: { readonly rooms: readonly string[]; readonly choice: () => Child["choice"] },
+  { project, place, readers }: Pick<typeof Scope.Type, "project" | "place" | "readers">,
 ) {
-  const { project, place, readers } = scope;
   const state = Result.getOrThrow(access(tx, project, senders));
   const permissions = new Map<string, Read>();
   const permitted = (room: string) => {
@@ -165,7 +158,40 @@ export function capture(
     permissions.set(room, current);
     return current;
   };
+  const holds = ({ sources: [job] }: Pick<Boundary, "sources">) =>
+    job.reads.every((read) => Equal.equals(permitted(read.room), read));
+  return { state, permitted, holds };
+}
+/** Whether this reader may read every one of these rooms now. */
+export const permits = (rooms: readonly string[], ...reader: Parameters<typeof permission>) => {
+  const { permitted } = permission(...reader);
+  return rooms.every((room) => !!permitted(room));
+};
+/** Whether the access behind a saved place still holds. */
+export const holds = (from: Boundary, ...reader: Parameters<typeof permission>) =>
+  permission(...reader).holds(from);
+
+export function capture(
+  tx: Transaction,
+  gate: RoomDoor["Service"],
+  senders: Arrays.NonEmptyReadonlyArray<Sender>,
+  scope: Pick<typeof Scope.Type, "project" | "place" | "readers">,
+  name: typeof Process.Name.Type,
+  target: typeof Process.Id.Type,
+  executable: Rooms["executable"] | undefined,
+  previous?: Boundary,
+  replay?: Pick<Boundary, "sources">,
+  /** The launch behind `target`. With it, a missing version is a gap, not a refusal. */
+  launched?: { readonly rooms: readonly string[]; readonly choice: () => Child["choice"] },
+  /** Called once this reader is known to be allowed the job, by its own records. What fails before it must stay unsaid. */
+  allowed?: () => void,
+) {
+  const { place } = scope;
+  const reader = permission(tx, gate, senders, scope);
+  const { state, permitted } = reader;
   const root = previous ?? replay;
+  // A hole in a job's records is said only to a reader who may still know of the job.
+  if (root && !reader.holds(root)) throw new Revoked();
   const seen = new Set<string>();
   const sources: Source[] = [];
   const gaps: Gap[] = [];
@@ -250,6 +276,7 @@ export function capture(
       const bound = saved?.find((s) => s.id === id);
       if (!binding && root && !Equal.equals(root.sources[0].reads, reads)) throw new Revoked();
       if (replay && (!bound || !Equal.equals(bound.reads, reads))) continue;
+      if (!binding) allowed?.();
       if (!program && !missing) throw failure("unavailable");
       const script = program && scriptStart(program);
       // The saved launch must still agree with its choice when no code can say so.

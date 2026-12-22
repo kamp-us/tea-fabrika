@@ -151,7 +151,11 @@ it.effect.prop(
       yield* tab.wake();
       yield* draft(tab);
       expect(startLines(tab.log)).toEqual([]);
-      const before = (yield* history(f.ledger)).length;
+      // A joined prompt also saves how far it has read each job. Nothing else may be written.
+      const saved = Effect.map(history(f.ledger), (rows) =>
+        rows.filter(({ stream }) => !stream.startsWith("os/follows/")),
+      );
+      const before = yield* saved;
 
       f.controls.hidden = false;
       yield* tab.wake();
@@ -168,7 +172,7 @@ it.effect.prop(
         known("job", f.repeated),
         known("lost", 1),
       ]);
-      expect(yield* history(f.ledger)).toHaveLength(before);
+      expect(yield* saved).toEqual(before);
       expect(f.calls).toEqual(["retry"]);
     }).pipe(Effect.scoped),
   slow,

@@ -734,7 +734,7 @@ const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   yield* decisions(f.ledger, 1);
   const job = (yield* memory.rooms.local(f.room, "after"))!.to;
   yield* say("second");
-  expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
+  expect((yield* owner.exec("@after check --commit whole"))._tag).toBe("accepted");
   yield* Effect.repeat(owner.files(), {
     until: (files) =>
       files.every((file) => rowsOf(file).some((row) => row.text === "failed job-words")),
@@ -1230,7 +1230,7 @@ it.effect.prop(
         expect((yield* prompt.line(f.first))._tag).toBe("accepted");
         yield* decisions(f.ledger, 1);
         const job = (yield* memory.rooms.local(f.room, "after"))!.to;
-        expect((yield* host.exec("@after check --commit publish"))._tag).toBe("accepted");
+        expect((yield* host.exec("@after check --commit whole"))._tag).toBe("accepted");
         const seen = yield* Effect.repeat(host.files(), {
           until: (files) =>
             files.every(
