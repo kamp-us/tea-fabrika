@@ -442,6 +442,9 @@ export function guardFor(
       const admit = ledger.transaction((tx) => {
         const { holder, life } = registration(tx, job);
         if (holder?.id !== job.id || life.stopping) return false;
+        // Out of restarts, only the one pid that a saved approval names may live.
+        const { approval } = life;
+        if (approval ? approval.next !== pid : ProcessLedger.isHeld(life)) return false;
         const body = { job: { ...job }, pid };
         Result.getOrThrow(tx.append(lives, EntryId.make(pid), { type: "admitted", body }));
         return true;

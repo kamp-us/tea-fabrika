@@ -78,6 +78,7 @@ interface Installation<P extends Programs> extends Local {
   readonly mentionTargets?: readonly MentionTarget[];
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
+  readonly recover?: NonNullable<Parameters<typeof roomHost>[0]["recover"]>;
   readonly file: string;
   readonly authorityHome?: string;
   readonly deployment?: string;
@@ -470,6 +471,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       computer,
       programs: installed,
       versions,
+      build: build.version,
       mentions: mentionInstaller(options.mentionTargets ?? []),
     },
     runner,

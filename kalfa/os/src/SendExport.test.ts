@@ -1291,3 +1291,53 @@ for (const [link, group] of Object.entries(links))
       }).pipe(Effect.scoped),
     depth,
   );
+
+// Plants: work the next step out from an idle step alone; let a pause or an owed life win over the hold.
+it.effect.prop(
+  "S7 ps calls a job that ran out of restarts exhausted until it ends or gets another life",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const to = yield* f.begin(f.room, nameOf("worker"), "root");
+      const { send } = yield* f.sender([f.guest]);
+      const stream = "processes/" + to.name;
+      const facts = Effect.map(read(f.ledger, stream), (all) => all.map(versioned));
+      yield* send(to, "taken", "crash");
+      yield* Effect.repeat(Effect.andThen(Effect.yieldNow, facts), {
+        until: (all) => all.some((r) => r.type === "ended"),
+        times: 5000,
+      });
+      const held = yield* facts;
+      const failed = json(held.findLast((r) => r.type === "started")!.body);
+      const add = Effect.fnUntraced(function* (type: string, body: Schema.JsonObject) {
+        const key = EntryId.make(type + ":by-hand");
+        yield* f.operator.runner.append(stream, key, { type, body: { _tag: type, ...body } });
+        return (yield* facts).at(-1)!;
+      });
+      const says = Effect.fnUntraced(function* (...rows: readonly Entry[]) {
+        const reader = yield* f.reader([f.guest], saved(f.ledger, stream, rows));
+        const [job] = yield* reader.jobs;
+        return [job?.state, job?.next];
+      });
+      expect(yield* says(...held)).toEqual(["exhausted", "wait"]);
+      const approval = { id: to.id, request: "row", next: "another" };
+      const owed = yield* add("owed", { pid: failed.pid!, approval });
+      expect(yield* says(...held, owed)).toEqual(["restarting", "wait"]);
+      // Only a job with a life may be paused, so it is paused now and read as it was before.
+      expect((yield* f.operator.control(to, "pause"))._tag).not.toBe("refused");
+      expect(yield* says(...held)).toEqual(["exhausted", "wait"]);
+      const started = held.findLast((r) => r.type === "started")!;
+      // Rows written by hand come after every real one.
+      let at = 1_000_000;
+      const after = (row: Entry) => ({ ...row, position: Position.make(++at) });
+      const next = after({ ...started, body: { ...failed, pid: "another" } });
+      expect(yield* says(...held, owed, next)).toEqual(["paused", "resume"]);
+      const fact = (type: string, body: Schema.JsonObject = {}) =>
+        after({ ...owed, type, body: { _tag: type, process: to.name, id: to.id, ...body } });
+      const stopping = fact("stopping", { operation: "stop" });
+      expect(yield* says(...held, stopping)).toEqual(["stopping", "wait"]);
+      expect(yield* says(...held, stopping, fact("closing"))).toEqual(["ended", "none"]);
+    }).pipe(Effect.scoped),
+  depth,
+);

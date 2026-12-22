@@ -1,8 +1,9 @@
 import {
   checkPaths,
-  checkArgs,
+  checkGiven,
   importPath,
   inspectScript,
+  type Default,
   type Fault,
   type ScriptFile,
 } from "@kalfa/fabsh";
@@ -78,6 +79,8 @@ interface Plan extends Child {
   readonly program: ReturnType<typeof runner>;
   readonly uses: NonNullable<Child["uses"]>;
   readonly shape: Shape;
+  /** What the script asks for when a start leaves an argument out. */
+  readonly defaults: readonly Default[];
   readonly choice: typeof Choice.Type;
   readonly actors: ScriptFile["actors"];
   readonly source: string;
@@ -238,7 +241,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const roles = JSON.stringify([...bindings]);
       if (last?.roles !== roles) last = { roles, paths: checkPaths(contract.paths, { bindings }) };
       return Result.flatMap(last.paths, () =>
-        lentRoute ? undelivered(lentRoute) : checkArgs(contract, args),
+        lentRoute ? undelivered(lentRoute) : checkGiven(contract, args),
       );
     };
     const validate = Effect.fnUntraced(function* (
@@ -267,7 +270,10 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const shape = shapeOf(contract, children);
       // Check selected descendants before the first sibling can acquire anything.
       for (const [slot, child] of children.entries()) {
-        const { args: values, bindings } = checked.steps[slot]!;
+        const step = checked.steps[slot];
+        // It takes a default that is not read yet. The runner asks here again once it is, before any step starts.
+        if (!step) continue;
+        const { args: values, bindings } = step;
         if (child.nested && child.validate) {
           const borrowed = sliceFor(child.uses ?? [], bindings, shape, owner, launch.borrowed);
           const nested = yield* Effect.fromResult(
@@ -344,6 +350,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         },
         actors: contract.actors,
         uses: contract.uses,
+        defaults: contract.defaults,
         shape: shapeOf(contract, children),
         source: file.source,
         choice: structuredClone(choice),

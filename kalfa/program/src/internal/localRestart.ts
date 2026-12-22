@@ -5,6 +5,13 @@ import type { Defect, Pid } from "./schemas.ts";
 
 export type Retry = Extract<LocalDecision, { _tag: "restart" }>;
 
+/** The one life that a saved decision still owes, and the death before it. */
+export interface Next {
+  readonly pid: Pid;
+  readonly last: Pid;
+  readonly reason: Defect;
+}
+
 /** A live successor keeps its count after the pending wait has been consumed. */
 export interface Remaining {
   readonly used: number;
