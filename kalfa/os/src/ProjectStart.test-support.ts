@@ -242,6 +242,7 @@ export const lab = Effect.fnUntraced(function* (
       Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
     );
     const ledger = Context.get(base, Ledger);
+    admitted.install(ledger);
     yield* copy(source, ledger, last);
     return ledger;
   });
