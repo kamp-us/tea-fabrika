@@ -8,7 +8,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
 import { operations as approvals, Reply as ApprovalReply } from "./ApprovalWire.ts";
-import { Request } from "./Fabsh.ts";
+import { Lacking, Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { operations as removal, Reply as RemovalReply } from "./Removal.ts";
 import { Query, Snapshot } from "./Requests.ts";
@@ -267,6 +267,8 @@ export const Operation = Schema.TaggedUnion({
   complete: { call: Call, decision: Decision },
   prepare: {
     keep: Schema.optionalKey(Schema.Literal(true)),
+    /** The computer knows `launchRefused`. Any other gets the plain refusal it knows. */
+    reasons: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
     prompt: Process.Id,
     path: Schema.NonEmptyString,
@@ -301,6 +303,7 @@ export const Outcome = Schema.Union([
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
   Schema.TaggedStruct("prepared", { call: Call }),
+  Schema.TaggedStruct("launchRefused", { lacking: Lacking }),
   Schema.TaggedStruct("local", {}),
   Schema.TaggedStruct("confirmationRequired", {}),
 ]);

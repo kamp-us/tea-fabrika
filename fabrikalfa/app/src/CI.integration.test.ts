@@ -2550,7 +2550,7 @@ const team = (f: Scene, ledger: Ledgered) => {
         alias,
       ).pipe(Effect.provideService(SendDoor, f.door)),
     close: change(f, ledger, Tree.stream, "changed", { _tag: "restricted", room: "team" }),
-    reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+    reopen: Effect.forEach(["reader", "user", "owner"], (relation) =>
       change(f, ledger, Permissions.STREAM, relation === "owner" ? "First" : "Write", {
         object: "room:team",
         relation,
