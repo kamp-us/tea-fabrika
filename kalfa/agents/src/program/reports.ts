@@ -3,7 +3,7 @@ import { Cause, Effect, Semaphore } from "effect";
 
 import { type AgentsUnavailable, bad, read } from "../ledger/history.ts";
 import type { SessionId, StopReason, TurnId } from "../values.ts";
-import type { Attempt, Cost, store } from "./attempts.ts";
+import { type Attempt, type Paid, paidOf, type store } from "./attempts.ts";
 
 interface Ids {
   readonly reference: string;
@@ -14,8 +14,10 @@ interface Ids {
 export type Report =
   | (Ids & { readonly _tag: "ended"; readonly reason: StopReason })
   | (Ids & { readonly _tag: "malformed" | "stuck" | "refused" | "unknown" })
-  /** Null says the harness did not report one. The highest count replaces the others. */
-  | (Ids & { readonly _tag: "cost"; readonly cost: Cost | null; readonly count: number });
+  /** The highest count replaces the others. Its cost is always the most that is known, and null
+   * says nothing is. `seen` holds session totals that could not be used. They are no turn costs, so
+   * never add them up. After another currency nobody can say what the turn cost in the end. */
+  | (Ids & Paid & { readonly _tag: "cost"; readonly count: number });
 
 export type Fate =
   | { readonly how: "ended"; readonly reason: StopReason }
@@ -82,7 +84,7 @@ export const make = Effect.fnUntraced(function* (
             yield* log.tell(a.id, "unknown");
           }
           if (!host.exited || !(yield* host.exited(a.session))) return false;
-          yield* log.end(a.session, { _tag: "over", turn: a.turn, how: "interrupted" }, null);
+          yield* log.end(a.session, { _tag: "over", turn: a.turn, how: "interrupted" }, "saved");
           // An ending saved in the meantime wins.
           fate = yield* look(a);
           if (!fate) return false;
@@ -97,7 +99,7 @@ export const make = Effect.fnUntraced(function* (
     }
     const cost = view.cost(a);
     if (cost && !view.told(a.id, "cost", cost.count)) {
-      yield* host.record({ _tag: "cost", ...ids, cost: cost.cost, count: cost.count });
+      yield* host.record({ _tag: "cost", ...ids, ...paidOf(cost), count: cost.count });
       yield* log.tell(a.id, "cost", cost.count);
     }
     return true;
