@@ -30,20 +30,25 @@ dns.lookup=(host,...args)=>{
   if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
   return lookup("127.0.0.1",...args);
 };
-// While the file "slow" is here, every timer the product starts takes a hundred times as long. Once it is gone they
-// run at their own pace again.
+// While the file "slow" is here, the product's timers run a hundred times slower. Those of a second or more slow
+// down even when they are running already, so an old look cannot show a post whose wake was lost.
 const slow=new URL("slow",import.meta.url);
 const tick=globalThis.setInterval;
 for(const name of ["setTimeout","setInterval"]){
   const real=globalThis[name];
   globalThis[name]=(run,ms,...args)=>{
-    if(!(ms>0&&existsSync(slow))) return real(run,ms,...args);
-    writeFileSync(new URL("slowed",import.meta.url),"");
-    let start=Date.now();
+    if(!(ms>=1000||ms>0&&existsSync(slow))) return real(run,ms,...args);
+    let last=performance.now();
+    let gone=0;
     const timer=tick(()=>{
-      if(Date.now()-start<ms*(existsSync(slow)?100:1)) return;
+      const now=performance.now();
+      const slowed=existsSync(slow);
+      if(slowed) writeFileSync(new URL("slowed",import.meta.url),"");
+      gone+=(now-last)/(slowed?100:1);
+      last=now;
+      if(gone<ms) return;
       if(name==="setTimeout") clearInterval(timer);
-      start=Date.now();
+      gone=0;
       run(...args);
     },100);
     return timer;
@@ -245,9 +250,10 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     window.press("\x04");
     expect((await window.ended())[0]).toBe(0);
 
-    // Two joined prompts: a post reaches the other person in under a second. One slow post on a busy machine proves
-    // nothing, so this holds a typical post to the second, and below that no post waits for a timer. The room stays
-    // short here: what a long room costs is https://github.com/kamp-us/tea-fabrika/issues/4374.
+    // Two joined prompts: a post reaches the other person in under a second. The product's timers run a hundred times
+    // slower while posts are timed. So a post that waits a quarter of a second for one never shows here, on any
+    // machine, and what is left is work. One slow post on a busy machine proves nothing about that, so a typical post
+    // is held to the second. The room stays short: what a long one costs is https://github.com/kamp-us/tea-fabrika/issues/4374.
     const joined = async (home: string, already = false) => {
       const tab = prompt(home, "/public", home, TTY);
       await tab.see("> ");
@@ -271,21 +277,26 @@ it("RP1 scenario: the installed command opens room prompts through the running r
       await setTimeout(100 + ((++posted * 370) % 900));
       return Math.round((to.at("#  " + name + ".") ?? Infinity) - start);
     };
+    const slow = join(install, "slow");
     const quick = (took: readonly number[], what: string) => {
       const median = took.toSorted((x, y) => x - y)[took.length >> 1];
       expect(median, what + ", ms to the other prompt: " + took.join(" ")).toBeLessThan(1000);
+      console.log(what, took.join(" "));
     };
     let tabs = [await joined(a), await joined(b)] as const;
     const back = () => [tabs[1], tabs[0]] as const;
     const names = Array.from({ length: 10 }, (_, i) => String(i));
     const there: number[] = [];
     const here: number[] = [];
+    await writeFile(slow, "");
     for (const n of names) {
       there.push(await post(tabs, "ab" + n));
       here.push(await post(back(), "ba" + n));
     }
     quick(there, "first to second");
+    await unlink(slow);
     quick(here, "second to first");
+    expect((await lstat(join(install, "slowed"))).isFile()).toBe(true);
 
     // The project restarts under them, then a receiver. Once each has answered one post, the next are as quick.
     await project.stop();
@@ -294,8 +305,10 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     for (const side of [left, right]) await side.until("sync", "synced");
     const settled = async (what: string) => {
       await post(tabs, "cold " + what);
+      await writeFile(slow, "");
       const took: number[] = [];
       for (const n of ["one", "two", "three"]) took.push(await post(tabs, what + " " + n));
+      await unlink(slow);
       quick(took, "after a new " + what);
     };
     await settled("project");
@@ -316,16 +329,6 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     right = await service(b, "up");
     tabs = [tabs[0], await joined(b, true)];
     await settled("receiver");
-
-    // No post waits for a timer, on any machine: a look every second would now come every 100 seconds, and
-    // `see` gives up after 25.
-    await writeFile(join(install, "slow"), "");
-    for (const n of names.slice(0, 3)) {
-      await post(tabs, "slow ab" + n);
-      await post(back(), "slow ba" + n);
-    }
-    expect((await lstat(join(install, "slowed"))).isFile()).toBe(true);
-    await unlink(join(install, "slow"));
     for (const tab of tabs) {
       tab.press("\x04");
       expect((await tab.ended())[0]).toBe(0);
