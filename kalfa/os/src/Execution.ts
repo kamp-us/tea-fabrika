@@ -27,6 +27,7 @@ import {
   evidence,
   failure,
   keyOf,
+  refusals,
   type SendFailed,
   stamp,
 } from "./Send.ts";
@@ -37,7 +38,6 @@ type Id = typeof Process.Id.Type;
 type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
 type Job = Guard["owner"];
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
-const refusal = "os/refusals";
 const handoffs = "os/handoffs";
 const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
 
@@ -257,7 +257,7 @@ export function guardFor(
           !Equal.equals(current.metadata.writer, { _tag: "runner" })
         )
           throw new Error("invalid input receipt");
-        const refused = Option.getOrUndefined(tx.get(refusal, receipt));
+        const refused = Option.getOrUndefined(tx.get(refusals, receipt));
         const body = { send, to, entry: key, revision: inbox, reason: "denied" };
         if (refused) {
           if (
@@ -272,7 +272,7 @@ export function guardFor(
         if (typeof after === "number") return after;
         const permit = after !== false && allowed(tx, job, metadata);
         if (permit !== false) return permit;
-        Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
+        Result.getOrThrow(tx.append(refusals, receipt, { type: "refused", body }));
         return false;
       });
     });

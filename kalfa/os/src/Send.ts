@@ -47,6 +47,8 @@ import { isMention, stamped } from "./Writers.ts";
 
 const stream = "os/sends";
 const waiting = "os/pending";
+/** The messages a job set aside because their sender may not use it, each by its receipt. */
+export const refusals = "os/refusals";
 const { to: To, send: Send } = ProcessLedger.Addressed.fields;
 type Send = typeof Send.Type;
 const Recipient = Schema.Struct({ name: Process.Name, id: Process.Id });
@@ -392,6 +394,19 @@ export function placeMail(
   return Decision.cases.accepted.make({ stream: inbox, entry, position, revision });
 }
 
+/** The accepted send behind a message of this job. A timer, and mail no command sent, has none. */
+function addressed(
+  tx: Pick<Transaction, "get">,
+  job: Pick<typeof To.Type, "name" | "id">,
+  id: Program.DeliveryId,
+) {
+  const entry = EntryId.make(id);
+  const mail = Option.getOrUndefined(tx.get(InboxLedger.streamOf(job.name), entry));
+  if (mail?.type !== "addressed") return;
+  const { send, to } = readAddress(mail.body);
+  return to.id === job.id ? { send, to, entry, revision: mail.revision } : undefined;
+}
+
 const settings = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const readRequest = Schema.decodeUnknownSync(
   Schema.Struct({ to: Destination, local: Program.DeliveryId, message: Schema.Json }),
@@ -545,6 +560,26 @@ export function commands(
             return validWork(tx, source, checked);
           }
         : undefined;
+      /**
+       * What a script's send becomes when its sender may not use the job any more: refused, and saved, since the script saved the send and
+       * offers it again at the next open. An answer already saved stands. Any other failure stays a failure.
+       */
+      const aside = (cause: SendFailed) =>
+        // The host writes this row: the sender may have no place in the project any more.
+        ledger
+          .transaction((tx): Result.Result<Decision | Evidence, SendFailed> => {
+            const permit = Result.flatMap(access(tx, project, source), ({ gate }) =>
+              gate.check(to.room!, "use"),
+            );
+            if (Result.isSuccess(permit) || permit.failure.reason === "unavailable")
+              return Result.fail(cause);
+            const previous = Option.getOrUndefined(tx.get(stream, keyOf(send)));
+            if (previous) return Result.succeed(evidence(tx, previous));
+            const decision = Decision.cases.refused.make({ reason: "denied" });
+            append(tx, stream, keyOf(send), "decision", { ...claim, decision });
+            return Result.succeed(decision);
+          })
+          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
         for (;;) {
           const answer = yield* transact<Attempt | Evidence | Revision>((tx, gate) => {
@@ -584,7 +619,7 @@ export function commands(
               guard,
               checked?.source,
             );
-          });
+          }).pipe(Effect.catchIf(() => owned && Schema.is(To)(to), aside));
           if (typeof answer === "number") {
             yield* ProcessLedger.parked;
             yield* writer
@@ -783,6 +818,18 @@ export function commands(
         }),
       );
     },
+    wasSetAside: (tx, job, id) => {
+      const mail = addressed(tx, job, id);
+      return !!mail && Option.isSome(tx.get(refusals, keyOf(mail.send)));
+    },
+    setAside: (job, id) =>
+      ledger
+        .transaction((tx) => {
+          const mail = addressed(tx, job, id);
+          if (!mail || Option.isSome(tx.get(refusals, keyOf(mail.send)))) return;
+          append(tx, refusals, keyOf(mail.send), "refused", { ...mail, reason: "denied" });
+        })
+        .pipe(Effect.orDie),
     dispatch: Effect.fnUntraced(function* (issuer, { to, local, message, metadata }) {
       const chain = chainOf(metadata);
       if (!chain || (!raw && !Equal.equals(chain, senders)))

@@ -117,6 +117,27 @@ type Target = { sources: Source[]; paused: boolean; starter?: string; args?: Sch
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
+const started = Schema.decodeUnknownOption(
+  Schema.Struct({ _tag: Schema.Literal("started"), id: Process.Id }),
+);
+/**
+ * Whether the host that runs this script wrote this row: a host that started one of the script's lives. It refuses a script's send itself
+ * when the sender is gone from the project, so only its rows may name a sender who is not their writer.
+ */
+function byHost(tx: Transaction, { send, to }: Record["saved"], writer: unknown) {
+  if (!to.id) return false;
+  const parent = registration(tx, { name: to.name, id: to.id }).original?.parent;
+  return (
+    !!parent &&
+    parent.id === send.issuer &&
+    Result.getOrThrow(rows(tx, ProcessLedger.streamOf(Process.Name.make(parent.process)))).some(
+      (row) =>
+        Option.exists(started(row.body), ({ id }) => id === send.issuer) &&
+        Equal.equals(row.metadata.identity, writer),
+    )
+  );
+}
+
 // Check every join against the original inbox, even if this device was registered later.
 function collect(
   tx: Transaction,
@@ -208,10 +229,14 @@ function collect(
     const { to: destination, decision, send } = saved;
     if (saved.project !== project || saved.home !== place || destination.room !== read.room)
       continue;
-    const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
-    if (!Equal.equals(readersOf(original), saved.senders)) throw failure("unavailable");
     const found = steps.get(row.id);
     const mine = permitted(tx, record, readers[0]);
+    const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
+    if (
+      !Equal.equals(readersOf(original), saved.senders) &&
+      !(decision._tag === "refused" && byHost(tx, saved, row.metadata.identity))
+    )
+      throw failure("unavailable");
     if (decision._tag === "refused") {
       if (found || saved.source !== undefined) throw failure("unavailable");
       if (mine) records.push({ record, visible: true });

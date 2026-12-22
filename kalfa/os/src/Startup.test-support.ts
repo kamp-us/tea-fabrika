@@ -286,6 +286,8 @@ export const lab = Effect.fnUntraced(function* (
             ledger: runner,
             place: computer.place,
             verify: () => Effect.succeed(true),
+            setAside: () => Effect.void,
+            wasSetAside: () => false,
             dispatch: (_, action) =>
               Effect.sync(() => {
                 calls.push(action.to.name);

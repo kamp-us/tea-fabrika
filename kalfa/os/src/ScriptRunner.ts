@@ -7,12 +7,23 @@ import {
   type Failure,
   type Refusal,
   type Position,
+  type Transaction,
   StorageFailed,
   Unreachable,
 } from "@kalfa/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Context, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import {
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+} from "effect";
 
 import {
   BindingExpired,
@@ -50,6 +61,7 @@ type Id = typeof Process.Id.Type;
 type GuardedInput = Parameters<ReturnType<ProcessLedger.InstallationGuard["forJob"]>["input"]>[0];
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
+type Job = Pick<To, "name" | "id">;
 type Checked = Result.Result.Success<ReturnType<typeof checkScript>>;
 export { childName };
 export const Selection = Schema.Struct({
@@ -185,6 +197,9 @@ export class ScriptHost extends Context.Service<
       input: Program.Metadata,
       room: string,
     ) => Effect.Effect<boolean, Failure | Refusal>;
+    /** Put on record that a job set this message aside because its sender may not use it, and read that record. */
+    readonly setAside: (job: Job, id: Program.DeliveryId) => Effect.Effect<void>;
+    readonly wasSetAside: (tx: Transaction, job: Job, id: Program.DeliveryId) => boolean;
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
       action: typeof ScriptAction.Type,
@@ -268,6 +283,12 @@ const check = Effect.fnUntraced(function* (
   return (ready ? { _tag: "ready" } : { _tag: "waiting", opening }) satisfies Verdict;
 });
 
+/** This step's sender may not use the job any more. The step is dropped with its input and saves nothing; the job goes on. */
+class InputRefused extends Schema.TaggedError<InputRefused>()("InputRefused", {}) {}
+/** That sender, as this file finds it, or as the installed guard says it when it refuses one of the step's tools. */
+const lostAccess = (cause: unknown) =>
+  Schema.is(InputRefused)(cause) || Predicate.isTagged(cause, "HandoffDenied");
+
 const activate = Effect.fnUntraced(function* (
   id: Id,
   launch: typeof Launch.Type,
@@ -291,7 +312,10 @@ const activate = Effect.fnUntraced(function* (
     specs.push({ ...base, ...parameters, ...(nested ? { role: "flow" as const } : {}) });
   }
   const started = yield* Process.startChildren(specs);
-  if (Option.isNone(started)) return yield* Process.finish;
+  if (Option.isNone(started)) {
+    if (!(yield* host.verify(metadata, launch.room))) return yield* new InputRefused();
+    return yield* Process.finish;
+  }
   const children = started.value.map((c) => ({ ...c, room: launch.room, computer: host.place }));
   const delivery = yield* Program.Step;
   const actions = children.flatMap((to, index) =>
@@ -470,17 +494,26 @@ export function runner(
               : { ...(recheck && { recheck }), ...(regular !== undefined && { regular }) };
           yield* Wait.set({ ...rest, ...next, held });
         });
-        /** This step's sender may not go on. A wait goes on, a running job loses this one input or waits for the access, and nothing else. */
+        /**
+         * Put the message this step sets aside on record, if it is one: a timer has none. A script that has not started keeps no step that
+         * this step, or its run before a crash, had started, so the next message starts the script from nothing.
+         */
+        const drop = Effect.fnUntraced(function* (turn: Program.DeliveryId | undefined) {
+          if (turn !== undefined) yield* host.setAside({ name: args.name, id }, turn);
+          if (!prior) yield* ProcessLedger.endChildren(steps.map((_, slot) => childName(id, slot)));
+        });
+        /** This step's sender may not go on. A wait goes on, a job loses this one input, started or not, or waits for the access, and nothing else. */
         const without = Effect.fnUntraced(function* () {
+          yield* drop(timer ? (paused ? undefined : held[0]?.turn) : step.id);
           if (paused) return yield* stay(paused);
           // Only this input's sender lost access. The ones behind it go on.
-          if (timer && blocked && held.length) {
+          if (timer && prior && blocked && held.length) {
             yield* Wait.set({ ...blocked, held: held.slice(1) });
-            return yield* save(continuing(prior!), "again");
+            return yield* save(continuing(prior), "again");
           }
-          if (timer)
+          if (timer && prior)
             return yield* save(
-              { ...continuing(prior!), waiting: { source: id, reason: "access" } },
+              { ...continuing(prior), waiting: { source: id, reason: "access" } },
               "idle",
             );
         });
@@ -501,17 +534,23 @@ export function runner(
           const holder = yield* host.ledger.transaction((tx) => {
             const read = ProcessLedger.registration(tx, args.name, id);
             const start = Result.isSuccess(read) ? read.success.holder : undefined;
-            return { start, root: start && rootOf(tx, start) };
+            const aside = host.wasSetAside(tx, { name: args.name, id }, step.id);
+            return { start, root: start && rootOf(tx, start), aside };
           });
+          // A crash came between the record and the end of this step. The record stands.
+          if (holder.aside) {
+            held = blocked?.held ?? [];
+            return yield* without();
+          }
           const { start } = holder;
           if (start?.id !== id || start.room !== args.room) return yield* Process.finish;
           const validated = yield* Effect.result(validate(args, metadata));
           if (Result.isFailure(validated)) {
             const cause = validated.failure;
             if ((paused || (prior && waking)) && passing(cause)) return yield* Effect.fail(cause);
-            if (paused && shut(cause)) {
-              held = paused.held;
-              return yield* stay(paused);
+            if (shut(cause)) {
+              held = blocked?.held ?? [];
+              return yield* without();
             }
             return yield* Process.finish;
           }
@@ -525,8 +564,8 @@ export function runner(
           );
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
-            // Access can come back, and other senders may have it. This input is not kept. Only a job that never started ends here.
-            if (cause === "access" && (paused || prior)) {
+            // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
+            if (cause === "access") {
               held = blocked?.held ?? [];
               return yield* without();
             }
@@ -607,7 +646,10 @@ export function runner(
               );
             }),
           ),
-          Effect.orDie,
+          Effect.catch((cause) => {
+            if (!lostAccess(cause)) return Effect.die(cause);
+            return Effect.andThen(drop(timer ? undefined : step.id), Effect.fail(cause));
+          }),
         );
       },
     ),
