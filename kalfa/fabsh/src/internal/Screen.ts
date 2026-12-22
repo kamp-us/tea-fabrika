@@ -56,7 +56,8 @@ function erase({ caret, under, above }: typeof blank, columns: number) {
 const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
 export function screen(label: string, interactive: boolean, color: boolean) {
-  const log: { id: string; text: string }[] = [];
+  const log: { id: string; text: string; question: boolean }[] = [];
+  const held: typeof log = [];
   let shown = 0;
   let last = blank;
   let columns = 0;
@@ -97,7 +98,12 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     if (history) bytes += leave;
     history = false;
     bytes += erase(last, columns);
-    for (const row of log.slice(shown)) if (row.text) bytes += row.text + "\r\n";
+    const over = place === "over" && list && !closing;
+    if (!over) for (const row of held.splice(0)) if (row.text) bytes += row.text + "\r\n";
+    for (const row of log.slice(shown)) {
+      if (over && row.question) held.push(row);
+      else if (row.text) bytes += row.text + "\r\n";
+    }
     shown = log.length;
     if (closing) {
       started = false;
@@ -133,7 +139,7 @@ export function screen(label: string, interactive: boolean, color: boolean) {
   return {
     paint,
     shownGuess: () => adopted,
-    append: (id: string, text: string) => log.push({ id, text }),
+    append: (id: string, text: string, question = false) => log.push({ id, text, question }),
     remove: (id: string) => {
       for (const row of log) if (row.id === id) row.text = "";
     },

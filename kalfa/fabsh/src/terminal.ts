@@ -102,9 +102,12 @@ export const run = Effect.fnUntraced(function* <E, R>(
     );
   });
   const history = new Map<string, Spoken>();
+  const speakers = new Map<string, Pick<Spoken, "senders" | "at">>();
   const { guess = "room", place = "below", open = "tab" } = options.preferences ?? {};
   let before: Edit | undefined;
+  let openedAt: number | undefined;
   let list = false;
+  let dismissed = false;
   let showingAdvice = false;
   let advice: ReturnType<typeof complete> | undefined;
   const next = (event: Change): Change => {
@@ -117,19 +120,24 @@ export const run = Effect.fnUntraced(function* <E, R>(
       range,
       text,
     });
+    if (!Change.guards.resize(event)) dismissed = false;
     if (Change.guards.tab(event) && text.trim() && advice) {
+      openedAt = undefined;
       before ??= edit;
       list = !advice.replacement;
       return advice.replacement ? replace(advice.range, advice.replacement) : event;
     }
     if (Change.guards.escape(event) && before) {
       const old = before;
+      dismissed = true;
       before = undefined;
+      openedAt = undefined;
       list = false;
       return { _tag: "restore", revision, text: old.text, cursor: old.cursor };
     }
     if (!Change.isAnyOf(["insert", "backspace", "resize"])(event)) {
       before = undefined;
+      openedAt = undefined;
       list = false;
     }
     const suffix = output.shownGuess();
@@ -153,6 +161,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
     if (Row.guards.removed(row)) {
       output.remove(row.id);
       history.delete(row.id);
+      speakers.delete(row.id);
       pending.delete(row.id);
       seen.add(row.id);
     } else if (seen.has(row.id)) return false;
@@ -162,8 +171,9 @@ export const run = Effect.fnUntraced(function* <E, R>(
     } else {
       pending.delete(row.id);
       seen.add(row.id);
+      if ("senders" in row) speakers.set(row.id, { senders: row.senders, at: row.at });
       if (Row.guards.line(row)) history.set(row.id, row);
-      output.append(row.id, render(row));
+      output.append(row.id, render(row), Row.guards.question(row));
       if (Row.guards.refusal(row)) failed = true;
       if ("offset" in edit.focus) return false;
     }
@@ -198,6 +208,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
           }
           const remember = () => {
             if (!kind || kind === "post" || seen.has(occurrence)) return;
+            speakers.set(occurrence, { senders, at });
             history.set(occurrence, {
               _tag: "line",
               id: occurrence,
@@ -284,14 +295,24 @@ export const run = Effect.fnUntraced(function* <E, R>(
               [...history.values()].reverse().sort((a, b) => b.at - a.at),
               senders,
               guess,
+              [...speakers.values()].reverse().sort((a, b) => b.at - a.at),
             )
           : undefined;
         const automatic =
           advice &&
+          !dismissed &&
           open !== "tab" &&
           advice.range.start < advice.range.end &&
           (open === "word" || edit.text[advice.range.start] === "@");
         const matches = advice?.words ?? [];
+        if (openedAt !== undefined && advice && openedAt !== advice.range.start) {
+          before = undefined;
+          openedAt = undefined;
+        }
+        if (automatic && matches.length && !before) {
+          openedAt = advice?.range.start;
+          before = edit;
+        }
         const menu =
           (list || automatic) && matches.length
             ? matches.join("  ") + "  (" + matches.length + ")"

@@ -83,6 +83,7 @@ export function complete(
   history: readonly Spoken[],
   senders: Spoken["senders"],
   mode: (typeof Preferences.Type)["guess"],
+  speakers: readonly Pick<Spoken, "senders">[] = history,
 ): Advice {
   const { text, cursor } = edit;
   const offset = graphemes(text).slice(0, cursor).join("").length;
@@ -106,9 +107,18 @@ export function complete(
   const fields = call?.program
     ? visible.programs.get(call.program)?.args
     : visible.actors.get(call?.actor ?? "")?.inputs[call?.input ?? ""]?.fields;
-  const candidates = (): readonly string[] => {
-    if (token?.kind === "quoted") return [];
-    switch (expected) {
+  const type = fields?.[call?.field ?? ""]?.type;
+  const target =
+    expected !== "value"
+      ? expected
+      : type === "ActorName"
+        ? "actor"
+        : type === "ProgramSelection"
+          ? "program"
+          : undefined;
+  const candidates = (): readonly string[] | undefined => {
+    if (token?.kind === "quoted") return;
+    switch (target) {
       case "program":
         return text.slice(0, range.start).trim() ? programs : [...words, "from", ...programs];
       case "actor":
@@ -134,28 +144,26 @@ export function complete(
           .filter(
             (name) =>
               isName(name) &&
+              !call?.later?.has(name) &&
               !call?.args.some((a) => a.name.text === name && a.name.range.start !== range.start),
           )
           .map((name) => "--" + name);
-      case "value": {
-        const type = fields?.[call?.field ?? ""]?.type;
-        if (type === "ActorName") return actors.map((name) => "@" + name);
-        if (type === "ProgramSelection") return programs;
-        return [];
-      }
       default:
-        return [];
+        return;
     }
   };
   const recent = new Map<string, number>();
-  for (const row of history)
+  for (const row of speakers)
     for (const sender of row.senders)
       if (!recent.has("@" + sender.name)) recent.set("@" + sender.name, recent.size);
   const rank = (name: string) => recent.get(name.split(".")[0]!) ?? recent.size;
-  const matches = [...new Set(candidates())]
+  const names = candidates();
+  const matches = [...new Set(names)]
     .filter((name) => name.toLowerCase().startsWith(prefix.toLowerCase()))
     .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-  const replacement = certain(matches, prefix, text.slice(range.start, range.end));
+  const word = certain(matches, prefix, text.slice(range.start, range.end));
+  const replacement =
+    word && range.start === range.end && token?.kind === "word" ? word + " " : word;
   const guess = offset === text.length ? suggest(text, visible, history, senders, mode) : undefined;
   const mismatch =
     call?.field && fields && !Object.hasOwn(fields, call.field)
@@ -164,8 +172,13 @@ export function complete(
   const hint =
     mismatch ??
     fault?.explanation ??
-    (prefix && !matches.length && expected && expected !== "value"
-      ? "No matching " + expected + "."
+    (prefix &&
+    !matches.length &&
+    names &&
+    target &&
+    token?.kind === "word" &&
+    target !== "destination"
+      ? "No matching " + target + "."
       : undefined);
   return {
     range,

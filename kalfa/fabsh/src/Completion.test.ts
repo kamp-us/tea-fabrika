@@ -501,8 +501,11 @@ it.effect.prop(
   ({ name }) =>
     Effect.gen(function* () {
       for (const place of ["above", "over"] as const) {
-        const s = yield* session(visible(["scout", "scour"]), { place, open: "at" });
-        expect(yield* s.press(type("stop @s"), type("co"))).toContain("(2)");
+        const s = yield* session(visible(["scout", "scour"]), {
+          place,
+          open: place === "over" ? "at" : "word",
+        });
+        expect(yield* s.press(type("st"), type("op @s"), type("co"))).toContain("(2)");
         yield* s.show({ ...line("ask", "waiting " + name), _tag: "question" });
         const opened = yield* s.latest;
         expect(opened.includes("waiting " + name)).toBe(place === "above");

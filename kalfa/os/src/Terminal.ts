@@ -1,4 +1,5 @@
 import { NodeTerminal } from "@effect/platform-node";
+import { read as readLine } from "@kalfa/fabsh";
 import { run, type Row, type Preferences } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
@@ -118,6 +119,15 @@ export const inTerminal = Effect.fnUntraced(function* (
     return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
   });
   const actors = new Set<string>();
+  // A visible start gives us a name to recheck, never proof it is still bound.
+  const aliases = new Set<string>();
+  const observeStart = (source: string) => {
+    const { nodes, faults } = readLine(source, "prompt");
+    const node = nodes[0];
+    if (faults.length || !node) return;
+    const start = node._tag === "summon" ? node.start : node;
+    if ("alias" in start && start.alias) aliases.add(start.alias.text);
+  };
   const rows = wakes.pipe(
     Stream.flatMap((update) =>
       Stream.succeed({ invalidate: true } as const).pipe(
@@ -129,9 +139,11 @@ export const inTerminal = Effect.fnUntraced(function* (
                   actors.clear();
                   for (const name of update.actorNames) actors.add(name);
                 }
-                for (const row of rows)
+                for (const row of rows) {
+                  if (row._tag === "line") observeStart(row.text);
                   if ("senders" in row) for (const sender of row.senders) actors.add(sender.name);
-                return [{ refresh: project([...actors]) }, ...rows];
+                }
+                return [{ refresh: project([...actors, ...aliases]) }, ...rows];
               }),
               // A temporary outage leaves the local line available for a fresh Enter.
               // Never show an event while the authority cannot check this reader.
@@ -163,6 +175,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         prompt.line(source, id).pipe(
           Effect.map((reply) => {
             const local = prompt.postId(id);
+            if (!local && reply._tag === "accepted") observeStart(source);
             return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
           }),
           Effect.tap(() => Queue.offer(refresh, undefined)),
