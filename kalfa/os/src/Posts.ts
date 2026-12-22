@@ -6,6 +6,7 @@ import { Clock, Effect, Equal, Result, Schema } from "effect";
 
 import { door, readersOf } from "./Access.ts";
 import type { Fabsh } from "./Fabsh.ts";
+import { jobRows } from "./JobRows.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
 import { oversize } from "./MessageSize.ts";
@@ -28,6 +29,7 @@ import { roomClient, roomPage } from "./RoomPages.ts";
 import {
   type ExportChoice,
   fingerprint,
+  type JobQuery,
   type Owner,
   type PostAttempt,
   type PostDecision,
@@ -86,6 +88,7 @@ export function projectPosts(
       ),
     );
   const tree = reader(ledger, project, place, senders);
+  const followJobs = jobRows(ledger, computer, senders, owner, rooms?.executable);
   const verify = (tx: Transaction, read: Read) =>
     Result.gen(function* () {
       const state = yield* Result.mapError(access(tx, project, senders), treeError);
@@ -256,6 +259,14 @@ export function projectPosts(
         op.choice,
       );
       return { _tag: "exported", attempt: op.attempt, file };
+    }
+    if (op._tag === "followJobs") {
+      const { _tag, agent: _, ...query } = op;
+      const membership = (read: Read) =>
+        Effect.flatMap(exchange({ _tag: "membership", read }), (now) =>
+          now._tag === "membership" ? Effect.succeed(now) : unavailable(),
+        );
+      return { _tag: "jobRows", reply: yield* followJobs(query, membership) };
     }
     if (op._tag === "openRoom") {
       yield* check(() => Result.void);
@@ -535,9 +546,15 @@ export function postClient<R>(
       return yield* unavailable();
     return result.file;
   });
+  const followJobs = Effect.fnUntraced(function* (query: JobQuery) {
+    const result = yield* exchange({ _tag: "followJobs", ...query });
+    if (result._tag !== "jobRows") return yield* unavailable();
+    return result.reply;
+  });
   return {
     issuer,
     open,
+    followJobs,
     submit,
     read,
     lookup,

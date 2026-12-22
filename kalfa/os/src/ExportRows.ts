@@ -61,7 +61,7 @@ const Row = Schema.TaggedUnion({
 });
 type Row = typeof Row.Type;
 type Occurrence = { position: number; index: number; row: Row };
-const author = (s: Sender) =>
+export const author = (s: Sender) =>
   Sender.guards.agent(s) ? s.name + " (" + s.id + ", for " + s.actsFor + ")" : s.actsFor;
 const opaque = (id: Schema.Json) => fingerprint(["room occurrence", id]);
 type Posts = ReturnType<typeof projectRoom>["visible"];

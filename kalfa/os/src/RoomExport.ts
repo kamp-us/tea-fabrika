@@ -44,6 +44,24 @@ const Selected = Schema.Struct({
   room: Schema.String,
   choice: Schema.optionalKey(Choice),
 });
+/** What the room saved when it started a job: its program, and every folder that a reader of a gap needs. */
+export function launchOf(message: Schema.Json | undefined) {
+  const launch = Schema.decodeUnknownSync(Input.cases.start, strict)(message);
+  const selected = launch.start.program;
+  const choices = () => launch.selections.map((item) => Schema.decodeUnknownSync(Selected)(item));
+  return {
+    launch,
+    selected,
+    choices,
+    launched: {
+      rooms: [
+        selected.source.room,
+        ...launch.selections.flatMap(({ room }) => (typeof room === "string" ? [room] : [])),
+      ],
+      choice: () => choices().find((s) => s.registration === selected.source.registration)?.choice,
+    },
+  };
+}
 type Head = ReturnType<Transaction["head"]>;
 type Cut = { steps: Head; mentions: Head; decisions: Head; posts: Head; jobs: Job[] };
 
@@ -103,9 +121,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
       )
     )
       throw unavailable();
-    const launch = Schema.decodeUnknownSync(Input.cases.start, strict)(record.message);
-    const selected = launch.start.program;
-    const choices = () => launch.selections.map((item) => Schema.decodeUnknownSync(Selected)(item));
+    const { launch, selected, choices, launched } = launchOf(record.message);
     let data: ReturnType<typeof capture>;
     try {
       data = capture(
@@ -118,14 +134,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
         build,
         undefined,
         prior ? { sources: prior.points } : undefined,
-        {
-          rooms: [
-            selected.source.room,
-            ...launch.selections.flatMap(({ room }) => (typeof room === "string" ? [room] : [])),
-          ],
-          choice: () =>
-            choices().find((s) => s.registration === selected.source.registration)?.choice,
-        },
+        launched,
       );
     } catch (cause) {
       if (!previous && cause instanceof Revoked) continue;

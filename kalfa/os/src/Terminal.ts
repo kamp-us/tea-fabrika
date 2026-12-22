@@ -28,11 +28,11 @@ import { SecureRandom } from "effect/crypto";
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
 import { settings } from "./HostSettings.ts";
-import type { JobQuery, JobRow } from "./JobRows.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import type { Snapshot } from "./Requests.ts";
 import { saveHistory } from "./RoomExport.ts";
+import type { JobQuery, JobRow } from "./RoutingLedger.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
 import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
@@ -226,15 +226,17 @@ function requests({ local, team, jobs, available }: Snapshot) {
   ];
 }
 
-const jobLine = (pin: Read, { source, occurrence, at, job, text }: JobRow): Row => ({
-  _tag: "notice",
+const jobLine = (pin: Read, row: JobRow): Row => ({
+  ...(row.result
+    ? { _tag: "step", result: row.result }
+    : { _tag: row.question ? "question" : "notice" }),
   project: pin.project,
   room: pin.room,
   // Its own id. A caller's update can describe the same event in other words.
-  id: JSON.stringify(["job", source, occurrence]),
-  at,
-  senders: [job],
-  text,
+  id: JSON.stringify(["job", row.source, row.occurrence]),
+  at: row.at,
+  senders: [row.job],
+  text: row.text,
 });
 const zero = Revision.make(0);
 const status = (state: Membership) => ({

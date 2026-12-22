@@ -11,13 +11,13 @@ import { Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
-import type { JobQuery, JobReply } from "./JobRows.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { JobQuery } from "./RoutingLedger.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
@@ -29,7 +29,7 @@ type Contract = { readonly version: string; readonly declaration: Program.Declar
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "followJobs" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -41,7 +41,6 @@ export interface Fabsh {
     >;
     readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
-    readonly followJobs?: (query: JobQuery) => Effect.Effect<JobReply, SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -178,9 +177,6 @@ interface Admission {
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
-  readonly followJobs?:
-    | ((query: JobQuery) => Effect.Effect<JobReply, SendFailed, SendDoor>)
-    | undefined;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
     issuer: typeof Process.Id.Type,
@@ -223,11 +219,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
-      const { inspect, followJobs } = options.remote ?? admission;
+      const inspect = (options.remote ?? admission).inspect;
       const privateView = options.remote?.questions?.(pin.room);
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
-      const { membership, change, page } = posts;
+      const { membership, change, page, followJobs } = posts;
       return {
         pin,
         read: check(posts.read(pin.room)),

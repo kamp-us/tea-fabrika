@@ -5,51 +5,19 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { author, gapRow, RoomPublication } from "./ExportRows.ts";
 import { followWhole } from "./Follow.ts";
+import { capture } from "./FollowLedger.ts";
 import { eventKey } from "./FollowSteps.ts";
-import { Read } from "./Read.ts";
+import type { Read } from "./Read.ts";
+import { launchOf } from "./RoomExport.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
-import type { Membership } from "./RoutingLedger.ts";
-import { digest, failure, SendFailed } from "./Send.ts";
-import type { SendDoor } from "./Tree.ts";
+import { JobQuery, type JobReply, type JobRow, type Membership } from "./RoutingLedger.ts";
+import { authenticate, digest, evidence, failure, SendFailed, stamp } from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 type Id = typeof Process.Id.Type;
-/** One line about a job. The project decides who may see it and writes its text. */
-const JobRow = Schema.Struct({
-  source: Process.Id,
-  occurrence: Schema.NonEmptyString,
-  position: Position,
-  at: Schema.Int,
-  job: Schema.Struct({
-    id: Process.Id,
-    name: Schema.NonEmptyString,
-    starter: Schema.NonEmptyString,
-  }),
-  text: Schema.NonEmptyString,
-});
-export type JobRow = typeof JobRow.Type;
-/** How far a prompt has read. It names only jobs this reader was shown, and is checked again on every request. */
-const Place = Schema.Struct({
-  through: Position,
-  jobs: Schema.Array(
-    Schema.Struct({ target: Process.Id, after: Schema.optionalKey(Program.DeliveryId) }),
-  ),
-});
-export const JobQuery = Schema.Struct({
-  read: Read,
-  follow: Program.DeliveryId,
-  after: Schema.optionalKey(Place),
-  history: Schema.optionalKey(Schema.Literal(true)),
-});
-export type JobQuery = typeof JobQuery.Type;
-export const JobReply = Schema.Struct({
-  rows: Schema.Array(JobRow),
-  after: Place,
-  more: Schema.Boolean,
-});
-export type JobReply = typeof JobReply.Type;
-
 /** Jobs with news in one reply, so a busy room or a long history answers before the connection gives up. */
 const jobsPerReply = 8;
 const missing =
@@ -60,17 +28,43 @@ const unavailable = (cause: unknown) =>
 
 type Seen = Effect.Success<ReturnType<ReturnType<typeof followWhole>>>;
 type Picture = NonNullable<Extract<Seen, { _tag: "seen" }>["picture"]>;
-type Line = Pick<JobRow, "source" | "occurrence" | "position" | "at" | "text">;
+type Line = Omit<JobRow, "job">;
+type Step = {
+  to: { name: typeof Process.Name.Type; id: Id };
+  key: EntryId;
+  starter: Sender;
+};
+type Said = Details["view"]["events"][number];
+type Details = Picture["all"] extends Map<unknown, infer D> ? D : never;
+type Words = Pick<JobRow, "text" | "result" | "question">;
+
+/** An event in the program's own words when it declares room text, and else by its name. */
+function wordsOf({ source }: Details, { event, metadata }: Said): Words | undefined {
+  if (ended(event)) return { text: "ended (" + event.reason._tag + ")" };
+  const { name, data } = event;
+  if (Program.binding(source.program).declaration?.events[name] !== RoomPublication)
+    return { text: name };
+  const { guards } = RoomPublication;
+  const said = Schema.decodeUnknownSync(RoomPublication, strict)(data);
+  // The room already shows that post.
+  if (guards.line(said)) return;
+  if (guards.step(said)) return { text: said.text, result: said.result };
+  if (guards.question(said)) return { text: said.text, question: true };
+  if (guards.notice(said)) return { text: said.text };
+  // The words of an answer are a person's, not the step's.
+  const chain = Option.getOrThrow(stamp(metadata.identity));
+  return { text: author(chain.senders[0]) + ": " + said.text };
+}
 
 /** The changes of one released picture, in their saved order. A route is not said again: the step it reaches says so. */
 const linesOf = Effect.fnUntraced(function* (picture: Picture, target: Id) {
   const lines: Line[] = [];
-  const events = new Map<string, { position: number; text: string }>();
-  for (const { view } of picture.all.values())
-    for (const { source, turn, index, position, event } of view.events)
-      events.set(yield* eventKey(source, turn, index), {
-        position,
-        text: ended(event) ? "ended (" + event.reason._tag + ")" : event.name,
+  const events = new Map<string, { position: number; words: Words | undefined }>();
+  for (const details of picture.all.values())
+    for (const said of details.view.events)
+      events.set(yield* eventKey(said.source, said.turn, said.index), {
+        position: said.position,
+        words: wordsOf(details, said),
       });
   for (const change of picture.changes) {
     if (change._tag === "route") continue;
@@ -79,13 +73,14 @@ const linesOf = Effect.fnUntraced(function* (picture: Picture, target: Id) {
       if (change.event.reason._tag === "shutdown") continue;
     const { source: id, occurrence } = change;
     const { source, taken } = picture.all.get(id)!;
-    const { position, text } =
+    const { position, words } =
       change._tag === "event"
         ? events.get(occurrence)!
         : {
             position: Math.min(...Array.from(taken.values(), (input) => input.position)),
-            text: "running",
+            words: { text: "running" },
           };
+    if (!words) continue;
     const { arrivedAt: at } = [...source.journal, ...source.facts].find(
       (row) => row.position === position,
     )!;
@@ -94,7 +89,8 @@ const linesOf = Effect.fnUntraced(function* (picture: Picture, target: Id) {
       occurrence,
       position: Position.make(position),
       at,
-      text: (id === target ? "" : source.label + ": ") + text,
+      ...words,
+      text: (id === target ? "" : source.label + ": ") + words.text,
     });
   }
   return lines;
@@ -121,6 +117,40 @@ export function jobRows(
           return program.split("/").at(-1)!;
         }),
       );
+  /** The line for a job whose version is not installed. The export's own check says who may read it. */
+  const gapOf = Effect.fnUntraced(function* (step: Step, read: Read) {
+    const door = yield* SendDoor;
+    const { name, id } = step.to;
+    const found = yield* ledger
+      .transaction((tx) =>
+        Result.try({
+          try: () => {
+            const start = Result.getOrThrow(ProcessLedger.registration(tx, name, id)).original;
+            if (!start) throw failure("denied");
+            if (executable?.(start)) return;
+            const gate = Result.getOrThrow(authenticate(tx, door, computer, senders));
+            const { message } = evidence(tx, Option.getOrThrow(tx.get("os/sends", step.key)));
+            const { gaps } = capture(
+              tx,
+              gate,
+              senders,
+              { ...computer, readers: read.readers },
+              name,
+              id,
+              (start) => executable?.(start, { waiting: true }),
+              undefined,
+              undefined,
+              launchOf(message).launched,
+            );
+            return gaps[0];
+          },
+          catch: unavailable,
+        }),
+      )
+      .pipe(Effect.mapError(unavailable));
+    if (Result.isFailure(found)) return "hidden";
+    return found.success && (yield* gapRow(found.success, step.starter, read));
+  });
   return Effect.fn("os.jobs.follow")(
     function* (
       input: JobQuery,
@@ -146,7 +176,7 @@ export function jobRows(
                 return to.room === read.room &&
                   to.computer === read.computer &&
                   result._tag === "started"
-                  ? [{ to: result.to, starter: readersOf(senders)[0], position: row.position }]
+                  ? [{ to: result.to, key: row.id, starter: senders[0], position: row.position }]
                   : [];
               }),
             }),
@@ -164,13 +194,32 @@ export function jobRows(
       const found: JobRow[] = [];
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
       const waiting: typeof jobs = [];
-      for (const { to, starter, position } of started) {
+      for (const step of started) {
+        const { to, position } = step;
+        const starter = readersOf([step.starter])[0];
         const { id: target, name } = to;
         const isNew = !known.has(target);
         const after = known.get(target);
         if (isNew && position <= through) continue;
         if (told === jobsPerReply) {
           if (!isNew) waiting.push({ target, ...(after ? { after } : {}) });
+          continue;
+        }
+        const mine = Equal.equals(starter, read.readers[0]);
+        const show = (label: string, lines: readonly Line[]) => {
+          for (const line of lines)
+            if (history || mine || (joined !== undefined && line.position >= joined))
+              found.push({ ...line, job: { id: target, name: label, starter: starter.id } });
+        };
+        const gap = yield* gapOf(step, read);
+        if (gap === "hidden") continue;
+        if (gap) {
+          if (isNew) through = position;
+          // Asked again each time, since the version can come back. The line keeps one id, so it prints once.
+          jobs.push({ target, ...(after ? { after } : {}) });
+          const { at, text } = gap.row;
+          const line = { source: target, occurrence: "version", at, text };
+          show(gap.row.author, [{ ...line, position: Position.make(gap.position) }]);
           continue;
         }
         const id = Program.DeliveryId.make(yield* digest(["job", query.follow, target]));
@@ -214,11 +263,7 @@ export function jobRows(
           if (picture && reply.changes.length) lines.push(...(yield* linesOf(picture, target)));
           if (reply._tag !== "finished") jobs.push({ target, after: reply.through });
         }
-        const mine = Equal.equals(starter, read.readers[0]);
-        for (const line of lines) {
-          if (!history && !mine && (joined === undefined || line.position < joined)) continue;
-          found.push({ ...line, job: { id: target, name: label, starter: starter.id } });
-        }
+        show(label, lines);
       }
       return {
         rows: found.sort((a, b) => a.position - b.position),
