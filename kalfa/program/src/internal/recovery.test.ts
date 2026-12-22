@@ -5,7 +5,7 @@
 // answer was kept and whose confirmation was lost gets its tools' saved answers when it runs again.
 import type { FencedJournal } from "@demlik/tea/persistence";
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Deferred, Effect, Exit, Schema, Stream } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Stream } from "effect";
 
 import { Process, Program } from "../index.ts";
 import { Ask, Add, book, confirms, desk, losing, stopped } from "../laws/deferred.test-support.ts";

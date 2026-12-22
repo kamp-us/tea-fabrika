@@ -242,7 +242,7 @@ it("RF5 type: a refusal left in the answer does not fit the program's results, a
     Effect.Effect<{ readonly _tag: "found"; readonly n: number }, Program.Refused, Host>
   >();
   const bareCall = Effect.flatMap(Host, (host) => host.call);
-  const take = (_: Effect.Effect<{ readonly _tag: "found" }, unknown, Host>) => undefined;
+  const take = (_asked: Effect.Effect<{ readonly _tag: "found" }, unknown, Host>) => undefined;
   take(asked);
   // @ts-expect-error The refusal is still one of the answers.
   take(bareCall);
