@@ -1,3 +1,4 @@
+import { Hash } from "effect";
 import { CliOutput } from "effect/cli";
 
 import { type Edit, graphemes } from "./Editor.ts";
@@ -14,6 +15,23 @@ function fit(parts: readonly string[], room: number, backwards = false) {
   }
   return result;
 }
+// Keep both ends and a stable cue from the entire pin, even when a pending
+// indicator or the history controls leave fewer columns.
+function pin(id: string, space: number) {
+  const text = safe(id);
+  if (width(text) <= space) return text;
+  const mark = (Hash.string(id) >>> 0).toString(36).padStart(7, "0");
+  if (space <= mark.length + 2) return mark.slice(0, Math.max(0, space));
+  const spare = space - mark.length - 2;
+  const parts = graphemes(text);
+  return (
+    fit(parts, Math.floor(spare / 2)) +
+    "~" +
+    mark +
+    "~" +
+    fit(parts.reverse(), Math.ceil(spare / 2), true)
+  );
+}
 const blank = { text: "", caret: "", under: 0, move: "" };
 function prompt(
   label: string,
@@ -26,9 +44,7 @@ function prompt(
   const suffix = pending && columns > 14 ? " pending" : "";
   // A long label can take at most half the space left for the label and edit.
   const space = Math.floor((columns - 3 - width(suffix)) / 2);
-  const room = destination
-    ? fit(graphemes(safe(destination)).reverse(), space, true)
-    : fit(graphemes(safe(label)), space);
+  const room = destination ? pin(destination, space) : fit(graphemes(safe(label)), space);
   const prefix = room + "> ";
   const available = columns - 1 - width(prefix + suffix);
   const parts = graphemes(text).map(safe);
@@ -72,7 +88,9 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
   function header({ rows, columns }: Edit, joined?: boolean) {
     if (joined === undefined) return [];
     return [
-      fit(graphemes("Posting in " + safe(destination)).reverse(), columns, true),
+      columns > 20
+        ? "Posting in " + pin(destination, columns - width("Posting in "))
+        : pin(destination, columns),
       fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
       fit(graphemes("h Read history   Esc Return"), columns),
     ].slice(0, Math.max(0, rows - 1));

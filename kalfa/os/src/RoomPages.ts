@@ -221,6 +221,7 @@ export function roomClient<R>(
       rows,
       reports: answer.reports,
       current: now.head,
+      lastRemoval: now.lastRemoval,
     };
   });
   const pages = (request: Pull) =>

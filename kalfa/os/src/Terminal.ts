@@ -13,6 +13,7 @@ import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
 import { keyOf, type SendFailed } from "./Send.ts";
+import type { SendDoor } from "./Tree.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
@@ -121,7 +122,8 @@ export const inTerminal = Effect.fnUntraced(function* (
   const { pin, membership, change, page, answered, issuer } = yield* prompt.display;
   const opened = yield* membership(pin);
   const refresh = yield* Queue.unbounded<void>();
-  const frames = yield* Queue.unbounded<RoomFrame>();
+  type Frame = RoomFrame<SendFailed, SendDoor>;
+  const frames = yield* Queue.unbounded<Frame>();
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const wakes = Stream.succeed<Update>(undefined).pipe(
@@ -133,7 +135,11 @@ export const inTerminal = Effect.fnUntraced(function* (
   let history: Revision | undefined = opened.head;
   let requested = false;
   let opening = true;
-  const refreshRows = Effect.fnUntraced(function* (update: Update, closing: boolean) {
+  const refreshRows = Effect.fnUntraced(function* (
+    update: Update,
+    closing: boolean,
+    personal = false,
+  ) {
     if (update && Equal.equals(update.read, pin)) delayed.push(update);
     const current = yield* serial(
       Effect.gen(function* () {
@@ -154,10 +160,15 @@ export const inTerminal = Effect.fnUntraced(function* (
       covered = zero;
     }
     const final: Row[] = [];
+    let checkFinal: Effect.Effect<boolean, SendFailed, SendDoor> | undefined;
+    let held = false;
     let after = covered;
     let state = current.state;
     for (;;) {
-      const pull = next(pin, state, after, current.head, history);
+      const pull: Pull =
+        personal || held
+          ? { _tag: "personal", read: pin, after, head: current.head }
+          : next(pin, state, after, current.head, history);
       const result = yield* serial(
         page(pull).pipe(
           Effect.retry({
@@ -174,7 +185,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         const now = yield* serial(membership(pin));
         if (now.state.revision === state.revision) return yield* result.failure;
         if (!closing) yield* Queue.offer(refresh, undefined);
-        return final;
+        return;
       }
       const part = result.success;
       state = part.state;
@@ -195,23 +206,51 @@ export const inTerminal = Effect.fnUntraced(function* (
       if (part.through === current.head) {
         for (const item of delayed) rows.push(...occurrences(pin, item));
       }
-      if (closing) final.push(...rows);
-      else {
-        // One page in flight. While looking back, resume peer delivery only
-        // after Escape and a fresh check against the current join.
-        const applied = yield* Deferred.make<boolean>();
+      const peers = new Set<string>();
+      if (pull._tag === "updates") {
+        for (const row of part.rows) {
+          if (row.words !== undefined && !Equal.equals(pin.readers[0], readersOf([row.author])[0]))
+            peers.add(occurrence(row.send));
+        }
+      }
+      const valid = serial(membership(pin)).pipe(
+        Effect.map(
+          (now) =>
+            pull._tag === "updates" &&
+            now.state._tag === "joined" &&
+            now.state.join === pull.join &&
+            now.lastRemoval === part.lastRemoval &&
+            now.head >= part.head,
+        ),
+      );
+      if (closing) {
+        if (peers.size) checkFinal ??= valid;
+        final.push(...rows);
+      } else {
+        // A held page pins coverage. Still scan through the head for removals
+        // and private outcomes, without fetching any more peer words.
+        const applied = yield* Deferred.make<Parameters<Frame["applied"]>[0]>();
         yield* Queue.offer(frames, {
           rows,
           membership: status(state),
-          automatic: pull._tag === "updates",
-          applied: (ok) => Deferred.succeed(applied, ok).pipe(Effect.asVoid),
+          peers,
+          current: valid.pipe(
+            Effect.tap((ok) => (ok ? Effect.void : Queue.offer(refresh, undefined))),
+            Effect.catchTag("SendFailed", (cause) =>
+              temporary(cause) ? Effect.succeed(false) : Effect.fail(cause),
+            ),
+          ),
+          applied: (result) => Deferred.succeed(applied, result).pipe(Effect.asVoid),
         });
-        if (!(yield* Deferred.await(applied))) return final;
-        covered = part.through;
+        const outcome = yield* Deferred.await(applied);
+        if (outcome === "stale") return;
+        if (outcome === "held") held = true;
+        if (!held) covered = part.through;
       }
       after = part.through;
       if (after === history) history = undefined;
       if (after === current.head) {
+        if (checkFinal && !(yield* checkFinal)) return;
         delayed.length = 0;
         if (!closing && part.current > current.head) yield* Queue.offer(refresh, undefined);
         return final;
@@ -255,7 +294,15 @@ export const inTerminal = Effect.fnUntraced(function* (
           });
         yield* Queue.offer(refresh, undefined);
       }),
-      finalRead: refreshRows(undefined, true),
+      // EOF paints all pages together. If the join changed while collecting
+      // them, discard the buffer and recover only personal outcomes.
+      finalRead: refreshRows(undefined, true).pipe(
+        Effect.flatMap((rows) =>
+          rows
+            ? Effect.succeed(rows)
+            : refreshRows(undefined, true, true).pipe(Effect.map((rows) => rows ?? [])),
+        ),
+      ),
       senders: [senders[0]!, ...senders.slice(1)],
       submit: (source, id) =>
         prompt.line(source, id).pipe(

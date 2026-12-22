@@ -16,11 +16,12 @@ export type Submit = (
 ) => Effect.Effect<Reply & { readonly occurrence?: string }>;
 type Membership = { readonly joined: boolean; readonly revision: number };
 /** A checked page. Acknowledge only after the writer has applied the rows. */
-export interface RoomFrame {
+export interface RoomFrame<E, R> {
   readonly membership: Membership;
   readonly rows: readonly Row[];
-  readonly automatic: boolean;
-  readonly applied: (accepted: boolean) => Effect.Effect<void>;
+  readonly peers: ReadonlySet<string>;
+  readonly current: Effect.Effect<boolean, E, R>;
+  readonly applied: (result: "covered" | "held" | "stale") => Effect.Effect<void>;
 }
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
@@ -39,7 +40,7 @@ type Entry = typeof Action.cases.entered.Type & { revision: number; at: number }
 
 export const run = Effect.fnUntraced(function* <E, R>(
   options: Options<E, R>,
-  rows: Stream.Stream<Row | RoomFrame, E, R>,
+  rows: Stream.Stream<Row | RoomFrame<E, R>, E, R>,
 ) {
   const terminal = yield* Terminal.Terminal;
   const { canPrompt, canColor } = yield* TerminalCapabilities.TerminalCapabilities;
@@ -125,12 +126,29 @@ export const run = Effect.fnUntraced(function* <E, R>(
             const frame = event.row;
             const changed = membership?.revision !== frame.membership.revision;
             membership = frame.membership;
-            const accepted = !frame.automatic || !("offset" in edit.focus);
-            if (!accepted) deferred = true;
-            if (accepted)
-              for (const row of frame.rows) if (show(row) && !ended) yield* paint(false);
+            let held = false;
+            for (const row of frame.rows) {
+              if (frame.peers.has(row.id)) {
+                // Leave in a different tab can overtake any prior display.
+                // Keep peer words out of the log until we can print them.
+                if (
+                  ended ||
+                  "offset" in edit.focus ||
+                  (canPrompt && (!edit.columns || !edit.rows))
+                ) {
+                  held = true;
+                  deferred = true;
+                  continue;
+                }
+                if (!(yield* frame.current)) {
+                  yield* frame.applied("stale");
+                  return true;
+                }
+              }
+              if (show(row) && !ended) yield* paint(false);
+            }
             if (changed && !ended && "offset" in edit.focus) yield* paint(false);
-            yield* frame.applied(accepted);
+            yield* frame.applied(held ? "held" : "covered");
             return true;
           }
           if (!show(event.row)) return true;
@@ -165,11 +183,20 @@ export const run = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
+          if (
+            options.roomAction &&
+            membership &&
+            deferred &&
+            (Change.guards.escape(event) ||
+              (Change.guards.resize(event) &&
+                !("offset" in edit.focus) &&
+                event.columns &&
+                event.rows))
+          ) {
+            deferred = false;
+            yield* options.roomAction("resume", membership.revision);
+          }
           if ("offset" in edit.focus && options.roomAction && membership) {
-            if (Change.guards.escape(event) && deferred) {
-              deferred = false;
-              yield* options.roomAction("resume", membership.revision);
-            }
             if (Change.guards.insert(event) && !event.pasted) {
               const { joined, revision } = membership;
               if (event.text === "h") {
