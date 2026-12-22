@@ -7,9 +7,8 @@ summary: Where each piece of work around a change runs, in a pipeline step, a qu
 Where each piece of work around a change runs: in a pipeline step, in a queue on its event, or on a schedule. Then
 what every schedule says about itself, and why nothing set aside is silent. How the pipeline steps themselves run is
 [pipeline](./pipeline.md). A schedule is the [Program](../../../kalfa/program/GLOSSARY.md) glossary's word, for what
-`fabrika/` calls a scheduled job, and a scheduled program only files tickets
-([decision 0030](../../decisions/0030-scheduled-jobs-only-file-tickets.md)). Each rule says **Built** when `fabrika/` or
-kalfa has it, or **Designed** when it is decided with no code yet.
+the retired app called a scheduled job, and a scheduled program only files tickets
+([decision 0030](../../decisions/0030-scheduled-jobs-only-file-tickets.md)). Each rule says **Built** when Kalfa has it, or **Designed** when it is decided with no code yet.
 
 ```text
 where each piece of work goes, traced (designed)
@@ -59,9 +58,8 @@ main's full run failed                shared; the result comes from outside     
 - **Designed.** A schedule whose last start is older than two periods shows as late, so one that died quietly looks
   like a stop, not like silence (decided 2026-11-11). Prometheus's advice for a batch job, to allow at least two full
   runs before an alert, agrees ([research](../../research/pipeline-liveness-and-after-merge.md)).
-- **Built.** Two starts never overlap: a start due while the last one is still going is skipped, and the next start
-  is one period after the last one ends (`fabrika/packages/libfabrika/src/schedules/ScheduledJob.ts`, used by nothing
-  yet).
+- **Designed.** Two starts never overlap: a start due while the last one is still going is skipped, and the next start
+  is one period after the last one ends ([retired source](https://github.com/kamp-us/tea-fabrika/blob/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/packages/libfabrika/src/schedules/ScheduledJob.ts)). The retired implementation had no caller.
 - **Designed.** `Program.schedule` keeps that default: skip a start while one is going (decided 2026-11-11).
   Its overlap and missed-start options are named in its build ticket
   ([issue 3375](https://github.com/kamp-us/tea-fabrika/issues/3375)).

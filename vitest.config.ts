@@ -22,7 +22,7 @@ export default defineConfig({
     // `.claude/skills` links to `.agents/skills`.
     exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", ".claude/**"],
     projects: [
-      "{kalfa,fabrika/packages,fabrika/programs,fabrika/apps}/*/vitest.config.ts",
+      "kalfa/*/vitest.config.ts",
       "fabrikalfa/*/vitest.config.ts",
       ".kalfa/packs/*/vitest.config.ts",
       "{.github/ci,scripts}/vitest.config.ts",

@@ -5,8 +5,8 @@ from them, the contrast checks on them, and the CSS rules the root's `stylelint.
 this package alone ([3431](../../.kalfa/decisions/3431-manti-lives-only-inside-kalfa-design.md)). What it holds comes from
 the settled themes and color principles.
 
-It was copied from `fabrika/packages/fabrika-design`, which goes with the old app
-([4126](https://github.com/kamp-us/tea-fabrika/issues/4126)). Make every change here.
+The [previous design package](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/packages/fabrika-design)
+moved here in [4126](https://github.com/kamp-us/tea-fabrika/issues/4126).
 
 The turn's text is `--turn-text`; its fill is `--turn-fill` in CSS and `turn-fill` in the themes.
 

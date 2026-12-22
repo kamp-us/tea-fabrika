@@ -6,7 +6,7 @@ summary: Where a rule lives for code and for agents, so a stale, repeated or con
 This area has no screen, so it has no Design canvas.
 
 Where a rule lives, for code and for agents: decisions, skills, `AGENTS.md`, pattern docs, the
-glossary, checks and settings. It covers today's tooling and the records both versions read. The
+glossary, checks and settings. It covers the repo's tooling and shared records. The
 aim: a stale, repeated or contradictory rule cannot grow back, because the shape and the checks
 stop it, not a cleanup.
 
@@ -130,8 +130,8 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   kind of change, and generated files.
 - **Held by:**: `AGENTS.md` follows
   Claude Code's memory guide and stays under 200 lines. Built by [the build plan](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/rules-and-records-build-PLAN.md).
-- **Breaks today:** `AGENTS.md` is 39,103 bytes; at 32 KiB a reader stops at line 389, before
-  "How to write here" (`AGENTS.md:396`). With `fabrika/AGENTS.md` it is 49,516 bytes.
+- **At the time of the study** `AGENTS.md` was 39,103 bytes. At 32 KiB a reader stopped at line 389, before
+  "How to write here" (`AGENTS.md:396`). With the former `fabrika/AGENTS.md` it was 49,516 bytes.
 
 ## R7: a byte check is only for text that must not change
 

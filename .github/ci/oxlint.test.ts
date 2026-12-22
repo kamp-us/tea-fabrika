@@ -1,13 +1,9 @@
-// L2 (ticket 3660): oxlint's configs sit where its nearest-config lookup needs them. Every package under fabrika/ that
-// has a tracked .tsx, and only such a package, has an .oxlintrc.json that extends the root config and the shared React
-// file and repeats the root's skip list, which oxlint reads only from the nearest config; it holds nothing else.
+// L2 (ticket 3660) checks every tracked .oxlintrc.json.
 // X1 (ticket 2667), O6 (ticket 3802), I1 (ticket 4082), B1 (ticket 2168), W10 (ticket 1960), P1 (ticket 3551),
 // H9 (ticket 2211) and the Program exit admission (ticket 3981) restrict imports that code-graph cannot see. Each rule
 // lives in the package it guards (decision 2563). The root extends the shared baseline and names no package.
-// No oxlint rule reads a config file, so this law reads every tracked .tsx under fabrika/ and every
-// tracked .oxlintrc.json.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "@effect/vitest";
@@ -57,55 +53,13 @@ const read = (file: string): unknown =>
       .join("\n"),
   );
 
-/** The folder of the nearest package.json above a file, from the root. */
-const packageOf = (file: string): string => {
-  for (let dir = dirname(file); dir !== "."; dir = dirname(dir)) {
-    if (existsSync(join(root, dir, "package.json"))) {
-      return dir;
-    }
-  }
-
-  throw new Error(`no package holds ${file}`);
-};
-
 /** Each `extends` entry of a config, resolved from its folder to a path from the root. */
 const extendsOf = (file: string, config: typeof Config.Type) =>
   (config.extends ?? []).map((entry) => join(dirname(file), entry).replace(/^\.\//, ""));
 
 describe("L2: where oxlint's configs sit", () => {
-  const views = tracked("fabrika/**/*.tsx").filter((file) => !file.includes("/fixtures/"));
-  const packages = [...new Set(views.map(packageOf))].sort();
-  const configs = tracked("*.oxlintrc.json").sort();
-
-  it("scenario: only the packages with a view or a named import guard have an oxlint config", () => {
-    expect(views.length).toBeGreaterThan(0);
-    expect(configs).toEqual(
-      [".oxlintrc.json", ...importGuards, ...packages.map((p) => `${p}/.oxlintrc.json`)].sort(),
-    );
-  });
-
-  it("scenario: each package config extends the root and the React file, repeats the root's skip list, and holds nothing else", () => {
-    const skips = decode(read(".oxlintrc.json")).ignorePatterns;
-
-    for (const p of packages) {
-      const file = `${p}/.oxlintrc.json`;
-      const raw = read(file);
-      const config = decode(raw);
-
-      expect(Object.keys(Object(raw)).sort(), file).toEqual([
-        "$schema",
-        "extends",
-        "ignorePatterns",
-      ]);
-      expect(config.ignorePatterns, file).toEqual(skips);
-      expect(extendsOf(file, config), file).toEqual([
-        ".oxlintrc.json",
-        "kalfa/quality/src/oxlint/react.json",
-      ]);
-      expect(join(p, config.$schema ?? ""), file).toBe(
-        "node_modules/oxlint/configuration_schema.json",
-      );
-    }
+  it("scenario: only the root and packages with a named import guard have an oxlint config", () => {
+    expect(tracked("*.oxlintrc.json").sort()).toEqual([".oxlintrc.json", ...importGuards].sort());
   });
 
   it("scenario: the root extends the baseline and names no package", () => {

@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ and kalfa/"
+where: "Effect code in Kalfa and its callers"
 when: "Writing an error class, a `catch:` or `mapError`, or a handler for a failure"
 ---
 
 # An error keeps its cause and is caught by its tag
+
+[Configuration keeps the underlying cause at its error boundary](../../kalfa/config/src/internal/error.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart LR
@@ -115,11 +117,11 @@ Rules:
 
 ## Where it applies
 
-Every error class and every error handler in `fabrika/`. Stops at the edge where a platform hands us an
+Effect error classes and handlers. Stops at the edge where a platform hands us an
 untyped value (a user's program that threw, `ProgramDown`): that value is the cause, kept as a
 `Defect`, never re-tagged by guesswork.
 
-## Today's code breaks this
+## Findings in the retired tree
 
 A regex count on main `a16c31d54`, in `fabrika/` product code (tests and test support left out), so a
 size, not a list:

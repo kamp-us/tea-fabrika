@@ -7,8 +7,9 @@ description: Write the laws (tests) for one ticket, commit them, then build the 
 
 Read `AGENTS.md`, the ticket, the [whole current plan](../../../.kalfa/issue-tracker.md#plans-and-reviews) and
 its sources. Check the governing decision and original caller. Read the neighboring code, patterns and context
-glossary before naming anything. Reuse existing tools and types. In `fabrika/` use Effect throughout.
-Before writing Effect code read `node_modules/effect/AGENTS.md`.
+glossary before naming anything. Reuse existing tools and types.
+Before writing Effect code read `node_modules/effect/AGENTS.md`. Reuse existing Effect services where available
+and keep native APIs at the boundaries.
 
 ## See the failure
 
@@ -44,7 +45,7 @@ fail, then discard the plant. Keep the evidence in the build commit body once th
 break, `Plant: <law>: <fault or missing guard>: <first relevant failure>`. Never commit the fault.
 
 Run [local checks](../../../AGENTS.md#checks) and each new law file at full depth with the variable its helper
-reads (`KALFA_QUALITY_VITEST_DEPTH` or `FABRIKA_TEST_DEPTH` set to `full`). After a speed fix rerun at full depth
+reads (`KALFA_QUALITY_VITEST_DEPTH=full` for the shared helper). After a speed fix rerun at full depth
 and repeat the plant. Follow the host limits above. The [full workflow](../../../.github/workflows/scheduled.yaml)
 covers integration and dead exports in the root workspace. A green pull request or queue cannot prove those ran, except
 the integration tests [`check.yaml`](../../../.github/workflows/check.yaml) plans for a pull request.

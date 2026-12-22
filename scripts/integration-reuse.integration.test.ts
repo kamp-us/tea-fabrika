@@ -8,7 +8,6 @@ const root = join(import.meta.dirname, "..");
 const git = join(root, "kalfa/git");
 const full = {
   ...process.env,
-  FABRIKA_TEST_DEPTH: "full",
   KALFA_QUALITY_VITEST_DEPTH: "full",
 };
 
