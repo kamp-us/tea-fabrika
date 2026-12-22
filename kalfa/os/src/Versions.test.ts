@@ -165,9 +165,10 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
     current = rooms;
     const p = commands(runner, computer, senders, programs, owner, raw, rooms);
     const pause = options.pause;
-    const { offer } = p.scripts;
+    const { offer, attend } = p.scripts;
     const scripts = {
       offer,
+      attend,
       ...ScriptHost.of({
         ...p.scripts,
         dispatch: (issuer, action) =>

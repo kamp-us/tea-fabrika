@@ -98,15 +98,18 @@ const Saved = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
 });
 type Saved = typeof Saved.Type;
+/** What a room's own host asks of its flow. */
+const ask = Input.cases.look.make({});
 /**
  * Whether this is the message by which a host tells a waiting job that it has news. It goes out in the name of the person behind the job, who
- * neither sent it nor hears of it. Its id proves nothing, since a sender chooses that. Only a job's own host sends as the job to the job itself.
+ * neither sent it nor hears of it. A room's flow is told the same way. Its id proves nothing, since a sender chooses that. Only a job's own host sends as the job to the job itself.
  */
 export const isWakeUp = ({
   saved,
   message,
 }: Pick<Evidence, "saved"> & { readonly message?: Schema.Json | undefined }) =>
-  saved.send.issuer === saved.to.id && (message === undefined || Equal.equals(message, wake));
+  saved.send.issuer === saved.to.id &&
+  (message === undefined || Equal.equals(message, wake) || Equal.equals(message, ask));
 export const permitted = (
   tx: Transaction,
   { saved, message }: Evidence,
@@ -651,7 +654,8 @@ export function commands(
               programs,
               gate,
               replay,
-              !!checked?.shared,
+              // Only a line may enter a room, and what its own host asks of it.
+              !!checked?.shared || (issuer === claim.to.id && Equal.equals(message, ask)),
               owned,
               rooms,
               typeof mode === "function" ? mode(tx) : mode,
@@ -917,46 +921,46 @@ export function commands(
       id = Program.DeliveryId.make(child(EntryName.make("again"), EntryId.make(id)));
     }
   };
+  /** Put one message of its own host in a waiting job's inbox, in the name of these people. */
+  const tell = Effect.fnUntraced(function* (
+    job: typeof To.Type,
+    first: Program.DeliveryId,
+    message: Schema.Json,
+    chain: Chain | undefined,
+  ) {
+    if (!chain) return yield* Effect.die(failure("unauthenticated"));
+    const { id, sent, paused } = yield* ledger
+      .transaction((tx) => ({
+        ...standing(tx, job, first),
+        paused: held(tx, job, { project, computer: home }),
+      }))
+      .pipe(Effect.orDie);
+    if (sent) return "told";
+    if (paused === false) return "gone";
+    // A paused job hears its news after the resume, so nothing is saved for it before.
+    if (paused !== undefined) return "later";
+    const door = SendDoor.bound(project, home, chain);
+    const reply = yield* execute(
+      job.id,
+      job,
+      id,
+      message,
+      door,
+      chain,
+      false,
+      undefined,
+      false,
+      "step",
+      job.name,
+    ).pipe(Effect.orDie);
+    if (reply._tag === "accepted") return "told";
+    // Lost access can come back. Nothing else that refuses such a message can.
+    return reply._tag === "refused" && reply.reason !== "denied" ? "gone" : "later";
+  });
   const scripts = ScriptHost.of({
     unwatch: watches.end,
     watch: (job, metadata, wait) =>
-      watches.set(
-        job,
-        wait && {
-          ...wait,
-          tell: Effect.fnUntraced(function* (first) {
-            const chain = chainOf(metadata);
-            if (!chain) return yield* Effect.die(failure("unauthenticated"));
-            const { id, sent, paused } = yield* ledger
-              .transaction((tx) => ({
-                ...standing(tx, job, first),
-                paused: held(tx, job, { project, computer: home }),
-              }))
-              .pipe(Effect.orDie);
-            if (sent) return "told";
-            if (paused === false) return "gone";
-            // A paused job hears its news after the resume, so nothing is saved for it before.
-            if (paused !== undefined) return "later";
-            const door = SendDoor.bound(project, home, chain);
-            const reply = yield* execute(
-              job.id,
-              job,
-              id,
-              wake,
-              door,
-              chain,
-              false,
-              undefined,
-              false,
-              "step",
-              job.name,
-            ).pipe(Effect.orDie);
-            if (reply._tag === "accepted") return "told";
-            // Lost access can come back. Nothing else that refuses a wake-up can.
-            return reply._tag === "refused" && reply.reason !== "denied" ? "gone" : "later";
-          }),
-        },
-      ),
+      watches.set(job, wait && { ...wait, tell: (id) => tell(job, id, wake, chainOf(metadata)) }),
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
@@ -992,6 +996,20 @@ export function commands(
       sendAs(issuer, action, (tx) => (refused(tx) ? "private" : "route")),
       (reply) => reply._tag !== "pending",
     );
+  const attend: Rooming["attend"] = (room, look) => {
+    // Each look names the streams its answer rests on, the room's own record among them. So a round in which none of them grew reads only
+    // where they end.
+    let last: Effect.Success<typeof look> | undefined;
+    return watches.set(room, {
+      streams: Effect.sync(() => last?.streams ?? []),
+      look: Effect.map(look, (found) => {
+        last = found;
+        const { id, blocked } = found;
+        return id ? { id } : blocked ? { blocked } : "nothing";
+      }),
+      tell: (id) => tell(room, id, ask, last?.behind),
+    });
+  };
   const notices = Effect.fnUntraced(function* (
     pin: Read,
   ): Effect.fn.Return<readonly Notice[], SendFailed, SendDoor> {
@@ -1201,7 +1219,7 @@ export function commands(
     step,
     follow,
     observer,
-    scripts: { ...scripts, offer },
+    scripts: { ...scripts, offer, attend },
     bind,
     prepare,
     notices,

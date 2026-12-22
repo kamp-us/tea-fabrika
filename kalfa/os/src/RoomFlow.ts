@@ -10,7 +10,18 @@ import {
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  Equal,
+  Exit,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Borrowed, KnownPrograms } from "./Bindings.ts";
@@ -22,7 +33,7 @@ import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { look, type Rooming } from "./RoomTurn.ts";
+import { look, oldest, type Rooming } from "./RoomTurn.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type SendFailed } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
@@ -531,6 +542,18 @@ export function roomHost<P extends readonly Program.Any[]>(
       ),
     );
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
+    // A room is watched from its first start, and again each time a host opens it, for as long as that host is open.
+    const scope = yield* Effect.scope;
+    const attend = (room: string) =>
+      ledger
+        .transaction((tx) => choice(tx, room)?.to)
+        .pipe(
+          Effect.orDie,
+          Effect.flatMap((to) => (to ? scripts.attend(to, oldest(wiring, to)) : Effect.void)),
+          Scope.provide(scope),
+        );
+    for (const { holder } of yield* ProcessLedger.registrationsOn(ledger).pipe(Effect.orDie))
+      if (holder?.room && holder.process === roomName(holder.room)) yield* attend(holder.room);
     launch = (room) =>
       registry
         .start(
@@ -543,7 +566,7 @@ export function roomHost<P extends readonly Program.Any[]>(
           },
           { root, caller, id: operation(room) },
         )
-        .pipe(Effect.asVoid);
+        .pipe(Effect.andThen(attend(room)));
     return registry;
   });
   const resolve = Effect.fnUntraced(function* (

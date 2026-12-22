@@ -4,7 +4,16 @@ import { EntryId, type Failure, type Refusal, type Transaction } from "@kalfa/le
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { type Array, type Context, Effect, Equal, Option, Result, Schema } from "effect";
+import {
+  type Array,
+  type Context,
+  Effect,
+  Equal,
+  Option,
+  Result,
+  Schema,
+  type Scope,
+} from "effect";
 
 import {
   connectionsOf,
@@ -59,6 +68,8 @@ interface Found {
   /** The connections that take the event. */
   readonly taken: readonly Live[];
   readonly review?: Saved["actions"][number];
+  /** In whose name the flow is asked to do this work. They all may use the room now. Without them there is no `id`. */
+  readonly behind?: Live["contributors"];
 }
 /** One word of a step, by its place in the project's order. */
 type Word = Pick<Occurrence, "source" | "position" | "index"> & { readonly name: string };
@@ -74,6 +85,8 @@ const before = (
   b: Pick<Occurrence, "position" | "index">,
 ) => a.position < b.position || (a.position === b.position && a.index < b.index);
 
+const sendersOf = ({ metadata }: Saved["actions"][number]) =>
+  Option.getOrUndefined(stamp(metadata.identity))?.senders ?? [];
 /** Whether an owed send can be settled now: its step takes it, or is gone and the send is refused. A step between two lives keeps it waiting. */
 function settles(
   tx: Transaction,
@@ -194,7 +207,7 @@ export const oldest = Effect.fnUntraced(function* (
     [],
   );
   const rest = yield* room.ledger.transaction((tx) => ({
-    owed: state.actions.map((action) => ({ to: action.to.id, ready: settles(tx, room, action) })),
+    owed: state.actions.map((action) => ({ action, ready: settles(tx, room, action) })),
     asked: state.reviews.map(({ step }) =>
       ProcessLedger.readStepPosition(tx, flow.name, flow.id, step),
     ),
@@ -230,14 +243,30 @@ export const oldest = Effect.fnUntraced(function* (
   }
   const event = review ? undefined : next;
   const waitsFor = owed.find(({ ready }) => !ready);
-  blocked ??= waitsFor && "owed " + waitsFor.to;
-  const id = event
-    ? local(`news-${event.source}-${event.revision}-${event.index}`, turn)
-    : review
-      ? local("review", turn)
-      : owed.find(({ ready }) => ready)?.ready;
+  blocked ??= waitsFor && "owed " + waitsFor.action.to.id;
+  const due = [
+    ...(review ? [{ id: local("review", turn), action: review }] : []),
+    ...owed.flatMap(({ ready, action }) => (ready ? [{ id: ready, action }] : [])),
+  ];
+  // Who a send is for may have lost access since. Its refusal still has to be saved, and anybody of the room can ask for that. With nobody
+  // left it waits, and nothing asks, until somebody may use the room again.
+  const chosen = event
+    ? {
+        id: local(`news-${event.source}-${event.revision}-${event.index}`, turn),
+        behind: ready.find((item) => takes(item, wordOf(event)))!.contributors,
+      }
+    : yield* room.ledger.transaction((tx) => {
+        const may = (sender: Sender) =>
+          standing(tx, room, flow, [sender], Number.MAX_SAFE_INTEGER) === "allowed";
+        const anyone = live.find(({ settled }) => settled)?.contributors;
+        for (const { id, action } of due) {
+          const [first, ...rest] = sendersOf(action).filter(may);
+          if (first) return { id, behind: [first, ...rest] as const };
+        }
+        return due[0] && anyone && { id: due[0].id, behind: anyone };
+      });
   return {
-    ...(id && { id }),
+    ...chosen,
     ...(blocked && { blocked }),
     streams,
     state,
@@ -353,6 +382,11 @@ export interface Rooming extends Context.Service.Shape<typeof ScriptHost> {
     action: typeof ScriptAction.Type,
     refused: (tx: Transaction) => boolean,
   ) => Effect.Effect<boolean>;
+  /** Look at a room's flow from outside while this host is open, and ask it for a look of its own only when there is work. */
+  readonly attend: (
+    flow: To,
+    look: Effect.Effect<Pick<Found, "id" | "blocked" | "streams" | "behind">, Failure | Refusal>,
+  ) => Effect.Effect<void, never, Scope.Scope>;
 }
 /** One look: offer again what the room owes, then take the oldest event. A look that finds nothing decides nothing. */
 export const look = Effect.fnUntraced(function* (room: Room, { offer }: Rooming) {
