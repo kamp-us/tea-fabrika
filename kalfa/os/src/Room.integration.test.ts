@@ -229,8 +229,9 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     expect(early.count("Waiting for mini.")).toBe(1);
     expect(await early.close()).not.toContain("#  away");
     await left.until("sync", "synced");
-    again.type("#away");
-    await again.see("#  away");
+    // The line is still there, so Enter alone sends it.
+    again.type("");
+    await again.see("#  away\n");
     await again.close();
     await right.until("sync", "synced");
     expect((await history(b)).split("#  away")).toHaveLength(2);
@@ -245,7 +246,7 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     await transfer(a, mini, "remove");
     expect(await project.ask("apply remove.json")).toBe("revoked");
     expect(await left.ask("online")).toBe("online");
-    last.type("#too late");
+    last.type("");
     const [code, text] = await last.ended();
     expect(code, text).toBe(1);
     expect(text).toContain("Check this laptop’s access on the mini. [os.access]\n");

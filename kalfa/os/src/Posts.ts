@@ -396,6 +396,8 @@ export function postClient<R>(
   exchange: Dispatch<R>,
   writer?: Effect.Effect<Ledger["Service"]>,
   limit?: number,
+  /** Posts a prompt is sending now. Clients that share saved attempts must share this. */
+  sending = new Set<string>(),
 ) {
   const issuer = issuerOf(origin);
   const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
@@ -477,16 +479,25 @@ export function postClient<R>(
       !Equal.equals(namesOf(request), names)
     )
       return yield* unavailable();
-    if (writer)
-      yield* transaction(yield* writer, (tx) => {
-        save(tx, "post-attempts", request);
-        return Result.void;
-      });
-    return yield* attempt({ _tag: "post", request, words });
+    const key = keyOf(send);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => sending.add(key)),
+      () =>
+        Effect.gen(function* () {
+          if (writer)
+            yield* transaction(yield* writer, (tx) => {
+              save(tx, "post-attempts", request);
+              return Result.void;
+            });
+          return yield* attempt({ _tag: "post", request, words });
+        }),
+      () => Effect.sync(() => sending.delete(key)),
+    );
   });
   const sync = Effect.gen(function* () {
-    for (const { request, decision } of (yield* load).values()) {
-      if (!decision && own(request, origin, senders))
+    for (const [key, { request, decision }] of yield* load) {
+      // Settling a post that has not left yet would close it before its words arrive.
+      if (!decision && !sending.has(key) && own(request, origin, senders))
         yield* arrive({ _tag: "settle", request }).pipe(
           // Lost read access hides this outcome. Other rooms can still recover.
           Effect.catchTag("SendFailed", (cause) =>
