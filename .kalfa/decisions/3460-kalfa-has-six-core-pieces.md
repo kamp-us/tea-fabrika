@@ -17,7 +17,8 @@ core pieces, and every other context, program or word is built from them:
 A **node** is where processes run: one running kalfa runtime in one environment, such as workerd, Node.js or a browser
 tab. Every node has the same base: it runs processes, keeps their journals on a ledger of its own, has an identity and
 talks to other nodes. Nodes differ only in what they can do. A node is called a **computer** since 3682, and
-brain and hands are kinds of work there, not kinds of node. A window is a browser node that can show things. Any node
+brain and hands are kinds of work there, not kinds of node, and also the names of a computer's two parts
+([4246](./4246-a-project-computer-is-made-of-a-brain-and-hands.md)). A window is a browser node that can show things. Any node
 runs a program's process (3652). Each environment fills the same contracts with its own backend, the way react-dom runs React,
 as 1724 already says of each place's runner.
 
@@ -31,7 +32,8 @@ like any other.
   because it is how the copies above were made.
 - Brain and hands as two kinds of thing, the hands a client with its own loop and journal, as built under 0044:
   rejected, because it made the second journal. The brain is now an ability a node has, and 3652 later dropped 0044's
-  rule that only the brain runs programs.
+  rule that only the brain runs programs. 4246 makes brain and hands the two parts of a computer, still not two kinds
+  of thing.
 - **Place** for where a process runs, as Program says today: rejected for **node**, the word OTP, Kubernetes and Ray
   use. Kalfa's Shared names say "Node.js" for the platform, so the two no longer clash.
 - **Principal** for who sent a message: rejected for **identity**, the plainer word and the one kalfa's Identity
