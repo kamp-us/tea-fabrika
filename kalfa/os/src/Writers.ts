@@ -9,6 +9,7 @@ import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effe
 
 import { DEFAULTS, startup } from "./Defaults.ts";
 import { JobAdmission, jobRules } from "./JobAdmission.ts";
+import { settled } from "./TreeLedger.ts";
 
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
 export { startup };
@@ -34,8 +35,7 @@ const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error
 export const projectOf = ({ identity, writer }: Program.Metadata) =>
   Option.filter(isProject(identity), () => Option.exists(readWriter(writer), Writer.guards.runner));
 
-/** Only the project saves its own records. A stream named here has an admission of its own, which says who may write it. */
-const open = new Set(["os/tree"]);
+/** Only the project saves its own records. A settled stream has an admission of its own, which says who may write it. */
 export const writer = (
   { stream, body, metadata, type }: LedgerAdmission.Incoming,
   down: boolean,
@@ -58,7 +58,7 @@ export const writer = (
     return Result.fail("only the project runner may select a version");
   if (internal) return Result.fail("only the project runner may record startup");
   const inbox = stream.startsWith("inbox/");
-  if (!inbox && (open.has(stream) || !/^(?:os|processes|outputs|supervisor)\//u.test(stream)))
+  if (!inbox && (settled.has(stream) || !/^(?:os|processes|outputs|supervisor)\//u.test(stream)))
     return Result.void;
   if (Option.getOrUndefined(readOrigin(metadata.identity)) !== "stamped")
     return Result.fail("a stamped sender is required");

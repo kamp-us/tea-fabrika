@@ -142,7 +142,8 @@ export const host = Effect.fnUntraced(function* (
     },
   ).pipe(Effect.mapError((error) => refused ?? error));
   if (!ledger || !gateway) return yield* storage();
-  return { gateway, ledger: yield* own(ledger, sender), startup };
+  // The installer's own entries carry no writer, so they need the plain ledger.
+  return { gateway, ledger, records: yield* own(ledger, sender), startup };
 });
 const mount = (binding: Binding) => ({
   binding,

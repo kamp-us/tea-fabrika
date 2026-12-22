@@ -11,6 +11,7 @@ import { depth, draws, fixture } from "./Host.test-support.ts";
 import { Host } from "./index.ts";
 import { joined } from "./Startup.test-support.ts";
 import { fixture as projectFixture } from "./Tree.test-support.ts";
+import { settled } from "./TreeLedger.ts";
 import { projectWriter, provider, writer } from "./Writers.ts";
 
 /** Every stream name under `os/` in the product code of this repo, read from the code itself. */
@@ -25,7 +26,7 @@ const named = new Set(
     .map(([, name]) => name!),
 );
 /** These say themselves who may write a row, with an admission of their own. A new one is named here on purpose. */
-const open = ["os/tree"];
+const open = ["os/tree", "os/access"];
 
 const refresh = { _tag: "refresh" };
 const watch = Program.make("watch").pipe(
@@ -164,6 +165,17 @@ it.effect.prop(
       // The names come from the code, so the law first shows that it found the ones it is about.
       expect(streams).toEqual(expect.arrayContaining(["os/connections", "os/sends", "os/steps"]));
       expect([...named]).toEqual(expect.arrayContaining(open));
+      // Both lists have to change together, so nothing opens by itself.
+      expect(
+        [...settled].filter((name) => /^(?:os|processes|outputs|supervisor)\//u.test(name)).sort(),
+      ).toEqual([...open].sort());
+      for (const stream of open)
+        expect(
+          writer(
+            { stream, id: EntryId.make("bare"), type: "decision", body: null, metadata: {} },
+            false,
+          ),
+        ).toEqual(Result.void);
       const rule = "@kalfa/program/view/WriterAdmission";
       for (const name of [...streams, "os/new" + draw.id])
         for (const stream of [name, `${name}/a${draw.name}`]) {
