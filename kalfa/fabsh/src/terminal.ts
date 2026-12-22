@@ -315,13 +315,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const show = (row: Row, approved = false) => {
     if (row.room !== room || row.project !== project || ("reader" in row && row.reader !== reader))
       return false;
-    if (Row.guards.mention(row)) {
+    if (Row.guards.mention(row) || Row.guards.request(row)) {
       const previous = mentions.get(row.id);
       if (previous === row.text) return false;
       // A new state or narrower view supersedes the old text in look-back.
       if (previous !== undefined) output.remove(row.id);
       mentions.set(row.id, row.text);
-      output.append({ id: row.id, text: row.text, post: true }, render(row));
+      const own = Row.guards.request(row) ? { local: true } : { post: true };
+      output.append({ id: row.id, text: row.text, ...own }, render(row));
       return true;
     }
     if (Row.guards.removed(row)) {
@@ -747,7 +748,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               remember();
               return undefined;
             },
-            pending: () => {
+            canceled: (said) => {
+              remember();
+              // A repeated cancel is answered again.
+              mentions.delete(said.id);
+              show({ ...said, _tag: "request", project, room, at, reader });
+              return undefined;
+            },
+            pending: ({ request }) => {
+              if (request) {
+                remember();
+                show({ ...request, _tag: "request", project, room, at, reader });
+                return undefined;
+              }
               if (!seen.has(occurrence)) pending.add(occurrence);
               return undefined;
             },
