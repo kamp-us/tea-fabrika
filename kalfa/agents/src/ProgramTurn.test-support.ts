@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { getActiveResourcesInfo } from "node:process";
+
 import { expect } from "@effect/vitest";
 import { Ledger, StorageFailed } from "@kalfa/ledger";
 import { type Process, Program } from "@kalfa/program";
@@ -38,18 +41,34 @@ const target = (valid: boolean) =>
     needs: [],
   });
 
-/** Row ids are hashed off the event loop, so a law that waits for a row gives it real time too. */
-export const pause = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 4)));
+/** Node answers a hash from another thread, after a time no law can count. Here it is computed in
+ * the call, so all of a worker's work is on the event loop and `idle` can see the end of it. */
+crypto.subtle.digest = (algorithm, data) =>
+  Promise.resolve(
+    Uint8Array.from(
+      createHash(
+        (typeof algorithm === "string" ? algorithm : algorithm.name).replace("-", "").toLowerCase(),
+      ).update(data as Uint8Array).digest(),
+    ).buffer,
+  );
+
+/** Resolves once the event loop has nothing left that was put off, so whatever can happen without
+ * the clock has happened, however busy the machine is. */
+export const idle = Effect.promise(
+  () =>
+    new Promise<void>((done) => {
+      const look = () =>
+        getActiveResourcesInfo().includes("Immediate") ? void setImmediate(look) : done();
+      setImmediate(look);
+    }),
+);
 
 /** Fail with a name instead of running until the test's own limit. */
 export const reach = Effect.fnUntraced(function* (what: string, ready: () => boolean) {
   for (let i = 0; !ready(); i++) {
     if (i > 400) return expect.fail("never reached: " + what);
-    yield* settle;
-    if (i > 5) {
-      yield* TestClock.adjust("1 second");
-      yield* pause;
-    }
+    if (i > 0) yield* TestClock.adjust("1 second");
+    yield* idle;
   }
 });
 
@@ -63,9 +82,6 @@ export const until = (ready: () => boolean) =>
   Effect.gen(function* () {
     while (!ready()) yield* Effect.yieldNow;
   });
-export const settle = Effect.forEach(Array.from({ length: 60 }), () => Effect.yieldNow, {
-  discard: true,
-});
 export const all = (book: Ledger["Service"]) =>
   Stream.runCollect(book.streams("")).pipe(
     Effect.flatMap((names) =>

@@ -8,7 +8,7 @@ import type { TurnId } from "./index.ts";
 import { memory, zero } from "./Ledger.test-support.ts";
 import { AgentsUnavailable } from "./ledger.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
-import { all, reach, settle } from "./ProgramTurn.test-support.ts";
+import { all, reach, idle } from "./ProgramTurn.test-support.ts";
 import {
   away,
   copy,
@@ -109,7 +109,7 @@ it.effect.prop(
       const paid = usd(cost(draw.n));
       const wire = yield* w.next;
       w.spend(wire, paid.amount);
-      yield* settle;
+      yield* idle;
       yield* w.answer(wire);
       yield* w.hears(reference);
       yield* quiet;
@@ -139,7 +139,7 @@ it.effect.prop(
           ? Effect.gen(function* () {
               yield* (yield* w.life()).again;
               // The first life took nothing back. This row is the second one's.
-              yield* draw.yesFirst ? settle : w.landed("retired");
+              yield* draw.yesFirst ? idle : w.landed("retired");
             })
           : Effect.gen(function* () {
               const call = w.calls[0]!;
@@ -203,7 +203,7 @@ for (const kind of ["a crash before the claim", "no session", "a no"] as const) 
         if (kind === "no session") {
           yield* first.reached;
           yield* w.hangUp;
-          yield* settle;
+          yield* idle;
           yield* first.letGo;
         }
         yield* w.hears(reference);
@@ -583,7 +583,7 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
         const wire = yield* w.next;
         const total = cost(draw.n);
         w.spend(wire, total);
-        yield* settle;
+        yield* idle;
         const stop = Effect.gen(function* () {
           if (act === "access") w.grants.access = false;
           if (act === "stop" || act === "kill") {
@@ -595,7 +595,7 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
                 Effect.sync(() => (done = true)),
               ),
             );
-            for (let i = 0; i < 10; i++) yield* settle;
+            for (let i = 0; i < 10; i++) yield* idle;
             expect(done).toBe(true);
           }
         });
