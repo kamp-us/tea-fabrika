@@ -101,7 +101,7 @@ work)
 
 **Answer**:
 What the gateway says back to a hello: the version it picked, the ping interval and the app's own answer (admitted, waiting, refused), which Transport carries whole.
-_Avoid_: welcome, reply, response, result; `CheckedHello` (the retired app's name). the retired app's route `Answer` is a
+_Avoid_: welcome, reply, response, result; `CheckedHello` (the retired app's name). The retired app's route `Answer` was a
 call's answer (Program's)
 
 **Protocol version**:

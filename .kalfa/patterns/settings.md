@@ -5,7 +5,8 @@ when: "Comparing the retired implementation with the current Kalfa guides"
 
 # One settings declaration gives both encodings
 
-[For current settings declarations and the values they read, use Configuration's guide](../../kalfa/config/docs/how-to/declare-settings.md). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
+[For current settings declarations and the values they read, use Configuration's guide](../../kalfa/config/docs/how-to/declare-settings.md).
+The historical examples below use [the retired sources under `next/`](https://github.com/kamp-us/tea-fabrika/tree/85d43e76f3030f1764c60183ae94245abadedb46/next).
 
 ```mermaid
 flowchart TD
@@ -21,7 +22,7 @@ flowchart TD
 ```
 
 ```ts
-// fabrika/packages/libfabrika/src/settings/Codec.ts:10 and :33
+// next/packages/libfabrika/src/settings/Codec.ts:10 and :33
 export const file = <A>(declaration: Setting.Setting<A>) => {
   const codec =
     declaration.format === "text"
@@ -40,57 +41,57 @@ export const values = <A, R extends Record<string, Setting.Setting<any>>>(
 ) => Schema.Struct(Struct.map(group.settings, json));
 ```
 
-This is `fabrika/`. A setting is declared once, with one schema. Two encodings come from that schema,
+In that version, a setting is declared once, with one schema. Two encodings come from that schema,
 and nobody writes either by hand.
 
-- **The file encoding** is `Codec.file` (`fabrika/packages/libfabrika/src/settings/Codec.ts:10`). It is
+- **The file encoding** is `Codec.file` (`next/packages/libfabrika/src/settings/Codec.ts:10`). It is
   what a person types in a settings file. A declaration's `format` picks it
-  (`fabrika/packages/libfabrika/src/settings/Setting.ts:16`): `"json"` keeps native values, and `"text"`
+  (`next/packages/libfabrika/src/settings/Setting.ts:16`): `"json"` keeps native values, and `"text"`
   uses Effect's StringTree codec, so a byte size is written with its unit. `Setting.make` fills in
-  `"json"` when a declaration says nothing (`fabrika/packages/libfabrika/src/settings/Setting.ts:55`).
-- **The recorded encoding** is `Codec.values` (`fabrika/packages/libfabrika/src/settings/Codec.ts:33`).
+  `"json"` when a declaration says nothing (`next/packages/libfabrika/src/settings/Setting.ts:55`).
+- **The recorded encoding** is `Codec.values` (`next/packages/libfabrika/src/settings/Codec.ts:33`).
   It is one Struct of JSON values, keyed by the name each value has in the group. It adds no
   defaults: a missing value fails.
 
 Each reader goes through one of the two:
 
 - A file's Struct takes each leaf from `Codec.file`
-  (`fabrika/packages/libfabrika/src/settings/Files.ts:92`). The editor schema is made from that same
+  (`next/packages/libfabrika/src/settings/Files.ts:92`). The editor schema is made from that same
   Struct, so it gets the same words and the same default.
 - The reference page prints the recorded default, and for a `"text"` setting the file default too
-  (`fabrika/packages/libfabrika/src/settings/Reference.ts:75`).
+  (`next/packages/libfabrika/src/settings/Reference.ts:75`).
 - `Snapshot.make` encodes with `Codec.values`
-  (`fabrika/packages/libfabrika/src/settings/Snapshot.ts:36`).
+  (`next/packages/libfabrika/src/settings/Snapshot.ts:36`).
 - `Snapshot.read` decodes strictly, encodes again and checks the hash
-  (`fabrika/packages/libfabrika/src/settings/Snapshot.ts:51`). Every declared path must be there, in
+  (`next/packages/libfabrika/src/settings/Snapshot.ts:51`). Every declared path must be there, in
   `values` and in `origins`, and no other key may be (`:55` to `:61`). The hash is taken from the
   encoded-again values, so two spellings of one value give one hash (`:71` to `:79`).
 - `Load.load` makes the snapshot and reads it back before it returns
-  (`fabrika/packages/libfabrika/src/node/settings/Load.ts:75`), so nothing starts on values that were
+  (`next/packages/libfabrika/src/node/settings/Load.ts:75`), so nothing starts on values that were
   not checked.
 
 A group keeps the type of each member. `Setting.group` returns `Group<Values<R>, R>`
-(`fabrika/packages/libfabrika/src/settings/Setting.ts:100`), and `Group.settings` is `R`
-(`fabrika/packages/libfabrika/src/settings/Setting.ts:63`). That is why `Codec.values(group)` has the
+(`next/packages/libfabrika/src/settings/Setting.ts:100`), and `Group.settings` is `R`
+(`next/packages/libfabrika/src/settings/Setting.ts:63`). That is why `Codec.values(group)` has the
 decoded type of each setting, with no cast.
 
 The laws that hold this:
 
-- Types follow the declaration record: `fabrika/packages/libfabrika/src/settings/Codec.test.ts:33` and
-  `fabrika/packages/libfabrika/src/settings/Setting.test.ts:231`. The typecheck runs them, not Vitest.
+- Types follow the declaration record: `next/packages/libfabrika/src/settings/Codec.test.ts:33` and
+  `next/packages/libfabrika/src/settings/Setting.test.ts:231`. The typecheck runs them, not Vitest.
 - A file byte size needs a unit and decodes exactly:
-  `fabrika/packages/libfabrika/src/settings/Codec.test.ts:64`.
+  `next/packages/libfabrika/src/settings/Codec.test.ts:64`.
 - A round trip keeps exact values, past the safe-integer limit too:
-  `fabrika/packages/libfabrika/src/settings/Snapshot.test.ts:121`.
-- A missing, extra or renamed key fails: `fabrika/packages/libfabrika/src/settings/Snapshot.test.ts:141`.
+  `next/packages/libfabrika/src/settings/Snapshot.test.ts:121`.
+- A missing, extra or renamed key fails: `next/packages/libfabrika/src/settings/Snapshot.test.ts:141`.
 - The hash depends on the values alone, and a changed value or hash fails:
-  `fabrika/packages/libfabrika/src/settings/Snapshot.test.ts:188`.
+  `next/packages/libfabrika/src/settings/Snapshot.test.ts:188`.
 - A refused value stays out of every output:
-  `fabrika/packages/libfabrika/src/settings/Snapshot.test.ts:447`.
+  `next/packages/libfabrika/src/settings/Snapshot.test.ts:447`.
 
 ## Where it applies
 
-`fabrika/packages/libfabrika/src/settings/` and `fabrika/packages/libfabrika/src/node/settings/`. A new
+`next/packages/libfabrika/src/settings/` and `next/packages/libfabrika/src/node/settings/`. A new
 setting is one `Setting.make` call. It gets its file check, its editor schema, its reference entry
 and its place in the snapshot from that call.
 

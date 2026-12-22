@@ -5,7 +5,8 @@ when: "Writing a test whose body runs an Effect, or a law that depends on time"
 
 # An Effect test runs in `it.effect`, on the test clock
 
-[Program tests timers with the test clock](../../kalfa/program/src/JournalLedger.timers.test.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
+[Program tests timers with the test clock](../../kalfa/program/src/JournalLedger.timers.test.ts).
+The historical examples below use [the retired sources under `next/`](https://github.com/kamp-us/tea-fabrika/tree/f352ce85e4e6c33331be17ffe18a3d6c090d4552/next).
 
 ```mermaid
 sequenceDiagram
@@ -21,7 +22,7 @@ sequenceDiagram
 ```
 
 ```ts
-// fabrika/packages/libfabrika/src/coordination/gateway-manager.test.ts:6-8 and :81-91
+// next/packages/libfabrika/src/coordination/gateway-manager.test.ts:6-8 and :81-93
 import { describe, expect, it } from "@effect/vitest";
 import { TestClock } from "effect/testing";
 
@@ -45,7 +46,7 @@ scoped temp folder is cleaned up even when the test fails. A law over many input
 `it.effect.prop`, with Schema or fast-check inputs and the shared seed:
 
 ```ts
-// fabrika/packages/libfabrika/src/data/trace-id.test.ts:36-54
+// next/packages/libfabrika/src/data/trace-id.test.ts:36-54
 it.effect.prop(
   "Effect Arbitrary generates 200 decodable trace ids and their all-zero form is refused",
   { sampleSeed: Schema.Int },
@@ -81,7 +82,7 @@ handoff: that test may await the edge, because the edge is what it checks.
 
 Ticket 441 sweeps it. On main `d48cb774`: 363 `Effect.runPromise`/`runSync` calls in 70 test files,
 62 test files with an `async` test body, and 46 that import plain `vitest`. For example
-`fabrika/packages/libfabrika/src/data/ledger.test.ts:253`: a fast-check law run through
+`next/packages/libfabrika/src/data/ledger.test.ts:253-284`: a fast-check law run through
 `fc.asyncProperty` and `Effect.runPromise`. As `it.effect.prop` it is the same law, with the test
 services in place.
 
@@ -110,6 +111,6 @@ makes its temp folders with `fs.makeTempDirectoryScoped()` inside the test
 so a failed test still cleans up. Credit: kamp-us/phoenix's [effect-testing.md](https://github.com/kamp-us/phoenix/blob/4802776ad4911ac025ecfbf7bc49f6c17e13e2bb/.kalfa/patterns/effect-testing.md)
 (`it.effect` over `runPromise`, `TestClock`, "await events, never durations"). Its advice to use
 `assert` instead of `expect` inside `it.effect` does not carry over: on `@effect/vitest@4.1.2` `expect`
-works, and `fabrika/` relies on it.
+worked in the retired app.
 
 > Derived from `effect@4.1.2` and `@effect/vitest@4.1.2`; re-verify on pin bump.
