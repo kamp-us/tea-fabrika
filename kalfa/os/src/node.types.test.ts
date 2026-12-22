@@ -4,7 +4,7 @@ import { Process, Program, Tool } from "@kalfa/program";
 import { Context, Effect, Schema, type Scope } from "effect";
 
 import type { SendDoor } from "./index.ts";
-import { open } from "./node.ts";
+import { open, type openWith, type ProjectHost } from "./node.ts";
 
 class Doer extends Context.Service<Doer, Effect.Effect<void>>()("test/Doer") {}
 const ask = Tool.deferred("ask", {
@@ -66,4 +66,18 @@ const witness = (
 };
 it("R1 S1 V8 type: cold work keeps its doer and each command needs a door", () => {
   expectTypeOf(witness).toBeFunction();
+});
+
+/** An installer written when the host was its Ledger and `bind` alone, as values it takes by name. */
+const installer = (host: {
+  readonly ledger: ProjectHost["ledger"];
+  readonly bind: ProjectHost["bind"];
+}) => Effect.as(Effect.succeed(host), Context.empty());
+const provides = (use: (provide: Parameters<typeof openWith<readonly [], never>>[1]) => void) => {
+  use(installer);
+  use(({ ledger, bind }) => installer({ ledger, bind }));
+};
+// Plant: rename `bind` in `ProjectHost`.
+it("ticket 3520 type: an installer that takes the Ledger and `bind` alone still installs", () => {
+  expectTypeOf(provides).toBeFunction();
 });

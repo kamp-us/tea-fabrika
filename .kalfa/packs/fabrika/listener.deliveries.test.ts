@@ -748,3 +748,67 @@ it.effect.prop(
     }),
   check(15, 40),
 );
+
+// ---- the listener as its callers wrote to it before deliveries
+
+// Plants: require `account` in `answered`; require `again` in a read in flight; require `credit` in a watch.
+it.effect(
+  "LW17 type: an event, a saved listener and the messages that a caller wrote before deliveries still fit, and a reader of the old event reads a credited one",
+  () =>
+    Effect.gen(function* () {
+      const w = id("w");
+      const told: listener.Event = { _tag: "answered", watch: w, answer: 1, checked: at(0) };
+      expect(
+        listener.Event.match(told, {
+          answered: (event) => event.watch,
+          refused: (event) => event.watch,
+          canceled: (event) => event.watch,
+        }),
+      ).toBe(w);
+      const kept = {
+        subject: { _tag: "reviews" as const, repository: REPO, number: 1 },
+        pace: { _tag: "shared" as const },
+        seen: { _tag: "waiting" as const },
+        read: { _tag: "reading" as const, step: w, asked: at(0) },
+      };
+      // Typed on its own: a record keyed by a branded id does not check a plain key's value.
+      const watch: listener.Listening["watches"][typeof w] = kept;
+      const listening: listener.Listening = {
+        watches: { [w]: watch },
+        ended: [],
+        catchUp: { _tag: "unarmed" },
+      };
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.zero,
+        catchUp: Duration.minutes(5),
+      });
+      f.reopen(listening);
+      const messages: ReadonlyArray<Msg> = [
+        { _tag: "CatchUp", step: id("c"), now: at(1) },
+        { _tag: "Watch", id: id("v"), request: { subject: kept.subject }, now: at(1) },
+        { _tag: "Cancel", id: w },
+      ];
+      yield* f.send(...messages);
+      expect(Object.keys(f.model().watches)).toEqual(["v"]);
+
+      const old = Schema.toCodecJson(
+        Schema.Struct({
+          watch: listener.WatchId,
+          answer: Schema.Json,
+          checked: Schema.DateTimeUtc,
+        }),
+      );
+      const credited = {
+        watch: "w",
+        answer: 1,
+        checked: "1970-01-01T00:00:00.000Z",
+        account: { _tag: "Ghost" },
+      };
+      expect(yield* Schema.decodeUnknownEffect(old)(credited)).toEqual({
+        watch: w,
+        answer: 1,
+        checked: at(0),
+      });
+    }),
+);

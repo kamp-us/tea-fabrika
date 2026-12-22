@@ -1,6 +1,6 @@
 // RL4, RL7 and RL8 of ticket 3520: what codehost describes of a webhook delivery, read by the listener's pack and told through its rules, and
 // the replies of the receiver over `hearing` when nothing is sent. No project file and no process here; RL1 to RL3, RL5 and RL6 run on a real one, in `Listener.deliveries.integration.test.ts`.
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import { RepositoryPath } from "@kalfa/codehost";
 import { describe, events } from "@kalfa/codehost/github/webhook";
 import * as listener from "@kalfa/fabrika/listener";
@@ -10,9 +10,9 @@ import * as Memory from "@kalfa/ledger/memory";
 import { SendDoor } from "@kalfa/os";
 import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { type Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 
-import { hearing } from "./Listener.ts";
+import { hearing, type installListener } from "./Listener.ts";
 import {
   answer,
   between,
@@ -299,3 +299,10 @@ it.effect.prop(
     ),
   run,
 );
+
+// Plant: leave the Reader out of what the installer gives.
+it("ticket 3520 type: what the installer gives is still the Reader's services to a caller that knows no deliveries", () => {
+  type Installed = Effect.Success<ReturnType<typeof installListener>>;
+  type Services = Effect.Success<ReturnType<Installed["services"]>>;
+  expectTypeOf<Services>().toExtend<Context.Context<listener.Reader>>();
+});
