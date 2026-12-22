@@ -183,26 +183,18 @@ it.effect.prop(
 // I6. Plants: check only the job's own room, skip the program's room or skip the borrowed service's room, and this is red.
 it.effect.prop(
   "I6 property: help --process answers only when the rooms of the job, its program and each service it was given may all be read",
-  {
-    ...draws,
-    job: Arbitrary.schema(Schema.Boolean),
-    program: Arbitrary.schema(Schema.Boolean),
-    service: Arbitrary.schema(Schema.Boolean),
-  },
-  ({ job, program, service, ...draw }) =>
+  draws,
+  (draw) =>
     Effect.gen(function* () {
-      const rights = new Map([
-        [room, job],
-        ["home", program],
-        ["elsewhere", service],
-      ]);
-      const f = yield* lab(draw, (at) => rights.get(at)!);
+      let closed: string | undefined;
+      const f = yield* lab(draw, (at) => at !== closed);
       const svc = yield* f.start("svc", true, "elsewhere");
       const { to } = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
-      const answer = yield* answers(f.host).help({ process: to.name }, metadata);
-      if (job && program && service)
-        expect(answer).toMatchObject({ _tag: "described", roles: [{ chosen: { to: svc } }] });
-      else expect(answer).toEqual({ _tag: "refused", reason: "denied" });
+      const ask = answers(f.host).help({ process: to.name }, metadata);
+      expect(yield* ask).toMatchObject({ _tag: "described", roles: [{ chosen: { to: svc } }] });
+      // Each room alone is enough to refuse.
+      for (closed of [room, "home", "elsewhere"])
+        expect(yield* ask, closed).toEqual({ _tag: "refused", reason: "denied" });
     }).pipe(Effect.scoped),
   depth,
 );
