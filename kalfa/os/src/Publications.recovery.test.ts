@@ -231,6 +231,19 @@ it.effect.prop(
         expect(w.sends()).toBe(0);
         expect(yield* w.changesOf(at.branch)).toHaveLength(kind === "two" ? 2 : 1);
       }
+      // Our own change may lag behind the branch in the look after a lost open. Nobody moved, so the publish waits.
+      const at = yield* w.site();
+      const b = w.bindingOf(at, w.request());
+      const asked = w.propose(commits);
+      w.meet({ lose: { at: count, how: "landed" } });
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      w.meet({
+        listed: ({ _tag, ...found }) => new ChangeRequest.Open({ ...found, newest: w.root }),
+      });
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      expect(w.sends()).toBe(0);
+      expect(yield* w.causeOf(b)).toBe(undefined);
+      yield* whole(w, at, chain, yield* w.settle(b, asked));
     }),
   depth,
 );
@@ -559,6 +572,26 @@ it.effect.prop(
         expect(yield* openings(w, last)).toEqual([]);
         expect(yield* w.changesOf(closing.branch)).toEqual([]);
       }
+      // Nobody can say whether a job is paused once one pause record cannot be read, so its open waits. This comes last: the record stays.
+      const unread = yield* w.site();
+      const blind = w.bindingOf(unread, w.request());
+      const waits = w.propose(commits);
+      w.meet({
+        after: (name, nth) =>
+          name === "write" && nth === count
+            ? w.runner
+                .append("os/pauses", w.request(), { type: "t" + draw.word, body: { id: draw.id } })
+                .pipe(Effect.orDie, Effect.asVoid)
+            : Effect.void,
+      });
+      expect(pending(yield* Effect.exit(w.publish(blind, waits)))).toBe(true);
+      expect(w.sends()).toBe(count);
+      w.meet({});
+      expect(pending(yield* Effect.exit(w.publish(blind, waits)))).toBe(true);
+      expect(w.calls()).not.toContain("opener");
+      expect(yield* openings(w, blind)).toEqual([]);
+      expect(yield* w.causeOf(blind)).toBe(undefined);
+      expect(yield* w.changesOf(unread.branch)).toEqual([]);
     }),
   depth,
 );

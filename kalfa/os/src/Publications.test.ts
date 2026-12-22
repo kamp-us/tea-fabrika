@@ -252,11 +252,14 @@ it.effect.prop(
       for (const [kind, change] of Object.entries(shown)) {
         w.meet({ change });
         const { commits } = w.chain(good.after.at(-1));
-        const exit = yield* Effect.exit(
-          w.publish(w.bindingOf(held, w.request()), w.push(commits, number, head)),
-        );
+        const b = w.bindingOf(held, w.request());
+        const exit = yield* Effect.exit(w.publish(b, w.push(commits, number, head)));
         if (kind === "number") expect(pending(exit)).toBe(true);
-        else expect(Exit.isSuccess(exit) && exit.value, kind).toEqual(refused("host", head));
+        else {
+          expect(Exit.isSuccess(exit) && exit.value, kind).toEqual(refused("host", head));
+          const tag = kind === "source" ? "OtherBranch" : "EndedChange";
+          expect(yield* w.causeOf(b), kind).toEqual({ tag, path: null });
+        }
         expect(w.sends()).toBe(0);
         expect(w.movesOf(held.branch)).toEqual(moves);
       }
@@ -589,6 +592,9 @@ it.effect.prop(
               ? { _tag: "moved", expected: last, found: theirs, head: last }
               : refused("host", last),
           );
+          const tags: Record<string, string> = { source: "OtherBranch", ended: "EndedAfterPush" };
+          const tag = tags[kind];
+          expect(yield* w.causeOf(b), `${start} ${kind}`).toEqual(tag ? { tag, path: null } : null);
         }
     }),
   depth,
