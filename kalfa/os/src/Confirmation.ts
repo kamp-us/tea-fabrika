@@ -131,8 +131,10 @@ function describe(
           (risk.amount ?? "not reported") +
           (risk.active ? " · a later charge is possible" : ""),
       );
-    else if (risk._tag === "handoff") details.push("Admitted work may continue.");
-    else
+    else if (risk._tag === "handoff") {
+      const text = "Admitted work may continue.";
+      if (!details.includes(text)) details.push(text);
+    } else
       details.push(
         risk.change +
           " · " +

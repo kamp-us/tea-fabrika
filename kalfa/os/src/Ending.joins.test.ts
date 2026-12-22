@@ -1,11 +1,13 @@
 import { expect, it } from "@effect/vitest";
-import { Deferred, Duration, Effect } from "effect";
+import { Process, Program, Tool } from "@kalfa/program";
+import { Deferred, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { inputs, slots, world } from "./Bindings.test-support.ts";
-import { actions, job as jobOf } from "./Confirmation.test-support.ts";
+import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
 import { Script } from "./index.ts";
-import { read } from "./Send.test-support.ts";
+import { lab, nameOf } from "./Pause.test-support.ts";
+import { id, read } from "./Send.test-support.ts";
 import { rig } from "./SendExport.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -107,3 +109,88 @@ for (const action of actions)
       }).pipe(Effect.scoped),
     depth,
   );
+
+// Plants: count every timer as new work or as outside work, and a flow that only looks can never be ended with a slow yes. Hide each tool a
+// timer's step uses, or that step itself, and a yes to an old question ends a job that did more since.
+it.effect.prop(
+  "F29 a flow that wakes by its own timer keeps one question while it only looks, also paused, and asks again once such a step did more",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const does of ["looks", "is paused", "mails", "sends", "starts"] as const) {
+        const action = draw.order ? "stop" : "kill";
+        let now = "looks";
+        let woke = 0;
+        const other = nameOf("other");
+        const mail = Tool.make("mail", {
+          parameters: Schema.Int,
+          success: Schema.Int,
+          execute: Effect.succeed,
+        });
+        const quiet = Program.make("quiet").pipe(Program.inputs(Schema.Int, () => Effect.void));
+        const flow = Program.make("watcher").pipe(
+          Program.init(() => Effect.asVoid(Process.startTimer("10 seconds"))),
+          Program.inputs(Schema.Union([Schema.Int, Process.Timeout]), function* () {
+            woke++;
+            const turn = now;
+            now = "looks";
+            if (turn === "mails") yield* mail(1);
+            if (turn === "sends") yield* Process.send(other, 1);
+            if (turn === "starts")
+              yield* Process.startChild({ name: nameOf("leaf"), program: quiet, room: "public" });
+            yield* Process.startTimer("10 seconds");
+          }),
+        );
+        const f = yield* lab(draw, [flow, quiet]);
+        const registry = yield* f.open;
+        yield* f.start(registry, other, quiet);
+        const to = yield* f.start(registry, nameOf("flow"), flow);
+        const wait = Effect.fnUntraced(function* () {
+          for (let round = 0; round < 6; round++) {
+            yield* TestClock.adjust("10 seconds");
+            yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+          }
+        });
+        yield* wait();
+        if (does === "is paused") yield* f.control(to, "pause");
+        const ask = Effect.fnUntraced(function* () {
+          const input = jobOf(to, action, id(), { _tag: "ask" });
+          const asked = yield* f.submit(line(input), "prompt", input);
+          if (asked._tag !== "confirmationRequired" || !asked.question)
+            return yield* Effect.die("no question");
+          return asked.question;
+        });
+        const answer = Effect.fnUntraced(function* (question: string) {
+          const input = jobOf(to, action, id(), { _tag: "answer", question });
+          return yield* f.submit(line(input), "prompt", input);
+        });
+        const first = yield* ask();
+        expect(first.details, does).not.toContain("Admitted work may continue.");
+        const before = woke;
+        const idle = does === "looks" || does === "is paused";
+        if (!idle) now = does;
+        yield* wait();
+        if (does === "is paused") expect(woke).toBe(before);
+        else expect(woke, does).toBeGreaterThan(before);
+        expect(now).toBe("looks");
+        const reply = yield* answer(first.id);
+        if (idle) {
+          expect(reply._tag, does).toBe("ending");
+          continue;
+        }
+        expect(reply, does).toMatchObject({
+          _tag: "confirmationRequired",
+          question: {
+            details: expect.arrayContaining([
+              does === "starts" ? "Step " + nameOf("leaf") : "Admitted work may continue.",
+            ]),
+          },
+        });
+        const next = yield* ask();
+        expect(next.details.length, does).toBe(first.details.length + 1);
+        yield* wait();
+        expect((yield* answer(next.id))._tag, does).toBe("ending");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);

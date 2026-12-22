@@ -171,6 +171,7 @@ it.effect.prop(
               revision: String(revision),
             },
             { _tag: "handoff", id: "admitted", revision: "1", room: "public" },
+            { _tag: "handoff", id: "another", revision: "1", room: "public" },
           ],
         };
         const driver = yield* controls(
@@ -199,6 +200,8 @@ it.effect.prop(
             ]),
           },
         });
+        // However many there are, one line says it, so a long job's question still fits a screen.
+        expect(JSON.stringify(preview).split("Admitted work may continue.")).toHaveLength(2);
         revision++;
         const yes = job(to, action, id());
         const changed = yield* send(line(yes), "exec", yes);
@@ -380,6 +383,45 @@ it.effect.prop(
       // The removal came both before the end was saved and after it.
       expect([...seen].sort()).toEqual([0, 1]);
     }),
+  depth,
+);
+
+// Plants: leave the journal out of what is compared, and work that is new goes unseen. Compare every entry, and a timer asks again.
+it.effect.prop(
+  "F28 a question asks again when its job worked on something new, and not when the job only woke by its own timer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const own: Schema.JsonObject[] = [
+        { _tag: "message", msg: { _tag: "fired", ref: "t" } },
+        { _tag: "message", msg: { _tag: "answered", id: "timer:t", use: 1 } },
+        { _tag: "message", msg: { _tag: "step_ok", cmd: { id: "timer:t" } } },
+        { _tag: "applied", sourceId: "t" },
+      ];
+      const fresh: Schema.JsonObject[] = [
+        { _tag: "message", msg: { _tag: "input", id: "mail" } },
+        { _tag: "message", msg: { _tag: "answered", id: "mail", use: 1 } },
+        { _tag: "message", msg: { _tag: "step_ok", cmd: { id: "mail" } } },
+      ];
+      for (const record of [...own, ...fresh]) {
+        const { n, link, query, registration, source } = yield* projectJob(draw);
+        const asked = yield* link.exchange(query);
+        expect(asked).toMatchObject({ reply: { _tag: "confirmationRequired" } });
+        yield* n.f.runner.append("journal/" + n.f.name + "#" + registration, EntryId.make("next"), {
+          type: "record",
+          body: { record },
+        });
+        const yes = { ...query, source: source + " --yes", local: delivery("yes") };
+        const kept = yield* link.exchange(yes);
+        const reply =
+          kept._tag === "controlPrepared"
+            ? yield* link.exchange({ _tag: "decideControl", reference: kept.reference })
+            : kept;
+        expect(reply, JSON.stringify(record)).toMatchObject({
+          reply: { _tag: own.includes(record) ? "ending" : "confirmationRequired" },
+        });
+      }
+    }).pipe(Effect.scoped),
   depth,
 );
 

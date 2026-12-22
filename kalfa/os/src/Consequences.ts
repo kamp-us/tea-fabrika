@@ -1,4 +1,4 @@
-import { Revision, type Transaction } from "@kalfa/ledger";
+import { type Entry, Revision, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Equal, Option, Result, Schema } from "effect";
@@ -16,7 +16,38 @@ type Reads = Pick<Transaction, "read" | "head" | "get">;
 type Member = Choice["target"];
 const registration = (tx: Reads, name: Member["name"], id?: Id) =>
   Result.getOrThrow(ProcessLedger.registration(tx, name, id));
-const handoff = Schema.decodeUnknownSync(Schema.Struct({ job: Schema.Struct({ id: Process.Id }) }));
+const handoff = Schema.decodeUnknownSync(
+  Schema.Struct({ job: Schema.Struct({ id: Process.Id }), tool: Schema.String }),
+);
+/** What these tools do stays in the runner and ends with the job, or shows as a step of its own. */
+const inside = new Set(
+  ["startTimer", "startChild", "terminateChild", "whereis", "monitor", "demonitor"].map(
+    (name) => "program." + name,
+  ),
+);
+const named = Schema.Struct({ id: Schema.String });
+const Work = Schema.Struct({
+  record: Schema.Struct({
+    _tag: Schema.Literal("message"),
+    msg: Schema.Union([
+      Schema.Struct({ _tag: Schema.Literal("fired") }),
+      Schema.Struct({ _tag: Schema.String, cmd: named }),
+      Schema.Struct({ _tag: Schema.String, ...named.fields }),
+      Schema.Struct({ _tag: Schema.String }),
+    ]),
+  }),
+});
+/**
+ * Whether a journal entry says that a job worked on something new. A job's own timer, and the step it starts, only look again. What such a
+ * step does to anybody else shows as a child, a message or a handoff, and each of those is compared by itself.
+ */
+function worked({ body }: Pick<Entry, "body">) {
+  if (!Schema.is(Work)(body)) return false;
+  const { msg } = body.record;
+  if (msg._tag === "fired") return false;
+  const id = "cmd" in msg ? msg.cmd.id : "id" in msg ? msg.id : undefined;
+  return !id?.startsWith("timer:");
+}
 const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
 /** The project's own stamp on a root job: only the start file starts one. */
 const startedByFile = (start: ProcessLedger.Starting, identity: unknown, project: string) =>
@@ -25,8 +56,9 @@ const startedByFile = (start: ProcessLedger.Starting, identity: unknown, project
 export function risks(tx: Reads, jobs: readonly Member[], host: Host) {
   const facts: Outside[] = [];
   for (const row of Result.getOrThrow(rows(tx, "os/handoffs"))) {
-    const job = jobs.find((j) => j.id === handoff(row.body).job.id);
-    if (job?.room)
+    const work = handoff(row.body);
+    const job = jobs.find((j) => j.id === work.job.id);
+    if (job?.room && !inside.has(work.tool))
       facts.push({ _tag: "handoff", id: row.id, room: job.room, revision: String(row.revision) });
   }
   const { get, read, head } = tx;
@@ -144,9 +176,8 @@ export function inspect(
   }
   const journals = jobs.map(
     (j) =>
-      Result.getOrThrow(rows(tx, "journal/" + j.name + "#" + j.id)).findLast(
-        (row) => row.type !== "opened",
-      )?.revision ?? Revision.make(0),
+      Result.getOrThrow(rows(tx, "journal/" + j.name + "#" + j.id)).findLast(worked)?.revision ??
+      Revision.make(0),
   );
   const effects = risks(tx, jobs, host);
   const visible = Array.from(
