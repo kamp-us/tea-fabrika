@@ -2,7 +2,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Duration, Effect, Result, Schema, Stream } from "effect";
 
 import { InitRefused, read, Reads, Total, watch, Watches } from "./Declaration.test-support.ts";
-import { Journal, Program, State } from "./index.ts";
+import { Journal, Program, State, Tool } from "./index.ts";
 import type { ChildSpec, RequirementsOf } from "./Process.ts";
 
 class Extra extends Context.Service<Extra, number>()("declaration-test/extra") {}
@@ -195,4 +195,18 @@ it("D7 type: callable overloads and typed child requirements remain available", 
     readonly age: typeof Schema.Duration.Type;
   }>();
   expectTypeOf<RequirementsOf<typeof binding.success>>().toEqualTypeOf<Reads>();
+});
+
+it("D9 type: a provider's call has no failure, so a typed helper and a tool with no listed failure take it as it is", () => {
+  const ask = (
+    service: typeof Reads.Service,
+    ticket: number,
+  ): Effect.Effect<{ readonly count: number }> => service.call({ ticket });
+  expectTypeOf(ask).returns.toEqualTypeOf<Effect.Effect<{ readonly count: number }>>();
+  const tool = Tool.make("ask", {
+    parameters: Schema.Int,
+    success: Schema.Struct({ count: Schema.Int }),
+    execute: (ticket) => Reads.use((service) => service.call({ ticket })),
+  });
+  expectTypeOf<Effect.Error<ReturnType<typeof tool>>>().toEqualTypeOf<never>();
 });

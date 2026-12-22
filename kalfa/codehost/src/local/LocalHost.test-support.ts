@@ -9,6 +9,7 @@ import * as MemoryRepository from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
+import type { Path } from "@kalfa/git/Tree";
 import { Context, Deferred, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 
@@ -138,27 +139,31 @@ interface Pause {
   readonly resume: Deferred.Deferred<void>;
 }
 
-/** A pause armed for one step from now, each repository call being two: the step before it and the step after it. */
-interface Stop extends Pause {
-  /** How many steps pass before the one that waits. */
-  readonly after: number;
+/** Something that happens between two Git calls: `run` runs once, as soon as `at` calls have ended. */
+interface Cut {
+  readonly at: number;
+  readonly run: Effect.Effect<void>;
 }
 
 /**
- * What the next calls meet: a trouble of the repositories, a pause after the next ref read, a pause at a step, whether each repository
- * call first lets other fibers run, and whether every write of the database throws.
+ * What the next calls meet: a trouble of the repositories, a pause after the next ref read, whether each repository call first lets other
+ * fibers run, a cut between two of the calls counted since it was set, whether every write of the database throws, and a file every merge
+ * changes too.
  */
 interface Hooks {
+  readonly cut: Option.Option<Cut>;
   readonly trouble: Option.Option<Trouble>;
   readonly pause: Option.Option<Pause>;
-  readonly stop: Option.Option<Stop>;
   readonly turns: boolean;
   readonly storeFailing: boolean;
+  readonly alsoMerged: Option.Option<Path>;
 }
 
 /** The hooks as they are now: the database reads them while a statement runs, so they are a plain box and not an Effect cell. */
 interface Box {
   current: Hooks;
+  /** The Git calls since the last `calls` reset, by name, a ref move with its ref. */
+  calls: Array<string>;
 }
 
 const HEADS = "refs/heads/";
@@ -170,8 +175,7 @@ const unavailable = new Repository.GitUnavailable({
 /**
  * A repository that answers as `real` does, but for what the hooks say: `HostUnavailable` makes every commit read fail `GitUnavailable`,
  * `HostUnreadable` makes it fail `UnreadableCommit`, and `Unclear` makes a branch move fail `TimedOut`, moved or not as it says, while a
- * move the lease refuses still fails `RefMoved`. A pause answers the next ref read and then waits; `turns` lets other fibers run first.
- * A stop waits before or after the ref read, commit read or ref move its count reaches.
+ * move the lease refuses still fails `RefMoved`. `alsoMerged` makes each merge change that file too, as Git does when it follows a rename. A pause answers the next ref read and then waits; `turns` lets other fibers run first.
  */
 const watched = (
   real: Repository.Repository["Service"],
@@ -179,92 +183,124 @@ const watched = (
   box: Box,
 ): Repository.Repository["Service"] => {
   const gate = Effect.suspend(() => (box.current.turns ? Effect.yieldNow : Effect.void));
-  const step = Effect.suspend(() => {
-    const stop = Option.getOrUndefined(box.current.stop);
 
-    if (stop === undefined) {
-      return Effect.void;
-    }
+  /** Runs the cut when `at` calls have ended. What it runs is never cut itself. */
+  const cutAt = (at: number) =>
+    Effect.suspend(() => {
+      const cut = Option.filter(box.current.cut, (each) => each.at === at);
 
-    if (stop.after > 0) {
-      box.current = {
-        ...box.current,
-        stop: Option.some({ ...stop, after: stop.after - 1 }),
-      };
+      if (Option.isNone(cut)) {
+        return Effect.void;
+      }
 
-      return Effect.void;
-    }
+      box.current = { ...box.current, cut: Option.none() };
 
-    box.current = { ...box.current, stop: Option.none() };
+      return cut.value.run;
+    });
+  const counted = <A, E, R>(name: string, call: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      box.calls.push(name);
+      const ended = box.calls.length;
 
-    return Effect.andThen(Deferred.succeed(stop.paused, undefined), Deferred.await(stop.resume));
-  });
-  const stepped = <A, E>(call: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-    step.pipe(
-      Effect.andThen(call),
-      Effect.tap(() => step),
-    );
+      return Effect.flatMap(Effect.exit(call), (exit) => Effect.andThen(cutAt(ended), exit));
+    });
 
-  return {
+  const answers: Repository.Repository["Service"] = {
     ...real,
     readCommit: (id) =>
-      stepped(
-        Effect.gen(function* () {
-          yield* gate;
-          const trouble = Option.getOrUndefined(box.current.trouble);
+      Effect.gen(function* () {
+        yield* gate;
+        const trouble = Option.getOrUndefined(box.current.trouble);
 
-          if (trouble?._tag === "HostUnavailable") {
-            return yield* unavailable;
-          }
+        if (trouble?._tag === "HostUnavailable") {
+          return yield* unavailable;
+        }
 
-          if (trouble?._tag === "HostUnreadable") {
-            return yield* new Repository.UnreadableCommit({ id, reason: "message" });
-          }
+        if (trouble?._tag === "HostUnreadable") {
+          return yield* new Repository.UnreadableCommit({ id, reason: "message" });
+        }
 
-          return yield* real.readCommit(id);
-        }),
-      ),
+        return yield* real.readCommit(id);
+      }),
     readRefs: (under) =>
-      stepped(
-        Effect.gen(function* () {
-          yield* gate;
-          const refs = yield* real.readRefs(under);
-          const pause = box.current.pause;
+      Effect.gen(function* () {
+        yield* gate;
+        const refs = yield* real.readRefs(under);
+        const pause = box.current.pause;
 
-          if (Option.isSome(pause)) {
-            box.current = { ...box.current, pause: Option.none() };
-            yield* Deferred.succeed(pause.value.paused, undefined);
-            yield* Deferred.await(pause.value.resume);
-          }
+        if (Option.isSome(pause)) {
+          box.current = { ...box.current, pause: Option.none() };
+          yield* Deferred.succeed(pause.value.paused, undefined);
+          yield* Deferred.await(pause.value.resume);
+        }
 
-          return refs;
+        return refs;
+      }),
+    mergeTrees: (merge) =>
+      Effect.gen(function* () {
+        const tree = yield* real.mergeTrees(merge);
+        const also = box.current.alsoMerged;
+
+        if (Option.isNone(also)) {
+          return tree;
+        }
+
+        const merged = yield* real.writeCommit({
+          tree,
+          parents: [],
+          author: SEEDER,
+          message: "merged\n",
+        });
+
+        return yield* real.editTree(
+          merged.id,
+          new Map([[also.value, new TextEncoder().encode("merged\n")]]),
+        );
+      }).pipe(
+        Effect.catchTags({
+          NoSuchTree: Effect.die,
+          NulInMessage: Effect.die,
+          TooLargeToWrite: Effect.die,
+          FileTooLarge: Effect.die,
+          NotAFile: Effect.die,
+          PathInTheWay: Effect.die,
         }),
       ),
     moveRef: (move) =>
-      stepped(
-        Effect.gen(function* () {
-          yield* gate;
-          const trouble = Option.getOrUndefined(box.current.trouble);
+      Effect.gen(function* () {
+        yield* gate;
+        const trouble = Option.getOrUndefined(box.current.trouble);
 
-          if (trouble?._tag !== "Unclear" || !move.ref.startsWith(HEADS)) {
-            return yield* real.moveRef(move);
-          }
+        if (trouble?._tag !== "Unclear" || !move.ref.startsWith(HEADS)) {
+          return yield* real.moveRef(move);
+        }
 
-          const timedOut = new Repository.TimedOut({ after: Duration.minutes(1) });
+        const timedOut = new Repository.TimedOut({ after: Duration.minutes(1) });
 
-          if (trouble.applies) {
-            yield* real.moveRef(move);
+        if (trouble.applies) {
+          yield* real.moveRef(move);
 
-            return yield* timedOut;
-          }
+          return yield* timedOut;
+        }
 
-          const at = (yield* store.get).refs.get(move.ref);
+        const at = (yield* store.get).refs.get(move.ref);
 
-          return at === Option.getOrUndefined(move.from)
-            ? yield* timedOut
-            : yield* real.moveRef(move);
-        }),
-      ),
+        return at === Option.getOrUndefined(move.from)
+          ? yield* timedOut
+          : yield* real.moveRef(move);
+      }),
+  };
+
+  return {
+    ...answers,
+    readCommit: (id) => counted("readCommit", answers.readCommit(id)),
+    readRefs: (under) => counted("readRefs", answers.readRefs(under)),
+    mergeBases: (a, b) => counted("mergeBases", answers.mergeBases(a, b)),
+    isAncestor: (a, b) => counted("isAncestor", answers.isAncestor(a, b)),
+    diff: (from, to) => counted("diff", answers.diff(from, to)),
+    mergeTrees: (merge) => counted("mergeTrees", answers.mergeTrees(merge)),
+    writeCommit: (commit) => counted("writeCommit", answers.writeCommit(commit)),
+    moveRef: (move) => counted(`moveRef ${move.ref}`, answers.moveRef(move)),
   };
 };
 
@@ -289,23 +325,26 @@ export class World extends Context.Service<
     readonly repositories: ReadonlyMap<RepositoryPath, WorldRepository>;
     /** Changes what the next calls meet. */
     readonly hook: (change: Partial<Hooks>) => Effect.Effect<void>;
+    /** The Git calls the host made since the last read of them, by name, in order. A cut's index counts from here. */
+    readonly calls: Effect.Effect<ReadonlyArray<string>>;
   }
 >()("@kalfa/codehost/local/test/World") {}
 
 const NO_HOOKS: Hooks = {
   trouble: Option.none(),
+  cut: Option.none(),
   pause: Option.none(),
-  stop: Option.none(),
   turns: false,
   storeFailing: false,
+  alsoMerged: Option.none(),
 };
 
 /** A world of a seed: an SQLite database in memory, closed with the scope, and one memory repository for each seeded repository. */
-export const world = (seed: Seed): Layer.Layer<World> =>
+export const world = (seed: Seed, git: GitSettings.Settings = gitSettings): Layer.Layer<World> =>
   Layer.effect(
     World,
     Effect.gen(function* () {
-      const box: Box = { current: NO_HOOKS };
+      const box: Box = { current: NO_HOOKS, calls: [] };
       const db = yield* Effect.acquireRelease(
         Effect.sync(() => new DatabaseSync(":memory:")),
         (open) => Effect.sync(() => open.close()),
@@ -314,7 +353,7 @@ export const world = (seed: Seed): Layer.Layer<World> =>
 
       for (const each of seed.repositories) {
         const store = yield* seeded(each);
-        const context = yield* Layer.build(MemoryRepository.layer(store, gitSettings));
+        const context = yield* Layer.build(MemoryRepository.layer(store, git));
         const memory = Context.get(context, MemoryRepository.MemoryStore);
         repositories.set(each.repository, {
           repository: watched(Context.get(context, Repository.Repository), memory, box),
@@ -330,6 +369,7 @@ export const world = (seed: Seed): Layer.Layer<World> =>
           Effect.sync(() => {
             box.current = { ...box.current, ...change };
           }),
+        calls: Effect.sync(() => box.calls.splice(0)),
       };
     }),
   ).pipe(Layer.provide(Digest.layerWebCrypto));
@@ -351,7 +391,10 @@ export type Host =
   | CodeHost.CommitWriter
   | CodeHost.OpenWriter
   | CodeHost.PostCheckWriter
+  | CodeHost.QueueWriter
   | Local.PatchSets
+  | Local.Queue
+  | Local.RefRules
   | Local.Reviews;
 
 /** The settings a local host takes: the core's, and how long a watch waits, one second unless given. */
@@ -381,7 +424,8 @@ export const host = (settings: Local.Options["settings"]): Layer.Layer<Host, nev
 export const hostAndWorld = (
   seed: Seed,
   settings: Local.Options["settings"],
-): Layer.Layer<Host | World> => host(settings).pipe(Layer.provideMerge(world(seed)));
+  git?: GitSettings.Settings,
+): Layer.Layer<Host | World> => host(settings).pipe(Layer.provideMerge(world(seed, git)));
 
 // ---------------------------------------------------------------------------------------------------------
 // Reading the files as a test does
@@ -471,7 +515,7 @@ export const setRefs = (id: ChangeRequest.ChangeRequestId) =>
     ),
   );
 
-/** The three tables, every row as stored, in a fixed order. */
+/** The five tables, every row as stored, in a fixed order. */
 const allRows = World.use((held) =>
   Effect.sync(() => ({
     changes: held.db
@@ -482,6 +526,14 @@ const allRows = World.use((held) =>
       .all(),
     checks: held.db
       .prepare("SELECT position, repository, revision, name, row FROM checks ORDER BY position")
+      .all(),
+    rules: held.db
+      .prepare("SELECT repository, branch, row FROM ref_rules ORDER BY repository, branch")
+      .all(),
+    entries: held.db
+      .prepare(
+        "SELECT position, request, repository, number, row FROM queue_entries ORDER BY position",
+      )
       .all(),
   })),
 );

@@ -3,6 +3,7 @@ import { CliOutput } from "effect/cli";
 
 import type { Preferences } from "./Completion.ts";
 import { type Edit, graphemes } from "./Editor.ts";
+import type { ExportControls } from "./Export.ts";
 import { lookBack, type Selection } from "./LookBack.ts";
 import { safe, stuck, style } from "./Rows.ts";
 
@@ -101,18 +102,48 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     return n ? "\x1b[" + n + "A\r\x1b[J" : "";
   };
   let started = false;
-  function header({ rows, columns }: Edit, joined?: boolean) {
-    if (joined === undefined) return [];
-    return [
-      columns > 20
-        ? "Posting in " + pin(destination, columns - width("Posting in "))
-        : pin(destination, columns),
-      fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
-      fit(
-        graphemes("m My requests  h Read history  Esc Return  ⇧←→ select  c copy  r reuse"),
-        columns,
-      ),
-    ].slice(0, Math.max(0, rows - 1));
+  function header({ rows, columns }: Edit, joined?: boolean, files?: ExportControls) {
+    const lines =
+      joined === undefined
+        ? []
+        : [
+            columns > 20
+              ? "Posting in " + pin(destination, columns - width("Posting in "))
+              : pin(destination, columns),
+            fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
+          ];
+    // A narrow window cuts the end, so the way out comes first.
+    const actions = [
+      "Esc Return",
+      "m My requests",
+      ...(files ? ["e Export history"] : []),
+      "/ job",
+      ...(joined !== undefined ? ["h Read history"] : []),
+      "⇧←→ select",
+      "c copy",
+      "r reuse",
+    ];
+    if (files || joined !== undefined) lines.push(fit(graphemes(actions.join("  ")), columns));
+    const notice = files?.dialogue ?? (files?.message ? [files.message] : []);
+    const controls = notice.flatMap((text) => {
+      const wrapped: string[] = [];
+      let line = "";
+      let used = 0;
+      for (const char of graphemes(text)) {
+        const size = width(char);
+        if (line && used + size > columns) {
+          wrapped.push(line);
+          line = "";
+          used = 0;
+        }
+        line += char;
+        used += size;
+      }
+      return [...wrapped, line];
+    });
+    if (files?.dialogue) return controls.slice(-Math.max(1, rows));
+    const space = Math.max(0, rows - 1);
+    return [...lines.slice(0, Math.max(0, space - controls.length)), ...controls].slice(0, space);
   }
   let adopted: string | undefined;
   function paint(
@@ -126,6 +157,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     joined?: boolean,
     warning?: string,
     privateView?: { detail?: string; notes?: string[] },
+    files?: ExportControls,
   ) {
     adopted = undefined;
     if (!interactive) {
@@ -148,7 +180,9 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       if (!history) look.open(shown);
       bytes += history ? "" : enter;
       history = true;
-      return bytes + "\x1b[H\x1b[J" + look.view(edit, header(edit, joined));
+      const controls = header(edit, joined, files);
+      const view = files?.dialogue ? controls.join("\r\n") : look.view(edit, controls);
+      return bytes + "\x1b[H\x1b[J" + view;
     }
     if (history) bytes += leave;
     history = false;
@@ -202,7 +236,8 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     look,
     append: (selection: Selection, display: string, question = false) =>
       log.push({ selection, display, question }),
-    historyRows: (edit: Edit, joined?: boolean) => edit.rows - header(edit, joined).length,
+    historyRows: (edit: Edit, joined?: boolean, files?: ExportControls) =>
+      edit.rows - header(edit, joined, files).length,
     shownGuess: () => adopted,
     remove: (id: string) => {
       for (const row of log)

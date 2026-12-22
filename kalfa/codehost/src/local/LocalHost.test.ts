@@ -633,7 +633,7 @@ describe("local host: change requests", () => {
 
   // Plant: save the row before patch set 1 is recorded; take a ref that is there at another commit as patch set 1; never take one that is there.
   it.effect.prop(
-    "an open cut off at any step, killed or with its source branch deleted under it, leaves no change or one that reads with the commit the open checked; every other change is listed and found, another source opens, and the same source opens again, at the same commit or a new one, as one live change with only its own patch sets",
+    "an open cut off after any of its Git calls, killed or with its source branch deleted under it, leaves no change or one that reads with the commit the open checked; every other change is listed and found, another source opens, and the same source opens again, at the same commit or a new one, as one live change with only its own patch sets",
     { drawn: changeScene, cut: Arbitrary.schema(Schema.Literals(CUTS)) },
     ({ drawn, cut }) =>
       Effect.gen(function* () {
@@ -641,13 +641,12 @@ describe("local host: change requests", () => {
         const killed = cut !== "branch deleted";
         const moved = cut === "killed, then a new commit";
 
-        /** Cuts one open at a step, and says whether the open had a step that late. */
+        /** Cuts one open after its n-th Git call, and says whether the open made that many. The row is saved between the third and the fourth. */
         const cutAt = (after: number) =>
           Effect.gen(function* () {
-            const label = `${cut}, step ${after}`;
+            const label = `${cut} after Git call ${after}`;
             const held = yield* World;
-            const stop = {
-              after,
+            const pause = {
               paused: yield* Deferred.make<void>(),
               resume: yield* Deferred.make<void>(),
             };
@@ -655,13 +654,23 @@ describe("local host: change requests", () => {
               yield* commitsOn(world, world.second, ["new file"], 10);
               const other = Result.getOrThrow(yield* open(world, world.second));
               const [commit = world.base] = yield* commitsOn(world, world.source, ["new file"]);
-              yield* held.hook({ stop: Option.some(stop) });
+              // The cut counts from here.
+              yield* held.calls;
+              yield* held.hook({
+                cut: Option.some({
+                  at: after,
+                  run: Effect.andThen(
+                    Deferred.succeed(pause.paused, undefined),
+                    Deferred.await(pause.resume),
+                  ),
+                }),
+              });
               const opening = yield* Effect.forkChild(open(world, world.source));
               const reached = yield* Effect.raceFirst(
-                Effect.as(Deferred.await(stop.paused), true),
+                Effect.as(Deferred.await(pause.paused), true),
                 Effect.as(Fiber.await(opening), false),
               );
-              yield* held.hook({ stop: Option.none() });
+              yield* held.hook({ cut: Option.none() });
               yield* pointBranch(world.repository, world.source, Option.none());
 
               if (killed && reached) {
@@ -675,7 +684,7 @@ describe("local host: change requests", () => {
                 };
               }
 
-              yield* Deferred.succeed(stop.resume, undefined);
+              yield* Deferred.succeed(pause.resume, undefined);
 
               return {
                 healthy: other,
@@ -765,14 +774,14 @@ describe("local host: change requests", () => {
             return stopped;
           }).pipe(Effect.provide(worldOf(world.seed)));
 
-        let after = 0;
+        let after = 1;
 
         while (yield* cutAt(after)) {
           after += 1;
         }
 
-        // Two branch reads, the patch set's ref and the catch-up's three reads, each with a step before and after.
-        expect(after, "every step of the open was cut").toBeGreaterThanOrEqual(12);
+        // Two branch reads, the patch set's ref and the catch-up's three reads.
+        expect(after - 1, "the open was cut after every Git call").toBeGreaterThanOrEqual(6);
       }),
     run,
   );
