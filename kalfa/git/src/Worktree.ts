@@ -15,6 +15,7 @@ import * as Bundle from "./Bundle.ts";
 import type * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
+import type { FileChange } from "./Diff.ts";
 import { latin1 } from "./internal/bytes.ts";
 import { unavailable, unreadable } from "./internal/command.ts";
 import { command, OPEN, SEED, stopped, TAKE } from "./internal/worktree.ts";
@@ -68,13 +69,24 @@ export interface Snapshot {
  *
  * **Details**
  *
- * `worktree`: the place is not a plain worktree on the branch `work`, or could not be read whole. `bundle`: the bytes are no bundle of one ref, or git refused an object in it. `parent`: it does not stand on the parent, or this side lacks the parent. `order`: the commits are not in one line. `path`: a commit makes something that a list of plain text and binary files cannot carry. `size`: it is over a limit.
+ * `worktree`: the place is not a plain worktree on the branch `work`, or could not be read whole. `bundle`: the bytes are no bundle of one ref, or git refused an object in it. `parent`: it does not stand on the parent, or this side lacks the parent. `order`: the commits are not in one line. `mode`: a commit adds, changes or removes an executable, a link or a submodule, or changes a mode. `path`: a name is not UTF-8, or a file takes the place of a folder. `text`: a changed text file is not UTF-8, before or after. `size`: it is over a limit.
  *
  * @category errors
  */
 export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
   "WorktreeRefused",
-  { reason: Schema.Literals(["worktree", "bundle", "parent", "order", "path", "size"]) },
+  {
+    reason: Schema.Literals([
+      "worktree",
+      "bundle",
+      "parent",
+      "order",
+      "mode",
+      "path",
+      "text",
+      "size",
+    ]),
+  },
 ) {}
 
 const refused = (reason: Refused["reason"]) => new Refused({ reason });
@@ -173,7 +185,9 @@ const judged = (
     Match.tag("GitUnavailable", quiet),
     Match.tag("TimedOut", "HistoryTooShort", (same) => same),
     Match.tag("NoSuchCommit", () => refused("parent")),
-    Match.tag("NotAFile", "NotUtf8", "PathInTheWay", () => refused("path")),
+    Match.tag("NotAFile", ({ holds }) => refused(holds === "folder" ? "path" : "mode")),
+    Match.tag("PathInTheWay", () => refused("path")),
+    Match.tag("NotUtf8", () => refused("text")),
     Match.tag("TooMany", "TooLarge", "DiffTooLarge", "FileTooLarge", () => refused("size")),
     Match.orElse(() => refused("bundle")),
   );
@@ -191,22 +205,27 @@ const carried = Effect.fnUntraced(function* (before: CommitId, commit: Commit.Co
 
   const edit = new Map<Path, Uint8Array | "absent">();
 
-  for (const file of changed) {
-    if (Predicate.isTagged(file, "Deleted")) {
-      edit.set(file.path, "absent");
-    } else if (file.after.mode === "100644") {
-      const content = yield* git.readFile(commit.id, file.path);
-      edit.set(
-        file.path,
-        Option.getOrElse(content, () => "absent" as const),
-      );
-    } else {
-      return yield* refused("path");
-    }
+  const plain = (file: FileChange) =>
+    (Predicate.isTagged(file, "New") || file.before.mode === "100644") &&
+    (Predicate.isTagged(file, "Deleted") || file.after.mode === "100644");
+
+  if (!changed.every(plain)) {
+    return yield* refused("mode");
   }
 
+  for (const file of changed) {
+    const content = Predicate.isTagged(file, "Deleted")
+      ? Option.none()
+      : yield* git.readFile(commit.id, file.path);
+    edit.set(
+      file.path,
+      Option.getOrElse(content, () => "absent" as const),
+    );
+  }
+
+  // Only a tree git would write another way is left, such as one with an old mode that it reads as a plain file's.
   if ((yield* git.editTree(before, edit)) !== commit.tree) {
-    return yield* refused("path");
+    return yield* refused("mode");
   }
 });
 
@@ -277,7 +296,7 @@ const one = Semaphore.makeUnsafe(1);
  *
  * **Details**
  *
- * It holds the bundle to one ref that needs only `parent`, fetches it with `strict`, and takes the commits only when they are one line on `parent` and each one's files, sent as whole contents, make that commit's own tree. So an executable, a link, a submodule, a name that is not UTF-8 and a changed text file that is not UTF-8 are refused with `path`. No ref moves: point one at the last commit to keep it.
+ * It holds the bundle to one ref that needs only `parent`, fetches it with `strict`, and takes the commits only when they are one line on `parent` and each one's files, sent as whole contents, make that commit's own tree. What does not is refused with `mode`, `path` or `text`. No ref moves: point one at the last commit to keep it.
  *
  * Checks run one at a time in a process. `limit.time` counts from a check's own start and fails it with `TimedOut`. `limit.commits` is the most commits of the worktree. The repository's own limits hold too, and one that is passed is `size`. It fails `HistoryTooShort` when this side's repository is shallow. A failure of git here comes without what git said.
  *

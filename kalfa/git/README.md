@@ -55,6 +55,9 @@ The other entry points need nothing more.
 | `@kalfa/git/process`                                       | The adapter that runs the git binary on a bare repository.                                                                            |
 | `@kalfa/git/memory`                                        | The adapter that holds a repository in memory, for tests.                                                                             |
 
+`check` of `Worktree` runs one at a time in a process. Its `limit.time`, which the caller gives, is the longest one check
+may take.
+
 The laws every adapter passes are not published. `internal/` and test files are private.
 
 ## Documentation
