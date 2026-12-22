@@ -23,6 +23,8 @@ import {
   budgetOf,
   budgets,
   type Evidence,
+  facts,
+  micros,
   open,
   outside,
   Report,
@@ -109,10 +111,23 @@ export type Decision =
       readonly line: string;
     };
 
+type Status =
+  | Exclude<Decision, { readonly _tag: "yes" }>
+  /** Nothing holds it. It starts once its computer asks. */
+  | { readonly _tag: "ready" }
+  | { readonly _tag: "started"; readonly again: Decision };
+
 const dollars = (amount: number) =>
   "$" + (Number.isInteger(amount) ? String(amount) : amount.toFixed(Math.max(2, digits(amount))));
 const digits = (amount: number) => (String(amount).split(".")[1] ?? "").length;
-function lineOf(why: Held, asked: Asked, spent: number, amount: number | undefined) {
+function lineOf(
+  why: Held,
+  asked: Asked,
+  { known, missing }: Pick<Evidence["spend"], "known" | "missing">,
+  amount: number | undefined,
+  /** The unknown turn is one of another job, so stopping this one frees nothing. */
+  foreign: boolean,
+) {
   const { person } = asked;
   const raiser = asked.budget.person;
   const others = [...new Set(asked.senders.map((s) => s.actsFor))].filter((id) => id !== person);
@@ -126,13 +141,15 @@ function lineOf(why: Held, asked: Asked, spent: number, amount: number | undefin
     case "running":
       return "An earlier turn is not finished. This one waits for its end and its cost.";
     case "unknown":
+      if (foreign)
+        return "It is not known how an earlier job's turn on this work went. It may still run and cost money, so this one waits. Look at that turn on its computer.";
       return "It is not known how an earlier turn went. It may still run and cost money, so this one waits. Look at that turn on its computer, or stop the job.";
     case "currency":
       return `A turn reported its cost in two currencies. No further turn starts until ${raiser ? raiser + " looks and confirms the budget, or " : ""}someone stops the job.`;
     case "unset":
       return "No budget is set, so no paid turn starts. Add turns.budget to .kalfa/kalfa.toml.";
     case "spent":
-      return `${dollars(spent)} of ${dollars(amount ?? 0)} is spent. No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
+      return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${missing ? ` ${missing === 1 ? "1 more turn" : missing + " more turns"} reported no cost in dollars.` : ""} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
   }
 }
 
@@ -232,7 +249,7 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
                 ? "unset"
                 : mixed > (saved?.row.position ?? 0)
                   ? "currency"
-                  : spent.known >= amount
+                  : spent.known >= micros(amount)
                     ? "spent"
                     : undefined;
     if (!why) return { evidence, answer: { _tag: "yes" } as const };
@@ -242,7 +259,13 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
         _tag: "wait",
         after: { pauses: evidence.pauses, turns: evidence.turns, budgets: head(budgets) },
         why,
-        line: lineOf(why, asked, spent.known, amount),
+        line: lineOf(
+          why,
+          asked,
+          spent,
+          amount,
+          !running.some((other) => other.unknown && !other.end && other.asked.job === asked.job),
+        ),
       } as const,
     };
   });
@@ -354,15 +377,19 @@ function make(scope: Scope, hosts: TurnHosts) {
     );
   });
 
-  /** Why a requested turn waits now, for the step that shows it. Nothing is saved. */
+  /** How a requested turn stands, for the step that shows it. Nothing is saved. A yes may be on its way, lost or running, and
+   * the project cannot tell which. So it also says what the turn would hear if it was asked for again. */
   const status = (reference: string) =>
-    step((tx): Result.Result<Decision | undefined, unknown> =>
+    step((tx): Result.Result<Status | undefined, unknown> =>
       Result.gen(function* () {
         const found = yield* known(tx, reference);
         if (!found) return undefined;
-        // A yes stands, whatever changed since.
-        if (found.turn.yes) return { _tag: "yes" } as const;
-        return (yield* look(tx, scope, hosts, found.read.all, found.turn)).answer;
+        const { answer } = yield* look(tx, scope, hosts, found.read.all, found.turn);
+        return found.turn.yes && !found.turn.no
+          ? ({ _tag: "started", again: answer } as const)
+          : answer._tag === "yes"
+            ? ({ _tag: "ready" } as const)
+            : answer;
       }),
     );
 
@@ -438,7 +465,15 @@ function make(scope: Scope, hosts: TurnHosts) {
         Effect.timeoutOption(recheck),
       );
     });
-  return { ask, admit, status, record, raise, changed };
+  return {
+    ask,
+    admit,
+    status,
+    record,
+    raise,
+    changed,
+    facts: (job: typeof Process.Id.Type) => step((tx) => facts(job, tx)),
+  };
 }
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const Raise = Schema.Struct({
@@ -446,4 +481,4 @@ const Raise = Schema.Struct({
   from: EntryId,
   amount: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
-export const PaidTurns = { make, outside };
+export const PaidTurns = { make, outside, facts };

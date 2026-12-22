@@ -43,7 +43,12 @@ it.effect.prop(
       f.work.holder = null;
       yield* f.pause;
       expect(yield* f.admit(mine)).toEqual(yes);
-      expect(yield* f.on(f.turns.status(mine.reference))).toEqual(yes);
+      // It may run, or the yes was lost. A new ask would hear that the job is paused or that the work moved.
+      const status = f.on(f.turns.status(mine.reference));
+      expect(yield* status).toEqual({ _tag: "started", again: no("lost") });
+      f.work.holder = f.job.id;
+      expect(yield* status).toMatchObject({ _tag: "started", again: wait("paused") });
+      f.work.holder = null;
       for (const odd of [
         { ...mine, turn: "other" },
         { ...mine, turn: "other", attempt: uuid() },
@@ -228,6 +233,78 @@ it.effect.prop(
   depth,
 );
 
+// Plants: count in fractions; round the spend and not the amount; keep the first amount of another currency; hide the missing ones.
+it.effect.prop(
+  "B5 the spend is exact to the millionth, and whoever shows it hears what is missing",
+  { ...draws, cents },
+  (draw) =>
+    Effect.gen(function* () {
+      for (const [budget, costs, line] of [
+        // 0.7 and 0.1 come to less than 0.8 in fractions.
+        [0.8, [0.7, 0.1], "$0.80 of $0.80 is spent. No"],
+        [20.0000004, [20.0000004], "$20 of $20.0000004 is spent. No"],
+      ] as const) {
+        const f = yield* lab(draw);
+        f.work.budget = budget;
+        for (const cost of costs) yield* f.run(cost);
+        const held = yield* f.admit(yield* f.ask());
+        expect(held).toMatchObject(wait("spent"));
+        expect(held).toMatchObject({ line: expect.stringContaining(line) });
+      }
+      const f = yield* lab(draw);
+      expect(yield* f.on(f.turns.facts(f.job.id))).toEqual({
+        person: null,
+        budget: null,
+        known: 0,
+        missing: 0,
+        others: [],
+        mixed: false,
+        open: [],
+      });
+      yield* f.run(null);
+      const other = yield* f.run(1, "EUR");
+      yield* f.cost(other, 1 + draw.cents, 1, "eur");
+      yield* f.cost(other, 7, 2, "GBP");
+      yield* f.cost(other, 2, 3, "EUR");
+      const last = yield* f.ask();
+      expect(yield* f.admit(last)).toEqual(yes);
+      yield* f.end(last, "unknown");
+      yield* f.cost(last, 20);
+      const spent = {
+        known: 20,
+        missing: 2,
+        others: [
+          { amount: 1 + draw.cents, currency: "EUR" },
+          { amount: 7, currency: "GBP" },
+        ],
+      };
+      const facts = {
+        person: f.guest.actsFor,
+        budget: { row: (yield* f.amounts)[0]!.id, amount: 20 },
+        ...spent,
+        mixed: false,
+      };
+      const show = f.on(f.turns.facts(f.job.id));
+      expect(yield* show).toEqual({
+        ...facts,
+        open: [{ reference: last.reference, payer: f.guest.actsFor, unknown: true }],
+      });
+      yield* f.end(last);
+      const { budget } = yield* show;
+      expect(yield* show).toEqual({ ...facts, open: [] });
+      const next = yield* f.ask();
+      expect(yield* f.admit(next)).toMatchObject({
+        line: expect.stringMatching(
+          /^\$20 of \$20 is spent\. 2 more turns reported no cost in dollars\./u,
+        ),
+      });
+      // What is shown is enough to raise it.
+      yield* f.raise(21, budget!.row);
+      expect(yield* f.admit(next)).toEqual(yes);
+    }),
+  depth,
+);
+
 it.effect.prop(
   "B6 only the person who started the job raises its budget, from the row they were shown",
   draws,
@@ -248,6 +325,10 @@ it.effect.prop(
       for (const raise of denied)
         expect(yield* Effect.flip(raise)).toMatchObject(refused("denied"));
       expect(yield* Effect.flip(f.raise(19, first!.id))).toMatchObject(refused("changed"));
+      // The person who started it may not raise it from a room they may no longer use.
+      yield* f.grant(f.room, "user", f.them, "Delete");
+      expect(yield* Effect.flip(f.raise(30, first!.id))).toMatchObject(refused("denied"));
+      yield* f.grant(f.room, "user", f.them);
       expect(yield* Effect.flip(f.raise(30, EntryId.make("old")))).toMatchObject(
         refused("changed"),
       );
@@ -333,6 +414,11 @@ it.effect.prop(
       g.work.version = 2;
       const taken = yield* g.ask({ reservation: 2 }, g.binding(g.last));
       expect(yield* g.admit(taken)).toMatchObject(wait("running"));
+      yield* g.end(old, "unknown");
+      // Stopping the new job would not end the old one's turn, so the line does not offer it.
+      const lines = [yield* g.admit(taken)].map((a) => (a._tag === "wait" ? a.line : ""));
+      expect(lines[0]).toContain("an earlier job's turn on this work");
+      expect(lines[0]).not.toContain("stop the job");
       yield* g.end(old);
       yield* g.cost(old, 25);
       // The old holder's cost is on the old turn, and the new job has money of its own.
@@ -568,7 +654,7 @@ it.effect.prop(
         yield* f.raise(20, (yield* f.amounts).at(-1)!.id);
         // The same note in a later report asks nobody to look again.
         yield* f.cost(mine, amount, 2 + 2 * at, "USD", euro(total));
-        expect(yield* f.on(f.turns.status(last.reference))).toEqual(yes);
+        expect(yield* f.on(f.turns.status(last.reference))).toEqual({ _tag: "ready" });
       }
       expect(yield* f.admit(last)).toEqual(yes);
       expect((yield* f.rows).at(-1)?.body).toMatchObject({ evidence: { spend: spent } });
@@ -639,10 +725,13 @@ it.effect.prop(
         f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: -1 })),
       ];
       for (const run of nothing) expect(yield* Effect.flip(run)).toMatchObject(refused("invalid"));
-      const away = { ...from, project: ProjectId.make("elsewhere") };
-      expect(yield* Effect.flip(f.on(f.turns.ask(away, f.request(mine.reference))))).toMatchObject(
-        refused("denied"),
-      );
+      for (const away of [
+        { ...from, project: ProjectId.make("elsewhere") },
+        { ...from, computer: Process.Place.make("elsewhere") },
+      ])
+        expect(
+          yield* Effect.flip(f.on(f.turns.ask(away, f.request(mine.reference)))),
+        ).toMatchObject(refused("denied"));
       expect(yield* f.rows).toEqual([]);
       expect(yield* f.amounts).toEqual([]);
     }),
@@ -695,6 +784,10 @@ it.effect.prop(
       expect((yield* f.rows).at(-1)?.body).toMatchObject({
         evidence: { open: [running.reference] },
       });
+      // Its own yes was lost, and the work moved before it was asked for again. That no is what a step shows.
+      f.work.version = 2;
+      expect(yield* f.admit({ ...running, attempt: uuid() })).toEqual(no("lost"));
+      expect(yield* f.on(f.turns.status(running.reference))).toEqual(no("lost"));
     }),
   depth,
 );

@@ -1,16 +1,3 @@
 {
-  "entries": [
-    {
-      "id": "fabrikalfa/app/src/AgentTurns.ts:agentTurns",
-      "kind": "only-called-from-tests",
-      "reason": "The app side of paid turns (ticket 3825). Its first caller is the plan program of ticket 3837, once an installed project holds its tickets.",
-      "scope": "."
-    },
-    {
-      "id": "fabrikalfa/app/src/AgentTurns.ts:turnHosts",
-      "kind": "only-called-from-tests",
-      "reason": "The app side of paid turns (ticket 3825). Its first caller is the plan program of ticket 3837, once an installed project holds its tickets.",
-      "scope": "."
-    }
-  ]
+  "entries": []
 }

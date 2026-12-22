@@ -11,7 +11,8 @@
     "./delivery": "./src/Delivery.ts",
     "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts",
-    "./programs": "./src/LocalPrograms.ts"
+    "./programs": "./src/LocalPrograms.ts",
+    "./turns": "./src/AgentTurns.ts"
   },
   "scripts": {
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",

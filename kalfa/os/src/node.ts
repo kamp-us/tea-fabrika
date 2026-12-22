@@ -169,7 +169,7 @@ const queuer =
 const payments =
   (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
   (hosts: TurnHosts) => {
-    const { ask, raise, admit, status, record, changed } = PaidTurns.make(
+    const { ask, raise, admit, status, record, changed, facts } = PaidTurns.make(
       { project: computer.project, computer: computer.place, root },
       hosts,
     );
@@ -198,6 +198,7 @@ const payments =
       status: (reference: string) => on(status(reference)),
       record: (...args: Parameters<typeof record>) => on(record(...args)),
       changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
+      facts: (job: Parameters<typeof facts>[0]) => on(facts(job)),
     };
   };
 
@@ -240,7 +241,8 @@ export interface QueueingHost extends PublishingHost {
 export interface PayingHost extends QueueingHost {
   /**
    * `PaidTurns` on the runner's Ledger. A step saves its request with `ask` before it sends the prompt. The computer that pays
-   * then asks with `admit` and reports with `record`, each time as itself.
+   * then asks with `admit` and reports with `record`, each time as itself. `status` and `facts` check no reader: whoever shows
+   * them checks the room first.
    */
   readonly turns: ReturnType<typeof payments>;
 }

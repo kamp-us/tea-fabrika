@@ -157,7 +157,8 @@ export interface Turn {
   costs: number;
   /** The most that was reported in the budget's currency. It never goes down or away. */
   known?: { readonly amount: number; readonly position: number };
-  other?: { readonly cost: typeof Cost.Type; readonly position: number };
+  /** The most that was reported in each other currency, and where the first of them stands. */
+  other?: { readonly most: Map<string, number>; readonly position: number };
   /** The newest session total in a currency the turn's cost cannot be told in. */
   foreign?: { readonly total: typeof Cost.Type; readonly position: number };
 }
@@ -175,8 +176,11 @@ const take = (turn: Turn, report: Report, position: number) => {
     // Each later report says it again. Only a new amount asks a person to look again.
     if (total && !Equal.equals(total, turn.foreign?.total)) turn.foreign = { total, position };
     if (!cost || cost.amount < 0) return;
-    if (cost.currency.toUpperCase() !== currency) turn.other ??= { cost, position };
-    else if (!turn.known || cost.amount > turn.known.amount)
+    const unit = cost.currency.toUpperCase();
+    if (unit !== currency) {
+      turn.other ??= { most: new Map(), position };
+      turn.other.most.set(unit, Math.max(turn.other.most.get(unit) ?? 0, cost.amount));
+    } else if (!turn.known || cost.amount > turn.known.amount)
       turn.known = { amount: cost.amount, position: turn.known?.position ?? position };
   }
 };
@@ -228,7 +232,7 @@ export const budgetOf = (tx: Pick<Transaction, "read" | "head">, key: EntryId) =
   });
 
 // Whole millionths of a dollar. Sums of fractions drift, and a drift may not start a turn.
-const micros = (amount: number) =>
+export const micros = (amount: number) =>
   Math.min(Number.MAX_VALUE, Math.round(amount * 1_000_000) / 1_000_000);
 /** What one budget paid so far, as reported. A missing cost is counted, never taken as zero. */
 export function spend(turnsOf: Iterable<Turn>, key: EntryId) {
@@ -240,12 +244,37 @@ export function spend(turnsOf: Iterable<Turn>, key: EntryId) {
     if (turn.asked.budget.key !== key) continue;
     if (turn.known) known = Math.min(Number.MAX_VALUE, known + turn.known.amount);
     else if (turn.end !== "refused" && turn.costs > 0) missing++;
-    if (turn.other) others.push(turn.other.cost);
+    for (const [currency, amount] of turn.other?.most ?? []) others.push({ amount, currency });
     // Two currencies for one turn cannot be compared, so a person has to look.
     if (turn.foreign) mixed = Math.max(mixed, turn.foreign.position);
     if (turn.known && turn.other) mixed = Math.max(mixed, turn.known.position, turn.other.position);
   }
   return { known: micros(known), missing, others, mixed };
+}
+
+/** What one job's budget stands at, for whoever shows it or raises it. Its reader checks the job's room first. */
+export function facts(job: typeof Process.Id.Type, tx: Pick<Transaction, "read" | "head">) {
+  return Result.gen(function* () {
+    const { all } = yield* book(tx);
+    const key = EntryId.make(job);
+    const saved = yield* budgetOf(tx, key);
+    const own = [...all.values()].filter(({ asked }) => asked.budget.key === key);
+    const { mixed, ...spent } = spend(own, key);
+    return {
+      /** Who alone may raise it. Null for a job of the start file, or one that asked for no turn. */
+      person: own[0]?.asked.budget.person ?? null,
+      /** The row a raise starts from. There is none before the first paid start. */
+      budget: saved ? { row: saved.row.id, amount: saved.amount } : null,
+      ...spent,
+      /** A turn told its cost in currencies that cannot be compared, and nobody looked since. */
+      mixed: mixed > (saved?.row.position ?? 0),
+      open: own.filter(open).map(({ asked, unknown, end }) => ({
+        reference: asked.reference,
+        payer: asked.payer,
+        unknown: unknown && !end,
+      })),
+    };
+  });
 }
 
 /** The unsettled turns a stop question has to show. Asked by the outermost job alone, so a step that ended hides none. */

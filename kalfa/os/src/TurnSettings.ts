@@ -11,7 +11,7 @@ const budget = Setting.make(
   Setting.files(["repo"]),
   Setting.fileOnly,
   Setting.withDescription(
-    "The dollars one job may spend on paid turns before its person is asked. Without it no paid turn starts.",
+    "The dollars one job may spend on paid turns before its person is asked. A turn that reports no cost in dollars does not count. Without it no paid turn starts.",
   ),
 );
 export const TurnSettings = { budget };
