@@ -279,11 +279,15 @@ it.effect.prop(
       const gap = { ...job, _tag: "gap", text: lost };
       const whole = yield* files(f.host, programs);
       // The starter's file also holds a receipt for each input, theirs and the ones sent for them.
-      const Sent = Schema.Struct({ send: Schema.Struct({ local: Schema.String }) });
-      const texts = (yield* read(ledger, "os/sends")).map(
-        ({ body }) =>
-          "Your input " + Schema.decodeUnknownSync(Sent)(body).send.local + " was answered.",
-      );
+      const Sent = Schema.Struct({
+        send: Schema.Struct({ issuer: Schema.String, local: Schema.String }),
+        to: Schema.Struct({ id: Schema.String }),
+      });
+      // What a job sends to itself is its host's wake-up. Nobody typed it, so it has no receipt.
+      const texts = (yield* read(ledger, "os/sends"))
+        .map(({ body }) => Schema.decodeUnknownSync(Sent)(body))
+        .filter(({ send, to }) => send.issuer !== to.id)
+        .map(({ send }) => "Your input " + send.local + " was answered.");
       const receipts = whole.filter(receipt);
       expect(receipts.map((row) => row.text).sort()).toEqual(texts.sort());
       expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(4);
