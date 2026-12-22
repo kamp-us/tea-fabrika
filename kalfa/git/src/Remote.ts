@@ -138,7 +138,7 @@ export class BadRemoteUrl extends Schema.TaggedError<
 >()("BadRemoteUrl", { remote: Name, reason: Schema.Literals(["several", "refused"]) }) {}
 
 /**
- * Git could not fetch from the URL: there is no repository there, no way to reach it, or the credential was refused.
+ * Git could not fetch from the URL: there is no repository there, no way to reach it, or the credential was refused. Or the fetch was strict and git's checks refused an object it brought.
  *
  * **Details**
  *

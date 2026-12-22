@@ -65,11 +65,36 @@ failure.
 
 - `NoSuchRemote`: the config has no remote of that name.
 - `BadRemoteUrl`: the named remote has several URLs, or one `Remote.Url` refuses.
-- `FetchFailed { url, code, stderr }`: git could not fetch, including a missing or wrong credential.
+- `FetchFailed { url, code, stderr }`: git could not fetch, including a missing or wrong credential, or a strict fetch
+  brought an object git refuses.
 - `HistoryTooShort`: this repository is shallow, or the remote's history is cut.
 - `TooMany` past `limits.refs`, `RefNotCommit` for a remote ref at a tag, and `TimedOut` past `limits.remote`.
 
 A failed fetch adds no commit.
+
+## Fetch a bundle you do not trust
+
+An absolute path is a remote, and a bundle file is one. Read its header first, since a fetch says nothing of what else the
+bundle holds, and then fetch with `strict`, so git checks every object before any is added:
+
+```ts
+import * as Bundle from "@kalfa/git/Bundle";
+import type { CommitId } from "@kalfa/git/CommitId";
+
+const work = Schema.decodeSync(Ref.RefName)("refs/heads/work");
+
+const take = (path: Remote.Url, start: Uint8Array, base: CommitId) =>
+  Effect.gen(function* () {
+    const header = yield* Effect.fromResult(Bundle.header(start, work)); // BadHeader for any other shape
+    if (header.needs !== base) return [];
+    const repo = yield* Repository.Repository;
+    return yield* repo.fetch({ remote: Remote.url(path), under: work, strict: true });
+  });
+```
+
+`start` is the first part of the file, with a size you choose. Keep the file where the program that made it cannot change
+it, since the fetch reads it again. See [`Bundle`](../reference/bundle.md) for what a header
+may hold, and [`fetch`](../reference/repository.md#fetch) for what strict checks.
 
 ## Fetch in a test
 

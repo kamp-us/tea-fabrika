@@ -70,7 +70,7 @@ a [limit](settings.md) fails with `TooMany`, `TooLarge`, `DiffTooLarge` or `File
 | `mergeTrees({ mergeBase, ours, theirs })`             | `TreeId`                | `NoSuchCommit`, `Conflict`                                                                                                                  |
 | `rebase({ upstream, commit, onto })`                  | `ReadonlyArray<Commit>` | `CannotRebase`, `Conflict`, `NulInMessage`, `TooLargeToWrite`, `NoSuchCommit`, `TooMany`, `TooLarge`, `UnreadableCommit`, `HistoryTooShort` |
 | `squash({ upstream, commit, onto, author, message })` | `Option<Commit>`        | as `rebase`                                                                                                                                 |
-| `fetch({ remote, under })`                            | `ReadonlyArray<Ref>`    | `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort`, `TooMany` (`refs`), `RefNotCommit`                        |
+| `fetch({ remote, under, strict? })`                   | `ReadonlyArray<Ref>`    | `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort`, `TooMany` (`refs`), `RefNotCommit`                        |
 
 `fetch` needs the [`Credentials`](remote-and-credentials.md) service.
 
@@ -163,6 +163,16 @@ several URLs or one `Remote.Url` refuses, `NoCredential` when the service gives 
 and what it said (a remote that needs a credential and gets none, or a wrong one, fails here), `HistoryTooShort` when
 this repository is shallow or the remote's history is cut below an answered ref, `TooMany` past `limits.refs`, and
 `RefNotCommit` for a remote ref at a tag. A failure adds no commit, `TimedOut` included.
+
+With `strict: true`, git also checks the objects the fetch brings, as `git fsck` does, before any is added. The first
+one it refuses, such as a tree with a `.git` entry, a `.gitmodules` with a bad URL or a commit with a malformed author,
+fails `FetchFailed`, with git's words in `stderr`, and nothing is added. What git calls a warning is refused too. It is
+off by default, as in git's own fetch, and a fetch that fails without it fails the same with it.
+
+- It checks only what this fetch brings, never the commits the repository already holds. One exception: when a new object
+  comes as a change to an object the repository holds, git puts that one in the pack too, and it is checked again. So in
+  a repository with old malformed objects a strict fetch can refuse good new work.
+- The memory adapter holds no malformed object, so `strict` changes nothing there.
 
 `limits.remote`, not `limits.time`, bounds it, up to the stow: the one step that adds the fetched objects, which neither
 the limit nor an interrupt cuts. A disk that refuses a rename part way fails `GitUnavailable` and can leave one `.pack`

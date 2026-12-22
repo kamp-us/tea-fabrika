@@ -83,6 +83,11 @@ is missing. It runs `git fetch --no-tags --no-write-fetch-head --update-shallow`
 default) and `protocol.allow=never`, so only a local path, a `file://` URL, `https` and loopback `http` are reached. Its
 refspec writes the remote's refs under `refs/fetched/` in that directory only.
 
+**The strict check.** A plain `git fetch` takes objects that git's own checks refuse, and `fetch.fsckObjects` did not
+change that for a bundle on git 2.43. So a strict fetch runs `git index-pack --strict --verify` on each pack in the fresh
+directory, inside the remote limit and after every other question. It writes no file, and it also runs the checks git
+keeps for the end of a pack, those of `.gitmodules`. A refusal fails before the stow, so nothing was moved in.
+
 **The stow.** Only after a good answer does the call move each pack into the repository: `.pack`, then `.rev` if git
 wrote one, then `.idx` last. The stow is one step that neither the remote limit nor an interrupt cuts, so a fetch that
 fails adds nothing and one that answers adds every commit it answered. A reader only uses a pack that has its `.idx`, so

@@ -119,6 +119,15 @@ _Avoid_: patch, change set, delta, changes
 Getting a remote's commits and refs without moving any of this repository's own branches.
 _Avoid_: pull, sync, download
 
+**Bundle**:
+One file that holds commits and the refs that point at them, so a repository can fetch from it as from a remote. Its
+header says which commits it needs and which refs it holds.
+_Avoid_: archive, export, dump, patch file
+
+**Strict fetch**:
+A fetch that has git check each object it brings before any is added, and adds nothing when git refuses one.
+_Avoid_: safe fetch, verified fetch, validated
+
 **Push**:
 Changing one ref on a remote: moving it to point at commits the push sends, or removing it.
 _Avoid_: upload, publish, sync

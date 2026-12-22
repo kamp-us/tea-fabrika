@@ -456,7 +456,7 @@ type NewCommit = {
  * - `squash` makes one new commit for the own commits of a branch, on `onto`, and answers it, or none when there are no own commits. The own commits are those `commit` reaches that neither `upstream` nor `onto` reaches. Its files are those of the last commit a `rebase` of the same commits makes, its one parent is `onto`, its author and message are the caller's, byte for byte, and its committer is the settings' one at one whole second, the second the rebase's commits get. It fails as `rebase` does, and `NulInMessage` for the caller's message or `TooLargeToWrite` for the squash commit before any commit is written. The commits the rebase makes on the way stay in the repository with no ref on them. The old commits stay as they were and no ref moves. It is one call of the service, with one span and one time limit.
  * - `mergeTrees` merges the trees of `ours` and `theirs` over the tree of `mergeBase`, file by file, and answers the id of the merged tree, which the repository then holds. It fails `Conflict` naming each path that cannot be combined. It reads no history, so a shallow repository answers, and it moves no ref. Merging needs git 2.40 in the git adapter.
  * - `moveRef` points `ref` at `to`, making it or moving it, only if the ref is at `from` now: `Option.none()` means it must not exist. It fails `RefMoved` when it is elsewhere, saying where it was, and `RefInTheWay` when another ref is in the way, and then leaves every ref as it was. A call that ends in `TimedOut` may have moved the ref, so read it again.
- * - `fetch` reads the refs of a remote at `under` and below `under/`, by the remote's name or by its URL, and answers them sorted by their UTF-8 bytes. The repository then holds each answered commit and its history. No ref of this repository moves, and its config, refs and `shallow` file are as they were. `[]` means git proved the remote holds none. It asks the `Credentials` slot once, with the URL git will use (the configured one for a named remote), so its requirement is the slot. It fails with `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort` (this repository is shallow, or the remote's history is cut below an answered ref), `TooMany` and `RefNotCommit`, and never answers `[]` for a failure. A fetch that fails adds no commit, `TimedOut` included. The remote limit covers the fetch up to stowing the objects; stowing is one step that neither the limit nor an interrupt cuts, so once it starts the call answers the refs, a few renames past `limits.remote` at most. A disk that refuses a rename part way fails `GitUnavailable` and can leave one `.pack` that no reader uses, never an `.idx` without its `.pack`. A call interrupted from outside answers nothing and may have added a whole pack.
+ * - `fetch` reads the refs of a remote at `under` and below `under/`, by the remote's name or by its URL, and answers them sorted by their UTF-8 bytes. The repository then holds each answered commit and its history. No ref of this repository moves, and its config, refs and `shallow` file are as they were. `[]` means git proved the remote holds none. It asks the `Credentials` slot once, with the URL git will use (the configured one for a named remote), so its requirement is the slot. It fails with `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort` (this repository is shallow, or the remote's history is cut below an answered ref), `TooMany` and `RefNotCommit`, and never answers `[]` for a failure. A fetch that fails adds no commit, `TimedOut` included. The remote limit covers the fetch up to stowing the objects; stowing is one step that neither the limit nor an interrupt cuts, so once it starts the call answers the refs, a few renames past `limits.remote` at most. A disk that refuses a rename part way fails `GitUnavailable` and can leave one `.pack` that no reader uses, never an `.idx` without its `.pack`. A call interrupted from outside answers nothing and may have added a whole pack. With `strict: true` it also fails `FetchFailed`, and adds nothing, when git's own checks refuse an object the fetch brings, such as a tree with a `.git` entry or a commit with a malformed author, which git's fetch takes by default. Strict checks what the fetch brings and never what the repository already holds, except an object git itself adds to the pack because a new one is stored as a change to it.
  *
  * In a shallow repository `walk`, `mergeBases` and `isAncestor` fail with `HistoryTooShort`.
  *
@@ -535,6 +535,8 @@ export class Repository extends Context.Service<
     readonly fetch: (request: {
       readonly remote: Remote.Remote;
       readonly under: Ref.RefName;
+      /** Whether git checks each object the fetch brings, as `git fsck` does, before any is added. A fetch that does not say is not strict. */
+      readonly strict?: boolean;
     }) => Effect.Effect<
       ReadonlyArray<Ref.Ref>,
       | Remote.NoSuchRemote
@@ -634,6 +636,8 @@ export type Raw = Omit<
     readonly url: Remote.Url;
     readonly under: Ref.RefName;
     readonly credential: Option.Option<Credentials.Credential>;
+    /** Whether the objects are checked before `Fetched` is answered. An adapter that can hold no malformed object has nothing to check. */
+    readonly strict: boolean;
   }) => Effect.Effect<
     Fetched,
     Remote.FetchFailed | HistoryTooShort | TooMany | RefNotCommit | Fails,
@@ -991,6 +995,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
     fetch: Effect.fn("git.fetch")(function* (request: {
       readonly remote: Remote.Remote;
       readonly under: Ref.RefName;
+      readonly strict?: boolean;
     }) {
       // Neither the URL, the name nor the user name is an attribute: a URL can be a local path, and the user name is half of the credential.
       yield* Effect.annotateCurrentSpan({
@@ -1010,7 +1015,12 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
                 "kalfa.git.credential": Option.isSome(credential),
               });
 
-              return yield* raw.fetch({ url, under: request.under, credential });
+              return yield* raw.fetch({
+                url,
+                under: request.under,
+                credential,
+                strict: request.strict === true,
+              });
             }),
           );
 

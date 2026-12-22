@@ -345,6 +345,30 @@ const fetchedRefs = (
     );
   });
 
+// Fails when git's own checks refuse an object of a pack in the fresh directory, as `git fetch` does not: it takes a tree with a `.git` entry, and `fetch.fsckObjects`
+// does not reach a bundle on every git. `--verify` reads the pack and writes no file. A name that git's transfer left half-written is no pack, and `stow` never moves it.
+const checkPacks = Effect.fnUntraced(function* (
+  disk: Disk,
+  fresh: string,
+  url: Remote.Url,
+): Effect.fn.Return<void, Remote.FetchFailed | Repository.GitUnavailable> {
+  const packs = `${fresh}/objects/pack`;
+  const names = yield* Effect.mapError(disk.fs.readDirectory(packs), unreadable);
+
+  for (const name of names.filter((each) => /^pack-.+\.pack$/.test(each)).toSorted()) {
+    const output = yield* disk.runIn(fresh)([
+      "index-pack",
+      "--strict",
+      "--verify",
+      `${packs}/${name}`,
+    ]);
+
+    if (output.code !== 0) {
+      return yield* new Remote.FetchFailed({ url, code: output.code, stderr: output.stderr });
+    }
+  }
+});
+
 // The pack the transfer left in its own object folder moves into the repository's: its `.pack`, its `.rev` if git wrote one, and its `.idx` last,
 // since git finds a pack by its `.idx`, so a reader never sees half of one. A half-written `tmp_pack_*` is no pack, and stays to be removed.
 // `make` runs it once, after the read answered, outside the remote limit and with interrupts held off, so no fetch is cut between its files.
@@ -976,7 +1000,7 @@ const calls = (
     }),
     // The transfer runs in a fresh git directory made for the call, with its own object folder that borrows the repository's, so no key of the
     // repository's config acts on it and nothing but a whole pack, renamed in by `make` after a good answer, ever lands in the repository.
-    fetch: ({ url, under, credential }) =>
+    fetch: ({ url, under, credential, strict }) =>
       Effect.gen(function* () {
         const { format, gitDir, objects } = yield* probed(run);
         const dir = yield* folder(gitDir);
@@ -1043,6 +1067,11 @@ const calls = (
 
         if (refs.length > limits.refs) {
           return yield* new Repository.TooMany({ limit: "refs", most: limits.refs });
+        }
+
+        // Last, so a fetch that fails without strict fails the same with it.
+        if (strict) {
+          yield* checkPacks(disk, fresh, url);
         }
 
         return { refs, stow: stow(disk.fs, fresh, objects) };
