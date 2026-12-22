@@ -1,6 +1,9 @@
 // The listener on a real project file, for the provider's laws over the Ledger: the pack installed as the app installs it, the project host
 // opened and closed as a computer that stops and starts, and what the provider did at the host's own door, noted by a recorder around `bind`.
 // Nothing here starts a process of the operating system or reaches the network.
+import { realpath } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+
 import { CodeHost } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
@@ -114,6 +117,11 @@ export const scene = Effect.fnUntraced(function* (
 ) {
   const { caller, device } = yield* mounted(file, pack, true);
   const senders = [caller] as const;
+  // The project host takes no private home behind a directory alias, and a Mac's temporary directory is behind one.
+  const authorityHome = join(
+    yield* Effect.promise(() => realpath(dirname(file))),
+    basename(file) + "-authorities",
+  );
   const local = yield* localHost;
   const host = gated(local.host);
   /** Installs the listener as an app does. With `other`, the pack gives it the name or the version of another program of the pack. */
@@ -161,7 +169,7 @@ export const scene = Effect.fnUntraced(function* (
         programs: [program],
         versions: new Map([[program, version]]),
         senders,
-        authorityHome: file + "-authorities",
+        authorityHome,
       },
       (opened) => {
         trusted = opened;
