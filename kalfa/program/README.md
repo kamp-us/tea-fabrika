@@ -64,6 +64,11 @@ A host can read the names, types, actions and service contracts with `Program.in
 `{ initial: 7 }` and send `{ _tag: "add", data: { by: 3 } }` to read `{ total: 10 }`.
 Each service's Layer supplies the shared operation contract and a `call` function typed by `Program.Provider`.
 
+A service can have optional members, each a `Program.Provider` of its own operation, for what only some hosts can do.
+List every one beside the need's contract, as in
+`needs: [{ service: Reader, contract: read, optional: { readAll } }]`. `Program.make` does not compile when one is not
+listed. A program looks for a member before it calls it: `reader.readAll?.contract === readAll`.
+
 For two rooms that both offer `counter`, call
 `Program.bind({ declaration, implementation }, { name: "/packs/example/counter" })` with each
 program's full path. Registration uses that name. Inspection still shows the local name `counter`.
