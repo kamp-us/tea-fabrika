@@ -102,20 +102,49 @@ const editArb = Arbitrary.array(
 
 const path = Schema.decodeUnknownSync(Tree.Path);
 
-// Plant (W7): skip the comparison of the trees; send only the files that are new.
+const START = [
+  file("a", "0\n"),
+  file("d/e f", "0\n"),
+  file("run", "0\n", "100755"),
+  file("l", "a", "120000"),
+];
+
+const without = (name: string) => START.filter((each) => each.path !== name);
+
+// Each way a commit makes what an edit does not, and the reason for it.
+const UNFIT: ReadonlyArray<readonly ["mode" | "path" | "text", ReadonlyArray<FileSpec>]> = [
+  ["mode", [...START, file("new", "0\n", "100755")]],
+  ["mode", [...START, file("new", "a", "120000")]],
+  ["mode", [...without("a"), file("a", "0\n", "100755")]],
+  ["mode", [...without("run"), file("run", "1\n", "100755")]],
+  ["mode", [...without("run"), file("run", "0\n")]],
+  ["mode", without("run")],
+  ["mode", [...without("l"), file("l", "d", "120000")]],
+  ["mode", [...without("l"), file("l", "0\n")]],
+  ["mode", without("l")],
+  ["path", [...without("d/e f"), file("d", "0\n")]],
+  ["text", [...START, { path: "new", mode: "100644", content: Uint8Array.of(255, 10) }]],
+];
+
+// Plant (W7): give `path` for a mode and for text too; skip the comparison of the trees; send only the files that are new.
 it.effect.prop(
-  "W7 the commits of a drawn line of edits are taken, oldest first, with the trees of the index and the files as they are, and a file the edit would not make refuses them",
-  { edits: Arbitrary.array(editArb, { maxLength: 4 }), mode: Arbitrary.schema(Schema.Boolean) },
-  ({ edits, mode }) =>
+  "W7 the commits of a drawn line of edits are taken, oldest first, with the trees of the index and the files as they are, and what no edit makes refuses them with its own reason",
+  {
+    edits: Arbitrary.array(editArb, { maxLength: 4 }),
+    unfit: Arbitrary.schema(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: UNFIT.length - 1 })),
+    ),
+  },
+  ({ edits, unfit }) =>
     Effect.gen(function* () {
-      const start = [
-        file("a", "0\n"),
-        file("d/e f", "0\n"),
-        file("run", "0\n", "100755"),
-        file("l", "a", "120000"),
-      ];
       const { repository, ids } = yield* memorySubject.seed(
-        line(start, [...start, file("new", "0\n", mode ? "100755" : "120000")]),
+        {
+          ...line(START, ...UNFIT.map(([, files]) => files)),
+          nodes: line(START, ...UNFIT.map(([, files]) => files)).nodes.map((node, index) => ({
+            ...node,
+            parents: index === 0 ? [] : [0],
+          })),
+        },
         settings(),
       );
       const parent = idAt(ids, 0);
@@ -152,12 +181,12 @@ it.effect.prop(
 
       expect(yield* check(repository, parent, at)).toEqual({ commits: made, index, files: last });
 
-      // The second seeded commit adds an executable or a link, which no edit makes.
-      at = idAt(ids, 1);
+      const [reason] = UNFIT[unfit] ?? ["path"];
+      at = idAt(ids, unfit + 1);
       yield* write(last, "index");
       yield* write(last, "files");
-      expect(yield* failed(check(repository, parent, at), "a mode")).toEqual(
-        new Worktree.Refused({ reason: "path" }),
+      expect(yield* failed(check(repository, parent, at), `case ${unfit}`)).toEqual(
+        new Worktree.Refused({ reason }),
       );
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 100 }, timeout: 60_000 },
@@ -241,8 +270,14 @@ it.effect(
 
       const cases = [
         ["bundle", { fetch: traces(new Remote.FetchFailed({ url, code: 1, stderr: LEAK })) }],
-        ["path", { diff: traces(new Repository.NotUtf8({ path: path(LEAK) })) }],
-        ["path", { diff: traces(new Repository.NotAFile({ path: LEAK, holds: "submodule" })) }],
+        ["text", { diff: traces(new Repository.NotUtf8({ path: path(LEAK) })) }],
+        ["mode", { diff: traces(new Repository.NotAFile({ path: LEAK, holds: "submodule" })) }],
+        ["mode", { editTree: traces(new Repository.NotAFile({ path: LEAK, holds: "link" })) }],
+        ["path", { editTree: traces(new Repository.NotAFile({ path: LEAK, holds: "folder" })) }],
+        [
+          "path",
+          { editTree: traces(new Repository.PathInTheWay({ path: path(LEAK), other: path("a") })) },
+        ],
         ["path", { diff: traces(unavailable(new Repository.Unreadable({ cause: leaks }))) }],
         ["size", { diff: traces(new Repository.DiffTooLarge({ most: 1 })) }],
         ["size", { walk: traces(new Repository.TooMany({ limit: "commits", most: 1 })) }],
