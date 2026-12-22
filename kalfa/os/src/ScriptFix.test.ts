@@ -1,0 +1,603 @@
+import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Result, Schema } from "effect";
+
+import {
+  declarationOf,
+  draw,
+  inspect,
+  randomFrom,
+  read,
+  resultsOf,
+  stepsOf,
+  textOf,
+} from "./ScriptRounds.test-support.ts";
+
+const slow = 120_000;
+const impossible = "This fix cannot reach its promised result.";
+const notShown = "The check could not show that this fix reaches its promised result.";
+
+type Library = Map<string, Parameters<typeof resultsOf>[0]>;
+/** Read a job as a search prints it: `# name` before each script or native, each one before the steps it starts. */
+function job(text: string, natives: Library) {
+  const library: Library = new Map(natives);
+  let top: Result.Result.Success<ReturnType<typeof read>> | undefined;
+  for (const part of text.split(/^# /m).slice(1).toReversed()) {
+    const [name = "", ...lines] = part.split("\n");
+    const source = lines.join("\n").trim();
+    if (!source) continue;
+    const step = read(name, source, library);
+    if (Result.isFailure(step)) return step;
+    top = step.success;
+    library.set(name, top);
+  }
+  return Result.succeed(top!);
+}
+
+const drawn: Library = new Map(
+  (
+    [
+      ["one", [["a", false]]],
+      [
+        "two",
+        [
+          ["a", false],
+          ["b", false],
+        ],
+      ],
+      [
+        "mixed",
+        [
+          ["a", false],
+          ["f", true],
+        ],
+      ],
+      ["once", [["f", true]]],
+      ["sink", []],
+    ] as const
+  ).map(([name, events]) => [name, { declaration: declarationOf({ name, events }), steps: [] }]),
+);
+
+// Each hop of these fixes can happen, but no run takes them all. A search over drawn scripts found and shrank them.
+const dead: readonly string[] = [
+  `# s0
+from . use s1, sink
+inputs fix p0.i00
+s1 as p0
+sink as p1
+@p0: x -> @p1.go { notes: commit }
+@p0: pushed -> @p1.go { notes: commit } max 1 per @p0: x then -> pushed
+# s1
+from . use mixed, sink
+inputs i00 p0.go
+mixed as p0
+sink as p1
+@p0: f -> pushed
+@p0: a -> x
+@p0: a -> pushed
+# sink
+# mixed`,
+  `# s0
+from . use s1, sink
+inputs fix p1.i00
+outputs w { commit }
+s1 as p0
+s1 as p1
+sink as p2
+@p0: pushed -> x
+@p0: x -> @p2.go { notes: commit }
+@p1: pushed -> @p2.go { notes: commit } max 1 per @p1: x then -> w!
+@p1: x -> @p2.go { notes: commit }
+# s1
+from . use once, one, sink
+inputs i00 p0.go
+once as p0
+one as p1
+sink as p2
+@p0: f -> x
+@p0: f -> pushed
+@p1: a -> pushed
+# sink
+# once
+# one`,
+  `# s0
+from . use s1, sink
+inputs fix p0.i10
+outputs w { commit }
+s1 as p0
+sink as p1
+@p0: pushed -> @p1.go { notes: commit } max 2 per @p0: x then -> w!
+@p0: z -> @p1.go { notes: commit }
+@p0: x -> @p1.go { notes: commit }
+# s1
+from . use once, two, sink
+inputs i10 p1.go
+outputs z { commit }
+once as p0
+two as p1
+sink as p2
+@p1: a -> z!
+@p0: f -> @p2.go { notes: commit }
+@p1: b -> @p2.go { notes: commit } max 1 per @p0: f then -> x
+@p1: b -> pushed
+# sink
+# once
+# two`,
+  `# s0
+from . use s1, sink
+inputs fix p0.i10
+outputs z { commit }
+s1 as p0
+sink as p1
+@p0: w -> z!
+@p0: z -> x
+@p0: x -> @p1.go { notes: commit } max 1 then -> z!
+# s1
+from . use mixed, sink
+inputs i10 p1.go
+outputs w { commit }
+        z { commit }
+mixed as p0
+mixed as p1
+sink as p2
+@p0: a -> @p2.go { notes: commit } max 1 then -> x
+@p0: a -> @p2.go { notes: commit } max 1 then -> x
+@p0: f -> @p2.go { notes: commit }
+@p1: f -> x max 1 then -> w!
+@p1: a -> z!
+# sink
+# mixed`,
+  `# s0
+from . use s1, one, sink
+inputs fix p0.i10
+outputs w { commit }
+s1 as p0
+one as p1
+sink as p2
+@p0: x -> @p2.go { notes: commit }
+@p0: pushed -> @p2.go { notes: commit } max 1 per @p0: x then -> pushed
+@p0: z -> @p2.go { notes: commit }
+@p1: a -> w!
+@p0: w -> @p2.go { notes: commit }
+# s1
+from . use once, one, sink
+inputs i10 p1.go
+outputs z { commit }
+        w { commit }
+once as p0
+one as p1
+sink as p2
+@p1: a -> x max 1 then -> z!
+@p1: a -> pushed
+@p0: f -> pushed max 1 then -> w!
+# one
+# sink
+# once`,
+  `# s0
+from . use s1, sink
+inputs fix p0.i10
+outputs w { commit }
+        z { commit }
+s1 as p0
+sink as p1
+@p0: x -> w!
+@p0: z -> @p1.go { notes: commit }
+@p0: pushed -> @p1.go { notes: commit } max 1 then -> z!
+@p0: w -> @p1.go { notes: commit }
+# s1
+from . use once, mixed, sink
+inputs i10 p1.go
+outputs w { commit }
+        z { commit }
+once as p0
+mixed as p1
+sink as p2
+@p1: a -> @p2.go { notes: commit } max 2 then -> pushed
+@p1: f -> w!
+@p0: f -> pushed
+@p1: a -> @p2.go { notes: commit } max 2 then -> z!
+@p0: f -> x
+# sink
+# once
+# mixed`,
+  `# s0
+from . use s1, s2, sink
+inputs fix p1.i00
+outputs z { commit }
+s1 as p0
+s2 as p1
+sink as p2
+@p0: w -> @p2.go { notes: commit }
+@p1: pushed -> pushed
+@p1: x -> z!
+# s1
+from . use once, sink
+outputs w { commit }
+once as p0
+sink as p1
+@p0: f -> w!
+# s2
+from . use mixed, sink
+inputs i00 p0.go
+mixed as p0
+mixed as p1
+sink as p2
+@p0: f -> @p2.go { notes: commit }
+@p1: f -> @p2.go { notes: commit }
+@p0: a -> @p2.go { notes: commit } max 1 per @p1: f then -> x
+@p0: a -> @p2.go { notes: commit } max 2 then -> pushed
+@p1: a -> @p2.go { notes: commit }
+# sink
+# once
+# mixed`,
+  `# s2
+from . use s3, s4, sink
+inputs fix p1.i00
+outputs w { commit }
+s3 as p0
+s4 as p1
+sink as p2
+@p1: pushed -> @p2.go { notes: commit } max 1 then -> @p0.i10 { notes: commit }
+@p0: w -> w!
+@p0: z -> pushed
+# s3
+from . use mixed, sink
+inputs i10 p1.go
+outputs w { commit }
+        z { commit }
+mixed as p0
+mixed as p1
+sink as p2
+@p0: a -> @p2.go { notes: commit }
+@p0: f -> w!
+@p1: a -> @p2.go { notes: commit }
+@p1: f -> z!
+# s4
+from . use mixed, sink
+inputs i00 p0.go
+mixed as p0
+sink as p1
+@p0: a -> pushed max 1 then -> @p1.go { notes: commit }
+@p0: f -> pushed
+# sink
+# mixed`,
+  `# s0
+from . use s1, s2, sink
+inputs fix p1.i10
+outputs z { commit }
+        w { commit }
+s1 as p0
+s2 as p1
+sink as p2
+@p1: w -> @p2.go { notes: commit }
+@p0: x -> z!
+@p1: x -> w!
+@p0: pushed -> z!
+@p1: pushed -> pushed
+# s1
+from . use once, mixed, sink
+once as p0
+mixed as p1
+sink as p2
+@p1: a -> pushed
+@p0: f -> x
+@p1: f -> @p2.go { notes: commit }
+# s2
+from . use once, one, sink
+inputs i10 p1.go
+outputs w { commit }
+once as p0
+one as p1
+sink as p2
+@p0: f -> w!
+@p1: a -> @p2.go { notes: commit } max 2 then -> pushed
+@p1: a -> @p2.go { notes: commit } max 1 per @p0: f then -> x
+# sink
+# once
+# mixed
+# one`,
+];
+it("F1 a fix whose hops can happen but never in one run is refused, as not shown", () => {
+  for (const text of dead) {
+    const refused = job(text, drawn);
+    expect.soft(Result.isFailure(refused) && refused.failure.explanation, text).toBe(notShown);
+    if (Result.isSuccess(refused)) continue;
+    // The public input's own line is at fault, and the lines of the route no run could finish come with it.
+    const top = text.slice(text.indexOf("\n") + 1);
+    const { code, range, related } = refused.failure;
+    expect.soft(code).toBe("fix");
+    expect.soft(top.slice(range.start, range.end), text).toMatch(/^p\d$/);
+    expect.soft(related.length, text).toBeGreaterThan(1);
+    // Under another name the same input owes nothing, and the runner's own turns agree that it never gets there.
+    const open = Result.getOrThrow(job(text.replace("inputs fix", "inputs open"), drawn));
+    const { events, outputs } = open.declaration;
+    const { reached, live } = resultsOf(open, "open")!;
+    const kept = Object.hasOwn(events, "pushed")
+      ? live.has("pushed")
+      : Object.keys(outputs).some((o) => reached.has(o));
+    expect.soft(kept, text).toBe(false);
+  }
+});
+
+/**
+ * Two and three levels, with and without questions. `could not show` must mean that the runner's own
+ * turns never get there either. Two runs in the runner can cross in ways the check does not try, so a wrong refusal is
+ * possible: the limit is one in a thousand accepted fixes.
+ */
+it.each([
+  { levels: 2, questions: false, count: 500 },
+  { levels: 3, questions: false, count: 700 },
+  { levels: 3, questions: true, count: 700 },
+])(
+  "F1 a fix the check could not show is one that no order of events gets through ($levels levels, questions $questions)",
+  ({ levels, questions, count }) => {
+    const wrong: string[] = [];
+    let accepted = 0;
+    for (let i = 0; i < count * runsFor({ fast: 3, full: 18 }); i++) {
+      const draft = draw(randomFrom((levels + 20) * 1_000_003 + i * 7919), levels, questions);
+      const open = inspect(draft);
+      if (Result.isFailure(open)) continue;
+      for (const input of draft.inputs.keys()) {
+        const inputs = new Map(
+          [...draft.inputs].map(([name, to]) => [name === input ? "fix" : name, to]),
+        );
+        const fix = { ...draft, inputs };
+        const named = inspect(fix);
+        if (Result.isSuccess(named)) accepted++;
+        else if (named.failure.explanation !== impossible) {
+          expect(named.failure.explanation).toBe(notShown);
+          const { events, outputs } = open.success.declaration;
+          const results = resultsOf(open.success, input, 20_000);
+          const reached = Object.hasOwn(events, "pushed")
+            ? results?.live.has("pushed")
+            : Object.keys(outputs).some((out) => results?.reached.has(out));
+          if (!results || reached)
+            wrong.push(
+              stepsOf(fix)
+                .map((s) => "# " + s.name + ("lines" in s ? "\n" + textOf(s) : ""))
+                .join("\n"),
+            );
+        }
+      }
+    }
+    expect(accepted).toBeGreaterThan(count / 7);
+    expect(wrong.length, wrong[0]).toBeLessThanOrEqual(accepted / 1000);
+  },
+  slow,
+);
+
+// Every field an event of the landing scripts carries. Each native can say each of its events at any time.
+const said = Schema.Struct({
+  commit: Schema.String,
+  why: Schema.String,
+  notes: Schema.String,
+  brief: Schema.String,
+  plan: Schema.String,
+});
+const told = Schema.Struct({ notes: Schema.String }).annotate({ actions: [] });
+const bare = Schema.Struct({}).annotate({ actions: [] });
+const program = (name: string, inputs: string, ordinary: string, final = "") => {
+  const words = (list: string) => list.split(" ").filter(Boolean);
+  const declaration = Program.make(name, {
+    args: {},
+    inputs: Object.fromEntries(
+      words(inputs).map((input) => [input, ["fix", "answer"].includes(input) ? told : bare]),
+    ),
+    events: {
+      ...Object.fromEntries(words(ordinary).map((event) => [event, said])),
+      ...Object.fromEntries(words(final).map((event) => [event, said.annotate({ final: true })])),
+    },
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  return [name, { declaration, steps: [] }] as const;
+};
+const landing: Library = new Map([
+  program("edit", "write fix", "edited stuck"),
+  program("verify", "check", "verified failed"),
+  program("push", "submit", "pushed stuck"),
+  program("pickup", "", "", "held blocked"),
+  program("check_plan", "check", "", "ready blocked"),
+  program("assign_ticket", "if_empty", "", "assigned kept failed"),
+  program("read_change_request", "read", "", "absent open queued merged closed"),
+  program("plan", "check prepare answer", "needs_plan", "ready stopped"),
+  program("ci", "check observe", "passed failed canceled unchecked"),
+  program("review", "check", "approved changes stuck"),
+  program("deliver", "ready observe", "replaced failed withdrawn", "landed"),
+]);
+// The scripts of the guide and the adopted program list, without their arguments. `check_after_land` calls its input `repair`.
+type Name = keyof typeof scripts;
+const scripts = {
+  build_change: `from . use edit, verify, push
+
+inputs write editor.write
+       fix editor.fix
+
+edit as editor
+verify as verifier
+push as publisher
+
+@editor: edited     -> @verifier.check
+@editor: stuck      -> stuck
+@verifier: verified -> @publisher.submit
+@verifier: failed   -> stuck
+@publisher: pushed  -> pushed
+@publisher: stuck   -> stuck`,
+  build: `from . use pickup, check_plan, build_change
+
+inputs fix builder.fix
+
+pickup as job
+check_plan as checked
+build_change as builder
+
+@job: held        -> @checked.check
+@job: blocked     -> stuck
+@checked: ready   -> @builder.write
+@checked: blocked -> stuck
+@builder: pushed  -> pushed
+@builder: stuck   -> stuck`,
+  prepare_change: `from . use pickup, read_change_request, plan
+from . use assign_ticket
+
+inputs  answer planner.answer
+outputs ready { brief, plan }
+        open { commit }
+        delivering { commit }
+        stopped {}
+
+pickup as job
+assign_ticket as owner
+read_change_request as change
+plan as planner
+
+@job: held        -> @owner.if_empty
+@job: blocked     -> stopped!
+@owner: assigned  -> @change.read
+@owner: kept      -> @change.read
+@owner: failed    -> stopped!
+
+@change: absent   -> @planner.check
+@change: open     -> open!
+@change: queued   -> delivering!
+@change: merged   -> delivering!
+@change: closed   -> stopped!
+@planner: needs_plan -> @planner.prepare max 1 then -> stopped!
+@planner: ready   -> ready!
+@planner: stopped -> stopped!`,
+  finish_change: `from . use ci, review, deliver
+
+inputs  check ci.check
+        observe ci.observe
+        follow merger.observe
+outputs landed { commit }
+        stopped {}
+
+ci as ci
+review as reviewer
+deliver as merger
+
+@ci: unchecked      -> @ci.check max 1 per @merger: replaced
+                       then -> stopped!
+@ci: failed         -> failed
+@ci: canceled       -> stopped!
+@ci: passed         -> @reviewer.check
+
+@reviewer: changes  -> changes
+@reviewer: stuck    -> stopped!
+@reviewer: approved -> @merger.ready
+
+@merger: replaced   -> @ci.observe max 3 then -> stopped!
+@merger: failed     -> merge_failed
+@merger: withdrawn  -> stopped!
+@merger: landed     -> landed!`,
+  land: `from . use prepare_change, build_change, finish_change
+
+inputs  answer start.answer
+        fix builder.fix
+outputs done { commit }
+        stopped {}
+
+prepare_change as start
+build_change as builder
+finish_change as checks
+
+@start: ready      -> @builder.write
+@start: open       -> @checks.observe
+@start: delivering -> @checks.follow
+@start: stopped    -> stopped!
+
+@builder: pushed   -> @checks.check
+@builder: stuck    -> @builder.fix { notes: why } max 1 then -> stopped!
+@checks: failed    -> @builder.fix { notes: why } max 3 per @checks: changes
+                      then -> stopped!
+@checks: changes   -> @builder.fix max 2
+                      then -> ? -> @builder.fix
+@checks: merge_failed -> @builder.fix { notes: why } max 1 then -> stopped!
+
+@checks: landed    -> done!
+@checks: stopped   -> stopped!`,
+  check_after_land: `from . use land, ci
+
+inputs  answer job.answer
+        fix job.fix
+outputs done { commit }
+        stopped {}
+
+land as job
+ci as after
+
+@job: done        -> @after.check
+@job: stopped     -> stopped!
+@after: passed    -> done!
+@after: failed    -> stopped!
+@after: canceled  -> stopped!
+@after: unchecked -> stopped!`,
+};
+
+const jobOf = (name: Name, uses: readonly Name[], edit = (_: Name, source: string) => source) =>
+  job([name, ...uses].map((n) => "# " + n + "\n" + edit(n, scripts[n])).join("\n"), landing);
+it("F1 every landing script of the guide keeps its fix, through each caller and at any cap", () => {
+  const land = ["prepare_change", "build_change", "finish_change"] as const;
+  for (const [name, uses] of [
+    ["build_change", []],
+    ["build", ["build_change"]],
+    ["land", land],
+    ["check_after_land", ["land", ...land]],
+  ] as const)
+    for (const cap of [undefined, 1, 20, 1_000_000]) {
+      const step = jobOf(name, uses, (_, source) =>
+        cap ? source.replace(/max \d+/g, "max " + cap) : source,
+      );
+      expect(Result.isSuccess(step) || step.failure.explanation, name + " " + cap).toBe(true);
+    }
+});
+
+it("F1 a landing whose reply needs other words first is shown too", () => {
+  // Only after `count` failed merges does the next one end the job, and the reply must be in that one.
+  for (const count of [1, 3, 50, 1_000_000]) {
+    const step = jobOf(
+      "land",
+      ["prepare_change", "build_change", "finish_change"],
+      (name, source) =>
+        name === "land"
+          ? source
+              .replace(
+                /@checks: merge_failed .*/,
+                `@checks: merge_failed -> seen max ${count} then -> done!`,
+              )
+              .replace("landed    -> done!", "landed    -> stopped!")
+          : source,
+    );
+    expect(Result.isSuccess(step) || step.failure.explanation, String(count)).toBe(true);
+  }
+});
+
+it("F1 a search that runs out says that it could not show the fix, whatever the caps count to", () => {
+  // Each step passes the reply on only after `count` words of its own, so every step has to speak alone first. All of these
+  // fixes can reach the push. The search shows the short ones and gives up on the long one.
+  const chain = (steps: number, count: number) => {
+    const all = Array.from({ length: steps }, (_, i) => i);
+    const next = (i: number) => (i + 1 < steps ? `@p${i + 1}.go { notes: commit }` : "pushed");
+    return job(
+      [
+        "# top\nfrom . use one\ninputs fix p0.go",
+        ...all.map((i) => `one as p${i}`),
+        ...all.map((i) => `@p${i}: a -> seen max ${count} then -> ${next(i)}`),
+      ].join("\n"),
+      drawn,
+    );
+  };
+  for (const [steps, count] of [
+    [1, 1],
+    [4, 2],
+    [4, 1_000_000],
+  ] as const)
+    expect(Result.isSuccess(chain(steps, count)), steps + " steps, max " + count).toBe(true);
+  for (const count of [2, 1_000_000]) {
+    const long = chain(14, count);
+    expect(Result.isFailure(long) && long.failure.explanation, String(count)).toBe(notShown);
+  }
+});
