@@ -122,6 +122,30 @@ export const lab = Effect.fnUntraced(function* (
     startup: { actions: [] },
     inputs: { update: Schema.Struct({ value: Schema.Int }).annotate({ actions: [] }) },
   });
+  /** A program that takes its start message, and these inputs beside it. */
+  const starter = (name: string, more: readonly string[]) => {
+    const declaration = Program.make(name, {
+      ...common,
+      startup: { actions: [] },
+      inputs: Object.fromEntries(
+        ["@wake", ...more].map((input) => [
+          input,
+          Schema.Record(Schema.String, Schema.Never).annotate({ actions: [] }),
+        ]),
+      ),
+    });
+    const inputs = Object.fromEntries(
+      Object.keys(declaration.inputs).map((input) => [
+        input,
+        () => Effect.sync(() => void calls.push([name, input])),
+      ]),
+    );
+    const init = () => Effect.sync(() => void calls.push(["init", name]));
+    return native(name, {
+      declaration,
+      implementation: Program.implement(declaration, { init, inputs }),
+    });
+  };
   const scripts = ["script", "imports", "relay", "unmapped"].includes(mode);
   const programs =
     mode === "relay"
@@ -158,6 +182,7 @@ export const lab = Effect.fnUntraced(function* (
         : [
             native("sync_tickets", tracker("sync_tickets")),
             ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
+            ...(mode === "message" ? [starter("once", []), starter("both", ["update"])] : []),
           ];
   const config = source("config", "config", calls, mode === "relay" ? [contract] : []);
   const pack = yield* assemble("fabrika", [
