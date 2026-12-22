@@ -1,5 +1,11 @@
 import { NodeTerminal } from "@effect/platform-node";
-import { run, type RoomFrame, type Row } from "@kalfa/fabsh/terminal";
+import { read as readLine } from "@kalfa/fabsh";
+import {
+  runWithCompletion,
+  type RoomFrame,
+  type Row,
+  type Preferences,
+} from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
@@ -20,10 +26,11 @@ import { SecureRandom } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
+import { settings } from "./HostSettings.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
-import { keyOf, type SendFailed } from "./Send.ts";
+import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -38,9 +45,13 @@ type Description = Pick<Step, "senders" | "at" | "text"> &
     | { readonly kind?: "step"; readonly result: Step["result"] }
   );
 type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
-type Display = Omit<Effect.Success<Prompt["display"]>, "resolve">;
+type Display = Effect.Success<Prompt["display"]>;
+// The runner supplies refresh. Existing bound prompts can still display and submit without it.
 type Bound = Pick<Prompt, "line" | "postId"> & {
-  readonly display: Effect.Effect<Display, SendFailed>;
+  readonly display: Effect.Effect<
+    Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh">>,
+    SendFailed
+  >;
 };
 interface Shell {
   readonly prompt: (path: string) => Effect.Effect<Bound, never, Scope.Scope | SendDoor>;
@@ -50,6 +61,7 @@ interface Shell {
 export type Update = void | {
   readonly read: Read;
   readonly reply: Reply;
+  readonly actorNames?: readonly string[];
   readonly describe: (event: Event) => Description | undefined;
 };
 const human = (id: string) => ({ id, name: id, starter: id });
@@ -135,12 +147,43 @@ export const inTerminal = Effect.fnUntraced(function* (
   shell: Shell,
   path: string,
   updates: Stream.Stream<Update>,
+  preferences: Partial<typeof Preferences.Type> = {},
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, membership, change, page, read, answered, issuer } = yield* prompt.display;
+  const {
+    pin,
+    membership,
+    change,
+    page,
+    read,
+    answered,
+    issuer,
+    refresh: project,
+  } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const wakes = Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry));
+  const actors = new Set<string>();
+  // A visible start gives us a name to recheck, never proof it is still bound.
+  const aliases = new Set<string>();
+  const observeStart = (source: string) => {
+    const { nodes, faults } = readLine(source, "prompt");
+    const node = nodes[0];
+    if (faults.length || !node) return;
+    const start = node._tag === "summon" ? node.start : node;
+    if ("alias" in start && start.alias) aliases.add(start.alias.text);
+  };
+  const observe = (rows: readonly Row[], updates: readonly Update[]) => {
+    for (const item of updates)
+      if (item && item.actorNames) {
+        actors.clear();
+        for (const name of item.actorNames) actors.add(name);
+      }
+    for (const row of rows) {
+      if (row._tag === "line") observeStart(row.text);
+      if ("senders" in row) for (const sender of row.senders) actors.add(sender.name);
+    }
+  };
   const senders = pin.readers.map((actor) =>
     Reader.match(actor, {
       human: ({ id }) => human(id),
@@ -148,6 +191,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     }),
   );
   const options = {
+    preferences,
     project: pin.project,
     room: pin.room,
     label: path.split("/").at(-1) || "/",
@@ -158,36 +202,50 @@ export const inTerminal = Effect.fnUntraced(function* (
       prompt.line(source, id).pipe(
         Effect.map((reply) => {
           const local = prompt.postId(id);
+          if (project && !local && reply._tag === "accepted") observeStart(source);
           return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
         }),
         Effect.tap(() => Queue.offer(refresh, undefined)),
       ),
-  } satisfies Parameters<typeof run>[0];
+  } satisfies Parameters<typeof runWithCompletion>[0];
   if (!membership || !change || !page) {
     // A snapshot grants history once, never a subscription. Recheck access for
     // removals, private outcomes and this reader's process updates.
-    const project = (row: PostRow) => posts(pin, row, answered(row.send.issuer, row.send.local));
+    const display = (row: PostRow) => posts(pin, row, answered(row.send.issuer, row.send.local));
     let opening = true;
     const delayed: Update[] = [];
     const refreshRows = Effect.fnUntraced(function* (update: Update) {
       if (update && Equal.equals(update.read, pin)) delayed.push(update);
       const visible = (yield* read).flatMap((row) => {
-        const rows = project(row);
+        const rows = display(row);
         if (opening || Equal.equals(pin.readers[0], readersOf([row.author])[0])) return rows;
         return rows.filter((item) => item._tag === "removed" || item._tag === "mention");
       });
       opening = false;
-      return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
+      const rows = [...visible, ...delayed.flatMap((item) => occurrences(pin, item))];
+      if (project) observe(rows, delayed);
+      delayed.length = 0;
+      return rows;
     });
     const attempt = (update: Update) =>
       refreshRows(update).pipe(
+        Effect.map((rows) =>
+          project ? [{ refresh: project([...actors, ...aliases]) }, ...rows] : rows,
+        ),
         Effect.catchTag("SendFailed", (cause) =>
           temporary(cause) ? Effect.succeed([]) : Effect.fail(cause),
         ),
       );
     const initial = yield* attempt(undefined);
-    const personal = wakes.pipe(Stream.mapEffect(attempt), Stream.flattenIterable);
-    return yield* run(
+    const personal = wakes.pipe(
+      Stream.flatMap((update) =>
+        Stream.concat(
+          Stream.succeed({ invalidate: true } as const),
+          Stream.fromEffect(attempt(update)).pipe(Stream.flattenIterable),
+        ),
+      ),
+    );
+    return yield* runWithCompletion(
       { ...options, finalRead: refreshRows(undefined) },
       Stream.concat(Stream.fromIterable(initial), personal),
     );
@@ -200,7 +258,8 @@ export const inTerminal = Effect.fnUntraced(function* (
     ),
   );
   type Frame = RoomFrame<SendFailed, SendDoor>;
-  const frames = yield* Queue.unbounded<Frame>();
+  type Completion = { invalidate: true } | { refresh: ReturnType<Display["refresh"]> };
+  const frames = yield* Queue.unbounded<Frame | Completion>();
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const changes: Parameters<typeof change>[0][] = [];
   const delayed: Update[] = [];
@@ -303,6 +362,16 @@ export const inTerminal = Effect.fnUntraced(function* (
       } else {
         // A held page pins coverage. Still scan through the head for removals
         // and private outcomes, without fetching any more peer words.
+        // Do not use held or stale peer rows as completion candidates.
+        const last = part.through === current.head;
+        if (project) {
+          observe(
+            rows.filter((row) => !peers.has(row.id)),
+            last ? delayed : [],
+          );
+          if (last && !peers.size)
+            yield* Queue.offer(frames, { refresh: project([...actors, ...aliases]) });
+        }
         const applied = yield* Deferred.make<Parameters<Frame["applied"]>[0]>();
         yield* Queue.offer(frames, {
           rows,
@@ -318,6 +387,14 @@ export const inTerminal = Effect.fnUntraced(function* (
         });
         const outcome = yield* Deferred.await(applied);
         if (outcome === "stale") return;
+        if (project && peers.size) {
+          if (outcome === "covered")
+            observe(
+              rows.filter((row) => peers.has(row.id)),
+              [],
+            );
+          if (last) yield* Queue.offer(frames, { refresh: project([...actors, ...aliases]) });
+        }
         if (outcome === "held") held = true;
         if (!held) covered = part.through;
       }
@@ -333,7 +410,8 @@ export const inTerminal = Effect.fnUntraced(function* (
   });
   const producer = Stream.concat(Stream.succeed<Update>(undefined), wakes).pipe(
     Stream.mapEffect((update) =>
-      refreshRows(update, false).pipe(
+      Queue.offer(frames, { invalidate: true }).pipe(
+        Effect.andThen(refreshRows(update, false)),
         Effect.catchTag("SendFailed", (cause) =>
           temporary(cause) ? Effect.void : Effect.fail(cause),
         ),
@@ -341,7 +419,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     ),
     Stream.drain,
   );
-  yield* run(
+  yield* runWithCompletion(
     {
       ...options,
       frames: Stream.fromQueue(frames),
@@ -377,6 +455,11 @@ export const terminal = Effect.fnUntraced(function* (
   path: string,
   updates: Stream.Stream<Update>,
 ) {
+  const { preferences } = yield* settings.pipe(
+    Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
+  );
   const service = yield* NodeTerminal.make(() => false);
-  yield* inTerminal(shell, path, updates).pipe(Effect.provideService(Terminal.Terminal, service));
+  yield* inTerminal(shell, path, updates, preferences).pipe(
+    Effect.provideService(Terminal.Terminal, service),
+  );
 }, Effect.scoped);

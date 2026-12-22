@@ -2,7 +2,7 @@ import { expect } from "@effect/vitest";
 import { type Cause, Effect, Fiber, Option, PlatformError, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
-import { run, type Row, type Submit } from "./terminal.ts";
+import { runWithCompletion, type Submit } from "./terminal.ts";
 
 export const room = { project: "p", room: "r" };
 export const person = { id: "first", name: "Ada", starter: "first" };
@@ -69,10 +69,12 @@ export const open = Effect.fnUntraced(function* (
     canColor = false,
     size = small,
   } = {},
+  preferences: Parameters<typeof runWithCompletion>[0]["preferences"] = {},
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
-  const rows = yield* Queue.unbounded<Row>();
+  const rows =
+    yield* Queue.unbounded<Stream.Success<Parameters<typeof runWithCompletion<never, never>>[1]>>();
   const frames = yield* Queue.unbounded<string>();
   const output: string[] = [];
   const ended: string[] = [];
@@ -96,13 +98,14 @@ export const open = Effect.fnUntraced(function* (
         yield* Queue.offer(frames, frame);
       }),
   });
-  const fiber = yield* run(
+  const fiber = yield* runWithCompletion(
     {
       ...room,
       label,
       reader,
       senders: [person],
       submit,
+      preferences,
       destination,
       ...(destination ? { membership: { joined: false, revision: 0 } } : {}),
     },
@@ -140,7 +143,8 @@ export const open = Effect.fnUntraced(function* (
         current = size;
         return Queue.offer(sizes, size);
       }),
-    show: (...items: Row[]) => Queue.offerAll(rows, items),
+    show: (...items: Stream.Success<Parameters<typeof runWithCompletion<never, never>>[1]>[]) =>
+      Queue.offerAll(rows, items),
     end: Queue.end(keys),
     fail: Effect.sync(() => {
       broken = true;

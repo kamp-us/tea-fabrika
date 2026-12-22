@@ -1,6 +1,7 @@
 import { Hash } from "effect";
 import { CliOutput } from "effect/cli";
 
+import type { Preferences } from "./Completion.ts";
 import { type Edit, graphemes } from "./Editor.ts";
 import { safe, stuck, style } from "./Rows.ts";
 
@@ -32,7 +33,7 @@ function pin(id: string, space: number) {
     fit(parts.reverse(), Math.ceil(spare / 2), true)
   );
 }
-const blank = { text: "", caret: "", under: 0, move: "" };
+const blank = { above: "", text: "", caret: "", under: 0, move: "" };
 function prompt(
   label: string,
   destination: string,
@@ -51,6 +52,7 @@ function prompt(
   const left = fit(parts.slice(0, cursor).reverse(), available - width(parts[cursor] ?? ""), true);
   const right = fit(parts.slice(cursor), available - width(left)) + suffix;
   return {
+    above: "",
     text: style(prefix, failed ? stuck : undefined) + left + right,
     caret: prefix + left,
     under: width(graphemes(right)[0] ?? ""),
@@ -60,8 +62,8 @@ function prompt(
 
 // Reflow may have moved the old caret below the first row of the edit.
 // Nothing below that row belongs to the log.
-function erase({ caret, under }: typeof blank, columns: number) {
-  let row = 0,
+function erase({ caret, under, above }: typeof blank, columns: number) {
+  let row = Math.ceil(width(above) / columns),
     x = 0;
   for (const ch of graphemes(caret)) {
     const n = width(ch);
@@ -79,7 +81,8 @@ function erase({ caret, under }: typeof blank, columns: number) {
 const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
 export function screen(label: string, interactive: boolean, color: boolean, destination = "") {
-  const log: { id: string; text: string }[] = [];
+  const log: { id: string; text: string; question: boolean }[] = [];
+  const held: typeof log = [];
   let shown = 0;
   let last = blank;
   let columns = 0;
@@ -95,13 +98,18 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       fit(graphemes("h Read history   Esc Return"), columns),
     ].slice(0, Math.max(0, rows - 1));
   }
+  let adopted: string | undefined;
   function paint(
     edit: Edit,
     failed: boolean,
     pending: boolean,
     closing: boolean,
+    place: (typeof Preferences.Type)["place"],
+    list: string,
+    guess?: { suffix: string; label: string },
     joined?: boolean,
   ) {
+    adopted = undefined;
     if (!interactive) {
       const out = log
         .splice(0)
@@ -127,19 +135,49 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     if (history) bytes += leave;
     history = false;
     bytes += erase(last, columns);
-    for (const row of log.slice(shown)) if (row.text) bytes += row.text + "\r\n";
+    const over = place === "over" && list && !closing;
+    if (!over) for (const row of held.splice(0)) if (row.text) bytes += row.text + "\r\n";
+    for (const row of log.slice(shown)) {
+      if (over && row.question) held.push(row);
+      else if (row.text) bytes += row.text + "\r\n";
+    }
     shown = log.length;
     if (closing) {
       started = false;
       return bytes + "\x1b[?2004l";
     }
     last = prompt(label, destination, edit, color && failed, pending);
+    let space = edit.columns - 1 - width(last.text);
+    const after = (value: string) => {
+      last.text += value;
+      last.move += "\x1b[" + width(value) + "D";
+      space -= width(value);
+    };
+    if (guess) {
+      const value = " › " + safe(guess.suffix);
+      if (width(value + guess.label) <= space) {
+        adopted = guess.suffix;
+        after((color ? "\x1b[2m" + value + "\x1b[0m" : value) + guess.label);
+      }
+    }
+    if (!list || !last.text) return bytes + last.text + last.move;
+    const inline = place === "inline" || edit.rows === 1;
+    const names = fit(graphemes(safe(list)), inline ? space - 2 : edit.columns - 1);
+    if (inline) {
+      if (names) after("  " + names);
+    } else if (place === "below") {
+      return bytes + last.text + "\r\n" + names + "\r\x1b[1A\x1b[" + width(last.caret) + "C";
+    } else {
+      last.above = names;
+      bytes += names + "\r\n";
+    }
     return bytes + last.text + last.move;
   }
   return {
     paint,
     historyRows: (edit: Edit, joined?: boolean) => edit.rows - header(edit, joined).length,
-    append: (id: string, text: string) => log.push({ id, text }),
+    shownGuess: () => adopted,
+    append: (id: string, text: string, question = false) => log.push({ id, text, question }),
     remove: (id: string) => {
       for (const row of log) if (row.id === id) row.text = "";
     },
