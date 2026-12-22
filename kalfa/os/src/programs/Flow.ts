@@ -57,6 +57,11 @@ export const Input = Schema.TaggedUnion({
   /** The host asks the room to take the oldest event of its connections. It says nothing about which. */
   look: {},
 });
+/**
+ * The processes a line's `with` chose, by role, each with the last change of version it had made when the line was accepted. Admission
+ * saves it beside the line, never the sender. A process that had made none is left out.
+ */
+export const Changes = Schema.Record(Schema.String, Schema.NonEmptyString);
 export const Outcome = Schema.TaggedUnion({
   started: { id: Process.Id },
   refused: { reason: Schema.Literals(["occupied", "invalid"]) },

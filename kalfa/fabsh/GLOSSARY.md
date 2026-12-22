@@ -253,6 +253,10 @@ Ending named work for good. For a named **flow**, `stop @t7 --yes` confirms endi
 **steps**. The confirmation never carries over to a new holder of the name.
 _Avoid_: pause, cancel (what a person does to a **waiting request**)
 
+**Kill**:
+Ending the exact named process immediately and for good. The runner still shuts down its owned children.
+_Avoid_: dismiss, cancel, pause
+
 **Mode**:
 Whether an agent's own **lines** and proposed **edges** need its person's approval, set per agent and **room**.
 Ask, the default, requires approval and the planned auto mode skips it.

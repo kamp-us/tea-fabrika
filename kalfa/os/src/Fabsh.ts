@@ -11,16 +11,18 @@ import {
 } from "@kalfa/fabsh";
 import {
   PauseRequest,
+  JobRequest,
   type ControlOutcome,
   type ControlFailed,
   type TreeRefused,
 } from "@kalfa/kernel";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Match, Result, Schema } from "effect";
+import { Console, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import type { Binding as JobBinding } from "./Confirmation.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
@@ -31,6 +33,7 @@ import type { scriptStart } from "./Script.ts";
 import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
+import type { Notice } from "./SendResult.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
 
@@ -56,12 +59,20 @@ export interface Fabsh {
       Effect.Success<ReturnType<typeof import("./Files.ts").installFiles>>["questions"]
     >;
     readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
+    readonly confirmations?: (
+      pin: Read,
+    ) => Effect.Effect<
+      readonly NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>[],
+      SendFailed
+    >;
+    readonly notices?: (pin: Read) => Effect.Effect<readonly Notice[], SendFailed>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     readonly starts?: ReadStarts;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
       line: Submission,
+      pin?: Read,
     ) => Effect.Effect<Effect.Success<ReturnType<LineHost["Service"]["prepare"]>>>;
     admit: (id: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
   };
@@ -113,7 +124,9 @@ const none = Effect.succeed(undefined);
 const faultOf = (
   code: string,
   range: Range,
-  explanation = "The computer cannot accept this line.",
+  explanation = code === "NoProcess"
+    ? "No such job in this room. Check the name and try again."
+    : "The computer cannot accept this line.",
 ): Fault => ({ code, range, related: [], explanation });
 const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
@@ -217,12 +230,19 @@ const bound = Effect.fnUntraced(function* <E, R>(
 });
 
 const Control = Schema.TaggedStruct("control", {
-  ask: PauseRequest,
+  ask: Schema.Union([PauseRequest, JobRequest]),
   source: Schema.String,
   entry: Schema.Literals(["prompt", "exec"]),
   range: Work.fields.range,
 });
 interface Admission {
+  readonly notices?: (pin: Read) => Effect.Effect<readonly Notice[], SendFailed, SendDoor>;
+  readonly bind?:
+    | ((
+        issuer: typeof Process.Id.Type,
+        input: JobBinding,
+      ) => Effect.Effect<JobRequest, ControlFailed>)
+    | undefined;
   readonly limit: number | undefined;
   readonly personal?:
     | ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"]
@@ -232,7 +252,7 @@ interface Admission {
         issuer: typeof Process.Id.Type,
         line: string,
         mode: "prompt" | "exec",
-        ask: PauseRequest,
+        ask: PauseRequest | JobRequest,
       ) => Effect.Effect<ControlOutcome, ControlFailed>)
     | undefined;
   readonly posts: PostClient<SendDoor> | undefined;
@@ -325,6 +345,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               page: (input: Parameters<typeof page>[0]) => check(page(input)),
             }
           : {}),
+        confirmations: options.remote?.confirmations?.(pin) ?? Effect.succeed([]),
+        notices: (options.remote ?? admission).notices?.(pin) ?? Effect.succeed([]),
         refresh: (observed: readonly string[]) =>
           Effect.gen(function* () {
             const actors = new Map<string, Program.Description>();
@@ -440,6 +462,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
           uncertain.add(line.id);
         }
+        const final =
+          node?._tag === "control" && (node.action === "stop" || node.action === "kill");
+        if (final && options.remote && !/^\/users\/[^/]+\/computers\//u.test(path)) {
+          if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);
+          yield* admission.open.pipe(Effect.provideContext(proof));
+          return yield* options.remote.prepare(issuer, path, line, pinned.success);
+        }
         const program = node?._tag === "start" ? node.program.text : undefined;
         const source =
           node?._tag === "imports"
@@ -490,6 +519,32 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             range: node.range,
           });
           return { _tag: "dispatch", request } as const;
+        }
+        if (final && admission.bind) {
+          if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
+          uncertain.add(line.id);
+          const ask = yield* admission.bind(issuer, {
+            _tag: "job",
+            local: line.id,
+            room: read.room,
+            name: Process.Name.make(node.actor.text),
+            action: node.action,
+            choice: !node.yes
+              ? { _tag: "ask" }
+              : line.question
+                ? { _tag: "answer", question: line.question }
+                : { _tag: "fresh" },
+          });
+          uncertain.delete(line.id);
+          return {
+            _tag: "dispatch",
+            request: Control.make({
+              ask,
+              source: line.source,
+              entry: line.entry,
+              range: node.range,
+            }),
+          } as const;
         }
         if (node._tag === "word" || node._tag === "control" || node._tag === "cancel") {
           if (options.control) return yield* options.control(line, read.room);
@@ -735,7 +790,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     ({ room, line }) =>
       exec(room, line).pipe(
         Effect.flatMap((reply) =>
-          reply._tag === "accepted" || reply._tag === "local" ? Effect.void : Effect.fail(reply),
+          reply._tag === "accepted" || reply._tag === "local" || reply._tag === "ended"
+            ? Effect.void
+            : reply._tag === "confirmationRequired" && reply.question
+              ? Console.log([...reply.question.details, reply.question.line].join("\n")).pipe(
+                  Effect.andThen(Effect.fail(reply)),
+                )
+              : Effect.fail(reply),
         ),
       ),
   );

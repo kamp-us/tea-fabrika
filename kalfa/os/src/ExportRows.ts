@@ -1,9 +1,9 @@
 import { Sender } from "@kalfa/identity";
 import type { RoomDoor } from "@kalfa/kernel";
-import type { Transaction } from "@kalfa/ledger";
+import type { Entry, Transaction } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema, Struct } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { resources } from "./Continuity.ts";
@@ -26,20 +26,20 @@ import { strict } from "./TreeLedger.ts";
 
 const at = Schema.Int;
 const words = { at, text: Schema.String };
-const head = Schema.optionalKey(Schema.NonEmptyString);
-const question = { ...words, question: Schema.NonEmptyString, head };
-const step = {
-  ...words,
-  head,
-  result: Schema.Literals(["running", "passed", "failed", "canceled"]),
-};
-// Only a declaration in the selected executable can opt an event into room history.
+// The fields a program's own words have, with the host's time. A publication's text may be blank: one saved so must
+// still be read.
+const { cases } = Program.RoomWords;
+const step = { ...Struct.omit(cases.step.fields, ["_tag"]), ...words };
+const question = { ...Struct.omit(cases.question.fields, ["_tag"]), ...words };
+const answer = { ...Struct.omit(cases.answer.fields, ["_tag"]), ...words };
+// Only a declaration in the selected executable can opt an event into room history: with this schema, or with words of
+// its own (`Program.say`).
 // An echo has no second copy of the words. Resolve it against the original room post.
 export const RoomPublication = Schema.TaggedUnion({
   step,
   notice: words,
   question,
-  answer: question,
+  answer,
   line: {
     at,
     submission: Schema.Struct({
@@ -55,13 +55,14 @@ const Row = Schema.TaggedUnion({
   reply: { ...words, occurrence: facts.occurrence },
   step: { ...step, ...job },
   question: { ...question, ...job },
-  answer: { ...question, ...job },
+  answer: { ...answer, ...job },
   line: { ...words, ...job },
   notice: { ...words, ...job },
   gap: { ...words, ...job },
 });
 type Row = typeof Row.Type;
-type Occurrence = { position: number; index: number; row: Row };
+// Results that share an ending follow its events, in the order their sends were accepted.
+type Occurrence = { position: number; index: number; row: Row; accepted?: number };
 const author = (s: Sender) =>
   Sender.guards.agent(s) ? s.name + " (" + s.id + ", for " + s.actsFor + ")" : s.actsFor;
 const opaque = (id: Schema.Json) => fingerprint(["room occurrence", id]);
@@ -162,13 +163,25 @@ export const jobRows = Effect.fnUntraced(function* (
     "history",
   );
   if (!details) return rows;
-  const events = Program.binding(source.program).declaration?.events;
+  const { name: program, declaration } = Program.binding(source.program);
+  const times = new Map<number, number>(source.journal.map((row) => [row.position, row.arrivedAt]));
   const questions = new Map<string, { position: number; head: string | undefined } | "answered">();
   const job = source.start.id;
   for (const { turn, index, position, event, metadata } of details.view.events) {
-    if (ProcessLedger.Event.guards.ended(event) || events?.[event.name] !== RoomPublication)
-      continue;
-    const publication = Schema.decodeUnknownSync(RoomPublication, strict)(event.data);
+    if (ProcessLedger.Event.guards.ended(event) || !declaration) continue;
+    let publication: typeof RoomPublication.Type;
+    if (declaration.events[event.name] === RoomPublication)
+      publication = Schema.decodeUnknownSync(RoomPublication, strict)(event.data);
+    else {
+      const spoken = Program.wordsFrom(declaration, event);
+      // Never the cause: it can hold the event's data.
+      if (spoken === "broken")
+        yield* Effect.logWarning("The words of a job's event cannot be read").pipe(
+          Effect.annotateLogs({ program, event: event.name }),
+        );
+      if (typeof spoken === "string") continue;
+      publication = { ...spoken, at: times.get(position)! };
+    }
     const base = {
       job,
       starter: author(starter),
@@ -246,6 +259,18 @@ export const gapRow = Effect.fnUntraced(function* (gap: Gap, starter: Sender, re
   return { position, index: 0, row };
 });
 
+export const sendRow = (
+  { issuer, local }: PostAttempt["send"],
+  { position, arrivedAt: at }: Pick<Entry, "position" | "arrivedAt">,
+  text: string,
+  accepted: number,
+): Occurrence => ({
+  position,
+  index: 0,
+  accepted,
+  row: { _tag: "reply", at, text, occurrence: opaque(["send outcome", issuer, local]) },
+});
+
 const safe = (text: string) =>
   JSON.stringify(text)
     .slice(1, -1)
@@ -258,9 +283,15 @@ function plain(row: Row) {
   if ("author" in row) fields.push(row.author);
   if ("job" in row) fields.push(row.job, "started by " + row.starter);
   if ("question" in row) fields.push(row.question);
-  if (Row.guards.step(row)) fields.push(row.result);
   if ("head" in row && row.head) fields.push(row.head);
-  return fields.map(safe).join(" · ") + ": " + safe(row.text);
+  let line = safe(row.text);
+  if (Row.guards.step(row)) {
+    // A step reads on from its result, which its text may already start with. With no text, the result is the line.
+    if (!row.text.trim()) line = row.result;
+    else if (!new RegExp("^" + row.result + "\\b", "u").test(row.text))
+      line = row.result + " " + line;
+  }
+  return fields.map(safe).join(" · ") + ": " + line;
 }
 
 export function formatHistory(
@@ -269,7 +300,9 @@ export function formatHistory(
   rows: Occurrence[],
 ): typeof ExportFile.Type {
   const unique = new Map<string, Row>();
-  for (const { row } of rows.sort((a, b) => a.position - b.position || a.index - b.index)) {
+  const order = (a: Occurrence, b: Occurrence) =>
+    a.position - b.position || (a.accepted ?? 0) - (b.accepted ?? 0) || a.index - b.index;
+  for (const { row } of rows.sort(order)) {
     const prior = unique.get(row.occurrence);
     if (prior && !Equal.equals(prior, row)) throw unavailable();
     unique.set(row.occurrence, row);
