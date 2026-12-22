@@ -44,6 +44,29 @@ export const registrationsOn = Effect.fnUntraced(function* (ledger: RemoteLedger
   return histories.sort((a, b) => a.claimed - b.claimed);
 });
 
+/**
+ * The starts that the registry of this place and root does not own. It leaves them alone: it never runs or ends them, and never
+ * reports them. Another registry on the same ledger started them, in another place, or here with no parent at all while this one
+ * has a root. Every child of such a start belongs with it.
+ */
+export const foreignStarts = (
+  histories: Effect.Success<ReturnType<typeof registrationsOn>>,
+  owner: { readonly place: Place; readonly root?: Id | undefined },
+): ReadonlySet<Id> => {
+  const foreign = new Set<Id>();
+  // A parent starts before its children, and a child can outlive it. So ended starts count too, oldest first.
+  const starts = histories.flatMap((history) => history.starts);
+  for (const { start } of starts.toSorted((a, b) => a.position - b.position)) {
+    const parent = start.parent?.id;
+    if (
+      start.place !== owner.place ||
+      (parent === undefined ? owner.root !== undefined : foreign.has(parent))
+    )
+      foreign.add(start.id);
+  }
+  return foreign;
+};
+
 /** Only the sole owner can finish interrupted releases or resume these exact registrations. */
 export const recoverable = Effect.fnUntraced(function* (
   ledger: RemoteLedger["Service"],
@@ -68,8 +91,13 @@ export const recoverable = Effect.fnUntraced(function* (
     installed.set(program, versions?.get(program));
   }
   const histories = yield* registrationsOn(ledger);
+  const foreign = foreignStarts(histories, { place, root });
   const saved: Saved[] = [];
-  const owners = new Map<Id, Starting>();
+  const owners = new Set<Id>();
+  // A child can outlive its parent, so an ended start still tells where its children belong.
+  const issuers = new Map(
+    histories.flatMap(({ starts }) => starts.map(({ start }) => [start.id, start] as const)),
+  );
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
   for (const history of histories) {
@@ -78,21 +106,26 @@ export const recoverable = Effect.fnUntraced(function* (
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
     }
-    if (start.place !== place || owners.has(start.id))
-      return yield* invalid("invalid registration");
+    if (owners.has(start.id)) return yield* invalid("invalid registration");
     const [owner] = requestOf(start.request);
     const parent = start.parent;
     if (parent?.id !== undefined && owner === parent.id) {
-      const issuer = owners.get(parent.id);
-      if (issuer !== undefined && issuer.process !== parent.process)
+      const issuer = issuers.get(parent.id);
+      // A registry starts every child in its own place.
+      if (
+        issuer !== undefined &&
+        (issuer.process !== parent.process || issuer.place !== start.place)
+      )
         return yield* invalid("invalid parent");
     } else if (
+      !foreign.has(start.id) &&
       root !== undefined &&
       (parent?.id !== root || parent.process !== "root" || !start.room)
     ) {
       return yield* invalid("invalid root");
     }
-    owners.set(start.id, start);
+    owners.add(start.id);
+    if (foreign.has(start.id)) continue;
     const pending = first === undefined && !answers.has(start.request);
     const held =
       (life.fate._tag === "down" && life.local?._tag !== "restart") ||

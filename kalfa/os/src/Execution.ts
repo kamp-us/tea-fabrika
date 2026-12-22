@@ -44,6 +44,7 @@ import {
   canonical,
   deliveryOf,
   evidence,
+  isWakeUp,
   failure,
   keyOf,
   refusals,
@@ -373,8 +374,9 @@ export function guardFor(
             }),
           );
         if (permit !== false) return permit;
-        // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted".
-        if (Option.isSome(tx.get("os/takes", receipt))) return false;
+        // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted". Nobody hears of a wake-up,
+        // and only a refusal lets the job's host send the next one.
+        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record)) return false;
         Result.getOrThrow(tx.append(refusals, receipt, { type: "refused", body }));
         return false;
       });

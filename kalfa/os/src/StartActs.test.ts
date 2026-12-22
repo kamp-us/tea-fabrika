@@ -18,6 +18,7 @@ import {
   settled,
   until,
 } from "./StartActs.test-support.ts";
+import { underRoot } from "./StartOwner.test-support.ts";
 import { key, name, stamp, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -502,3 +503,34 @@ for (const confirmed of [true, false])
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "W4 every start of a start file is under the project's root: a line, its child, a crash, a start again after a stop, and a reopen",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, [0]);
+      const owner = { place: f.computer.place, root: f.root };
+      const last = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* f.open;
+          const first = (yield* f.deploy(p, "first", { job: "again" })).get(job)!;
+          yield* TestClock.adjust("1 second");
+          yield* f.logged(1);
+          yield* f.guest.send(first, "child", { _tag: "go", data: "child" });
+          yield* f.logged(2);
+          expect(f.log.at(-1)).toBe("message child: done");
+          yield* stop(p, f.root, first);
+          const next = Option.getOrThrow(yield* settled(p.use(key("again"), [job])));
+          if (next._tag !== "ready") return yield* Effect.die(new Error("not started again"));
+          return next.starts[0]!;
+        }),
+      );
+      const starts = yield* underRoot(f.ledger, owner);
+      expect(starts.map((start) => start.process)).toEqual([job, name("kid"), job]);
+      const again = yield* f.open;
+      expect(Option.getOrUndefined(yield* again.registry.whereis(job))?.id).toBe(last.id);
+      expect(yield* underRoot(f.ledger, owner)).toEqual(starts);
+    }).pipe(Effect.scoped),
+  depth,
+);

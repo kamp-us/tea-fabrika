@@ -298,8 +298,7 @@ it.effect.prop(
       });
       // The waiting job had one at the deadline. Only the script's own is left.
       expect(timers.some((set) => set.some((timer) => timer.at === due))).toBe(true);
-      expect(timers.at(-1)).toHaveLength(1);
-      expect(timers.at(-1)![0]!.at).not.toBe(due);
+      expect(timers.at(-1)).toEqual([]);
     }).pipe(Effect.scoped),
   times,
 );
