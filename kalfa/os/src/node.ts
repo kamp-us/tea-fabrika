@@ -575,11 +575,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       ),
     ),
   );
-  const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
-    rooms.recover(sendFrom, scripts, joined).pipe(
-      Effect.provideContext(joined ? Context.merge(services, joined.services) : services),
+  let running: Context.Context<never> = yield* Effect.context();
+  const recover = Effect.fnUntraced(function* (joined?: Parameters<StartHost["registry"]>[0]) {
+    const given = joined ? Context.merge(services, joined.services) : services;
+    running = Context.merge(running, given);
+    return yield* rooms.recover(sendFrom, scripts, joined).pipe(
+      Effect.provideContext(given),
       Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
     );
+  });
   const started =
     startup && Computer.guards.project(computer)
       ? yield* startProject(startup, {
@@ -612,10 +616,12 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         Process,
         Process.of({
           ...processes,
+          // Nothing of whoever summons reaches the agent: it runs with what it gets when the project takes it back.
           startChild: (child, call) =>
-            processes
-              .startChild(child, call)
-              .pipe(Effect.provideContext(Context.add(services, Process, processes))),
+            Effect.updateContext(processes.startChild(child, call), () =>
+              // Only an installed program starts, and the installer gave each of those what it needs.
+              Context.makeUnsafe(Context.add(running, Process, processes).mapUnsafe),
+            ),
         }),
       ),
     });

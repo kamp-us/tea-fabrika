@@ -51,8 +51,8 @@ it.live(
           Effect.contextWith((context: Context.Context<never>) =>
             Effect.sync(() => {
               asked.push(operation);
-              for (const service of [Ledger, Membership])
-                if (Option.isSome(Context.getOption(context, service))) lent.add(service.key);
+              for (const { key } of [Ledger, Membership])
+                if (context.mapUnsafe.has(key)) lent.add(key);
               return true;
             }),
           ),
