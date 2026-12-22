@@ -6,7 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
 import { changeService } from "./ServiceChange.ts";
 import {
   type Choice,
@@ -251,16 +251,14 @@ function choose(
       bindings.push({ role: need.role, name: need.name, id: provider.id });
       // A script hands every role on, its steps' operations too, so a nested step can reach its provider.
       if (plan)
-        borrowed.push({
-          _tag: "process" as const,
-          role: need.role,
-          to: {
+        borrowed.push(
+          lend(tx, need.role, {
             name: need.name,
             id: provider.id,
             room: provider.room,
             computer: host.computer.place,
-          },
-        });
+          }),
+        );
     }
     visiting.delete(name);
     if (waiting) return waiting;
@@ -460,17 +458,12 @@ export const openStartup = Effect.fnUntraced(function* (build: {
             line: actual.line,
             status: "removed",
           });
-      // A selection can commit between two lines. Report the actual choice at publication.
+      // A selection can commit between two lines. Report that start's version at publication, whoever holds its name by then.
       return saved.publish(
         request,
         reports.map((report) => {
-          const actual = report.actual && saved.actual.get(report.actual.name);
-          if (
-            !actual ||
-            report.actual?.id !== actual.id ||
-            report.actual.version === actual.version
-          )
-            return report;
+          const actual = report.actual && saved.starts.get(report.actual.request);
+          if (!actual || report.actual?.version === actual.version) return report;
           return { ...report, actual, status: "changed" as const };
         }),
       );

@@ -334,6 +334,8 @@ export function book(tx: Transaction, host: Host) {
     active,
     files,
     actual,
+    /** Every start by its request, with the last version it ran. */
+    starts,
     pending,
     declined,
     reports,

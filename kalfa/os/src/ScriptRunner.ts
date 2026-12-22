@@ -235,7 +235,6 @@ const check = Effect.fnUntraced(function* (
   metadata: Program.Metadata,
   declarations: Declarations,
   nested: boolean,
-  at: number,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
@@ -245,8 +244,8 @@ const check = Effect.fnUntraced(function* (
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation, which its own calls refuse.
       if (!entry && "need" in use) return [];
-      const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use, at) : use;
-      return [{ ...resolve(tx, entry, asked, ownerOf(entry), declarations, at), role: use.role }];
+      const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use) : use;
+      return [{ ...resolve(tx, entry, asked, ownerOf(entry), declarations), role: use.role }];
     }),
   );
   let ready = true;
@@ -387,16 +386,9 @@ type Starting = NonNullable<
   Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>["holder"]
 >;
 
-const positionOf = (tx: Parameters<typeof ProcessLedger.registration>[0], start: Starting) => {
-  const read = ProcessLedger.registration(tx, start.process, start.id);
-  const starts = Result.isSuccess(read) ? read.success.starts : [];
-  return starts.find((s) => s.start.id === start.id)?.position ?? Infinity;
-};
-
-/** The job's outermost runner and where its launch was saved, by start records: a parent is a runner while its args are a launch. None means this one. */
+/** The job's outermost runner, by start records: a parent is a runner while its args are a launch. None means this one. */
 function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Starting) {
   let root: To | undefined;
-  let at = positionOf(tx, start);
   for (let current = start; current.parent?.id !== undefined;) {
     const { process, id } = current.parent;
     const read = ProcessLedger.registration(tx, Process.Name.make(process), id);
@@ -404,9 +396,8 @@ function rootOf(tx: Parameters<typeof ProcessLedger.registration>[0], start: Sta
     if (!holder || holder.id !== id || Option.isNone(launchOf(holder.args))) break;
     root = { name: holder.process, id, room: holder.room ?? "", computer: holder.place };
     current = holder;
-    at = positionOf(tx, holder);
   }
-  return { root, at };
+  return root;
 }
 
 const DEADLINES = "os/binding-deadlines";
@@ -510,7 +501,7 @@ export function runner(
           const holder = yield* host.ledger.transaction((tx) => {
             const read = ProcessLedger.registration(tx, args.name, id);
             const start = Result.isSuccess(read) ? read.success.holder : undefined;
-            return { start, ...(start && rootOf(tx, start)) };
+            return { start, root: start && rootOf(tx, start) };
           });
           const { start } = holder;
           if (start?.id !== id || start.room !== args.room) return yield* Process.finish;
@@ -531,7 +522,6 @@ export function runner(
             metadata,
             (program, at) => declarations(program, at) ?? known(program, at),
             holder.root !== undefined,
-            holder.at ?? Infinity,
           );
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
