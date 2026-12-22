@@ -15,13 +15,3 @@ rule that they are not two kinds of computer.
 
 - `kalfa mini`, as built: rejected, because it names one owner's hardware.
 - `kalfa brain`: rejected, because the brain is only one of the computer's two parts.
-
-## Consequences
-
-Both lines are a chief's reading of the decision, which the owner has not ruled on. The test sorts work, and the two
-parts say where things live and who may reach them.
-
-- The local code host's files are on the brain's side. Hands reach them only by asking the host, never by writing the
-  files.
-- The build host is a process of its own on the brain's side, since it keeps a record and starts jobs. Its job
-  containers are hands.
