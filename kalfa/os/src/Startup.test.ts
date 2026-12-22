@@ -4,7 +4,17 @@ import { HumanId, ProjectId, Sender, Sheet } from "@kalfa/identity";
 import { type Entry, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Duration,
+  Effect,
+  FileSystem,
+  Logger,
+  Option,
+  Path,
+  Result,
+  Schema,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -1136,6 +1146,52 @@ it.effect.prop(
       yield* until(Effect.sync(() => built().length === 2));
       expect(built()[1]).toEqual(["build", Duration.seconds(45)]);
       expect(yield* read(ledger, "os/defaults")).toHaveLength(1);
+    }),
+  depth,
+);
+
+// M2 through a start file. Plant: take the interval from the latest start line, and the job runs.
+it.effect.prop(
+  "M2 property: a job is refused for the interval its running listener was started with, also when the start file now says a shorter one",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const told: string[] = [];
+      const logger = Logger.map(Logger.formatStructured, ({ message }) => {
+        told.push(Array.isArray(message) ? message.join(" ") : String(message));
+      });
+      const { open, member, calls, ledger } = yield* lab(id, 0, "default");
+      yield* Effect.gen(function* () {
+        const p = yield* open;
+        const lines = (every: string, ...more: string[]) =>
+          [
+            "from . use config",
+            "from /packs/fabrika use listener, follow",
+            line("r").replace("10sec", every),
+            ...more,
+          ].join("\n");
+        yield* p.deploy(file("slow", lines("60sec")));
+        const reports = yield* p.deploy(
+          file(
+            "fast",
+            lines("10sec", "summon follow --age 30sec with { provider: @changes } as job"),
+          ),
+        );
+        expect(reports.map((r) => r.status)).toEqual(["changed", "started"]);
+        yield* member.append("inbox/job", key("wake-job"), {
+          type: "message",
+          body: { _tag: "@wake" },
+        });
+        const job = ProcessLedger.streamOf(name("job"));
+        const over = () =>
+          Effect.map(read(ledger, job), (rows) => rows.some((row) => row.type === "released"));
+        const started = () => calls.some((call) => Array.isArray(call) && call[0] === "watcher");
+        yield* until(Effect.map(over(), (ended) => ended || started()));
+        expect(started()).toBe(false);
+        expect(told.filter((text) => text.includes("Step "))).toEqual([
+          "Step w needs watch from @provider checked every 30sec, but @provider checks no more often than every 1min. Give 1min or longer.",
+        ]);
+      }).pipe(Effect.provide(Logger.layer([logger])));
     }),
   depth,
 );
