@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { EntryId } from "@kalfa/ledger";
+import { EntryId, Ledger } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -866,6 +866,96 @@ for (const older of ["had begun", "had begun, made without storage", "had not be
     runs,
   );
 }
+
+/** A cost row as another worker on this book would write one. */
+const costRow = (book: Effect.Success<ReturnType<typeof world>>["local"]) =>
+  book.append("agents/costs", EntryId.make(crypto.randomUUID()), {
+    type: "cost",
+    body: { session: crypto.randomUUID(), turn: "elsewhere", cost: null, count: 0 },
+  });
+
+it.effect.prop(
+  "A14 a worker that has not begun looks again only at something new, whatever another one writes",
+  { ...inputs, rows: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })) },
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      let looks = 0;
+      const look = <A>(found: A) => {
+        looks++;
+        return found;
+      };
+      yield* w.life({
+        book: Ledger.of({
+          ...w.local,
+          head: (name) => look(w.local.head(name)),
+          read: (...args) => look(w.local.read(...args)),
+          wait: (...args) => look(w.local.wait(...args)),
+          streams: (name) => look(w.local.streams(name)),
+          transaction: (step) => look(w.local.transaction(step)),
+        }),
+      });
+      yield* rest;
+      const settled = looks;
+      for (let i = 0; i < draw.rows; i++) yield* costRow(w.local);
+      yield* rest;
+      expect(looks).toBe(settled);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A14 the clock takes over after one interval though another worker keeps writing",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      yield* w.life();
+      const lives = Effect.map(
+        all(w.local),
+        (rows) => rows.filter((r) => r.type === "life").length,
+      );
+      yield* rest;
+      for (let second = 0; second < 5; second++) {
+        expect(yield* lives).toBe(0);
+        yield* costRow(w.local);
+        yield* rest;
+        yield* TestClock.adjust("1 second");
+      }
+      yield* w.landed("life");
+      expect(yield* lives).toBe(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A14 a cost saved while a worker waited is told once it took over",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      // The older worker ends the turn, and stops before the project has any of it.
+      const one = yield* w.life({ at: "report on its way" });
+      yield* w.life();
+      w.route.to = one.host.provider;
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const amount = (draw.n % 4096) / 8 + 0.125;
+      w.spend(wire, amount);
+      yield* w.landed("spending");
+      yield* w.answer(wire);
+      yield* one.reached;
+      yield* one.crash;
+      expect(w.paid.reports).toEqual([]);
+      yield* TestClock.adjust("5 seconds");
+      yield* reach("the cost", () => w.paid.shown(reference).cost !== undefined);
+      expect(w.paid.shown(reference)).toMatchObject({
+        ends: ["end_turn"],
+        cost: { amount, currency: "USD" },
+      });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 
 for (const left of ["claimed", "asked"] as const) {
   it.effect.prop(
