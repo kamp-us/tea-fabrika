@@ -157,7 +157,7 @@ it.effect.prop(
         }
       }
     }),
-  runs(2, 2),
+  runs(3, 4),
 );
 
 const FAULTS = ["unkept", "unanswered", "lost once"] as const;
@@ -194,7 +194,7 @@ const cutsOf = (shape: { readonly appends: ReadonlyArray<string>; readonly reque
 ];
 
 // N2. Plants: key the permit by its ask with no expected revision, the gate and the reader looking under the same key, so each run has its own (a
-// second write); go on to the start when the permit's append failed twice. Each cut is drawn in turn, so one draw covers them all.
+// second write); go on to the start when the permit's append failed twice.
 it.effect.prop(
   "N2 wherever a first run stops, over it and three retries GitHub sees each write at most once, and exactly once when no permit was kept; a run whose permit was never answered sends nothing, and once a permit is kept no retry sends",
   { drawn: scene },
@@ -221,7 +221,7 @@ it.effect.prop(
         }
       }
     }),
-  runs(1, 1),
+  runs(2, 2),
 );
 
 // Plants: run a spent request with no answer again on the dead run's own permit (a write leaves); run it again and let it ask for a permit (it
@@ -570,9 +570,10 @@ const main = {
   }),
 };
 
-// N9. Plants: read a missing `sends` as `by_permit` (a permit and a mint appear); make `sends` required (no old row reads).
+// N9. Plants: read a missing `sends` as `by_permit` (a permit and a mint appear); make `sends` required (no old row reads); drop `showChecked` on
+// the `Single` path (a kept answer shows to an asker with no access).
 it.effect.prop(
-  "N9 a request main's code kept is never run again and answers as on main, its kept answer or 409 with the first ask and no record, whatever its target's stream holds; and every row kept now reads under main's schemas",
+  "N9 a request main's code kept is never run again and answers as on main, its kept answer or 409 with the first ask and no record, whatever its target's stream holds; once the asker's access is gone a retry is 403 with its own refused decisions and nothing kept, but a kept 403 comes back as it was; and every row kept now reads under main's schemas",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -618,6 +619,28 @@ it.effect.prop(
                 ...fields,
                 reply: { code, ...reply },
               });
+            const closed = yield* World.send(
+              { ...world(drawn, kind, { allowed: false }), ledger },
+              signed(drawn, input),
+            );
+            const gone = `${label}, access gone`;
+            if (code === 403) {
+              expect([closed.status, bodyOf(closed)], gone).toEqual([403, reply]);
+            } else {
+              expect(closed.status, `${gone}: ${closed.body}`).toBe(403);
+              const shown = bodyOf(closed);
+              const decided = closed.entries.filter(({ type }) => type === "Decided");
+              expect(decided.length, gone).toBeGreaterThan(0);
+              expect(shown, gone).toEqual({ records: decided.map(({ body }) => body) });
+              expect(shown.records, gone).toEqual(
+                shown.records.map(() =>
+                  expect.objectContaining({ _tag: "Decided", result: "refused" }),
+                ),
+              );
+              expect(closed.body, `${gone}: nothing of the first ask`).not.toContain(old);
+            }
+            expect(closed.seen, gone).toEqual(NONE);
+
             for (const _ of [1, 2]) {
               const again = yield* World.send(
                 { ...world(drawn, kind), ledger },
