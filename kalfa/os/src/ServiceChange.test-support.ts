@@ -5,13 +5,16 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, DateTime, Effect, Schema, SchemaGetter } from "effect";
 
 import { remember } from "./BuiltProof.ts";
+import { approvals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
+import { copy } from "./node.test-support.ts";
 import { source, version } from "./Pack.test-support.ts";
 import type { Choice } from "./Start.ts";
 import { member, until } from "./StartActs.test-support.ts";
 import { file, flow, joined, key, lab, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { installation } from "./Versions.ts";
-import { rules } from "./Writers.ts";
+import { rules, stamped } from "./Writers.ts";
 
 /** Waits in real time for what a command's message brings about: the guard checks such a message with real crypto. */
 export const arrived = Effect.fnUntraced(function* (done: () => boolean) {
@@ -338,6 +341,16 @@ export const service = Effect.fnUntraced(function* (
         },
       }),
     );
+  /** The project's owner at a prompt, with every right in the service's room. */
+  const controller = Effect.gen(function* () {
+    yield* people.setup(room);
+    yield* copy(people.ledger, ledger);
+    const { computer, root } = base.host;
+    const chain = [people.host] as const;
+    const { runner } = yield* stamped(raw, chain);
+    const bound = yield* controls(computer, chain, approvals().authority);
+    return { submit: bound.forRunner(runner, root) };
+  });
   const alias = name("counter" + n);
   const summon = (seed: number) =>
     "from " +
@@ -411,5 +424,6 @@ export const service = Effect.fnUntraced(function* (
     revisions,
     admission,
     human,
+    controller,
   };
 });
