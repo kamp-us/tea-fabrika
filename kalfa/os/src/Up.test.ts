@@ -296,3 +296,91 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// What a receiver does with each way the project can end a session it signed in.
+// A code outside the first list must be added there on purpose.
+it.effect.prop(
+  "R4 a stopped project is waited for, and every other close or a malformed reply ends the receiver after one dial",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, prepared, host } = yield* room(draw);
+      yield* host.register(prepared);
+      const input = JSON.stringify({
+        version: 1,
+        name: "sample",
+        address: "wss://mini.local:4000/",
+        project: f.project,
+        ca: yield* authority(),
+      });
+      const ready = `Connected to sample as ${f.member}.`;
+      const start = Effect.fnUntraced(function* (end: Socket.CloseEvent | string, most: number) {
+        const lines: string[] = [];
+        const shown = yield* Queue.unbounded<void>();
+        let attempts = 0;
+        let project: Socket.Socket | undefined;
+        const running = yield* Effect.forkChild(
+          run(
+            a.home,
+            input,
+            () =>
+              Effect.gen(function* () {
+                if (++attempts > most) return yield* Effect.die("dialed again");
+                const [client, server] = yield* Memory.pair;
+                project = server;
+                yield* Effect.forkScoped(
+                  Effect.scoped(gateway(host, server, Duration.seconds(10))).pipe(Effect.ignore),
+                );
+                return client;
+              }),
+            (line) =>
+              Effect.sync(() => {
+                lines.push(line);
+              }),
+            { initial: Duration.millis(10), maximum: Duration.millis(20) },
+            () =>
+              Effect.gen(function* () {
+                if (attempts === 1 && project)
+                  yield* Effect.scoped(
+                    Effect.flatMap(project.writer, (writer) => writer.write(end)),
+                  ).pipe(Effect.orDie);
+                yield* Queue.offer(shown, undefined);
+              }),
+          ),
+        );
+        yield* Queue.take(shown);
+        return { lines, running, shown, attempts: () => attempts };
+      });
+      for (const code of [1000, 1001, 1005, 1006, 1012, 1013]) {
+        const seen = yield* start(new Socket.CloseEvent(code), 2);
+        yield* TestClock.adjust("10 millis");
+        yield* Effect.raceFirst(Queue.take(seen.shown), Fiber.join(seen.running));
+        expect(seen.lines, String(code)).toEqual([ready, "Waiting for sample.", ready]);
+        expect(seen.attempts()).toBe(2);
+        yield* Fiber.interrupt(seen.running);
+      }
+      const others = [
+        1002,
+        1003,
+        1007,
+        1008,
+        1009,
+        1010,
+        1011,
+        1014,
+        4000,
+        3000 + (draw.word % 2000),
+      ];
+      for (const end of [...others.map((code) => new Socket.CloseEvent(code)), "{", "[]"]) {
+        const seen = yield* start(end, 1);
+        const failure = yield* Effect.flip(Fiber.join(seen.running)).pipe(
+          Effect.raceFirst(Effect.forever(TestClock.adjust("20 millis"))),
+        );
+        expect(failure.reason).toBe("trust");
+        expect(seen.lines).toHaveLength(2);
+        expect(seen.lines[1]).toContain("os.trust");
+        expect(seen.attempts()).toBe(1);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
