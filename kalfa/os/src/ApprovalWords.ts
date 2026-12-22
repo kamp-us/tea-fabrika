@@ -36,13 +36,17 @@ const minutes = (wait: number) => {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 };
 
-const ending = (approve: boolean, reason: string): Told => ({
-  page: {
-    title: approve ? "Not approved" : "Not added",
-    lines: [reason[0]!.toUpperCase() + reason.slice(1) + "."],
-  },
-  line: (approve ? "not approved · " : "nothing was added · ") + reason,
+const close = "You can close this page.";
+const told = (title: string, reason: string, line: string): Told => ({
+  page: { title, lines: [`${reason} ${close}`] },
+  line,
 });
+const ending = (approve: boolean, reason: string) =>
+  told(
+    approve ? "Not approved" : "Not added",
+    reason[0]!.toUpperCase() + reason.slice(1) + ".",
+    (approve ? "not approved · " : "nothing was added · ") + reason,
+  );
 /** How a request ends when nobody approved. `approve` is false on the page that adds a passkey. */
 export const endings = (approve: boolean, wait: number) => ({
   declined: ending(approve, "you said no"),
@@ -53,3 +57,64 @@ export const endings = (approve: boolean, wait: number) => ({
     line: "can't tell yet · run the same line again to see",
   },
 });
+
+/** The page's own words. `{when}` is a passkey's date, which the browser writes in its reader's time zone. */
+export const page = {
+  approve: "Approve with passkey",
+  decline: "Don't approve",
+  code: "Your terminal shows the same code:",
+  added: "Your passkey was added on {when}.",
+  exact: "Show exactly what you sign",
+  again: "Your browser gave no passkey. Try again.",
+  addTitle: "Add a passkey for {name}",
+  addLine: "You use it to approve things only you may approve.",
+  add: "Add passkey",
+  used: {
+    title: "This link was already opened",
+    lines: ["If that wasn't you, run the command again."],
+  },
+  nothing: { title: "Nothing to approve here", lines: ["Open the link your terminal shows."] },
+};
+export const typeCode: Words = { title: "Type this code in your terminal", lines: [] };
+/** The browser gave a passkey this project can't check later. */
+export const unusable = ending(false, "this passkey can't be used here");
+
+/** `kalfa passkey check`: an approval that changes nothing. */
+export const check = {
+  asking: (name: string) => `${visible(name)} · check your passkey`,
+  words: {
+    title: "Check your passkey?",
+    lines: ["This only checks that your passkey works. Nothing else happens."],
+  },
+  approved: told("Approved", "Your passkey works.", "approved · your passkey works"),
+  refused: ending(true, "this passkey can't approve it"),
+  notMember: ending(true, "this computer is no longer in the project"),
+};
+
+/** The lines of the terminal. */
+export const terminal = {
+  opening: (link: string, code: string) => `Opening ${link} · check that the page shows ${code}`,
+  open: (link: string, code: string) => `Open ${link} and check that it shows ${code}`,
+  uses: (added: number) => `It uses your passkey, added ${when(added)}`,
+  noPasskey: "you have no passkey here · add one with kalfa passkey",
+  noPage: "this project has no approval page",
+  tooOld: "this project is too old for passkeys · update it first",
+
+  addOpening: (link: string) => `Opening ${link} · add your passkey, then type the code it shows:`,
+  addOpen: (link: string) => `Open ${link} · add your passkey, then type the code it shows:`,
+  addFirst: "add your passkey on the page first · then type the code it shows:",
+  added: (human: string, at: number) => `passkey added for ${human} on ${when(at)}`,
+  keep: "Keep it: you can't add another yet.",
+  already: (name: string, added: number) =>
+    `you already have a passkey for ${visible(name)}, added ${when(added)}`,
+  removed: "your passkey here was removed · you can't add another yet",
+  wrongCode: "that is not the code · nothing was added",
+  notMember: "nothing was added · this computer is no longer in the project",
+  noDevice: "this computer can't add a passkey · use the one you set up first",
+
+  nextTrust: "setup isn't finished · next: let this Mac trust the page with trust",
+  nextPasskey: "setup isn't finished · next: add your passkey with passkey",
+  trustFirst: "trust the page first with trust · then add your passkey",
+  stopping: "setup isn't finished · you can work, but not approve · next time: passkey",
+  finished: "setup finished",
+};
