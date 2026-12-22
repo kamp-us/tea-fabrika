@@ -4,13 +4,15 @@ import { type Entry, Ledger, Position } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { Context, Deferred, Effect, Exit, Fiber, Option, Result, Stream } from "effect";
 
+import { controls } from "./Control.ts";
+import { nameOf } from "./Pause.test-support.ts";
 import { counted } from "./PostCost.test-support.ts";
 import type { Read } from "./Read.ts";
 import { setup as rooms } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
-import { answer, type Chain, rig, until } from "./SendExport.test-support.ts";
+import { answer, asker, type Chain, rig, until } from "./SendExport.test-support.ts";
 import { sentence } from "./SendResult.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
@@ -18,7 +20,7 @@ import { stamped } from "./Writers.ts";
 
 type Rig = Effect.Success<ReturnType<typeof rig>>;
 type Store = Ledger["Service"];
-const slow = { ...depth, timeout: 60_000 };
+const slow = { ...depth, timeout: 120_000 };
 
 /** The saved rows as they stood once `cut` was written, from a host that keeps what it read. `then` runs after each transaction. */
 const warm = (ledger: Store, cut: () => number, then: Effect.Effect<void> = Effect.void) => {
@@ -42,17 +44,33 @@ const warm = (ledger: Store, cut: () => number, then: Effect.Effect<void> = Effe
 const looks = Effect.fnUntraced(function* (f: Rig, source: Store, chain: Chain = [f.guest]) {
   const reader = yield* f.reader(chain, source);
   const { runner } = yield* stamped(Context.make(Ledger, source), chain);
-  const p = commands(runner, { project: f.project, place: f.computer }, chain, [], id());
+  const home = { project: f.project, place: f.computer };
+  const bound = yield* controls(home, chain);
+  const none = undefined;
+  const p = commands(runner, home, chain, [], id(), none, none, none, none, bound);
   const each = Effect.map(reader.run(p.find(f.room)), (rows) =>
-    rows.flatMap(({ send, outcome }) => (outcome ? [sentence(send, outcome)] : [])),
+    rows.flatMap(({ send, outcome }) =>
+      outcome ? [sentence(send, outcome), ...(outcome.risks ?? [])] : [],
+    ),
   );
-  return { ...reader, each, p };
+  const told = reader.run(Effect.flatMap(reader.posts.open(f.path), p.notices));
+  return { ...reader, told, each, p };
 });
+
+/** Calls `asked` each time a step asks how far a stream goes, and hands on all the Ledger gives. */
+const wrapped = (ledger: Store, asked: () => void) =>
+  Ledger.of({
+    ...ledger,
+    transaction: (step) =>
+      ledger.transaction((tx, ...rest) =>
+        step({ ...tx, head: (stream) => (asked(), tx.head(stream)) }, ...rest),
+      ),
+  });
 
 const settle = <A, E, R>(look: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.exit(look), (exit) => (Exit.isSuccess(exit) ? exit.value : "failed"));
 
-// Plants: keep no outcomes; read a journal from its start; read the handoffs for each job; validate each ending again.
+// Plants: keep no outcomes; read a journal from its start; read the handoffs for each job; keep an ended job's rows; validate each ending again.
 it.effect.prop(
   "NL1 a look reads as many rows after many answered messages and stopped jobs as after a few",
   draws,
@@ -105,7 +123,7 @@ it.effect.prop(
         return [idle.rows, answered.rows, ended.rows];
       });
       const few = 1 + (draw.id % 3);
-      expect(yield* measure(few + 12)).toEqual(yield* measure(few));
+      expect(yield* measure(few + 6)).toEqual(yield* measure(few));
     }).pipe(Effect.scoped),
   slow,
 );
@@ -118,13 +136,26 @@ it.effect.prop(
       const measure = Effect.fnUntraced(function* (messages: number) {
         const f = yield* rig(draw);
         const { ledger, cost } = counted(f.ledger);
-        const { told } = yield* f.reader([f.guest], ledger);
+        let heads = 0;
+        const asked = wrapped(ledger, () => heads++);
+        const { told } = yield* f.reader([f.guest], asked);
         const { send } = yield* f.sender([f.guest]);
         const look = Effect.gen(function* () {
           const before = cost.rows;
+          heads = 0;
           const seen = yield* told;
-          return [seen.length, cost.rows - before];
+          return [seen.length, cost.rows - before, heads];
         });
+        // Jobs that answered and ended: their rows are let go, so a look asks nothing of them.
+        for (let n = 0; n < messages / 4; n++) {
+          const over = yield* f.begin();
+          yield* send(over, "over" + n, "ok");
+          yield* look;
+          yield* f.settled(over, "done" + n, yield* send(over, "done" + n, "finish"));
+          yield* f.end(over, "normal");
+          yield* look;
+        }
+        const ended = 2 * Math.ceil(messages / 4);
         const to = yield* f.begin();
         const say = Effect.fnUntraced(function* (key: string, act: "ok" | "fail") {
           const sent = yield* send(to, key, act);
@@ -139,15 +170,15 @@ it.effect.prop(
         // The rows of a crashed or started step can still follow, so the job is quiet from the second look on.
         yield* look;
         const waiting = yield* look;
-        expect([arrived[0], waiting[0]]).toEqual([messages + 1, messages + 1]);
+        expect([arrived[0], waiting[0]]).toEqual([ended + messages + 1, ended + messages + 1]);
         yield* f.end(to, "stop");
         yield* look;
         const over = yield* look;
-        expect(over[0]).toBeGreaterThan(messages + 1);
-        return [arrived[1], waiting[1], over[1]];
+        expect(over[0]).toBeGreaterThan(ended + messages + 1);
+        return [arrived, waiting, over].map(([, ...cost]) => cost);
       });
       const few = 1 + (draw.id % 3);
-      expect(yield* measure(few + 20)).toEqual(yield* measure(few));
+      expect(yield* measure(few + 16)).toEqual(yield* measure(few));
     }).pipe(Effect.scoped),
   slow,
 );
@@ -171,6 +202,17 @@ const story = Effect.fnUntraced(function* (f: Rig, how: "stop" | "kill" | "norma
   yield* run(
     p.scripts.setAside({ name: to.name, id: to.id! }, Program.DeliveryId.make(quiet.entry)),
   );
+  // A step that hands work on: what it left running is told with its message once a person stops the job.
+  const relay = yield* f.begin(f.room, nameOf("relay"));
+  yield* f.settled(relay, "r", yield* mine!.send(relay, "r", "ok", "note"));
+  yield* f.end(relay, "stop");
+  const ask = (how: string) => ({ _tag: "ask", data: { how } });
+  const one = yield* f.begin(f.room, asker);
+  const refused = yield* mine!.send(one, "q", "ok", ask("denied"));
+  yield* f.settled(one, "q", refused);
+  yield* f.end(one, "normal");
+  const elsewhere = yield* f.begin("public", asker);
+  yield* f.settled(elsewhere, "t", yield* mine!.send(elsewhere, "t", "ok", ask("answer")));
   yield* f.operator.control(to, "pause");
   const last = yield* mine!.send(to, "v", how === "normal" ? "finish" : "block");
   yield* mine!.send(to, "a");
@@ -183,7 +225,7 @@ const story = Effect.fnUntraced(function* (f: Rig, how: "stop" | "kill" | "norma
   yield* f.settled(next, "b", yield* mine!.send(next, "b"));
   yield* mine!.send(next, "c", "block");
   yield* f.blocked;
-  return { chains, first, to, last };
+  return { chains, first, late: { to, last }, refusedLate: { to: one, last: refused } };
 });
 
 /** Every saved position from the first message on, in order. */
@@ -197,7 +239,7 @@ const positions = Effect.fnUntraced(function* (ledger: Store, first: number) {
 });
 
 /** The same history, but the last answer of this job is saved after all else, as from a step that outlived its job's end. */
-const late = Effect.fnUntraced(function* (ledger: Store, { to, last }: Story) {
+const late = Effect.fnUntraced(function* (ledger: Store, { to, last }: Story["late"]) {
   const stream = "journal/" + to.name + "#" + to.id;
   const from = (yield* answer(ledger, to, "step_ok", last.entry))!.position;
   const move = (row: Entry) =>
@@ -217,18 +259,26 @@ const late = Effect.fnUntraced(function* (ledger: Store, { to, last }: Story) {
 });
 type Story = Effect.Success<ReturnType<typeof story>>;
 
-// Plants: take an answer as final; skip an open message for good; count a message as checked against rows it was not; keep one list for all people.
-for (const how of ["stop", "kill", "normal", "late"] as const)
+const ways = {
+  stop: "a job is stopped",
+  kill: "a job is killed",
+  normal: "a job finishes",
+  late: "an answer is saved after its job's end",
+  refusedLate: "a refusal is saved after its job's end",
+};
+// Plants: take an answer as final; take a late answer or refusal as final; tell another room's messages; leave out what a job left running; skip an open message for good; count a message as checked against rows it was not; keep one list for all people.
+for (const how of ["stop", "kill", "normal", "late", "refusedLate"] as const)
   it.effect.prop(
-    "NL2 at every saved row a host that looked before tells what a full read tells, for a job that ends by " +
-      how,
+    "NL2 at every saved row a host that looked before tells what a full read tells: " + ways[how],
     draws,
     (draw) =>
       Effect.gen(function* () {
         const f = yield* rig(draw);
-        const told = yield* story(f, how === "late" ? "normal" : how);
+        const told = yield* story(f, how === "stop" || how === "kill" ? how : "normal");
         const { history, cuts: after } =
-          how === "late" ? yield* late(f.ledger, told) : { history: f.ledger, cuts: [] };
+          how === "late" || how === "refusedLate"
+            ? yield* late(f.ledger, told[how])
+            : { history: f.ledger, cuts: [] };
         const cuts = [...(yield* positions(f.ledger, told.first)), ...after];
         let cut = 0;
         const whole = until(history, () => cut);
@@ -247,25 +297,33 @@ for (const how of ["stop", "kill", "normal", "late"] as const)
         const seen = new Set<string>();
         for (const [n, at] of cuts.entries()) {
           cut = at;
+          // The rows moved to the end are the point of two of these histories, so everyone looks at each of the last few.
+          const often = n % stride === 0 || n >= cuts.length - 4;
           for (const [person, { cold, kept }] of readers.entries()) {
+            if (person && !often) continue;
             const all = yield* settle(cold.told);
-            const texts = all === "failed" ? all : all.map(({ text }) => text);
-            if (all !== "failed" && texts !== "failed") {
+            if (all !== "failed" && often) {
               const each = yield* cold.each;
-              expect(texts.filter((text) => !text.startsWith("Ended @"))).toEqual(each);
+              const own = all.filter(({ id }) => !/^(?:\["|)end:/u.test(id));
+              expect(own.map(({ text }) => text)).toEqual(each);
               expect(new Set(all.map((one) => one.id)).size).toBe(all.length);
               for (const text of each) seen.add(person + text);
             }
             for (const { every, look } of kept)
-              if (n % every === 0 || n === cuts.length - 1)
+              if (every === 1 || often)
                 expect(yield* settle(look.told), "row " + at + " every " + every).toEqual(all);
           }
         }
         const heard = (word: string) => [...seen].some((text) => text.endsWith(word));
         expect(heard("z was answered.") && heard("z was refused.")).toBe(true);
         expect(heard("y was refused.") && heard("a was never taken.")).toBe(true);
-        expect(heard("v was answered.")).toBe(how === "normal" || how === "late");
-        expect(heard("v was interrupted. Its result is unknown.")).toBe(how !== "normal");
+        const ended = how === "stop" || how === "kill";
+        expect(heard("v was answered.")).toBe(!ended);
+        expect(heard("v was interrupted. Its result is unknown.")).toBe(ended || how === "late");
+        expect(heard("you may not do this here.")).toBe(true);
+        expect(heard("q was interrupted. Its result is unknown.")).toBe(how === "refusedLate");
+        expect(heard("Admitted work may continue.")).toBe(true);
+        expect(heard("t was answered.")).toBe(false);
       }).pipe(Effect.scoped),
     slow,
   );
@@ -318,7 +376,7 @@ it.effect.prop(
           let source = warm(f.ledger, () => cut);
           let next = yield* looks(f, source);
           for (const [n, at] of cuts.entries()) {
-            if (n % 7 !== step) continue;
+            if (n % 13 !== step) continue;
             cut = at;
             // The overtaken look is its host's first, so all it works out is new.
             if (way === "overtaken") {

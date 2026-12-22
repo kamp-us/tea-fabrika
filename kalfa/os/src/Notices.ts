@@ -26,7 +26,7 @@ import {
   type SendFailed,
   verify,
 } from "./Send.ts";
-import { admission, type SendResult, told } from "./SendResult.ts";
+import { admission, inTime, type SendResult, told } from "./SendResult.ts";
 import { rows } from "./TreeLedger.ts";
 
 type Saved = ReturnType<typeof evidence>["saved"];
@@ -53,8 +53,8 @@ const outcomes = kept(() => ({
   byKey: new Map<string, Sent>(),
   bySender: new Map<string, Sent[]>(),
   jobs: new Map<Id, Job>(),
-  /** The journal of each ended job that had not answered a message when it ended, as far as it was read, and those messages. */
-  ended: new Map<Id, { stream: string; through: Revision; messages: Set<Sent> }>(),
+  /** Each message without an answer from before its job's end, and how far that job's journal was read for it. */
+  unanswered: new Map<Sent, { readonly stream: string; readonly through: Revision }>(),
 }));
 
 const senderOf = (project: ProjectId, requester: typeof Reader.Type) =>
@@ -121,10 +121,13 @@ export const ownOutcomes = Effect.fnUntraced(
               if (sent) open(sent);
             }
           });
-          for (const [id, { stream, through, messages }] of state.ended) {
-            if (tx.head(stream).revision === through) continue;
-            for (const sent of messages) open(sent);
-            state.ended.delete(id);
+          const heads = new Map<string, Revision>();
+          for (const [sent, { stream, through }] of state.unanswered) {
+            const head = heads.get(stream) ?? tx.head(stream).revision;
+            heads.set(stream, head);
+            if (head === through) continue;
+            open(sent);
+            state.unanswered.delete(sent);
           }
           const readable = Result.isSuccess(gate.check(room, "read"));
           const mine = (
@@ -190,17 +193,13 @@ export const ownOutcomes = Effect.fnUntraced(
         sent.outcome = outcome;
         if (!result?.ending) continue;
         if (state.jobs.get(id) === job) state.jobs.delete(id);
-        const final =
-          outcome._tag === "refused" ||
-          (outcome._tag === "answered" && outcome.position < result.ending);
+        // The runner set it aside in time, or its step said so before the job's end: nothing saved later in the journal changes that.
+        const said = result.answered ?? result.refused;
+        const final = inTime(refusal, result.ending) || (said && said < result.ending);
         if (!journal || final) continue;
         const [stream, known] = journal;
         const through = known.at(-1)?.revision ?? Revision.make(0);
-        const before = state.ended.get(id);
-        const messages = new Set(before?.messages).add(sent);
-        // Two looks can end here in either order. The older point only makes the next look check once more.
-        const from = before && before.through < through ? before.through : through;
-        state.ended.set(id, { stream, through: from, messages });
+        state.unanswered.set(sent, { stream, through });
       }
     }
     return mine.flatMap((sent) => {
