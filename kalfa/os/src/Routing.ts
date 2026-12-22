@@ -9,7 +9,7 @@ import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
-import { localItem, type Snapshot } from "./Requests.ts";
+import { localItem, Query, type Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   RoomOutcome,
@@ -323,7 +323,11 @@ export function routing(settings: Settings) {
     } as const;
     return {
       posts: posts(link),
-      inspect: Effect.fnUntraced(function* (query): Effect.fn.Return<Snapshot, SendFailed> {
+      inspect: Effect.fnUntraced(function* (input): Effect.fn.Return<Snapshot, SendFailed> {
+        const query = yield* Schema.decodeUnknownEffect(
+          Query,
+          strict,
+        )(input).pipe(Effect.mapError((cause) => failure("invalid", cause)));
         if (
           !verify(link) ||
           query.read.project !== project ||

@@ -193,7 +193,7 @@ function collect(
     const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
     if (!Equal.equals(readersOf(original), saved.senders)) throw failure("unavailable");
     const found = steps.get(row.id);
-    const mine = permitted(saved, readers[0]);
+    const mine = permitted(tx, record, readers[0]);
     if (decision._tag === "refused") {
       if (found || saved.source !== undefined) throw failure("unavailable");
       if (mine) records.push({ record, visible: true });

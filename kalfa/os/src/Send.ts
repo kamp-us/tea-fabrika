@@ -87,9 +87,16 @@ const Saved = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
 });
 type Saved = typeof Saved.Type;
-export const permitted = (saved: Saved, requester: Saved["requester"]) =>
-  Equal.equals(saved.requester, requester) ||
-  (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester)));
+export const permitted = (
+  tx: Transaction,
+  { saved, message }: Evidence,
+  requester: Saved["requester"],
+) =>
+  saved.post === undefined &&
+  !isMention(message) &&
+  Option.isNone(tx.get("os/post-mentions", keyOf(saved.send))) &&
+  (Equal.equals(saved.requester, requester) ||
+    (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester))));
 type Visible = Pick<Saved, "send" | "to" | "decision">;
 const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
@@ -673,14 +680,11 @@ export function commands(
             for (const row of all) {
               const record = evidence(tx, row);
               const { saved } = record;
-              const mine = permitted(saved, requester);
+              const mine = permitted(tx, record, requester);
               // A failed first lookup has no room. Only the verified project senders may see it.
               // Never borrow the read permission of a later registration.
               const original = saved.to.room;
               if (
-                saved.post !== undefined ||
-                isMention(record.message) ||
-                Option.isSome(tx.get("os/post-mentions", row.id)) ||
                 saved.project !== project ||
                 !mine ||
                 (original !== undefined && Result.isFailure(gate.check(original, "read")))
