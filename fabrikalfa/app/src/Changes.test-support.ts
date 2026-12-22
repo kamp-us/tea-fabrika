@@ -76,7 +76,7 @@ interface Meets {
   readonly write: <A, E, R>(
     what: "commit" | "open",
     effect: Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | Errors.HostUnavailable, R>;
+  ) => Effect.Effect<A, E | Errors.HostUnavailable | Errors.HostRefused, R>;
 }
 
 /** The local change host over one repository and one SQLite database. */
@@ -132,6 +132,7 @@ export const changeHost = Effect.fnUntraced(function* (
       Effect.map(patchSets.read(change.id), (sets) => ({
         number: change.id.number,
         title: change.title,
+        description: change.description,
         sets: Option.getOrThrow(sets).map(({ number, commit }) => ({ number, commit })),
       })),
     );

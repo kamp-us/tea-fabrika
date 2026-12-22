@@ -57,7 +57,9 @@ const seeder = new Commit.Signature({
 });
 const unavailable = new Errors.HostUnavailable({ cause: Redacted.make("private") });
 const poll = Duration.millis(20);
-type Down = "none" | "read" | "commit" | "open";
+const denied = new Errors.HostRefused({ reason: "denied", cause: Redacted.make("private") });
+/** Which host call goes wrong. An `opened` one opens the change, and its answer is lost. */
+type Down = "none" | "read" | "commit" | "open" | "opened" | "denied";
 
 /** One project file and one local host over memory Git. The host stays while runners come and go. */
 const scene = Effect.gen(function* () {
@@ -106,14 +108,15 @@ const scene = Effect.gen(function* () {
     });
   const host = yield* changeHost(git, fromNodeSqlite(yield* database(":memory:")), {
     read: Effect.andThen(wait("read"), meet("read")),
-    write: (what, effect) =>
-      Effect.andThen(
-        Effect.andThen(wait(what), meet(what)),
-        Effect.suspend(() => {
-          writes++;
-          return effect;
-        }),
-      ),
+    write: Effect.fnUntraced(function* (what, effect) {
+      yield* wait(what);
+      yield* meet(what);
+      if (what === "open" && down === "denied") return yield* denied;
+      writes++;
+      const answer = yield* effect;
+      if (what === "open") yield* meet("opened");
+      return answer;
+    }),
   });
   const installation = yield* prepare(dir + "/project.db", yield* pack, true, poll);
   return {
@@ -223,7 +226,7 @@ it.effect.prop(
               ...askerOf(1),
               base: f.root,
               title: "title",
-              description: "",
+              description: "why",
               commits: proposed,
             },
           });
@@ -252,6 +255,7 @@ it.effect.prop(
           expect(made.map(({ message }) => message)).toEqual(messages(proposed));
           const head = made.at(-1)!.id;
           const [change] = yield* f.changesOf(branch);
+          expect(change).toMatchObject({ title: "title", description: "why" });
           const receipt = { repository, change: change!.number, account };
           wanted.push(
             stamped(a, "pushed", {
@@ -336,6 +340,91 @@ it.effect.prop(
     ),
   depth,
 );
+
+/** A commit message whose first line with words is `title`: blank lines before it, spaces around it and a body after it change nothing. */
+const titled = Arbitrary.all({
+  blank: Arbitrary.array(Arbitrary.schema(Schema.Literals(["", " ", "\t", "\r"])), {
+    maxLength: 3,
+  }),
+  around: Arbitrary.schema(Schema.Literals(["", " ", "  "])),
+  words: Arbitrary.array(Arbitrary.schema(word), { minLength: 1, maxLength: 3 }),
+  end: Arbitrary.schema(Schema.Literals(["", "\n", "\r\n\r\nWhy it changed.\n"])),
+}).pipe(
+  Arbitrary.map(({ blank, around, words, end }) => {
+    const title = words.join(" ");
+    return { title, message: [...blank, around + title + around].join("\n") + end };
+  }),
+);
+
+// https://github.com/kamp-us/tea-fabrika/issues/3828#issuecomment-7936475577: what a `propose` leaves out is filled from what was saved of it.
+for (const [what, cuts] of [
+  ["commits", ["read", "commit", "open", "opened"]],
+  ["no commits", ["read", "open", "opened"]],
+] as const)
+  it.effect.prop(
+    `A1 a propose with no title and no description, cut and resumed, makes one change with the title its request gives and an empty description (${what})`,
+    {
+      first: chain,
+      top: titled,
+      job: Arbitrary.schema(word),
+      cut: Arbitrary.schema(Schema.Literals(cuts)),
+    },
+    ({ first, top, job, cut }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const branch = "fabrikalfa/" + job;
+        const asker = { job, turn: "turn" };
+        const proposed = commitsOf("first", first).map((commit, k) =>
+          k ? commit : { ...commit, message: top.message },
+        );
+        const whole = { ...asker, base: f.root, commits: proposed };
+        const before = what === "commits" ? 0 : 1;
+        const target = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller");
+            const { to, target } = yield* app.start("one", branch);
+            const send = Effect.fnUntraced(function* (id: string, data: Schema.Json) {
+              const answer = yield* app.submit(to, id, { _tag: "propose", data });
+              expect(answer._tag).toBe("accepted");
+            });
+            let data: Schema.Json = whole;
+            // Only a publish that stopped halfway leaves a branch to open a change on with no commits.
+            if (what === "no commits") {
+              f.fail("denied");
+              yield* send("halfway", whole);
+              const [{ event } = { event: undefined }] = yield* app.events(target, 1);
+              const head = (yield* f.historyOf(branch, f.root)).at(-1)!.id;
+              expect(event).toMatchObject({ name: "refused", data: { why: "host", head } });
+              expect(yield* f.changesOf(branch)).toEqual([]);
+              data = { ...asker, base: head, commits: [] };
+            }
+            f.fail(cut);
+            yield* send("d1", data);
+            yield* f.met;
+            expect(yield* app.events(target, before)).toHaveLength(before);
+            return target;
+          }),
+        );
+        f.fail("none");
+        const app = yield* f.open("caller");
+        const event = (yield* app.events(target, before + 1))[before]?.event;
+        const made = yield* f.historyOf(branch, f.root);
+        expect(made.map(({ message }) => message)).toEqual(messages(proposed));
+        const changes = yield* f.changesOf(branch);
+        expect(changes.map(({ title, description }) => ({ title, description }))).toEqual([
+          { title: what === "commits" ? top.title : branch, description: "" },
+        ]);
+        expect(event).toMatchObject({
+          name: "pushed",
+          data: { ...asker, request: "d1", change: changes[0]!.number, commit: made.at(-1)!.id },
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
 
 for (const at of ["first commit", "later commit", "open"] as const)
   it.effect.prop(

@@ -416,9 +416,11 @@ it.effect.prop(
 // C9. https://github.com/kamp-us/tea-fabrika/issues/3481#issuecomment-7473966737 gives the shape in prose, not as code:
 // `propose(base, commits)`, each commit "a message and an edit (path to new bytes, or `"absent"`)". Bytes travel as base64 text, since the
 // message is JSON. https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149 adds `push { commits }`.
-// Plants: the `{ path, content }[]` edit; an edit of base64 text alone, which knows no `"absent"`.
+// Neither names a title or a description, so both may be left out. No list here is given a type, since no caller needs one.
+// Plants: the `{ path, content }[]` edit; an edit of base64 text alone, which knows no `"absent"`; a push that wants a non-empty list by
+// its type; a title, and a description, that must be there.
 it.effect(
-  "C9 scenario: the request the decision describes, written inline or from values made first with no type named, is taken and reaches `Publish` as it was sent",
+  "C9 scenario: the request the decision describes, written inline, from lists made first or from lists a function returned, with a title and a description or without, is taken and reaches `Publish` as it was sent",
   () =>
     Effect.gen(function* () {
       const inline = yield* lab;
@@ -449,9 +451,20 @@ it.effect(
       const data = { ...J1, base: BASE, title: "Brew tea", description: "", commits };
       yield* apart.life([Program.deliver({ _tag: "propose", data }, { id: id("d1") })]);
 
-      for (const { calls, life } of [inline, apart]) {
+      const returned = yield* lab;
+      const chosen = () => [first, second];
+      const decided = { ...J1, base: BASE, commits: chosen() };
+      yield* returned.life([Program.deliver({ _tag: "propose", data: decided }, { id: id("d1") })]);
+
+      for (const [{ calls, life }, sent] of [
+        [inline, data],
+        [apart, data],
+        [returned, decided],
+      ] as const) {
         const handed = calls.splice(0);
-        expect(handed.map(({ message }) => message)).toStrictEqual([{ _tag: "propose", data }]);
+        expect(handed.map(({ message }) => message)).toStrictEqual([
+          { _tag: "propose", data: sent },
+        ]);
         const settled = {
           request: id("d1"),
           answer: {
@@ -487,12 +500,12 @@ it.effect(
       ]);
       const more = { ...J1, parent: "c1" };
       yield* apart.life([
-        Program.deliver(
-          { _tag: "push", data: { ...more, commits: [first, second] } },
-          { id: id("d2") },
-        ),
+        Program.deliver({ _tag: "push", data: { ...more, commits } }, { id: id("d2") }),
       ]);
-      for (const { calls } of [inline, apart])
+      yield* returned.life([
+        Program.deliver({ _tag: "push", data: { ...more, commits: chosen() } }, { id: id("d2") }),
+      ]);
+      for (const { calls } of [inline, apart, returned])
         expect(calls.map(({ message }) => message)).toStrictEqual([
           { _tag: "push", data: { ...more, commits } },
         ]);
