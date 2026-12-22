@@ -62,8 +62,12 @@ const world = Effect.fnUntraced(function* ({ id, order }: Draw) {
     Effect.provideService(SendDoor, SendDoor.bound(project, place, [f.human.who])),
     Effect.map((sent) => sent.map(({ outcome }) => outcome?._tag)),
   );
-  /** The job ended once on this version, and neither its process nor the project adds to that. */
-  const over = Effect.fnUntraced(function* (on: string, action: JobRequest["action"], ran = on) {
+  /** The job ended once on this version, and neither its process nor the project adds to that. `ran` is null when either may have run last. */
+  const over = Effect.fnUntraced(function* (
+    on: string,
+    action: JobRequest["action"],
+    ran: string | null = on,
+  ) {
     yield* until(has("released"));
     const all = yield* rows;
     const types = all.map((row) => row.type);
@@ -79,7 +83,7 @@ const world = Effect.fnUntraced(function* ({ id, order }: Draw) {
     expect(after.filter((row) => row.type === "exited" || row.type === "ended")).toHaveLength(1);
     // What a life writes about its end names the version it ran.
     for (const { metadata } of after)
-      if (metadata.build && row(metadata.build).registration === change.registration)
+      if (ran && metadata.build && row(metadata.build).registration === change.registration)
         expect(row(metadata.build).version).toBe(ran);
     const effective = yield* f.ledger.transaction((tx) => {
       const { original, effective } = Result.getOrThrow(
@@ -121,7 +125,7 @@ const states = {
   "a pause and a message waiting": { switches: false, held: true, message: true },
 } as const;
 
-// Plants: let a switch ignore the stop that is saved; compare the ended job with the version it first started with.
+// Plants: compare the job a question names, or the one a saved ending names, with the version it first started with.
 for (const [state, { switches, held, message }] of Object.entries(states))
   for (const action of actions)
     for (const first of ["the switch", action] as const)
@@ -206,6 +210,78 @@ for (const [state, { switches, held, message }] of Object.entries(states))
           ),
         depth,
       );
+
+// Plant: let a switch write what it chose without reading the job again.
+for (const action of actions)
+  it.effect.prop(
+    `U9 property: ${action} saved after any step of a switch leaves one answer: the switch is saved before it, or refused`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const answers = yield* Effect.forEach([1, 2, 3], (step) =>
+          Effect.gen(function* () {
+            const w = yield* world(draw);
+            const reached = yield* Deferred.make<void>();
+            const ended = yield* Deferred.make<void>();
+            let left = step;
+            w.state.ack = Effect.suspend(() =>
+              --left === 0
+                ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(ended))
+                : Effect.void,
+            );
+            const asked = yield* Effect.forkChild(w.project().changeService(w.change), {
+              startImmediately: true,
+            });
+            yield* Deferred.await(reached);
+            expect((yield* w.end(action))._tag).toBe("ending");
+            yield* quiet;
+            yield* Deferred.succeed(ended, undefined);
+            yield* TestClock.adjust("1 minute");
+            const { _tag } = yield* Fiber.join(asked);
+            const chose = _tag === "selected";
+            const rows = yield* w.over(
+              chose ? w.change.to : w.change.from,
+              action,
+              chose ? null : w.change.from,
+            );
+            expect(rows.filter((r) => r.type === "selected")).toHaveLength(chose ? 1 : 0);
+            expect((yield* w.project().changeService(w.change))._tag).toBe(_tag);
+            yield* w.reopen();
+            yield* quiet;
+            expect(yield* w.rows).toEqual(rows);
+            return _tag;
+          }).pipe(Effect.scoped),
+        );
+        // It asks who runs, reads what is saved, then writes what it chose.
+        expect(answers).toEqual(["refused", "refused", "selected"]);
+      }),
+    depth,
+  );
+
+// Plant: let the switch wait on after the life it was asked of has ended.
+it.effect.prop(
+  "U9 property: a kill and a pause after a stop change neither the end of the job nor the answer of the switch that waits",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const entered = yield* Deferred.make<void>();
+      w.hooks.before = Effect.andThen(Deferred.succeed(entered, undefined), Effect.never);
+      yield* w.addressed(w.change.id, draw.word, "work");
+      yield* Deferred.await(entered);
+      const asked = yield* Effect.forkChild(w.project().changeService(w.change), {
+        startImmediately: true,
+      });
+      expect((yield* w.end("stop"))._tag).toBe("ending");
+      expect((yield* w.hold("pause"))._tag).toBe("refused");
+      expect((yield* w.end("kill", "again"))._tag).not.toBe("accepted");
+      yield* TestClock.adjust("1 minute");
+      yield* w.over(w.change.from, "stop");
+      expect((yield* Fiber.join(asked))._tag).toBe("refused");
+      expect(yield* w.outcomes).toEqual(["interrupted"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 // Plant: drop a switch that waits for the paused message, or let it pass that message.
 it.effect.prop(
@@ -320,7 +396,7 @@ const waiting = [
   "summon sync_tickets with { provider: @board } as mine",
 ].join("\n");
 
-// Plant: leave the wait's timers running after the job ended.
+// Plant: open the project without its saved stops.
 for (const action of actions)
   it.effect.prop(
     `U9 property: ${action} ends a job that waits for its service's version, once, and its deadline does nothing later`,
