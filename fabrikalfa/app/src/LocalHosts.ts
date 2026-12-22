@@ -18,7 +18,7 @@ import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { checkHosts, readRows } from "./LocalSettings.ts";
+import { checkHosts, readRows, refuse } from "./LocalSettings.ts";
 import { serveQueue } from "./QueueProcess.ts";
 
 /** Where one project's local hosts are. The three processes get the same one. */
@@ -104,9 +104,24 @@ export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: 
   });
 }, Effect.scoped);
 
+/** Holds the queue of a code host file for as long as this process lives. The system lets go of it when the process dies. */
+const onlyQueue = Effect.fnUntraced(function* (place: Place) {
+  const db = yield* Effect.acquireRelease(
+    // One that was just killed may take a moment to be gone.
+    Effect.sync(() => new DatabaseSync(place.changes + ".queue", { timeout: 5_000 })),
+    (lock) => Effect.sync(() => lock.close()),
+  );
+  yield* Effect.try({
+    try: () => db.exec("BEGIN EXCLUSIVE"),
+    catch: () =>
+      refuse("Another queue process runs for this project. Stop it before you start this one."),
+  });
+});
+
 /** Copies finished builds to the code host as checks and merges its queue, until it is stopped. */
 export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {
   const rows = yield* readRows(place.settings);
+  yield* onlyQueue(place);
   const history = yield* Builds.history({ database: yield* open(place.builds) });
   const { context, poll } = yield* changeHost(place, yield* repositoryAt(place));
   return yield* serveQueue({ repository: place.repository, rows, history, poll }).pipe(

@@ -16,7 +16,7 @@ const powers = [file, "fabrikalfa/app/.fabrikalfa/**"] as const;
 class HostsRefused extends Schema.TaggedError<HostsRefused>()("HostsRefused", {
   message: Schema.String,
 }) {}
-const refuse = (message: string) => new HostsRefused({ message });
+export const refuse = (message: string) => new HostsRefused({ message });
 
 type Commands = ReadonlyMap<Build.JobName, Arr.NonEmptyReadonlyArray<string>>;
 /** What the three processes must agree on. */

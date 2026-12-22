@@ -10,7 +10,7 @@ import type { History } from "@kalfa/ci/local";
 import { Check, CodeHost, Read, RefRule, type RepositoryPath } from "@kalfa/codehost";
 import { Queue, RefRules } from "@kalfa/codehost/local";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { type Duration, Effect, Match, Option, Result, Schema } from "effect";
+import { type Duration, Effect, Match, Option, Schedule, Schema } from "effect";
 
 import { checkCommands, type ProjectRows } from "./LocalSettings.ts";
 
@@ -34,7 +34,10 @@ interface Options {
   readonly poll: Duration.Duration;
 }
 
-/** One turn: copy what is new, then merge at most one change. Any failure ends it before the merge. */
+/**
+ * One turn: copy until the build host has nothing new, then merge at most one change. Any failure ends it before the merge. The look that
+ * finds nothing new comes right before the merge, so only a build told in that last instant can be missed.
+ */
 const turns = Effect.fnUntraced(function* ({ repository, rows, history }: Options) {
   const host = yield* CodeHost.CodeHost;
   const queue = yield* Queue;
@@ -56,8 +59,9 @@ const turns = Effect.fnUntraced(function* ({ repository, rows, history }: Option
         Effect.provideService(CodeHost.PostCheckWriter, writer),
       );
   });
-  return Effect.fn("fabrikalfa.queue.turn")(function* () {
-    const found = yield* history.after(position);
+  const copyAll = Effect.fnUntraced(function* (
+    found: Effect.Success<ReturnType<History["after"]>>,
+  ) {
     const touched = new Set<CommitId>();
     for (const { request, state } of found) {
       const { build, commit, jobs } = request;
@@ -84,38 +88,58 @@ const turns = Effect.fnUntraced(function* ({ repository, rows, history }: Option
       );
     }
     position = found.at(-1)?.position ?? position;
-    return yield* queue.merge(repository);
+  });
+  return Effect.fn("fabrikalfa.queue.turn")(function* () {
+    for (;;) {
+      const found = yield* history.after(position);
+      if (found.length === 0) return yield* queue.merge(repository);
+      yield* copyAll(found);
+    }
   });
 });
 
-/** Puts the file's rules in place, then copies and merges until it is stopped. */
+/** Puts the file's rules in place, then copies and merges until it is stopped. Only a host that disagrees with the file ends it. */
 export const serveQueue = Effect.fn("fabrikalfa.queue.serve")(function* (options: Options) {
   const { repository, rows, history, poll } = options;
   const rules = yield* RefRules;
-  let runs = yield* history.commands;
+  let trouble: string | undefined;
+  /** Does the step until it works, and says each new trouble once. */
+  const again = <A, E extends { readonly _tag: string }, R>(step: Effect.Effect<A, E, R>) =>
+    step.pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          trouble = undefined;
+        }),
+      ),
+      Effect.tapError(({ _tag }) => {
+        if (_tag === trouble) return Effect.void;
+        trouble = _tag;
+        // The tag alone: an error may hold text of a file or of Git.
+        return Effect.logWarning(`The queue hit an error and will try again: ${_tag}.`);
+      }),
+      Effect.retry(Schedule.spaced(poll)),
+    );
+  let runs = yield* again(history.commands);
   if (Option.isNone(runs))
     yield* Effect.logInfo("The queue waits for the build host, which has not started yet.");
   while (Option.isNone(runs)) {
     yield* Effect.sleep(poll);
-    runs = yield* history.commands;
+    runs = yield* again(history.commands);
   }
   yield* checkCommands(rows, runs.value);
   for (const [branch, rule] of rows.rules)
-    if (!Option.exists(yield* rules.read(repository, branch), (old) => isRule(old, rule)))
-      yield* rules.set(repository, branch, rule);
+    yield* again(
+      Effect.gen(function* () {
+        if (!Option.exists(yield* rules.read(repository, branch), (old) => isRule(old, rule)))
+          yield* rules.set(repository, branch, rule);
+      }),
+    );
 
   const turn = yield* turns(options);
-  let trouble: string | undefined;
   return yield* Effect.forever(
     Effect.gen(function* () {
-      const merged = yield* Effect.result(turn());
-      const failed = Result.isFailure(merged) ? merged.failure._tag : undefined;
-      if (failed !== undefined && failed !== trouble)
-        // The tag alone: an error may hold text of a file or of Git.
-        yield* Effect.logWarning(`The queue hit an error and will try again: ${failed}.`);
-      trouble = failed;
       // After a merge the next entry may be ready at once.
-      if (Result.isFailure(merged) || Option.isNone(merged.success)) yield* Effect.sleep(poll);
+      if (Option.isNone(yield* again(turn()))) yield* Effect.sleep(poll);
     }),
   );
 });
