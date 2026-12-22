@@ -279,12 +279,11 @@ it("L12 two checkouts at two paths build the same bytes, which name neither path
   const files = listed.stdout.split("\0").filter((file) => file && existsSync(join(root, file)));
   for (const file of files)
     await cp(join(root, file), join(copy, file), { recursive: true, verbatimSymlinks: true });
-  // Its own packages too, since a link back would name the first checkout. Hard links are quick, where they work.
+  // Its own packages too, since a link back would name the first checkout. Copies, never hard links: a link changes the
+  // time that the other laws' installed code is checked by.
   for (const file of files.filter((name) => basename(name) === "package.json")) {
     const [from, to] = [root, copy].map((base) => join(base, dirname(file), "node_modules"));
-    if (!existsSync(from!) || spawnSync("cp", ["-al", from!, to!]).status === 0) continue;
-    await rm(to!, { recursive: true, force: true });
-    await cp(from!, to!, { recursive: true, verbatimSymlinks: true });
+    if (existsSync(from!)) expect(spawnSync("cp", ["-a", from!, to!]).status).toBe(0);
   }
   const output = join(temp, "again");
   await build(join(copy, "kalfa/os"), output);
