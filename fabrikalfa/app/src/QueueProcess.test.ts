@@ -343,7 +343,7 @@ it.effect.prop(
       for (const row of [at(1, "running", 1), at(1, "passed", 1)]) w.tell(row);
       w.take();
       let told = -1;
-      const then = (nth: number) => {
+      const alongside = (nth: number) => {
         // A build of another commit keeps the turn copying.
         if (nth === other) w.tell(at(3, "running", 2));
         if (nth !== after) return;
@@ -351,7 +351,7 @@ it.effect.prop(
         w.tell(at(2, "running"));
         if (again !== "running") w.tell(at(2, again));
       };
-      w.meet({ then });
+      w.meet({ alongside });
       if (fresh) queue = yield* w.start();
       else yield* queue.step;
       const merge = w.take().calls.indexOf("merge");
