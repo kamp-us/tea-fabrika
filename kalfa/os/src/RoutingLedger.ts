@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { HumanId, ProjectId, Sender } from "@kalfa/identity";
-import { RoomId } from "@kalfa/kernel";
+import { RoomId, ControlOutcome } from "@kalfa/kernel";
 import { EntryId, Position, Revision, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -9,8 +9,11 @@ import { Effect, Equal, Result, Schema } from "effect";
 
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
+import { operations as removal, Reply as RemovalReply } from "./Removal.ts";
 import { Query, Snapshot } from "./Requests.ts";
-import { canonical, Decision, failure, keyOf, receipt } from "./Send.ts";
+import { Query as Starts, Reply as StartsReply } from "./ScriptStarts.ts";
+import { canonical, Decision, failure, keyOf, receipt, type SendFailed } from "./Send.ts";
+import { Notice, SendResult } from "./SendResult.ts";
 import { operations, Reply as ShareReply } from "./Share.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -197,8 +200,24 @@ export const RoomOutcome = Schema.TaggedUnion({
 export type RoomOutcome = typeof RoomOutcome.Type;
 export const Operation = Schema.TaggedUnion({
   ...roomOperations,
+  prepareControl: {
+    pin: Read,
+    path: Schema.NonEmptyString,
+    prompt: Process.Id,
+    local: Program.DeliveryId,
+    entry: Schema.Literals(["prompt", "exec"]),
+    source: Schema.NonEmptyString,
+    question: Schema.optionalKey(Schema.NonEmptyString),
+    agent,
+  },
+  decideControl: { reference: EntryId, agent },
+  readControl: { reference: EntryId, agent },
+  readResult: { send: Send, agent },
+  readNotices: { pin: Read, agent },
   inspect: { ...Query.fields, agent },
+  starts: { ...Starts.fields, agent },
   ...operations,
+  ...removal,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -227,8 +246,14 @@ export const Operation = Schema.TaggedUnion({
 export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
+  StartsReply,
   ShareReply,
+  RemovalReply,
   RoomOutcome,
+  Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
+  Schema.TaggedStruct("controlReply", { reply: ControlOutcome }),
+  Schema.TaggedStruct("notices", { items: Schema.Array(Notice) }),
+  Schema.TaggedStruct("sendResult", { result: Schema.optionalKey(SendResult) }),
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
   Schema.TaggedStruct("prepared", { call: Call }),
@@ -296,6 +321,13 @@ function history(tx: Transaction, stream: Stream) {
   return entries;
 }
 
+/** What must still hold in the very transaction that saves. */
+type Check = (tx: Transaction, call: Call) => Result.Result<void, SendFailed>;
+
+/**
+ * Both the project and a laptop keep mail. Only the project's writes for a computer give `put` a check: a laptop's own
+ * Ledger holds no membership to check against.
+ */
 export function mail(ledger: Ledger["Service"]) {
   const transaction = <A>(step: Parameters<typeof ledger.transaction<A>>[0]) =>
     ledger.transaction(step).pipe(
@@ -303,8 +335,10 @@ export function mail(ledger: Ledger["Service"]) {
       Effect.catchDefect((cause) => Effect.fail(failure("unavailable", cause))),
     );
   const all = (stream: Stream) => transaction((tx) => history(tx, stream));
-  const put = (stream: Stream, proposed: Item) =>
+  const put = (stream: Stream, proposed: Item, check?: Check) =>
     transaction((tx) => {
+      const checked = check?.(tx, proposed.call);
+      if (checked && Result.isFailure(checked)) return Result.fail(checked.failure);
       const existing = history(tx, stream);
       // Choose the prompt issuer in the transaction that first records it.
       // Two connections can prepare different lines of the same prompt.

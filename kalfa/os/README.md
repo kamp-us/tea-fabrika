@@ -74,7 +74,7 @@ export HOME="$PWD"
 kalfa program fabsh --room /public
 ```
 
-Type `# hello` and press Enter to post. `/public` is the only room a new project has. The other laptop shows earlier posts when it opens the room. To get new ones, press Page Up, then `j` to join. They can take about ten seconds to appear. A post that someone else made after you opened the room and before you joined does not appear. Open the room again to see it.
+Type `# hello` and press Enter to post. `/public` is the only room a new project has. The other laptop shows earlier posts when it opens the room. To get new ones, press Page Up, then `j` to join. They appear within a second or so. At worst they take about ten seconds. A post that someone else made after you opened the room and before you joined does not appear. Open the room again to see it.
 
 A post is one line, so pasted lines become one. Ctrl-C clears the line. Ctrl-D closes the prompt when the line is empty. The receiver keeps running, and you can open several prompts in separate tabs. Each keeps its own line.
 
@@ -99,4 +99,24 @@ The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own a
 5. On A enter `revoke-self`. Give `remove.json` to the project computer. With both laptops still connected enter `apply remove.json` on the project computer. Expect `revoked`.
 6. On A enter `send r43 refused`. Expect `refused`. On the project computer `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop the project computer and run `kalfa project serve` again. Expect `ready`. On B repeat `sync` until it reports `synced`. Stop A and try `kalfa up` again. Expect refusal. Stop B and the project computer. Revocation ends this disposable exercise.
 
-[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. It also breaks, silences and slows A's link to check that `send` returns after a real reconnect and stays refused after removal. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
+## Remove a lost laptop
+
+Do this from another laptop that is connected. The lost one can be off. Each reply is still one JSON line. Its `say` holds the lines for the person.
+
+| Input          | `state`     | What it does                                                                                           |
+| -------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `computers`    | `computers` | Lists every computer that ever joined, with its number, person and date. A number is never used again. |
+| `remove 2`     | `confirm`   | Says what would leave with computer 2. Nothing changes.                                                |
+| `remove 2 yes` | `removed`   | This laptop signs the removal. The project computer checks it, then saves it. It can't be undone.      |
+
+You remove your own computers from another of your own. The person who created the project may also remove a member's. Nobody else may, and nobody removes the owner's for them ([the owner's answer](https://github.com/kamp-us/tea-fabrika/issues/4218#issuecomment-7946398959)).
+
+- `refused` changed nothing, and its line says why. `already` means nothing of it is left to take out.
+- `waiting` means this laptop can't tell yet. Type the same line again.
+- A removal takes out whatever of that computer is still in the project, also when the computer ended its own access with `revoke-self`.
+- The agents that laptop's device key let in leave with it. If that key also let in another computer that is still in, or the project computer's own key, only the lost computer's key goes and the agents stay.
+- A call still waiting for that laptop ends as `refused`, and its sender goes on. If the laptop had already taken the call but its answer never reached the project computer, the sender still reads `refused`.
+- `connected now` is kept in memory. A laptop that fell asleep can still show it until its connection ends.
+- An owner whose only laptop is lost can't use this. See [4216](https://github.com/kamp-us/tea-fabrika/issues/4216).
+
+[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. It also breaks, silences and slows A's link to check that `send` returns after a real reconnect and stays refused after removal. Then, in a second project, it removes a laptop that is off and restarts the project computer. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).

@@ -29,6 +29,7 @@ export const command = (ask: PauseRequest) => ask._tag + " @" + ask.name;
 export const lab = Effect.fnUntraced(function* (
   draw: Parameters<typeof fixture>[0],
   programs: readonly Program.Any[] = [],
+  versions: ReadonlyMap<Program.Any, string> = new Map(),
 ) {
   let mayStop: ProcessLedger.MayStop = () => Result.fail("closed");
   const f = yield* fixture(draw, [...programs, shared.program], (...args) => mayStop(...args));
@@ -59,7 +60,7 @@ export const lab = Effect.fnUntraced(function* (
     const inspect = (to: To, name = to.name) => bound.inspect(runner, root, { to, name });
     const control = (to: To, action: Action, name = to.name) =>
       act(request(to, action, "choice-" + ++serial, name));
-    const rooms = roomHost({ computer: home, programs }, runner, root, raw);
+    const rooms = roomHost({ computer: home, programs, versions }, runner, root, raw);
     const p = commands(runner, home, chain, rooms.programs, root, raw, rooms);
     const { sendDoor } = yield* f.bind(chain);
     const send = (to: To, key: string, body: Schema.Json) =>
@@ -73,7 +74,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
       );
-    return { runner, client, act, submit, stop, control, inspect, send, open };
+    return { runner, client, act, submit, stop, control, inspect, send, open, commands: p };
   });
   const api = yield* connect();
   const caller = { name: "root", pid: Process.Pid.make("root") };
@@ -82,10 +83,10 @@ export const lab = Effect.fnUntraced(function* (
     name: To["name"],
     program: Program.Any,
     room = "public",
+    version = versions.get(program),
   ) {
-    const answer = started(
-      yield* registry.start({ program, name, room, role: "flow" }, { id: name, caller, root }),
-    );
+    const spec = { program, name, room, role: "flow" as const, ...(version ? { version } : {}) };
+    const answer = started(yield* registry.start(spec, { id: name, caller, root }));
     return { name, id: answer.id, room, computer: f.computer };
   });
   const fake = Effect.fnUntraced(function* (

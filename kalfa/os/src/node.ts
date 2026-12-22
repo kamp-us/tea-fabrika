@@ -70,7 +70,15 @@ interface Installation<P extends Programs> extends Local {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer" | "inspect"
+  | "notices"
+  | "sendFrom"
+  | "scripts"
+  | "bind"
+  | "admit"
+  | "prepare"
+  | "observer"
+  | "inspect"
+  | "starts"
 > {
   readonly files: Effect.Success<ReturnType<typeof installFiles>>["files"] | undefined;
   readonly fileDoor: Effect.Success<ReturnType<typeof installFiles>>["door"] | undefined;
@@ -82,7 +90,11 @@ export interface Runner<P extends Programs> extends Omit<
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly calls:
-    | Pick<ReturnType<typeof routing>, "send" | "status" | "mount" | "door">
+    | (Pick<ReturnType<typeof routing>, "send" | "status" | "mount" | "door"> & {
+        readonly result: (
+          local: Program.DeliveryId,
+        ) => ReturnType<ReturnType<typeof commands>["result"]>;
+      })
     | undefined;
   readonly attach: (
     binding: Binding,
@@ -215,6 +227,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
+  admitted.install(Context.get(raw, Ledger));
   const build = {
     ...binding,
     ...(options.deployment ? { deployment: options.deployment } : {}),
@@ -299,20 +312,32 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           limited.messageBytes,
         ).client
     : undefined;
-  const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
-    commands(
-      runner,
-      limited,
-      senders,
-      rooms.programs,
-      root,
-      raw,
-      rooms,
-      rooms.executable,
-      posts,
-      bound,
-      personal?.select,
-    );
+  const {
+    sendFrom,
+    submit,
+    send,
+    find,
+    result,
+    lookup,
+    step,
+    follow,
+    observer,
+    fabsh,
+    scripts,
+    bind,
+  } = commands(
+    runner,
+    limited,
+    senders,
+    rooms.programs,
+    root,
+    raw,
+    rooms,
+    rooms.executable,
+    posts,
+    bound,
+    personal?.select,
+  );
   const ledger = Context.get(raw, Ledger);
   const host = Computer.guards.project(computer)
     ? yield* projectHost(
@@ -323,6 +348,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         {
           rooms,
           host: build,
+          ...(options.authority ? { authority: options.authority } : {}),
           options: options.shell ?? {},
         },
         content,
@@ -446,12 +472,19 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fileDoor: personal?.door,
     posts: posts?.(options.shell ?? {}),
     calls: calls
-      ? { send: calls.send, status: calls.status, mount: calls.mount, door: calls.door }
+      ? {
+          send: calls.send,
+          status: calls.status,
+          mount: calls.mount,
+          door: calls.door,
+          result: (local: Program.DeliveryId) => result({ issuer: root, local }),
+        }
       : undefined,
     start,
     send,
     submit,
     find,
+    result,
     lookup,
     step,
     follow,

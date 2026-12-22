@@ -12,7 +12,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { identifier, integer, from } from "./Line.test-support.ts";
+import { identifier, integer, from, gap } from "./Line.test-support.ts";
 import {
   open,
   room,
@@ -697,6 +697,49 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "F15 Tab fills the offered line and only a visible Enter submits its reference",
+  { color: from("color", "plain") },
+  ({ color }) =>
+    Effect.gen(function* () {
+      const calls: (string | undefined)[] = [];
+      const question = {
+        id: "offer",
+        line: "kill @job --yes",
+        details: ["Cannot resume."],
+      } as const;
+      const s = yield* open(
+        (source, _id, reference) =>
+          Effect.sync(() => {
+            calls.push(reference);
+            return source === question.line
+              ? ({ _tag: "local" } as const)
+              : ({ _tag: "confirmationRequired", question } as const);
+          }),
+        { canColor: color === "color" },
+      );
+      yield* s.send(type("kill @job"), enter);
+      yield* s.next;
+      yield* s.next;
+      expect(strip(yield* s.next)).toContain("Cannot resume.");
+      yield* s.send(key("tab"));
+      expect(strip(yield* s.next)).toContain("> " + question.line);
+      expect(calls).toEqual([undefined]);
+      yield* s.resize({ columns: 30, rows: 1 });
+      yield* s.next;
+      yield* s.send(enter);
+      yield* s.next;
+      yield* s.resize(large);
+      expect(strip(yield* s.next)).toContain("> " + question.line);
+      expect(calls).toEqual([undefined]);
+      yield* s.send(enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(calls).toEqual([undefined, question.id]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "M8 private mention updates replace only their own history and leave the edit alone",
   { name: identifier },
   ({ name }) =>
@@ -744,6 +787,176 @@ it.effect.prop(
           expect(yield* s.until("draft")).toContain("draft");
         }
         yield* Fiber.interrupt(s.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F18 a narrower offer forgets earlier costs in look-back",
+  { color: from("color", "plain") },
+  ({ color }) =>
+    Effect.gen(function* () {
+      const offer = (detail: string) =>
+        Effect.succeed({
+          _tag: "confirmationRequired",
+          question: { id: "offer", line: "stop @job --yes", details: [detail] },
+        } as const);
+      const s = yield* open(
+        () => offer("private-cost"),
+        { canColor: color === "color", size: large },
+        () => offer("updated"),
+      );
+      yield* s.send(type("stop @job"), enter);
+      yield* s.until("private-cost");
+      yield* s.send(key("tab"));
+      yield* s.until("updated");
+      yield* s.show({ ...notice("risk", "late-charge"), transient: true });
+      yield* s.until("late-charge");
+      yield* s.send(back);
+      const history = strip(yield* s.next);
+      expect(history).not.toContain("private-cost");
+      expect(history).not.toContain("late-charge");
+      yield* Fiber.interrupt(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 a typed answer needs a painted frame with that job's current consequences",
+  { name: identifier, gap, trailing: gap },
+  ({ name, gap, trailing }) =>
+    Effect.gen(function* () {
+      for (const action of ["stop", "kill"]) {
+        const first = { id: "a", line: action + " @first --yes", details: ["first cost"] } as const;
+        const second = {
+          id: "b",
+          line: action + " @" + name + " --yes",
+          details: ["second cost"],
+        } as const;
+        const calls: (string | undefined)[] = [];
+        const s = yield* open(
+          (_line, _id, question) =>
+            Effect.sync(() => {
+              calls.push(question);
+              return { _tag: "local" } as const;
+            }),
+          { size: large },
+          undefined,
+          Effect.succeed([first, second]),
+        );
+        const line = gap + action + gap + "@" + name + gap + "--yes" + trailing;
+        yield* s.send(type(line));
+        const frame = strip(yield* s.next);
+        yield* s.send(enter);
+        const next = strip(yield* s.next);
+        if (!frame.includes("second cost")) {
+          expect(next).toContain("second cost");
+          expect(calls).toEqual([]);
+          yield* s.send(enter);
+        }
+        yield* s.send(type(action + " @fresh --yes"), enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(calls).toEqual([second.id, undefined]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 a changed or removed selection needs a new visible answer after editing",
+  { name: identifier, gap, action: from("stop", "kill") },
+  ({ name, gap, action }) =>
+    Effect.gen(function* () {
+      for (const recovered of [true, false])
+        for (const removed of [false, true]) {
+          let changed = false;
+          const command = action + " @" + name;
+          const offer = () =>
+            ({
+              id: "one",
+              line: command + " --yes",
+              details: [changed ? "new cost" : "old cost"],
+            }) as const;
+          const answers: (string | undefined)[] = [];
+          const s = yield* open(
+            (source, _id, question) =>
+              Effect.sync(() => {
+                if (source === command)
+                  return { _tag: "confirmationRequired", question: offer() } as const;
+                answers.push(question);
+                return { _tag: "local" } as const;
+              }),
+            { size: large },
+            () =>
+              Effect.succeed({
+                _tag: "confirmationRequired",
+                ...(changed && removed ? {} : { question: offer() }),
+              }),
+            recovered ? Effect.sync(() => (changed && removed ? [] : [offer()])) : undefined,
+          );
+          if (!recovered) {
+            yield* s.send(type(command), enter);
+            yield* s.until("old cost");
+          }
+          yield* s.send(key("tab"), type(gap));
+          yield* s.until("> " + offer().line);
+          yield* s.next;
+          changed = true;
+          yield* s.send(enter);
+          const frame = strip(yield* s.next);
+          if (!removed) {
+            expect(frame).toContain("new cost");
+            expect(frame).toContain("> " + offer().line);
+            yield* s.send(enter);
+          }
+          yield* s.end;
+          yield* Fiber.join(s.fiber);
+          expect(answers).toEqual(removed ? [] : ["one"]);
+        }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 losing an offer keeps unrelated edits and blocks a partially edited answer",
+  { name: identifier, action: from("stop", "kill"), gap },
+  ({ name, action, gap }) =>
+    Effect.gen(function* () {
+      for (const same of [false, true]) {
+        const target = action + " @" + name;
+        const offer = { id: "offer", line: target + " --yes", details: ["ends"] } as const;
+        let current = true;
+        const sent: string[] = [];
+        const s = yield* open(
+          (source, _id, question) =>
+            Effect.sync(() => {
+              expect(question).toBeUndefined();
+              sent.push(source);
+              return { _tag: "local" } as const;
+            }),
+          { size: large },
+          undefined,
+          Effect.sync(() => (current ? [offer] : [])),
+        );
+        yield* s.send(key("tab"));
+        yield* s.until("> " + offer.line);
+        for (const _ of same ? "s" : " --yes") {
+          yield* s.send(key("backspace"));
+          yield* s.next;
+        }
+        const other = "2" + gap + "--yes";
+        if (!same) {
+          yield* s.send(type(other));
+          yield* s.next;
+        }
+        current = false;
+        if (same) yield* s.send(type("s"));
+        yield* s.send(enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(sent).toEqual(same ? [] : [target + other]);
       }
     }).pipe(Effect.scoped),
   depth,
@@ -874,6 +1087,47 @@ it.effect.prop(
       yield* Fiber.join(session.fiber);
       expect(session.output.map(strip).join("")).toContain("Posting in pinned");
       expect(sent).toEqual(["from /work use " + program]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 reuse of a refused answer keeps its question even when another has the same line",
+  { name: identifier, action: from("stop", "kill") },
+  ({ name, action }) =>
+    Effect.gen(function* () {
+      const line = action + " @" + name + " --yes";
+      const original = { id: "original", line, details: ["original cost"] } as const;
+      const other = { id: "other", line, details: ["other cost"] } as const;
+      for (const live of [true, false]) {
+        const answers: (string | undefined)[] = [];
+        const s = yield* open(
+          (_source, _id, question) =>
+            Effect.sync(() => {
+              answers.push(question);
+              return {
+                _tag: "refused",
+                fault: {
+                  code: "refused",
+                  range: { start: 0, end: 0 },
+                  related: [],
+                  explanation: "denied",
+                },
+              } as const;
+            }),
+          { size: large },
+          undefined,
+          Effect.sync(() => (!answers.length ? [original] : live ? [other, original] : [other])),
+        );
+        yield* s.send(key("tab"), type(" "), enter);
+        yield* s.until("denied");
+        yield* s.show({ invalidate: true });
+        yield* s.until("other cost");
+        yield* s.send(back, key("up"), type("r"), enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(answers).toEqual(live ? [original.id, original.id] : [original.id]);
+      }
     }).pipe(Effect.scoped),
   depth,
 );

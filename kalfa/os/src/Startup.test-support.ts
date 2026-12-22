@@ -7,6 +7,8 @@ import { Context, Effect, Layer, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
+import { approvals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
@@ -26,7 +28,15 @@ export const contract = {
   answer: Schema.Int,
   events: {},
 };
-class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
+const part = <const N extends string>(operation: N) => ({ ...contract, operation });
+/** The optional members of `Watch`, each an operation of its own. */
+export const parts = { peek: part("peek"), poke: part("poke"), prune: part("prune") };
+export class Watch extends Context.Service<
+  Watch,
+  Program.Provider<typeof contract> & {
+    readonly [K in keyof typeof parts]?: Program.Provider<(typeof parts)[K]>;
+  }
+>()("test/Watch") {}
 const other = { ...contract, role: "other" };
 class Other extends Context.Service<Other, Program.Provider<typeof other>>()("test/Other") {}
 export const flow = Program.make("shared-flow").pipe(
@@ -65,6 +75,8 @@ export const joined = Effect.fnUntraced(function* (
   const raw = yield* Layer.build(
     Memory.layer(defaults, admission.list).pipe(Layer.provide(admission.layer)),
   );
+  // A saved stop or kill goes in through this check.
+  admission.install(Context.get(raw, Ledger));
   yield* copy(source, Context.get(raw, Ledger));
   return raw;
 });
@@ -114,7 +126,7 @@ export const lab = Effect.fnUntraced(function* (
   });
   const tracker = (key: string) => {
     const needs = [
-      { service: Watch, contract },
+      { service: Watch, contract, optional: parts },
       ...(mode === "siblings" ? [{ service: Other, contract: other }] : []),
     ];
     const sync = Program.make(key, { ...common, needs: reverse ? needs.reverse() : needs });
@@ -368,7 +380,29 @@ export const lab = Effect.fnUntraced(function* (
         : undefined,
   });
   const open = openStartup.pipe(Effect.provideService(StartupHost, host));
-  return { host, open, ledger, root, project, calls, state, denied, raw, member, revoke };
+  /** Its owner, with every right in the rooms a start file starts programs from, and what they may ask from a prompt. */
+  const controller = Effect.gen(function* () {
+    for (const room of ["etc", "packs"]) yield* f.setup(room);
+    yield* copy(f.ledger, ledger);
+    const chain = [f.host] as const;
+    const { runner } = yield* stamped(raw, chain);
+    const bound = yield* controls({ project, place: computer.place }, chain, approvals().authority);
+    return { runner, submit: bound.forRunner(runner, root) };
+  });
+  return {
+    host,
+    open,
+    ledger,
+    root,
+    project,
+    calls,
+    state,
+    denied,
+    raw,
+    member,
+    revoke,
+    controller,
+  };
 });
 export const stop = (
   p: Effect.Success<typeof openStartup>,

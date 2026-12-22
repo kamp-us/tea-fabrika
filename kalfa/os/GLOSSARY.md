@@ -81,6 +81,12 @@ typed line, by the script for its step. Only a program that declares the input `
 Nobody stands behind a line of the **start file**, so none is sent there.
 _Avoid_: wake (the program glossary's own word), init, activation
 
+**Wake**:
+The hint the project sends a computer when a **room** its person has joined gets a post. It names the room and nothing
+else. Each open prompt there reads the room again, with its **access** checked then. A lost wake is caught by the
+prompt's own look every ten seconds, or at once when the computer's connection comes back.
+_Avoid_: notification, push, event, ping
+
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
 _Avoid_: deployment policy, external installer
@@ -179,6 +185,17 @@ A **user**'s **room** under `/users`, written `~` by its owner. The user's agent
 computers is a **mount** in it, at `computers/<computer>`.
 _Avoid_: profile (a `profile.fab` is a file in it), user folder
 
+**Computer number**:
+A computer's place in the project's own list of every computer that joined, counted from 1. It never changes, and
+no later computer takes it.
+_Avoid_: computer name, index, position in the tree
+
+**Remove a computer**:
+To end a computer's access from another computer. It takes out the device key that let it in, with the agents that key
+let in. When that key also let in another computer that still works, or the project computer's own key, only the removed
+computer's key goes. It can't be undone: the person adds a new one.
+_Avoid_: disconnect, sign out, delete; revoke yourself (`revoke-self`, a computer that ends its own access)
+
 **Mount**:
 A computer's own tree, shown as a **room** in the tree of the computer it is in. What is in it stays where it was.
 _Avoid_: copy, sync, share, link
@@ -225,6 +242,14 @@ _Avoid_: name (a room's name is part of its path), title, topic
 **Child room**:
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
+
+**Confirmation**:
+The caller's choice about one action on an exact job and its observed effects.
+_Avoid_: permission, script answer
+
+**Send outcome**:
+What happened to a previously accepted input.
+_Avoid_: receipt, exit reason
 
 **Recovery deadline**:
 The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in

@@ -204,6 +204,8 @@ export class History {
       const { name, id, pid } = this.self;
       if (body._tag === "noproc") continue;
       if (body._tag === "exit") {
+        // The installed consumer joins this signal to the same final operation.
+        if (!this.hosted && source.metadata.jobEnding !== undefined) continue;
         if (
           body.pid === pid &&
           body.process === name &&

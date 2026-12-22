@@ -14,10 +14,10 @@ import * as Memory from "@kalfa/identity/memory";
 import { EntryId, type Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
-import { Binding, type ProjectHost } from "./Gateway.ts";
+import type { ProjectHost } from "./Gateway.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, failed, storage, strict } from "./ProjectFile.ts";
-import { Call } from "./RoutingLedger.ts";
+import { Binding, Call } from "./RoutingLedger.ts";
 
 const a = HumanId.make("a");
 const b = HumanId.make("b");
