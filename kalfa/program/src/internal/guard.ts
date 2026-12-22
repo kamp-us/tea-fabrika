@@ -23,7 +23,9 @@ export interface Guard {
   readonly timer: (origin: Effect.Effect<Metadata | "init" | undefined>) => Effect.Effect<Metadata>;
   readonly parked: Effect.Effect<void>;
   /** Save one new life before it runs anything, or refuse it once the job's end is decided. */
-  readonly begin?: (pid: Pid) => Effect.Effect<boolean>;
+  readonly begin: (pid: Pid) => Effect.Effect<boolean>;
+  /** Whether the job's end is decided, read once. A failed read answers no, so the caller keeps its own failure. */
+  readonly ending: Effect.Effect<boolean>;
   readonly reply?: (message: Parameters<Guard["input"]>[0]) => Effect.Effect<boolean>;
   readonly input: (
     message: {

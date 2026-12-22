@@ -347,8 +347,21 @@ export function guardFor(
           Result.getOrThrow(tx.append(lives, EntryId.make(pid), { type: "admitted", body }));
           return true;
         })
-        .pipe(checked);
-    return { owner: job, begin, timer, input, reply, handoff, retry, parked };
+        .pipe(
+          // An outage passes by itself. Anything else holds the job back, so say it.
+          Effect.tapDefect((defect) => ErrorReporter.report(Cause.die(defect))),
+          checked,
+        );
+    const ending: Guard["ending"] = ledger
+      .transaction((tx) => {
+        const { holder, life } = registration(tx, job);
+        return holder?.id === job.id && life.stopping !== undefined;
+      })
+      .pipe(
+        Effect.orElseSucceed(() => false),
+        Effect.catchDefect(() => Effect.succeed(false)),
+      );
+    return { owner: job, begin, ending, timer, input, reply, handoff, retry, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
     job,
@@ -397,14 +410,19 @@ export function guardFor(
       const retry = (defect: unknown) =>
         Effect.andThen(ErrorReporter.report(Cause.die(defect)), Effect.sleep(recheck));
       return yield* Effect.gen(function* () {
-        const { work, revision } = yield* ledger.transaction((tx) => ({
-          work: pending(tx).map(({ choice }) => ({
-            start: registration(tx, choice.target).original!,
-            operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
-            action: choice.claim.request.action,
-          })),
-          revision: tx.head(endings).revision,
-        }));
+        const { work, revision, broken } = yield* ledger.transaction((tx) => {
+          const broken: unknown[] = [];
+          return {
+            work: pending(tx, (cause) => broken.push(cause)).map(({ choice }) => ({
+              start: registration(tx, choice.target).original!,
+              operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
+              action: choice.claim.request.action,
+            })),
+            revision: tx.head(endings).revision,
+            broken,
+          };
+        });
+        for (const cause of broken) yield* ErrorReporter.report(Cause.die(cause));
         for (const { start, operation, action } of work) {
           yield* FiberMap.run(
             running,

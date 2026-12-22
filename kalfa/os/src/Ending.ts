@@ -235,8 +235,15 @@ export function validate(tx: Transaction, row: Entry) {
   };
 }
 
-export function pending(tx: Transaction) {
+/** Every ending with work left. `broken` hears of one that cannot be read, and the others go on. */
+export function pending(tx: Transaction, broken?: (cause: unknown) => void) {
   return Result.getOrThrow(rows(tx, endings))
-    .map((row) => validate(tx, row))
+    .flatMap((row) => {
+      if (!broken) return [validate(tx, row)];
+      const read = Result.try(() => validate(tx, row));
+      if (Result.isSuccess(read)) return [read.success];
+      broken(read.failure);
+      return [];
+    })
     .filter((e) => e.remaining.length > 0);
 }

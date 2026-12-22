@@ -229,6 +229,7 @@ function capture(copy: Copy, name: Name, id: Id) {
         : Equal.equals(owed.get(answerTo), cmd);
     const applied: Saved[] = [];
     const inputs: Array<{ input: Input; position: Position; revision: Revision }> = [];
+    const ignored = new Set<number>();
     const busy = new Set<string>();
     const handoffs = new Set<number>();
     const returning = new Set<string>();
@@ -245,6 +246,7 @@ function capture(copy: Copy, name: Name, id: Id) {
           }
         if ("msg" in record) {
           const { msg } = record;
+          if (msg._tag === "ignored") ignored.add(msg.inbox);
           if (msg._tag === "input") {
             inputs.push({ input: msg, position: row.position, revision: row.revision });
             busy.add(msg.id);
@@ -286,6 +288,7 @@ function capture(copy: Copy, name: Name, id: Id) {
       failures,
       model,
       inputs,
+      ignored,
       busy,
       handoff: handoffs.size > 0 || returning.size > 0,
     });
@@ -435,6 +438,7 @@ function project(
     View & {
       readonly turns: readonly Saved[];
       readonly inputs: readonly { input: Input; position: Position; revision: Revision }[];
+      readonly ignored: ReadonlySet<number>;
       readonly busy: ReadonlySet<string>;
       readonly handoff: boolean;
       readonly exited: boolean;
@@ -517,6 +521,7 @@ function project(
       outputs,
       turns: applied,
       inputs: result.value.inputs,
+      ignored: result.value.ignored,
       busy: result.value.busy,
       handoff: result.value.handoff,
       exited: !!exit,

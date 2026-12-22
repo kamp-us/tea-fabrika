@@ -710,7 +710,7 @@ export const makeRegistry = (
         });
         const admits = Effect.fnUntraced(function* (pid: Pid) {
           const guard = yield* Guard;
-          return guard?.begin ? yield* guard.begin(pid) : true;
+          return guard ? yield* guard.begin(pid) : true;
         });
         const hooks: Hooks = {
           ...(local ? { local } : {}),
@@ -758,10 +758,14 @@ export const makeRegistry = (
                 : facts.started(fact);
             }).pipe(
               // A decision after the admission refuses the ready fact. That is an end, not a crash.
+              // Any other failure stays as it is: waiting here would hide an outage from the open.
               Effect.catchCause((cause) =>
-                Effect.flatMap(admits(pid), (admitted) =>
-                  admitted ? Effect.failCause(cause) : halt(pid),
-                ),
+                Effect.gen(function* () {
+                  const guard = yield* Guard;
+                  return guard && (yield* guard.ending)
+                    ? yield* halt(pid)
+                    : yield* Effect.failCause(cause);
+                }),
               ),
               Effect.catch((error) => {
                 // No new pid may start while the first ready write remains unconfirmed.
