@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Exit, Schedule, Scope } from "effect";
+import { Effect, Exit, Schedule, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { guardFor } from "./Execution.ts";
@@ -13,7 +13,6 @@ import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { quiet, until } from "./StartActs.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
-import { stamped } from "./Writers.ts";
 
 type Draw = Parameters<typeof setup>[0];
 type Fields = { readonly [key: string]: string };
