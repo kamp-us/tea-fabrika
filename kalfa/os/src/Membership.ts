@@ -6,7 +6,7 @@ import {
   Revision,
   type Transaction,
 } from "@kalfa/ledger";
-import { Equal, Result, Schema } from "effect";
+import { Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { kept } from "./Kept.ts";
@@ -73,7 +73,7 @@ function decide(
 
 const membershipOf = kept(() => ({
   states: new Map<string, Membership>(),
-  seen: new Map<string, typeof Receipt.Type>(),
+  seen: new Set<string>(),
 }));
 
 /** The receipt stream orders all requests. Only actual changes consume a room revision. */
@@ -88,7 +88,7 @@ export function membership(
     (senders: Request["senders"]): Membership =>
       states.get(key(senders)) ?? { _tag: "away", revision: zero };
   const id = JSON.stringify([scope.project, scope.root, stream]);
-  const { states, seen } = membershipOf(tx, prefix, id, [stream, receipts], (state, next) => {
+  const { states } = membershipOf(tx, prefix, id, [stream, receipts], (state, next) => {
     const pending = next(stream).filter((e) => e.type === "joined" || e.type === "left");
     let index = 0;
     for (const entry of next(receipts)) {
@@ -104,7 +104,7 @@ export function membership(
         hash !== fingerprint(saved)
       )
         throw new Error("bad membership receipt");
-      state.seen.set(entry.id, { ...saved, fingerprint: hash });
+      state.seen.add(entry.id);
       if (stream !== "os/rooms/" + change.read.room) continue;
       const expected = decide(currentIn(state.states)(senders), change, () => {
         const row = pending[index++];
@@ -131,10 +131,10 @@ export function membership(
     const id = keyOf(change.send);
     if (!valid(request, scope) || stream !== "os/rooms/" + change.read.room)
       return Result.fail(failure("invalid"));
-    const prior = seen.get(id);
-    if (prior)
-      return Equal.equals(prior.request, request)
-        ? Result.succeed(prior.result)
+    const prior = Option.map(tx.get(receipts, id), ({ body }) => decode(body));
+    if (Option.isSome(prior))
+      return Equal.equals(prior.value.request, request)
+        ? Result.succeed(prior.value.result)
         : Result.fail(failure("conflict"));
     const answer = decide(current(senders), change, () =>
       Result.getOrThrow(tx.append(stream, idOf(change), event(request))),

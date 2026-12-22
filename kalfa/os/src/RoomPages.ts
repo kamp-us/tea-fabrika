@@ -4,7 +4,7 @@ import { Effect, Equal, Option, Result, Stream } from "effect";
 
 import { readersOf } from "./Access.ts";
 import { projectMentions } from "./Mentions.ts";
-import { matches, type projectRoom, type Records, removalId, unavailable } from "./PostLedger.ts";
+import { matches, type projectRoom, type Records, unavailable } from "./PostLedger.ts";
 import type { Read } from "./Read.ts";
 import {
   Membership,
@@ -62,16 +62,14 @@ export function roomPage(
       through = entry.revision;
       const key = room.occurrences.get(through);
       const post = key === undefined ? undefined : items.get(key)!.request;
+      const row = key === undefined ? undefined : room.visible.get(key);
       // What is shown must still be in the Ledger as it was when it was kept.
       if (
-        entry.type === "posted"
-          ? entry.id !== key || !post || !matches(entry, post)
-          : entry.type === "removed"
-            ? !post || entry.id !== removalId(post)
-            : key !== undefined
+        post && row
+          ? !matches(entry, post, row)
+          : entry.type === "posted" || entry.type === "removed"
       )
         return Result.fail(unavailable());
-      const row = key === undefined ? undefined : room.visible.get(key);
       const wanted =
         row && (request._tag !== "personal" || row.removed !== undefined || mine(read, row.author));
       const shown = wanted ? (entry.type === "posted" ? room.shown(key!) : row) : undefined;

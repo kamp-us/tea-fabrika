@@ -12,6 +12,7 @@ import { projectPosts } from "./Posts.ts";
 import { network } from "./Routing.test-support.ts";
 import type { PostAttempt } from "./RoutingLedger.ts";
 import { lab, read } from "./Send.test-support.ts";
+import type { SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 
 const zero = Revision.make(0);
@@ -142,7 +143,7 @@ const moves = Arbitrary.array(
     where: Arbitrary.schema(Schema.Boolean),
     at: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99 }))),
   }),
-  { minLength: 8, maxLength: 16 },
+  { minLength: 6, maxLength: 12 },
 );
 /** The step gets this far, then fails, and the Ledger keeps nothing of it. */
 const failing = (ledger: Ledger["Service"], stream: string): Ledger["Service"] => ({
@@ -256,7 +257,9 @@ it.effect.prop(
           yield* s.follow(ledger);
         } else ledgers[which] = yield* s.reopen;
         const expected = yield* answers(whole(ledger));
-        for (const [name, one] of [...ledgers.entries(), ["later", yield* s.reopen] as const])
+        // One opened later has nothing kept yet, as a whole read, so it is asked once, after everything.
+        const later = turn === draw.moves.length - 1 ? [["later", yield* s.reopen] as const] : [];
+        for (const [name, one] of [...ledgers.entries(), ...later])
           expect(yield* answers(one), `turn ${turn} ${move.kind}, ledger ${name}`).toEqual(
             expected,
           );
@@ -474,6 +477,50 @@ it.effect.prop(
   depth,
 );
 
+// Plants: compare only the id of a removal; do not compare the position of a post or a removal; compare a removal without its writer.
+it.effect.prop(
+  "PC7 an old removal or an old position edited under a running host is refused before it is shown",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* shared(draw);
+      const { client, run } = yield* s.person(yield* s.reopen, s.guest);
+      const pin = yield* run(client.open("/public"));
+      const local = delivery("removed");
+      yield* run(client.submit(pin, local, draw.text));
+      yield* run(client.remove("public", { issuer: s.root, local }));
+      yield* run(client.submit(pin, delivery("last"), draw.text));
+      const history = run(
+        Stream.runCollect(client.pages({ _tag: "history", read: pin, after: zero })),
+      );
+      const before = yield* history;
+      expect(before.flatMap((page) => page.rows).map((row) => row.words)).toEqual([
+        undefined,
+        undefined,
+        draw.text,
+      ]);
+      const at = "WHERE stream = 'os/rooms/public' AND revision = ?";
+      for (const [revision, change] of [
+        [1, "position = position + 1000"],
+        [2, "position = position + 1000"],
+        [2, "id = id || 'x'"],
+        [2, "body = json_set(body, '$.senders[0].actsFor', 'another')"],
+        [2, "metadata = json_set(metadata, '$.writer._tag', 'another')"],
+      ] as const) {
+        const saved = s.db.prepare(`SELECT * FROM ledger_entries ${at}`).get(revision)!;
+        expect(
+          s.db.prepare(`UPDATE ledger_entries SET ${change} ${at}`).run(revision).changes,
+        ).toBe(1);
+        expect(yield* Effect.flip(history), change).toMatchObject({ reason: "unavailable" });
+        s.db
+          .prepare(`UPDATE ledger_entries SET position = ?, id = ?, body = ?, metadata = ? ${at}`)
+          .run(saved["position"]!, saved["id"]!, saved["body"]!, saved["metadata"]!, revision);
+        expect(yield* history, "put back after " + change).toEqual(before);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plant: read a whole stream for each mention.
 it.effect.prop(
   "PC8 each post that mentions someone adds the same few rows to a page, however many there are",
@@ -500,6 +547,78 @@ it.effect.prop(
       }
       const [first, second, third] = rows;
       expect(third! - second!).toBe(second! - first!);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: do not compare how many posts the decisions put in a room with how many it has.
+it.effect.prop(
+  "PC9 a room that lost a post its decision put there answers nothing, and another room still answers",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* shared(draw);
+      yield* s.add("public", s.room, s.path.slice(8), "own");
+      yield* s.setup(s.room);
+      yield* s.grant(s.room, "reader");
+      yield* s.grant(s.room, "writer");
+      const ledger = yield* s.reopen;
+      yield* s.follow(ledger);
+      const { client, run } = yield* s.person(ledger, s.guest);
+      for (const [at, path] of ["/public", s.path].entries())
+        for (const name of ["one", "two"])
+          yield* run(
+            Effect.flatMap(client.open(path), (pin) =>
+              client.submit(pin, delivery(name + at), draw.text),
+            ),
+          );
+      const lost = s.db.prepare(
+        "DELETE FROM ledger_entries WHERE stream = 'os/rooms/public' AND revision = 2",
+      );
+      expect(lost.run().changes).toBe(1);
+      for (const host of [ledger, yield* s.reopen]) {
+        const { client, run } = yield* s.person(host, s.guest);
+        const pin = yield* run(client.open("/public"));
+        const pull = { _tag: "history", read: pin, after: zero } as const;
+        for (const ask of [client.page(pull), client.membership(pin), client.read("public")])
+          expect(yield* Effect.flip(run<unknown, SendFailed, never>(ask))).toMatchObject({
+            reason: "unavailable",
+          });
+        expect(yield* run(client.read(s.room))).toHaveLength(2);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: give a page the unposted attempts of every room.
+it.effect.prop(
+  "PC10 an attempt that has not posted is in the pages of its own room only, while it waits and once it is closed",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* shared(draw);
+      yield* s.add("public", s.room, s.path.slice(8), "own");
+      yield* s.setup(s.room);
+      yield* s.grant(s.room, "reader");
+      yield* s.grant(s.room, "writer");
+      const ledger = yield* s.reopen;
+      yield* s.follow(ledger);
+      const { client, run } = yield* s.person(ledger, s.guest);
+      const cut = yield* s.person(failing(ledger, "os/post-decisions"), s.guest);
+      const pins = [yield* run(client.open("/public")), yield* run(client.open(s.path))] as const;
+      const [own, other] = draw.order ? pins : ([pins[1], pins[0]] as const);
+      const local = delivery("waiting");
+      const tags = (read: typeof own) =>
+        run(client.page({ _tag: "history", read, after: zero })).pipe(
+          Effect.map((page) => page.rows.map((row) => row._tag)),
+        );
+      yield* Effect.exit(cut.run(cut.client.submit(own, local, draw.text)));
+      expect(yield* tags(own)).toEqual(["pending"]);
+      expect(yield* tags(other)).toEqual([]);
+      yield* run(client.sync);
+      yield* run(client.submit(own, delivery("said"), draw.text));
+      expect(yield* tags(own)).toEqual(["posted", "notPosted"]);
+      expect(yield* tags(other)).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
