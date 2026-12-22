@@ -1542,3 +1542,191 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+const reminder = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
+  const { f, A, a, B, b, open } = yield* network(draw);
+  const link = yield* open(a);
+  const cut = interrupt(link, "membership", draw.order);
+  let offline = false;
+  const remote = A.remote({ ...link, exchange: (op) => (offline ? cut.link : link).exchange(op) });
+  const posts = A.remote(yield* open(a)).posts;
+  const pin = yield* posts.open("/public");
+  yield* posts.change({
+    _tag: "join",
+    read: pin,
+    local: delivery("start"),
+    expected: Revision.make(0),
+    sentAt: draw.id,
+  });
+  const peer = B.remote(yield* open(b)).posts;
+  const other = yield* peer.open("/public");
+  const post = (id: string, text: string) => peer.submit(other, delivery(id), text);
+  return {
+    f,
+    remote,
+    post,
+    shell: f.p.fabsh({ remote }),
+    check: posts.unread!(pin)(),
+    disconnect: (value: boolean) => {
+      offline = value;
+    },
+  };
+});
+const back = key("pageup");
+const mark = type("M");
+
+it.effect.prop(
+  "U3 each prompt must paint all parts of the selected range and receive a deliberate mark",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, shell, post, check } = yield* reminder(draw);
+      const columns = 34 + (draw.word % 10);
+      const first = "start" + draw.id;
+      const long = "middle" + "界🌿é".repeat(30 + (draw.id % 9)) + "\x1b" + "tail";
+      const last = "last" + draw.word;
+      yield* post("one", first);
+      yield* post("two", long);
+      yield* post("three", last);
+      const tab = yield* screen(f, shell);
+      const other = yield* screen(f, shell);
+      for (const t of [tab, other]) yield* t.see(last);
+      yield* other.resize(100, 18);
+      yield* other.send(back, key("paste-start"), mark, key("paste-end"));
+      expect(yield* other.see("Joined for updates")).toContain(first);
+      yield* tab.resize(columns, 6);
+      yield* tab.send(back);
+      const history = yield* tab.see("Joined for updates");
+      expect(history).toContain("M Mark read");
+      expect(history).toContain(last);
+      expect(history).not.toContain(first);
+      expect(yield* check).toMatchObject({ unread: 3 });
+      yield* tab.send(mark);
+      yield* TestClock.adjust("100 millis");
+      expect(yield* check).toMatchObject({ unread: 3 });
+      yield* tab.send(key("up"), key("up"));
+      yield* tab.see(first);
+      yield* tab.send(key("down"));
+      const beginning = yield* tab.see("middle");
+      expect(beginning).not.toContain("tail");
+      yield* tab.send(mark);
+      yield* TestClock.adjust("100 millis");
+      expect(yield* check).toMatchObject({ unread: 3 });
+      for (let i = 0; i < 10 && !(yield* tab.latest).includes("tail"); i++)
+        yield* tab.send(type("]"));
+      expect(yield* tab.latest).toContain("tail");
+      yield* tab.send(key("down"));
+      yield* tab.see(last);
+      yield* tab.resize(0, 0);
+      yield* TestClock.adjust("100 millis");
+      yield* tab.send(mark);
+      yield* TestClock.adjust("100 millis");
+      expect(yield* check).toMatchObject({ unread: 3 });
+      yield* tab.resize(100, 12);
+      yield* tab.see("Mark read through here");
+      yield* tab.send(mark);
+      yield* tab.see("0 unread");
+      expect(yield* check).toMatchObject({ unread: 0 });
+      for (const t of [tab, other]) {
+        yield* t.end;
+        yield* Fiber.join(t.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U4 a held arrival and a second post during retry stay unread in both prompts",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, shell, post, check, disconnect } = yield* reminder(draw);
+      const chosen = "selected" + draw.id;
+      const held = "held" + draw.word;
+      yield* post("first", chosen);
+      const a = yield* screen(f, shell);
+      const b = yield* screen(f, shell);
+      for (const t of [a, b]) yield* t.see(chosen);
+      yield* a.send(back);
+      expect(yield* a.see("Joined for updates")).toContain("1 unread");
+      yield* a.send(type("A"));
+      yield* a.see("All");
+      yield* post("second", held);
+      yield* a.wake();
+      const before = yield* a.see("2 unread");
+      expect(before).not.toContain(held);
+      expect(before).toContain(chosen);
+      disconnect(true);
+      yield* a.send(mark);
+      yield* a.see("Waiting for the project");
+      expect(yield* check).toMatchObject({ unread: 2 });
+      yield* post("third", "later");
+      disconnect(false);
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* a.latest).toContain("2 unread");
+      expect(yield* a.latest).not.toContain("alerted");
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* b.latest).toContain("2 unread");
+      expect(yield* check).toMatchObject({ unread: 2 });
+      yield* a.send(key("escape"));
+      yield* a.see(held);
+      for (const t of [a, b]) {
+        yield* t.end;
+        yield* Fiber.join(t.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U8 live alerts leave the edit, cursor and selected private question intact",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, remote, post, check } = yield* reminder(draw);
+      const question = {
+        offer: "offer" + draw.word,
+        reference: "ref",
+        requester: "me",
+        agent: "scout",
+        path: "~/bin/land.fab",
+        revision: "v1",
+        session: "pending",
+        text: "original private question",
+      };
+      const shell = f.p.fabsh({
+        remote: {
+          ...remote,
+          questions: () => ({
+            read: Effect.succeed([question]),
+            answer: () => Effect.die("unexpected answer"),
+          }),
+        },
+      });
+      const tab = yield* screen(f, shell);
+      yield* tab.resize(100, 20);
+      yield* tab.send(type("# draft"), key("left"), back);
+      expect(yield* tab.see("Joined for updates")).toContain("Mentions");
+      yield* tab.send(type("A"));
+      yield* tab.see("All");
+      yield* tab.send(key("escape"));
+      yield* post("live", "outside");
+      yield* tab.wake();
+      yield* tab.see("outside");
+      yield* tab.send(type("X"));
+      expect(yield* tab.see("drafXt")).toContain("public>");
+      yield* tab.send(key("c", undefined, true), key("tab"));
+      yield* tab.see(question.text);
+      yield* post("held", "behind");
+      yield* tab.wake();
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* tab.latest).toContain(question.text);
+      expect(yield* tab.latest).not.toContain("behind");
+      yield* tab.send(key("escape"));
+      yield* tab.see("behind");
+      expect(yield* check).toMatchObject({ unread: 2 });
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
