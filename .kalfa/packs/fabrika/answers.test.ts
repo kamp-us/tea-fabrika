@@ -7,7 +7,7 @@ import { Arbitrary, Duration, Effect, Result, Schema, Stream } from "effect";
 const modules = import.meta.glob(["./*.fab.ts", "./*/*.fab.ts"]);
 const count = runsFor({ fast: 3, full: 12 });
 /** These ask an unavailable provider without an end today: https://github.com/kamp-us/tea-fabrika/issues/4327. */
-const endless = ["check_plan", "reserve", "unassign_ticket"];
+const endless = ["check_plan", "reserve", "unassign_ticket", "verify_landing"];
 
 type Run = (
   args: unknown,
