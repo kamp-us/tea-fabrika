@@ -1,9 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { type Cause, Deferred, Effect, Fiber, Option, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
+import { TestClock } from "effect/testing";
 
+import { connect } from "./Connection.ts";
+import { projectHost } from "./Gateway.ts";
+import { setup } from "./Mentions.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
-import { network } from "./Routing.test-support.ts";
+import { laptop } from "./Project.test-support.ts";
+import { network, place, wire } from "./Routing.test-support.ts";
+import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
 import { inTerminal, type Update } from "./Terminal.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -15,7 +21,7 @@ const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => 
 const enter = key("return");
 const type = (text: string) => key("", text);
 const screen = Effect.fnUntraced(function* (
-  f: Effect.Success<ReturnType<typeof network>>["f"],
+  f: Pick<Effect.Success<ReturnType<typeof network>>["f"], "run">,
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
   interactive = true,
@@ -380,6 +386,193 @@ it.effect.prop(
       yield* s.wake(update("end", true));
       yield* s.see("end");
       expect(s.log).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const connected = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<typeof setup>>) {
+  const host = yield* projectHost(
+    f.ledger,
+    f.computer,
+    f.root,
+    f.programs,
+    { rooms: f.rooms, options: f.options },
+    f.content,
+  );
+  const { home, ledger } = yield* laptop(f.member);
+  const prepared = yield* home.prepare(f.project, f.member, f.other);
+  const binding = yield* host.register(prepared);
+  const client = routing({
+    ledger,
+    computer: { project: f.project, place },
+    root: binding.issuer,
+    binding,
+    programs: [],
+    senders: [binding.sender],
+    outgoingOnly: true,
+  });
+  const open = Effect.gen(function* () {
+    const link = yield* connect(yield* wire(host), prepared, yield* home.signer(prepared));
+    const recorded = interrupt(link, "receive", false);
+    const remote = client.remote(recorded.link);
+    const s = yield* screen(f, f.p.fabsh({ remote }));
+    return { ...s, remote, sent: recorded.sent };
+  });
+  return open;
+});
+
+it.effect.prop(
+  "M8 private results refresh without a room change or a second Enter",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.add("public", f.room, f.room, "own");
+      yield* f.setup(f.room);
+      yield* f.grant(f.room, "reader");
+      yield* f.grant(f.room, "user");
+      const actor = yield* f.start("ready", f.room);
+      const open = yield* connected(f);
+      const s = yield* open;
+      const text = "case" + draw.word;
+      yield* s.send(type("# " + text + " @ready @ready @unknown"), enter);
+      yield* s.see("#   " + text);
+      yield* s.see("@unknown waiting");
+      yield* s.send(type("draft"));
+      yield* s.see("> draft");
+      expect(s.log.filter((line) => line.includes("@ready waiting"))).toHaveLength(2);
+      expect(s.log.filter((line) => line.includes("@unknown waiting"))).toHaveLength(1);
+      const post = s.sent.find((o) => o._tag === "post")!.request;
+      const recover = (i: number) => f.worker().recover(post.send, post.mentions[i]!.send);
+      yield* recover(0);
+      yield* recover(2);
+      const reads = () => s.sent.filter((op) => op._tag === "readPosts").length;
+      const before = reads();
+      yield* TestClock.adjust("11 seconds");
+      expect(reads()).toBeGreaterThan(before);
+      expect(yield* s.see("@ready received")).toContain("> draft");
+      yield* s.see("@unknown refused.");
+      expect(s.log.filter((line) => line.includes("@ready received"))).toHaveLength(1);
+      expect(
+        s.log.filter((line) => line.includes("@unknown refused. No recipient. Check the name.")),
+      ).toHaveLength(1);
+      yield* s.wake();
+      yield* s.wake();
+      expect(yield* recover(1)).toMatchObject({ _tag: "received" });
+      yield* s.wake();
+      expect(yield* s.see("@ready received")).toContain("> draft");
+      expect(s.log.filter((line) => line.includes("@ready received"))).toHaveLength(2);
+      expect(s.log.filter((line) => line.includes("#   " + text))).toHaveLength(1);
+      expect(s.log.filter((line) => line.includes("to you"))).toHaveLength(6);
+      expect(s.sent.filter((o) => o._tag === "post")).toHaveLength(1);
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+      expect(yield* read(f.ledger, actor.inbox)).toHaveLength(2);
+      yield* f.grant(f.room, "reader", f.them, "Delete");
+      yield* s.wake();
+      expect(yield* s.see("Mention 2 received")).toContain("> draft");
+      yield* s.send(key("c", undefined, true), key("d", undefined, true));
+      yield* Fiber.join(s.fiber);
+      const next = yield* open;
+      yield* next.see("@unknown refused");
+      expect(next.log.filter((line) => line.includes("@ready received"))).toHaveLength(0);
+      expect(next.log.filter((line) => line.includes("to you"))).toHaveLength(3);
+      yield* next.remote.posts.remove("public", post.send);
+      yield* next.wake();
+      yield* next.see("Mention 3 refused");
+      yield* next.end;
+      yield* Fiber.join(next.fiber);
+      const removed = yield* open;
+      yield* removed.see("Mention 3 refused");
+      expect(removed.log.join("")).not.toContain(text);
+      expect(removed.log.join("")).not.toContain("@unknown");
+      expect(removed.sent.some((o) => o._tag === "post")).toBe(false);
+      yield* removed.end;
+      yield* Fiber.join(removed.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "M8 a temporary first read after posting recovers without another submission",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, A, open } = yield* network(draw);
+      const link = yield* open(a);
+      const outage = interrupt(link, "readPosts", false);
+      const missed = yield* Deferred.make<void>();
+      let posts = 0;
+      let reads = 0;
+      const remote = A.remote({
+        ...link,
+        exchange: (op) =>
+          Effect.suspend(() => {
+            if (op._tag === "post")
+              return link.exchange(op).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    posts++;
+                  }),
+                ),
+              );
+            if (op._tag === "readPosts" && posts > 0 && ++reads === 1)
+              return Deferred.succeed(missed, undefined).pipe(
+                Effect.andThen(outage.link.exchange(op)),
+              );
+            return link.exchange(op);
+          }),
+      });
+      const s = yield* screen(f, f.p.fabsh({ remote }));
+      const text = "case" + draw.id + " @missing";
+      yield* s.send(type("# " + text), enter);
+      yield* Deferred.await(missed);
+      expect(reads).toBe(1);
+      expect(s.log).toEqual([]);
+      yield* s.send(type("draft"));
+      yield* s.see("> draft");
+      yield* TestClock.adjust("11 seconds");
+      expect(reads).toBeGreaterThan(1);
+      expect(yield* s.see("@missing waiting")).toContain("> draft");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(posts).toBe(1);
+      expect(s.log.filter((line) => line.includes("#   " + text))).toHaveLength(1);
+      expect(s.log.filter((line) => line.includes("@missing waiting"))).toHaveLength(1);
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "M8 a contributor sees only the later refusal without another room change",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      yield* f.start("ready");
+      const author = yield* f.session([f.host, f.guest]);
+      const { request } = yield* author.post("@ready @missing" + draw.text);
+      const open = yield* connected(f);
+      const s = yield* open;
+      yield* s.see("#  @ready @missing");
+      expect(s.log.filter((line) => line.includes("to you"))).toEqual([]);
+      const reads = () => s.sent.filter((op) => op._tag === "readPosts").length;
+      const before = reads();
+      yield* s.send(type("draft"));
+      yield* s.see("> draft");
+      expect(yield* f.settle(request)).toMatchObject([
+        { _tag: "received" },
+        { _tag: "refused", reason: "NoProcess" },
+      ]);
+      yield* TestClock.adjust("11 seconds");
+      expect(reads()).toBeGreaterThan(before);
+      expect(yield* s.see("@missing refused")).toContain("> draft");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(s.log.filter((line) => line.includes("to you"))).toHaveLength(1);
+      expect(s.log.filter((line) => line.includes("#  @ready @missing"))).toHaveLength(1);
+      expect(s.sent.some((op) => op._tag === "post")).toBe(false);
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );
