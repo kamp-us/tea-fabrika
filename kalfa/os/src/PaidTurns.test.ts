@@ -5,9 +5,9 @@ import { Process } from "@kalfa/program";
 import { Arbitrary, Context, Effect, Fiber, Result, Schema } from "effect";
 
 import { PaidTurns } from "./index.ts";
-import { ids, lab, draws, type Lab, uuid } from "./PaidTurns.test-support.ts";
+import { ids, lab, draws, type Lab, TEN, uuid } from "./PaidTurns.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
-import { read, wrap } from "./Send.test-support.ts";
+import { read } from "./Send.test-support.ts";
 import { service } from "./ServiceChange.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
@@ -216,7 +216,7 @@ it.effect.prop(
       for (const by of [-1, 0, 1]) {
         const f = yield* lab(draw);
         f.work.budget = (total + 1 + by) / 100;
-        // One turn that never reported, and one in other money: seen, and never a hold or a zero.
+        // One turn that never reported, and one in other money: seen, and never a zero. Two are too few to hold.
         yield* f.run(null);
         yield* f.run(draw.cents * 1000, "EUR");
         for (const part of draw.parts) yield* f.run(part / 100);
@@ -267,6 +267,7 @@ it.effect.prop(
         missing: 0,
         others: [],
         mixed: { at: 0, waits: false, totals: [] },
+        unpriced: { at: 0, count: 0, waits: false },
         open: [],
       });
       yield* f.run(null);
@@ -291,6 +292,7 @@ it.effect.prop(
         budget: { row: (yield* f.amounts)[0]!.id, amount: 20 },
         ...spent,
         mixed: { at: 0, waits: false, totals: [] },
+        unpriced: { at: expect.any(Number), count: 2, waits: false },
       };
       const show = f.on(f.turns.facts(f.job.id));
       expect(yield* show).toEqual({
@@ -356,19 +358,7 @@ it.effect.prop(
       // Nobody stands behind a job of the start file, so nobody raises it.
       const own = yield* f.begin("file");
       const deep = yield* f.begin("deep", own);
-      const identity = { _tag: "project", project: f.project, program: "root" };
-      const filed = wrap(f.runner, (tx) => ({
-        ...tx,
-        read: (stream, ...rest) => {
-          const page = tx.read(stream, ...rest);
-          if (stream !== "processes/file") return page;
-          const entries = page.entries.map((row) => ({
-            ...row,
-            metadata: { ...row.metadata, identity },
-          }));
-          return { ...page, entries };
-        },
-      }));
+      const filed = f.filed("file");
       const from = f.binding(deep);
       const mine = ids();
       const run = <A, E>(effect: Effect.Effect<A, E, Ledger>) =>
@@ -379,7 +369,7 @@ it.effect.prop(
       yield* f.end(mine);
       yield* f.cost(mine, 20);
       const third = (yield* f.amounts).at(-1)!.id;
-      const raise = { job: own.id, from: third, amount: 40, mixed: 0 };
+      const raise = { job: own.id, from: third, amount: 40, mixed: 0, missing: 0, unpriced: 0 };
       expect(yield* Effect.flip(run(f.turns.raise(f.binding(deep), raise)))).toMatchObject(
         refused("denied"),
       );
@@ -608,9 +598,9 @@ it.effect.prop(
 );
 
 // After a lost connection the computer may say null first and the amount a moment later. A null can also be the last word,
-// so nothing holds for it. Plants: count only the first report of a turn; take a missing cost for a zero.
+// so nothing holds for one: B15 holds for ten. Plants: count only the first report of a turn; take a missing cost for a zero.
 it.effect.prop(
-  "B8 turns go on, one at a time, while an earlier amount is missing and shown as missing, and none starts once it is there and spends the budget",
+  "B8 turns go on, one at a time, while fewer than ten amounts are missing and shown as missing, and none starts once it is there and spends the budget",
   {
     ...draws,
     cents,
@@ -738,7 +728,7 @@ it.effect.prop(
       expect(shown.mixed).toEqual({ at: 0, waits: false, totals: [] });
       // It comes while the person reads the question.
       yield* draw.note ? euro(500, 2) : f.cost(mine, 500, 2, "EUR");
-      const late = f.raise(40, shown.budget!.row, f.binding(), f.job.id, shown.mixed.at);
+      const late = f.raise(40, shown.budget!.row, f.binding(), f.job.id, shown);
       expect(yield* Effect.flip(late)).toMatchObject(refused("changed"));
       expect(yield* f.admit(next)).toMatchObject(wait("currency"));
       const now = yield* facts;
@@ -747,7 +737,7 @@ it.effect.prop(
         others: draw.note ? [] : [total(500)],
         mixed: { waits: true, totals: draw.note ? [total(500)] : [] },
       });
-      yield* f.raise(40, now.budget!.row, f.binding(), f.job.id, now.mixed.at);
+      yield* f.raise(40, now.budget!.row, f.binding(), f.job.id, now);
       const status = f.on(f.turns.status(next.reference));
       expect(yield* status).toEqual({ _tag: "ready" });
       expect((yield* facts).mixed.waits).toBe(false);
@@ -768,11 +758,259 @@ it.effect.prop(
         yield* f.cost(second, 1, 0, "USD", { otherCurrency: total(3) });
         const old = yield* facts;
         yield* euro(9, 5);
-        const again = f.raise(70, old.budget!.row, f.binding(), f.job.id, old.mixed.at);
+        const again = f.raise(70, old.budget!.row, f.binding(), f.job.id, old);
         expect(yield* Effect.flip(again)).toMatchObject(refused("changed"));
         yield* f.raise(70, old.budget!.row);
         expect(yield* status).toEqual({ _tag: "ready" });
       }
+    }),
+  depth,
+);
+
+/** How a turn can come to an end with no cost in dollars. */
+const silences = {
+  how: Schema.Literals(["ended", "malformed", "stuck"]),
+  silent: Arbitrary.array(Arbitrary.schema(Schema.Literals(["none", "below", "euro"])), {
+    minLength: TEN,
+    maxLength: TEN,
+  }),
+};
+type Silence = "none" | "below" | "euro";
+/** One quick turn from its request to its end, with no cost in dollars. */
+const quiet = Effect.fnUntraced(function* (
+  f: Lab,
+  silence: Silence,
+  how = "ended",
+  from = f.binding(),
+) {
+  const mine = yield* f.ask({}, from);
+  expect(yield* f.admit(mine)).toEqual(yes);
+  yield* f.end(mine, how);
+  yield* f.cost(
+    mine,
+    silence === "none" ? null : silence === "below" ? -1 : 900,
+    0,
+    silence === "euro" ? "EUR" : "USD",
+  );
+  return mine;
+});
+const last = (f: Lab) => Effect.map(f.amounts, (rows) => rows.at(-1)!.id);
+const lineOf = (answer: { readonly _tag: string; readonly line?: string }) => answer.line;
+
+// Plants: no hold; hold one turn early or late; count refused turns or known costs; count by step; count another job's turns;
+// one look for good; a look that covers nothing; show only the new ones.
+it.effect.prop(
+  "B15 ten turns with no cost hold the next one until its person looks, and each look allows ten more",
+  {
+    ...draws,
+    ...silences,
+    known: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 }))),
+    cents,
+    more: Schema.Boolean,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      f.work.budget = 60;
+      const person = f.guest.actsFor;
+      const known = draw.cents / 100;
+      const spent = "$" + (Number.isInteger(known) ? known : known.toFixed(2));
+      const until = `No further turn starts until ${person} looks and confirms the budget, or someone stops the job.`;
+      const round = Effect.gen(function* () {
+        for (const [i, silence] of draw.silent.entries()) {
+          // The scripts a job calls spend for it too.
+          yield* quiet(f, silence, draw.how, f.binding(i % 2 ? f.inner : f.step));
+          if (i !== draw.known) continue;
+          // What never started owes nothing.
+          const never = yield* f.ask();
+          expect(yield* f.admit(never)).toEqual(yes);
+          yield* f.end(never, "refused");
+        }
+      });
+      yield* f.run(known);
+      yield* round;
+      const next = yield* f.ask();
+      const held = yield* f.admit(next);
+      expect(held).toMatchObject(wait("missing"));
+      expect(lineOf(held)).toBe(
+        `10 turns reported no cost in dollars, and ${spent} of $60 is known to be spent. ${until}`,
+      );
+      expect(yield* f.on(f.turns.status(next.reference))).toEqual(held);
+      expect(yield* f.facts()).toMatchObject({
+        known,
+        missing: 10,
+        unpriced: { count: 10, waits: true },
+      });
+      // Another job has turns and a budget of its own.
+      const holder = { holder: f.work.holder };
+      f.work.holder = f.next.id;
+      yield* quiet(f, "none", "ended", f.binding(f.last));
+      Object.assign(f.work, holder);
+      const budget = draw.more ? 61 : 60;
+      yield* f.raise(budget, yield* last(f));
+      expect(yield* f.on(f.turns.status(next.reference))).toEqual({ _tag: "ready" });
+      expect(yield* f.facts()).toMatchObject({ missing: 10, unpriced: { count: 0, waits: false } });
+      yield* round;
+      const again = yield* f.admit(next);
+      expect(again).toMatchObject(wait("missing"));
+      expect(lineOf(again)).toBe(
+        `20 turns reported no cost in dollars, 10 of them since ${person} last looked, and ${spent} of $${budget} is known to be spent. ${until}`,
+      );
+      yield* f.raise(budget, yield* last(f));
+      expect(yield* f.admit(next)).toEqual(yes);
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({
+        evidence: { spend: { known, missing: 20 } },
+      });
+    }),
+  depth,
+);
+
+// Plant: leave the missing turns out of the line, though the same yes covers them.
+it.effect.prop(
+  "B15 a hold for two currencies says how many turns are missing, since one yes covers both",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      for (let i = 1; i < TEN; i++) yield* quiet(f, "none");
+      const both = yield* f.run(5);
+      yield* f.cost(both, 1, 1, "EUR");
+      const next = yield* f.ask();
+      const held = yield* f.admit(next);
+      expect(held).toMatchObject(wait("currency"));
+      expect(lineOf(held)).toBe(
+        `A turn reported its cost in two currencies. 9 more turns reported no cost in dollars. No further turn starts until ${f.guest.actsFor} looks and confirms the budget, or someone stops the job.`,
+      );
+      yield* f.raise(20, yield* last(f));
+      expect(yield* f.admit(next)).toEqual(yes);
+      yield* f.end(next);
+      yield* f.cost(next, null);
+      expect(yield* f.facts()).toMatchObject({ missing: 10, unpriced: { count: 1 } });
+    }),
+  depth,
+);
+
+// Plants: keep the turn on the count; subtract what was missing at the look from what is missing now.
+it.effect.prop(
+  "B16 a late amount takes its turn off the count and wakes the next one, and it may spend the budget",
+  {
+    ...draws,
+    ...silences,
+    which: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 }))),
+    cents,
+    over: Schema.Boolean,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      f.work.budget = 60;
+      const round = Effect.forEach(draw.silent, (silence) => quiet(f, silence, draw.how));
+      const old = (yield* round)[draw.which]!;
+      yield* f.raise(60, yield* last(f));
+      const turns = yield* round;
+      const next = yield* f.ask();
+      // An amount for a turn its person looked at is money, and frees nothing.
+      yield* f.cost(old, 1, 1);
+      const held = yield* f.admit(next);
+      expect(held).toMatchObject(wait("missing"));
+      expect(lineOf(held)).toMatch(
+        /^19 turns reported no cost in dollars, 10 of them since .+ last looked, and \$1 of \$60 is known/u,
+      );
+      if (held._tag !== "wait") return yield* Effect.die(held);
+      const woken = yield* Effect.forkChild(f.on(f.turns.changed(held.after)));
+      const amount = draw.over ? 60 : draw.cents / 100;
+      yield* f.cost(turns[draw.which]!, amount, 1);
+      yield* Fiber.join(woken);
+      expect(yield* f.facts()).toMatchObject({
+        known: 1 + amount,
+        missing: 18,
+        unpriced: { count: 9, waits: false },
+      });
+      if (draw.over) {
+        const spent = yield* f.admit(next);
+        expect(spent).toMatchObject(wait("spent"));
+        expect(lineOf(spent)).toContain("18 more turns reported no cost in dollars.");
+        yield* f.raise(100, yield* last(f));
+      }
+      expect(yield* f.admit(next)).toEqual(yes);
+    }),
+  depth,
+);
+
+// Plants: check the count alone; check the place alone; take the same yes again as a new look.
+it.effect.prop(
+  "B17 a yes covers only the missing turns its person was shown, and only once",
+  { ...draws, news: Schema.Literals(["turn", "amount", "both"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const first = yield* quiet(f, "none");
+      const turns = draw.news === "turn" ? TEN - 2 : TEN - 1;
+      for (let i = 0; i < turns; i++) yield* quiet(f, "none");
+      const shown = yield* f.facts();
+      if (draw.news !== "turn") yield* f.cost(first, 1, 1);
+      if (draw.news !== "amount") yield* quiet(f, "none");
+      const row = yield* last(f);
+      const late = f.raise(30, row, f.binding(), f.job.id, shown);
+      expect(yield* Effect.flip(late)).toMatchObject(refused("changed"));
+      expect(yield* f.amounts).toHaveLength(1);
+      if (draw.news === "amount") yield* quiet(f, "none");
+      const next = yield* f.ask();
+      expect(yield* f.admit(next)).toMatchObject(wait("missing"));
+      const now = yield* f.facts();
+      const by = f.binding();
+      yield* f.raise(20, row, by, f.job.id, now);
+      for (let i = 0; i < TEN; i++) yield* quiet(f, "none");
+      // The same yes comes again. It was counted.
+      yield* f.raise(20, row, by, f.job.id, now);
+      expect(yield* f.amounts).toHaveLength(2);
+      expect(yield* f.admit(next)).toMatchObject(wait("missing"));
+    }),
+  depth,
+);
+
+// Plant: let the payer of the turns confirm.
+it.effect.prop(
+  "B18 a job of the start file waits after ten turns with no cost, and only a late amount or a stop ends that",
+  { ...draws, cents },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const own = yield* f.begin("file");
+      const deep = yield* f.begin("deep", own);
+      f.work.holder = own.id;
+      const run = <A, E>(effect: Effect.Effect<A, E, Ledger>) =>
+        Effect.provideService(effect, Ledger, f.filed("file"));
+      const ask = Effect.gen(function* () {
+        const mine = ids();
+        yield* run(f.turns.ask(f.binding(deep), f.request(mine.reference)));
+        return mine;
+      });
+      const turns = yield* Effect.forEach(Array.from({ length: TEN }), () =>
+        Effect.gen(function* () {
+          const mine = yield* ask;
+          expect(yield* run(f.turns.admit(f.guest, mine))).toEqual(yes);
+          yield* f.end(mine);
+          yield* f.cost(mine, null);
+          return mine;
+        }),
+      );
+      const next = yield* ask;
+      expect(yield* run(f.turns.admit(f.guest, next))).toEqual({
+        ...wait("missing"),
+        after: expect.anything(),
+        line: "10 turns reported no cost in dollars, and $0 of $20 is known to be spent. No further turn starts until someone stops the job.",
+      });
+      const { missing, unpriced } = yield* f.facts(own.id);
+      const yesOf = {
+        ...{ job: own.id, from: yield* last(f), amount: 20, mixed: 0 },
+        ...{ missing, unpriced: unpriced.at },
+      };
+      expect(yield* Effect.flip(run(f.turns.raise(f.binding(deep), yesOf)))).toMatchObject(
+        refused("denied"),
+      );
+      yield* f.cost(turns[0]!, Math.min(draw.cents, 1999) / 100, 1);
+      expect(yield* run(f.turns.admit(f.guest, next))).toEqual(yes);
     }),
   depth,
 );
@@ -820,6 +1058,7 @@ it.effect.prop(
       const mine = ids();
       const extra = { text: "private words" };
       const from = f.binding();
+      const raise = { job: f.job.id, from: "x", amount: 1, mixed: 0, missing: 0, unpriced: 0 };
       const nothing = [
         f.on(f.turns.ask(from, { ...f.request(mine.reference), ...extra })),
         f.admit({ ...mine, ...extra }),
@@ -836,8 +1075,9 @@ it.effect.prop(
           count: 0,
           cost: { amount: 1, currency: "x".repeat(33) },
         }),
-        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: 1, mixed: 0, ...extra })),
-        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: -1, mixed: 0 })),
+        f.on(f.turns.raise(from, { ...raise, ...extra })),
+        f.on(f.turns.raise(from, { ...raise, amount: -1 })),
+        f.on(f.turns.raise(from, { ...raise, missing: -1 })),
       ];
       for (const run of nothing) expect(yield* Effect.flip(run)).toMatchObject(refused("invalid"));
       for (const away of [
