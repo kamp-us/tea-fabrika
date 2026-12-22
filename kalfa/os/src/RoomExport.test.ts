@@ -11,11 +11,14 @@ import {
   Effect,
   Equal,
   Fiber,
+  Logger,
   Option,
   Queue,
+  References,
   Result,
   Scheduler,
   Schema,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -26,7 +29,7 @@ import { version } from "./Pack.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
-import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
+import { builds, decisions, setup as jobs, Told } from "./RoomFlow.test-support.ts";
 import { shared, stepDecision, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
 import { type Outcome } from "./RoutingLedger.ts";
@@ -1243,6 +1246,145 @@ it.effect.prop(
             changed.push(build + (ended ? ", ended" : ", live"));
       }
       expect(changed.join("; ")).toBe("");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const told = Arbitrary.array(
+  Arbitrary.schema(Schema.Struct({ kind: Told.fields.kind, end: Schema.String })),
+  { maxLength: 6 },
+);
+/** What each kind leaves in the file, written by hand: its row's own fields, and its line in the text file. */
+const spoken = (kind: (typeof Told.Type)["kind"], text: string) => {
+  switch (kind) {
+    case "whole line": {
+      const line = "failed to land: " + text;
+      return { row: { _tag: "step", result: "failed", text: line }, line };
+    }
+    case "result apart":
+      return { row: { _tag: "step", result: "passed", text }, line: "passed " + text };
+    case "notice":
+      return { row: { _tag: "notice", text }, line: text };
+    case "question":
+      return { row: { _tag: "question", question: "q " + text, text }, line: text };
+    default:
+      return undefined;
+  }
+};
+/** One job tells these events between two posts. Gives its rows in both files, and what the export logged. */
+const tell = Effect.fnUntraced(function* (
+  draw: Parameters<typeof lab>[0],
+  events: readonly (typeof Told.Type | "no words")[],
+) {
+  const f = yield* withJob(draw);
+  f.telling.push(...events, { kind: "notice", text: "job-is-done" });
+  const before = (yield* f.member.files()).map(rowsOf);
+  expect((yield* f.member.exec("@after check --commit tell"))._tag).toBe("accepted");
+  yield* Effect.repeat(f.member.files(), {
+    until: (files) => files.every((file) => rowsOf(file).at(-1)?.text === "job-is-done"),
+  });
+  const logged: unknown[] = [];
+  const logger = Logger.make((entry) => {
+    logged.push({
+      level: entry.logLevel,
+      message: entry.message,
+      ...entry.fiber.getRef(References.CurrentLogAnnotations),
+    });
+  });
+  const files = yield* f.member
+    .files()
+    .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+  const [json, text] = files.map((file, i) => rowsOf(file).slice(before[i]!.length, -1));
+  const bodies = files.map((file) => Result.getOrThrow(file).body);
+  // The project saved every event of the one step together.
+  const journal = (yield* Effect.forEach(
+    (yield* Stream.runCollect(f.ledger.streams("journal/"))).filter((name) =>
+      name.includes(f.job.id),
+    ),
+    (stream) => read(f.ledger, stream),
+  )).flat();
+  const at = journal.find((row) => JSON.stringify(row.body).includes("job-is-done"))!.arrivedAt;
+  return { f, json: json!, text: text!, bodies, logged, at };
+});
+
+// Until the joined prompt and this file share one reader (part 2 of ticket 4255), an event with no words, or with broken words, leaves no
+// row. Part 2 shows its bare name instead, and changes this law openly.
+// Plant: let the error of a words function out; log or show its text.
+it.effect.prop(
+  "W2 broken words never stop a file or leak: the event leaves no row, the other rows stay, and the host logs the program and the event by name",
+  { ...inputs, told },
+  (draw) =>
+    Effect.gen(function* () {
+      const broken = ["throws", "blank", "unknown kind", "extra key"] as const;
+      const events = [
+        ...broken.map((kind) => ({ kind, text: "broken-sentinel" })),
+        "no words" as const,
+        // Each text has its own number, since a question may be asked only once.
+        ...draw.told.map(({ kind, end }, i) => ({
+          kind,
+          text: (broken.some((each) => each === kind) ? "broken-sentinel" : "told " + i) + end,
+        })),
+      ];
+      const { json, text, bodies, logged } = yield* tell(draw, events);
+      const expected = events.flatMap((event) => {
+        const said = event === "no words" ? undefined : spoken(event.kind, event.text);
+        return said ? [said] : [];
+      });
+      expect(json).toMatchObject(expected.map(({ row }) => row));
+      expect(json).toHaveLength(expected.length);
+      expect(text).toHaveLength(expected.length);
+      for (const body of bodies) expect(body).not.toContain("sentinel");
+      const bad = events.filter(
+        (event) => event !== "no words" && broken.some((kind) => kind === event.kind),
+      );
+      // Once for each of the two files.
+      expect(logged).toHaveLength(2 * bad.length);
+      for (const line of logged)
+        expect(line).toMatchObject({ program: "/public/vault/ci", event: "told" });
+      expect(JSON.stringify(logged)).not.toContain("sentinel");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: treat a quiet event as one with no words that is then logged or shown; put a colon back after the result.
+it.effect.prop(
+  "W11 a quiet event leaves no row in either file, also between rows that show, and each step reads on from its result",
+  { ...inputs, told },
+  (draw) =>
+    Effect.gen(function* () {
+      const shows = ["whole line", "result apart", "notice", "question"] as const;
+      const quiet = { kind: "quiet", text: "quiet-sentinel" } as const;
+      const events = [
+        quiet,
+        ...shows.flatMap((kind) => [{ kind, text: "told" }, quiet]),
+        ...draw.told.map(({ kind, end }, i) =>
+          shows.some((each) => each === kind) ? { kind, text: "told " + i + end } : quiet,
+        ),
+      ];
+      const { f, json, text, bodies, logged, at } = yield* tell(draw, events);
+      const expected = events.flatMap((event) => {
+        const said = spoken(event.kind, event.text);
+        return said ? [said] : [];
+      });
+      const job = { author: "after", job: f.job.id, starter: f.owner };
+      expect(json).toEqual(
+        expected.map(({ row }) => ({ ...job, ...row, at, occurrence: expect.any(String) })),
+      );
+      expect(new Set(json.map((row) => row.occurrence)).size).toBe(json.length);
+      const escaped = (line: string) => JSON.stringify(line).slice(1, -1);
+      expect(text).toHaveLength(expected.length);
+      for (const [i, { row, line }] of expected.entries()) {
+        const { occurrence } = json[i]!;
+        const front = [occurrence, at, row._tag, job.author, job.job, "started by " + job.starter];
+        const fields = "question" in row ? [...front, escaped(row.question!)] : front;
+        const shown = String(text[i]!.line);
+        // Characters that could redraw a screen are escaped in one more way, so only plain lines are compared whole.
+        if (/^[\x20-\x7e]*$/u.test(line))
+          expect(shown).toBe(fields.join(" · ") + ": " + escaped(line));
+        else expect(shown.startsWith(fields.slice(0, 6).join(" · "))).toBe(true);
+      }
+      for (const body of bodies) expect(body).not.toContain("quiet");
+      expect(logged).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );

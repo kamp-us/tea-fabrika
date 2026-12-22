@@ -2971,3 +2971,106 @@ it.effect(
       }),
     ),
 );
+
+/** Both files a member can save of the project's room, as text. */
+const exported = (f: Effect.Success<ReturnType<typeof scene>>, app: SceneApp) =>
+  Effect.gen(function* () {
+    const posts = app.runner.posts!;
+    const pin = yield* posts.open("/public");
+    return yield* Effect.forEach(["jsonl", "text"] as const, (format) =>
+      posts.exportRoom(pin, { format, includeMine: true }).pipe(Effect.map(({ body }) => body)),
+    );
+  }).pipe(Effect.provideService(SendDoor, f.door));
+
+// Plant: remove the words from the program's `failed`, and the failed cases are red: the file has no row.
+for (const [ending, result, said] of [
+  ["both jobs fail", "failed", "failed lint, tests"],
+  ["one job fails", "failed", "failed tests"],
+  ["passed", "passed", "passed "],
+  ["canceled", "canceled", "canceled by octocat"],
+  ["canceled by nobody known", "canceled", "canceled. The code host does not say who did it."],
+] as const)
+  it.effect.prop(
+    "W7 the room's files tell how a real check ended, also after a restart, and nothing of its log (" +
+      ending +
+      ")",
+    inputs,
+    ({ commit, code }) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const log = "log-sentinel exit 1\n\nlog-sentinel exit 2, other exit 3";
+        const machine = Trial.platform({
+          host: { poll: quick },
+          job: (name) => ({
+            status: Effect.succeed(
+              Trial.exited(
+                ending === "both jobs fail" || (ending === "one job fails" && name === jobs[1])
+                  ? code
+                  : 0,
+              ),
+            ),
+            stdout: Stream.make(Buffer.from(log)),
+          }),
+        });
+        const files = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject();
+            const { target, send } = yield* app.begin();
+            expect((yield* send("check", commit, "check"))._tag).toBe("accepted");
+            yield* f.nextStart;
+            if (result === "canceled")
+              yield* Layer.build(f.as(ending === "canceled" ? "octocat" : undefined)).pipe(
+                Effect.flatMap((ctx) =>
+                  Effect.gen(function* () {
+                    const saved = yield* app.builds.read(startOf(f.starts[0]!, commit));
+                    yield* Context.get(ctx, BuildHost.BuildHost).cancel(
+                      Option.getOrThrow(saved).state,
+                    );
+                  }),
+                ),
+              );
+            yield* machine.serve(f.db, jobs);
+            const [event] = yield* app.published(target, 1);
+            expect(event?.event).toMatchObject({ name: result });
+            // Listeners still get the whole of it.
+            if (result === "failed")
+              expect(JSON.stringify(event?.event)).toContain("log-sentinel exit 1");
+            return { target, bodies: yield* exported(f, app) };
+          }),
+        );
+        const text = result === "passed" ? said + commit.slice(0, 7) : said;
+        const [json, plain] = files.bodies;
+        const rows = json!
+          .split("\n")
+          .slice(0, -1)
+          .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(line));
+        const [row] = rows;
+        expect(rows).toEqual([
+          {
+            _tag: "step",
+            result,
+            text,
+            author: "after",
+            job: files.target.id,
+            starter: "member",
+            at: expect.any(Number),
+            occurrence: expect.any(String),
+          },
+        ]);
+        expect(plain!.split("\n").slice(1)).toEqual([
+          [
+            row!.occurrence,
+            row!.at,
+            "step",
+            "after",
+            files.target.id,
+            "started by member: " + text,
+          ].join(" · "),
+          "",
+        ]);
+        for (const body of files.bodies) expect(body).not.toContain("sentinel");
+        const again = yield* f.openProject();
+        expect(yield* exported(f, again)).toEqual(files.bodies);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+    depth,
+  );
