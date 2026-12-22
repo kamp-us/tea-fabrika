@@ -25,6 +25,7 @@ import {
   Schedule,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { WebSocket } from "ws";
@@ -326,16 +327,12 @@ it.live(
       });
       let running = yield* open(service.setup, 0);
       const { file, port } = running;
-      // Read the code each session ends with, straight off a socket.
-      const ending = (say?: string) =>
-        Effect.gen(function* () {
-          const ws = new WebSocket(file.address, { ca: file.ca });
-          const code = once(ws, "close").then(([value]) => Number(value));
-          yield* Effect.promise(() => once(ws, "message"));
-          if (say !== undefined) ws.send(say);
-          return Effect.promise(() => code);
-        });
-      expect(yield* yield* ending("{")).toBe(1011);
+      const refused = new WebSocket(file.address, { ca: file.ca });
+      const refusal = once(refused, "close");
+      yield* Effect.promise(() => once(refused, "message"));
+      refused.send("{");
+      expect((yield* Effect.promise(() => refusal))[0]).toBe(1011);
+      const codes: number[] = [];
       const lines = yield* Queue.unbounded<string>();
       let dials = 0;
       const wait = Duration.seconds(5);
@@ -347,7 +344,22 @@ it.live(
             Effect.suspend(() => {
               dials++;
               return dial(wait)(target);
-            }),
+            }).pipe(
+              // Record the code the receiver itself reads when a session ends.
+              Effect.map((socket) =>
+                Socket.make({
+                  writer: socket.writer,
+                  reader: Effect.map(socket.reader, (reader) => ({
+                    ...reader,
+                    pull: Effect.tapError(reader.pull, ({ reason }) =>
+                      Effect.sync(() => {
+                        if (reason._tag === "SocketCloseError") codes.push(reason.code);
+                      }),
+                    ),
+                  })),
+                }),
+              ),
+            ),
           (line) => Queue.offer(lines, line).pipe(Effect.asVoid),
           { initial: Duration.millis(20), maximum: Duration.millis(80) },
           undefined,
@@ -360,10 +372,7 @@ it.live(
       const past = Effect.repeat(line, { while: (seen) => seen === hint });
       expect(yield* line).toBe(ready);
 
-      const code = yield* ending();
       yield* running.stop;
-      // The stop also cuts the socket, so its close frame may not get out (1006).
-      expect([1001, 1006]).toContain(yield* code);
       expect(yield* line).toBe("Waiting for sample.");
       yield* send(A, project, third.to);
       running = yield* open(service.listen, port);
@@ -384,6 +393,10 @@ it.live(
 
       yield* running.stop;
       expect(yield* line).toBe("Waiting for sample.");
+      // Installed receivers wait on 1001 and end on a close with no code. A stop
+      // also cuts the socket, so one close frame may not get out (1006).
+      expect(codes).toContain(1001);
+      expect(codes.filter((code) => code !== 1001 && code !== 1006)).toEqual([]);
       yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
       yield* open(service.listen, port);
       expect((yield* Effect.flip(Fiber.join(worker))).reason).toBe("access");
