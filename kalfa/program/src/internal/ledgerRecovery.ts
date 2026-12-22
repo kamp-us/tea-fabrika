@@ -4,7 +4,7 @@ import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "ef
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import type { Any } from "../Program.ts";
 import { argumentsOf } from "./arguments.ts";
-import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
+import { canBeHeld, keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
 import { remaining, settlements } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
@@ -101,7 +101,8 @@ export const recoverable = Effect.fnUntraced(function* (
     const writer = Effect.provideService(Writer, buildOf(program, installed, installation));
     const allowance = local ? yield* remaining(ledger, start, history).pipe(writer) : undefined;
     // A crash between a flow's death and its policy's answer leaves nobody to give one.
-    if (held && start.role === "flow" && life.fate._tag === "down")
+    // For a job that is never held that answer is its end, so it waits for a stop as before.
+    if (held && start.role === "flow" && canBeHeld(start) && life.fate._tag === "down")
       yield* appendFact(ledger, start.process, { _tag: "ended", pid: life.fate.last }).pipe(writer);
     const { approval, started } = life;
     let next: Saved["next"];
