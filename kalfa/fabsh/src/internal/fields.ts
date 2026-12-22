@@ -97,6 +97,18 @@ export function valueText(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+const words: Record<Shape, string> = {
+  actor: "Actor",
+  program: "Program",
+  step: "Step",
+  duration: "Duration",
+  number: "Number",
+  text: "Text",
+};
+/** What a person writes for this argument, in a word, or none when no line can hold it. */
+export const typeText = (field: Field): string | undefined =>
+  [...shapesOf(field)].map((shape) => words[shape]).join(" or ") || undefined;
+
 export const badValue = (value: Value) =>
   fault("value-type", "The value does not fit the declared field.", value.range, {
     expected: "declared value",

@@ -1,20 +1,34 @@
-import { needsOf, rowOf, type Traced, Use } from "@kalfa/fabsh";
+import { type Default, needsOf, rowOf, type Traced, typeText, Use, valueText } from "@kalfa/fabsh";
 import type { Ledger } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Option, Result, Schema } from "effect";
 
 import { Borrowed, BorrowedList } from "./Bindings.ts";
+import { takenDefault } from "./Defaults.ts";
 
 /** A role the caller supplies: for a program only its name, for a process what its launch saved for it. */
 const Role = Schema.Struct({ role: Schema.NonEmptyString, chosen: Schema.optionalKey(Borrowed) });
+/** An argument that has a default: for a program whom it asks, for a process its value and where that came from. */
+const Arg = Schema.Struct({
+  name: Schema.NonEmptyString,
+  type: Schema.optionalKey(Schema.NonEmptyString),
+  value: Schema.optionalKey(Schema.String),
+  source: Schema.NonEmptyString,
+});
 const refused = { reason: Schema.Literals(["invalid", "unknown", "denied"]) };
 const listed = { uses: Schema.Array(Use) };
 const described = {
   name: Schema.String,
   description: Schema.Json,
   roles: Schema.Array(Role),
+  args: Schema.Array(Arg),
 };
+/** The described arguments as lines to print, one each. */
+export const argLines = (args: ReadonlyArray<typeof Arg.Type>): string[] =>
+  args.map(({ name, type, value, source }) =>
+    ["--" + name, type, value, source].filter((part) => part !== undefined).join("   "),
+  );
 /** What `deps` answers. */
 export const DepsAnswer = Schema.TaggedUnion({ listed, refused });
 /** What `help` answers. */
@@ -120,8 +134,7 @@ export const help = Result.getOrThrow(
             const answer = yield* provider.call({ target, metadata });
             yield* helpAnswer.set(answer);
             yield* HelpAnswer.match(answer, {
-              described: ({ name, description, roles }) =>
-                Program.emit(helpProgram, "described", { name, description, roles }),
+              described: ({ _tag, ...shown }) => Program.emit(helpProgram, "described", shown),
               refused: ({ reason }) => Program.emit(helpProgram, "refused", { reason }),
             });
           }),
@@ -142,17 +155,41 @@ export interface Selection {
   readonly declaration: Program.Declaration;
   /** A script's uses. A native program's uses are its needs. */
   readonly uses?: ReadonlyArray<Traced>;
+  /** What a script asks for when a start leaves an argument out. A native program has none. */
+  readonly defaults?: ReadonlyArray<Default>;
 }
 
 /** What the inspector reads. It starts nothing, binds no implementation and reads no settings. */
 export interface InspectHost {
   readonly select: (name: string) => Effect.Effect<Option.Option<Selection>>;
   readonly canRead: (metadata: Program.Metadata, room: string) => Effect.Effect<boolean>;
+  /** The defaults of the script a process runs, by its program and version. */
+  readonly defaults: (program: string, version: string) => ReadonlyArray<Default>;
   readonly ledger: Pick<Ledger["Service"], "transaction">;
 }
 
 const refuse = (reason: Refusal["reason"]): Refusal => ({ _tag: "refused", reason });
-const launched = Schema.decodeUnknownOption(Schema.Struct({ borrowed: BorrowedList }));
+const launched = Schema.decodeUnknownOption(
+  Schema.Struct({
+    args: Schema.Record(Schema.String, Schema.Json),
+    borrowed: BorrowedList,
+  }),
+);
+/** One argument of a running script: the value its launch gave, the default its job took, or that it still has to ask. */
+function shownArg(
+  { arg, role, answer }: Default,
+  given: Readonly<Record<string, Schema.Json>>,
+  taken: ReturnType<typeof takenDefault>,
+): typeof Arg.Type {
+  const text = (saved: Schema.Json) => {
+    const value = Schema.decodeUnknownOption(Schema.toCodecJson(answer))(saved);
+    return Option.isSome(value) ? { value: valueText(value.value) } : {};
+  };
+  if (Object.hasOwn(given, arg))
+    return { name: arg, ...text(given[arg]!), source: "given at launch" };
+  if (!taken) return { name: arg, source: "pending @" + role };
+  return { name: arg, ...text(taken.answer), source: `@${role} · ${taken.source} at launch` };
+}
 const json = Schema.decodeUnknownSync(Schema.Json);
 
 /** The answers before they are encoded: exactly one target, read access on its room, then the checker's plan or the saved launch. */
@@ -199,20 +236,28 @@ export function answers(host: InspectHost) {
         name: target.program,
         description: json(description.success),
         roles: [...new Set(open.map((u) => u.role))].map((role) => ({ role })),
+        args: (selected.defaults ?? []).map(({ arg, role, operation, answer }) => {
+          const type = typeText(answer);
+          const source = `asks @${role}.${operation} if omitted`;
+          return { name: arg, ...(type && { type }), source };
+        }),
       } as const;
     }
     const start = yield* process(target.process!, metadata);
     if (start._tag === "refused") return start;
     // A script's launch keeps the ids it chose, whoever holds those names now.
-    const chosen = Option.match(launched(start.args), {
-      onNone: () => [],
-      onSome: (launch) => launch.borrowed,
-    });
+    const launch = Option.getOrUndefined(launched(start.args));
+    const chosen = launch?.borrowed ?? [];
+    const defaults = launch ? host.defaults(start.program, start.version ?? "") : [];
+    const taken = yield* host.ledger
+      .transaction((tx) => defaults.map(({ arg }) => takenDefault(tx, start.id, arg)))
+      .pipe(Effect.orDie);
     return {
       _tag: "described",
       name: start.process,
       description: { program: start.program, version: start.version ?? null },
       roles: chosen.map((entry) => ({ role: entry.role, chosen: entry })),
+      args: defaults.map((asked, i) => shownArg(asked, launch?.args ?? {}, taken[i])),
     } as const;
   });
   return { deps, help };
