@@ -16,9 +16,15 @@ export interface SaveErrors {
 }
 
 /** Whether an error is too large to save: as it is, or inside the engine's error that wraps what its journal threw. */
-export const isTooLarge = (saves: SaveErrors, error: unknown): boolean =>
-  saves.tooLarge(error) ||
-  (Predicate.hasProperty(error, "cause") && isTooLarge(saves, error.cause));
+const isTooLarge = (saves: SaveErrors, error: unknown): boolean => {
+  const seen = new Set<unknown>();
+  for (let at = error; !seen.has(at); at = at.cause) {
+    if (saves.tooLarge(at)) return true;
+    seen.add(at);
+    if (!Predicate.hasProperty(at, "cause")) return false;
+  }
+  return false;
+};
 
 /** Whose fault a defect is: written once, where it first crosses the border. */
 const Fault = Context.Reference<Whose | undefined>("@kalfa/program/Fault", {
@@ -74,22 +80,36 @@ const isProvider = Schema.is(
     call: Schema.declare((u): u is Call => typeof u === "function"),
   }),
 );
+type Provider = { readonly contract: unknown; readonly call: Call };
 type Call = (input: unknown) => Effect.Effect<unknown, unknown, unknown>;
 const bordered = new WeakMap<object, object>();
+
+/** A provider behind the border, and each provider it holds. Its other fields stay as they are. */
+const border = (provider: Provider): object => {
+  const known = bordered.get(provider);
+  if (known) return known;
+  const { call: _call, ...fields } = Object.getOwnPropertyDescriptors(provider);
+  const held: object = Object.create(Object.getPrototypeOf(provider));
+  bordered.set(provider, held);
+  // A provider that is wrapped already, in a child's own steps, is not wrapped again.
+  bordered.set(held, held);
+  for (const [key, field] of Object.entries(fields))
+    Object.defineProperty(
+      held,
+      key,
+      isProvider(field.value) ? { ...field, value: border(field.value) } : field,
+    );
+  Object.defineProperty(held, "call", {
+    enumerable: true,
+    value: (input: unknown) => hostWork(Effect.suspend(() => provider.call(input))),
+  });
+  return held;
+};
 
 /** The context a program's code runs in: every provider in it, from any host, is behind the border. */
 export const behind = <R>(context: Context.Context<R>): Context.Context<R> => {
   const services = new Map(context.mapUnsafe);
-  for (const [key, service] of services) {
-    if (!isProvider(service)) continue;
-    const held =
-      bordered.get(service) ??
-      Object.freeze({
-        contract: service.contract,
-        call: (input: unknown) => hostWork(Effect.suspend(() => service.call(input))),
-      });
-    bordered.set(service, held);
-    services.set(key, held);
-  }
+  for (const [key, service] of services)
+    if (isProvider(service)) services.set(key, border(service));
   return Context.makeUnsafe(services);
 };

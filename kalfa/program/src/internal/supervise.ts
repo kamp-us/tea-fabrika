@@ -113,6 +113,7 @@ export const runSupervised = (
       const local = hooks.local;
       let pending = local?.remaining?.pending?.decision;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      hooks.opened?.(opened);
       // Claim the journal before sleeping so a later opener fences this retry too.
       if (pending && local) yield* local.resume(pending);
       const feed = yield* feedOf(input);

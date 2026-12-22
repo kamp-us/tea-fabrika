@@ -18,6 +18,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import type { Opened } from "../Journal.ts";
 import { deliver as wrapped } from "../Step.ts";
 import { classifyExit, isOwnFault } from "./exit.ts";
 import {
@@ -30,6 +31,7 @@ import {
 } from "./facts.ts";
 import { Guard, type GuardFor } from "./guard.ts";
 import type { SaveErrors } from "./hostWork.ts";
+import { isNewest } from "./journal.ts";
 import type { LocalRestarts, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
@@ -683,7 +685,11 @@ export const makeRegistry = (
         let broke: Cause.Cause<unknown> | undefined;
         // Its restarts ran out, and one of its deaths was its own fault.
         let spent = false;
+        let opened: Opened | undefined;
         const hooks: Hooks = {
+          opened: (place) => {
+            opened = place;
+          },
           broke: (cause) => {
             broke = cause;
           },
@@ -858,8 +864,9 @@ export const makeRegistry = (
                   !entry.exhausted &&
                   Exit.isFailure(exit) &&
                   ((saved !== undefined && !ready) || Cause.hasDies(exit.cause)) &&
-                  !spent &&
-                  !isOwnFault(saves, broke, exit.cause)))
+                  // Another host may have opened the journal since: what runs there is not ended here.
+                  ((!spent && !isOwnFault(saves, broke, exit.cause)) ||
+                    (opened !== undefined && !(yield* isNewest(opened))))))
             ) {
               entry.closed = true;
               yield* stopReceiver;

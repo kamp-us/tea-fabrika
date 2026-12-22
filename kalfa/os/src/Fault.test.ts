@@ -1,11 +1,12 @@
-// OF1 and OF2: trouble of the host that a program's step meets is never the program's end.
+// OF1 to OF3: trouble of the host that a program's step meets is never the program's end.
 import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { facts as flowFacts, setup } from "./RoomFlow.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { failure } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -95,6 +96,53 @@ for (const reason of ["unavailable", "denied", "unauthenticated", "invalid"] as 
         );
         expect(sent).toBe(1);
         expect(yield* f.facts).toEqual(["starting", "started", "started"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// OF3. Plant: take the mark off what the flow records, and the room's flow is over for good.
+for (const where of ["chooses the program", "records the start"] as const)
+  it.effect.prop(
+    `OF3 trouble of the host while a room's flow ${where} saves no end, and the start goes on once it is gone`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw);
+        let down = true;
+        let met = 0;
+        const trouble = Effect.suspend(() => {
+          met += 1;
+          return Effect.die(new Error("the connection broke"));
+        });
+        const source: typeof f.ledger = {
+          ...f.ledger,
+          append: (stream, ...rest) =>
+            down && where === "records the start" && stream === "os/steps"
+              ? trouble
+              : f.ledger.append(stream, ...rest),
+          transaction: (step) =>
+            Effect.flatMap(Effect.serviceOption(ProcessLedger.Recipient), (recipient) =>
+              down && where === "chooses the program" && Option.getOrUndefined(recipient)
+                ? trouble
+                : f.ledger.transaction(step),
+            ),
+        };
+        const flow = Effect.map(flowFacts(f.ledger), (rows) =>
+          rows.filter((row) => row.stream.includes("rooms/")).map((row) => row.type),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* f.memory(Effect.succeed(true), source);
+            yield* (yield* host.prompt()).line(f.first, f.key);
+            yield* passing(60);
+          }),
+        );
+        expect(met).toBeGreaterThan(0);
+        expect(yield* flow).not.toContain("ended");
+        down = false;
+        yield* Effect.scoped(Effect.andThen(f.memory(), passing(60)));
+        expect(yield* flow).not.toContain("ended");
+        expect((yield* flow).at(-1)).toBe("started");
       }).pipe(Effect.scoped),
     depth,
   );

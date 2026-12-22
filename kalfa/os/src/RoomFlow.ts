@@ -427,7 +427,19 @@ export function roomHost<P extends readonly Program.Any[]>(
         holdOnExhaustion: (name) => name.startsWith("rooms/"),
       },
     ).pipe(
-      Effect.provideService(FlowSteps, (...asked) => ProcessLedger.hostWork(chosen(...asked))),
+      Effect.provideService(FlowSteps, (...asked) =>
+        chosen(...asked).pipe(
+          Effect.map(
+            (found) =>
+              found && {
+                ...found,
+                record: (result: typeof Outcome.Type) =>
+                  ProcessLedger.hostWork(found.record(result)),
+              },
+          ),
+          ProcessLedger.hostWork,
+        ),
+      ),
     );
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
     launch = (room) =>

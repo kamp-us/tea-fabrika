@@ -1,6 +1,6 @@
 import { Cause, Exit, Redacted, Schema } from "effect";
 
-import { isHostTrouble, isTooLarge, type SaveErrors } from "./hostWork.ts";
+import { isHostTrouble, type SaveErrors } from "./hostWork.ts";
 import { TakenOver } from "./owned.ts";
 import { classOf, type ExitReason } from "./schemas.ts";
 

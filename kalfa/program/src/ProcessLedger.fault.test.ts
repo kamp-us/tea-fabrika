@@ -1,4 +1,4 @@
-// DE1 to DE18: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
+// DE1 to DE20: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
 // the next open. They run on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
 import {
@@ -12,6 +12,8 @@ import {
 import {
   Arbitrary,
   Cause,
+  Context,
+  Deferred,
   Effect,
   Exit,
   Layer,
@@ -26,7 +28,7 @@ import { TestClock } from "effect/testing";
 import { check } from "./InboxLedger.test-support.ts";
 import { Process, Program, State, Tool } from "./index.ts";
 import type { Guard } from "./internal/guard.ts";
-import { isHostTrouble } from "./internal/hostWork.ts";
+import { behind, isHostTrouble } from "./internal/hostWork.ts";
 import type { Registry } from "./internal/registry.ts";
 import { memoryLedger } from "./JournalLedger.test-support.ts";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "./ledger.ts";
@@ -628,23 +630,28 @@ it.effect.prop(
   { arbitrary: { runs: 12, seed: SEED } },
 );
 
+type Call = {
+  readonly contract: unknown;
+  readonly call: (input: number) => Effect.Effect<void>;
+};
 class Desk extends Program.Service<
   Desk,
-  { readonly contract: unknown; readonly call: (input: number) => Effect.Effect<void> }
+  Call & { readonly held: Call; readonly label: string; readonly own: () => string }
 >()("law/Desk") {}
 
-// DE14. Plant: give the program its providers as they are.
+// DE14. Plants: give the program its providers as they are; or wrap no provider that another one holds.
 it.effect.prop(
   "DE14 property: a provider the program calls by itself, with no tool, is behind the border on every host, also when the program catches its death and dies of it again",
-  { ...draw, again: pick([false, true]), inInit: pick([false, true]) },
-  ({ drawn, again, inInit }) =>
+  { ...draw, again: pick([false, true]), inInit: pick([false, true]), nested: pick([false, true]) },
+  ({ drawn, again, inInit, nested }) =>
     Effect.gen(function* () {
       const ledger = yield* memoryLedger();
       const name = nameOf(drawn);
       let over = false;
       let took = 0;
       const ask = Effect.gen(function* () {
-        const call = (yield* Desk).call(1);
+        const desk = yield* Desk;
+        const call = (nested ? desk.held : desk).call(1);
         yield* again ? Effect.catchDefect(call, (defect) => Effect.die(defect)) : call;
         took += 1;
       });
@@ -652,10 +659,11 @@ it.effect.prop(
         Program.init(() => (inInit ? ask : Effect.void)),
         Program.inputs(Schema.Int, () => (inInit ? Effect.void : ask)),
       );
-      const desk = Desk.of({
+      const one: Call = {
         contract: {},
         call: () => (over ? Effect.void : Effect.die(new Error("trouble"))),
-      });
+      };
+      const desk = Desk.of({ ...one, held: one, label: "", own: () => "" });
       yield* opened(ledger, program, name).pipe(Effect.provideService(Desk, desk));
       for (const type of ["exited", "answered", "released"])
         expect(yield* kinds(ledger, name)).not.toContain(type);
@@ -664,6 +672,39 @@ it.effect.prop(
       expect(took).toBe(1);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 8, seed: SEED } },
+);
+
+// DE19. Plants: keep only the contract and the call; or give each step a new wrapper.
+it.effect("DE19 a provider keeps its other fields behind the border, frozen or a class too", () =>
+  Effect.gen(function* () {
+    const contract = {};
+    const inner = { contract: {}, call: () => Effect.void };
+    class Kept {
+      readonly contract = contract;
+      readonly held = inner;
+      readonly label = "desk";
+      readonly call = () => Effect.void;
+      own() {
+        return this.label;
+      }
+    }
+    for (const desk of [Object.freeze(new Kept()), new Kept()]) {
+      const given = behind(Context.make(Desk, desk));
+      const found = Context.get(given, Desk);
+      expect(found).not.toBe(desk);
+      expect([found.contract, found.held.contract, found.label, found.own()]).toEqual([
+        contract,
+        inner.contract,
+        "desk",
+        "desk",
+      ]);
+      expect(found.contract).toBe(contract);
+      expect(found.held.contract).toBe(inner.contract);
+      expect(Context.get(behind(Context.make(Desk, desk)), Desk)).toBe(found);
+      expect(Context.get(behind(given), Desk)).toBe(found);
+      yield* found.call(1);
+    }
+  }),
 );
 
 // DE15. Plant: do not ask the policy before the first ready life of a reopened start.
@@ -859,3 +900,55 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// DE20. Plant: do not ask the journal who owns it before an end is saved.
+for (const how of ["input", "size", "init"] as const)
+  it.effect.prop(
+    "DE20 property: a program that another host opened since is not ended by the first host's copy, by " +
+      how,
+    draw,
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger({ limits: { bytes: 30_000 } });
+        const name = nameOf(drawn);
+        const kept = State.make("kept", { schema: Schema.String, defaultValue: () => "" });
+        const go = yield* Deferred.make<void>();
+        let ran = 0;
+        const first = Effect.suspend(() => {
+          ran += 1;
+          if (ran > 1) return Effect.void;
+          return Effect.andThen(
+            Deferred.await(go),
+            how === "size" ? kept.set("x".repeat(40_000)) : Effect.die(new TypeError("boom")),
+          );
+        });
+        const program = Program.make("two").pipe(
+          Program.init(() => (how === "init" ? first : Effect.void)),
+          Program.inputs(Schema.Int, () => (how === "init" ? Effect.void : first)),
+        );
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const p = yield* recover(program);
+            yield* Effect.forkScoped(Effect.exit(p.startChild({ name, program }, { id: "start" })));
+            yield* settle(500);
+            if (how !== "init") yield* p.send(name, 1, { id: "go" });
+            yield* settle(500);
+            yield* on(
+              ledger,
+              Effect.gen(function* () {
+                const second = yield* recover(program);
+                yield* settle(500);
+                expect(ran).toBe(2);
+                yield* Deferred.succeed(go, undefined);
+                yield* settle(500);
+                for (const type of ["exited", "answered", "released"])
+                  expect(yield* kinds(ledger, name)).not.toContain(type);
+                yield* second.send(name, 2, { id: "next" });
+              }),
+            );
+          }),
+        );
+      }).pipe(Effect.scoped),
+    depth,
+  );
