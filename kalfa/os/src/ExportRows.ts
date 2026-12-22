@@ -62,7 +62,7 @@ const Row = Schema.TaggedUnion({
 type Row = typeof Row.Type;
 // Results that share an ending follow its events, in the order their sends were accepted.
 type Occurrence = { position: number; index: number; row: Row; accepted?: number };
-const author = (s: Sender) =>
+export const author = (s: Sender) =>
   Sender.guards.agent(s) ? s.name + " (" + s.id + ", for " + s.actsFor + ")" : s.actsFor;
 const opaque = (id: Schema.Json) => fingerprint(["room occurrence", id]);
 type Posts = ReturnType<typeof projectRoom>["visible"];
