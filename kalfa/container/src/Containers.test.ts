@@ -1,6 +1,6 @@
 // C1 to C7 on the scripted tool. They prove order, refusals and arguments, never what the real tool does.
 import { expect, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Schema, Stream } from "effect";
+import { Clock, Duration, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import samples from "./fixtures/container-1.8.0.json" with { type: "json" };
@@ -196,7 +196,8 @@ it.effect.each(CASES)("C1 no guest when $name", ({ step, bad: [, reply, reason] 
     yield* containers.make(s);
     w.calls.length = 0;
     w.breakAt((now, usual) => (now === step ? reply(usual, w) : undefined));
-    const refused = yield* inTime(refusal(containers.open(s)));
+    // The caller's scope goes on after the refusal, and holds nothing of it.
+    const refused = yield* inTime(Effect.flip(containers.open(s)));
     expect(refused).toBeInstanceOf(Refused);
     expect(refused.reason).toBe(reason);
     expect(w.steps()).not.toContain("program");
@@ -208,8 +209,8 @@ it.effect.each(CASES)("C1 no guest when $name", ({ step, bad: [, reply, reason] 
     expect(w.children()).toBe(0);
     // A refused start gives the name back, and the next one may pass.
     w.breakAt(undefined);
-    yield* Effect.scoped(containers.open(s));
-  }),
+    yield* containers.open(s).pipe(Effect.timeout("1 hour"), inTime);
+  }).pipe(Effect.scoped),
 );
 
 it.effect.each([
@@ -634,14 +635,16 @@ it.effect.prop(
           printed += 1;
           return new Uint8Array(1);
         }),
-      );
+      ).pipe(Stream.take(10_000));
       const limit = { bytes: most, time: Duration.seconds(5) };
       w.breakAt((step) => (step === "program" ? { code: 0, out: endless } : undefined));
       expect((yield* Effect.flip(guest.read(["yes"], limit))).reason).toBe("failed");
       expect(printed).toBeLessThan(most + 20);
       expect(w.children()).toBe(0);
       w.breakAt((step) => (step === "program" ? "hang" : undefined));
+      const start = yield* Clock.currentTimeMillis;
       expect((yield* inTime(Effect.flip(guest.read(["sleep"], limit)))).reason).toBe("failed");
+      expect((yield* Clock.currentTimeMillis) - start).toBeLessThanOrEqual(6000);
       expect(w.children()).toBe(0);
       // Exactly the limit is not past it. Neither a failed program nor a tool with much to say is an answer.
       w.breakAt((step) => (step === "program" ? { code: 0, out: "x".repeat(most) } : undefined));
