@@ -7,7 +7,7 @@ import { Effect, Equal, Option, Predicate, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { failed, OpenFailed } from "./OpenFailed.ts";
-import { contentTable } from "./PostContent.ts";
+import { contentTable, fileTable } from "./PostContent.ts";
 
 export const Computer = Schema.TaggedUnion({
   project: { project: ProjectId, place: Process.Place },
@@ -42,26 +42,29 @@ export const acquire = Effect.fnUntraced(function* (file: string) {
     catch: storage,
   });
   if (!locked) return yield* new OpenFailed({ reason: "storage" });
-  const other = yield* Effect.try({
-    try: () =>
-      db
-        .prepare(
-          `SELECT 1 FROM sqlite_schema WHERE type='table' AND name <> 'ledger_entries'
-           AND (name <> 'post_content' OR sql <> ? OR NOT EXISTS
-            (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ledger_entries')) LIMIT 1`,
-        )
-        .get(contentTable),
-    catch: storage,
-  });
-  if (other) return yield* new OpenFailed({ reason: "history" });
   const valid = yield* Effect.try({
     try: () => {
-      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='post_content'").get()) return true;
-      return !!db
+      const tables = db
         .prepare(
-          "SELECT 1 FROM ledger_entries WHERE stream='computer' AND id='owner' AND position=1 AND json_extract(body,'$.computer._tag')='project'",
+          "SELECT name,sql FROM sqlite_schema WHERE type='table' AND name <> 'ledger_entries'",
         )
-        .get();
+        .all();
+      if (!tables.length) return true;
+      const kind =
+        tables[0]?.sql === contentTable
+          ? "project"
+          : tables[0]?.sql === fileTable
+            ? "personal"
+            : undefined;
+      return (
+        tables.length === 1 &&
+        !!kind &&
+        !!db
+          .prepare(
+            "SELECT 1 FROM ledger_entries WHERE stream='computer' AND id='owner' AND position=1 AND json_extract(body,'$.computer._tag')=?",
+          )
+          .get(kind)
+      );
     },
     catch: failed("history"),
   });
