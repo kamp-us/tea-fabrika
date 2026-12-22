@@ -130,7 +130,7 @@ export const catchesUp = Effect.gen(function* () {
         const all = Effect.gen(function* () {
           while (count < wanted) yield* Effect.sleep("50 millis");
         }).pipe(Effect.raceFirst(Deferred.await(broken)));
-        return answered(all, "the listener's timer asked for no read");
+        return answered(all, "the listener's timer got no answer to a new read");
       });
     return { ...startup, person, caughtUp, ledger: Context.get(raw, Ledger) };
   });
