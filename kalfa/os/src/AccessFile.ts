@@ -3,9 +3,8 @@ import { RepositoryPath } from "@kalfa/codehost";
 import { Setting, SettingGroup } from "@kalfa/config";
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { CommitId } from "@kalfa/git/CommitId";
-import { HumanId } from "@kalfa/identity";
 import { RoomId } from "@kalfa/kernel";
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Redacted, Result, Schema } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Redacted, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { BranchSettings, type Row } from "./BranchSettings.ts";
