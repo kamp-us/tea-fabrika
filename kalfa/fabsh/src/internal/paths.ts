@@ -547,9 +547,12 @@ function activeRoutes(
       if (other !== source || earlier === event) continue;
       const trigger = keyOf({ source, event: earlier });
       if (!endings.has(trigger)) continue;
-      const heard = within(earlier, event, latestEnding(trigger, endings, first.total));
       const key = keyOf({ source, event });
-      available.set(key, Math.min(available.get(key)!, heard));
+      const heard = (refills: Surviving) =>
+        within(earlier, event, latestEnding(trigger, endings, refills));
+      // The later event cannot put off this ending before it is first heard itself.
+      const alone = heard(first.interval(key, false).counts);
+      available.set(key, alone && Math.min(available.get(key)!, heard(first.total)));
     }
   }
   const surviving = survivingRefills(bound, endings, available);
@@ -632,9 +635,6 @@ function activeRoutes(
         before,
         refills,
         occurrences,
-        spares:
-          occurrences.total === occurrences.live &&
-          (Number.isFinite(occurrences.total) || !endings.has(keyOf(route))),
         savedOccurrences,
         finalSource,
         finalClock,
@@ -750,6 +750,7 @@ function expand(
     const [ender = -1] = enders;
     const last =
       enders.size === 1 && paths.slots[ender] && !paths.slots[ender].paths ? ids[ender]! : key;
+    const mayEnd = ({ target }: Route) => Target.guards.ending(target);
     const seen: Route[] = [];
     for (const {
       route: r,
@@ -760,7 +761,6 @@ function expand(
       before,
       refills,
       occurrences,
-      spares,
       savedOccurrences,
       finalSource,
       finalClock,
@@ -839,7 +839,7 @@ function expand(
         range: target.range,
         route: r,
         notice: "event" in target,
-        spares,
+        spares: !ends && !active.some(({ route }) => mayEnd(route) && keyOf(route) === keyOf(r)),
         question: question(r),
         answer: !!answer,
         finite: Number.isFinite(maximum),
