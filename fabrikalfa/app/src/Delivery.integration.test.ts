@@ -398,10 +398,10 @@ it.effect.prop(
   depth,
 );
 
-// Plants: look again after a conflict; end the delivery on an answer that did not go out; answer with a look it had seen.
+// Plants: look again after a conflict; end the delivery on an answer that did not go out; answer with a look it had seen; let a defect end the work.
 it.effect.prop(
   "D6 a question that is answered already is over when a runner hands it on again, and an answer that does not go out is tried again with no new request",
-  { times: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))) },
+  { times: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 4 }))) },
   ({ times }) =>
     live(
       Effect.gen(function* () {
@@ -411,7 +411,11 @@ it.effect.prop(
         const app = yield* f.open("caller", {
           answering: (answer) =>
             Effect.suspend(() =>
-              left-- > 0 ? Effect.fail(new SendFailed({ reason: "too-large" })) : answer,
+              left-- <= 0
+                ? answer
+                : left % 2
+                  ? Effect.fail(new SendFailed({ reason: "too-large" }))
+                  : Effect.die("private"),
             ),
         });
         const { to, target } = yield* app.start("deliver as merger");
@@ -436,6 +440,53 @@ it.effect.prop(
         yield* Effect.sleep(Duration.times(poll, 8));
         expect(app.reads()).toBe(reads);
         expect(yield* app.landings(target, 1)).toHaveLength(1);
+      }),
+    ),
+  depth,
+);
+
+// Plant: end the delivery on an answer that is denied.
+it.effect.prop(
+  "D4 a sender who loses access between the look and its answer is told nothing then, and all of it once access is back",
+  { reopens: flag },
+  ({ reopens }) =>
+    live(
+      Effect.gen(function* () {
+        const f = yield* scene();
+        const { change, c1 } = yield* f.change({ [workflow]: "on: push\n" });
+        yield* f.approve(change, c1);
+        let close: Effect.Effect<unknown, unknown> = Effect.void;
+        let cuts = 0;
+        const { target, m1 } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller", {
+              answering: (answer) =>
+                Effect.suspend(() => {
+                  const first = close;
+                  close = Effect.void;
+                  if (first !== Effect.void) cuts++;
+                  return Effect.andThen(Effect.orDie(first), answer);
+                }),
+            });
+            yield* app.team.add;
+            const { to, target } = yield* app.start("deliver as merger", "/public/team");
+            yield* ask(app, to, "d1", c1);
+            yield* app.shows(target, queued(c1));
+            close = app.team.close;
+            const m1 = yield* f.merge;
+            yield* looked(app);
+            expect(cuts).toBe(1);
+            expect(yield* app.landings(target, 0)).toEqual([]);
+            if (reopens) return { target, m1 };
+            yield* app.team.reopen;
+            yield* once(app, target, m1, f.caller);
+            return { target, m1 };
+          }),
+        );
+        const app = yield* f.open("caller");
+        if (reopens) yield* app.team.reopen;
+        yield* once(app, target, m1, f.caller);
+        expect([f.sends(), f.entries()]).toEqual([1, 1]);
       }),
     ),
   depth,
