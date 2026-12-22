@@ -33,9 +33,13 @@ export const programFor = Effect.fnUntraced(function* (
     inputs: {
       pause: Schema.Struct({}).annotate({ actions: [] }),
       finish: Schema.Struct({}).annotate({ actions: [] }),
+      verify: Schema.Struct({}).annotate({ actions: [] }),
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
     },
-    events: {},
+    events: {
+      progress: Schema.Struct({}),
+      done: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }),
+    },
     outputs: { current: Schema.Int },
     startup: { actions: [] },
     needs: [],
@@ -58,6 +62,11 @@ export const programFor = Effect.fnUntraced(function* (
           yield* Queue.offer(delivered, undefined);
         }),
       finish: () => runtime.Process.finish,
+      verify: (_, { args }) =>
+        Effect.gen(function* () {
+          yield* runtime.Program.emit(declaration, "progress", {});
+          yield* runtime.Program.emit(declaration, "done", { ticket: args.ticket });
+        }),
       check: (data, { args }) =>
         Effect.gen(function* () {
           const { id, metadata } = yield* runtime.Program.Step;

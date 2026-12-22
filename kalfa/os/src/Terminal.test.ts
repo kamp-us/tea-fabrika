@@ -19,6 +19,7 @@ import { vi } from "vitest";
 
 import { connect } from "./Connection.ts";
 import { setup as setupShell } from "./Fabsh.test-support.ts";
+import { requests, picture } from "./Follow.test-support.ts";
 import { projectHost } from "./Gateway.ts";
 import * as HostSettings from "./HostSettings.ts";
 import { SendDoor, type SendFailed } from "./index.ts";
@@ -40,6 +41,7 @@ const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => 
   key: { name, ctrl, meta: false, shift: false },
 });
 const enter = key("return");
+const select = { ...key("right"), key: { ...key("right").key, shift: true } };
 const type = (text: string) => key("", text);
 const screen = Effect.fnUntraced(function* (
   f: Pick<Effect.Success<ReturnType<typeof network>>["f"], "run">,
@@ -397,21 +399,31 @@ it.effect.prop(
       };
       const failure = update("broken" + draw.id, false);
       const line = update("again" + draw.word, true);
+      yield* remote.posts.submit(read, f.local, " marker");
+      yield* s.wake();
+      yield* s.see("#   marker");
+      yield* s.send(key("pageup"), select);
+      yield* s.see("[#]");
+      const start = s.log.length;
       online = false;
       yield* s.wake(failure);
       yield* Deferred.await(missed);
-      expect(s.log).toEqual([]);
+      expect(s.log.slice(start)).toEqual([]);
       online = true;
+      yield* s.send(type("c"), key("escape"));
+      yield* s.see("\x1b]52;c;");
+      yield* s.see("> ");
+      const after = s.log.length;
       yield* s.wake(line);
       yield* s.see("again");
-      expect(s.log).toHaveLength(2);
-      expect(s.log[0]).toContain("!  failed broken" + draw.id);
-      expect(s.log[1]).toContain(">  again" + draw.word);
+      expect(s.log.slice(after)).toHaveLength(2);
+      expect(s.log[after]).toContain("!  failed broken" + draw.id);
+      expect(s.log[after + 1]).toContain(">  again" + draw.word);
       yield* s.wake(failure);
       yield* s.wake(line);
       yield* s.wake(update("end", true));
       yield* s.see("end");
-      expect(s.log).toHaveLength(3);
+      expect(s.log.slice(after)).toHaveLength(3);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -963,6 +975,69 @@ it.effect.prop(
       yield* s.send(clear, type("land --ticket 7 --note @"));
       expect(yield* s.latest).not.toContain("@forge");
       expect(f.routeCalls).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Ordinary history rechecks the selected occurrence, source and current job",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, local, again } = yield* missingReply(draw);
+      const { remote } = yield* again;
+      const to = (yield* local.rooms.local(f.room, "after"))!.to;
+      const read = yield* remote.posts.open(f.path);
+      const follow = requests(to);
+      const first = picture(yield* local.run(local.p.follow(follow.open)));
+      const text = "@after verify";
+      expect((yield* local.exec(text))._tag).toBe("accepted");
+      yield* Effect.repeat(local.registry.whereis(to.name), { until: Option.isNone });
+      const reply = picture(yield* local.run(local.p.follow(follow.next(first.through))));
+      expect((yield* local.exec(f.line(draw.id + 2)))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 3);
+      let visible = true;
+      const s = yield* screen(
+        local,
+        local.p.fabsh({
+          remote: {
+            ...remote,
+            inspect: (query) =>
+              remote
+                .inspect(query)
+                .pipe(
+                  Effect.map((snapshot) =>
+                    visible
+                      ? snapshot
+                      : { ...snapshot, team: snapshot.team.filter((item) => item.job !== to.id) },
+                  ),
+                ),
+          },
+        }),
+        f.path,
+      );
+      yield* s.wake({
+        read,
+        reply,
+        describe: () => ({
+          kind: "line",
+          at: 0,
+          senders: [{ id: "person", name: "person" }],
+          text,
+        }),
+      });
+      yield* s.see(">  " + text);
+      yield* s.send(key("pageup"), select, type("c"), type("r"));
+      expect(yield* s.see("> " + text)).toContain("changed");
+      expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
+      yield* s.send(key("c", undefined, true), key("pageup"), select);
+      yield* s.see("[@]");
+      visible = false;
+      yield* s.send(type("c"), type("r"), key("escape"));
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
+      expect(s.output.filter((frame) => frame.includes("> " + text))).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );

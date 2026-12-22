@@ -353,3 +353,24 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "Progress before a final answer cannot become the direct result",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const host = yield* f.memory();
+      expect((yield* host.exec(f.first))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 1);
+      const to = (yield* host.rooms.local(f.room, "after"))!.to;
+      expect((yield* host.exec("@after verify"))._tag).toBe("accepted");
+      yield* Effect.repeat(host.registry.whereis(to.name), { until: Option.isNone });
+      const read = (yield* (yield* f.browser(f.chain)).open(f.path)).read;
+      const result = yield* host.run(host.p.inspect({ read }));
+      expect(result.team.map((item) => item.outcome)).toEqual(
+        [0, 1].map(() => ({ _tag: "ending", name: "done", data: { ticket: draw.id } })),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
