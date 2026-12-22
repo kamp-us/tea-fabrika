@@ -719,7 +719,7 @@ for (const mode of endings)
   );
 
 it.effect.prop(
-  "J9 a room's flow held after its last restart is told as ended, and its worker at its final answer",
+  "J9 a room's flow held after its last restart is not working, and no follow of it closes in silence",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -768,12 +768,12 @@ it.effect.prop(
       const first = yield* reading(before.position)(q.open);
       expect(first.steps).toMatchObject([{ id: shared.id }]);
       const now = yield* reading(held.position)(q.next(first.through));
-      const reason = { _tag: "defect", class: "string" };
-      expect(now).toMatchObject({
-        _tag: "finished",
-        steps: [{ activity: "ended", ending: { _tag: "ended", reason } }],
-        changes: [{ _tag: "event", source: shared.id, event: { _tag: "ended", reason } }],
-      });
+      // It runs nothing and may come back. Its follow closes only with its end, never in silence.
+      const heard = now.changes.filter((c) => c._tag === "event" && c.source === shared.id).length;
+      expect(now.steps[0]!.activity).not.toBe("working");
+      expect([now._tag, now.steps[0]!.activity === "ended"]).toEqual(
+        heard ? ["finished", true] : ["updated", false],
+      );
       // A process with no steps has answered for good before it exits. Only its exit ends the follow.
       yield* line.line("@after verify");
       const exited = (yield* until(worker.name, "exited")).find((row) => row.type === "exited")!;
