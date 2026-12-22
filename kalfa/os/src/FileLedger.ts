@@ -41,6 +41,8 @@ const Receipt = Schema.Union([
 ]);
 export const LocalOffer = Schema.Struct({
   ...Offer.fields,
+  openedAt: Schema.optionalKey(Schema.Int),
+  settled: Schema.optionalKey(Schema.Literal(true)),
   file: Saved,
   owner: Schema.NonEmptyString,
   comparison: Schema.NonEmptyString,

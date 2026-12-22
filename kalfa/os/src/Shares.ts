@@ -140,6 +140,7 @@ export function installShares(host: Host, sealed: (tx: Transaction) => State) {
       const reply = yield* exchange({ _tag: "openShare", reference });
       if (reply._tag !== "shareOffer") return yield* failure("unavailable");
       const { recipient: r, offer, since } = reply;
+      const openedAt = yield* Clock.currentTimeMillis;
       if (reference !== r.reference || (expected && !Equal.equals(expected, r)))
         return yield* failure("conflict");
       return yield* access(({ state, save, read }) =>
@@ -157,6 +158,7 @@ export function installShares(host: Host, sealed: (tx: Transaction) => State) {
           )
             return yield* Result.fail(failure("conflict"));
           save({
+            openedAt,
             owner,
             offer,
             since,
@@ -197,7 +199,12 @@ export function installShares(host: Host, sealed: (tx: Transaction) => State) {
             const { status, comparison, file, recipient } = item;
             if (typeof status !== "string") return Result.succeed(status);
             const finish = (result: Outcome) => {
-              if (result._tag !== "waiting") save({ ...item, status: result });
+              if (result._tag !== "waiting")
+                save({
+                  ...item,
+                  status: result,
+                  ...(status === "sending" ? { settled: true as const } : {}),
+                });
               return Result.succeed(result);
             };
             if (reply?._tag === "shareResult") {
@@ -344,6 +351,7 @@ export function installShares(host: Host, sealed: (tx: Transaction) => State) {
       // An in-flight transfer still has to settle before its result is known.
       const recheck = access(({ state, check, save }) => {
         const losses: LocalOffer[] = [];
+        const allowedOffers = new Map<string, LocalOffer>();
         for (const item of state.shares ?? []) {
           if (
             item.owner !== owner ||
@@ -352,11 +360,18 @@ export function installShares(host: Host, sealed: (tx: Transaction) => State) {
           )
             continue;
           const allowed = check(item.recipient, item.file);
-          if (Result.isFailure(allowed) && allowed.failure.reason !== "unavailable")
+          if (Result.isSuccess(allowed)) {
+            if (
+              state.files.some(
+                (file) => file.id === item.file.id && file.revision === item.file.revision,
+              )
+            )
+              allowedOffers.set(item.offer, item);
+          } else if (allowed.failure.reason !== "unavailable")
             losses.push({ ...item, status: ended });
         }
         if (losses.length) save(...losses);
-        return Result.void;
+        return Result.succeed(allowedOffers);
       });
       const read = Effect.gen(function* () {
         yield* recheck;
@@ -369,19 +384,19 @@ export function installShares(host: Host, sealed: (tx: Transaction) => State) {
                 item.owner === owner &&
                 item.recipient.room === room &&
                 (item.status === "sending" ||
-                  (typeof item.status !== "string" && item.status._tag === "delivered")),
+                  (typeof item.status !== "string" &&
+                    (item.status._tag === "delivered" || item.settled))),
             ),
           ),
         );
         const result: Question[] = [];
         for (const item of records) {
           const outcome = typeof item.status === "string" ? yield* lookup(item.offer) : item.status;
-          if (outcome._tag !== "ended")
-            result.push({
-              ...details(item.recipient, item.file),
-              offer: item.offer,
-              status: status(outcome),
-            });
+          result.push({
+            ...details(item.recipient, item.file),
+            offer: item.offer,
+            status: status(outcome),
+          });
         }
         const list = yield* exchange({ _tag: "pendingShares", room }).pipe(
           Effect.catchTag("SendFailed", () => Effect.succeed(undefined)),
@@ -394,8 +409,16 @@ export function installShares(host: Host, sealed: (tx: Transaction) => State) {
             );
             if (item) offers.push(item);
           }
-        yield* recheck;
-        return [...offers, ...result.reverse()];
+        // Several lookups may have run since the first file was read. Release
+        // only the exact offers still open and permitted in this final snapshot.
+        const allowed = yield* recheck;
+        const visible = offers.flatMap((question) => {
+          const item = allowed.get(question.offer);
+          return item
+            ? [{ ...question, ...(item.openedAt !== undefined ? { openedAt: item.openedAt } : {}) }]
+            : [];
+        });
+        return [...visible, ...result.reverse()];
       }).pipe(
         Effect.catchTag("SendFailed", () => Effect.succeed([])),
         Effect.withTracerEnabled(false),

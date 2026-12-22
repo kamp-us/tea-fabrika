@@ -1,6 +1,6 @@
 import { type AgentId, Sender } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
-import { type Program, Tool } from "@kalfa/program";
+import { Program, Tool } from "@kalfa/program";
 import * as ProgramMcp from "@kalfa/program/mcp";
 import {
   Cause,
@@ -361,20 +361,44 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     { declaration, caller }: ReturnType<typeof host.open>,
     live: Live,
   ) {
+    const server = yield* ProgramMcp.server(declaration, caller);
+    const transport = (endpoint: ProgramMcp.Server) =>
+      host.transport(endpoint).pipe(Scope.provide(live.scope));
+    const ordinary = yield* transport(server);
     const receive = pickup;
-    const server = yield* ProgramMcp.server(
-      declaration,
-      caller,
-      receive && {
-        name: "take_shared_script",
-        description: "Take the one script shared privately for this edit, if available.",
-        run: Effect.gen(function* (): Effect.fn.Return<Schema.JsonObject> {
-          const copy = live.request ? yield* receive(live.request) : undefined;
-          return copy ? { ...copy, available: true } : { available: false };
-        }).pipe(hidden),
-      },
-    );
-    return yield* host.transport(server).pipe(Scope.provide(live.scope));
+    if (!receive) return ordinary;
+    // The harness opens its transports once. Keep the program's declaration
+    // intact, even when the first prompt has no edit or the same tool name.
+    const output = Schema.Union([
+      Schema.Struct({ available: Schema.Literal(false) }),
+      Schema.Struct({
+        available: Schema.Literal(true),
+        name: Schema.String,
+        text: Schema.String,
+        receipt: Schema.String,
+      }),
+    ]);
+    const inbox = Program.make(server.name === "kalfa_share" ? "kalfa_pickup" : "kalfa_share", {
+      args: {},
+      inputs: {},
+      events: {},
+      outputs: { script: output },
+      startup: { actions: [] },
+      needs: [],
+    });
+    const reader = yield* ProgramMcp.server(inbox, {
+      sender: live,
+      check: (worker, action) => Effect.succeed(worker === live && action._tag === "read"),
+      send: () => Effect.fail("not_allowed" as const),
+      read: Effect.fnUntraced(function* (
+        worker: Live,
+      ): Effect.fn.Return<{ script: typeof output.Type }> {
+        const copy = worker.request && !worker.closed ? yield* receive(worker.request) : undefined;
+        return { script: copy ? { ...copy, available: true } : { available: false } };
+      }, hidden),
+    });
+    const endpoint = yield* transport(reader);
+    return [...ordinary, ...endpoint];
   });
   const open = Effect.fnUntraced(function* (
     b: Binding,

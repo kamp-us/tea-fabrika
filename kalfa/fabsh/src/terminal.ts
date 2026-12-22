@@ -80,16 +80,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     ),
   );
   const questions = canPrompt ? options.questions : undefined;
-  const choice = privateChoice();
-  const updates = questions
-    ? Stream.succeed(undefined).pipe(
-        Stream.concat(questions.changes),
-        Stream.mapEffect(() => questions.read.pipe(Effect.map((items) => ({ items })))),
-      )
-    : Stream.empty;
+  const choice = privateChoice(canColor);
+  const input = Stream.merge(changes, replies);
+  const updates =
+    questions &&
+    Stream.succeed(undefined).pipe(
+      Stream.concat(questions.changes),
+      Stream.mapEffect(() => questions.read.pipe(Effect.map((items) => ({ items })))),
+    );
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
   const events = Stream.merge(
-    Stream.merge(updates, Stream.merge(changes, replies)),
+    updates ? Stream.merge(updates, input) : input,
     Stream.merge(rows.pipe(Stream.map((row) => ({ row }))), Stream.fromQueue(snapshots)),
   );
   const seen = new Set<string>();
@@ -198,7 +199,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       Effect.gen(function* () {
         const refreshing = "generation" in event || ("row" in event && !("_tag" in event.row));
         if ("items" in event) {
-          choice.refresh(event.items);
+          choice.refresh(event.items, yield* Clock.currentTimeMillis);
         } else if ("generation" in event) {
           if (event.generation !== generation || ended) return true;
           visible = event.visible;

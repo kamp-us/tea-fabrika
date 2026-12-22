@@ -2,7 +2,7 @@ import type { Effect, Stream } from "effect";
 import { CliOutput } from "effect/cli";
 
 import { graphemes, type Edit, type Change } from "./Editor.ts";
-import { safe } from "./Rows.ts";
+import { safe, style } from "./Rows.ts";
 
 type Answer = "cancel" | "share";
 type Status = "Waiting" | "Closed" | "Placed in inbox";
@@ -15,6 +15,7 @@ export interface Question {
   readonly revision: string;
   readonly offer: string;
   readonly text?: string;
+  readonly openedAt?: number;
   readonly status?: Status;
 }
 export interface Questions {
@@ -28,12 +29,20 @@ const help = "↑ ↓ Scroll   ← Cancel   → Share once   Enter Confirm   Esc
 
 // Only the selected offer can be answered. The latest list supplies its
 // contents, never a replacement inferred from a cursor position.
-export function privateChoice() {
+export function privateChoice(color: boolean) {
   let list: readonly Question[] = [];
   let selected: Question | undefined;
   let action: Answer | undefined;
   let submitted: { offer: string; action: Answer } | undefined;
   let message = "";
+  let waiting: string | undefined;
+  let now = 0;
+  const arrivals = new Map<string, { at: number; order: number }>();
+  const arrival = (q: Question) => arrivals.get(q.offer)!;
+  const notice = (q: Question, status: Status) => {
+    waiting = status === "Waiting" ? q.offer : undefined;
+    message = status + " · @" + safe(q.agent) + " · " + safe(q.reference);
+  };
   const settled = new Set<string>();
   let visible = false;
   let offset = 0;
@@ -43,21 +52,36 @@ export function privateChoice() {
     offset = 0;
     visible = false;
   };
-  const refresh = (items: readonly Question[]) => {
-    list = items.filter((q) => q.text !== undefined && !settled.has(q.offer));
-    if (selected && !list.some((q) => q.offer === selected?.offer)) {
-      leave();
-      message = "No longer available";
+  const refresh = (items: readonly Question[], time: number) => {
+    now = time;
+    const active = items.filter(
+      (q) => q.status === undefined && q.text !== undefined && !settled.has(q.offer),
+    );
+    for (const q of active)
+      if (!arrivals.has(q.offer))
+        arrivals.set(q.offer, { at: q.openedAt ?? now, order: arrivals.size + 1 });
+    list = active.sort(
+      (a, b) => arrival(a).at - arrival(b).at || arrival(a).order - arrival(b).order,
+    );
+    if (selected) {
+      selected = list.find((q) => q.offer === selected?.offer);
+      if (!selected) {
+        leave();
+        message = "No longer available";
+      }
     }
-    const result = items.find((i) => i.status);
-    if (result && (!message || message.startsWith("Waiting")))
-      message = result.status + " · @" + safe(result.agent);
+    const result = items.find((i) => i.status && (!waiting || i.offer === waiting));
+    if (result?.status && (waiting || !message)) notice(result, result.status);
   };
   const key = (event: Change, edit: Edit) => {
     if (event._tag === "tab" && !edit.text && edit.focus._tag === "line" && list.length) {
-      const i = selected ? list.findIndex((q) => q.offer === selected?.offer) : event.back ? 0 : -1;
+      const i = selected
+        ? list.findIndex((q) => q.offer === selected?.offer)
+        : event.back
+          ? list.length
+          : -1;
       leave();
-      selected = list[(i + (event.back ? -1 : 1) + list.length) % list.length];
+      selected = list[i + (event.back ? -1 : 1)];
       message = "";
       return true;
     }
@@ -81,12 +105,31 @@ export function privateChoice() {
   };
   const view = ({ columns, rows }: Edit) => {
     const q = selected;
-    if (!q) {
-      const hint = list.length
-        ? `Tab  ${list.length} private ${list.length === 1 ? "question" : "questions"} · Only you can answer`
-        : "";
-      return { note: [message, hint].filter(Boolean).join("   ") };
-    }
+    const clip = (value: string) => {
+      let line = "";
+      for (const cluster of graphemes(value)) {
+        if (width(line + cluster) >= columns) break;
+        line += cluster;
+      }
+      return line;
+    };
+    const index = q ? list.indexOf(q) : 0;
+    const countRows = Math.min(3, Math.max(0, rows - 1));
+    const start = Math.max(0, index - countRows + 1);
+    const questions = list.slice(start, start + countRows).map((item, i) => {
+      const marked = start + i === index;
+      const mark = marked ? "<tab>" : "     ";
+      const { at, order } = arrival(item);
+      const age = Math.max(0, Math.floor((now - at) / 60000));
+      const more = list.length - start - countRows;
+      const tail = i === countRows - 1 && more > 0 ? "   +" + more + " more" : "";
+      const name = "@" + safe(item.agent) + " " + safe(item.path);
+      const line = clip(
+        "? " + mark + " " + name + " #" + order + "   only you may   waiting " + age + "m" + tail,
+      );
+      return style(line, color && marked ? "70b8ff" : undefined);
+    });
+    if (!q) return { notes: message ? [clip(message), ...questions] : questions };
     const blocked = () => {
       visible = false;
       return { detail: "Resize to review".slice(0, Math.max(0, columns - 1)) };
@@ -125,14 +168,21 @@ export function privateChoice() {
           ? "Enter to Cancel"
           : "Choose with left or right",
     ].flatMap(wrap);
-    const space = rows - title.length - footer.length - 2;
+    const space = rows - questions.length - title.length - footer.length - 2;
     visible = space >= 1 && [...title, ...footer].every((line) => width(line) < columns);
     if (!visible) return blocked();
     const lines = (q.text ?? "").split("\n").flatMap((line) => wrap(safe(line)));
     offset = Math.min(offset, Math.max(0, lines.length - space));
     const count = offset + 1 + "–" + Math.min(offset + space, lines.length) + " of " + lines.length;
     return {
-      detail: [...title, "", ...lines.slice(offset, offset + space), count, ...footer].join("\r\n"),
+      detail: [
+        ...questions,
+        ...title,
+        "",
+        ...lines.slice(offset, offset + space),
+        count,
+        ...footer,
+      ].join("\r\n"),
     };
   };
   return {
@@ -141,7 +191,7 @@ export function privateChoice() {
     view,
     answer: () => submitted,
     done: (result: Status) => {
-      message = result + " · @" + safe(selected!.agent);
+      notice(selected!, result);
       if (result !== "Waiting") {
         settled.add(selected!.offer);
         list = list.filter((i) => i.offer !== selected?.offer);

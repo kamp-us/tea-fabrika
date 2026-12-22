@@ -62,7 +62,11 @@ export function screen(label: string, interactive: boolean, color: boolean) {
   let last = blank;
   let columns = 0;
   let history = false;
-  let note = false;
+  let notes: string[] = [];
+  const eraseNotes = () => {
+    const n = notes.reduce((sum, line) => sum + Math.max(1, Math.ceil(width(line) / columns)), 0);
+    return n ? "\x1b[" + n + "A\r\x1b[J" : "";
+  };
   let started = false;
   let adopted: string | undefined;
   function paint(
@@ -73,7 +77,7 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     place: (typeof Preferences.Type)["place"],
     list: string,
     guess?: { suffix: string; label: string },
-    privateView?: { detail?: string; note?: string },
+    privateView?: { detail?: string; notes?: string[] },
   ) {
     adopted = undefined;
     if (!interactive) {
@@ -104,8 +108,8 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     }
     if (history) bytes += leave;
     history = false;
-    bytes += erase(last, columns) + (note ? "\x1b[A\r\x1b[J" : "");
-    note = false;
+    bytes += erase(last, columns) + eraseNotes();
+    notes = [];
     const over = place === "over" && list && !closing;
     if (!over) for (const row of held.splice(0)) if (row.text) bytes += row.text + "\r\n";
     for (const row of log.slice(shown)) {
@@ -117,9 +121,10 @@ export function screen(label: string, interactive: boolean, color: boolean) {
       started = false;
       return bytes + "\x1b[?2004l";
     }
-    if (privateView?.note && edit.rows > 1) {
-      bytes += fit(graphemes(privateView.note), columns - 1) + "\r\n";
-      note = true;
+    if (!over && privateView?.notes) {
+      const spare = edit.rows - (list && place !== "inline" ? 2 : 1);
+      notes = privateView.notes.slice(0, Math.max(0, spare));
+      for (const line of notes) bytes += line + "\r\n";
     }
     last = prompt(label, edit, color && failed, pending);
     let space = edit.columns - 1 - width(last.text);
@@ -156,11 +161,6 @@ export function screen(label: string, interactive: boolean, color: boolean) {
       for (const row of log) if (row.id === id) row.text = "";
     },
     close: () =>
-      started
-        ? (history ? leave : "") +
-          erase(last, columns) +
-          (note ? "\x1b[A\r\x1b[J" : "") +
-          "\x1b[?2004l"
-        : "",
+      started ? (history ? leave : "") + erase(last, columns) + eraseNotes() + "\x1b[?2004l" : "",
   };
 }
