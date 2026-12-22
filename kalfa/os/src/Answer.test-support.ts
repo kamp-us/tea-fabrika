@@ -305,9 +305,16 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const parent = yield* Effect.scope;
   let scope = yield* Scope.fork(parent);
   yield* recover.pipe(Scope.provide(scope));
+  // A digest comes back from another thread, and no number of turns here waits for one. One that is asked for later comes back later,
+  // so waiting for a few of our own lets the project's come back before the clock moves on without them.
+  const rest = Effect.gen(function* () {
+    yield* Effect.repeat(Effect.yieldNow, { times: 60 });
+    yield* Effect.promise(() => crypto.subtle.digest("SHA-256", new Uint8Array(1)));
+  });
   const tick = Effect.gen(function* () {
+    yield* Effect.repeat(rest, { times: 4 });
     yield* TestClock.adjust(recheck);
-    yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+    yield* Effect.repeat(rest, { times: 4 });
   });
   const settle = Effect.fnUntraced(function* <A, E, R>(
     look: Effect.Effect<A, E, R>,
@@ -397,11 +404,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   /** Wait until every message in an inbox had its step, so nothing more can still be on its way. */
   const quiet = Effect.gen(function* () {
     let before = -1;
-    for (;;) {
+    for (let still = 0; still < 2;) {
       const now = yield* f.ledger.transaction((tx) => tx.head("os/sends").position + calls.length);
-      if (now === before) return;
+      still = now === before ? still + 1 : 0;
       before = now;
-      yield* tick;
       yield* tick;
     }
   });
