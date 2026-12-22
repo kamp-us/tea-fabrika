@@ -1,0 +1,110 @@
+import {
+  type Ledger,
+  type LedgerAdmission,
+  type Transaction,
+  type EntryId,
+  type NewEntry,
+} from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Context, Equal, Layer, Option, Result, Schema } from "effect";
+
+type Reads = Pick<Transaction, "get" | "read" | "head">;
+type Check = (tx: Reads) => boolean;
+
+// Admission runs synchronously inside append. No proof is serialized into a signal
+// or inherited by another fiber. Re-entering the verifier cannot reuse it.
+type Permit = (entry: LedgerAdmission.Incoming, tx: Reads) => boolean;
+type CheckAppend = (
+  check: Permit,
+  append: () => ReturnType<Transaction["append"]>,
+) => ReturnType<Transaction["append"]>;
+// A stamped wrapper preserves the provider's read function. The association
+// contains no current proof, only the private installer for that provider.
+const installations = new WeakMap<Ledger["Service"]["read"], CheckAppend>();
+export function jobRules(prior: ProcessLedger.MayStop) {
+  let active: ((entry: LedgerAdmission.Incoming, tx: Reads) => boolean) | undefined;
+  const verifiedExit: ProcessLedger.MayStop = (entry, target, tx) =>
+    entry.metadata.operation === undefined
+      ? prior(entry, target, tx)
+      : active?.(entry, tx)
+        ? Result.void
+        : Result.fail("denied");
+
+  const jobAdmission = Layer.succeed(
+    JobAdmission,
+    JobAdmission.of({
+      admit: (entry, tx) => {
+        if (
+          entry.stream.startsWith("processes/") &&
+          (entry.type === "started" || entry.type === "owed")
+        ) {
+          const name = Process.Name.make(entry.stream.slice("processes/".length));
+          const start = Option.getOrUndefined(
+            Schema.decodeUnknownOption(ProcessLedger.Started)(entry.body),
+          );
+          const read = ProcessLedger.registration(tx, name, start?.id);
+          if (Result.isFailure(read) || read.success.life.stopping || read.success.released)
+            return Result.fail("denied");
+        }
+        if (
+          entry.stream === "os/endings" ||
+          (entry.stream.startsWith("processes/") && entry.type === "stopping")
+        )
+          return active?.(entry, tx) ? Result.void : Result.fail("denied");
+        return Result.void;
+      },
+    }),
+  );
+
+  const install = (ledger: Ledger["Service"]) => {
+    installations.set(ledger.read, (check, append) => {
+      if (active) throw new Error("nested control verification");
+      active = (item, draft) => {
+        active = undefined;
+        return check(item, draft);
+      };
+      const result = Result.try(append);
+      active = undefined;
+      return Result.getOrThrow(result);
+    });
+  };
+  return { verifiedExit, jobAdmission, install };
+}
+export class JobAdmission extends Context.Service<JobAdmission, LedgerAdmission.LedgerAdmission>()(
+  "@kalfa/os/JobAdmission",
+) {}
+export function appendChecked(
+  ledger: Ledger["Service"],
+  tx: Transaction,
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+  identity: unknown,
+  verify: Check,
+) {
+  const append = installations.get(ledger.read);
+  if (!append) throw new Error("missing control installation");
+  return Result.getOrThrow(
+    append(
+      (item, draft) => {
+        return (
+          item.id === id &&
+          item.stream === stream &&
+          item.type === entry.type &&
+          Equal.equals(item.body, entry.body) &&
+          Equal.equals(item.metadata.identity, identity) &&
+          Equal.equals(item.metadata.writer, { _tag: "runner" }) &&
+          Equal.equals(item.metadata, {
+            ...entry.metadata,
+            identity,
+            writer: { _tag: "runner" },
+            ...(item.metadata.build ? { build: item.metadata.build } : {}),
+          }) &&
+          verify(draft)
+        );
+      },
+      () => tx.append(stream, id, entry),
+    ),
+  );
+}

@@ -1,0 +1,335 @@
+import { Presence } from "@kalfa/identity";
+import { ControlFailed, ControlOutcome, JobRequest } from "@kalfa/kernel";
+import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { Effect, Equal, Option, Redacted, Result, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { readersOf } from "./Access.ts";
+import { inspect } from "./Consequences.ts";
+import { buildOf, type Host, keyOf, writer } from "./ControlAdmission.ts";
+import { commit, confirmations, controls, endings, message, validate } from "./Ending.ts";
+import { Choice, jobClaim, type JobClaim, resolveJob } from "./Job.ts";
+import { access, proof } from "./Read.ts";
+import { rows, strict } from "./TreeLedger.ts";
+
+const saved = Schema.decodeUnknownSync(
+  Schema.Struct({
+    claim: jobClaim,
+    decision: Schema.Union([
+      ControlOutcome.cases.ending,
+      ControlOutcome.cases.refused,
+      Schema.TaggedStruct("question", { id: EntryId }),
+    ]),
+  }),
+  strict,
+);
+const choiceOf = Schema.decodeUnknownSync(Choice, strict);
+const missing = ControlOutcome.cases.refused.make({ reason: "NoProcess" });
+const denied = ControlOutcome.cases.refused.make({ reason: "denied" });
+const conflict = new ControlFailed({ reason: "conflict" });
+const unavailable = (cause: unknown) =>
+  new ControlFailed({ reason: "unavailable", cause: Redacted.make(cause) });
+const stable = ({ senders, ...claim }: JobClaim) => ({ ...claim, readers: readersOf(senders) });
+const scope = ({ request, project, computer, senders }: JobClaim) => ({
+  project,
+  computer,
+  readers: readersOf(senders),
+  room: request.to.room,
+  action: request.action,
+  name: request.name,
+});
+const subject = ({ claim, ...choice }: Choice) => ({ ...choice, scope: scope(claim) });
+const metadata = (claim: JobClaim) => ({
+  writer,
+  identity: { _tag: "stamped", senders: claim.senders },
+});
+
+function questions(tx: Transaction, claim: JobClaim) {
+  const active = new Map<EntryId, Choice>();
+  for (const row of Result.getOrThrow(rows(tx, controls))) {
+    if (row.type !== "job") continue;
+    const { claim: original, decision } = saved(row.body);
+    if (
+      row.id !== keyOf(original) ||
+      !Equal.equals(row.metadata, { ...metadata(original), ...buildOf(row.metadata) }) ||
+      !Equal.equals(row, Option.getOrThrow(tx.get(controls, row.id)))
+    )
+      throw new Error("invalid job receipt");
+    if (!Equal.equals(scope(original), scope(claim))) continue;
+    if (decision._tag === "refused") continue;
+    if (decision._tag === "ending") {
+      active.clear();
+      continue;
+    }
+    const question = Option.getOrThrow(tx.get(confirmations, row.id));
+    const choice = choiceOf(question.body);
+    if (
+      decision.id !== row.id ||
+      question.type !== "choice" ||
+      question.position >= row.position ||
+      !Equal.equals(question.metadata, row.metadata) ||
+      !Equal.equals(choice.claim, original)
+    )
+      throw new Error("invalid question");
+    if (original.request.choice._tag !== "ask")
+      for (const [key, prior] of active)
+        if (!Equal.equals(subject(prior), subject(choice))) active.delete(key);
+    active.set(row.id, choice);
+  }
+  return active;
+}
+
+function display(choice: Choice, state: Result.Result.Success<ReturnType<typeof access>>) {
+  const {
+    claim: {
+      request: { name, action },
+    },
+    starter,
+    waiting,
+    owned,
+  } = choice;
+  const details: [string, ...string[]] = [
+    action + " @" + name + " · started by " + starter.id,
+    "All owned work ends. This job cannot resume.",
+  ];
+  const readable = (room: string | undefined) =>
+    !!room && choice.visible.includes(room) && Result.isSuccess(state.gate.check(room, "read"));
+  for (const job of owned) if (readable(job.room)) details.push("Step " + job.name);
+  for (const input of waiting) {
+    const job = [choice.target, ...owned].find((j) => j.id === input.job);
+    if (readable(job?.room) && !input.taken) details.push("Waiting input " + input.entry);
+  }
+  for (const risk of choice.outside) {
+    if (!readable(risk.room)) continue;
+    if (risk._tag === "turn")
+      details.push(
+        "Turn " +
+          risk.id +
+          " · " +
+          risk.payer +
+          " · " +
+          (risk.amount ?? "not reported") +
+          (risk.active ? " · a later charge is possible" : ""),
+      );
+    else if (risk._tag === "handoff") details.push("Admitted work may continue.");
+    else
+      details.push(
+        risk.change +
+          " · " +
+          risk.head +
+          " · " +
+          risk.state +
+          (risk._tag === "queue"
+            ? action === "stop"
+              ? " · withdrawal may lose to a merge"
+              : " · may still merge"
+            : ""),
+      );
+  }
+  return { id: keyOf(choice.claim), details, line: action + " @" + name + " --yes" };
+}
+
+type Id = typeof Process.Id.Type;
+type Attempt = { choice: Choice; details: readonly string[] };
+function decide(
+  ledger: Ledger["Service"],
+  tx: Transaction,
+  host: Host,
+  root: Id,
+  claim: JobClaim,
+  answer?: { choice: Choice; assertion: Assertion },
+  preparing = false,
+): ControlOutcome | ControlFailed | Attempt {
+  const { project, request } = claim;
+  const now = access(tx, project, host.senders);
+  if (Result.isFailure(now))
+    return now.failure.reason === "unavailable"
+      ? unavailable(now.failure)
+      : new ControlFailed({ reason: "unauthenticated" });
+  const state = now.success;
+  const key = keyOf(claim);
+  const prior = Option.getOrUndefined(tx.get(controls, key));
+  const { to, choice: input } = request;
+  const active = questions(tx, claim);
+  const canRead = Result.isSuccess(state.gate.check(to.room, "read"));
+  const winner = Option.getOrUndefined(tx.get(endings, EntryId.make(to.id)));
+  const valid = winner && validate(tx, winner);
+  if (prior) {
+    if (prior.type !== "job") return conflict;
+    const kept = saved(prior.body);
+    if (!Equal.equals(stable(kept.claim), stable(claim))) return conflict;
+    if (!canRead) return denied;
+    if (kept.decision._tag === "refused") return kept.decision;
+    if (kept.decision._tag === "ending") {
+      if (!valid || !Equal.equals(kept.decision, { ...valid.decision, _tag: "ending" }))
+        throw new Error("missing ending");
+      return valid.decision;
+    }
+    const question = active.get(key);
+    if (!question) return missing;
+    const read = proof(state, to.room, project, host.computer, readersOf(host.senders));
+    if (Result.isFailure(read) || !Equal.equals(read.success, question.read)) return denied;
+    return { _tag: "confirmationRequired", question: display(question, state) };
+  }
+  const keep = (decision: ReturnType<typeof saved>["decision"]) => {
+    Result.getOrThrow(tx.append(controls, key, { type: "job", body: { claim, decision } }));
+    return decision;
+  };
+  const refuse = (outcome: typeof denied) => {
+    keep(outcome);
+    return outcome;
+  };
+  if (!canRead) return refuse(denied);
+  if (valid) {
+    if (
+      !Equal.equals(valid.choice.claim.request.to, to) ||
+      request.name !== valid.choice.claim.request.name ||
+      input._tag !== "fresh"
+    )
+      return refuse(missing);
+    keep({ ...valid.decision, _tag: "ending" });
+    return valid.decision;
+  }
+  const current = inspect(tx, host, root, claim);
+  if (typeof current === "string") return refuse(current === "denied" ? denied : missing);
+  const asked = input._tag === "answer" ? active.get(EntryId.make(input.question)) : undefined;
+  if (input._tag === "answer" && (!asked || asked.target.id !== to.id)) return refuse(missing);
+  const previous = asked ?? Array.from(active.values()).at(0);
+  const stale =
+    previous &&
+    (!Equal.equals(subject(current), subject(previous)) ||
+      (!asked &&
+        [...active.values()].some((value) => !Equal.equals(subject(value), subject(previous)))));
+  const before = Option.getOrUndefined(tx.get(confirmations, key));
+  const choice = before ? choiceOf(before.body) : current;
+  if (!Equal.equals(stable(claim), stable(choice.claim))) return conflict;
+  if (!before) Result.getOrThrow(tx.append(confirmations, key, { type: "choice", body: choice }));
+  if (!Equal.equals(subject(current), subject(choice))) return refuse(denied);
+  if (input._tag === "ask" || stale) {
+    keep({ _tag: "question", id: key });
+    return { _tag: "confirmationRequired", question: display(choice, state) };
+  }
+  if (preparing || (choice.policy._tag === "passkey" && !answer))
+    return { choice, details: display(choice, state).details };
+  if (answer && !Equal.equals(answer.choice, choice)) return refuse(denied);
+  const result = commit(ledger, tx, host, root, choice, answer?.assertion);
+  if (!result) return refuse(denied);
+  keep(result);
+  return result;
+}
+type Authority = NonNullable<Host["authority"]>;
+type Assertion = Effect.Success<ReturnType<NonNullable<Authority["prove"]>>>;
+
+export const prepareJob = Effect.fnUntraced(
+  function* (ledger: Ledger["Service"], host: Host, issuer: Id, root: Id, request: JobRequest) {
+    const claim = jobClaim.make({
+      project: host.project,
+      computer: host.computer,
+      senders: host.senders,
+      issuer,
+      request,
+    });
+    const { value } = yield* ledger
+      .transaction((tx) => ({ value: decide(ledger, tx, host, root, claim, undefined, true) }))
+      .pipe(Effect.mapError(unavailable));
+    if ("choice" in value) return;
+    if (value._tag === "ControlFailed") return yield* value;
+    return value;
+  },
+  Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+);
+export const submitJob = Effect.fnUntraced(
+  function* (
+    ledger: Ledger["Service"],
+    host: Host,
+    issuer: Id,
+    root: Id,
+    request: JobRequest,
+  ): Effect.fn.Return<ControlOutcome, ControlFailed> {
+    const claim = jobClaim.make({
+      project: host.project,
+      computer: host.computer,
+      senders: host.senders,
+      issuer,
+      request,
+    });
+    const run = (answer?: { choice: Choice; assertion: Assertion }) =>
+      ledger
+        .transaction((tx) => ({ value: decide(ledger, tx, host, root, claim, answer) }))
+        .pipe(
+          Effect.mapError(unavailable),
+          Effect.map((r) => r.value),
+        );
+    let result = yield* run();
+    if ("choice" in result) {
+      const { choice, details } = result;
+      const challenge = message(choice);
+      const assertion =
+        challenge && host.authority?.prove
+          ? yield* host.authority.prove(Presence.fingerprint(challenge), details)
+          : undefined;
+      result = yield* run({ choice, assertion });
+      if ("choice" in result) return yield* unavailable("missing proof");
+    }
+    if (result._tag === "ControlFailed") return yield* result;
+    return result;
+  },
+  Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+);
+
+export type Binding = Omit<JobRequest, "to"> & { room: string };
+export const bindJob = Effect.fnUntraced(
+  function* (ledger: Ledger["Service"], host: Host, issuer: Id, root: Id, input: Binding) {
+    const { room, ...request } = input;
+    const key = keyOf({ issuer, request });
+    const fallback = Process.Id.make(SecureRandom.uuidV4Unsafe());
+    const result = yield* ledger
+      .transaction((tx) => {
+        const now = access(tx, host.project, host.senders);
+        if (Result.isFailure(now))
+          return new ControlFailed({
+            reason: now.failure.reason === "unavailable" ? "unavailable" : "unauthenticated",
+          });
+        const existing = Option.getOrUndefined(tx.get("os/bindings", key));
+        if (existing) {
+          const previous = Schema.decodeUnknownSync(jobClaim, strict)(existing.body);
+          if (
+            previous.request.to.room !== room ||
+            !Equal.equals(
+              stable(previous),
+              stable({
+                ...previous,
+                senders: host.senders,
+                issuer,
+                request: { ...request, to: previous.request.to },
+              }),
+            )
+          )
+            return conflict;
+          return previous.request;
+        }
+        const job = resolveJob(tx, room, input.name, root);
+        const to = {
+          name: job?.process ?? input.name,
+          id: job?.id ?? fallback,
+          computer: host.computer,
+          room,
+        };
+        const bound = JobRequest.make({ ...request, to });
+        const claim = jobClaim.make({
+          project: host.project,
+          computer: host.computer,
+          senders: host.senders,
+          issuer,
+          request: bound,
+        });
+        Result.getOrThrow(tx.append("os/bindings", key, { type: "binding", body: claim }));
+        return bound;
+      })
+      .pipe(Effect.mapError(unavailable));
+    if (result._tag === "ControlFailed") return yield* result;
+    return result;
+  },
+  Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+);

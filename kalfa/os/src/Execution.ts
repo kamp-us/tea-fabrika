@@ -16,6 +16,8 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Deferred, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
 
+import { endings, pending } from "./Ending.ts";
+import { indexChild } from "./Job.ts";
 import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import {
@@ -81,6 +83,7 @@ export function guardFor(
   root: Id,
   installed?: SendDoor["Service"],
   doors = standaloneDoors(),
+  operations: ReadonlyMap<string, "stop" | "kill"> = new Map(),
 ): ProcessLedger.InstallationGuard {
   const scope = { project: computer.project, computer: computer.place };
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
@@ -179,7 +182,11 @@ export function guardFor(
         }
       }
     });
-    const input: Guard["input"] = Effect.fnUntraced(function* (message, outstanding) {
+    const receiveInput = Effect.fnUntraced(function* (
+      message: Parameters<Guard["input"]>[0],
+      outstanding: Parameters<Guard["input"]>[1],
+      reply = false,
+    ) {
       const { id, inbox, metadata } = message;
       const stream = InboxLedger.streamOf(job.name);
       const receive =
@@ -218,7 +225,7 @@ export function guardFor(
           yield* Effect.raceFirst(wait(after), ledger.wait(stream, page.revision).pipe(checked));
         });
       const check = (attempt: (tx: Transaction) => boolean | Wait) => loop(attempt, receive);
-      if (inbox === undefined)
+      if (inbox === undefined && !reply)
         return yield* check((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
       const key = EntryId.make(id);
       const mail = yield* ledger
@@ -241,14 +248,14 @@ export function guardFor(
           to.id !== job.id ||
           to.name !== job.name ||
           decision._tag !== "accepted" ||
-          decision.revision !== inbox ||
+          decision.revision !== (inbox ?? mail.revision) ||
           !Equal.equals(current, mail) ||
           !Equal.equals(current.metadata, metadata) ||
           !Equal.equals(current.metadata.writer, { _tag: "runner" })
         )
           throw new Error("invalid input receipt");
         const refused = Option.getOrUndefined(tx.get(refusal, receipt));
-        const body = { send, to, entry: key, revision: inbox, reason: "denied" };
+        const body = { send, to, entry: key, revision: mail.revision, reason: "denied" };
         if (refused) {
           if (
             refused.type !== "refused" ||
@@ -259,13 +266,24 @@ export function guardFor(
           return false;
         }
         const after = waiting(tx, job, scope, root);
-        if (typeof after === "number") return after;
-        const permit = after !== false && allowed(tx, job, metadata);
+        if (!reply && typeof after === "number") return after;
+        if (after === false) return false;
+        const permit = allowed(tx, job, metadata);
+        if (permit === true)
+          Result.getOrThrow(
+            tx.append("os/takes", receipt, {
+              type: "taken",
+              body: { send, to, entry: key, revision: mail.revision },
+            }),
+          );
         if (permit !== false) return permit;
         Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
         return false;
       });
     });
+    const input: Guard["input"] = (message, outstanding) => receiveInput(message, outstanding);
+    const reply: Guard["reply"] = (message) =>
+      receiveInput(message, undefined, true).pipe(Effect.map((value) => value === true));
     const handoff: Guard["handoff"] = (work, metadata) =>
       loop((tx) => {
         const key = child(EntryName.make(job.id), EntryId.make(work.key));
@@ -304,7 +322,7 @@ export function guardFor(
       });
     const retry: Guard["retry"] = (metadata) =>
       loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
-    return { owner: job, timer, input, handoff, retry, parked };
+    return { owner: job, timer, input, reply, handoff, retry, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
     job,
@@ -327,11 +345,44 @@ export function guardFor(
         const permit = metadata && allowed(tx, job, metadata);
         if (!permit) return Result.succeed("denied");
         if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
-        return tx.append(stream, key, {
+        const placed = tx.append(stream, key, {
           ...entry,
           metadata: { ...entry.metadata, initiator: metadata },
         });
+        if (Result.isSuccess(placed))
+          indexChild(
+            tx,
+            Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body),
+            placed.success.position,
+          );
+        return placed;
       })
       .pipe(Effect.flatMap(Effect.fromResult));
-  return { forJob, claim };
+  const consume: NonNullable<ProcessLedger.InstallationGuard["consume"]> = (finish) =>
+    Effect.forever(
+      Effect.gen(function* () {
+        const { work, revision } = yield* ledger
+          .transaction((tx) => ({
+            work: pending(tx).map(({ choice }) => ({
+              start: registration(tx, choice.target).original!,
+              operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
+              action: choice.claim.request.action,
+            })),
+            revision: tx.head(endings).revision,
+          }))
+          .pipe(checked);
+        yield* Effect.forEach(
+          work,
+          ({ start, operation, action }) => finish(start, operation, action),
+          { concurrency: "unbounded" },
+        );
+        yield* ledger.wait(endings, revision).pipe(Effect.timeoutOption(recheck), checked);
+      }).pipe(Effect.catchDefect(() => Effect.sleep(recheck))),
+    );
+  return {
+    forJob,
+    claim,
+    consume,
+    endedBy: (operation, start) => operations.get(operation + ":" + start.id),
+  };
 }

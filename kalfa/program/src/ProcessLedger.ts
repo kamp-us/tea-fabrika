@@ -266,7 +266,7 @@ export const currentDelivery = Effect.contextWith((context: Context.Context<neve
 });
 
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
-export type { Starting } from "./internal/facts.ts";
+export { Starting } from "./internal/facts.ts";
 /** A blocked host action releases the opening registry without releasing this process. */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 
@@ -330,6 +330,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.root,
       options.holdOnExhaustion,
       options.installation,
+      options.guard?.endedBy,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(
@@ -380,6 +381,21 @@ export const recoverOn = <const P extends readonly Any[]>(
       Effect.provideService(Process, service),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
+    if (options.guard?.consume) {
+      const consume = options.guard.consume((start, operation, action) =>
+        registry.finish(
+          start,
+          readFacts(ledger, start.process).pipe(
+            Effect.map(
+              ({ holder, life }) => holder?.id === start.id && life.stopping === operation,
+            ),
+            Effect.orDie,
+          ),
+          action,
+        ),
+      );
+      yield* Effect.forkIn(consume, scope);
+    }
     const runtime = Context.add(yield* Effect.context(), Process, service);
     const start = <A extends P[number]>(child: ChildSpec<A>, call: CallOptions) =>
       registry
@@ -423,6 +439,7 @@ export const deliver = (
   });
 export {
   childOrigin,
+  deliveryResult,
   hostedPublications,
   observation,
   publications,

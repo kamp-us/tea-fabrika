@@ -599,6 +599,7 @@ export const bootLife = (
           reply.payload,
         ).pipe(Effect.orDie);
       }
+      if (matching && guard?.reply && !(yield* guard.reply(message))) return [];
       const prior =
         !matching && guard && message.inbox !== undefined ? yield* check(message) : undefined;
       if (prior && !prior.allowed && message.inbox !== undefined) {

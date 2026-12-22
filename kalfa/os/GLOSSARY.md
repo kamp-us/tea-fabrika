@@ -183,3 +183,11 @@ _Avoid_: name (a room's name is part of its path), title, topic
 **Child room**:
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
+
+**Confirmation**:
+The caller's choice about one action on an exact job and its observed effects.
+_Avoid_: permission, script answer
+
+**Send outcome**:
+What happened to a previously accepted input.
+_Avoid_: receipt, exit reason

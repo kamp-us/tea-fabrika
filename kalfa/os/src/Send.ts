@@ -37,6 +37,7 @@ import type { PostClient } from "./Posts.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
+import { outcomeOf, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -79,7 +80,7 @@ const Claim = Schema.Struct({
 type Claim = typeof Claim.Type;
 const Saved = Schema.Struct({ ...Claim.fields, decision: Decision });
 type Saved = typeof Saved.Type;
-type Visible = Pick<Saved, "send" | "to" | "decision">;
+type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: SendResult };
 const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
@@ -204,6 +205,7 @@ export function current(tx: Transaction, to: Destination) {
     !first ||
     life.started?.id !== to.id ||
     life.closing ||
+    life.stopping ||
     life.fate._tag === "gone"
   )
     return undefined;
@@ -607,7 +609,7 @@ export function commands(
   });
 
   const read = Effect.fnUntraced(
-    function* (room: string | undefined, send: Send | undefined) {
+    function* (room: string | undefined, send: Send | undefined, outcomes = false) {
       const door = yield* SendDoor;
       const requester = readersOf(senders)[0];
       const visible = yield* ledger
@@ -642,13 +644,43 @@ export function commands(
           }),
         )
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
-      return yield* Effect.forEach(visible, (record) =>
-        Effect.map(verify(record), ({ send, to, decision }): Visible => ({ send, to, decision })),
+      const checked = yield* Effect.forEach(
+        visible,
+        Effect.fnUntraced(function* (record): Effect.fn.Return<Visible, SendFailed> {
+          const { send, to, decision } = yield* verify(record);
+          const outcome =
+            outcomes && decision._tag === "accepted" && to.id && record.message !== undefined
+              ? yield* outcomeOf(
+                  ledger,
+                  send,
+                  { name: to.name, id: to.id },
+                  decision,
+                  record.message,
+                )
+              : undefined;
+          return { send, to, decision, ...(outcome ? { outcome } : {}) };
+        }),
       );
+      return yield* ledger
+        .transaction((tx) =>
+          Result.map(authenticate(tx, door, computer, senders), (gate) =>
+            checked.filter(
+              (row) => !row.to.room || Result.isSuccess(gate.check(row.to.room, "read")),
+            ),
+          ),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
-  const find = (room?: string) => read(room, undefined);
+  const find = (room?: string) => read(room, undefined, true);
+  const result = Effect.fnUntraced(function* (send: Send) {
+    const key = yield* Schema.decodeUnknownEffect(
+      Send,
+      strict,
+    )(send).pipe(Effect.mapError(invalid));
+    return (yield* read(undefined, key, true))[0]?.outcome;
+  });
   const lookup = Effect.fnUntraced(function* (
     send: Send,
   ): Effect.fn.Return<Outcome, SendFailed, SendDoor> {
@@ -695,6 +727,13 @@ export function commands(
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       rooms,
+      bind: rooms
+        ? (issuer, input) =>
+            Effect.flatMap(
+              bound ? Effect.succeed(bound) : controls(computer, senders),
+              (installed) => installed.bind(ledger, issuer, root, input),
+            )
+        : undefined,
       control: rooms
         ? (issuer, line, mode, ask) =>
             Effect.flatMap(
@@ -883,6 +922,7 @@ export function commands(
     send,
     sendFrom,
     find,
+    result,
     lookup,
     step,
     follow,

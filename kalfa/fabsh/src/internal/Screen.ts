@@ -35,8 +35,8 @@ function prompt(label: string, { text, cursor, columns }: Edit, failed: boolean,
 
 // Reflow may have moved the old caret below the first row of the edit.
 // Nothing below that row belongs to the log.
-function erase({ caret, under }: typeof blank, columns: number) {
-  let row = 0,
+function erase({ caret, under }: typeof blank, columns: number, held: readonly string[]) {
+  let row = held.reduce((n, line) => n + Math.max(1, Math.ceil(width(line) / columns)), 0),
     x = 0;
   for (const ch of graphemes(caret)) {
     const n = width(ch);
@@ -55,12 +55,19 @@ const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
 export function screen(label: string, interactive: boolean, color: boolean) {
   const log: { id: string; text: string }[] = [];
+  let held: readonly string[] = [];
   let shown = 0;
   let last = blank;
   let columns = 0;
   let history = false;
   let started = false;
-  function paint(edit: Edit, failed: boolean, pending: boolean, closing: boolean) {
+  function paint(
+    edit: Edit,
+    failed: boolean,
+    pending: boolean,
+    closing: boolean,
+    questions: readonly string[] = [],
+  ) {
     if (!interactive) {
       const out = log
         .splice(0)
@@ -84,13 +91,15 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     }
     if (history) bytes += leave;
     history = false;
-    bytes += erase(last, columns);
+    bytes += erase(last, columns, held);
     for (const row of log.slice(shown)) if (row.text) bytes += row.text + "\r\n";
     shown = log.length;
     if (closing) {
       started = false;
       return bytes + "\x1b[?2004l";
     }
+    held = questions;
+    for (const line of held) bytes += line + "\r\n";
     last = prompt(label, edit, color && failed, pending);
     return bytes + last.text + last.move;
   }
@@ -100,6 +109,7 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     remove: (id: string) => {
       for (const row of log) if (row.id === id) row.text = "";
     },
-    close: () => (started ? (history ? leave : "") + erase(last, columns) + "\x1b[?2004l" : ""),
+    close: () =>
+      started ? (history ? leave : "") + erase(last, columns, held) + "\x1b[?2004l" : "",
   };
 }

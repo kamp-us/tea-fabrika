@@ -128,8 +128,8 @@ export const inTerminal = Effect.fnUntraced(function* (
       reader: identity(pin),
       finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
-      submit: (source, id) =>
-        prompt.line(source, id).pipe(
+      submit: (source, id, question) =>
+        prompt.submit({ source, ...(question ? { question } : {}) }, id).pipe(
           Effect.map((reply) => {
             const local = prompt.postId(id);
             return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;

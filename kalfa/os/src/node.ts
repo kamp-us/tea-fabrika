@@ -124,6 +124,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
+  admitted.install(Context.get(raw, Ledger));
   const build = {
     ...binding,
     ...(options.deployment ? { deployment: options.deployment } : {}),
@@ -158,19 +159,31 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           rooms,
         ).client
     : undefined;
-  const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
-    commands(
-      runner,
-      computer,
-      senders,
-      rooms.programs,
-      root,
-      raw,
-      rooms,
-      rooms.executable,
-      posts,
-      bound,
-    );
+  const {
+    sendFrom,
+    submit,
+    send,
+    find,
+    result,
+    lookup,
+    step,
+    follow,
+    observer,
+    fabsh,
+    scripts,
+    bind,
+  } = commands(
+    runner,
+    computer,
+    senders,
+    rooms.programs,
+    root,
+    raw,
+    rooms,
+    rooms.executable,
+    posts,
+    bound,
+  );
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
@@ -244,6 +257,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         {
           rooms,
           host: build,
+          ...(options.authority ? { authority: options.authority } : {}),
           options: options.shell ?? {},
         },
         content,
@@ -286,6 +300,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     send,
     submit,
     find,
+    result,
     lookup,
     step,
     follow,

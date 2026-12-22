@@ -1,0 +1,167 @@
+import { Revision, type Transaction } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Equal, Option, Result, Schema } from "effect";
+
+import { readersOf, permits } from "./Access.ts";
+import { type Host } from "./ControlAdmission.ts";
+import { Choice, type JobClaim, Outside, ConfirmationPolicy, member, descendants } from "./Job.ts";
+import { publicName, roomName, stepName, Rules } from "./Pause.ts";
+import { access, proof } from "./Read.ts";
+import { roomStarter } from "./RoomFlow.ts";
+import { evidence, stamp } from "./Send.ts";
+import { rows, strict } from "./TreeLedger.ts";
+type Id = typeof Process.Id.Type;
+type Reads = Pick<Transaction, "read" | "head" | "get">;
+type Member = Choice["target"];
+const registration = (tx: Reads, name: Member["name"], id?: Id) =>
+  Result.getOrThrow(ProcessLedger.registration(tx, name, id));
+const handoff = Schema.decodeUnknownSync(Schema.Struct({ job: Schema.Struct({ id: Process.Id }) }));
+const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
+function risks(tx: Reads, jobs: readonly Member[], host: Host) {
+  const facts: Outside[] = [];
+  for (const row of Result.getOrThrow(rows(tx, "os/handoffs"))) {
+    const job = jobs.find((j) => j.id === handoff(row.body).job.id);
+    if (job?.room)
+      facts.push({ _tag: "handoff", id: row.id, room: job.room, revision: String(row.revision) });
+  }
+  const { get, read, head } = tx;
+  for (const job of jobs)
+    facts.push(...outside(host.authority?.outside?.(job.id, { get, read, head }) ?? []));
+  return facts;
+}
+
+export function inspect(
+  tx: Reads,
+  host: Host,
+  root: Id,
+  claim: JobClaim,
+): Choice | "denied" | "NoProcess" {
+  const { request, project, computer } = claim;
+  const { to, name, action } = request;
+  const state = Result.getOrThrow(access(tx, project, host.senders));
+  const readers = readersOf(host.senders);
+  const { gate, view, grants } = state;
+  if (Result.isFailure(gate.check(to.room, "read"))) return "denied";
+  const { holder, life, claimed } = registration(tx, to.name, to.id);
+  if (
+    !holder ||
+    holder.id !== to.id ||
+    holder.room !== to.room ||
+    holder.place !== computer ||
+    to.computer !== computer ||
+    life.closing ||
+    life.stopping ||
+    !holder.parent?.id
+  )
+    return "NoProcess";
+  const parent = holder.parent;
+  const named = parent.process === roomName(to.room);
+  if (named) {
+    const room = registration(tx, roomName(to.room)).holder;
+    if (
+      room?.id !== parent.id ||
+      room?.room !== to.room ||
+      room.role !== "flow" ||
+      room.parent?.id !== root ||
+      room.parent.process !== "root" ||
+      to.name !== stepName(room.id, name)
+    )
+      return "NoProcess";
+  } else if (
+    name !== to.name ||
+    !publicName(name, parent.id, root) ||
+    parent.process !== "root" ||
+    parent.id !== root
+  )
+    return "NoProcess";
+  const { get, head, read } = tx;
+  const draft = { get, head, read };
+  let rules: typeof Rules.Type | undefined;
+  if (
+    !permits(view, grants, readers, to.room, action, (room) => {
+      const rule = host.authority?.policy(room, action, draft) ?? {};
+      rules = Rules.make({
+        room,
+        project: rule.project ?? "neutral",
+        everyone: rule.everyone ?? "neutral",
+        roles: [...(rule.roles ?? [])],
+        individuals: [...(rule.individuals ?? [])],
+      });
+      return rule;
+    }) ||
+    !rules
+  )
+    return "denied";
+  const policy = Schema.decodeUnknownSync(
+    ConfirmationPolicy,
+    strict,
+  )(
+    host.authority?.confirmation?.(rules.room, action, draft) ?? {
+      _tag: "typed",
+      revision: "default",
+    },
+  );
+  const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(to.name))).find(
+    (r) => r.position === claimed,
+  );
+  if (!row || !Equal.equals(row.body, holder)) throw new Error("missing start");
+  const starter = named
+    ? Result.getOrThrow(
+        roomStarter(
+          tx,
+          { name: roomName(to.room), id: holder.parent.id, room: to.room, computer },
+          { name: to.name, id: to.id },
+        ),
+      )
+    : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
+  const target = member(holder, claimed);
+  const { owned, generation } = descendants(tx, target);
+  const jobs = [target, ...owned];
+  const waiting: Choice["waiting"][number][] = [];
+  for (const receipt of Result.getOrThrow(rows(tx, "os/sends"))) {
+    const { senders, to: destination, decision } = evidence(tx, receipt).saved;
+    const job = jobs.find((j) => j.id === destination.id);
+    if (!job || decision._tag !== "accepted" || Option.isSome(tx.get("os/refusals", receipt.id)))
+      continue;
+    if (!senders.length) throw new Error("missing sender");
+    const { entry, position, revision } = decision;
+    waiting.push({
+      key: receipt.id,
+      entry,
+      position,
+      revision,
+      job: job.id,
+      taken: Option.isSome(tx.get("os/takes", receipt.id)),
+    });
+  }
+  const journals = jobs.map(
+    (j) =>
+      Result.getOrThrow(rows(tx, "journal/" + j.name + "#" + j.id)).findLast(
+        (row) => row.type !== "opened",
+      )?.revision ?? Revision.make(0),
+  );
+  const effects = risks(tx, jobs, host);
+  const visible = Array.from(
+    new Set(
+      [...jobs.map((j) => j.room), ...effects.map((f) => f.room)].filter(
+        (room): room is string => !!room && Result.isSuccess(gate.check(room, "read")),
+      ),
+    ),
+  );
+  return Choice.make({
+    claim,
+    readers,
+    read: Result.getOrThrow(proof(state, to.room, project, computer, readers)),
+    starter: readersOf([starter])[0],
+    target,
+    owned,
+    generation,
+    waiting,
+    journals,
+    outside: effects,
+    visible,
+    rules,
+    policy,
+  });
+}

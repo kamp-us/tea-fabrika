@@ -22,6 +22,7 @@ interface Handoff {
 export interface Guard {
   readonly timer: (origin: Effect.Effect<Metadata | "init" | undefined>) => Effect.Effect<Metadata>;
   readonly parked: Effect.Effect<void>;
+  readonly reply?: (message: Parameters<Guard["input"]>[0]) => Effect.Effect<boolean>;
   readonly input: (
     message: {
       id: DeliveryId;

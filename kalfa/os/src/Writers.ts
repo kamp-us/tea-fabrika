@@ -7,6 +7,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
+import { JobAdmission, jobRules } from "./JobAdmission.ts";
+
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
 export const startup = "os/startup";
 const ProjectStamp = Schema.TaggedStruct("project", {
@@ -42,6 +44,9 @@ export const writer = (
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
+    !/^os\/(?:confirmations|children|endings|takes|bindings|remote-controls|outgoing-controls)$/u.test(
+      stream,
+    ) &&
     stream !== "os/pauses" &&
     stream !== "os/refusals" &&
     stream !== "os/handoffs" &&
@@ -76,10 +81,12 @@ export function rules(
   mayStop: ProcessLedger.MayStop = () => Result.fail("denied"),
   resolve?: (holder: ProcessLedger.Starting) => Program.Any | undefined,
 ) {
+  const { jobAdmission, verifiedExit, install } = jobRules(mayStop);
   const base = admissions(programs, { writer, ...(resolve ? { resolve } : {}) });
   return {
-    list: [...base.list, ProcessLedger.ExitAdmission] as const,
-    layer: Layer.merge(base.layer, ProcessLedger.exitAdmission(mayStop)),
+    install,
+    list: [...base.list, JobAdmission, ProcessLedger.ExitAdmission] as const,
+    layer: Layer.mergeAll(base.layer, jobAdmission, ProcessLedger.exitAdmission(verifiedExit)),
   };
 }
 

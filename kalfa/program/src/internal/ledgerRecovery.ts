@@ -3,7 +3,7 @@ import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
 import type { Any } from "../Program.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
-import { factsIn, unavailable } from "./ledgerFacts.ts";
+import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
 import { remaining } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
@@ -48,6 +48,7 @@ interface Closing {
   readonly start: Starting;
   readonly pending: boolean;
   readonly children: Closing[];
+  readonly operation?: "stop" | "kill" | undefined;
 }
 
 /** Read every registration, including starts still waiting for their first ready fact. */
@@ -77,6 +78,7 @@ export const recoverable = Effect.fnUntraced(function* (
   root: Id | undefined,
   holdOnExhaustion?: (name: Name) => boolean,
   installation?: Installation,
+  endedBy?: import("./ledgerRegistration.ts").InstallationGuard["endedBy"],
 ) {
   const catalog = new Map<string, Any>();
   const key = (name: string, version?: string) => JSON.stringify([name, version]);
@@ -119,10 +121,12 @@ export const recoverable = Effect.fnUntraced(function* (
       (life.fate._tag === "down" && life.local?._tag !== "restart") ||
       (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
     const flow = closing.get(owner);
-    if (life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
-      const stop: Closing = { start, pending, children: [] };
+    const operation = life.stopping && endedBy ? endedBy(life.stopping, start) : undefined;
+    if (life.stopping && endedBy && !operation) return yield* invalid("invalid stopping operation");
+    if (operation || life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
+      const stop: Closing = { start, pending, operation, children: [] };
       (flow?.children ?? release).push(stop);
-      if (start.role === "flow") closing.set(start.id, stop);
+      if (operation || start.role === "flow") closing.set(start.id, stop);
       continue;
     }
     if (first !== undefined) {
@@ -162,8 +166,30 @@ export const recoverable = Effect.fnUntraced(function* (
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.
-  const finish = ({ start, pending, children }: Closing): Effect.Effect<void> =>
+  const finish = ({ start, pending, children, operation }: Closing): Effect.Effect<void> =>
     Effect.gen(function* () {
+      if (operation) {
+        // A crash may have committed closing before the pid's final fact.
+        const { entries } = yield* Effect.orDie(readFacts(ledger, start.process));
+        const read = Result.getOrThrow(
+          factsIn(
+            entries.filter((e) => e.type !== "closing"),
+            start.process,
+            "processes/" + start.process,
+          ),
+        );
+        const { fate } = read.life;
+        if (fate._tag === "live")
+          yield* Effect.orDie(
+            appendFact(ledger, start.process, {
+              _tag: "exited",
+              pid: fate.pid,
+              reason: { _tag: operation === "kill" ? "killed" : "shutdown" },
+            }),
+          );
+        else if (fate._tag === "down" || fate._tag === "owed")
+          yield* Effect.orDie(appendFact(ledger, start.process, { _tag: "ended", pid: fate.last }));
+      }
       yield* Effect.orDie(registrations.close(start));
       for (const child of children.toReversed()) yield* finish(child);
       yield* Effect.orDie(

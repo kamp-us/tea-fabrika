@@ -219,6 +219,8 @@ function capture(copy: Copy, name: Name, id: Id) {
   const read = Effect.gen(function* () {
     const log = yield* Effect.promise(() => journal(key, all));
     const pending = new Map<string, Saved>();
+    const failures: { input: Pick<Input, "id" | "message" | "metadata">; position: Position }[] =
+      [];
     const owed = new Map<number, unknown>();
     const applied: Saved[] = [];
     const inputs: Array<{ input: Input; position: Position; revision: Revision }> = [];
@@ -250,6 +252,14 @@ function capture(copy: Copy, name: Name, id: Id) {
           }
         }
       }
+      if ("msg" in record && record.msg._tag === "step_err" && record.msg.cmd._tag === "step") {
+        if (
+          record.answerTo === undefined ||
+          !Equal.equals(owed.get(record.answerTo), record.msg.cmd)
+        )
+          return Option.none();
+        failures.push({ input: record.msg.cmd, position: row.position });
+      }
       if ("msg" in record && Schema.is(Success)(record.msg)) {
         const cmd = record.msg.cmd;
         if (
@@ -278,6 +288,7 @@ function capture(copy: Copy, name: Name, id: Id) {
     return Option.some({
       applied,
       pending,
+      failures,
       model,
       inputs,
       busy,
@@ -285,6 +296,49 @@ function capture(copy: Copy, name: Name, id: Id) {
     });
   });
   return { start, exit, read };
+}
+
+/** Check a delivery against the exact saved command, including a reply saved
+ * before its application. A cursor says nothing about whether a handler ran. */
+export function deliveryResult(
+  tx: Pick<Transaction, "read">,
+  name: Name,
+  id: Id,
+  entry: Entry,
+  message: Schema.Json,
+) {
+  const snapshot = capture((stream) => rows(tx, stream), name, id);
+  if (!snapshot) return Effect.succeedNone;
+  return Effect.map(
+    snapshot.read,
+    Option.flatMap(({ applied, pending, failures, inputs }) => {
+      const same = (input: Pick<Input, "id" | "message" | "metadata">, position: Position) => {
+        if (String(input.id) !== entry.id) return false;
+        if (
+          position <= entry.position ||
+          !Equal.equals(input.message, message) ||
+          !Equal.equals(input.metadata, entry.metadata)
+        )
+          throw new Error("invalid delivery evidence");
+        return true;
+      };
+      const taken = inputs.some(
+        ({ input, position }) =>
+          same(input, position) && (input.inbox === undefined || input.inbox === entry.revision),
+      );
+      const answers = [...applied, ...pending.values()].filter(({ answer, position }) =>
+        same(answer.cmd, position),
+      );
+      const rejected = failures.filter(({ input, position }) => same(input, position));
+      if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
+      return Option.some({
+        taken,
+        answered: answers[0]?.position,
+        refused: rejected[0]?.position,
+        exited: !!snapshot.exit,
+      });
+    }),
+  );
 }
 
 /** The position of the successful answer, including a quiet step. Its application only confirms it. */

@@ -1,9 +1,9 @@
 import type { Program } from "@kalfa/program";
 import { Clock, Effect, Match, Queue, Stream, Terminal } from "effect";
-import { TerminalCapabilities } from "effect/cli";
+import { CliOutput, TerminalCapabilities } from "effect/cli";
 
 import { Action, type Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
-import { format, Row, type Spoken } from "./internal/Rows.ts";
+import { safe, format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 
@@ -13,6 +13,7 @@ export type Action = typeof Action.Type;
 export type Submit = (
   source: string,
   id: Program.DeliveryId,
+  question?: string,
 ) => Effect.Effect<Reply & { readonly occurrence?: string }>;
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
@@ -21,7 +22,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
 }
-type Entry = typeof Action.cases.entered.Type & { revision: number; at: number };
+type Entry = typeof Action.cases.entered.Type & { revision: number; at: number; question?: string };
 
 export const run = Effect.fnUntraced(function* <E, R>(
   options: Options<E, R>,
@@ -41,7 +42,9 @@ export const run = Effect.fnUntraced(function* <E, R>(
   const commands = yield* Queue.unbounded<Entry>();
   const replies = Stream.fromQueue(commands).pipe(
     Stream.mapEffect((entry) =>
-      submit(entry.source, entry.id).pipe(Effect.map((reply) => ({ entry, reply }))),
+      submit(entry.source, entry.id, entry.question).pipe(
+        Effect.map((reply) => ({ entry, reply })),
+      ),
     ),
   );
   const keyboardInput = Stream.fromQueue(keys).pipe(
@@ -66,6 +69,22 @@ export const run = Effect.fnUntraced(function* <E, R>(
   const answered = new Set<string>();
   let edit = initial;
   let failed = false;
+  type Offer = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
+  const offers = new Map<string, Offer>();
+  let selected: Offer | undefined;
+  const visible = (offer: Offer) =>
+    canPrompt &&
+    !("offset" in edit.focus) &&
+    edit.rows >= offer.details.length + 2 &&
+    ["> " + offer.line, ...offer.details].every(
+      (line) => CliOutput.displayWidth(safe(line)) < edit.columns,
+    );
+  const held = () => {
+    const offer = selected ?? offers.values().next().value;
+    if (!offer || edit.rows < 2) return [];
+    if (!visible(offer)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
+    return [...offer.details.map(safe), "? " + safe(offer.line)];
+  };
   let latest: Program.DeliveryId | undefined;
   const show = (row: Row) => {
     if (row.room !== room || row.project !== project || ("reader" in row && row.reader !== reader))
@@ -108,7 +127,44 @@ export const run = Effect.fnUntraced(function* <E, R>(
               if (!seen.has(occurrence)) pending.add(occurrence);
               return undefined;
             },
-            confirmationRequired: () => "Please confirm this command.",
+            confirmationRequired: ({ question }) => {
+              if (!question) return "Please confirm this command.";
+              offers.set(question.id, question);
+              for (const text of [...question.details, question.line])
+                output.append(
+                  id,
+                  render({ project, room, id, at, senders, _tag: "question", text }),
+                );
+              return undefined;
+            },
+            ending: ({ name }) => {
+              output.append(
+                id,
+                render({
+                  project,
+                  room,
+                  id,
+                  at,
+                  senders,
+                  _tag: "notice",
+                  text: "Ending @" + name + ".",
+                }),
+              );
+            },
+            ended: ({ name }) => {
+              output.append(
+                id,
+                render({
+                  project,
+                  room,
+                  id,
+                  at,
+                  senders,
+                  _tag: "notice",
+                  text: "Ended @" + name + ".",
+                }),
+              );
+            },
             refused: ({ fault }) => fault.explanation + (fault.hint ? " " + fault.hint : ""),
           });
           if ("fault" in reply || "entry" in reply) {
@@ -125,15 +181,31 @@ export const run = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
-          const frame = yield* change(event);
+          let input = event;
+          const offered = selected ?? [...offers.values()].find((q) => q.line === edit.text);
+          if (event._tag === "tab" && !("offset" in edit.focus) && (!edit.text || selected)) {
+            const items = [...offers.values()];
+            const index = selected ? items.indexOf(selected) : event.back ? items.length : -1;
+            selected = items[index + (event.back ? -1 : 1)];
+            input = { _tag: "restore", revision: edit.revision, text: selected?.line ?? "" };
+          } else if (event._tag === "escape" && selected && !("offset" in edit.focus)) {
+            selected = undefined;
+            input = { _tag: "clear" };
+          } else if (event._tag === "enter" && offered && !visible(offered)) {
+            input = { _tag: "tab", back: false };
+          }
+          const frame = yield* change(input);
           edit = frame.edit;
+          if (selected && edit.text !== selected.line) selected = undefined;
           if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
+            if (offered) offers.delete(offered.id);
             waiting++;
             failed = false;
             latest = frame.action.id;
             yield* Queue.offer(commands, {
               ...frame.action,
+              ...(offered ? { question: offered.id } : {}),
               revision: edit.revision,
               at: yield* Clock.currentTimeMillis,
             });
@@ -142,7 +214,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
         const drained = ended && waiting === 0;
         if (ended && !drained) return true;
         if (drained && options.finalRead) for (const row of yield* options.finalRead) show(row);
-        yield* display(output.paint(edit, failed, pending.size > 0, drained));
+        yield* display(output.paint(edit, failed, pending.size > 0, drained, held()));
         return !drained;
       }),
     ),

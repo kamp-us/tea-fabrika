@@ -25,13 +25,38 @@ export const PauseTarget = Schema.Struct({
 const pauseFields = { ...PauseTarget.fields, local: Program.DeliveryId };
 export const PauseRequest = Schema.TaggedUnion({ pause: pauseFields, resume: pauseFields });
 export type PauseRequest = typeof PauseRequest.Type;
-export const ProcessControl = Schema.Union([ControlRequest, PauseRequest]);
+export const JobChoice = Schema.TaggedUnion({
+  ask: {},
+  fresh: {},
+  answer: { question: Schema.NonEmptyString },
+});
+export const JobRequest = Schema.TaggedStruct("job", {
+  ...pauseFields,
+  action: ControlRequest.fields.action,
+  choice: JobChoice,
+});
+export type JobRequest = typeof JobRequest.Type;
+export const ProcessControl = Schema.Union([ControlRequest, PauseRequest, JobRequest]);
 export type ProcessControl = typeof ProcessControl.Type;
 
+const Question = Schema.Struct({
+  id: Schema.NonEmptyString,
+  line: Schema.NonEmptyString,
+  details: Schema.NonEmptyArray(Schema.NonEmptyString),
+});
+const Receipt = {
+  entry: Schema.NonEmptyString,
+  position: Schema.Int,
+  revision: Schema.Int,
+  action: Schema.Literals(["stop", "kill"]),
+  name: Schema.NonEmptyString,
+};
 export const ControlOutcome = Schema.TaggedUnion({
   accepted: { entry: Schema.NonEmptyString, revision: Schema.Int, position: Schema.Int },
   refused: { reason: Schema.Literals(["NoProcess", "denied"]) },
-  confirmationRequired: {},
+  confirmationRequired: { question: Schema.optionalKey(Question) },
+  ending: Receipt,
+  ended: Receipt,
 });
 export type ControlOutcome = typeof ControlOutcome.Type;
 
@@ -55,5 +80,6 @@ export const control = Effect.fn("kernel.control")(function* (input: ProcessCont
     ),
   );
   Object.freeze(request.to);
+  if ("choice" in request) Object.freeze(request.choice);
   return yield* (yield* ControlDoor).submit(Object.freeze(request));
 });

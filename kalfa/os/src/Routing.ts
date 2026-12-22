@@ -1,5 +1,6 @@
+import { read as parse, type Reply } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
-import { Ledger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
 import { type Array, Context, type Duration, Effect, Equal, Fiber, Result, Schema } from "effect";
 
@@ -12,6 +13,8 @@ import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   RoomOutcome,
+  type Outcome,
+  Operation,
   type Binding,
   Call,
   fingerprint,
@@ -22,7 +25,7 @@ import {
 } from "./RoutingLedger.ts";
 import { commands, Decision, failure, keyOf, SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
-import { changes, layout, strict } from "./TreeLedger.ts";
+import { changes, layout, rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
 const State = Schema.TaggedUnion({
@@ -225,10 +228,45 @@ export function routing(settings: Settings) {
         }),
       Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
     );
+  const outgoingControls = "os/outgoing-controls";
+  const Remote = Schema.Struct({ reference: EntryId, line: Operation.cases.prepareControl });
+  const restore = Schema.decodeUnknownSync(Remote, strict);
+  const remember = Effect.fnUntraced(function* (r: typeof Remote.Type, done: boolean) {
+    const { runner } = yield* Effect.scoped(stamped(raw, senders, settings.build));
+    const key = done ? child(EntryName.make("finished"), r.reference) : r.reference;
+    yield* runner
+      .append(outgoingControls, key, { type: done ? "finished" : "control", body: r })
+      .pipe(Effect.mapError(storage));
+  });
+  const resume = Effect.fnUntraced(function* (link: Link) {
+    const controls = yield* ledger
+      .transaction((tx) => {
+        const found = new Map<EntryId, typeof Remote.Type>();
+        for (const row of Result.getOrThrow(rows(tx, outgoingControls))) {
+          const item = restore(row.body);
+          if (!Equal.equals(row.metadata.identity, { _tag: "stamped", senders })) continue;
+          if (row.type === "control" && item.reference === row.id) found.set(row.id, item);
+          else if (row.type === "finished" && Equal.equals(found.get(item.reference), item))
+            found.delete(item.reference);
+          else throw new Error("invalid outgoing control");
+        }
+        return [...found.values()];
+      })
+      .pipe(Effect.mapError(storage));
+    for (const item of controls) {
+      const answer = yield* link.exchange({
+        _tag: "decideControl",
+        reference: item.reference,
+        ...agent,
+      });
+      if (answer._tag === "controlReply") yield* remember(item, true);
+    }
+  });
   const sync = Effect.fnUntraced(
     function* (link: Link) {
       if (!verify(link)) return yield* trust();
       stopped = undefined;
+      yield* resume(link);
       yield* posts(link).sync.pipe(Effect.mapError((cause) => cause.connection ?? reason(cause)));
       const outgoing = yield* saved.pending("outgoing");
       for (const { call, decision } of outgoing.values()) {
@@ -314,11 +352,47 @@ export function routing(settings: Settings) {
         explanation: "The project could not accept this line.",
       },
     } as const;
+    const show = (value: Outcome): Reply => {
+      if (value._tag === "failed" && value.reason === "unavailable") return { _tag: "pending" };
+      if (value._tag !== "controlReply" || value.reply._tag === "accepted") return fault;
+      const answer = value.reply;
+      return answer._tag === "refused"
+        ? { ...fault, fault: { ...fault.fault, code: answer.reason } }
+        : answer;
+    };
+    const uncertain = new Set<Program.DeliveryId>();
     return {
       posts: posts(link),
       prepare: (prompt, path, line) =>
         Effect.gen(function* () {
           if (!verify(link)) return fault;
+          const { nodes } = parse(line.source, line.entry);
+          const node = nodes[0];
+          if (node?._tag === "control" && (node.action === "stop" || node.action === "kill")) {
+            if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
+            const request = Operation.cases.prepareControl.make({
+              path,
+              prompt,
+              local: line.id,
+              source: line.source,
+              entry: line.entry,
+              ...agent,
+              ...(line.question ? { question: line.question } : {}),
+            });
+            uncertain.add(line.id);
+            const answer = yield* link.exchange(request);
+            if (answer._tag !== "failed") uncertain.delete(line.id);
+            if (answer._tag !== "controlPrepared") return show(answer);
+            if (
+              answer.reference !==
+              child(EntryName.make(prompt), keyOf({ issuer: root, local: line.id }))
+            )
+              return fault;
+            return {
+              _tag: "dispatch",
+              request: { routed: { reference: answer.reference, line: request } },
+            } as const;
+          }
           const result = yield* link.exchange({ _tag: "prepare", prompt, path, line, ...agent });
           if (
             result._tag === "local" ||
@@ -346,6 +420,24 @@ export function routing(settings: Settings) {
         ),
       admit: (local, request) =>
         Effect.gen(function* () {
+          if (Schema.is(Remote)(request)) {
+            const item = restore(request);
+            if (
+              !verify(link) ||
+              item.line.local !== local ||
+              item.reference !==
+                child(EntryName.make(item.line.prompt), keyOf({ issuer: root, local }))
+            )
+              return fault;
+            yield* remember(item, false);
+            const answer = yield* link.exchange({
+              _tag: "decideControl",
+              reference: item.reference,
+              ...agent,
+            });
+            if (answer._tag === "controlReply") yield* remember(item, true);
+            return show(answer);
+          }
           const call = yield* Schema.decodeUnknownEffect(Call, strict)(request);
           if (!verify(link) || !own(call) || !call.checked || call.send.local !== local)
             return fault;

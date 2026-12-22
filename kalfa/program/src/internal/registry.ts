@@ -1488,13 +1488,40 @@ export const makeRegistry = (
       yield* Effect.all(waits, { concurrency: "unbounded", discard: true });
     });
 
+    // The host supplies a registration from the committed operation. Read it again
+    // while holding the registry lock. Join cleanup only after releasing the lock.
+    const finish = (start: Starting, check: Effect.Effect<boolean>, action: "stop" | "kill") =>
+      Effect.gen(function* () {
+        const wait = yield* locked(
+          Effect.gen(function* () {
+            const entry = table.get(start.process);
+            if (
+              !entry ||
+              entry.released ||
+              entry.start.id !== start.id ||
+              entry.start.request !== start.request ||
+              entry.start.parent?.id !== start.parent?.id ||
+              !(yield* check)
+            )
+              return Effect.void;
+            if (!entry.asked || entry.resume)
+              yield* Effect.uninterruptible(
+                ask(entry, undefined, action === "kill" ? "kill" : undefined),
+              );
+            return Deferred.await(entry.ended);
+          }),
+        );
+        yield* wait;
+      });
+
     const registered = (caller: Caller) => {
       const entry = lookup(caller);
       return entry && !entry.closed && entry.current === caller.pid ? entry.start.id : undefined;
     };
-    if (adapter === undefined) return { ...registry, restore, registered };
+    if (adapter === undefined) return { ...registry, restore, registered, finish };
     return {
       ...registry,
+      finish,
       restore,
       registered,
       ...adapter.controls({

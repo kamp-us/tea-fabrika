@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { HumanId, ProjectId, Sender } from "@kalfa/identity";
-import { RoomId } from "@kalfa/kernel";
+import { RoomId, ControlOutcome } from "@kalfa/kernel";
 import { EntryId, Position, Revision, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -10,6 +10,7 @@ import { Effect, Equal, Result, Schema } from "effect";
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { canonical, Decision, failure, keyOf } from "./Send.ts";
+import { SendResult } from "./SendResult.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 export const Binding = Schema.Struct({
@@ -124,6 +125,18 @@ export const RoomOutcome = Schema.TaggedUnion({
 export type RoomOutcome = typeof RoomOutcome.Type;
 export const Operation = Schema.TaggedUnion({
   ...roomOperations,
+  prepareControl: {
+    path: Schema.NonEmptyString,
+    prompt: Process.Id,
+    local: Program.DeliveryId,
+    entry: Schema.Literals(["prompt", "exec"]),
+    source: Schema.NonEmptyString,
+    question: Schema.optionalKey(Schema.NonEmptyString),
+    agent,
+  },
+  decideControl: { reference: EntryId, agent },
+  readControl: { reference: EntryId, agent },
+  readResult: { send: Send, agent },
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -150,6 +163,9 @@ export const Operation = Schema.TaggedUnion({
 export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
   RoomOutcome,
+  Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
+  Schema.TaggedStruct("controlReply", { reply: ControlOutcome }),
+  Schema.TaggedStruct("sendResult", { result: Schema.optionalKey(SendResult) }),
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
   Schema.TaggedStruct("prepared", { call: Call }),

@@ -13,8 +13,10 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { pending } from "./Ending.ts";
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
+import { indexChild } from "./Job.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
@@ -333,6 +335,22 @@ export function roomHost<P extends readonly Program.Any[]>(
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
   ) {
+    const histories = yield* ProcessLedger.registrationsOn(ledger);
+    const operations = yield* ledger
+      .transaction((tx) => {
+        for (const { starts } of histories)
+          for (const { start, position } of starts) indexChild(tx, start, position);
+        const operations = new Map<string, "stop" | "kill">();
+        for (const { choice, remaining, decision } of pending(tx)) {
+          for (const job of remaining)
+            operations.set(
+              decision.entry + ":" + job.id,
+              job.id === choice.target.id ? choice.claim.request.action : "stop",
+            );
+        }
+        return operations;
+      })
+      .pipe(Effect.orDie);
     yield* installed.load(ledger);
     const registry = yield* ProcessLedger.recoverOn(protectedLedger(ledger), {
       place,
@@ -345,6 +363,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         root,
         Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
         doors,
+        operations,
       ),
       sendFrom,
       installation: installed,
