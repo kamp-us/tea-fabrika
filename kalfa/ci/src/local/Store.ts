@@ -72,14 +72,20 @@ export const failure = (reason: string) =>
 // SQLite's own numbers for a fault that passes: busy, locked, I/O, disk full, cannot open and protocol.
 const PASSING = new Set([5, 6, 10, 13, 14, 15]);
 const isSqliteError = Schema.is(Schema.Struct({ errcode: Schema.Int, errstr: Schema.String }));
-/** SQLite's words for a fault that passes, or none. An extended number holds its plain one in the low byte. */
-const passing = (thrown: unknown) =>
-  isSqliteError(thrown) && PASSING.has(thrown.errcode & 0xff) ? thrown.errstr : undefined;
+// Busy and locked: another connection holds the file.
+const HELD = new Set([5, 6]);
+/** A fault that passes, with SQLite's words for it, or none. An extended number holds its plain one in the low byte. */
+const passing = (thrown: unknown) => {
+  if (!isSqliteError(thrown)) return undefined;
+  const code = thrown.errcode & 0xff;
+  return PASSING.has(code) ? { held: HELD.has(code), words: thrown.errstr } : undefined;
+};
 const attempt = <A>(body: () => A) => Effect.try({ try: body, catch: passing });
-type Attempt<A> = Effect.Effect<A, string | undefined>;
+type Trouble = NonNullable<ReturnType<typeof passing>>;
+type Attempt<A> = Effect.Effect<A, Trouble | undefined>;
 
 /** Tries each read or write of one connection again while its fault passes, and says each new trouble once. */
-const patient = (wait: Duration.Duration) => {
+const patient = (wait: Duration.Duration, line: (trouble: Trouble) => string) => {
   const said = new Set<string>();
   let waiting = 0;
   return <A>(once: Attempt<A>): Attempt<A> =>
@@ -90,9 +96,10 @@ const patient = (wait: Duration.Duration) => {
           if (trouble === undefined) return Effect.void;
           if (!waits) waiting++;
           waits = true;
-          if (said.has(trouble)) return Effect.void;
-          said.add(trouble);
-          return Effect.logWarning(`The build host hit an error and will try again: ${trouble}.`);
+          const words = line(trouble);
+          if (said.has(words)) return Effect.void;
+          said.add(words);
+          return Effect.logWarning(words);
         }),
         Effect.retry({
           while: (trouble) => trouble !== undefined,
@@ -128,7 +135,12 @@ export const open = Effect.fn("ci.local.open")(function* (
   { wait }: { readonly wait?: Duration.Duration } = {},
 ) {
   const { run, transaction } = database;
-  const again = wait ? patient(wait) : <A>(once: Attempt<A>) => once;
+  // SQLite names the file without reading it, so also while another holds it.
+  const line = ({ held, words }: Trouble) =>
+    held
+      ? `The build host waits: another process holds its file ${String(run("PRAGMA database_list", [])[0]?.["file"])}. It goes on by itself once the file is free.`
+      : `The build host hit an error and will try again: ${words}.`;
+  const again = wait ? patient(wait, line) : <A>(once: Attempt<A>) => once;
   const settle = <A>(once: Attempt<A>) =>
     again(once).pipe(
       Effect.catch(() => failure("StorageFailed")),

@@ -266,11 +266,7 @@ it.live(
         "first",
         "second",
       ]);
-      expect(
-        (yield* Fiber.join(said)).match(
-          /The build host hit an error and will try again: database is locked\./g,
-        ),
-        "once for each hold",
-      ).toHaveLength(3);
+      const line = `The build host waits: another process holds its file ${root}/db. It goes on by itself once the file is free.`;
+      expect((yield* Fiber.join(said)).split(line), "once for each hold").toHaveLength(4);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

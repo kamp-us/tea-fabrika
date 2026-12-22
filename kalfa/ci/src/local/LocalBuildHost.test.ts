@@ -985,7 +985,10 @@ it.effect.prop(
       );
       expect((yield* saved()).state._tag).toBe("HostEnded");
       expect(machine.calls.map((call) => call.job)).toEqual(jobs);
-      const line = "The build host hit an error and will try again: planned.";
+      // A held file (busy and locked) is said as that, with the file's name, which a memory database has none of.
+      const line = [5, 6, 261].includes(input.errcode)
+        ? "The build host waits: another process holds its file . It goes on by itself once the file is free."
+        : "The build host hit an error and will try again: planned.";
       expect(said).toEqual([line, line]);
     }),
   check,
