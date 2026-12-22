@@ -162,7 +162,8 @@ const JobRow = Schema.Struct({
     name: Schema.NonEmptyString,
     starter: Schema.NonEmptyString,
   }),
-  text: Schema.NonEmptyString,
+  // Empty when a program says a result with no words, as the export allows.
+  text: Schema.String,
   // Only a program that declares its own room text can say these.
   result: Schema.optionalKey(Schema.Literals(["running", "passed", "failed", "canceled"])),
   question: Schema.optionalKey(Schema.Literal(true)),

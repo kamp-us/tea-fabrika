@@ -7,7 +7,7 @@ import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "eff
 import { readersOf } from "./Access.ts";
 import { author, gapRow, RoomPublication } from "./ExportRows.ts";
 import { followWhole, type Picture } from "./Follow.ts";
-import { capture, permits } from "./FollowLedger.ts";
+import { capture, permits, Revoked } from "./FollowLedger.ts";
 import { eventKey } from "./FollowSteps.ts";
 import type { Read } from "./Read.ts";
 import { launchOf } from "./RoomExport.ts";
@@ -141,7 +141,7 @@ export function jobRows(
           try: () => {
             allowed = false;
             const start = Result.getOrThrow(ProcessLedger.registration(tx, name, id)).original;
-            if (!start) throw failure("denied");
+            if (!start) throw failure("unavailable");
             if (executable?.(start)) return;
             const gate = Result.getOrThrow(authenticate(tx, door, computer, senders));
             const { message } = evidence(tx, Option.getOrThrow(tx.get("os/sends", step.key)));
@@ -161,11 +161,15 @@ export function jobRows(
             // One line for the job under its own name, whichever step lacks its version.
             return gaps.length ? (sources[0] ?? gaps[0]) : "later";
           },
-          catch: unavailable,
+          catch: (cause) =>
+            cause instanceof Revoked ? failure("denied", cause) : unavailable(cause),
         }),
       )
       .pipe(Effect.mapError(unavailable));
-    if (Result.isFailure(found)) return allowed ? "later" : "hidden";
+    if (Result.isFailure(found)) {
+      if (found.failure.reason === "denied") return "hidden";
+      return allowed ? "later" : "unsure";
+    }
     if (!found.success || found.success === "later") return found.success;
     return yield* gapRow(found.success, step.starter, read).pipe(
       Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
@@ -207,11 +211,11 @@ export function jobRows(
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       // New jobs first, since there is an end to them. Then the jobs that had to wait for the last reply, so a busy
       // job never holds back the others.
-      const known = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
+      const places = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
       const steps = new Map(started.map((step) => [step.to.id, step]));
       const turns = [
-        ...started.map((step) => step.to.id).filter((target) => !known.has(target)),
-        ...known.keys(),
+        ...started.map((step) => step.to.id).filter((target) => !places.has(target)),
+        ...places.keys(),
       ];
       let through = query.after?.through ?? Position.make(0);
       let told = 0;
@@ -220,8 +224,8 @@ export function jobRows(
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
       const waiting: typeof jobs = [];
       for (const target of turns) {
-        const isNew = !known.has(target);
-        const after = known.get(target);
+        const isNew = !places.has(target);
+        const after = places.get(target);
         // Before anything is looked up. A place with no job behind it must wait like any other.
         if (told === jobsPerReply || (!isNew && asked === askedPerReply)) {
           if (!isNew) waiting.push({ target, ...(after ? { after } : {}) });
@@ -238,16 +242,21 @@ export function jobRows(
             if (history || mine || (joined !== undefined && line.position >= joined))
               found.push({ ...line, job: { id: target, name: label, starter: starter.id } });
         };
-        const early = yield* gapOf(step, read);
-        // With a saved place the follow knows more: whether the access behind it still holds.
-        const unsure = early === "hidden" && !after;
-        if (unsure && !(yield* launchedAs(step, read))?.allowed) continue;
-        const gap = unsure ? "later" : early;
-        if (gap && gap !== "hidden") {
+        // Asked only when the job's own records settle nothing, so it never overrules a refusal. A saved place is
+        // proof enough: the follow checks that the access behind it still holds.
+        const known = Effect.suspend(() =>
+          after
+            ? Effect.succeed(true)
+            : Effect.map(launchedAs(step, read), (job) => !!job?.allowed),
+        );
+        const gap = yield* gapOf(step, read);
+        if (gap === "hidden" && !after) continue;
+        if (gap === "unsure" && !(yield* known)) continue;
+        if (gap === "later" || (gap === "unsure" && !after) || typeof gap === "object") {
           if (isNew) through = position;
           // Asked again each time, since the version can come back. The line keeps one id, so it prints once.
           jobs.push({ target, ...(after ? { after } : {}) });
-          if (gap === "later") continue;
+          if (typeof gap !== "object") continue;
           const { at, text } = gap.row;
           const line = { source: target, occurrence: "version", at, text };
           show(gap.row.author, [{ ...line, position: Position.make(gap.position) }]);
@@ -258,8 +267,7 @@ export function jobRows(
           after ? { _tag: "next", id, target, after } : { _tag: "open", id, target, name },
         );
         // Nothing may tell a hidden job from none.
-        if (seen._tag === "hidden" && (after || !(yield* launchedAs(step, read))?.allowed))
-          continue;
+        if (seen._tag === "hidden" || (seen._tag === "unsure" && !(yield* known))) continue;
         if (isNew) through = position;
         if (seen._tag !== "seen") {
           asked++;

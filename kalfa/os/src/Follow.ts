@@ -68,8 +68,11 @@ type Snapshot = {
   drained: boolean;
 };
 type Release = { snapshot: Snapshot; reply: Reply };
-/** Only a whole follow gives these. "later" means access was checked, and the steps cannot be read right now. */
-type Unread = { readonly _tag: "hidden" } | { readonly _tag: "later" };
+/**
+ * Only a whole follow gives these. "hidden" is a refusal. "later" means access was checked, and the steps cannot be
+ * read right now. "unsure" means the job's own records failed before they could settle access.
+ */
+type Unread = { readonly _tag: "hidden" | "later" | "unsure" };
 type Read = Snapshot | Reply | Unread | undefined;
 export type Picture = Effect.Success<ReturnType<typeof project>>;
 /** What the host itself may read beside a released reply. None of it is part of the reply. */
@@ -147,12 +150,12 @@ function observe<Line = never>(
                   return { _tag: "ended", id, target, reason };
                 };
                 const known = previous ?? first;
-                const reader = [tx, authenticated.success, senders, scope] as const;
-                // Access that still holds since a saved place needs none of the job's own records.
-                let allowed = !!known && holds(known, ...reader);
                 if (stop) {
                   // A hole is said again only while the access behind it holds.
-                  return end(stop.reason === "history" && !allowed ? "access" : stop.reason);
+                  const lost =
+                    stop.reason === "history" &&
+                    !(known && holds(known, tx, authenticated.success, senders, scope));
+                  return end(lost ? "access" : stop.reason);
                 }
                 if (request._tag === "leave") {
                   return end("left");
@@ -160,6 +163,7 @@ function observe<Line = never>(
                 const name = request._tag === "open" ? request.name : previous!.name;
                 const bound =
                   winner ?? (previous?.finished ? previous : release?.snapshot.boundary);
+                let allowed = false;
                 if (release && release.snapshot.boundary.through !== bound?.through) return;
                 try {
                   const current = capture(
@@ -214,7 +218,7 @@ function observe<Line = never>(
                     return end("access");
                   }
                   if (cause instanceof Lost && first) return end("history");
-                  if (whole && allowed) return { _tag: "later" };
+                  if (whole) return { _tag: allowed ? "later" : "unsure" };
                   throw cause;
                 }
               },
@@ -234,7 +238,7 @@ function observe<Line = never>(
         const snapshot = yield* transact();
         if (!snapshot) continue;
         if ("_tag" in snapshot) {
-          if (snapshot._tag === "hidden" || snapshot._tag === "later") return snapshot;
+          if (!("id" in snapshot)) return snapshot;
           const seen = { _tag: "seen", reply: snapshot, lines: [] } as const;
           if (!whole || snapshot._tag !== "ended") return seen;
           const end = yield* ledger
@@ -269,7 +273,7 @@ function observe<Line = never>(
         };
         const ready = yield* transact({ snapshot, reply });
         if (!ready || !("_tag" in ready)) continue;
-        if (ready._tag === "hidden" || ready._tag === "later") return ready;
+        if (!("id" in ready)) return ready;
         // The access check can end the follow here, after the steps were read.
         return { _tag: "seen", reply: ready, lines: "steps" in ready ? lines : [] };
       }
