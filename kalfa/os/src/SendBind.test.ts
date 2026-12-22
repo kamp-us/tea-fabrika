@@ -129,3 +129,35 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "SB3 bind says invalid when the entry carries another sender's stamp, and unauthenticated once its sender lost access",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* accepted(draw);
+      const { ledger, install, computer, project, inbox, senders, stored, bind, revoke } = f;
+      const neighbor = yield* f.neighbor;
+      // The neighbor is the guest's other key, so the same reader. The host is another person.
+      const stamps = { "another sender": [f.host], "one sender more": [...senders, f.host] };
+      for (const [name, chain] of Object.entries(stamps)) {
+        const stamped = wrap(ledger, (tx) => ({
+          ...tx,
+          get: (stream, key) =>
+            stream === inbox
+              ? Option.map(tx.get(stream, key), (entry) => ({
+                  ...entry,
+                  metadata: { ...entry.metadata, identity: { _tag: "stamped", senders: chain } },
+                }))
+              : tx.get(stream, key),
+        }));
+        const host = yield* install([neighbor], stamped, computer, project, true);
+        expect((yield* Effect.flip(bind(host, stored))).reason, name).toBe("invalid");
+      }
+      const host = yield* install([neighbor]);
+      expect((yield* bind(host, stored)).senders).toEqual(senders);
+      yield* revoke;
+      expect((yield* Effect.flip(bind(host, stored))).reason).toBe("unauthenticated");
+    }).pipe(Effect.scoped),
+  depth,
+);
