@@ -89,7 +89,7 @@ const setup = Effect.fnUntraced(function* (draw: Draw) {
             ),
             yield* Effect.exit(Process.startTimer(5)),
           ];
-          seen.push("refused " + tried.filter(Exit.isFailure).length);
+          seen.push("refused " + tried.filter((exit) => exit._tag === "Failure").length);
           return;
         }
         const secret = yield* Effect.exit(Process.send(names.secret, "secret"));

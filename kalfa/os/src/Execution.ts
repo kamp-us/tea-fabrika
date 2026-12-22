@@ -4,7 +4,6 @@ import type { RoomDoor, TreeRefused } from "@kalfa/kernel";
 import {
   BadRow,
   child,
-  type Entry,
   EntryId,
   EntryName,
   type Ledger,
@@ -33,6 +32,7 @@ import {
   Schema,
 } from "effect";
 
+import { signalId, writer } from "./ControlAdmission.ts";
 import { endings, pending } from "./Ending.ts";
 import { indexChild } from "./Job.ts";
 import { pauses, registration, waiting } from "./Pause.ts";
@@ -72,7 +72,7 @@ const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
  * Whom the end of another process, or a stop, is handled for: whoever asked for the saved operation behind it. Only the runner's own rows
  * count, and a row that names nobody stands for nobody.
  */
-const askerOf = (tx: Transaction, { metadata }: Entry): Program.Metadata | undefined => {
+const askerOf = (tx: Transaction, metadata: Program.Metadata): Program.Metadata | undefined => {
   const { operation } = metadata;
   if (!isRunner(metadata) || !isEntryId(operation)) return;
   const row = Option.getOrUndefined(tx.get(ProcessLedger.SIGNALS, operation));
@@ -295,6 +295,11 @@ export function guardFor(
           yield* Effect.raceFirst(wait(after), ledger.wait(stream, page.revision).pipe(checked));
         });
       const check = (attempt: (tx: Transaction) => boolean | Wait) => loop(attempt, receive);
+      // The stop of a job whose end is decided has no inbox row. It names its saved exit, and no pause holds it back.
+      if (inbox === undefined && "signal" in metadata) {
+        const asker = yield* ledger.transaction((tx) => askerOf(tx, metadata)).pipe(checked);
+        return !!asker && (yield* loop((tx) => allowed(tx, job, asker))) && { metadata: asker };
+      }
       // Only a timer has no inbox row, and it carries no authority. For a sender who lost access the host still ends a wait
       // when the program it runs here is an installed script runner and that runner's saved wait is over: only on this wait's own timer.
       if (inbox === undefined && !reply) {
@@ -308,7 +313,7 @@ export function guardFor(
         .transaction((tx) => Option.getOrThrow(tx.get(stream, key)))
         .pipe(checked);
       if ("signal" in mail.metadata) {
-        const asker = yield* ledger.transaction((tx) => askerOf(tx, mail)).pipe(checked);
+        const asker = yield* ledger.transaction((tx) => askerOf(tx, mail.metadata)).pipe(checked);
         if (!asker) return false;
         const answer = yield* check(
           (tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, asker),
@@ -517,6 +522,7 @@ export function guardFor(
         start: registration(tx, choice.target).original!,
         operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
         action: choice.claim.request.action,
+        exit: signalId(choice.claim),
       });
       // One transaction reads them all. A row that cannot be read spoils that whole transaction, so
       // then each ending is read alone, and only the ones that fail are left out and reported.
@@ -554,11 +560,15 @@ export function guardFor(
         );
       return yield* Effect.gen(function* () {
         const { work, revision } = yield* readEndings;
-        for (const { start, operation, action } of work) {
+        for (const { start, operation, action, exit } of work) {
           yield* FiberMap.run(
             running,
             operation,
-            finish(start, operation, action).pipe(
+            finish(start, operation, action, {
+              signal: { stream: ProcessLedger.SIGNALS, id: exit },
+              writer,
+              operation: exit,
+            }).pipe(
               Effect.catch((error) => recover(error, error.reason)),
               Effect.catchDefect(retry),
             ),

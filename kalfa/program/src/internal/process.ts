@@ -612,10 +612,12 @@ export const bootLife = (
         ).pipe(Effect.orDie);
       }
       if (matching && !localFailure && guard?.reply && !(yield* guard.reply(message))) return [];
-      const prior =
-        !matching && guard && message.inbox !== undefined ? yield* check(message) : undefined;
-      if (prior && !prior.allowed && message.inbox !== undefined) {
-        if (live.getState().finished !== undefined) return prior.shown;
+      // A decided stop reaches the mailbox with no inbox row. Its own mark sends it past the guard too.
+      const checks = message.inbox !== undefined || "signal" in message.metadata;
+      const prior = !matching && guard && checks ? yield* check(message) : undefined;
+      if (prior && !prior.allowed) {
+        if (live.getState().finished !== undefined || message.inbox === undefined)
+          return prior.shown;
         yield* live
           .dispatch(Ignored.make({ inbox: message.inbox }))
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
