@@ -4,7 +4,7 @@
  */
 import { expect, it } from "@effect/vitest";
 import { child, EntryId, EntryName, RemoteLedger } from "@kalfa/ledger";
-import { Deferred, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
+import { Deferred, Effect, Exit, Option, Queue, Schedule, Schema, Scope } from "effect";
 
 import { check } from "./InboxLedger.test-support.ts";
 import { Process, Program } from "./index.ts";
@@ -49,7 +49,13 @@ const world = Effect.fnUntraced(function* (
         if (state.q === "refuse") return yield* Effect.fail("typed");
       }),
     ),
-    { restart: ProcessLedger.restartAfter(Array<number>(retries).fill(0)) },
+    {
+      // A room's flow has a plain schedule, which every open counts from its beginning.
+      restart:
+        kind === "flow"
+          ? Schedule.recurs(retries)
+          : ProcessLedger.restartAfter(Array<number>(retries).fill(0)),
+    },
   );
   const held = yield* Queue.unbounded<Effect.Effect<boolean, unknown>>();
   const open = Effect.gen(function* () {
@@ -74,7 +80,7 @@ const world = Effect.fnUntraced(function* (
           ledger.append(stream, key, entry, { expectedRevision }),
         exhausted: (_start, revive) => Effect.asVoid(Queue.offer(held, revive)),
       },
-    }).pipe(Scope.provide(scope));
+    }).pipe(Scope.provide(scope), Effect.provideService(RemoteLedger, ledger));
     return { service, close: Scope.close(scope, Exit.void) };
   });
   const facts = rows(ledger, name);
@@ -180,50 +186,88 @@ it.effect.prop(
 // Plants: count the restarts from zero when the approved life begins; forget at a reopen that the life was an approved one.
 it.effect.prop(
   "M9 an approved life has no restart left until the cut request is done, and then has all of them again",
-  { ...draws, cut: pick([false, true]) },
-  ({ kind, retries, reopens, answer, cut }) =>
-    law(
-      Effect.fnUntraced(function* (ledger) {
-        const f = yield* world(ledger, kind, retries);
-        let host = yield* f.open;
-        ready(yield* host.service.start(f.spec, { id: "start" }));
-        yield* host.service.send(f.name, "q", { id: "q" });
-        yield* f.reaches("ended", 1);
-        const give = Effect.fnUntraced(function* (next: string) {
-          const revive = yield* Queue.take(f.held);
-          yield* f.approve((yield* pidsOf(f.facts)).at(-1)!, next);
-          if (!reopens) return expect(yield* revive).toBe(true);
-          yield* host.close;
-          host = yield* f.open;
-        });
-        if (cut) {
-          // The host stops while the approved life is still at work on the request.
-          f.state.q = "hang";
-          const before = f.ran.length;
-          yield* give("second");
-          yield* untilEffect(
-            Effect.sync(() => f.ran.length),
-            (n) => n > before,
-            "hangs",
-          );
-          yield* host.close;
-          f.state.q = "die";
-          host = yield* f.open;
-        } else yield* give("second");
-        yield* f.reaches("ended", 2);
-        yield* settle();
-        // One `owed` is the approval's own.
-        expect(count(yield* f.types, "owed"), "no restart of its own").toBe(retries + 1);
-        f.state.q = answer;
-        yield* give("third");
-        yield* f.reaches("started", (yield* pidsOf(f.facts)).length);
-        yield* untilEffect(host.service.whereis(f.name), Option.isSome, "lives");
-        expect(Option.getOrThrow(yield* host.service.whereis(f.name)).pid).toBe("third");
-        yield* host.service.send(f.name, "crash", { id: "crash" });
-        yield* f.reaches("ended", 3);
-        yield* settle();
-        expect(count(yield* f.types, "owed"), "the whole policy again").toBe(2 * retries + 2);
-      }),
+  { retries: draws.retries, reopens: draws.reopens, answer: draws.answer },
+  ({ retries, reopens, answer }) =>
+    // Every run takes them all, since a cut flow with restarts left is the only one that can forget.
+    Effect.forEach(
+      [
+        ["service", "no"],
+        ["service", "at work"],
+        ["service", "dead"],
+        ["flow", "no"],
+        ["flow", "at work"],
+        ["flow", "dead"],
+      ] as const,
+      ([kind, cut]) =>
+        law(
+          Effect.fnUntraced(function* (memory) {
+            const lost = { on: false, met: 0 };
+            /** Never answers the write that says the approved life died, for as long as it is told to. */
+            const ledger: typeof memory = {
+              ...memory,
+              append: (stream, id, entry, options) =>
+                Effect.suspend(() => {
+                  const { pid } = entry.body as { readonly pid?: string };
+                  if (!lost.on || entry.type !== "exited" || pid !== "second")
+                    return memory.append(stream, id, entry, options);
+                  lost.met++;
+                  return Effect.never;
+                }),
+            };
+            const f = yield* world(ledger, kind, retries);
+            let host = yield* f.open;
+            ready(yield* host.service.start(f.spec, { id: "start" }));
+            yield* host.service.send(f.name, "q", { id: "q" });
+            yield* f.reaches("ended", 1);
+            const give = Effect.fnUntraced(function* (next: string) {
+              const revive = yield* Queue.take(f.held);
+              yield* f.approve((yield* pidsOf(f.facts)).at(-1)!, next);
+              if (!reopens) return expect(yield* revive).toBe(true);
+              yield* host.close;
+              host = yield* f.open;
+            });
+            if (cut === "dead") {
+              // The host stops once that life has died, with its death not saved.
+              lost.on = true;
+              yield* give("second");
+              yield* untilEffect(
+                Effect.sync(() => lost.met),
+                (n) => n > 0,
+                "dies",
+              );
+              yield* host.close;
+              lost.on = false;
+              host = yield* f.open;
+            } else if (cut === "at work") {
+              // The host stops while the approved life is still at work on the request.
+              f.state.q = "hang";
+              const before = f.ran.length;
+              yield* give("second");
+              yield* untilEffect(
+                Effect.sync(() => f.ran.length),
+                (n) => n > before,
+                "hangs",
+              );
+              yield* host.close;
+              f.state.q = "die";
+              host = yield* f.open;
+            } else yield* give("second");
+            yield* f.reaches("ended", 2);
+            yield* settle();
+            // One `owed` is the approval's own.
+            expect(count(yield* f.types, "owed"), "no restart of its own").toBe(retries + 1);
+            f.state.q = answer;
+            yield* give("third");
+            yield* f.reaches("started", (yield* pidsOf(f.facts)).length);
+            yield* untilEffect(host.service.whereis(f.name), Option.isSome, "lives");
+            expect(Option.getOrThrow(yield* host.service.whereis(f.name)).pid).toBe("third");
+            yield* host.service.send(f.name, "crash", { id: "crash" });
+            yield* f.reaches("ended", 3);
+            yield* settle();
+            expect(count(yield* f.types, "owed"), "the whole policy again").toBe(2 * retries + 2);
+          }),
+        ),
+      { discard: true },
     ),
-  check(24),
+  check(12),
 );

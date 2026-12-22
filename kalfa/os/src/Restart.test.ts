@@ -148,7 +148,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: count the wait again at each open; let the life begin without a look at the end.
+// Plant: count the wait again at each open. That a stopped job takes no approval at all is F17.
 it.effect.prop(
   "M13 an open keeps the saved deadline, and an end saved before it gives the flow no life",
   draws,
@@ -173,6 +173,7 @@ it.effect.prop(
       expect(yield* f.pidsOf("started")).toEqual(lives);
       yield* TestClock.adjust(1);
       if (draw.order) yield* f.reaches("started", lives.length + 1);
+      expect(yield* f.pidsOf("started")).toHaveLength(lives.length + (draw.order ? 1 : 0));
       yield* TestClock.adjust("1 hour");
       yield* quiet;
       if (!draw.order) {
