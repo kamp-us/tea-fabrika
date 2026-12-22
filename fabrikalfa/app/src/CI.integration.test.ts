@@ -193,12 +193,13 @@ const scene = Effect.fnUntraced(function* (
     hold = false,
     wrap?: (host: ProjectHost) => ProjectHost,
     asked?: (builds: Local.Builds["Service"]) => Local.Builds["Service"],
+    messageBytes?: number,
   ) {
     const install = uncounted ? yield* prepare(file, pack, false, poll, uncounted) : installation;
     const ctx = yield* Layer.build(host);
     const local = Context.get(ctx, BuildHost.BuildHost);
     const builds = Context.get(ctx, Local.Builds);
-    const app = yield* install.open(different, hold, wrap).pipe(
+    const app = yield* install.open(different, hold, wrap, messageBytes).pipe(
       Effect.provideContext(
         ctx.pipe(
           Context.add(Local.Builds, asked ? asked(builds) : builds),
@@ -653,9 +654,11 @@ for (const point of ["unsaved", "saved", "saved, restart", "asked", "asked, rest
     depth,
   );
 
-for (const [bound, why, printed, least] of [
-  ["its setting", 300, 5_000, 296],
-  ["the Ledger's room", 10_000_000, 2_500_000, 600_000],
+for (const [bound, why, printed, least, messageBytes] of [
+  ["its setting", 300, 5_000, 296, undefined],
+  ["the Ledger's room", 10_000_000, 2_500_000, 600_000, 2_000_000],
+  ["the project's message limit", 10_000_000, 2_500_000, 199_000, undefined],
+  ["a lower message limit", 8_192, 50_000, 3_000, 4_000],
 ] as const)
   it.effect.prop(
     "O5 the room gets the end of a failed job's log, bounded by " + bound,
@@ -664,7 +667,7 @@ for (const [bound, why, printed, least] of [
       Effect.gen(function* () {
         const f = yield* scene(commit, quick, [], why);
         const watch = looks("check");
-        const app = yield* f.openProject(false, false, false, watch.wrap);
+        const app = yield* f.openProject(false, false, false, watch.wrap, undefined, messageBytes);
         const a = yield* app.begin();
         const log = "start\n" + '"x'.repeat(printed / 2);
         const machine = Trial.platform({
@@ -687,11 +690,46 @@ for (const [bound, why, printed, least] of [
         expect(text.startsWith(head)).toBe(true);
         expect(log.endsWith(text.slice(head.length))).toBe(true);
         const bytes = Buffer.byteLength(JSON.stringify(text));
-        expect(bytes).toBeLessThanOrEqual(Math.min(why, defaults.limits.bytes));
+        expect(bytes).toBeLessThanOrEqual(
+          Math.min(why, defaults.limits.bytes, messageBytes ?? 200_000),
+        );
         expect(bytes).toBeGreaterThanOrEqual(least);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
     depth,
   );
+
+// Plant: send a saved result as it is, and it is red: the project refuses it on every wake.
+it.effect.prop(
+  "O6 a failed result saved before the project's message limit was lowered is told with its jobs and without their logs",
+  inputs,
+  ({ commit, code }) =>
+    Effect.gen(function* () {
+      const f = yield* scene(commit, quick);
+      const machine = Trial.platform({
+        host: { poll: quick, logBytes: 12_000 },
+        job: (name) => ({
+          status: Effect.succeed(Trial.exited(name === jobs[0] ? 0 : code)),
+          stdout: Stream.make(Buffer.from("x".repeat(6_000))),
+        }),
+      });
+      const target = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const app = yield* f.openProject(false, false, true);
+          const after = yield* app.begin();
+          expect((yield* after.send("check", commit, "saved"))._tag).toBe("accepted");
+          yield* f.nextStart;
+          yield* machine.serve(f.db, jobs);
+          expect(JSON.stringify(yield* app.resultsAt(1)).length).toBeGreaterThan(6_000);
+          return after.target;
+        }),
+      );
+      const app = yield* f.openProject(false, false, false, undefined, undefined, 4_000);
+      const [event] = yield* app.published(target, 1);
+      expect(event?.event).toMatchObject({ name: "failed", data: { why: "tests exit " + code } });
+      expect(yield* app.results).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+  depth,
+);
 
 it.effect.prop(
   "O2 each change of what a waiting answer lacks writes one line of its own",

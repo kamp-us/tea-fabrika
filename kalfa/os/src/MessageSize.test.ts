@@ -1,4 +1,4 @@
-// Z1 to Z10: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
+// Z1 to Z15: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
 // anything is saved. Work its sender already saved is answered once, with a small refusal that carries none of the message.
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
@@ -6,12 +6,15 @@ import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Layer, Queue, Result, Schema } from "effect";
 
+import { connect } from "./Connection.ts";
 import { setup } from "./Fabsh.test-support.ts";
+import { projectHost } from "./Gateway.ts";
 import { bytesOf, oversize } from "./MessageSize.ts";
 import { delivery } from "./node.test-support.ts";
 import { history } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
-import { issue, network } from "./Routing.test-support.ts";
+import { issue, network, place, wire } from "./Routing.test-support.ts";
+import { routing } from "./Routing.ts";
 import { mail } from "./RoutingLedger.ts";
 import { id, lab, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -26,6 +29,11 @@ const inputs = {
   under: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))),
   over: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50_000 }))),
 };
+/** What a test sends besides its draw: one byte over and far over, in plain letters. */
+const fixed = [
+  { text: "x", over: 1 },
+  { text: "x", over: 300_000 },
+] as const;
 /** `make(text)` counting exactly `size` bytes as saved. */
 const sized = <A extends Schema.Json>(make: (text: string) => A, size: number, text: string): A => {
   const room = size - bytes(make(""));
@@ -52,7 +60,6 @@ it.effect.prop(
       const bound = yield* f.p
         .bind("text", version, delivery(first.entry), plain("first"))
         .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
-      const large = sized(plain, LIMIT + over, text);
       const fits = sized(plain, LIMIT - under, text);
       const ways = {
         submit: (local: Program.DeliveryId, message: Schema.Json) =>
@@ -65,7 +72,10 @@ it.effect.prop(
       for (const [name, way] of Object.entries(ways)) {
         const before = yield* history(f.ledger);
         const local = delivery(name + draw.id);
-        expect(yield* way(local, large), name).toBe("too-large");
+        for (const each of [{ text, over }, ...fixed])
+          expect(yield* way(local, sized(plain, LIMIT + each.over, each.text)), name).toBe(
+            "too-large",
+          );
         expect(yield* history(f.ledger), name + " leaves no row").toEqual(before);
         // The refused id was never used, so the same send can go out again with a smaller message.
         expect(yield* way(local, fits), name).toBe("sent");
@@ -187,9 +197,10 @@ it.effect.prop(
       const prompt = yield* f.run(f.p.fabsh({}).prompt("/public"));
       const words = (size: number) => "#" + sized((x) => x, size, text);
       const before = yield* history(f.ledger);
-      expect(yield* prompt.line(words(LIMIT + over), f.local)).toMatchObject(
-        tooLarge(LIMIT + over),
-      );
+      for (const by of new Set([over, ...fixed.map((each) => each.over)]))
+        expect(yield* prompt.line(words(LIMIT + by), delivery("over" + by))).toMatchObject(
+          tooLarge(LIMIT + by),
+        );
       expect(yield* history(f.ledger)).toEqual(before);
       expect(f.postContent.keys()).toEqual([]);
       expect(yield* prompt.line(words(LIMIT - under), delivery("fits"))).toMatchObject({
@@ -226,7 +237,18 @@ it.effect.prop(
         );
       // The saved message is a few bytes longer than a line without spaces to drop.
       const before = yield* history(f.ledger);
-      expect(yield* prompt.line(line(LIMIT + over), f.local)).toMatchObject(tooLarge(LIMIT + over));
+      for (const by of new Set([over, ...fixed.map((each) => each.over)]))
+        expect(yield* prompt.line(line(LIMIT + by), delivery("over" + by))).toMatchObject(
+          tooLarge(LIMIT + by),
+        );
+      // This line fits, and the message it makes does not.
+      if (!padded)
+        expect(yield* prompt.line(line(LIMIT), delivery("whole"))).toMatchObject({
+          fault: {
+            code: "too-large",
+            explanation: expect.stringContaining("The limit is 200 KB. Nothing was sent."),
+          },
+        });
       expect(yield* history(f.ledger)).toEqual(before);
       expect(yield* prompt.line(line(LIMIT - 100), delivery("fits"))).toMatchObject({
         _tag: "accepted",
@@ -302,9 +324,14 @@ it.effect.prop(
     Effect.gen(function* () {
       const { f, a, third, open, input } = yield* network(draw);
       const link = yield* open(a);
-      const large = { ...input(third.to), message: sized(plain, LIMIT + over, text) };
       const before = yield* history(f.ledger);
-      expect(yield* link.submit(large)).toEqual({ _tag: "failed", reason: "invalid" });
+      for (const each of [{ text, over }, ...fixed]) {
+        const message = sized(plain, LIMIT + each.over, each.text);
+        expect(yield* link.submit({ ...input(third.to), message })).toEqual({
+          _tag: "failed",
+          reason: "invalid",
+        });
+      }
       expect(yield* history(f.ledger), "leaves no row").toEqual(before);
       expect(yield* link.submit(input(third.to))).toMatchObject({ _tag: "accepted" });
     }).pipe(Effect.scoped),
@@ -326,12 +353,14 @@ it.effect.prop(
       expect(oversize(message(LIMIT + 1))).toBe(
         "This message is too large: 201 KB. The limit is 200 KB. Nothing was sent.",
       );
-      expect(oversize(message(limit), limit)).toBeUndefined();
-      for (const size of [limit + 1, limit + over]) {
-        const [said, most] = [...oversize(message(size), limit)!.matchAll(/([\d.]+) KB/gu)].map(
-          (found) => Number(found[1]),
-        );
-        expect(said).toBeGreaterThan(most!);
+      for (const most of [limit, 100, 999, 1_000, 1_001, LIMIT - 1, LIMIT]) {
+        expect(oversize(message(most), most)).toBeUndefined();
+        for (const size of [most + 1, most + over, most + 1_000_000]) {
+          const said = [...oversize(message(size), most)!.matchAll(/([\d.]+) KB/gu)].map((found) =>
+            Number(found[1]),
+          );
+          expect(said[0]).toBeGreaterThan(said[1]!);
+        }
       }
     }),
   depth,
@@ -363,6 +392,129 @@ it.effect.prop(
       expect(yield* f.run(lower.submit(read, f.local, words))).toEqual(first);
       expect(yield* f.run(lower.read("public"))).toMatchObject([{ _tag: "posted", words }]);
       expect(yield* reasonOf(f.run(lower.submit(read, delivery("new"), words)))).toBe("too-large");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: give the connection the new reason, skip the project's own check of the words, or lose the project's limit on the way to it.
+it.effect.prop(
+  "Z12 a post over the project's limit from a computer that does not check it ends once as not posted, keeps none of its words, and the same connection posts the next one",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const { f, a, A } = yield* network(draw);
+      const limit = 1_000;
+      const low = yield* projectHost(
+        f.ledger,
+        { project: f.project, place: f.computer, messageBytes: limit },
+        f.root,
+        f.programs,
+      );
+      const saved = yield* a.home.saved;
+      const link = yield* connect(yield* wire(low), saved, yield* a.home.signer(saved));
+      const { posts } = A.remote(link);
+      const room = yield* posts.open("/public");
+      const large = sized((x) => x, limit + over, text);
+      expect(yield* reasonOf(posts.submit(room, delivery("large"), large))).toBe("invalid");
+      expect(yield* posts.submit(room, delivery("next"), "next")).toMatchObject({ _tag: "posted" });
+      yield* A.sync(link);
+      const settled = yield* history(f.ledger);
+      expect(yield* posts.read("public")).toMatchObject([
+        { _tag: "posted", words: "next" },
+        { _tag: "notPosted", send: { local: "large" } },
+      ]);
+      expect(JSON.stringify([settled, yield* history(a.ledger)])).not.toContain(
+        JSON.stringify(large).slice(1, -1),
+      );
+      yield* A.sync(link);
+      expect(yield* history(f.ledger), "never again").toEqual(settled);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: check the size again for a call that is already queued, and it is red.
+it.effect.prop(
+  "Z13 a message queued before the limit was lowered is not refused when it is sent or asked for again, on a laptop or on the project",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const { f, a, b, A, B, P, left, last, two, third, project, open, input, mounts } =
+        yield* network(draw);
+      const message = sized(plain, 1_000 + over, text);
+      const limit = { messageBytes: 1_000 };
+      const queued = { ...input(third.to), message };
+      expect(yield* issue(A, A.send(project, queued))).toMatchObject({ _tag: "waiting" });
+      const laptop = routing({
+        ledger: a.ledger,
+        computer: { project: f.project, place, ...limit },
+        root: left.issuer,
+        programs: f.programs,
+        binding: left,
+        inputs: [],
+        mounts,
+        senders: [left.sender],
+      });
+      expect(yield* issue(laptop, laptop.send(project, queued))).toMatchObject({ _tag: "waiting" });
+      const fresh = { ...queued, local: delivery("fresh") };
+      expect(yield* reasonOf(issue(laptop, laptop.send(project, fresh)))).toBe("too-large");
+      yield* laptop.sync(yield* open(a));
+      expect(yield* issue(laptop, laptop.status(f.local))).toMatchObject({
+        decision: { _tag: "accepted" },
+      });
+
+      const down = { ...input(two.to, delivery("down")), message };
+      expect(yield* issue(P, P.send(last, down))).toMatchObject({ _tag: "waiting" });
+      const computer = { project: f.project, place: f.computer, ...limit };
+      const lower = routing({
+        ledger: f.ledger,
+        computer,
+        root: f.root,
+        programs: f.programs,
+        host: yield* projectHost(f.ledger, computer, f.root, f.programs),
+        senders: [f.host],
+      });
+      expect(yield* issue(lower, lower.status(down.local))).toMatchObject({ _tag: "waiting" });
+      yield* B.sync(yield* open(b));
+      expect(yield* issue(lower, lower.status(down.local))).toMatchObject({
+        decision: { _tag: "accepted" },
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: leave the refusal unsaved, and it is red: every pull meets the same call again.
+it.effect.prop(
+  "Z14 a message over the limit that the project itself queued for a person's computer is answered once, on that computer's first pull",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const { f, b, B, P, last, two, project, open, input } = yield* network(draw);
+      const { runner: queue } = yield* stamped(Context.make(Ledger, f.ledger), [f.host]);
+      // An older build queued this, and stopped before it was handed on.
+      yield* mail(queue).put("outgoing", {
+        call: {
+          origin: project,
+          owner: last,
+          send: { issuer: f.root, local: delivery("old") },
+          senders: [f.host],
+          to: two.to,
+          message: sized(plain, LIMIT + over, text),
+        },
+      });
+      const next = input(two.to, delivery("next"));
+      expect(yield* issue(P, P.send(last, next))).toMatchObject({ _tag: "waiting" });
+      const link = yield* open(b);
+      yield* B.sync(link);
+      const answers = (yield* read(f.ledger, "os/answers")).map((row) => row.body);
+      expect(answers).toMatchObject([
+        { call: { send: { local: "old" } }, decision: { _tag: "refused", reason: "invalid" } },
+      ]);
+      expect(yield* issue(P, P.status(next.local))).toMatchObject({
+        decision: { _tag: "accepted" },
+      });
+      const settled = yield* history(f.ledger);
+      yield* B.sync(link);
+      expect(yield* history(f.ledger), "never again").toEqual(settled);
     }).pipe(Effect.scoped),
   depth,
 );

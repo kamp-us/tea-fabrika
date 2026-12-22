@@ -180,6 +180,7 @@ export const prepare = Effect.fnUntraced(function* (
     different = false,
     hold = false,
     wrap: (host: Node.ProjectHost) => Node.ProjectHost = (host) => host,
+    messageBytes?: number,
   ) {
     let trusted: Node.ProjectHost | undefined;
     const runner = yield* Node.openWith(
@@ -189,6 +190,7 @@ export const prepare = Effect.fnUntraced(function* (
         programs: [program],
         versions: new Map([[program, version]]),
         senders: different ? [alternate] : senders,
+        ...(messageBytes === undefined ? {} : { messageBytes }),
       },
       (host) => {
         trusted = host;

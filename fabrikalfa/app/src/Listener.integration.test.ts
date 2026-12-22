@@ -822,3 +822,31 @@ it.effect.prop(
   },
   depth,
 );
+
+// LJ8. Plant: offer the same answer again when the project refuses it for its size.
+it.effect(
+  "LJ8 scenario: an answer the listener may give but the project's message limit refuses is told once as tooMany, and is not offered again",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        for (let n = 0; n < 60; n++) yield* f.local.change("checks");
+        const app = yield* f.open(undefined, undefined, undefined, undefined, 2_000);
+        const listener = yield* app.start("10min");
+        const watch = yield* app.send(listener, "w", watchOf({ ...f.local.subjects.checks }));
+        expect((yield* app.due(listener, watch)).checked, "unchecked").toBeUndefined();
+        // (longer than many of the lab's retries, 20 milliseconds apart)
+        yield* Effect.sleep("500 millis");
+        const { token, read } = app.asked[0]!;
+        expect(app.offers.map(({ took }) => took)).toEqual(["failed", true]);
+        expect(app.offers[1]!.message).toEqual({
+          _tag: "@read",
+          data: {
+            _tag: "tool_answer",
+            token,
+            result: { _tag: "failure", error: { read, reason: "tooMany" } },
+          },
+        });
+        expect(yield* app.events(listener), "nothing is told").toEqual([]);
+      }),
+    ),
+);
