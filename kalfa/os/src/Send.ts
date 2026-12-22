@@ -796,8 +796,9 @@ export function commands(
   });
   // A deferred use can wake without a Step. Recover the original receipt by
   // registration and inbox entry, never by the current command caller or name.
-  // A message that is not the stored one fails `invalid`, and trying it again cannot help.
-  // `unavailable` means the proof could not be read.
+  // `invalid`: the message is not the stored one, or the saved sender, place or project
+  // does not match. Trying it again cannot help. `unavailable`: the Ledger failed, or its
+  // entries are missing, malformed or do not match the receipt.
   const bind = Effect.fnUntraced(
     function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
       const recipient = yield* ProcessLedger.Recipient;
