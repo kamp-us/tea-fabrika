@@ -190,7 +190,14 @@ it.effect.prop(
       const p = yield* a.home.saved;
       const link = yield* connect(client, p, yield* a.home.signer(p));
       yield* Effect.forkScoped(Effect.ignore(link.exchange({ _tag: "receive" })));
-      expect((yield* Effect.flip(link.serve)).reason).toBe("trust");
+      const ended = Effect.flip(link.serve).pipe(
+        Effect.timeoutOrElse({
+          duration: "5 seconds",
+          orElse: () => Effect.die("the connection took it"),
+        }),
+        TestClock.withLive,
+      );
+      expect((yield* ended).reason).toBe("trust");
     }).pipe(Effect.scoped, Effect.provide(Format.layerJsonRpc)),
   depth,
 );
