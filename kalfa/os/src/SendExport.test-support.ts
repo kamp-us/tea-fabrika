@@ -189,22 +189,30 @@ export const rig = Effect.fnUntraced(function* (
           posts.exportRoom(pin, { format, includeMine }),
         );
       }).pipe(run);
+    const prompt = commands(
+      runner,
+      home,
+      chain,
+      [worker, relay],
+      id(),
+      undefined,
+      undefined,
+      () => worker,
+    );
     /** What `ps` answers this reader. */
     const jobs = Effect.gen(function* () {
-      const read = yield* posts.open(f.path);
-      const { inspect } = commands(
-        runner,
-        home,
-        chain,
-        [worker, relay],
-        id(),
-        undefined,
-        undefined,
-        () => worker,
-      );
-      return (yield* inspect({ read })).jobs;
+      return (yield* prompt.inspect({ read: yield* posts.open(f.path) })).jobs;
     }).pipe(run);
-    return { posts, run, files, jobs };
+    /** What this reader's send results say. */
+    const results = Effect.map(run(prompt.find()), (rows) =>
+      rows.flatMap(({ outcome }) => outcome?._tag ?? []),
+    );
+    /** What this reader is told of their own inputs. */
+    const notices = Effect.gen(function* () {
+      const all = yield* prompt.notices(yield* posts.open(f.path));
+      return all.map(({ text }) => text).filter((text) => text.startsWith("Your input"));
+    }).pipe(run);
+    return { posts, run, files, jobs, results, notices };
   });
   /** A send as another issuer. It can repeat a label that the main prompt already used. */
   const sender = Effect.fnUntraced(function* (chain: Chain, issuer = id()) {

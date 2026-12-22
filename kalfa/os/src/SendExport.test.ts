@@ -388,6 +388,86 @@ for (const [role, lost] of [
     depth,
   );
 
+/** The same history, had one stream saved only these rows. An entry that was never written leaves
+ * no gap in the stream's own numbers. */
+const saved = (ledger: Ledger["Service"], stream: string, rows: readonly Entry[]) => {
+  const entries = rows.map((row, i) => ({ ...row, revision: Revision.make(i + 1) }));
+  return wrap(ledger, (tx) => ({
+    ...tx,
+    get: (name, key) =>
+      name === stream
+        ? Option.fromUndefinedOr(entries.find((row) => row.id === key))
+        : tx.get(name, key),
+    read: (name, after, options) =>
+      name === stream
+        ? { entries: entries.slice(after), next: Option.none() }
+        : tx.read(name, after, options),
+    head: (name) => {
+      const last = entries.at(-1);
+      return name === stream && last
+        ? { revision: last.revision, position: last.position }
+        : tx.head(name);
+    },
+  }));
+};
+
+// The rig's registry starts jobs without a version, and ps lists only jobs that have one.
+const versioned = (row: Entry) =>
+  row.type === "starting" ? { ...row, body: { ...json(row.body), version: "v" } } : row;
+
+for (const role of ["flow", "root"] as const)
+  it.effect.prop(
+    "F10 every reader agrees when any one entry of a stopped " + role + " job is missing",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* rig(draw);
+        const to = yield* f.begin(f.room, nameOf("worker"), role);
+        const { send } = yield* f.sender([f.guest]);
+        const stream = "processes/" + to.name;
+        yield* f.operator.control(to, "pause");
+        yield* send(to, "taken", role === "root" ? "crash" : "block");
+        yield* send(to, "waiting");
+        yield* f.operator.control(to, "resume");
+        yield* role === "flow"
+          ? f.blocked
+          : Effect.repeat(Effect.andThen(Effect.yieldNow, read(f.ledger, stream)), {
+              until: (all) => all.some((r) => r.type === "ended"),
+              times: 5000,
+            });
+        yield* f.end(to, "stop");
+        const rows = yield* read(f.ledger, stream);
+        // The stop itself is saved in one step with its "stopping" entry, so that one is never lost.
+        for (const missing of [undefined, ...rows.filter((row) => row.type !== "stopping")]) {
+          const kept = rows.filter((row) => row !== missing);
+          const has = (type: string) => kept.some((row) => row.type === type);
+          const reader = yield* f.reader([f.guest], saved(f.ledger, stream, kept));
+          const ps = yield* f.reader([f.guest], saved(f.ledger, stream, kept.map(versioned)));
+          const label = "without " + missing?.type + " " + missing?.revision;
+          if (!has("starting") || !has("started")) {
+            // Nothing proves that this job ever ran, so there is no file and no claim about it.
+            expect((yield* Effect.exit(reader.files()))._tag, label).toBe("Failure");
+            expect((yield* Effect.exit(ps.jobs))._tag, label).toBe("Failure");
+            expect(yield* reader.results, label).toEqual([]);
+            continue;
+          }
+          // An ordinary job is over at its exit. The held one is over only when it is released.
+          const over = has("released") || (role === "flow" && has("exited"));
+          const texts = over ? [interrupted("taken"), untouched("waiting")] : [];
+          for (const file of yield* reader.files())
+            expect(
+              rowsOf(file).map((row) => row.text),
+              label,
+            ).toEqual(texts);
+          expect(yield* reader.notices, label).toEqual(texts);
+          expect(yield* reader.results, label).toEqual(over ? ["interrupted", "untouched"] : []);
+          const [job] = yield* ps.jobs;
+          expect(job?.state === "ended", label).toBe(over);
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 it.effect.prop(
   "S7 ps never asks for input to a held job",
   draws,
@@ -403,9 +483,6 @@ it.effect.prop(
         until: (all) => all.some((r) => r.type === "ended"),
         times: 5000,
       });
-      // This registry starts jobs without a version, and ps lists only jobs that have one.
-      const versioned = (row: Entry) =>
-        row.type === "starting" ? { ...row, body: { ...json(row.body), version: "v" } } : row;
       const next = Effect.fnUntraced(function* (source = f.ledger) {
         const view = wrap(source, edit(stream, versioned));
         const [job, ...others] = yield* (yield* f.reader([f.guest], view)).jobs;
