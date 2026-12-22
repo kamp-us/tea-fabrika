@@ -140,8 +140,14 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[
   /** The payer's own computer. */
   const admit = (input: unknown, owner: Sender = f.guest) => on(turns.admit(owner, input));
   const record = (input: unknown, owner: Sender = f.guest) => on(turns.record(owner, input));
-  const cost = (of: Ids, amount: number | null, count = 0, currency = "USD") =>
-    record({ _tag: "cost", ...of, count, cost: amount === null ? null : { amount, currency } });
+  const cost = (of: Ids, amount: number | null, count = 0, currency = "USD", seen?: object) =>
+    record({
+      _tag: "cost",
+      ...of,
+      count,
+      cost: amount === null ? null : { amount, currency },
+      ...(seen ? { seen } : {}),
+    });
   const end = (of: Ids, _tag = "ended") =>
     record({ _tag, ...of, ...(_tag === "ended" ? { reason: "end_turn" } : {}) });
   /** One turn from the request to its cost. */

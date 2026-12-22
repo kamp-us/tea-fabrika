@@ -47,6 +47,7 @@ const classes = [
   "a lower or missing cost after a known one",
   "a cost above the budget",
   "a cost on an ended job",
+  "a total in another currency",
   "raised",
   "raised to what is spent",
   "a raise from an old row",
@@ -64,6 +65,7 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
   let paused = false;
   let clock = 0;
   const mixed = new Map<Turn, number>();
+  const noted = new Map<Turn, { euros: number; at: number }>();
   const unsettled = (t: Turn) =>
     t.yes && t.end !== "refused" && !(t.end !== undefined && t.reports.size > 0);
   const spent = (job: number) =>
@@ -81,8 +83,8 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
     );
     if (open.length)
       return open.some((o) => o.unknown && o.end === undefined) ? "wait: unknown" : "wait: running";
-    if (all.some((o) => o.job === t.job && (mixed.get(o) ?? 0) > job.looked))
-      return "wait: currency";
+    const at = (o: Turn) => Math.max(mixed.get(o) ?? 0, noted.get(o)?.at ?? 0);
+    if (all.some((o) => o.job === t.job && at(o) > job.looked)) return "wait: currency";
     return spent(t.job) >= job.budget ? "wait: spent" : "yes";
   };
   /** The reply is lost, or the project dies before it saves. The caller asks again. */
@@ -202,7 +204,18 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
       const amount = value % 6 === 0 ? null : 1 + ((value * 7) % 2600);
       const euro = fault % 3 === 0;
       if (paid.reports.has(count)) continue;
-      yield* f.cost(paid.ids, amount === null ? null : amount / 100, count, euro ? "EUR" : "USD");
+      const euros = fault % 7 === 1 ? 1 + (value % 2) : undefined;
+      yield* f.cost(
+        paid.ids,
+        amount === null ? null : amount / 100,
+        count,
+        euro ? "EUR" : "USD",
+        euros === undefined ? undefined : { otherCurrency: { amount: euros, currency: "EUR" } },
+      );
+      if (euros && noted.get(paid)?.euros !== euros) {
+        noted.set(paid, { euros, at: clock });
+        reach("a total in another currency");
+      }
       if (paid.end === undefined) reach("a cost before its ending");
       else if (paid.reports.size) reach("a late cost");
       if (jobs[paid.job]!.closed) reach("a cost on an ended job");

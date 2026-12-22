@@ -126,11 +126,11 @@ function lineOf(why: Held, asked: Asked, spent: number, amount: number | undefin
     case "running":
       return "An earlier turn is not finished. This one waits for its end and its cost.";
     case "unknown":
-      return "Nobody can tell how an earlier turn went, so it may still run and cost money. This one waits. Look at that turn on its own computer, or stop the job.";
+      return "It is not known how an earlier turn went. It may still run and cost money, so this one waits. Look at that turn on its computer, or stop the job.";
     case "currency":
       return `A turn reported its cost in two currencies. No further turn starts until ${raiser ? raiser + " looks and confirms the budget, or " : ""}someone stops the job.`;
     case "unset":
-      return "No budget is set. Add turns.budget to .kalfa/kalfa.toml. No paid turn starts before that.";
+      return "No budget is set, so no paid turn starts. Add turns.budget to .kalfa/kalfa.toml.";
     case "spent":
       return `${dollars(spent)} of ${dollars(amount ?? 0)} is spent. No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
   }

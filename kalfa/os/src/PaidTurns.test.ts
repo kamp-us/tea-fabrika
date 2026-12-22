@@ -538,6 +538,44 @@ it.effect.prop(
   depth,
 );
 
+// Plants: refuse the note; leave out its hold; hold again when it is only repeated; add its total to the money.
+it.effect.prop(
+  "B8 a session total in another currency holds the budget until its person looks, also with no known cost",
+  { ...draws, known: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const mine = yield* f.ask();
+      expect(yield* f.admit(mine)).toEqual(yes);
+      yield* f.end(mine);
+      const amount = draw.known ? 5 : null;
+      const said = { lowerTotal: { amount: 900, currency: "USD" }, unreadable: true };
+      yield* f.cost(mine, amount, 0, "USD", said);
+      const spent = { known: amount ?? 0, missing: draw.known ? 0 : 1, others: [] };
+      // The other two notes change nothing.
+      const next = yield* f.ask();
+      expect(yield* f.admit(next)).toEqual(yes);
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({ evidence: { spend: spent } });
+      yield* f.end(next, "refused");
+      const euro = (total: number) => ({
+        ...said,
+        otherCurrency: { amount: total, currency: "EUR" },
+      });
+      const last = yield* f.ask();
+      for (const [at, total] of [7, 8].entries()) {
+        yield* f.cost(mine, amount, 1 + 2 * at, "USD", euro(total));
+        expect(yield* f.admit({ ...last, attempt: uuid() })).toMatchObject(wait("currency"));
+        yield* f.raise(20, (yield* f.amounts).at(-1)!.id);
+        // The same note in a later report asks nobody to look again.
+        yield* f.cost(mine, amount, 2 + 2 * at, "USD", euro(total));
+        expect(yield* f.on(f.turns.status(last.reference))).toEqual(yes);
+      }
+      expect(yield* f.admit(last)).toEqual(yes);
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({ evidence: { spend: spent } });
+    }),
+  depth,
+);
+
 it.effect.prop(
   "B9 a stop question shows each unsettled turn of the job once, also of a step that ended",
   draws,

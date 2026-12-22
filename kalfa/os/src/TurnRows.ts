@@ -2,7 +2,7 @@
 import { HumanId, ProjectId, Sender } from "@kalfa/identity";
 import { child, type Entry, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Result, Schema } from "effect";
+import { Equal, Result, Schema } from "effect";
 
 import { Outside } from "./Job.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -22,6 +22,12 @@ const Cost = Schema.Struct({
 /** What the paying computer sends. It names no holder, no sender and no payer. */
 export const Ask = Schema.Struct({ reference: Uuid, turn: TurnId, attempt: Uuid });
 export type Ask = typeof Ask.Type;
+/** What a harness said that gives no turn a cost. These are totals of a whole session, so nobody adds them up. */
+const Seen = Schema.Struct({
+  lowerTotal: Schema.optionalKey(Cost),
+  otherCurrency: Schema.optionalKey(Cost),
+  unreadable: Schema.optionalKey(Schema.Literal(true)),
+});
 export const Report = Schema.TaggedUnion({
   ended: {
     ...Ask.fields,
@@ -37,7 +43,12 @@ export const Report = Schema.TaggedUnion({
   stuck: Ask.fields,
   refused: Ask.fields,
   unknown: Ask.fields,
-  cost: { ...Ask.fields, cost: Schema.NullOr(Cost), count: Schema.Natural },
+  cost: {
+    ...Ask.fields,
+    cost: Schema.NullOr(Cost),
+    count: Schema.Natural,
+    seen: Schema.optionalKey(Seen),
+  },
 });
 export type Report = typeof Report.Type;
 
@@ -147,6 +158,8 @@ export interface Turn {
   /** The most that was reported in the budget's currency. It never goes down or away. */
   known?: { readonly amount: number; readonly position: number };
   other?: { readonly cost: typeof Cost.Type; readonly position: number };
+  /** The newest session total in a currency the turn's cost cannot be told in. */
+  foreign?: { readonly total: typeof Cost.Type; readonly position: number };
 }
 /** Settled once nothing more is owed. A turn that never started has no cost to wait for. */
 const settled = ({ end, costs }: Turn) => end === "refused" || (!!end && costs > 0);
@@ -157,7 +170,10 @@ const take = (turn: Turn, report: Report, position: number) => {
   else if (report._tag !== "cost") turn.end = report._tag;
   else {
     turn.costs++;
-    const { cost } = report;
+    const { cost, seen } = report;
+    const total = seen?.otherCurrency;
+    // Each later report says it again. Only a new amount asks a person to look again.
+    if (total && !Equal.equals(total, turn.foreign?.total)) turn.foreign = { total, position };
     if (!cost || cost.amount < 0) return;
     if (cost.currency.toUpperCase() !== currency) turn.other ??= { cost, position };
     else if (!turn.known || cost.amount > turn.known.amount)
@@ -226,6 +242,7 @@ export function spend(turnsOf: Iterable<Turn>, key: EntryId) {
     else if (turn.end !== "refused" && turn.costs > 0) missing++;
     if (turn.other) others.push(turn.other.cost);
     // Two currencies for one turn cannot be compared, so a person has to look.
+    if (turn.foreign) mixed = Math.max(mixed, turn.foreign.position);
     if (turn.known && turn.other) mixed = Math.max(mixed, turn.known.position, turn.other.position);
   }
   return { known: micros(known), missing, others, mixed };
