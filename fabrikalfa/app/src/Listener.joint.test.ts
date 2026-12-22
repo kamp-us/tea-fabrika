@@ -1,5 +1,5 @@
 // JR6 and JR7: how the host answers a joint read, over a host in memory: the message with each watch's end, how large it gets and how long it
-// waits. Who may be answered together is LJ13, and the message on a real project host is LJ9, LJ12 and LJ14, in Listener.integration.test.ts.
+// waits. Who may be answered together is LJ15, and the message on a real project host is LJ9, LJ14, LJ16 and LJ17, in Listener.integration.test.ts.
 import { setTimeout } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";

@@ -16,9 +16,9 @@ const { DateTime, Duration, Schema } = Program;
  * five times. The journal skips a checkpoint that does not fit, and a restart then reads from further back. They are constants, since no setting
  * raises the Ledger's limit.
  *
- * A full listener with every field at its longest takes 146,890 bytes, and its laws allow 147,000: 110 bytes are left, under 4 for each watch.
- * So a new field on a watch needs room made first, by making something here smaller. Never raise that bound alone: the largest entry counts it
- * five times.
+ * A full listener with every field at its longest takes 146,890 bytes, and LW21 allows 147,000: 110 bytes are left, under 4 for each watch.
+ * So a new field on a watch needs room made first, by making something here smaller. Never raise that bound alone: LJ9, in `fabrikalfa/app`,
+ * counts it five times in the largest entry.
  */
 export const most = {
   /** Watches at once, with the canceled ones whose last read has not ended. */

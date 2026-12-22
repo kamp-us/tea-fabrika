@@ -80,8 +80,8 @@ export const answerBytes = Setting.make(
 
 /**
  * The most bytes one joint reply may have, whatever a project's message limit allows. The largest entry of a full listener's journal holds the
- * reply twice and an event for each change in it: 1,615,047 bytes of the 1,650,000 its law allows, so about 35,000 are left. With one single reply
- * at `listener.answer-bytes` it holds a little more. A constant, since a larger one breaks that sum; make room in the sum before raising it.
+ * reply twice and an event for each change in it: 1,615,077 bytes. With one single reply at `listener.answer-bytes` it is 1,619,066. LJ9 allows
+ * 1,650,000, so about 34,900 and 30,900 are left. A constant, since a larger one breaks that sum: make room in the sum before raising it.
  */
 export const jointBytes = 160_000;
 
@@ -285,11 +285,13 @@ export const jointMessage = (
     const rest = watches.flatMap(({ watch }) => (ended.has(watch) ? [] : [watch]));
     return json(Tool.succeed(token, { step, same, changed: inIt, failed, rest }));
   };
-  for (let count = fitting.length; count >= 0; count -= 1) {
-    const message = messageWith(count);
-    if (bytesOf(message) <= limit) return message;
+  let message = json(Tool.fail(token, { step, ...(asker === undefined ? {} : { asker }) }));
+  for (let count = 0; count <= fitting.length; count += 1) {
+    const larger = messageWith(count);
+    if (bytesOf(larger) > limit) break;
+    message = larger;
   }
-  return json(Tool.fail(token, { step, ...(asker === undefined ? {} : { asker }) }));
+  return message;
 };
 
 /** Before GitHub's delivery id in the id every message of the receiver carries, and no other message of the project host. */
