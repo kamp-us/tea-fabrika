@@ -77,6 +77,38 @@ it.effect.prop(
   depth,
 );
 
+// Plants: check only the first name; ask for a role that an earlier step of the calling script fills.
+it.effect.prop(
+  "V1 property: each of two services needs its own line, and a called script's role that an earlier step fills needs none",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const names = draw.order ? ["own", "second"] : ["second", "own"];
+      const uses = names.map((name) => `use @${name}\n`).join("");
+      const f = yield* lab(
+        draw,
+        { source: uses + "from . use pull\npull as p", roles: [] },
+        { switches: true },
+      );
+      const at = { project: f.project, root: f.root, place: f.computer };
+      const p = yield* f.prompt({});
+      for (const [i, name] of names.entries()) {
+        yield* activate(f.ledger, at, "only" + i, config + name);
+        expect(yield* p.line("named as job")).toMatchObject(refused(words.missing(names[1 - i]!)));
+      }
+      expect(yield* f.sends).toEqual([]);
+      yield* activate(f.ledger, at, "both", names.map((name) => config + name).join("\n"));
+      status(yield* p.line("named as job"), "accepted");
+      const filled = yield* lab(draw, {
+        source: "from . use pull, quiet\npull as s\nquiet with { own: @s } as i",
+        called: { quiet: "use @own\nfrom . use pull\npull as p" },
+        roles: [],
+      });
+      status(yield* (yield* filled.prompt({})).line("named as job"), "accepted");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plants: skip the look at who holds the name; answer the check before the sender's use of the room.
 it.effect.prop(
   "V1 property: a name another process holds is refused in its own words, and a sender who may not use the room hears only that",
@@ -181,7 +213,7 @@ const imports = "from /packs/fabrika use listener\n";
 const answerOf = (f: Effect.Success<ReturnType<typeof project>>, name: typeof Process.Name.Type) =>
   f.ledger.transaction((tx: Transaction) => summoned(tx, f.host, name));
 
-// Plants: count any process under the name; refuse while a line's process is still starting; refuse on down; go on counting a removed line.
+// Plants: count any process under the name, or any under a name whose line once started one; refuse while a line's process is still starting; refuse on down; go on counting a removed line.
 it.effect.prop(
   "V3 property: over real starts a line counts while its process starts, runs or is down, and not once the line is gone or another process has the name",
   draws,
@@ -210,24 +242,32 @@ it.effect.prop(
       yield* stop(p, f.root, listener!.actual!);
       expect(yield* answerOf(f, changes)).toBe("ready");
       const actor = Process.Name.make("other");
-      const foreign = id();
-      yield* f.ledger.append(ProcessLedger.streamOf(actor), key("starting:" + foreign), {
-        type: "starting",
-        metadata: stamp(f.project),
-        body: {
-          _tag: "starting",
-          process: actor,
-          id: foreign,
-          place: f.host.computer.place,
-          journal: actor + "#" + foreign,
-          program: "/packs/fabrika/listener",
-          request: JSON.stringify(["app", "foreign"]),
-          shutdown: 5,
-        },
+      const foreign = Effect.fnUntraced(function* (actor: typeof Process.Name.Type) {
+        const foreign = id();
+        yield* f.ledger.append(ProcessLedger.streamOf(actor), key("starting:" + foreign), {
+          type: "starting",
+          metadata: stamp(f.project),
+          body: {
+            _tag: "starting",
+            process: actor,
+            id: foreign,
+            place: f.host.computer.place,
+            journal: actor + "#" + foreign,
+            program: "/packs/fabrika/listener",
+            request: JSON.stringify(["app", "foreign"]),
+            shutdown: 5,
+          },
+        });
       });
+      yield* foreign(actor);
       expect(yield* answerOf(f, actor)).toBe("no-line");
       yield* p.deploy(file("other", imports + summon("x", "other")));
       expect(yield* answerOf(f, actor)).toBe("name-taken");
+      // The line did start a process once. That one is gone, and its name is another's now.
+      yield* p.deploy(file("again", imports + summon("y" + n)));
+      expect(yield* answerOf(f, changes)).toBe("ready");
+      yield* foreign(changes);
+      expect(yield* answerOf(f, changes)).toBe("name-taken");
     }).pipe(Effect.scoped),
   depth,
 );
