@@ -846,8 +846,8 @@ it.effect.prop(
           yield* wake;
           expect(latest()).not.toContain("original cost");
           yield* s.send(type("s"));
-        }
-        const erase = Array.from(line, () => key("backspace"));
+        } else yield* s.send(type(" "));
+        const erase = Array.from(partial ? line : line + " ", () => key("backspace"));
         yield* s.send(tab, ...erase, type("z"));
         yield* s.until("> z");
         stage = "withdrawn";
