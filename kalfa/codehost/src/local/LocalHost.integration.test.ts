@@ -429,6 +429,7 @@ const LINK = ["120000", "elsewhere.yaml"] as const;
 const DRAFT = "drafts/x.yaml";
 const CI_FILE = ".github/workflows/x.yaml";
 const OTHER = ["100644", "a file of its own\n"] as const;
+const OTHER_BRANCH = Schema.decodeUnknownSync(Ref.BranchName)("other");
 
 const bot = new HostAccount({ id: AccountId.make(3), name: "robot", kind: "bot" });
 const person = new HostAccount({ id: AccountId.make(2), name: "ada", kind: "person" });
@@ -479,11 +480,21 @@ const openChange = Effect.fnUntraced(function* (from: Files, to: Files) {
       git("write-tree"),
       ...parents.flatMap((each) => ["-p", each]),
       "-m",
-      "text",
+      // Two branches with one set of files are two commits.
+      branch,
     );
     git("update-ref", `refs/heads/${branch}`, made);
 
     return CommitId.make(made);
+  };
+  /** Takes an object away, or leaves its file empty as a power cut can. */
+  const lose = (object: string, how: "gone" | "emptied") => {
+    const file = `${root}/repo.git/objects/${object.slice(0, 2)}/${object.slice(2)}`;
+    rmSync(file);
+
+    if (how === "emptied") {
+      writeFileSync(file, "");
+    }
   };
   execFileSync("git", ["init", "--quiet", "--bare", `${root}/repo.git`]);
   const main = Schema.decodeUnknownSync(Ref.BranchName)("main");
@@ -554,7 +565,7 @@ const openChange = Effect.fnUntraced(function* (from: Files, to: Files) {
     return merged;
   });
 
-  return { ...one, root, git, push, base, targetAt, open, mergeOnce, landsOnce };
+  return { ...one, root, git, push, lose, base, targetAt, open, mergeOnce, landsOnce };
 });
 
 /** The target's moves that carry a change of a draft into CI, and the changes that follow them there. */
@@ -801,9 +812,9 @@ it.live(
 );
 
 // Q14, the saved commit lost: no ref holds it until the target moves. Plant: read a lost saved commit as an unreadable host; then use it
-// again on the same target, so its paths cannot be read; then read a lost target commit as a merge that has not landed.
+// again on the same target, so its paths cannot be read; then stop at the first entry Git cannot read.
 it.live(
-  "Q14 scenario: a merge commit that is on record and lost, by a cleanup or a power cut, has not landed: its change is judged again and merges once as a new commit, and an independent change behind it merges too; a lost target commit is still unreadable",
+  "Q14 scenario: a merge commit that is on record and lost, by a cleanup or a power cut, has not landed: its change is judged again and merges once as a new commit, and an independent change behind it merges too, as it does behind one whose own commit is lost; a lost target commit is no answer, whatever else is lost",
   () =>
     Effect.gen(function* () {
       const from = { [DRAFT]: OLD } as const;
@@ -818,7 +829,7 @@ it.live(
           dismissed: false,
           order: ["one", "two"],
         },
-        // Git takes the empty file for the tree it was and does not write it again, so the change waits for a target that gives it another.
+        // Git finds the empty file and crashes on it, so the change waits for a target that gives its merge another tree.
         {
           name: "emptied with its tree",
           prune: false,
@@ -842,15 +853,13 @@ it.live(
         }
 
         for (const object of objects) {
-          const file = `${at.root}/repo.git/objects/${object.slice(0, 2)}/${object.slice(2)}`;
-          rmSync(file);
-          writeFileSync(file, "");
+          at.lose(object, "emptied");
         }
 
         expect(() => at.git("cat-file", "commit", lost), `${name}: it is lost`).toThrow();
         yield* Effect.sleep("1 second");
         yield* Effect.gen(function* () {
-          const two = yield* at.open(Schema.decodeUnknownSync(Ref.BranchName)("other"), {
+          const two = yield* at.open(OTHER_BRANCH, {
             ...from,
             "two.md": OTHER,
           });
@@ -882,6 +891,21 @@ it.live(
         }).pipe(Effect.provide(hostAt(at.root)));
       }
 
+      const broken = yield* openChange(from, { [DRAFT]: EDITED });
+      yield* Effect.gen(function* () {
+        yield* broken.queue;
+        const two = yield* broken.open(OTHER_BRANCH, { ...from, "two.md": OTHER });
+        yield* two.approve(bot);
+        yield* two.queue;
+        broken.lose(broken.commit, "emptied");
+        yield* broken.landsOnce(two.commit, "behind a change whose own commit is lost");
+        const answer = yield* Effect.result(broken.mergeOnce);
+        expect(
+          Result.isFailure(answer) && answer.failure._tag,
+          "with nothing else to merge, the lost one is told",
+        ).toBe("HostUnavailable");
+      }).pipe(Effect.provide(hostAt(broken.root)));
+
       const at = yield* openChange(from, { [DRAFT]: EDITED });
       yield* at.queue.pipe(Effect.provide(hostAt(at.root)));
       yield* killedMerge(at.root, "before");
@@ -890,10 +914,10 @@ it.live(
         ["the target's commit", at.base],
         ["and the saved one with it", savedIn(at.root).as],
       ] as const) {
-        rmSync(`${at.root}/repo.git/objects/${object.slice(0, 2)}/${object.slice(2)}`);
+        at.lose(object, "gone");
         const answer = yield* Effect.result(at.mergeOnce).pipe(Effect.provide(hostAt(at.root)));
         expect(Result.isFailure(answer) && answer.failure._tag, `${name} is lost`).toBe(
-          "HostUnreadable",
+          "HostUnavailable",
         );
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
