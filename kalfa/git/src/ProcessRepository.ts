@@ -230,9 +230,23 @@ interface Disk {
   readonly fs: FileSystem.FileSystem;
   readonly runIn: (path: string, extra?: Record<string, string>) => Run;
   // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and its stderr kept as `keep` says.
-  readonly transfer: (path: string, fd3: Uint8Array | undefined, keep: Keep) => Run;
+  readonly transfer: (
+    path: string,
+    fd3: Uint8Array | undefined,
+    keep: Keep,
+    extra: Record<string, string>,
+  ) => Run;
   readonly kill: Duration.Duration;
 }
+
+// The most memory git may ask for at once in a strict fetch: it ends with a code that is not 0 when an object needs more. git does not document the variable,
+// so a law with real git holds that it is obeyed. It bounds one allocation, not the process: git holds several objects at once, and more with more
+// threads, so a caller that needs a bound on the whole process sets one on the process. A file over git's `core.bigFileThreshold` (512 MiB) is read in
+// pieces, needs no such allocation and passes.
+const ALLOC_LIMIT = "256m";
+
+// What git's environment holds beside the ordinary, for each command that can read what a strict fetch brought.
+const STRICT_ENV = { GIT_ALLOC_LIMIT: ALLOC_LIMIT };
 
 // The prefix the transfer's refs are written under, in the git directory made for the call and nowhere else.
 const SCRATCH = "refs/fetched/";
@@ -349,6 +363,7 @@ const fetchedRefs = (
 // does not reach a bundle on every git. `--verify` reads the pack and writes no file. A name that git's transfer left half-written is no pack, and `stow` never moves it.
 const checkPacks = Effect.fnUntraced(function* (
   disk: Disk,
+  there: Run,
   fresh: string,
   url: Remote.Url,
 ): Effect.fn.Return<void, Remote.FetchFailed | Repository.GitUnavailable> {
@@ -356,12 +371,7 @@ const checkPacks = Effect.fnUntraced(function* (
   const names = yield* Effect.mapError(disk.fs.readDirectory(packs), unreadable);
 
   for (const name of names.filter((each) => /^pack-.+\.pack$/.test(each)).toSorted()) {
-    const output = yield* disk.runIn(fresh)([
-      "index-pack",
-      "--strict",
-      "--verify",
-      `${packs}/${name}`,
-    ]);
+    const output = yield* there(["index-pack", "--strict", "--verify", `${packs}/${name}`]);
 
     if (output.code !== 0) {
       return yield* new Remote.FetchFailed({ url, code: output.code, stderr: output.stderr });
@@ -1005,7 +1015,8 @@ const calls = (
         const { format, gitDir, objects } = yield* probed(run);
         const dir = yield* folder(gitDir);
         const fresh = `${dir}/fetch.git`;
-        const there = disk.runIn(fresh);
+        const extra: Record<string, string> = strict ? STRICT_ENV : {};
+        const there = disk.runIn(fresh, extra);
 
         yield* Effect.flatMap(
           there(["init", "--bare", "--quiet", "--template=", `--object-format=${format}`]),
@@ -1032,6 +1043,7 @@ const calls = (
                 onNone: () => firstText(limits.bytes),
                 onSome: (each) => each.keep,
               }),
+              extra,
             )([
               ...TRANSFER_PINS,
               ...(Option.isSome(secret) ? HELPER_PINS : []),
@@ -1071,7 +1083,7 @@ const calls = (
 
         // Last, so a fetch that fails without strict fails the same with it.
         if (strict) {
-          yield* checkPacks(disk, fresh, url);
+          yield* checkPacks(disk, there, fresh, url);
         }
 
         return { refs, stow: stow(disk.fs, fresh, objects) };
@@ -1276,8 +1288,8 @@ export const layer = (options: {
       const runIn = (path: string, extra: Record<string, string> = {}): Run =>
         runner(spawner, path, { ...env, ...extra }, options.settings, kill);
 
-      const transfer = (path: string, fd3: Uint8Array | undefined, keep: Keep): Run =>
-        exec(spawner, path, { ...env, GIT_ASKPASS: "" }, kill)(keep, fd3);
+      const transfer: Disk["transfer"] = (path, fd3, keep, extra) =>
+        exec(spawner, path, { ...env, GIT_ASKPASS: "", ...extra }, kill)(keep, fd3);
 
       return Repository.make(
         calls(run, list, options.settings, version, { fs, runIn, transfer, kill }, (extra) =>

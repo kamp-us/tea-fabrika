@@ -166,9 +166,16 @@ this repository is shallow or the remote's history is cut below an answered ref,
 
 With `strict: true`, git also checks the objects the fetch brings, as `git fsck` does, before any is added. The first
 one it refuses, such as a tree with a `.git` entry, a `.gitmodules` with a bad URL or a commit with a malformed author,
-fails `FetchFailed`, with git's words in `stderr`, and nothing is added. What git calls a warning is refused too. It is
-off by default, as in git's own fetch, and a fetch that fails without it fails the same with it.
+fails `FetchFailed`, with git's words in `stderr`, and nothing is added. It is off by default, as in git's own
+fetch, and a fetch that fails without it fails the same with it.
 
+- Refused are the checks git's `fsck.h` lists as `FATAL`, `ERROR` or `WARN`, `hasDotgit` among them. Those it
+  lists as `INFO` print `warning:` and pass, such as a file mode git does not write, a `.gitmodules` that does not parse
+  and a `.gitattributes` that is a symbolic link.
+- An object that git needs more than 256 MiB of memory at once for is refused, as is a pack of so many objects that their
+  list needs more. A file over 512 MiB, git's `core.bigFileThreshold`, is read in pieces and passes.
+- That limit is for one allocation, not for git's whole memory: git holds several objects at once, and more with more
+  threads. A program that needs a bound on the whole sets one on the process that runs git.
 - It checks only what this fetch brings, never the commits the repository already holds. One exception: when a new object
   comes as a change to an object the repository holds, git puts that one in the pack too, and it is checked again. So in
   a repository with old malformed objects a strict fetch can refuse good new work.

@@ -87,6 +87,8 @@ refspec writes the remote's refs under `refs/fetched/` in that directory only.
 change that for a bundle on git 2.43. So a strict fetch runs `git index-pack --strict --verify` on each pack in the fresh
 directory, inside the remote limit and after every other question. It writes no file, and it also runs the checks git
 keeps for the end of a pack, those of `.gitmodules`. A refusal fails before the stow, so nothing was moved in.
+Each command of a strict fetch in that directory, the transfer included, runs with `GIT_ALLOC_LIMIT=256m`, the most git
+may allocate at once. git does not document the variable, so a law with real git holds that it is obeyed.
 
 **The stow.** Only after a good answer does the call move each pack into the repository: `.pack`, then `.rev` if git
 wrote one, then `.idx` last. The stow is one step that neither the remote limit nor an interrupt cuts, so a fetch that

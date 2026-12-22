@@ -39,18 +39,21 @@ export class BadHeader extends Schema.TaggedError<BadHeader, { readonly brand: u
   { reason: Schema.Literals(["format", "needs", "ref", "unended"]) },
 ) {}
 
-const HEX = { sha1: "[0-9a-f]{40}", sha256: "[0-9a-f]{64}" } as const;
+const V2 = "# v2 git bundle";
 
-// `-<id>`, then nothing or a space and the subject git copied from the commit: any byte but NUL, which no message holds. git reads the id alone.
-const NEEDS = {
-  sha1: new RegExp(`^-(${HEX.sha1})(?: .*)?$`, "s"),
-  sha256: new RegExp(`^-(${HEX.sha256})(?: .*)?$`, "s"),
-};
+const V3 = "# v3 git bundle";
 
-const TIP = {
-  sha1: new RegExp(`^(${HEX.sha1}) (.*)$`, "s"),
-  sha256: new RegExp(`^(${HEX.sha256}) (.*)$`, "s"),
-};
+const SHA1 = "@object-format=sha1";
+
+const SHA256 = "@object-format=sha256";
+
+// How many characters an id has in each format.
+const LENGTHS = { sha1: 40, sha256: 64 } as const;
+
+// `-<id>`, then the end of the line or a space. What follows the space is the subject git copied from the commit, and git reads the id alone.
+const NEEDS = /^-([0-9a-f]+)(?: |$)/;
+
+const TIP = /^([0-9a-f]+) $/;
 
 const encoder = new TextEncoder();
 
@@ -73,50 +76,65 @@ export const header = (start: Uint8Array, ref: Ref.RefName): Result.Result<Heade
   Result.gen(function* () {
     let at = 0;
 
-    // The next line without its line feed, each byte as one character, so a byte that is not UTF-8 stays one. git ends a line at a line feed (10) only.
-    const line = (): Result.Result<string, BadHeader> => {
+    // The next line without its line feed, as a view of the bytes. git ends a line at a line feed (10) only. A line can be as long as the bytes given, so
+    // only a part of a known length is ever made into text.
+    const line = (): Result.Result<Uint8Array, BadHeader> => {
       const end = start.indexOf(10, at);
 
       if (end === -1) {
         return bad("unended");
       }
 
-      const text = latin1(start.subarray(at, end));
+      const bytes = start.subarray(at, end);
       at = end + 1;
 
-      return Result.succeed(text);
+      return Result.succeed(bytes);
     };
 
-    const first = yield* line();
+    // Which of `texts` the line is, whole, or undefined.
+    const oneOf = <A extends string>(bytes: Uint8Array, texts: ReadonlyArray<A>): A | undefined =>
+      texts.find((text) => bytes.length === text.length && latin1(bytes) === text);
 
-    if (first !== "# v2 git bundle" && first !== "# v3 git bundle") {
+    const first = oneOf(yield* line(), [V2, V3]);
+
+    if (first === undefined) {
       return yield* bad("format");
     }
 
     // A v2 bundle names no object format, since only sha1 ids fit in one.
-    const named = first === "# v2 git bundle" ? "@object-format=sha1" : yield* line();
+    const named = first === V2 ? SHA1 : oneOf(yield* line(), [SHA1, SHA256]);
 
-    if (named !== "@object-format=sha1" && named !== "@object-format=sha256") {
+    if (named === undefined) {
       return yield* bad("format");
     }
 
-    const format = named === "@object-format=sha1" ? "sha1" : "sha256";
+    const format = named === SHA1 ? "sha1" : "sha256";
+    const length = LENGTHS[format];
     const need = yield* line();
-    const needs = NEEDS[format].exec(need)?.[1];
+    const needs = NEEDS.exec(latin1(need.subarray(0, length + 2)))?.[1];
 
-    if (needs === undefined || need.includes("\0")) {
+    // The subject may hold any byte but NUL, which no message holds, and need not be UTF-8.
+    if (needs?.length !== length || need.includes(0)) {
       return yield* bad("needs");
     }
 
     const tip = yield* line();
 
-    if (tip.startsWith("-")) {
+    // A second needed commit: the line starts with a minus (45).
+    if (tip[0] === 45) {
       return yield* bad("needs");
     }
 
-    const [, commit, name] = TIP[format].exec(tip) ?? [];
+    const name = encoder.encode(ref);
+    const rest = tip.subarray(length + 1);
+    const commit = TIP.exec(latin1(tip.subarray(0, length + 1)))?.[1];
 
-    if (commit === undefined || name !== latin1(encoder.encode(ref)) || (yield* line()) !== "") {
+    if (
+      commit === undefined ||
+      rest.length !== name.length ||
+      rest.some((byte, index) => byte !== name[index]) ||
+      (yield* line()).length > 0
+    ) {
       return yield* bad("ref");
     }
 

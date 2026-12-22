@@ -83,18 +83,23 @@ import type { CommitId } from "@kalfa/git/CommitId";
 
 const work = Schema.decodeSync(Ref.RefName)("refs/heads/work");
 
+class OtherBase extends Schema.TaggedError<OtherBase>()("OtherBase", { needs: Schema.String }) {}
+
 const take = (path: Remote.Url, start: Uint8Array, base: CommitId) =>
   Effect.gen(function* () {
     const header = yield* Effect.fromResult(Bundle.header(start, work)); // BadHeader for any other shape
-    if (header.needs !== base) return [];
+    if (header.needs !== base) return yield* new OtherBase({ needs: header.needs });
     const repo = yield* Repository.Repository;
     return yield* repo.fetch({ remote: Remote.url(path), under: work, strict: true });
   });
 ```
 
+A bundle on another base fails with an error of your own, since `[]` from `fetch` means the remote holds no such ref.
+
 `start` is the first part of the file, with a size you choose. Keep the file where the program that made it cannot change
 it, since the fetch reads it again. See [`Bundle`](../reference/bundle.md) for what a header
-may hold, and [`fetch`](../reference/repository.md#fetch) for what strict checks.
+may hold, and [`fetch`](../reference/repository.md#fetch) for what strict checks
+and what it does not bound.
 
 ## Fetch in a test
 
