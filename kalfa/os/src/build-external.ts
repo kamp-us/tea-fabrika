@@ -53,19 +53,23 @@ const locate = (specifier: string | URL, origin?: string) =>
 // Keep checkout paths out of the portable proof. A second copy is ambiguous.
 export const externalInputs = Effect.fnUntraced(function* (root: string, files: readonly string[]) {
   const path = yield* Path.Path;
-  const groups = new Map<string, string[]>();
+  const fs = yield* FileSystem.FileSystem;
+  const physicalRoot = yield* fs.realPath(root).pipe(Effect.mapError(input));
+  const groups = new Map<string, Set<string>>();
   for (const file of files) {
-    const url = yield* path.toFileUrl(file).pipe(Effect.mapError(input));
+    const physicalFile = yield* fs.realPath(file).pipe(Effect.mapError(input));
+    const url = yield* path.toFileUrl(physicalFile).pipe(Effect.mapError(input));
     const dir = path.dirname(yield* locate(url));
-    if (dir === root) continue;
-    const group = groups.get(dir) ?? [];
-    group.push(path.relative(dir, file));
+    if (dir === physicalRoot) continue;
+    const group = groups.get(dir) ?? new Set<string>();
+    group.add(path.relative(dir, physicalFile));
     groups.set(dir, group);
   }
   const proof = new Map<string, Proof[string]>();
-  for (const [dir, files] of groups) {
+  for (const [dir, group] of groups) {
     const { name } = yield* metadata(dir);
     if (proof.has(name)) return yield* input(new Error("Ambiguous external dependency"));
+    const files = [...group];
     proof.set(name, { files, hash: yield* digest(dir, files) });
   }
   return Object.fromEntries(proof);
