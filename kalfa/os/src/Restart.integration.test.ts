@@ -68,7 +68,9 @@ it.live.prop(
           const loads = (yield* read(ledger!, "os/code")).filter(
             (row) => row.type === "code.loaded",
           );
-          const versions = loads.map(({ body }) => (body as { version: string }).version);
+          const versions = loads
+            .map(({ body }) => body as { registration: string; version: string })
+            .flatMap((row) => (row.registration === "/bin/runner" ? [row.version] : []));
           expect(new Set(versions).size, "each open writes two builds").toBe(2);
         }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
