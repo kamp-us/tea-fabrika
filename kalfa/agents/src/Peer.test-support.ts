@@ -112,6 +112,8 @@ export interface Wire {
   notify(update: SessionUpdate, sessionId?: string): void;
   reject(code: number): void;
   respond(reply: Reply): void;
+  /** Send one line as written. It is given the id of the request it may answer. */
+  raw(line: (id: string | number) => string): void;
 }
 type Exchange = (wire: Wire) => void;
 
@@ -175,10 +177,8 @@ export const peer = (
             Deferred.doneUnsafe(waiting, Effect.void);
             return;
           }
-          const send = (frame: object) =>
-            reader.enqueue(
-              new TextEncoder().encode(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n"),
-            );
+          const line = (text: string) => reader.enqueue(new TextEncoder().encode(text + "\n"));
+          const send = (frame: object) => line(JSON.stringify({ jsonrpc: "2.0", ...frame }));
           const respond = (result: Reply) => {
             if (result === "eof") return reader.close();
             if (result === "reject") send({ id, error: { code: -32603, message: `failure-${n}` } });
@@ -192,6 +192,7 @@ export const peer = (
                 error: { code, message: `failure-${n}`, data: { detail: `detail-${n}` } },
               }),
             respond,
+            raw: (write) => line(write(id)),
             responses,
             request: (
               id: string | number,

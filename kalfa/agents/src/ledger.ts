@@ -15,7 +15,6 @@ import {
 } from "./values.ts";
 
 export { AgentsRefused, AgentsUnavailable, UnknownTurn } from "./ledger/history.ts";
-export { readProject } from "./ledger/project.ts";
 
 type Request =
   | { readonly operation: "open"; readonly input: Open }

@@ -74,7 +74,7 @@ it.effect.prop(
         turn: live?.value.turn,
       });
       expect(p.calls).toHaveLength(3);
-      if (draw.n % 2) yield* host.provider.retire(origin.start);
+      if (draw.n % 2) yield* host.provider.retire(origin.start, "kill");
       else {
         wire.respond(normal);
         yield* until(() => f.replies.length > 0);
