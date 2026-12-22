@@ -69,7 +69,15 @@ export interface Binding {
 /** How the bound process stands: `gone` too when its name runs something else, or runs elsewhere. */
 export const standing = (
   tx: Transaction,
-  { name, id, entry, room, computer }: Pick<Binding, "name" | "id" | "entry" | "room" | "computer">,
+  {
+    name,
+    id,
+    entry,
+    room,
+    computer,
+  }: Pick<Binding, "name" | "id" | "room" | "computer"> & {
+    readonly entry: { readonly name: string; readonly version: string };
+  },
 ) =>
   Result.gen(function* () {
     // Account for every revision, including a release at the very end of the stream.
