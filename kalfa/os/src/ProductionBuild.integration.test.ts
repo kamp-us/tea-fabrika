@@ -74,7 +74,11 @@ it.effect("scenario: the extracted package gives /bindings and /inspect to a pla
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = path.dirname(import.meta.dirname);
     // Inside the package, so its files find the installed dependencies.
-    const out = yield* fs.makeTempDirectoryScoped({ directory: path.join(root, "node_modules") });
+    // Hidden, or a host that opens in another test meanwhile takes it for a new dependency and refuses.
+    const out = yield* fs.makeTempDirectoryScoped({
+      directory: path.join(root, "node_modules"),
+      prefix: ".production-",
+    });
     const run = (command: string, ...args: string[]) =>
       spawner.string(ChildProcess.make(command, args, { cwd: root }));
     const file = path.join(out, "os.tgz");
