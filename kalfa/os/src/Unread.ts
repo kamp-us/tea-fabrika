@@ -17,6 +17,8 @@ const Saved = Schema.Struct({
   mark: Schema.NullOr(Schema.Struct({ entry: EntryId, revision: Revision })),
   mode: Mode,
   consumed: Revision,
+  /** Posts through here have had their one chance to alert. */
+  alerted: Revision,
 });
 const decode = Schema.decodeUnknownSync(Saved, strict);
 type Saved = typeof Saved.Type;
@@ -30,7 +32,7 @@ const Action = Schema.Union([
 ]);
 type Action = typeof Action.Type;
 const valid = Schema.decodeUnknownOption(Action, strict);
-type Post = NonNullable<Saved["mark"]> & { removed: boolean; mentioned: boolean };
+type Post = NonNullable<Saved["mark"]> & { mine: boolean; removed: boolean; mentioned: boolean };
 const scope = ({ project, computer, room, readers }: Read) => [project, computer, room, readers];
 const key = (revision: number, value: Saved, writers: PostAttempt["senders"]) =>
   EntryId.make(fingerprint([revision, value, writers]));
@@ -55,6 +57,7 @@ function latest(tx: Transaction, stream: string, read: Read) {
     row.id !== key(revision, value, writers) ||
     !Equal.equals(scope(value.read), scope(read)) ||
     value.start > value.consumed ||
+    value.alerted > value.consumed ||
     (value.mark && (value.mark.revision <= value.start || value.mark.revision > value.consumed))
   )
     throw new Error("invalid private read position");
@@ -73,11 +76,10 @@ export function unread<R>(
   const posts = new Map<string, Post>();
   let join: EntryId | undefined;
   let covered = Revision.make(0);
+  // The head at the last answer, and whether the connection has held since then.
+  let heard = Revision.make(0);
   let live = false;
-  const refresh = Effect.fnUntraced(function* (action: Action | undefined, recovering: boolean) {
-    if (action !== undefined && Option.isNone(valid(action))) return yield* failure("invalid");
-    const alert = live && !recovering;
-    live = false;
+  const observe = Effect.fnUntraced(function* (action: Action | undefined, alert: boolean) {
     const { state, head } = yield* client.membership(read);
     if (state._tag === "away") {
       join = undefined;
@@ -92,25 +94,25 @@ export function unread<R>(
     }
     if (covered > head) return yield* unavailable();
     while (covered < head) {
-      const page = yield* client.page({
-        _tag: "updates",
-        read,
-        join: state.join,
-        after: covered,
-        head,
-      });
+      const page = yield* client
+        .page({ _tag: "updates", read, join: state.join, after: covered, head })
+        .pipe(
+          // Another prompt may have left during this refresh. If the read itself is
+          // gone, the next membership answer says so.
+          Effect.catchIf((cause) => cause.reason === "denied", unavailable),
+        );
       if (!Equal.equals(page.state, state) || page.lastRemoval > head) return yield* unavailable();
       for (const row of page.rows) {
         if (
           !PostRow.guards.posted(row) ||
           row.position <= read.since ||
-          row.revision <= state.start ||
-          Equal.equals(readersOf([row.author])[0], read.readers[0])
+          row.revision <= state.start
         )
           continue;
         posts.set("post:" + row.entry, {
           entry: row.entry,
           revision: row.revision,
+          mine: Equal.equals(readersOf([row.author])[0], read.readers[0]),
           removed: row.removed !== undefined,
           mentioned: !!row.mentioned,
         });
@@ -131,7 +133,9 @@ export function unread<R>(
       if (mark && posts.get("post:" + mark.entry)?.revision !== mark.revision)
         return Result.fail(unavailable());
       const after = mark?.revision ?? state.start;
-      const remaining = Array.from(posts).filter(([, p]) => !p.removed && p.revision > after);
+      const remaining = Array.from(posts).filter(
+        ([, p]) => !p.mine && !p.removed && p.revision > after,
+      );
       let gap = false;
       if (action && "through" in action) {
         const end = posts.get(action.through);
@@ -139,7 +143,6 @@ export function unread<R>(
         if (
           action.revision !== state.revision ||
           !end ||
-          end.removed ||
           !shown.has(action.through) ||
           remaining.some(([id, p]) => p.revision < end.revision && !shown.has(id))
         )
@@ -148,6 +151,9 @@ export function unread<R>(
       }
       const prior = saved?.mode ?? "mentions";
       const mode = action && "mode" in action ? action.mode : prior;
+      // Only a prompt that was following can use up an alert. One that opens or
+      // reconnects leaves it to the others. A new setting settles everything before it.
+      const following = alert && continuing && !!current;
       const next: Saved = {
         read,
         join: state.join,
@@ -155,6 +161,7 @@ export function unread<R>(
         mode,
         mark,
         consumed: head,
+        alerted: current && !following && mode === prior ? current.alerted : head,
       };
       if (!Equal.equals(saved, next)) {
         const id = key(tx.head(stream).revision + 1, next, senders);
@@ -170,10 +177,8 @@ export function unread<R>(
         if (p.mentioned) mentions++;
         if (mode === "all" || (mode === "mentions" && p.mentioned)) flags.push(id);
         if (
-          alert &&
-          continuing &&
-          current &&
-          p.revision > current.consumed &&
+          following &&
+          p.revision > Math.max(heard, current.alerted) &&
           (prior === "all" || (prior === "mentions" && p.mentioned))
         )
           alerts++;
@@ -181,7 +186,21 @@ export function unread<R>(
       return Result.succeed({ unread, mentions, mode, flags, alerts, gap });
     });
     live = true;
+    heard = head;
     return result;
+  });
+  const refresh = Effect.fnUntraced(function* (action: Action | undefined, recovering: boolean) {
+    if (action !== undefined && Option.isNone(valid(action))) return yield* failure("invalid");
+    const alert = live && !recovering;
+    live = false;
+    return yield* observe(action, alert).pipe(
+      Effect.tapError(({ reason, connection }) =>
+        Effect.sync(() => {
+          // Losing a race to another prompt or a removal is no break in the connection.
+          if (reason === "unavailable" && !connection) live = alert;
+        }),
+      ),
+    );
   }, Semaphore.makeUnsafe(1).withPermit);
   return (action?: Action, recovering = false) => refresh(action, recovering);
 }
