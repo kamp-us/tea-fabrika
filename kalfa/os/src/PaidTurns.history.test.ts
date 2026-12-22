@@ -71,7 +71,12 @@ const classes = [
   "the work moved",
 ];
 
-const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly number[])[]) {
+/** `silent` adds a harness that never tells a cost, and runs quick turns one after the other. */
+const play = Effect.fnUntraced(function* (
+  f: Lab,
+  moves: readonly (readonly number[])[],
+  silent = false,
+) {
   const jobs = [
     { at: [f.step, f.inner], budget: 2000, saved: false, looked: 0, closed: false },
     { at: [f.last, f.last], budget: 2000, saved: false, looked: 0, closed: false },
@@ -166,8 +171,9 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
   for (const [kind = 0, pick = 0, value = 0, fault = 0] of moves) {
     clock++;
     const t = all.length ? all[pick % all.length] : undefined;
-    const move = kind % 26;
-    if (move < 5 || !t) {
+    const move = kind % 24;
+    const burst = silent && kind >= 9000;
+    if (!t || (move < 5 && !burst)) {
       const job = pick % 4 === 0 ? 1 : 0;
       // A closed job asks for nothing new. What it asked before may still come.
       if (jobs[job]!.closed) continue;
@@ -198,13 +204,13 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
       });
       // Most requests are asked for at once.
       if (value % 2) yield* admit(all.at(-1)!, mine.attempt, fault % 12);
-    } else if (move < 8) {
+    } else if (move < 8 && !burst) {
       const again = [...t.attempts.keys()][0];
       yield* admit(t, again && value % 3 === 0 ? again : uuid(), fault % 12);
-    } else if (move > 23) {
+    } else if (burst) {
       // A harness that never tells a cost: quick turns, one after the other, until one has to wait.
       const job = pick % 4 === 0 ? 1 : 0;
-      for (let left = 1 + (value % (TEN + 2)); left > 0 && !jobs[job]!.closed; left--) {
+      for (let left = value % 3 ? TEN + 2 : value % TEN; left > 0 && !jobs[job]!.closed; left--) {
         const mine = ids();
         const work = "side" + job;
         yield* f.ask(
@@ -254,7 +260,14 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
       if (how === "unknown") running.unknown = true;
       else running.end ??= how;
     } else if (move < 16) {
-      const paid = value % 3 ? (all.find(unsettled) ?? t) : t;
+      // When a job is held for its missing costs, the late amount is often one of those.
+      const quiet = [0, 1].map(unpriced).find((turns) => turns.length >= TEN);
+      const paid =
+        quiet && fault % 2
+          ? quiet[pick % quiet.length]!
+          : value % 3
+            ? (all.find(unsettled) ?? t)
+            : t;
       if (!paid.yes || paid.end === "refused") continue;
       const count = value % 5;
       const amount = value % 6 === 0 ? null : 1 + ((value * 7) % 2600);
@@ -392,6 +405,18 @@ it.effect.prop(
   },
   ({ moves, ...draw }) => Effect.flatMap(lab(draw), (f) => play(f, moves)),
   { arbitrary: { runs: runsFor({ fast: 50, full: 300 }) } },
+);
+it.effect.prop(
+  "B14 no history gets past ten turns with no cost that nobody looked at, also with a harness that never tells one",
+  {
+    ...draws,
+    moves: Arbitrary.array(Arbitrary.array(step, { minLength: 4, maxLength: 4 }), {
+      minLength: 40,
+      maxLength: 80,
+    }),
+  },
+  ({ moves, ...draw }) => Effect.flatMap(lab(draw), (f) => play(f, moves, true)),
+  { arbitrary: { runs: runsFor({ fast: 25, full: 100 }) } },
 );
 it("B14 the drawn histories reach every class", () => {
   expect(classes.filter((name) => !seen.has(name))).toEqual([]);

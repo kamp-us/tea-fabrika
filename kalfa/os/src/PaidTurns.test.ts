@@ -794,7 +794,8 @@ const quiet = Effect.fnUntraced(function* (
   );
   return mine;
 });
-const last = (f: Lab) => Effect.map(f.amounts, (rows) => rows.at(-1)!.id);
+/** The newest budget row of one job. */
+const last = (f: Lab, job = f.job.id) => Effect.map(f.facts(job), ({ budget }) => budget!.row);
 const lineOf = (answer: { readonly _tag: string; readonly line?: string }) => answer.line;
 
 // Plants: no hold; hold one turn early or late; count refused turns or known costs; count by step; count another job's turns;
@@ -804,7 +805,7 @@ it.effect.prop(
   {
     ...draws,
     ...silences,
-    known: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 }))),
+    known: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8 }))),
     cents,
     more: Schema.Boolean,
   },
@@ -904,7 +905,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(draw);
       f.work.budget = 60;
-      const round = Effect.forEach(draw.silent, (silence) => quiet(f, silence, draw.how));
+      // A turn with euros and dollars is held for its two currencies instead.
+      const round = Effect.forEach(draw.silent, (silence) =>
+        quiet(f, silence === "euro" ? "none" : silence, draw.how),
+      );
       const old = (yield* round)[draw.which]!;
       yield* f.raise(60, yield* last(f));
       const turns = yield* round;
@@ -1003,7 +1007,7 @@ it.effect.prop(
       });
       const { missing, unpriced } = yield* f.facts(own.id);
       const yesOf = {
-        ...{ job: own.id, from: yield* last(f), amount: 20, mixed: 0 },
+        ...{ job: own.id, from: yield* last(f, own.id), amount: 20, mixed: 0 },
         ...{ missing, unpriced: unpriced.at },
       };
       expect(yield* Effect.flip(run(f.turns.raise(f.binding(deep), yesOf)))).toMatchObject(
