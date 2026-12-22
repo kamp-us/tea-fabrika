@@ -10,6 +10,11 @@ export const Recipient = Context.Reference<Id | undefined>("@kalfa/program/Recip
   defaultValue: () => undefined,
 });
 
+/** The key of the tool use whose `execute` runs now, a deferred one's retries included. */
+export const UseKey = Context.Reference<string | undefined>("@kalfa/program/UseKey", {
+  defaultValue: () => undefined,
+});
+
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
 export interface Self {
   readonly name: string;

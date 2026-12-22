@@ -50,7 +50,7 @@ const checked = <A, E>(read: Effect.Effect<A, E>) =>
     Effect.orDie,
   );
 
-export const wake = (ledger: Ledger["Service"], after: Revision) =>
+export const wake = (ledger: Pick<Ledger["Service"], "wait">, after: Revision) =>
   Effect.andThen(
     ProcessLedger.parked,
     ledger.wait(pauses, after).pipe(Effect.timeoutOption(recheck), checked, Effect.asVoid),
@@ -83,9 +83,10 @@ export function guardFor(
   root: Id,
   installed?: SendDoor["Service"],
   doors = standaloneDoors(),
-): ProcessLedger.InstallationGuard {
+) {
   const scope = { project: computer.project, computer: computer.place };
-  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
+  /** Whether the sender may use the job's room, or `at`, another one, for the job. */
+  function allowed(tx: Transaction, job: Job, metadata: Program.Metadata, at?: string) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
     const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
@@ -108,7 +109,7 @@ export function guardFor(
       if (standalone) return doors.wait();
       return false;
     }
-    const permission = current.success.check(holder.room, "use");
+    const permission = current.success.check(at ?? holder.room, "use");
     if (Result.isFailure(permission) && permission.failure.reason === "unavailable")
       throw permission.failure;
     return Result.isSuccess(permission);
@@ -343,5 +344,7 @@ export function guardFor(
         });
       })
       .pipe(Effect.flatMap(Effect.fromResult));
-  return { forJob, claim };
+  /** Whether the job may go on: false once it is over, and while it is held what to wait for. */
+  const held = (tx: Transaction, job: Job) => waiting(tx, job, scope, root);
+  return { forJob, claim, held, allowed };
 }

@@ -1,8 +1,16 @@
-import { Context, Effect, type Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { Ticket } from "./deferred.ts";
 import type { Id, Name } from "./schemas.ts";
+
+/** The host refuses this step for its sender. The step fails with it, its input is dropped, and the process goes on. */
+export class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
+export const isDenied = Schema.is(HandoffDenied);
+/** Refuse the running step so from inside a call it made. The call has no error of its own, so its type names none. */
+export const deny: Effect.Effect<never> = Effect.fail(
+  new HandoffDenied({}),
+) as Effect.Effect<never>;
 
 export interface Waiting {
   readonly _tag: "waiting";

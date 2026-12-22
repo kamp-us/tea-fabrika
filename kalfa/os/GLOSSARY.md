@@ -192,11 +192,21 @@ A **room** inside another room. It follows its parent's **access** until someone
 _Avoid_: subroom, thread, nested channel
 
 **Recovery deadline**:
-The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
-the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
+The one time, saved at a job's first blocked use or **provider call**, by which a serving replacement must be back. A
+later block anywhere in the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
 when its sender lost access or storage failed during the wait. A job paused past its deadline ends the same way when it is
 resumed, before it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait`
 setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is
 still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
 `BindingExpired` too.
 _Avoid_: timeout, lease, retry limit, freshness
+
+**Provider call**:
+A step's request to the process its script chose for that role. The process that gets it is saved before it leaves, with
+the request's input, and no other process ever gets it. While nobody can take it, it waits to the **recovery deadline**.
+_Avoid_: receipt (Program's word for an accepted inbox send), dispatch, RPC
+
+**Lost recipient**:
+The process a **provider call** was sent to, once it has ended for good. The job then ends with `BindingLost`, because a
+replacement cannot know what the first one did. A process that restarts is not lost: it gets the call again.
+_Avoid_: replacement, timeout, expired

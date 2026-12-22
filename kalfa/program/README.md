@@ -82,6 +82,16 @@ the same request safely. Keep the original delivery id. The interruptible wait u
 backoff with jitter. It ends when the provider returns a definitive answer. Pending replies use
 none of the supervisor's restarts. A stopped process recovers its unfinished step from the Journal.
 
+A host can bind a service to one running process and save which one a call was sent to. What holds for your calls then:
+
+- **Ask inside a tool's `execute` when you try again.** All tries of one tool use are one request with one saved
+  recipient. A plain call in `retryWhile` is a new request, and a new saved row, at each try.
+- **Asking twice asks twice.** Two tool uses, or two plain calls, with the same input each get an answer. Two calls with
+  the same input inside one tool use count as one request.
+- **Both carry the step's one delivery id.** So a provider that keeps its receipt by that id does the work once.
+- **A request that left keeps its recipient,** also when a crash runs the step again. If that process ended for good, the
+  host ends the job. It never sends the request to a replacement.
+
 ## Install
 
 ```sh

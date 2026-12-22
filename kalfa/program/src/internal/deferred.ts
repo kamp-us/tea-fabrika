@@ -1,7 +1,9 @@
 import { Cause, Effect, Exit, Option, Schema, SchemaAST, Tracer } from "effect";
 
+import { isDenied } from "./guard.ts";
 import type { Requested } from "./machine.ts";
 import type { Parts } from "./parts.ts";
+import { UseKey } from "./self.ts";
 import type { Key } from "./tool.ts";
 
 export const TokenId = Schema.String.check(Schema.isUUID(4)).pipe(
@@ -143,6 +145,7 @@ const attempt = Effect.fnUntraced(function* (
   params: unknown,
 ) {
   const exit = yield* Effect.suspend(() => tool.execute(params, request.key, request.token)).pipe(
+    Effect.provideService(UseKey, request.key),
     Effect.withSpan(tool.name, {
       ...(request.link === undefined ? {} : { parent: Tracer.externalSpan(request.link) }),
       attributes: {
@@ -159,6 +162,7 @@ const attempt = Effect.fnUntraced(function* (
     return yield* Effect.orDie(Effect.failCause(exit.cause));
   }
   const error = Cause.findErrorOption(exit.cause);
+  if (Option.isSome(error) && isDenied(error.value)) return yield* error.value;
   if (Option.isNone(error) || !Schema.is(tool.error)(error.value)) return undefined;
   return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(tool.error))(error.value).pipe(
     Effect.orDie,

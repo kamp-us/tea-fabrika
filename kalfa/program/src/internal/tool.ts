@@ -4,12 +4,10 @@ import { Base64Url } from "effect/encoding";
 
 import { type DeliveryId } from "../Step.ts";
 import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
-import { Guard } from "./guard.ts";
+import { Guard, HandoffDenied, isDenied } from "./guard.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
-import { SelfKey } from "./self.ts";
+import { SelfKey, UseKey } from "./self.ts";
 import type { Link } from "./timers.ts";
-
-class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
 
 /** An inconclusive reply keeps the same tool use open. Recheck before polling again. */
 export const beforeRetry = Effect.gen(function* () {
@@ -116,7 +114,7 @@ const json = (schema: Erased) => Schema.toCodecJson(schema);
 
 /**
  * The answer a first run's exit leaves, in its JSON form: its success, or its typed error, which must encode with the tool's `error` schema
- * or the use dies. A defect or an interrupt leaves none, so the use runs again.
+ * or the use dies. A defect or an interrupt leaves none, so the use runs again. Nor does a denial, which refuses the whole step.
  */
 const answerOf = (
   tool: Declared,
@@ -132,7 +130,7 @@ const answerOf = (
   const error =
     Cause.hasDies(exit.cause) || Cause.hasInterrupts(exit.cause)
       ? Option.none()
-      : Cause.findErrorOption(exit.cause);
+      : Option.filter(Cause.findErrorOption(exit.cause), (failed) => !isDenied(failed));
 
   return Option.match(error, {
     onNone: () => Effect.succeedNone,
@@ -213,7 +211,10 @@ const runUse = (
       ))
     )
       return yield* new HandoffDenied({});
-    const exit = yield* Effect.exit(Effect.suspend(() => tool.execute(params, key)));
+    const exit = yield* Effect.suspend(() => tool.execute(params, key)).pipe(
+      Effect.provideService(UseKey, key),
+      Effect.exit,
+    );
     const answer = yield* answerOf(tool, exit);
 
     if (Option.isSome(answer)) {

@@ -20,7 +20,7 @@ import { DeliveryId, type Metadata, Step } from "../Step.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
-import { Guard } from "./guard.ts";
+import { Guard, isDenied } from "./guard.ts";
 import { lifeOn, storeFor, timerOrigin } from "./journal.ts";
 import {
   type Part,
@@ -734,6 +734,8 @@ export const bootLife = (
                 ...(source && { source }),
                 delivery: id,
               }),
+              // The step is over, so only this one request is refused.
+              Effect.catchIf(isDenied, () => Effect.undefined),
             );
             if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
             continue;

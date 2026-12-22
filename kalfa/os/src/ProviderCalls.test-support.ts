@@ -11,10 +11,10 @@ import { read } from "./Send.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
 type Options = NonNullable<Parameters<typeof world>[1]>;
-export type Draw = Parameters<typeof world>[0];
+type Draw = Parameters<typeof world>[0];
 
-export const wait = Duration.seconds(30);
-export const recheck = Duration.seconds(8);
+const wait = Duration.seconds(30);
+const recheck = Duration.seconds(8);
 /** How long a job waits, how often it looks, and how long before its limit it looks a last time. */
 export const limit = Duration.toMillis(wait);
 export const every = Duration.toMillis(recheck);
@@ -25,7 +25,7 @@ export const times = { arbitrary: { runs: runsFor({ fast: 3, full: 3 }) }, timeo
 /** Every way a leaf asks a process its job borrowed, and `own`: a plain call to a step of its own script. */
 export const ways = ["call", "quick", "deferred", "timer", "init"] as const;
 export const kinds = [...ways, "own"] as const;
-export type Kind = Way | "own";
+type Kind = Way | "own";
 
 const single = "from . use push\ninputs go p.go\npush as p";
 const own = `from . use push, listener
@@ -87,7 +87,7 @@ export const still = Effect.promise(async () => {
   }
 });
 /** Real time, for something that should have happened and did not. A passing run never waits for it. */
-export const never = <A>(answer: A, millis = 10_000) =>
+const never = <A>(answer: A, millis = 10_000) =>
   Effect.promise(() => new Promise<A>((done) => setTimeout(() => done(answer), millis)));
 
 /** Move the clock to `at` through every second on the way, and to `stops`, so each look runs at its own time. */

@@ -214,6 +214,16 @@ function matches({ cmd, value }: typeof Success.Type, next: Model) {
   );
 }
 
+const answeredIn = Schema.decodeUnknownOption(
+  Schema.Struct({
+    record: Schema.TaggedStruct("message", {
+      msg: Schema.TaggedStruct("step_ok", {
+        value: Schema.Struct({ finish: Schema.optionalKey(Schema.Boolean) }),
+      }),
+    }),
+  }),
+);
+
 type Copy = (key: string) => readonly Entry[];
 
 // Capture one exact registration from a transaction or a bounded Ledger prefix.
@@ -305,6 +315,25 @@ function capture(copy: Copy, name: Name, id: Id) {
     });
   });
   return { start, exit, read };
+}
+
+/**
+ * Whether a process saved the step that finishes it, which its registration may not say yet: the exit is a later write. It reads the journal
+ * from its end, back to the last answered step.
+ */
+export function finishing(tx: Pick<Transaction, "read" | "head">, journal: string): boolean {
+  const stream = "journal/" + journal;
+  for (let end: number = tx.head(stream).revision, size = 8; end > 0; size *= 2) {
+    const from = Math.max(0, end - size);
+    const page = [...walk(Revision.make(from), (after) => tx.read(stream, after))];
+    for (const { body, revision } of page.toReversed()) {
+      if (revision > end) continue;
+      const answer = Option.getOrUndefined(answeredIn(body));
+      if (answer) return answer.record.msg.value.finish === true;
+    }
+    end = from;
+  }
+  return false;
 }
 
 /** The position of the successful answer, including a quiet step. Its application only confirms it. */

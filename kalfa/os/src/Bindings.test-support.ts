@@ -27,7 +27,7 @@ import {
   KnownPrograms,
   type Shape,
 } from "./Bindings.ts";
-import { capabilities } from "./Capabilities.test-support.ts";
+import { boundCalls } from "./Capabilities.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
 import { guardFor } from "./Execution.ts";
@@ -144,7 +144,7 @@ interface Options {
   };
 }
 
-export interface Call {
+interface Call {
   readonly to: string;
   readonly id: string;
   readonly n: number;
@@ -384,28 +384,39 @@ export const world = Effect.fnUntraced(function* (
     call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
     recovery: { root: f.root, ...(guarded && { guard }) },
   };
-  const services = capabilities(
-    {
-      ledger: flaky,
-      // A call that names no sender is refused, as a real host's check refuses it.
-      verify: Effect.fnUntraced(function* (metadata, at) {
-        const good = access.allowed && Object.keys(metadata).length > 0;
-        if (!good) yield* Queue.offer(denied, true);
-        return (
-          good &&
-          (options.verify?.(metadata, at) ?? (yield* Effect.orDie(p.scripts.verify(metadata, at))))
-        );
-      }),
-      supply: (to, contract) => {
-        const supplied = options.supplied?.(to) ?? true;
-        return supplied === false
-          ? undefined
-          : client(to, supplied === true ? contract : { ...contract });
+  const services = boundCalls({
+    ledger: flaky,
+    guard: {
+      held: guard.held,
+      // The test's own answers come first, for the provider's room only: the guard asks for the job's.
+      allowed: (tx, to, metadata, at) => {
+        if (at === undefined) return guard.allowed(tx, to, metadata);
+        const answer =
+          access.allowed && (options.verify?.(metadata, at) ?? guard.allowed(tx, to, metadata, at));
+        if (answer === false) Queue.offerUnsafe(denied, true);
+        return answer;
       },
-      declarations,
     },
-    shapes,
-  );
+    supply: (to, contract) => {
+      const supplied = options.supplied?.(to) ?? true;
+      return supplied === false
+        ? undefined
+        : client(to, supplied === true ? contract : { ...contract });
+    },
+    shapeOf: (start) => shapes.get(start.program),
+    declarations,
+    needs: [...shapes.values()].flatMap(({ uses }) =>
+      uses.flatMap((use) => ("need" in use ? [use.need] : [])),
+    ),
+    services: Context.empty(),
+    // No registry ends a job yet (ticket 4066), so a job that must end only says so here.
+    end: Effect.fnUntraced(function* (reason) {
+      const me = yield* ProcessLedger.acting;
+      const at = yield* Clock.currentTimeMillis;
+      if (reason) asked.push({ step: me!.job.name, reason: reason.class, at });
+      return yield* Effect.never;
+    }),
+  });
   const book = approvals();
   const control = (yield* controls(home, [opener.sender], book.authority)).forRunner(
     runner,

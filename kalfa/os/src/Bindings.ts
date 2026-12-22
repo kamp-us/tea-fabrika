@@ -229,8 +229,16 @@ export const BindingRecheck = Context.Reference<Duration.Duration>("@kalfa/os/Bi
   defaultValue: () => Duration.seconds(5),
 });
 
+/** Where each job's one recovery deadline is kept, by its outermost runner's id. Only the runner writes here. */
+export const DEADLINES = "os/binding-deadlines";
+/** Where each provider call is kept, in a stream of its own under this. Only the runner writes here. */
+export const CALLS = "os/provider-calls/";
+
 /** How a job ends when its borrowed service was not back by its recovery deadline. */
 export const BindingExpired = { _tag: "defect", class: "BindingExpired" } as const;
+
+/** How a job ends when the process a provider call was sent to has ended for good. A replacement never gets that call. */
+export const BindingLost = { _tag: "defect", class: "BindingLost" } as const;
 
 /** How a job ends when a role it was started with can never be served. The log says which role and why. */
 export const BindingRefused = { _tag: "defect", class: "BindingRefused" } as const;

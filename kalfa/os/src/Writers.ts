@@ -7,6 +7,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
+import { CALLS, DEADLINES } from "./Bindings.ts";
+
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
 export const startup = "os/startup";
 const ProjectStamp = Schema.TaggedStruct("project", {
@@ -62,6 +64,8 @@ export const writer = (
     stream !== "os/branch-dispatches" &&
     stream !== "os/branch-outcomes" &&
     !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
+    stream !== DEADLINES &&
+    !stream.startsWith(CALLS) &&
     !stream.startsWith("os/rooms/") &&
     !stream.startsWith("os/post-") &&
     stream !== "os/room-membership" &&
