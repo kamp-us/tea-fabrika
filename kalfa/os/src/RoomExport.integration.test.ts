@@ -38,7 +38,7 @@ import { setup as members, setupOwner as setup } from "./RoomFlow.test-support.t
 import { roomHost, stepDecision } from "./RoomFlow.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
-import { fingerprint } from "./RoutingLedger.ts";
+import { type JobQuery, fingerprint } from "./RoutingLedger.ts";
 import { success } from "./ScriptOrder.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
 import { Decision, failure } from "./Send.ts";
@@ -955,3 +955,43 @@ for (const [way, name] of [
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     depth,
   );
+
+it.effect.prop(
+  "F7 a job whose step lost its version says so once, as the job, and is told whole when it is back",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, options, without } = yield* scripted(draw, ["worker", "helper"]);
+      const rows = Effect.fnUntraced(function* (
+        sender: typeof f.host | typeof f.guest,
+        programs: typeof options.programs,
+        after?: JobQuery["after"],
+      ) {
+        const { tree, sendDoor } = yield* f.bind([sender]);
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { posts } = yield* open({ ...options, programs, senders: [sender] });
+            const read = yield* posts!.open(f.path);
+            const follow = delivery("rows");
+            return yield* posts!.followJobs({
+              read,
+              follow,
+              history: true,
+              ...(after ? { after } : {}),
+            });
+          }),
+        ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
+      });
+      const gone = without(root + "/tools/worker");
+      const lone = yield* rows(f.host, gone);
+      expect(lone.rows).toMatchObject([{ text: lost, job: { name: "after" } }]);
+      const back = yield* rows(f.host, options.programs, lone.after);
+      const texts = back.rows.map((row) => row.text);
+      expect(texts).toContain("job: nested-words");
+      expect(texts).toContain("two: helper-words");
+      // This reader may not open the folder of the missing step.
+      const shown = JSON.stringify((yield* rows(f.guest, gone)).rows);
+      expect(shown).not.toMatch(/job|two|nested|helper/u);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
