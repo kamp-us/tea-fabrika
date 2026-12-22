@@ -38,6 +38,8 @@ it.effect.prop(
         forJob: (owner, parked) => ({
           owner,
           parked,
+          begin: () => Effect.succeed(true),
+          unsaved: () => Effect.succeed("failed"),
           timer: () => Effect.die("unexpected timer"),
           input: () => Effect.succeed(true),
           retry: () =>

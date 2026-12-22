@@ -59,6 +59,7 @@ export function access(
     if (!live || live.id !== project || !joined || !senders.every((s) => current(live, s)))
       return yield* Result.fail(unauthenticated());
     return {
+      project: live,
       view: state.view,
       grants: state.grants,
       gate: door(state.view, state.grants, readers),

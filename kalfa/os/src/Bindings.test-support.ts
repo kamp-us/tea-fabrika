@@ -1,5 +1,5 @@
 import type { ScriptFile } from "@kalfa/fabsh";
-import type { PauseRequest } from "@kalfa/kernel";
+import type { JobRequest, PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -28,6 +28,7 @@ import {
   type Shape,
 } from "./Bindings.ts";
 import { capabilities } from "./Capabilities.test-support.ts";
+import { line } from "./Confirmation.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
 import { guardFor } from "./Execution.ts";
@@ -586,6 +587,12 @@ export const world = Effect.fnUntraced(function* (
     const answer = yield* control(command(ask), "exec", ask);
     if (answer._tag !== "accepted") return yield* Effect.die(new Error("refused " + action));
   });
+  /** What became of each of the guest's sends. */
+  const outcomes = Effect.map(f.run(f.p.find()), (sends) =>
+    sends.flatMap(({ outcome }) => outcome?._tag ?? []),
+  );
+  /** Stop or kill a public job, as the host's own opener. */
+  const act = (ask: JobRequest) => control(line(ask), "prompt", ask);
   /** Wait until `total` calls reached a provider. */
   const called = (total: number) =>
     Effect.gen(function* () {
@@ -628,6 +635,8 @@ export const world = Effect.fnUntraced(function* (
     handled,
     quiet,
     hold,
+    act,
+    outcomes,
     restart,
     down,
     up,
