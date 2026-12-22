@@ -308,6 +308,8 @@ export const lab = Effect.fnUntraced(function* (
   return {
     ...f,
     ledger,
+    /** The project's owner, a second sender beside the guest who starts the jobs. */
+    second: f.host,
     role,
     use,
     run,
