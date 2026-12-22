@@ -13,6 +13,7 @@ import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { Computer, open } from "./node.ts";
 import { facts } from "./RoomFlow.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { formats, rowsOf } from "./SendExport.test-support.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 
 it.effect.prop(
@@ -134,7 +135,16 @@ it.effect.prop(
       yield* seed(file, f.ledger);
       const { door, sendDoor } = yield* f.bind(options.senders);
       const host = (yield* f.bind([f.host])).sendDoor;
-      const { yes, answer, accepted } = yield* Effect.scoped(
+      const files = Effect.fnUntraced(function* (
+        posts: Effect.Success<ReturnType<typeof open>>["posts"],
+        includeMine = true,
+      ) {
+        const pin = yield* posts!.open("/public");
+        return yield* Effect.forEach(formats, (format) =>
+          posts!.exportRoom(pin, { format, includeMine }),
+        );
+      });
+      const { yes, answer, accepted, kept } = yield* Effect.scoped(
         Effect.gen(function* () {
           const r = yield* open(options);
           const { id } = started(
@@ -167,7 +177,8 @@ it.effect.prop(
             { until: (a) => a._tag === "ended", times: 2000 },
           );
           expect(complete).toEqual({ ...answer, _tag: "ended" });
-          return { yes, answer, accepted };
+          const kept = yield* files(r.posts).pipe(Effect.provideService(SendDoor, sendDoor));
+          return { yes, answer, accepted, kept };
         }),
       );
       const saved = yield* Effect.scoped(
@@ -192,6 +203,16 @@ it.effect.prop(
           };
         }),
       );
+      // The end is saved in one entry, so its two results keep the order they were accepted in.
+      for (const file of kept)
+        expect(rowsOf(file).map((row) => row.text)).toEqual([
+          "Your input " + delivery("launch") + " was answered.",
+          "Your input " + delivery("block") + " was interrupted. Its result is unknown.",
+          "Your input " + delivery("waiting") + " was never taken.",
+        ]);
+      const ending = saved.cleanup.find(
+        (row) => row.type === "exited" && row.stream === "processes/" + name,
+      )!;
       expect(saved.starts).toHaveLength(2);
       expect(saved.signals).toHaveLength(1);
       expect(saved.ending).toHaveLength(1);
@@ -209,6 +230,8 @@ it.effect.prop(
           Effect.gen(function* () {
             const other = yield* open({ ...options, file: copy, senders: [f.host] });
             expect(yield* other.find(room).pipe(Effect.provideService(SendDoor, host))).toEqual([]);
+            const theirs = yield* files(other.posts).pipe(Effect.provideService(SendDoor, host));
+            for (const file of theirs) expect(file.through).toBe("empty history");
             for (const target of [name, step])
               expect(yield* other.whereis(target)).toEqual(Option.none());
           }),
@@ -249,6 +272,15 @@ it.effect.prop(
               "interrupted",
               "untouched",
             ]);
+            const [again, plain] = yield* Effect.all([
+              files(original.posts),
+              files(original.posts, false),
+            ]).pipe(Effect.provideService(SendDoor, sendDoor));
+            // A cut that still holds the end reopens to the same file. Before it, only the end's time can move.
+            const texts = (all: typeof kept) => all.map((f) => rowsOf(f).map((row) => row.text));
+            expect(texts(again)).toEqual(texts(kept));
+            if (cut.position >= ending.position) expect(again).toEqual(kept);
+            for (const file of plain) expect(file.through).toBe("empty history");
             for (const row of history)
               expect(
                 yield* original.result(row.send).pipe(Effect.provideService(SendDoor, sendDoor)),

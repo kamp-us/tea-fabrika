@@ -566,6 +566,7 @@ it.effect.prop(
       const a = yield* laptop(f.owner);
       const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
       const choice = { format: "jsonl", includeMine: true } as const;
+      const answered: { _tag: "reply"; text: string }[] = [];
       const binding = yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* open(options);
@@ -576,6 +577,14 @@ it.effect.prop(
           expect(yield* prompt.line(f.first)).toMatchObject({ _tag: "accepted" });
           const [saved] = yield* p.find();
           yield* Effect.repeat(p.step(saved!.send), { until: (r) => !!r });
+          // Each accepted input leaves its sender one private reply where its answer was saved.
+          const settle = Effect.gen(function* () {
+            const { send } = (yield* p.find()).at(-1)!;
+            const done = yield* Effect.repeat(p.result(send), { until: (r) => !!r, times: 5000 });
+            expect(done).toMatchObject({ _tag: "answered" });
+            answered.push({ _tag: "reply", text: "Your input " + send.local + " was answered." });
+          });
+          yield* settle;
           for (const commit of ["ask", "answer"]) {
             expect(yield* prompt.line("@after check --commit " + commit)).toMatchObject({
               _tag: "accepted",
@@ -586,6 +595,7 @@ it.effect.prop(
             yield* Effect.repeat(posts.exportRoom(pin, choice), {
               until: (file) => file.body.includes(expected),
             });
+            yield* settle;
           }
           return yield* p.gateway!.register(prepared);
         }).pipe(Effect.provideService(SendDoor, sendDoor)),
@@ -645,9 +655,11 @@ it.effect.prop(
               );
             expect(rows).toMatchObject([
               ...(live ? [{ _tag: "post", text: words, author: f.owner }] : []),
+              answered[0],
               { ...job, _tag: "step", result: "failed", head: "first", at, text: "old failure" },
               ...links.map((link) => ({ ...job, _tag: "question", ...link, at, text: "Proceed?" })),
               ...(live ? [{ ...job, _tag: "line", at, text: words, author: f.owner }] : []),
+              answered[1],
               ...links.map((link) => ({
                 ...job,
                 _tag: "answer",
@@ -664,6 +676,7 @@ it.effect.prop(
                 at: 0,
                 text: "later success",
               },
+              answered[2],
               ...(!live ? [{ _tag: "reply", text: "Message not posted." }] : []),
             ]);
             expect(new Set(rows.map((r) => r.occurrence)).size).toBe(rows.length);

@@ -50,18 +50,53 @@ const rows = (tx: Pick<Transaction, "read">, stream: string) => [
   ...walk(Revision.make(0), (after) => tx.read(stream, after)),
 ];
 
-function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
+const occurrence = (
+  { position, revision, metadata }: Entry,
+  source: Id,
+  { pid }: facts.Started,
+  reason: facts.Exited["reason"],
+): Occurrence => ({
+  source,
+  position,
+  revision,
+  index: 0,
+  turn: DeliveryId.make(pid),
+  metadata,
+  event: { _tag: "ended", reason },
+});
+
+// `settled` is the release of a job that was taken over. That is no ending, since the job can go on in
+// its new place, but the inputs sent to it here get no later result.
+// `parked` is the `ended` of a held job, while no later life or stop has followed it.
+function permanent(
+  entries: readonly Entry[],
+  id: Id,
+): { readonly exit?: Occurrence; readonly parked?: Position; readonly settled?: Position } {
   let active = false;
+  let kept = false;
+  let parked: Position | undefined;
   let life: facts.Started | undefined;
+  let last: facts.Started | undefined;
   let down: facts.Exited | undefined;
   for (const row of entries) {
     const fact = Option.getOrThrow(facts.decode(row.body));
-    if ("request" in fact && "journal" in fact) active = fact.id === id;
+    if ("request" in fact && "journal" in fact) {
+      active = fact.id === id;
+      kept = facts.canBeHeld(fact);
+    }
+    // A crash can leave out the entry that says the job ended. No life can follow `released`, so
+    // the job is over there at the latest. After a takeover it can come while the next job of this
+    // name already runs, so it ends only the job it names.
+    const ends = fact._tag === "released" || (fact._tag === "closing" && parked);
+    if (ends && fact.id === id && last && !life) return { settled: row.position };
+    if (ends && fact.id === id && last)
+      return { exit: occurrence(row, id, last, down?.reason ?? { _tag: "shutdown" }) };
     if (fact._tag === "released" && fact.id === id) active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
-      life = fact;
+      life = last = fact;
       down = undefined;
+      parked = undefined;
       continue;
     }
     if (!life || !("pid" in fact) || life.pid !== fact.pid) continue;
@@ -73,23 +108,18 @@ function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
       down = fact;
       continue;
     }
+    if (fact._tag === "ended" && kept) {
+      parked = row.position;
+      continue;
+    }
     const reason = Match.valueTags(fact, {
       exited: (f) => f.reason,
       ended: () => down?.reason,
       owed: () => undefined,
     });
-    if (reason)
-      return {
-        source: id,
-        position: row.position,
-        revision: row.revision,
-        index: 0,
-        turn: DeliveryId.make(life.pid),
-        metadata: row.metadata,
-        event: { _tag: "ended", reason },
-      };
+    if (reason) return { exit: occurrence(row, id, life, reason) };
   }
-  return undefined;
+  return parked ? { parked } : {};
 }
 
 // Let tea validate its own sequence, answer ids and saved transitions. Keep the Ledger
@@ -188,7 +218,9 @@ function valid(parts: Parts, event: typeof Event.Type) {
 }
 
 /** A flow is told as ended at its release, after everything it started. Any other process is told at its
- * exit. So is a flow held after its last restart: no release is due, since it keeps its steps. */
+ * exit. A room's shared flow held after its last restart can still come back, so `permanent` gives it no
+ * exit and it stays open until a stop has released it. Any other flow its host says it holds is told at
+ * its last restart: no release is due, since it keeps its steps. */
 function toldAt(copy: Copy, start: facts.Starting, exit: Occurrence | undefined, held = false) {
   if (!exit || start.role !== "flow") return exit;
   const rows = copy(processesOf(start.process));
@@ -231,7 +263,7 @@ function capture(copy: Copy, name: Name, id: Id) {
     ),
   );
   if (!ready) return;
-  const exit = permanent(entries, id);
+  const { exit, parked, settled } = permanent(entries, id);
   const key = "journal/" + start.journal;
   const all = copy(key);
   if (all[0]?.type !== "opened" || !all.every(framed)) return;
@@ -310,7 +342,7 @@ function capture(copy: Copy, name: Name, id: Id) {
       handoff: handoffs.size > 0 || returning.size > 0,
     });
   });
-  return { start, exit, read };
+  return { start, exit, parked, settled, read };
 }
 
 /** Check a delivery against the exact saved command, including a reply saved
@@ -324,6 +356,9 @@ export function deliveryResult(
 ) {
   const snapshot = capture((stream) => rows(tx, stream), name, id);
   if (!snapshot) return Effect.succeedNone;
+  const { exit, settled } = snapshot;
+  // The new place can take or answer an input after the release. The result given there stays.
+  const shown = ({ position }: { position: Position }) => !settled || position < settled;
   return Effect.map(
     snapshot.read,
     Option.flatMap(({ applied, pending, failures, inputs }) => {
@@ -338,8 +373,10 @@ export function deliveryResult(
         return true;
       };
       const taken = inputs.some(
-        ({ input, position }) =>
-          same(input, position) && (input.inbox === undefined || input.inbox === entry.revision),
+        (taking) =>
+          same(taking.input, taking.position) &&
+          shown(taking) &&
+          (taking.input.inbox === undefined || taking.input.inbox === entry.revision),
       );
       const answers = [...applied, ...pending.values()].filter(({ answer, position }) =>
         same(answer.cmd, position),
@@ -348,9 +385,10 @@ export function deliveryResult(
       if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
       return Option.some({
         taken,
-        answered: answers[0]?.position,
-        refused: rejected[0]?.position,
-        exited: !!snapshot.exit,
+        answered: answers.find(shown)?.position,
+        refused: rejected.find(shown)?.position,
+        exited: !!exit,
+        ending: exit?.position ?? settled,
       });
     }),
   );
@@ -465,7 +503,8 @@ function project(
   const { parts } = runnableOf(program);
   const snapshot = capture(copy, name, id);
   if (!snapshot) return Effect.succeedNone;
-  const { start, exit, read } = snapshot;
+  const { start, exit, parked, read } = snapshot;
+  const over = exit?.position ?? parked;
   if (
     start.version !== version ||
     start.program !== (selection ?? parts.name) ||
@@ -511,16 +550,16 @@ function project(
       if (terminal) break;
       if (!collect(saved)) return Option.none();
     }
-    // A live process will apply its pending answer. Once the registration is permanently
-    // gone it cannot recover. Validate the answered command and fold its writes here.
+    // A live process will apply its pending answer. A held job has no life to apply it now, and
+    // once the registration is permanently gone it cannot recover. Validate the answered command and fold its writes here.
     for (const saved of pending.values()) {
       if (
         terminal ||
-        (exit && saved.position >= exit.position) ||
+        (over !== undefined && saved.position >= over) ||
         (before !== undefined && saved.position >= before)
       )
         continue;
-      if (!exit) {
+      if (over === undefined) {
         if (follow || saved.answer.value.events?.length) return Option.none();
         continue;
       }

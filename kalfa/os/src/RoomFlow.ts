@@ -442,7 +442,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         ),
         sendFrom,
         installation: installed,
-        holdOnExhaustion: (name) => name.startsWith("rooms/"),
+        holdOnExhaustion: ProcessLedger.isShared,
       },
     ).pipe(Effect.provideService(FlowSteps, steps(scripts)));
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };

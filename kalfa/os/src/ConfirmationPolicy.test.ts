@@ -732,6 +732,46 @@ for (const paged of [false, true])
     depth,
   );
 
+for (const format of ["text", "jsonl"] as const)
+  it.effect.prop(
+    "E2 E4 F10 only a chosen " + format + " export holds each private outcome once",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, tab, remote, query, release } = yield* privateInputs(draw, true);
+        yield* Deferred.succeed(release, undefined);
+        yield* tab.see("Your input later");
+        const room = yield* remote.posts.exportRoom(query.pin, { format, includeMine: false });
+        expect(room.through).toBe("empty history");
+        expect(room.body).not.toContain("Your input");
+        const file = yield* remote.posts.exportRoom(query.pin, { format, includeMine: true });
+        const lines = file.body.split("\n").slice(format === "text" ? 1 : 0, -1);
+        const exited = (yield* read(f.ledger, "processes/" + f.name)).findLast(
+          (row) => row.type === "exited",
+        );
+        const words = ["earlier", "later"].map(
+          (name) => "Your input " + name + " was never taken.",
+        );
+        const rows = lines.map((line) => {
+          if (format === "jsonl")
+            return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(line);
+          const [, occurrence, at, _tag, text] = /^(\S+) · (\d+) · (\w+): (.*)$/u.exec(line) ?? [];
+          return { occurrence, at: Number(at), _tag, text };
+        });
+        expect(rows).toEqual(
+          words.map((text) => ({
+            _tag: "reply",
+            at: exited?.arrivedAt,
+            text,
+            occurrence: expect.any(String),
+          })),
+        );
+        expect(new Set(rows.map((row) => row.occurrence)).size).toBe(2);
+        expect(file.through).toBe(rows[1]?.occurrence + " at " + exited?.arrivedAt);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 const privateQuestion = Effect.fnUntraced(function* (
   draw: Parameters<typeof network>[0],
   recovered: boolean,
