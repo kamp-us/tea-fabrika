@@ -74,6 +74,7 @@ export const lab = Effect.fnUntraced(function* (
     init: Effect.void as Effect.Effect<void, string>,
     change: (tx: Transaction) => tx,
     ack: Effect.void,
+    supplied: Effect.void as Effect.Effect<void>,
   };
   const common = {
     args: {},
@@ -318,10 +319,13 @@ export const lab = Effect.fnUntraced(function* (
         ? {
             contract: need,
             call: (value) =>
-              Effect.sync(() => {
-                calls.push([choice.program, choice.bindings[0]?.id, value]);
-                return value;
-              }),
+              Effect.andThen(
+                state.supplied,
+                Effect.sync(() => {
+                  calls.push([choice.program, choice.bindings[0]?.id, value]);
+                  return value;
+                }),
+              ),
           }
         : undefined,
   });
