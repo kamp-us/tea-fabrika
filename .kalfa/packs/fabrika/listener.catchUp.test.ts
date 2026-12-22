@@ -215,7 +215,7 @@ it.effect.prop(
         emitted(f.take()),
         "41's change once, and 42's same answer tells nothing",
       ).toMatchObject([{ _tag: "answered", watch: w41, answer: now }]);
-      for (const which of repeats) yield* f.send(fired(both[which].ref, "very late", then + 1));
+      for (const which of repeats) yield* f.send(fired(both[which].ref, "very-late", then + 1));
       expect(f.take(), "a repeated wake after it does nothing").toEqual([]);
     }),
   check(40, 300),
@@ -514,7 +514,12 @@ it.effect.prop(
   ({ bounds, before, more, by, value }) =>
     Effect.gen(function* () {
       // (today's keys of a watch, put on the JSON of the shape before them: `again` on its read, and its credit)
-      const text = yield* Schema.encodeEffect(past)(before);
+      // SAFETY: the shape's own encoder made it, and a watch's read is always an object with a tag.
+      const text = (yield* Schema.encodeEffect(past)(before)) as Schema.JsonObject & {
+        readonly watches: Readonly<
+          Record<string, Schema.JsonObject & { readonly read: Schema.JsonObject }>
+        >;
+      };
       const saved = {
         ...text,
         watches: Object.fromEntries(
