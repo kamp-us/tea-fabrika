@@ -542,10 +542,14 @@ export const supervise: {
   );
 });
 
-/** Give a flow its checked event contract. Send only from the saved state, also on recovery. */
+/** Give a flow its checked event contract. `committed` runs after each saved step and again on recovery, with the args. Send only from the saved state. */
 export const flow =
-  <R>(declaration: Declaration, committed: Effect.Effect<void, never, R>) =>
-  <N extends string, A, I, O, E, S, B>(
+  <R, A>(declaration: Declaration, committed: (given: Given<A>) => Effect.Effect<void, never, R>) =>
+  <N extends string, I, O, E, S, B>(
     program: Program<N, A, I, O, E, S, B>,
   ): Program<N, A, I, O, E, S | R, B> =>
-    build({ ...partsOf(program), declaration, committed });
+    build({
+      ...partsOf(program),
+      declaration,
+      committed: (given) => committed(given as Given<A>),
+    });
