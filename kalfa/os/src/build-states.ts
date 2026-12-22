@@ -11,7 +11,7 @@ import type { ProgramVersion } from "./version.ts";
 export function scan(file: string, source: string) {
   const { program, errors } = parseSync(file, source, { showSemanticErrors: true });
   if (errors.length || program.sourceType !== "module") return;
-  const declared = new Set<number>();
+  const approved = new Set<number>();
   const names = new Map<string, string>();
   const exported = new Set<string>();
   const imports = new Set<string>();
@@ -29,7 +29,7 @@ export function scan(file: string, source: string) {
           spec.importKind === "type"
         )
           return;
-        if (spec.local.name === "State") declared.add(spec.local.start);
+        approved.add(spec.local.start);
         imports.add(spec.local.name);
       }
       continue;
@@ -42,6 +42,23 @@ export function scan(file: string, source: string) {
     if (node?.type !== "VariableDeclaration" || node.kind !== "const") continue;
     for (const decl of node.declarations) {
       const init = decl.init;
+      // The listener pulls named helpers out of Program. A rest property,
+      // computed key or factory could introduce a second declaration.
+      if (
+        init?.type === "Identifier" &&
+        init.name === "Program" &&
+        decl.id.type === "ObjectPattern" &&
+        decl.id.properties.every(
+          (field) =>
+            field.type === "Property" &&
+            field.shorthand &&
+            !field.computed &&
+            field.value.type === "Identifier" &&
+            field.value.name !== "make" &&
+            field.value.name !== "implement",
+        )
+      )
+        approved.add(init.start);
       if (decl.id.type !== "Identifier" || !init) continue;
       if (
         init.type === "CallExpression" &&
@@ -102,7 +119,7 @@ export function scan(file: string, source: string) {
           }
           if (!initial || !schema || !exported.has(schema)) return;
           names.set(key.value, schema);
-          declared.add(object.start);
+          approved.add(object.start);
         }
       }
       if (isExport) exported.add(decl.id.name);
@@ -110,18 +127,22 @@ export function scan(file: string, source: string) {
   }
   new Visitor({
     Identifier(n) {
-      if (n.name === "State" && !declared.has(n.start)) rejected = true;
+      if ((n.name === "State" || n.name === "Program") && !approved.has(n.start)) rejected = true;
       if (n.name === "require") rejected = true;
     },
-    MemberExpression({ object, property, computed }) {
+    TSQualifiedName({ left }) {
+      if (left.type === "Identifier" && left.name === "Program") approved.add(left.start);
+    },
+    MemberExpression({ object, property, computed, optional }) {
       if (object.type !== "Identifier" || object.name !== "Program") return;
       if (
-        computed ||
-        property.type !== "Identifier" ||
-        (property.name === "make" && object.start !== declaration) ||
-        (property.name === "implement" && object.start !== implementation)
+        !optional &&
+        !computed &&
+        property.type === "Identifier" &&
+        (property.name !== "make" || object.start === declaration) &&
+        (property.name !== "implement" || object.start === implementation)
       )
-        rejected = true;
+        approved.add(object.start);
     },
     ImportExpression() {
       rejected = true;
