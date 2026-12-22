@@ -203,7 +203,7 @@ it.live(
         writeFileSync(place.changes + ".queue", "no SQLite file".repeat(100));
         const fourth = yield* child("queue");
         const words = yield* Stream.mkString(Stream.decodeText(fourth.stderr));
-        expect(words).toContain("The queue's lock file cannot be used.");
+        expect(words).toContain("The queue's lock file cannot be used: ");
         expect(yield* fourth.exitCode).toBe(3);
       }),
     ),
