@@ -112,19 +112,18 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
               : pin(destination, columns),
             fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
           ];
+    // A narrow window cuts the end, so the way out comes first.
     const actions = [
-      ...(files ? ["e Export history"] : []),
+      "Esc Return",
       "m My requests",
+      ...(files ? ["e Export history"] : []),
       "/ job",
       ...(joined !== undefined ? ["h Read history"] : []),
+      "⇧←→ select",
+      "c copy",
+      "r reuse",
     ];
-    if (files || joined !== undefined)
-      lines.push(
-        fit(
-          graphemes([...actions, "Esc Return", "⇧←→ select", "c copy", "r reuse"].join("  ")),
-          columns,
-        ),
-      );
+    if (files || joined !== undefined) lines.push(fit(graphemes(actions.join("  ")), columns));
     const notice = files?.dialogue ?? (files?.message ? [files.message] : []);
     const controls = notice.flatMap((text) => {
       const wrapped: string[] = [];
