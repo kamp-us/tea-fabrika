@@ -224,7 +224,8 @@ it.effect.prop(
   times,
 );
 
-// M2. Plants: check only the top script's own steps, and `nested` is red; check before the default is read, and `default` is red.
+// M2. Plants: check only the top script's own steps, and `nested` is red; check before the default is read, and `default` is red;
+// stop after the first age, and `second step` is red.
 it.effect.prop(
   "M2 property: a job whose one step asks too often starts nothing at all, wherever the step is and wherever its age comes from, and the line names the step",
   { ...draws, short: upTo(29) },
@@ -246,6 +247,14 @@ it.effect.prop(
         "v",
       ],
       ["fixed", () => ({ top: first + "steady as s", inner: inner(60) }), "s"],
+      [
+        "second step",
+        (n: number) => ({
+          top: first + `verify --every 60sec as ok\nverify --every ${n}sec as v`,
+          inner: inner(60),
+        }),
+        "v",
+      ],
       ["nested", (n: number) => ({ top: first + "inner as i", inner: inner(n) }), "i > verify"],
       [
         "deeper",
