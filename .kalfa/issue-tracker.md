@@ -20,6 +20,16 @@ Every ticket here is a GitHub issue. Use `gh api` and REST for issue operations 
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `{owner}/{repo}` can name the upstream parent, so before the first issue of a session, check the target with `gh api 'repos/{owner}/{repo}' --jq .full_name` and confirm it with the user if it is not their repo.
 
+## Milestones
+
+A parent holds at most 100 sub-issues, and blockers miss follow-ups. So each spec being delivered has one open milestone, linked on the spec: the whole set of its tickets. Parent links and blockers stay as they are.
+
+- **Set it when you file or adopt a ticket of that work**, split tickets, follow-ups and corrections included: add `-F milestone=<number>` to **Create an issue**, or `gh api -X PATCH 'repos/{owner}/{repo}/issues/<n>' -F milestone=<number>`. Read it back with `--jq .milestone.title`. A sub-issue link that GitHub refuses at the limit becomes the parent reference in the body.
+- **Find work** with `gh api 'repos/{owner}/{repo}/issues?milestone=<number>&state=open&per_page=100&page=1'`, and follow the blockers of what it lists.
+- **What belongs.** A ticket belongs when the spec needs it, or when it corrects what one of its tickets built. A mention, or work for after the spec, does not. A prerequisite of another effort stays with that effort, and the spec links it. Before you move a ticket out of another milestone, ask that milestone's owner.
+- **Reconcile hourly**, inside the [audit](#faults-after-merge): compare the milestone with the spec, its children, linked tickets, blockers, the log and each issue filed or changed since the last pass. Add a clear omission, send an unclear one to its owner, and give each open ticket an owner or a next step. Log what changed on the log.
+- **Done** means every ticket in it is closed, or its deferral is accepted and written down.
+
 ## Handoffs
 
 **Where to leave the scope.** When the owner chooses or changes the work, put a comment starting with `## Delivery handoff` on the chosen spec, map, standalone ticket or pull request. Give the first goal, links and limits. Say whether to finish existing pull requests only, start planned tickets too, pause or stop. Publishing tickets alone does not start delivery. Keep this note on the open work. If its source closes, put any remaining scope on the open ticket or pull request that takes it over.
@@ -46,7 +56,7 @@ the transfer. Only the named receiver can resume the transferred work. Keep othe
 
 **Existing work first.** Read the relevant ticket, comments, pull request, current head, checks and active sessions. Resume the live worker. Before replacing one, verify it stopped. Account for unpushed work and check the published head and outstanding review. Record the transfer on the ticket, naming the previous claim and the new lane. Keep a shared account assigned throughout. A different assignee must hand over before reassignment. If ownership is unclear, hold this item and keep going elsewhere.
 
-**New work.** When the scope allows starts, follow [Build tickets](#build-tickets) through blockers. Visit each shared prerequisite once by repository and issue number. Check its own ticket and parent for decisions, human steps and holds, even across specs. A pause on a prerequisite keeps its dependents blocked. Other work can proceed.
+**New work.** When the scope allows starts, take its [milestone](#milestones) and follow [Build tickets](#build-tickets) through blockers. Visit each shared prerequisite once by repository and issue number. Check its own ticket and parent for decisions, human steps and holds, even across specs. A pause on a prerequisite keeps its dependents blocked. Other work can proceed.
 
 **The whole set, before its first new ticket starts.** Do this once for a set of tickets, also for one you inherit already cut. Read what its source promises and ask:
 
@@ -84,7 +94,7 @@ Use the incident's own issue for the handoff and the same-day closing write-up. 
 For a fault in merged work. A red full run on main is an [incident](#incidents). The **log** is the findings issue the chiefs share, such as [the first run's](https://github.com/kamp-us/tea-fabrika/issues/4078). With no log, the correction ticket holds the record.
 
 - **Own.** Reproduce it on current main. Search the log, open tickets and open pull requests for the same cause, and add to what exists. Record the original pull request, the affected caller, the failure or broken decision, and the smallest check that shows it. The chief whose team found it owns it until one receiving chief acknowledges it there.
-- **Correct.** The owning chief links one ticket and one fresh lead to the original pull request and the log. The lead sees a regression test fail on main, makes the smallest correction, reruns the affected callers, and lands it through review and the queue. Hold only work that would spread the fault.
+- **Correct.** The owning chief links one ticket, in the work's [milestone](#milestones), and one fresh lead to the original pull request and the log. The lead sees a regression test fail on main, makes the smallest correction, reruns the affected callers, and lands it through review and the queue. Hold only work that would spread the fault.
 - **Close.** The correction's pull request says `Part of`, since its merge does not finish the ticket. The owning chief sees the original failing case pass on main with the correction in it, links the result and the prevention step that missed the fault, then closes. If it still fails, the ticket stays open. Close a mistaken alarm with the evidence against it.
 - **Audit hourly.** One chief, named on the log, compares what every chief merged or queued with its decisions, inside the hourly check that chief already runs. Start from the main commit the last audit recorded. Add new evidence to an existing finding. Post new findings and the new end commit on the log.
 
@@ -143,7 +153,7 @@ A spec is never itself a build ticket, including before the cut and after all it
 Used by `/to-tickets`, for any work in this repo: it is how work is cut into pull requests. Each build ticket then goes to the plan step before it is built.
 
 - **Publish.** After the owner's approval of the breakdown, create one issue per slice, in dependency order (blockers first). Wire blockers by database ID using **Blocking** under Conventions. Use body references only where native dependencies are unavailable. Apply `ready-for-agent` after the edges are in place. It is the only triage label this repo has. Build tickets carry no `wayfinder:` label.
-- **Source.** Use the issue the work is cut from, often a spec or a closed wayfinder ticket. Make each build ticket its sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues are unavailable, use the titled parent reference in the child. Leave the source issue unedited and open or closed as it was. For a guidelines study, set each ticket's `from` to the approved page's pull request.
+- **Source.** Use the issue the work is cut from, often a spec or a closed wayfinder ticket. Make each build ticket its sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues are unavailable, use the titled parent reference in the child. Put each in the source's [milestone](#milestones), if it has one. Leave the source issue unedited and open or closed as it was. For a guidelines study, set each ticket's `from` to the approved page's pull request.
 - **Frontier query.** Select open build tickets in scope labeled `ready-for-agent` with no open blocker, no assignee and no open sub-issue. Exclude [specs](#specs) and other sources. Follow dependencies across sources with `gh api 'repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by?per_page=100&page=1'` (page as needed), and check the actual state of each blocker. Where native dependencies aren't available, check the issues named in the `Blocked by` line. Work the unblocked tickets, blockers before dependents.
 - **In the pipeline.** Where a script asks for a ticket number, give the GitHub issue number. In a brief use the link and real title.
 - **Close** through [Pull requests](#pull-requests).
