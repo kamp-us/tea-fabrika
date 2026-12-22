@@ -9,6 +9,7 @@ import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id as fresh, read } from "./Send.test-support.ts";
 import { service } from "./ServiceChange.test-support.ts";
+import { quiet, until } from "./StartActs.test-support.ts";
 import { file, key, name, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -739,6 +740,27 @@ it.effect.prop(
           expect(f.events).toHaveLength(4);
         }
       }
+    }),
+  depth,
+);
+
+// U8. Plant: ask for the actions of the version the project's files name, not of the one that runs.
+it.effect.prop(
+  "U8 a switched service works by itself while the project has the grants its running version asks for, and stops when one is gone",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, false, ["reader"]);
+      f.hooks.timer = true;
+      f.hooks.granted.add("read");
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      expect((yield* p.changeService({ ...change, to: version(id + 3) }))._tag).toBe("selected");
+      if (order) f.hooks.granted.delete("read");
+      yield* TestClock.adjust("2 seconds");
+      const timers = () => f.events.filter((e) => Array.isArray(e) && e[0] === "timer");
+      yield* order ? quiet : until(Effect.sync(() => timers().length > 0));
+      expect(timers()).toEqual(order ? [] : [["timer", "reader"]]);
     }),
   depth,
 );

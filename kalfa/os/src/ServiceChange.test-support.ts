@@ -58,6 +58,8 @@ export const service = Effect.fnUntraced(function* (
     timer: false,
     defaults: 0,
     projections: 0,
+    /** The actions the project may start this service with. */
+    granted: new Set<string>(),
   };
   const shared =
     sharedRestarts === undefined
@@ -140,7 +142,7 @@ export const service = Effect.fnUntraced(function* (
             }).annotate({ final: kind === "final" }),
           }
         : {},
-      startup: { actions: [] },
+      startup: { actions: kind === "reader" ? ["read"] : [] },
       needs: withProvider ? ([{ service: Watch, contract }] as const) : [],
     });
     const implementation =
@@ -270,6 +272,13 @@ export const service = Effect.fnUntraced(function* (
         installation: current,
         contracts: new Map([["test/Watch", hostContract]]),
         replacements,
+        grants: (tx, scope, path, actions) =>
+          base.host.grants(
+            tx,
+            scope,
+            path,
+            path === registration ? actions.filter((a) => !hooks.granted.has(a)) : actions,
+          ),
         ledger: {
           ...source,
           transaction: (step) =>
