@@ -353,7 +353,8 @@ it.effect.prop(
         if (["paste", "erase", "escape", "tab", "back", "close"].includes(name)) read = false;
         const draftNow = /^@\w+ \w+/u.exec(edited(seen()))?.[0];
         if (!draftNow || saved.length > before.saved) read = false;
-        // While a read is held the frame can be an old one, so it says nothing about a draft that began since.
+        // While a read is held the frame can be an old one, so it says nothing about a draft that began since. The frame after the
+        // read says that the question is over, and an Enter there is an ordinary line.
         else if (!gate.read && seen().includes(`Answer ${draftNow} ·`)) read = true;
         const held = gate.read ?? gate.send ?? gate.reply;
         // Whatever the project said, an answer that did not go through leaves the words where they were.
