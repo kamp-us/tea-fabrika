@@ -314,7 +314,7 @@ it.effect.prop(
         ca: yield* authority(),
       });
       const ready = `Connected to sample as ${f.member}.`;
-      const start = Effect.fnUntraced(function* (end: Socket.CloseEvent | string) {
+      const start = Effect.fnUntraced(function* (end: Socket.CloseEvent | string, most: number) {
         const lines: string[] = [];
         const shown = yield* Queue.unbounded<void>();
         let attempts = 0;
@@ -325,7 +325,7 @@ it.effect.prop(
             input,
             () =>
               Effect.gen(function* () {
-                attempts++;
+                if (++attempts > most) return yield* Effect.die("dialed again");
                 const [client, server] = yield* Memory.pair;
                 project = server;
                 yield* Effect.forkScoped(
@@ -352,7 +352,7 @@ it.effect.prop(
         return { lines, running, shown, attempts: () => attempts };
       });
       for (const code of [1000, 1001, 1005, 1006, 1012, 1013]) {
-        const seen = yield* start(new Socket.CloseEvent(code));
+        const seen = yield* start(new Socket.CloseEvent(code), 2);
         yield* TestClock.adjust("10 millis");
         yield* Effect.raceFirst(Queue.take(seen.shown), Fiber.join(seen.running));
         expect(seen.lines, String(code)).toEqual([ready, "Waiting for sample.", ready]);
@@ -372,9 +372,11 @@ it.effect.prop(
         3000 + (draw.word % 2000),
       ];
       for (const end of [...others.map((code) => new Socket.CloseEvent(code)), "{", "[]"]) {
-        const seen = yield* start(end);
-        yield* TestClock.adjust("1 second");
-        expect((yield* Effect.flip(Fiber.join(seen.running))).reason).toBe("trust");
+        const seen = yield* start(end, 1);
+        const failure = yield* Effect.flip(Fiber.join(seen.running)).pipe(
+          Effect.raceFirst(Effect.forever(TestClock.adjust("20 millis"))),
+        );
+        expect(failure.reason).toBe("trust");
         expect(seen.lines).toHaveLength(2);
         expect(seen.lines[1]).toContain("os.trust");
         expect(seen.attempts()).toBe(1);

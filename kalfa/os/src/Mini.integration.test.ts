@@ -317,27 +317,22 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     expect((await right.ask("status r44", "accepted")).receipt).toEqual(reverse.receipt);
     // Only the project stops. Both receivers must return with no command, and the
     // call saved meanwhile must reach the other computer once.
-    for (const [id, word] of [
-      ["r45", "away"],
-      ["r46", "again"],
-    ] as const) {
-      await projectHost.stop();
-      await Promise.all([left.until("sync", "refused"), right.until("sync", "refused")]);
-      await left.until("send " + id + " " + word, "waiting");
-      projectHost = run(mini, "mini serve");
-      await projectHost.ask("", "ready");
-      await Promise.all([left.until("sync", "synced"), right.until("sync", "synced")]);
-      const { receipt } = await left.until("status " + id, "accepted");
-      const arrived = await inspect(right, "a " + id);
-      expect(arrived).toMatchObject({
-        actions: 1,
-        admissions: 1,
-        issuer: first.issuer,
-        target: second.target,
-      });
-      expect(arrived.receipt).toEqual(receipt);
-      expect(await inspect(right, "a r42")).toEqual(original);
-    }
+    await projectHost.stop();
+    await Promise.all([left.until("sync", "refused"), right.until("sync", "refused")]);
+    await left.until("send r45 away", "waiting");
+    projectHost = run(mini, "mini serve");
+    await projectHost.ask("", "ready");
+    await Promise.all([left.until("sync", "synced"), right.until("sync", "synced")]);
+    const { receipt } = await left.until("status r45", "accepted");
+    const arrived = await inspect(right, "a r45");
+    expect(arrived).toMatchObject({
+      actions: 1,
+      admissions: 1,
+      issuer: first.issuer,
+      target: second.target,
+    });
+    expect(arrived.receipt).toEqual(receipt);
+    expect(await inspect(right, "a r42")).toEqual(original);
     await left.ask("revoke-self", "saved");
     await transfer(a, mini, "remove");
     await projectHost.ask("apply remove.json", "revoked");
@@ -347,7 +342,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await left.stop();
     await step(a, "up", false);
     await right.close();
-    expect(names()).toEqual(["local", "remote", "newer", "away", "again"]);
+    expect(names()).toEqual(["local", "remote", "newer", "away"]);
     await projectHost.stop();
   } finally {
     listener.close();

@@ -705,6 +705,7 @@ it.effect.prop(
       const dial = () =>
         Effect.gen(function* () {
           const losing = ++dials < 3;
+          if (dials > 4) return yield* Effect.die("dialed after a refusal");
           const [client, server] = yield* Memory.pair;
           const writer = yield* server.writer;
           stop = Effect.ignore(writer.write(stopped));
@@ -756,10 +757,11 @@ it.effect.prop(
       yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
       yield* stop;
       expect(yield* line).toBe("Waiting for room.");
-      yield* TestClock.adjust("10 millis");
-      expect(yield* line).toContain("os.access");
-      expect((yield* Effect.flip(Fiber.join(worker))).reason).toBe("access");
-      yield* TestClock.adjust("1 second");
+      const failure = yield* Effect.flip(Fiber.join(worker)).pipe(
+        Effect.raceFirst(Effect.forever(TestClock.adjust("20 millis"))),
+      );
+      expect(failure.reason).toBe("access");
+      expect(yield* Queue.take(lines)).toContain("os.access");
       expect(dials).toBe(4);
       expect(yield* mail(f.ledger)).toHaveLength(1);
       expect(yield* status(A)).toMatchObject({ decision: settled[0] });

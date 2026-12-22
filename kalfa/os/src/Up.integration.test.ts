@@ -362,7 +362,8 @@ it.live(
 
       const code = yield* ending();
       yield* running.stop;
-      expect(yield* code).toBe(1001);
+      // The stop also cuts the socket, so its close frame may not get out (1006).
+      expect([1001, 1006]).toContain(yield* code);
       expect(yield* line).toBe("Waiting for sample.");
       yield* send(A, project, third.to);
       running = yield* open(service.listen, port);
@@ -385,8 +386,8 @@ it.live(
       expect(yield* line).toBe("Waiting for sample.");
       yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
       yield* open(service.listen, port);
-      expect(yield* past).toContain("os.access");
       expect((yield* Effect.flip(Fiber.join(worker))).reason).toBe("access");
+      expect((yield* Queue.takeAll(lines)).at(-1)).toContain("os.access");
       const last = dials;
       yield* Effect.sleep("200 millis");
       expect(dials).toBe(last);
