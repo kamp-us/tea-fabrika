@@ -31,13 +31,14 @@ const sizes = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
 /** The sizes once nothing was saved for three rounds. The host signs in real time, so a round of the test clock may end before its work does. */
 const still = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
   let last = yield* sizes(ledger);
-  for (let same = 0, tries = 0; same < 3 && tries < 60; tries++) {
+  let same = 0;
+  for (let tries = 0; same < 3 && tries < 60; tries++) {
     yield* Effect.andThen(round, real);
     const now = yield* sizes(ledger);
     same = Equal.equals(now, last) ? same + 1 : 0;
     last = now;
   }
-  return last;
+  return same < 3 ? yield* Effect.die(new Error("the ledger never came to rest")) : last;
 });
 /** The wake-ups a job was sent: their receipts, and what is in its inbox. */
 const wakeUps = Effect.fnUntraced(function* (
@@ -500,8 +501,7 @@ it.effect.prop(
   depth,
 );
 
-// I12. No single fault turns this red: the read of the registration (W5), the end of the job's life (W6) and the read of the pause each stop
-// the watch of a job that ended.
+// I12. Plant: leave out the read of the registration and that of the pause. Either alone holds this, and W5 the first.
 for (const action of ["stop", "kill"] as const)
   it.effect.prop(
     `I12 a job that was stopped or killed gets no wake-up for an event it had not handled, and nothing is saved for it any more (${action})`,
@@ -524,35 +524,48 @@ for (const action of ["stop", "kill"] as const)
     depth,
   );
 
-// I17. Plants: say nothing when the scripts of a waiting job no longer hold, and it waits for ever; or say it at the first look too, and a host
-// that opens for a moment for someone who may not read them ends the job.
-for (const reason of ["ended", "invalid"] as const)
-  it.effect.prop(
-    `I17 a waiting job whose scripts can never be read again ends by its next look, as by its next message (${reason})`,
-    draws,
-    (draw) =>
-      Effect.gen(function* () {
-        let refuses: typeof reason | undefined;
-        const f = yield* talk(draw, { refuses: () => refuses });
-        yield* f.says(0, "one");
-        yield* f.heard(["one"].length);
-        expect(f.kept).toEqual(["one"]);
-        yield* f.down;
-        refuses = reason;
-        yield* f.up;
-        yield* settle;
-        yield* real;
-        yield* settle;
-        yield* f.down;
-        refuses = undefined;
-        yield* f.up;
-        yield* still(f.ledger);
-        expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("started");
-        refuses = reason;
-        yield* f.says(1, "two");
-        yield* still(f.ledger);
-        expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
-        expect(f.kept).toEqual(["one"]);
-      }).pipe(Effect.scoped),
-    depth,
-  );
+// I17. Plant: say nothing when the scripts of a waiting job no longer hold, and it waits for ever.
+it.effect.prop(
+  "I17 a waiting job whose scripts no longer hold ends by its next look, as by its next message",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      let broken = false;
+      const f = yield* talk(draw, { refuses: () => (broken ? "invalid" : undefined) });
+      yield* f.says(0, "one");
+      yield* f.heard(1);
+      broken = true;
+      yield* f.says(1, "two");
+      yield* still(f.ledger);
+      expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
+      expect(f.kept).toEqual(["one"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I18. Plant: take `ended` for scripts that no longer hold, and a host that another person opened ends the job.
+it.effect.prop(
+  "I18 a waiting job stays, and nothing is saved for it, while its host may not go on reading its scripts, and it handles its events once a host may",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      let shut = false;
+      const f = yield* talk(draw, { refuses: () => (shut ? "ended" : undefined) });
+      yield* f.says(0, "one");
+      yield* f.heard(1);
+      yield* f.down;
+      shut = true;
+      yield* f.up;
+      yield* f.says(1, "two");
+      const before = yield* still(f.ledger);
+      yield* rounds(20);
+      expect(yield* sizes(f.ledger)).toEqual(before);
+      expect((yield* wakeUps(f.ledger, f.on.to)).sends).toHaveLength(1);
+      yield* f.down;
+      shut = false;
+      yield* f.up;
+      yield* f.heard(2);
+      expect(f.kept).toEqual(["one", "two"]);
+    }).pipe(Effect.scoped),
+  depth,
+);

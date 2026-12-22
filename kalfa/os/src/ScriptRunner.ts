@@ -526,8 +526,10 @@ const committed = (
       const valid = yield* Effect.result(validate(launch, activation));
       if (Result.isFailure(valid)) {
         if (passing(valid.failure)) return { blocked: "unavailable " + id };
-        if (shut(valid.failure)) return { blocked: "access " + id };
-        return { id: local("news-over", turn), late: true as const };
+        // `ended` is also what a host hears that another person opened. Only the job's own next turn may end it.
+        const ended = Schema.is(TreeRefused)(valid.failure) && valid.failure.reason === "ended";
+        if (ended || shut(valid.failure)) return { blocked: "access " + id };
+        return { id: local("news-over", turn) };
       }
       const nested = yield* host.ledger.transaction((tx) => {
         const { original } = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
