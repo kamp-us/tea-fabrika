@@ -638,6 +638,8 @@ export const makeRegistry = (
 
         let receiver: Fiber.Fiber<void> | undefined;
         let admitted: Deferred.Deferred<void> | undefined;
+        // The last life whose ready fact is written.
+        let live: Pid | undefined;
         const stopReceiver = Effect.suspend(() => {
           const running = receiver;
           receiver = undefined;
@@ -760,6 +762,14 @@ export const makeRegistry = (
               ),
               Effect.andThen(Effect.uninterruptible(receive(pid))),
             ),
+          again: Effect.fnUntraced(function* (pid, cause) {
+            const guard = yield* Guard;
+            if (!guard || live === pid || detaching || entry.closed || !patient()) return false;
+            const next = yield* guard.unsaved(cause, true);
+            if (next === "failed") return false;
+            yield* stopReceiver;
+            return next === "ended" ? yield* halt(pid) : true;
+          }),
           stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
           resume: exclusive
             ? (revision) => {
@@ -797,6 +807,7 @@ export const makeRegistry = (
                 locked(
                   Effect.suspend(() => {
                     ready = true;
+                    live = pid;
 
                     return Effect.andThen(
                       move(entry, { _tag: "live", pid }),

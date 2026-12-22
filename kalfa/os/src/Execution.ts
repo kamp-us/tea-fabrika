@@ -311,7 +311,14 @@ export function guardFor(
         return false;
       });
     });
-    const input: Guard["input"] = (message, outstanding) => receiveInput(message, outstanding);
+    // Said once for each wait, so a disk that stays full is heard. The next input ends the wait.
+    let told = false;
+    const input: Guard["input"] = (message, outstanding) =>
+      Effect.tap(receiveInput(message, outstanding), () =>
+        Effect.sync(() => {
+          told = false;
+        }),
+      );
     const reply: Guard["reply"] = (message) =>
       receiveInput(message, undefined, true).pipe(Effect.map((value) => value === true));
     const handoff: Guard["handoff"] = (work, metadata) =>
@@ -356,6 +363,13 @@ export function guardFor(
       const text = `job ${job.id} waits: its record on ${ProcessLedger.streamOf(job.name)} cannot be read`;
       return ErrorReporter.report(Cause.die(new Error(text, { cause })));
     };
+    const storageOut = (cause: Cause.Cause<unknown>) =>
+      Effect.suspend(() => {
+        if (told) return Effect.void;
+        told = true;
+        const text = `job ${job.id} waits for storage to write ${ProcessLedger.streamOf(job.name)}`;
+        return ErrorReporter.report(Cause.die(new Error(text, { cause: Cause.squash(cause) })));
+      });
     // The one point where a life is admitted. A final decision marks the job on its own draft,
     // so either it finds this life already saved, or this life finds the mark and never runs.
     const begin: Guard["begin"] = (pid, patient) => {
@@ -369,7 +383,9 @@ export function guardFor(
       if (!patient) return Effect.orDie(admit);
       return admit.pipe(
         // An outage passes by itself. Anything else holds the job back, so say it.
-        Effect.tapCause((cause) => (outage(cause) ? Effect.void : unreadable(Cause.squash(cause)))),
+        Effect.tapCause((cause) =>
+          outage(cause) ? storageOut(cause) : unreadable(Cause.squash(cause)),
+        ),
         Effect.catchDefect((cause) => Effect.fail(cause)),
         Effect.retry(Schedule.spaced(recheck)),
         Effect.orDie,
@@ -388,7 +404,7 @@ export function guardFor(
       if (ended) return "ended";
       const bad = reasons(cause).some(Schema.is(BadRow));
       if (!patient || !(bad || outage(cause))) return "failed";
-      if (bad) yield* unreadable(Cause.squash(cause));
+      yield* bad ? unreadable(Cause.squash(cause)) : storageOut(cause);
       yield* Effect.sleep(recheck);
       return "again";
     });
