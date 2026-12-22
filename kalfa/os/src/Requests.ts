@@ -258,7 +258,15 @@ function collect(
         const job = step.result.to;
         if (job.room !== read.room || job.computer !== place) throw failure("unavailable");
         const { original } = registration(tx, job);
+        const launch = Option.getOrThrow(
+          tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id)),
+        );
         if (
+          launch.type !== "starting" ||
+          launch.position <= row.position ||
+          launch.position >= found.row.position ||
+          !Equal.equals(launch.body, original) ||
+          !Equal.equals(launch.metadata.initiator, mail.metadata) ||
           original?.version !== start.start.program.version ||
           original.program !== start.start.program.source.registration
         )

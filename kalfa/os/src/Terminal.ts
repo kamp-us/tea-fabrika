@@ -51,7 +51,7 @@ type Display = Effect.Success<Prompt["display"]>;
 // The runner supplies refresh. Existing bound prompts can still display and submit without it.
 type Bound = Pick<Prompt, "line" | "postId"> & {
   readonly display: Effect.Effect<
-    Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh">>,
+    Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh" | "resolve">>,
     SendFailed
   >;
 };
@@ -126,7 +126,7 @@ function occurrences(pin: Read, update: Update): Row[] {
 
 function requests({ local, team, jobs, available }: Snapshot) {
   const entry = (where: string) => (item: Snapshot["team"][number]) => {
-    const { send, source, receipt, work, outcome, job, name, operation } = item;
+    const { send, source, receipt, work, outcome, name, operation } = item;
     const placed = Match.valueTags(receipt, {
       uncertain: () => "delivery uncertain",
       placed: () => "inbox received",
@@ -143,7 +143,13 @@ function requests({ local, team, jobs, available }: Snapshot) {
         ? "ended " + outcome.reason._tag
         : outcome.name + " " + JSON.stringify(outcome.data)
       : "result unknown";
-    const current = item.current;
+    // Keep the local uncertainty. Only the receipt for this exact send can establish its job.
+    const checked =
+      receipt._tag === "uncertain"
+        ? team.find((saved) => Equal.equals(saved.send, send) && saved.source === source)
+        : item;
+    const job = checked?.job;
+    const current = checked?.current;
     const changed = job && current && current !== job;
     return {
       id: where + keyOf(send),
@@ -154,7 +160,9 @@ function requests({ local, team, jobs, available }: Snapshot) {
         ...(job ? ["id " + job] : []),
         ...(changed ? ["Name changed to " + current] : []),
       ],
-      ...(source !== undefined ? { source } : {}),
+      ...(source !== undefined && (receipt._tag !== "uncertain" || (available && job && current))
+        ? { source }
+        : {}),
       ...(current ? { binding: current } : {}),
       ...(item.occurrences
         ? { occurrences: item.occurrences.map((key) => JSON.stringify([job, key])) }
@@ -250,6 +258,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     change,
     page,
     read,
+    resolve,
     answered,
     issuer,
     inspect,
@@ -289,6 +298,14 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
+  // A room read by id alone cannot distinguish revocation followed by a regrant.
+  const readPosts = Effect.gen(function* () {
+    const rows = yield* read;
+    if (membership) yield* membership(pin);
+    else if (!resolve || !path.startsWith("/") || !Equal.equals(yield* resolve(path), pin))
+      return [];
+    return rows.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local)));
+  }).pipe(Effect.catchTag("SendFailed", () => Effect.succeed([])));
   const options = {
     ...(questions
       ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
@@ -300,9 +317,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     reader: identity(pin),
     destination: pin.room,
     ...(inspect ? { inspect: (job?: string) => Effect.map(inspect(job), requests) } : {}),
-    readPosts: Effect.map(read, (rows) =>
-      rows.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local))),
-    ),
+    readPosts,
     senders: [senders[0]!, ...senders.slice(1)],
     submit: (source, id) =>
       prompt.line(source, id).pipe(
