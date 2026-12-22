@@ -651,3 +651,125 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "C7 F15 undo keeps the original question across an erased or rewritten answer",
+  { name: identifier, action: from("stop", "kill"), draft: from("", "z") },
+  ({ name, action, draft }) =>
+    Effect.gen(function* () {
+      for (const recovered of [true, false]) {
+        for (const removed of [true, false]) {
+          const command = action + " @" + name;
+          const line = command + " --yes";
+          let changed = false;
+          const offer = () => ({
+            id: "original",
+            line,
+            details: [changed ? "new cost" : "old cost"],
+          });
+          const question = () =>
+            ({
+              _tag: "confirmationRequired",
+              ...(changed && removed ? {} : { question: offer() }),
+            }) as const;
+          const sent: [string, string | undefined][] = [];
+          const s = yield* open(
+            (source, _id, id) =>
+              Effect.sync(() => {
+                if (source === command) return question();
+                sent.push([source, id]);
+                return { _tag: "local" } as const;
+              }),
+            { size: large },
+            () => Effect.sync(question),
+            recovered ? Effect.sync(() => (changed && removed ? [] : [offer()])) : undefined,
+          );
+          yield* s.show({ refresh: Effect.succeed(visible([name])) });
+          yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+          if (!recovered) {
+            yield* s.send(type(command), enter);
+            yield* s.until("old cost");
+          }
+          yield* s.send(tab, type(" "), tab);
+          yield* s.until("> " + line + " ");
+          yield* s.send(
+            ...Array.from(line + " ", () => key("backspace")),
+            ...(draft ? [type(draft)] : []),
+          );
+          yield* Effect.repeat(Effect.yieldNow, { times: 1200 });
+          expect(strip(s.output.at(-1) ?? "")).toContain("> " + draft);
+          changed = true;
+          yield* s.send(escape, enter);
+          if (!removed) {
+            yield* s.until("new cost");
+            yield* s.send(enter);
+          }
+          yield* s.end;
+          yield* Fiber.join(s.fiber);
+          expect(sent.filter(([source]) => source.startsWith(command))).toEqual(
+            removed ? [] : [[line + " ", "original"]],
+          );
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C5 F15 a held question read hides details and lets a draft change before reconnect",
+  { name: identifier, action: from("stop", "kill") },
+  ({ name, action }) =>
+    Effect.gen(function* () {
+      const command = action + " @" + name;
+      const line = command + " --yes";
+      const sent: (string | undefined)[] = [];
+      const gate = yield* Deferred.make<void>();
+      const ready = yield* Deferred.make<void>();
+      let status: "online" | "waiting" | "changed" = "online";
+      const offer = () =>
+        ({
+          _tag: "confirmationRequired",
+          question: { id: name, line, details: [status === "changed" ? "new cost" : "old cost"] },
+        }) as const;
+      const s = yield* open(
+        (source, _id, question) =>
+          Effect.sync(() => {
+            if (source === command) return offer();
+            sent.push(question);
+            return { _tag: "local" } as const;
+          }),
+        { size: large },
+        () =>
+          Effect.gen(function* () {
+            if (status !== "waiting") return offer();
+            yield* Deferred.succeed(ready, undefined);
+            yield* Deferred.await(gate);
+            return { _tag: "pending" } as const;
+          }),
+      );
+      yield* s.send(type(command), enter);
+      yield* s.until("old cost");
+      yield* s.send(tab);
+      yield* s.until("> " + line);
+      status = "waiting";
+      yield* s.show({ invalidate: true });
+      yield* Deferred.await(ready);
+      yield* s.send(type("  "), enter);
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+      const frame = strip(s.output.at(-1) ?? "");
+      expect(frame).toContain("> " + line + "  ");
+      expect(frame).not.toContain("old cost");
+      expect(sent).toEqual([]);
+      yield* Deferred.succeed(gate, undefined);
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+      expect(sent).toEqual([]);
+      status = "changed";
+      yield* s.show({ invalidate: true });
+      expect(strip(yield* s.until("new cost"))).toContain("> " + line + "  ");
+      yield* s.send(enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(sent).toEqual([name]);
+    }).pipe(Effect.scoped),
+  depth,
+);

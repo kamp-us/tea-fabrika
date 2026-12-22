@@ -214,10 +214,7 @@ it.effect.prop(
   depth,
 );
 
-const projectJob = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
-  const n = yield* network(draw);
-  // Replace the raw adapter fixture with a real root-owned registration.
-  yield* n.f.fact({ _tag: "released", process: n.f.name, id: n.third.to.id });
+const register = Effect.fnUntraced(function* (n: Effect.Success<ReturnType<typeof network>>) {
   const registration = id();
   const life = {
     process: n.f.name,
@@ -240,6 +237,14 @@ const projectJob = Effect.fnUntraced(function* (draw: Parameters<typeof network>
   });
   const pid = id();
   yield* n.f.fact({ ...life, _tag: "started", pid });
+  return { registration, pid };
+});
+
+const projectJob = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
+  const n = yield* network(draw);
+  // Replace the raw adapter fixture with a real root-owned registration.
+  yield* n.f.fact({ _tag: "released", process: n.f.name, id: n.third.to.id });
+  const { registration, pid } = yield* register(n);
   const link = yield* n.open(n.a);
   const prompt = id();
   const source = (draw.order ? "kill" : "stop") + " @" + n.f.name;
@@ -553,6 +558,66 @@ it.effect.prop(
           },
         });
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F21 the installed editor survives a lost question read and cannot undo into a successor",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const job = yield* projectJob(draw);
+      const { n, registration, pid, link, query, source } = job;
+      const lost = interrupt(link, "decideControl", false);
+      const admit = yield* prepareYes(job, lost.link);
+      yield* n.send(n.A, n.project, { ...n.third.to, id: registration }, n.local);
+      yield* n.A.sync(link);
+      yield* n.accepted(n.A, n.local);
+      expect(yield* admit).toEqual({ _tag: "pending" });
+      const retry = yield* n.open(n.a);
+      const trace = interrupt(retry, "complete", false);
+      const cut = interrupt(retry, "readControl", false);
+      let offline = false;
+      const reopened = connected(n.A, {
+        ...retry,
+        exchange: (op) => (offline ? cut.link.exchange(op) : trace.link.exchange(op)),
+      });
+      yield* reopened.sync;
+      const questions = yield* reopened.remote.questions!(query.pin);
+      const yes = source + " --yes ";
+      expect(questions).toMatchObject([{ id: expect.any(String), line: yes.trim() }]);
+      const shell = n.f.p.fabsh({ remote: reopened.remote });
+      const ui = yield* screen(n.f, shell, query.path, true, 13);
+      if (!ui.log.some((row) => row.includes("? Tab"))) yield* ui.see("? Tab");
+      yield* ui.latest;
+      offline = true;
+      yield* ui.wake();
+      yield* ui.latest;
+      yield* ui.send(type("local draft"));
+      const frame = yield* ui.see("> local draft");
+      expect(frame).not.toContain("? Tab");
+      expect(cut.sent.some(Operation.guards.readControl)).toBe(true);
+      expect(JSON.stringify(cut.sent)).not.toContain("local draft");
+      offline = false;
+      yield* ui.wake();
+      expect(yield* ui.see("? Tab")).toContain("> local draft");
+      yield* ui.send(key("c", undefined, true), key("tab"), type(" "), key("tab"));
+      yield* ui.see("> " + yes);
+      yield* ui.send(...Array.from(yes, () => key("backspace")), type("z"));
+      yield* ui.see("> z");
+      const resolve = yield* prepareYes(job, link, delivery("other-confirm"));
+      expect((yield* resolve)._tag).toBe("ending");
+      yield* n.f.fact({ _tag: "exited", pid, reason: { _tag: "shutdown" } });
+      yield* n.f.fact({ _tag: "released", process: n.f.name, id: registration });
+      yield* register(n);
+      yield* reopened.sync;
+      expect(yield* reopened.remote.questions!(query.pin)).toEqual([]);
+      yield* ui.send(key("escape"), enter);
+      yield* ui.end;
+      yield* Fiber.join(ui.fiber);
+      expect(yield* read(n.f.ledger, signals)).toHaveLength(1);
+      expect(trace.sent.filter(Operation.guards.prepareControl)).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
