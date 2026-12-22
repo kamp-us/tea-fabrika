@@ -118,8 +118,30 @@ export const PostRow = Schema.TaggedUnion({
   pending: fields,
 });
 export type PostRow = typeof PostRow.Type;
+export const Membership = Schema.TaggedUnion({
+  away: { revision: Revision },
+  joined: { revision: Revision, join: EntryId, start: Revision },
+});
+export type Membership = typeof Membership.Type;
+const attempt = { read: Read, expected: Revision, send: Send, sentAt: Schema.Int };
+export const Change = Schema.TaggedUnion({ join: attempt, leave: attempt });
+export type Change = typeof Change.Type;
+export const ChangeResult = Schema.TaggedUnion({
+  kept: { state: Membership },
+  obsolete: { state: Membership },
+});
+const range = { read: Read, after: Revision, head: Schema.optionalKey(Revision) };
+const Pull = Schema.TaggedUnion({
+  history: range,
+  personal: range,
+  updates: { ...range, join: EntryId },
+});
+export type Pull = typeof Pull.Type;
 const agent = Submission.fields.agent;
 const roomOperations = {
+  changeMembership: { change: Change, agent },
+  membership: { read: Read, agent },
+  page: { request: Pull, agent },
   openRoom: { path: Schema.NonEmptyString, agent },
   preparePost: {
     send: Send,
@@ -137,6 +159,19 @@ const roomOperations = {
 export const RoomOperation = Schema.TaggedUnion(roomOperations);
 export type RoomOperation = typeof RoomOperation.Type;
 export const RoomOutcome = Schema.TaggedUnion({
+  changedMembership: { change: Change, result: ChangeResult },
+  membership: { read: Read, state: Membership, head: Revision, lastRemoval: Revision },
+  roomPage: {
+    request: Pull,
+    state: Membership,
+    head: Revision,
+    lastRemoval: Revision,
+    through: Revision,
+    // A null covers a scanned revision that has no row for this reader.
+    entries: Schema.Array(Schema.NullOr(PostRow.cases.posted)),
+    privateRows: Schema.Array(PostRow),
+    reports: Schema.Array(PostRow.cases.posted),
+  },
   openedRoom: { read: Read },
   preparedPost: { request: PostAttempt },
   postResult: { decision: PostDecision },

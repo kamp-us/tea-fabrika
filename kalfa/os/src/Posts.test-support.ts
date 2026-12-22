@@ -1,8 +1,10 @@
-import { BadEntry, type Ledger } from "@kalfa/ledger";
+import { BadEntry, type Ledger, Revision } from "@kalfa/ledger";
 import { Arbitrary, Effect, Result, Schema, Stream } from "effect";
 
 import type { Link } from "./Connection.ts";
+import { delivery } from "./node.test-support.ts";
 import { failed } from "./ProjectFile.ts";
+import type { Read } from "./Read.ts";
 import { type Operation } from "./RoutingLedger.ts";
 import { read, wrap } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
@@ -43,3 +45,12 @@ export const interrupt = (link: Link, tag: Operation["_tag"], after: boolean) =>
     },
   };
 };
+
+export const join = (read: Read, sentAt: number) =>
+  ({
+    _tag: "join",
+    read,
+    local: delivery("join-" + sentAt),
+    expected: Revision.make(0),
+    sentAt,
+  }) as const;

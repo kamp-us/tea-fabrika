@@ -26,6 +26,8 @@ type Contract = { readonly version: string; readonly declaration: Program.Declar
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
+type Paging = "membership" | "change" | "page" | "pages";
+
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
   readonly remote?: {
@@ -34,7 +36,7 @@ export interface Fabsh {
     ) => ReturnType<
       Effect.Success<ReturnType<typeof import("./Files.ts").installFiles>>["questions"]
     >;
-    readonly posts: PostClient<never>;
+    readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -209,11 +211,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
-      const read = admission.open.pipe(Effect.andThen(posts.read(pin.room)));
       const privateView = options.remote?.questions?.(pin.room);
+      const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
+        admission.open.pipe(Effect.andThen(action));
+      const { membership, change, page } = posts;
       return {
         pin,
-        read,
+        read: check(posts.read(pin.room)),
         ...(privateView
           ? {
               questions: {
@@ -221,6 +225,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                 answer: (offer: string, action: "cancel" | "share") =>
                   privateView.answer(offer, action).pipe(Effect.provideContext(proof)),
               },
+            }
+          : {}),
+        resolve: (target: string) =>
+          target === "."
+            ? Effect.succeed(pin)
+            : target.startsWith("/")
+              ? check(posts.open(target))
+              : Effect.fail(new SendFailed({ reason: "invalid" })),
+        ...(membership && change && page
+          ? {
+              membership: (read: Read) => check(membership(read)),
+              change: (input: Parameters<typeof change>[0]) => check(change(input)),
+              page: (input: Parameters<typeof page>[0]) => check(page(input)),
             }
           : {}),
         refresh: (observed: readonly string[]) =>

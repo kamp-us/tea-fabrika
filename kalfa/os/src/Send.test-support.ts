@@ -104,6 +104,7 @@ export const lab = Effect.fnUntraced(function* (
   return {
     ...f,
     ...built,
+    postContent: content,
     programs,
     root,
     install,
