@@ -36,13 +36,14 @@ for (const variant of ["current", "duplicate"])
             "cancel: () => Program.gen(function* () { yield* Other; }),",
           );
         expect(decoy).toContain("yield* Other");
-        yield* tree.write("prior/fabrika/listener.fab.ts", listener + "\n// prior build");
-        yield* tree.write("current/fabrika/listener.fab.ts", listener);
-        yield* tree.write("duplicate/fabrika/listener.fab.ts", decoy);
+        yield* tree.write("source/prior/fabrika/listener.fab.ts", listener + "\n// prior build");
+        yield* tree.write("source/current/fabrika/listener.fab.ts", listener);
+        yield* tree.write("source/duplicate/fabrika/listener.fab.ts", decoy);
+        yield* tree.fs.symlink(tree.file("source"), tree.file("alias"));
         const child = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).spawn(
           ChildProcess.make(
             process.execPath,
-            [join(import.meta.dirname, "ServicePack.test-support.ts"), tree.file(), variant],
+            [join(import.meta.dirname, "ServicePack.test-support.ts"), tree.file("alias"), variant],
             { stderr: "inherit" },
           ),
         );
