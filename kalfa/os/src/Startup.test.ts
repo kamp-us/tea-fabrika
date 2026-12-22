@@ -795,8 +795,8 @@ it.effect.prop(
       const [, other] = yield* (yield* own.open).deploy(
         file(
           "other",
-          "from /packs/fabrika use sync_tickets\nfrom /packs/fabrika/tickets/providers use local\n" +
-            "summon local as spare\nsummon sync_tickets with { provider: @spare } as mine",
+          "from /packs/fabrika use sync_tickets\nfrom . use config\n" +
+            "summon config as spare\nsummon sync_tickets with { provider: @spare } as mine",
         ),
       );
       expect(other).toMatchObject({ name: name("mine"), status: "refused" });
