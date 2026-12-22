@@ -15,6 +15,11 @@ export const UseKey = Context.Reference<string | undefined>("@kalfa/program/UseK
   defaultValue: () => undefined,
 });
 
+/** Ends the process that started this one, for a reason, or only lets this one close without its grace time. Each launch provides its own. */
+export const EndOwner = Context.Reference<
+  ((reason: Defect | undefined) => Effect.Effect<void>) | undefined
+>("@kalfa/program/EndOwner", { defaultValue: () => undefined });
+
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
 export interface Self {
   readonly name: string;

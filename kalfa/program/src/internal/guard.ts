@@ -11,6 +11,8 @@ export const isDenied = Schema.is(HandoffDenied);
 /** The work a refusal ends as a whole: a step, an init, or one hand-off sent again after its step. */
 interface Refusable {
   refused: boolean;
+  /** The job around this work ends. Nothing of the work may be saved any more, and its process waits to be closed. */
+  over: boolean;
   /** Interrupt the work, from whichever fiber the refusal came. */
   stop: () => void;
 }
@@ -35,9 +37,22 @@ export const halted = (stop: () => void) =>
     asked.interruptUnsafe();
     return Effect.interruptible(Effect.never);
   });
-/** Go no further in work that was refused already. */
+/** Give up the running work, from inside a request it made, once `end` has ended its job. Neither the request nor the work goes on. */
+export const abandon = (end: Effect.Effect<void>): Effect.Effect<never> =>
+  Effect.flatMap(Refusable, (work) =>
+    // Together: work that only knows of a refusal would let its process take the next input of a job that is over.
+    Effect.uninterruptible(
+      Effect.tap(
+        end,
+        Effect.sync(() => {
+          if (work) work.over = true;
+        }),
+      ),
+    ).pipe(Effect.andThen(work ? halted(work.stop) : Effect.never)),
+  );
+/** Go no further in work that was refused already, or whose job ends. */
 export const unlessRefused = Effect.flatMap(Refusable, (work) =>
-  work?.refused ? deny : Effect.void,
+  work?.over ? halted(work.stop) : work?.refused ? deny : Effect.void,
 );
 /** Refuse the work for a tool that may not run. Unlike `deny` it can be heard, so a script's runner can record what it drops. The work still fails. */
 export const refuseTool = Effect.flatMap(Refusable, (work) => {
@@ -45,15 +60,16 @@ export const refuseTool = Effect.flatMap(Refusable, (work) => {
   return Effect.fail(new HandoffDenied({}));
 });
 
-/** Run work that a host can refuse. Refused, it fails with `HandoffDenied` once it has closed, however it ended itself. */
+/** Run work that a host can refuse. Refused, it fails with `HandoffDenied` once it has closed, however it ended itself. Over, it never ends by itself. */
 export const refusable = <A, E, R>(run: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
-    const work: Refusable = { refused: false, stop: () => undefined };
+    const work: Refusable = { refused: false, over: false, stop: () => undefined };
     const fiber = yield* Effect.withFiber<A, E, R>((self) => {
       work.stop = () => self.interruptUnsafe();
       return run;
     }).pipe(Effect.provideService(Refusable, work), Effect.forkChild({ startImmediately: true }));
     const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber)));
+    if (work.over) return yield* Effect.never;
     if (work.refused) return yield* new HandoffDenied({});
     return yield* exit;
   });

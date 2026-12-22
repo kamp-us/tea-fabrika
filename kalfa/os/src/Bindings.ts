@@ -119,7 +119,8 @@ export function resolve(
     if (Result.isFailure(serves(use, { registration, version })))
       return { _tag: "refused", role, cause: "program" };
   }
-  if (!holder || life.closing || life.fate._tag !== "live") return { _tag: "waiting", role };
+  if (!holder || life.closing || life.stopping || life.fate._tag !== "live")
+    return { _tag: "waiting", role };
   const to = {
     name,
     id: holder.id,

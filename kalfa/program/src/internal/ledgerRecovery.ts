@@ -161,6 +161,8 @@ export const recoverable = Effect.fnUntraced(function* (
       owner,
       args,
       first,
+      ...(life.fate._tag === "live" && { live: life.fate.pid }),
+      ...((life.fate._tag === "down" || life.fate._tag === "owed") && { owed: life.fate.last }),
       held,
       ...(allowance ? { remaining: allowance } : {}),
     });

@@ -27,7 +27,7 @@ import {
 } from "effect";
 
 import * as facts from "./internal/facts.ts";
-import { Guard } from "./internal/guard.ts";
+import { abandon, Guard } from "./internal/guard.ts";
 import {
   appendFact,
   inboxOf,
@@ -47,8 +47,16 @@ import { registration } from "./internal/ledgerRegistrationFacts.ts";
 import { signalsOn } from "./internal/ledgerSignals.ts";
 import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
-import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
-import { Recipient, selfIn, UseKey, Writer } from "./internal/self.ts";
+import {
+  type Defect,
+  Id,
+  Name,
+  NoProcess,
+  Pid,
+  Place,
+  type SendError,
+} from "./internal/schemas.ts";
+import { EndOwner, Recipient, selfIn, UseKey, Writer } from "./internal/self.ts";
 import { timerBufferIn } from "./internal/step.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
@@ -294,6 +302,12 @@ export const acting = Effect.contextWith((context: Context.Context<never>) =>
   }),
 );
 export { deny } from "./internal/guard.ts";
+/**
+ * End the process that started the running one, for this reason, as a defect of it: a script, from inside a call of its step. A stop, a kill
+ * or an end that came first keeps its own reason. With no reason, only wait for the end that is already coming. The caller never goes on.
+ */
+export const endFlow = (reason?: Defect): Effect.Effect<never> =>
+  Effect.flatMap(EndOwner, (end) => abandon(end?.(reason) ?? Effect.void));
 
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
 export { isShared, Starting } from "./internal/facts.ts";

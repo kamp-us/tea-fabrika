@@ -101,6 +101,8 @@ export interface Registrations {
     request: string,
     place: Place,
   ) => Effect.Effect<boolean, unknown>;
+  /** Whether this start is over, or its end is decided: a stop, a kill or its closing is saved. */
+  readonly ending: (start: Starting) => Effect.Effect<boolean, unknown>;
   readonly close: (start: Starting) => Effect.Effect<void, unknown>;
   readonly finish: (
     start: Starting,
