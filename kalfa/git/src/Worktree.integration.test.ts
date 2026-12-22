@@ -729,6 +729,11 @@ git update-ref refs/heads/work "$(git commit-tree "$T" -p HEAD -m odd)"`,
             "refused text",
           ],
           [
+            "a new executable before a path in the way",
+            `rm -r d; echo 1 > d; echo 1 > x; chmod +x x; ${TWO}`,
+            "refused mode",
+          ],
+          [
             "an executable before a path in the way",
             `rm -r d; echo 1 > d; rm run; ${TWO}`,
             "refused mode",
