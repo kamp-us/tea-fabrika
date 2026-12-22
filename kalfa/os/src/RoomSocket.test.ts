@@ -416,6 +416,49 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "RP13 the receiver's own catch-up never turns away a post that is on its way",
+  { ...draws, lost: Arbitrary.schema(Schema.Boolean) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { A, command, connect, link, posted } = yield* laptop(draw);
+      let caughtUp = 0;
+      connect({
+        _tag: "live",
+        link: {
+          ...link,
+          exchange: (op) =>
+            op._tag === "post"
+              ? Effect.gen(function* () {
+                  // The post is saved here and has not left yet.
+                  yield* A.sync(link);
+                  caughtUp++;
+                  if (draw.lost) return yield* failed("temporary")();
+                  return yield* link.exchange(op);
+                })
+              : link.exchange(op),
+        },
+      });
+      const s = yield* command();
+      yield* s.see("> ");
+      yield* s.send(type("#word" + draw.id), enter);
+      if (draw.lost) {
+        // Once nobody is sending it, catch-up closes the attempt. It never sends the words.
+        yield* Effect.repeat(Effect.yieldNow, { until: () => caughtUp > 0 });
+        yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+        yield* A.sync(link);
+        expect(yield* posted).toEqual([]);
+        yield* TestClock.adjust("10 seconds");
+        yield* s.see("Message not posted.");
+      } else {
+        yield* s.see("#  word" + draw.id);
+        expect(yield* posted).toEqual(["word" + draw.id]);
+      }
+      expect(caughtUp).toBe(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "RP11 a command from another build is turned away before it reads a key",
   {
     ...draws,
