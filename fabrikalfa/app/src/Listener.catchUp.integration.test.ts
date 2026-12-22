@@ -11,8 +11,7 @@ import { Setting } from "@kalfa/config";
 import { Revision } from "@kalfa/ledger";
 import { SendDoor } from "@kalfa/os";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, FileSystem, Layer, Schema, type Scope, Stream } from "effect";
+import { Effect, FileSystem, Layer, Schema, type Scope, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -22,9 +21,6 @@ import type * as Project from "./Listener.project.test-support.ts";
 import type { Kind } from "./Listener.test-support.ts";
 
 const load = createRequire(import.meta.url);
-const { pick, SEED }: typeof import("./Listener.test-support.ts") = load(
-  "./Listener.test-support.ts",
-);
 const { scene, until, values }: typeof Project = load("./Listener.project.test-support.ts");
 const { changing, inboxOf, receiving }: typeof Support = load(
   "./Listener.deliveries.test-support.ts",
@@ -45,9 +41,6 @@ beforeAll(async () => {
     ),
   );
 });
-
-// Each case is seconds of a real project host: a failure is shown nearly as drawn, well within the time limit.
-const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 4 }), seed: SEED, maxShrinks: 1 } };
 
 /** One law's project and its GitHub, on a file of its own, on the live clock. */
 const lab = <A, E>(

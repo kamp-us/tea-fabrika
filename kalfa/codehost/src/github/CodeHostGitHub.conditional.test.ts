@@ -5,7 +5,6 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubLive from "@kalfa/github/live";
 import * as GitHubSettings from "@kalfa/github/Settings";
-import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Duration,
@@ -327,5 +326,5 @@ it.effect.prop(
         }).pipe(Effect.provide(live(standIn(world, row, pages, weak, host), source)));
       }
     }),
-  { arbitrary: { runs: runsFor({ fast: 30, full: 100 }), seed: SEED } },
+  { arbitrary: { runs: 100, seed: SEED } },
 );

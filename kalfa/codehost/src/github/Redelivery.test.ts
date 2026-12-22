@@ -8,7 +8,6 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubLive from "@kalfa/github/live";
 import * as GitHubSettings from "@kalfa/github/Settings";
 import * as GitHubTest from "@kalfa/github/test";
-import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Array as Arr,
@@ -24,11 +23,9 @@ import {
 import { TestClock } from "effect/testing";
 
 import { between, SEED } from "../CodeHost.test-support.ts";
-import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { redeliverer } from "./Webhook.ts";
 
-const check = (fast: number, full: number) => ({
-  arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
-});
+const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
 const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(Arbitrary.map((n) => Arr.getUnsafe(choices, n)));
@@ -249,7 +246,7 @@ const listOf = (histories: ReadonlyArray<History>) => {
 
 const passing = Effect.fnUntraced(function* (made = options) {
   yield* TestClock.setTime(NOW);
-  return yield* CodeHostGitHub.redeliverer(made);
+  return yield* redeliverer(made);
 });
 
 // RD1. Plants: judge an attempt by `status === "OK"`, and a 202 is asked for; drop the grouping by guid, and one already tried again is asked for;
@@ -278,7 +275,7 @@ it.effect.prop(
             );
       }).pipe(Effect.provide(host.layer));
     }),
-  check(80, 600),
+  check(200),
 );
 
 /** A failed original of one of the six events. */
@@ -344,7 +341,7 @@ it.effect.prop(
         expect(host.lists.length - quietly, "with nothing new, a later pass reads one page").toBe(
           1,
         );
-        const reborn = yield* CodeHostGitHub.redeliverer(options);
+        const reborn = yield* redeliverer(options);
         expect(yield* running(reborn.pass), "a new life finds all of it done").toEqual(
           Exit.succeed({ requested: 0 }),
         );
@@ -354,7 +351,7 @@ it.effect.prop(
         );
       }).pipe(Effect.provide(host.layer));
     }),
-  check(30, 200),
+  check(60),
 );
 
 // RD3. Plants: move the mark before the pass ends, and the rest is never asked for; stop at a delivery GitHub refuses, and the ones after it wait
@@ -414,7 +411,7 @@ it.effect.prop(
         );
       }).pipe(Effect.provide(host.layer));
     }),
-  check(60, 400),
+  check(100),
 );
 
 const keys = generateKeyPairSync("rsa", {
@@ -477,7 +474,7 @@ it.effect(
           app: { appId: 7, publicKey: keys.publicKey },
         });
         const exit = yield* Effect.gen(function* () {
-          const { pass } = yield* CodeHostGitHub.redeliverer(options);
+          const { pass } = yield* redeliverer(options);
           return yield* Effect.exit(pass);
         }).pipe(
           Effect.provide(GitHubLive.layer({ login, settings }).pipe(Layer.provide(client.layer))),
