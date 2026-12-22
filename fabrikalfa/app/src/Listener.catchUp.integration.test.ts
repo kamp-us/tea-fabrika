@@ -70,7 +70,7 @@ const FORTY_ONE = "reviews" satisfies Kind;
 const FORTY_TWO = "checks" satisfies Kind;
 
 const Death = { call: 0 };
-/** A host whose listener dies in the step of its next `Death.call` deliveries, before that step did anything. */
+/** A host whose check of a delivery dies, and the listener's step with it, for the next `Death.call` deliveries, before that step did anything. */
 const dying: Checking = {
   read: Effect.void,
   call: (check) =>
@@ -388,7 +388,7 @@ const LIVES = 4;
 // RC5. Plants: ask each open read again on every new life, and the queued messages add up; send on every fact about the process and not only a
 // new life, and there are more passes than lives; make the redeliverer anew for each pass, and a later pass walks the whole window.
 it.effect(
-  "RC5 scenario: a listener that crashes in a loop, supervised with four restarts: the messages of three lives that wait together ask at most two reads of each watch and a pass per life at most, each short, and every watch is read after the last life began; once the policy gives up nothing more is read or asked, and no reopen starts it again",
+  "RC5 scenario: a listener that crashes in a loop, supervised with four restarts: the messages of three lives that wait together ask at most two reads of each watch and a pass per life at most, each short, and every watch is read after the last life began; once the policy gives up nothing more is read or asked while the host is open; the trouble was the host's, so the next open starts the listener once more, and it reads every watch again",
   () =>
     lab(
       (f, github) =>
@@ -473,11 +473,14 @@ it.effect(
           const passes = github.passes.length;
           const { app } = yield* opened(f, github, listener);
           yield* Effect.sleep("2 seconds");
-          expect((yield* livesOf(app, listener)).length, "a reopen starts nothing").toBe(
-            LIVES + HELD.restarts,
+          expect((yield* livesOf(app, listener)).length, "the reopen starts it once").toBe(
+            LIVES + HELD.restarts + 1,
           );
-          expect([...readsOf(app, w41), ...readsOf(app, w42)], "and reads nothing").toEqual([]);
-          expect(github.passes.length).toBe(passes);
+          for (const watch of [w41, w42])
+            expect([1, 2], "and it reads each watch").toContain(readsOf(app, watch).length);
+          const more = github.passes.length - passes;
+          expect(more, "and asks for a pass").toBeGreaterThan(0);
+          expect(more, "one per life that waited at most").toBeLessThanOrEqual(HELD.restarts + 1);
         }),
       HELD,
     ),

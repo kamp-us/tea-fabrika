@@ -15,6 +15,14 @@ const name = Process.Name.make("relay");
 const passing = (times: number) =>
   Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), Effect.yieldNow), { times });
 
+/** Waits for what other fibers do, on a slow machine too: the check that follows fails when it never comes. */
+const reached = Effect.fnUntraced(function* <E, R>(is: Effect.Effect<boolean, E, R>) {
+  for (let n = 0; n < 2_000 && !(yield* is); n += 1) {
+    yield* TestClock.adjust("1 second");
+    yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+  }
+});
+
 /** A program that passes each number on to the lab's process, in a project of its own lives. */
 const relaying = Effect.fnUntraced(function* (draw: { id: number; word: number; order: boolean }) {
   const target = Process.Name.make("t" + draw.id);
@@ -91,7 +99,7 @@ for (const reason of ["unavailable", "denied", "unauthenticated", "invalid"] as 
         );
         expect(yield* f.facts).toEqual(["starting", "started"]);
         yield* f.life(
-          () => passing(20),
+          () => Effect.andThen(reached(Effect.sync(() => sent > 0)), passing(20)),
           () => Effect.sync(() => void (sent += 1)),
         );
         expect(sent).toBe(1);
@@ -134,13 +142,22 @@ for (const where of ["chooses the program", "records the start"] as const)
           Effect.gen(function* () {
             const host = yield* f.memory(Effect.succeed(true), source);
             yield* (yield* host.prompt()).line(f.first, f.key);
+            yield* reached(Effect.sync(() => met > 0));
             yield* passing(60);
           }),
         );
         expect(met).toBeGreaterThan(0);
         expect(yield* flow).not.toContain("ended");
         down = false;
-        yield* Effect.scoped(Effect.andThen(f.memory(), passing(60)));
+        const before = (yield* flow).length;
+        yield* Effect.scoped(
+          Effect.andThen(
+            f.memory(),
+            reached(
+              Effect.map(flow, (types) => types.at(-1) === "started" && types.length > before),
+            ),
+          ),
+        );
         expect(yield* flow).not.toContain("ended");
         expect((yield* flow).at(-1)).toBe("started");
       }).pipe(Effect.scoped),
