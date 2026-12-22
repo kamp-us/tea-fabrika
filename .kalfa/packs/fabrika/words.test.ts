@@ -81,7 +81,8 @@ const known = {
   reopen_criterion: ["Request changed", "No local ticket", "Ticket or criterion changed"],
   reserve: ["Request refused"],
   verify_landing: [
-    "Request refused",
+    "No local ticket",
+    "Ticket or criterion changed",
     "This commit is not a verified merge",
     "This merge is not from work on this ticket",
     "The criterion changed after this work was pushed. Open a new change for it.",
