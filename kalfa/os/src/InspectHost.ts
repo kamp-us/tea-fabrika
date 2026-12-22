@@ -1,6 +1,6 @@
 import type { ProjectId } from "@kalfa/identity";
 import type { Ledger, Transaction } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result } from "effect";
 
