@@ -248,6 +248,12 @@
       "imports": []
     },
     {
+      "name": "kalfa-container",
+      "layer": 0,
+      "paths": ["kalfa/container/src"],
+      "imports": []
+    },
+    {
       "name": "kalfa-markdown",
       "layer": 0,
       "paths": ["kalfa/markdown/src"],
@@ -265,6 +271,7 @@
     "kalfa/cli/src",
     "kalfa/codehost/src",
     "kalfa/config/src",
+    "kalfa/container/src",
     "kalfa/diagnostics/src",
     "kalfa/git/src",
     "kalfa/github/src",
