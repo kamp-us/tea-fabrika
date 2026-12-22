@@ -63,19 +63,21 @@ export function starterOf(
   { project, computer }: Pick<Host, "project" | "computer">,
   to: { readonly name: Member["name"]; readonly room: string },
 ) {
-  const { holder, claimed } = registration(tx, to.name);
+  const { holder, claimed, starts, effective } = registration(tx, to.name);
   const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(to.name))).find(
     (r) => r.position === claimed,
   );
-  if (!row || !Equal.equals(row.body, holder) || !holder?.parent?.id)
+  // A switch chose another version since. The row keeps the first one.
+  const first = starts.find((start) => start.position === claimed)?.start;
+  if (!row || !first || !Equal.equals(row.body, first) || !Equal.equals(effective(first), holder))
     throw new Error("missing start");
-  const { id, parent } = holder;
+  const { id, parent } = first;
   const name = roomName(to.room);
-  if (parent.process === name)
+  if (parent?.process === name)
     return Result.getOrThrow(
       roomStarter(tx, { name, id: parent.id!, room: to.room, computer }, { name: to.name, id }),
     );
-  return startedByFile(holder, row.metadata.identity, project)
+  return startedByFile(first, row.metadata.identity, project)
     ? undefined
     : Option.getOrThrow(stamp(row.metadata.identity)).senders[0];
 }
@@ -106,7 +108,7 @@ export function inspect(
   const readers = readersOf(host.senders);
   const { gate, view, grants } = state;
   if (Result.isFailure(gate.check(to.room, "read"))) return "denied";
-  const { holder, life, claimed } = registration(tx, to.name, to.id);
+  const { holder, life, claimed, starts, effective } = registration(tx, to.name, to.id);
   if (
     !holder ||
     holder.id !== to.id ||

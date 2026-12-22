@@ -853,6 +853,57 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "U7 a room with no undecided input still requires its saved interpreter",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const flow = {
+        version: version(draw.id + 1),
+        program: Program.supervise(Program.make("/bin/flow").pipe(Program.inputs(Input, decide)), {
+          restart: Schedule.recurs(1),
+        }),
+      };
+      const f = yield* setup(draw, Effect.void, flow);
+      const to = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* f.memory();
+          expect((yield* host.exec(f.first))._tag).toBe("accepted");
+          const [line] = yield* host.run(host.p.find());
+          const decision = yield* Effect.repeat(host.run(host.p.step(line!.send)), {
+            until: (value) => !!value,
+          });
+          expect(decision?.result._tag).toBe("started");
+          return line!.to;
+        }),
+      );
+      f.installed.flow = { ...flow, version: version(draw.id + 2) };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const waiting = yield* f.memory();
+          expect(yield* waiting.rooms.availability()).toMatchObject({
+            _tag: "waiting",
+            missing: expect.arrayContaining([
+              {
+                id: to.id,
+                process: to.name,
+                version: flow.version,
+                registration: "/bin/flow",
+                path: [],
+              },
+            ]),
+          });
+          expect(yield* waiting.registry.whereis(to.name)).toEqual(Option.none());
+        }),
+      );
+      f.installed.flow = flow;
+      const resumed = yield* f.memory();
+      expect(Option.getOrThrow(yield* resumed.registry.whereis(to.name)).id).toBe(to.id);
+      expect(f.starts).toEqual([draw.id]);
+    }),
+  depth,
+);
+
+it.effect.prop(
   "F16 an unavailable version can finish while its runner remains open",
   draws,
   (draw) =>

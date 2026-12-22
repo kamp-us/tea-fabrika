@@ -1243,6 +1243,9 @@ importers:
       fast-sha256:
         specifier: 'catalog:'
         version: 1.3.0
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.161.0
       selfsigned:
         specifier: 'catalog:'
         version: 5.5.0

@@ -97,7 +97,7 @@ export const Launch = Schema.Struct({
     }),
   ),
   borrowed: BorrowedList,
-  /** The roles whose program the start line's `with` chose over the project's. Their operations were checked at the start. */
+  /** The roles whose program the start line's `with` chose, also when it is the project's. Their operations were checked at the start. */
   chosen: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 });
 /** A runner's wait for a provider to come back, and what is left of an earlier one. */
