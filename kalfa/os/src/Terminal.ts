@@ -409,15 +409,18 @@ export const inTerminal = Effect.fnUntraced(function* (
     function* (state: Membership) {
       if (!followJobs) return;
       for (;;) {
-        const { rows, after, more } = yield* followJobs(place);
+        const { rows, after, more } = yield* serial(followJobs(place));
         for (const row of rows)
           jobs.push({
             row,
             peer: !place.history && row.job.starter !== pin.readers[0].id,
             ...(state._tag === "joined" ? { join: state.join } : {}),
           });
+        const opened = place.after?.through !== after.through;
         place = { ...place, after };
-        if (more) continue;
+        // The history is whole once a reply opens no job. What a busy job says after that must not hold back the posts.
+        if (more && opened && place.history) continue;
+        if (more) yield* Queue.offer(refresh, undefined);
         const { history: _, ...live } = place;
         place = live;
         return;
@@ -452,7 +455,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       covered = zero;
       place = { follow: followId(), history: true };
     }
-    yield* serial(pullJobs(current.state));
+    yield* pullJobs(current.state);
     // Kept until every page is shown, so a stale page can be read again.
     const ready = jobs.toSorted((a, b) => a.row.position - b.row.position);
     const final: Row[] = [];

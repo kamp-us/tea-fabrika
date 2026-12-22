@@ -78,6 +78,8 @@ type Seen =
       readonly picture?: Picture;
       readonly end?: Entry;
     }
+  /** Access was checked, and nothing was saved since the last place. */
+  | { readonly _tag: "quiet" }
   /** Access was checked, and the steps cannot be read right now. */
   | { readonly _tag: "later" };
 
@@ -221,6 +223,8 @@ function observe(
           return { _tag: "seen", reply: snapshot, ...(end ? { end } : {}) };
         }
         const { data, boundary, previous, drained } = snapshot;
+        // That one transaction checked access and found the same places. There is no history to read again.
+        if (whole && !drained && boundary === previous) return { _tag: "quiet" };
         const projected = yield* project(data.sources, boundary, previous).pipe(
           Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
           Effect.result,
@@ -260,8 +264,8 @@ export function followOn(
   const run = observe(ledger, computer, senders, follower, executable, watcher, false);
   return Effect.fnUntraced(function* (input: Request) {
     const seen = yield* run(input);
-    // Only a whole follow answers later.
-    if (seen._tag === "later") return yield* failure("unavailable");
+    // Only a whole follow answers quiet or later.
+    if (seen._tag !== "seen") return yield* failure("unavailable");
     return seen.reply;
   });
 }

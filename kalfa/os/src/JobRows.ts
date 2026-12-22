@@ -50,8 +50,8 @@ export const JobReply = Schema.Struct({
 });
 export type JobReply = typeof JobReply.Type;
 
-/** New jobs one reply may open, so a room with a long history answers before the connection gives up. */
-const jobsPerReply = 16;
+/** Jobs with news in one reply, so a busy room or a long history answers before the connection gives up. */
+const jobsPerReply = 8;
 const missing =
   "Some of this job's steps are missing from the project's record. Later steps are not shown.";
 const { ended } = ProcessLedger.Event.guards;
@@ -154,16 +154,25 @@ export function jobRows(
           }),
         )
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      // New jobs first, since there is an end to them. Then the jobs that had to wait for the last reply, so a busy
+      // job never holds back the others.
       const known = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
+      const turn = new Map([...known.keys()].map((target, i) => [target, i]));
+      started.sort((a, b) => (turn.get(a.to.id) ?? -1) - (turn.get(b.to.id) ?? -1));
       let through = query.after?.through ?? Position.make(0);
-      let opened = 0;
+      let told = 0;
       const found: JobRow[] = [];
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
+      const waiting: typeof jobs = [];
       for (const { to, starter, position } of started) {
         const { id: target, name } = to;
         const isNew = !known.has(target);
-        if (isNew && (position <= through || opened === jobsPerReply)) continue;
         const after = known.get(target);
+        if (isNew && position <= through) continue;
+        if (told === jobsPerReply) {
+          if (!isNew) waiting.push({ target, ...(after ? { after } : {}) });
+          continue;
+        }
         const id = Program.DeliveryId.make(yield* digest(["job", query.follow, target]));
         const answer = yield* Effect.result(
           follow(after ? { _tag: "next", id, target, after } : { _tag: "open", id, target, name }),
@@ -174,15 +183,13 @@ export function jobRows(
           if (after && answer.failure.reason === "unavailable") jobs.push({ target, after });
           continue;
         }
-        if (isNew) {
-          opened++;
-          through = position;
-        }
+        if (isNew) through = position;
         const seen = answer.success;
-        if (seen._tag === "later") {
+        if (seen._tag !== "seen") {
           jobs.push({ target, ...(after ? { after } : {}) });
           continue;
         }
+        told++;
         const { reply, picture, end } = seen;
         const lines: Line[] = [];
         let label: string;
@@ -215,9 +222,9 @@ export function jobRows(
       }
       return {
         rows: found.sort((a, b) => a.position - b.position),
-        after: { through, jobs },
+        after: { through, jobs: [...waiting, ...jobs] },
         // Only shown jobs count. What is left could be hidden.
-        more: opened === jobsPerReply,
+        more: told === jobsPerReply,
       };
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
