@@ -214,14 +214,22 @@ it.effect.prop(
   {
     ...draws,
     second: Arbitrary.schema(
-      Schema.UndefinedOr(Schema.Struct({ bind: Schema.Literals(binds), supplied: Schema.Boolean })),
+      Schema.UndefinedOr(
+        Schema.Struct({ shift: Schema.Literals([0, 1, 2, 3, 4]), same: Schema.Boolean }),
+      ),
     ),
-    namesake: Arbitrary.schema(Schema.Boolean),
+    beside: Arbitrary.schema(Schema.Boolean),
   },
-  Effect.fnUntraced(function* ({ second, namesake, ...draw }) {
-    for (const bind of binds)
+  Effect.fnUntraced(function* ({ second: other, beside, ...draw }) {
+    for (const [index, bind] of binds.entries())
       for (const supplied of [true, false])
         yield* Effect.gen(function* () {
+          // A second need meets every row too, so each one is tried beside a line with the role's own name.
+          const second = other && {
+            bind: binds[(index + other.shift) % binds.length]!,
+            supplied: supplied === other.same,
+          };
+          const namesake = beside || !!second?.supplied;
           const wanted = [
             { ...needs[0], bind, supplied },
             ...(second ? [{ ...needs[1], ...second }] : []),
