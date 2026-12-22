@@ -2,13 +2,15 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Effect, Fiber, Result, Schema } from "effect";
+import { Arbitrary, Context, Effect, Fiber, Result, Schema } from "effect";
 
 import { PaidTurns } from "./index.ts";
 import { ids, lab, draws, type Lab, uuid } from "./PaidTurns.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
+import { service } from "./ServiceChange.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
 
 const yes = { _tag: "yes" };
 const no = (why: string) => ({ _tag: "no", why });
@@ -606,32 +608,50 @@ it.effect.prop(
 );
 
 // After a lost connection the computer may say null first and the amount a moment later. A null can also be the last word,
-// so nothing holds for it. Plant: count only the first report of a turn.
+// so nothing holds for it. Plants: count only the first report of a turn; take a missing cost for a zero.
 it.effect.prop(
-  "B8 an amount that comes after a missing one spends the budget at once, so at most one more turn starts before it",
-  { ...draws, cents, asked: Schema.Boolean, over: Schema.Boolean },
+  "B8 turns go on, one at a time, while an earlier amount is missing and shown as missing, and none starts once it is there and spends the budget",
+  {
+    ...draws,
+    cents,
+    ended: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
+    running: Schema.Boolean,
+    over: Schema.Boolean,
+  },
   (draw) =>
     Effect.gen(function* () {
       const f = yield* lab(draw);
       f.work.budget = draw.cents / 100;
       const amount = draw.cents / 100 + (draw.over ? 1 : 0);
+      const facts = f.on(f.turns.facts(f.job.id));
       const first = yield* f.run(null);
-      const between = yield* f.ask();
-      expect(yield* f.admit(between)).toEqual(yes);
-      expect((yield* f.rows).at(-1)?.body).toMatchObject({
-        evidence: { spend: { known: 0, missing: 1 } },
-      });
+      for (let missing = 1; missing <= draw.ended; missing++) {
+        expect(yield* facts).toMatchObject({ known: 0, missing });
+        yield* f.run(null);
+      }
+      const missing = 1 + draw.ended;
+      expect(yield* facts).toMatchObject({ known: 0, missing });
+      const last = yield* f.ask();
       const after = yield* f.ask();
-      if (draw.asked) expect(yield* f.admit(after)).toMatchObject(wait("running"));
+      if (draw.running) {
+        expect(yield* f.admit(last)).toEqual(yes);
+        expect(yield* f.admit(after)).toMatchObject(wait("running"));
+      }
       yield* f.cost(first, amount, 1);
-      // The one let through goes on under its yes. It costs something nobody knows.
-      expect(yield* f.admit(between)).toEqual(yes);
-      yield* f.end(between);
-      yield* f.cost(between, null);
-      expect(yield* f.admit(after)).toMatchObject(wait("spent"));
-      expect(yield* f.on(f.turns.facts(f.job.id))).toMatchObject({ known: amount, missing: 1 });
-      const started = (yield* f.rows).filter(({ type }) => type === "yes");
-      expect(started).toHaveLength(2);
+      if (draw.running) {
+        // The one let through goes on under its yes.
+        expect(yield* f.admit(last)).toEqual(yes);
+        yield* f.end(last);
+        yield* f.cost(last, null);
+      }
+      const left = draw.ended + (draw.running ? 1 : 0);
+      const held = yield* f.admit(after);
+      expect(held).toMatchObject(wait("spent"));
+      const line = held._tag === "wait" ? held.line : "";
+      const said = left === 1 ? "1 more turn" : left + " more turns";
+      if (left) expect(line).toContain(said + " reported no cost in dollars.");
+      else expect(line).not.toContain("no cost");
+      expect(yield* facts).toMatchObject({ known: amount, missing: left });
       yield* f.raise(amount + 1, (yield* f.amounts)[0]!.id);
       expect(yield* f.admit(after)).toEqual(yes);
     }),
@@ -925,4 +945,51 @@ it.effect("a row nobody can read answers nothing, rather than losing a cost", ()
       Result.isFailure(yield* Effect.result(f.on(f.turns.ask(f.binding(), f.request(uuid()))))),
     ).toBe(true);
   }),
+);
+
+// Plant: look for a start row that equals what runs now.
+it.effect.prop(
+  "a service of the start file asks for paid turns from the same budget after it changes its version",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* service(draw.id, draw.order);
+      const p = yield* f.open();
+      const { change } = yield* f.start(p);
+      const { people, ledger } = f;
+      const { project, place } = f.host.computer;
+      const turns = PaidTurns.make(
+        { project, computer: place, root: f.root },
+        { current: () => Result.fail("unused"), budget: () => Result.succeed(30) },
+      );
+      const { runner } = yield* stamped(Context.make(Ledger, ledger), [people.host]);
+      const agent = yield* people.summon;
+      const ask = (version: string) =>
+        turns
+          .ask(
+            {
+              project,
+              computer: place,
+              room: "etc",
+              senders: [people.guest],
+              name: change.name,
+              id: change.id,
+              program: change.registration,
+              version,
+              request: EntryId.make("send-" + version),
+            },
+            { reference: uuid(), agent, work: "w", reservation: 1, about: "a" },
+          )
+          .pipe(Effect.provideService(Ledger, runner));
+      yield* ask(change.from);
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+      yield* ask(change.to);
+      const saved = (yield* read(ledger, "os/turns")).map(({ body }) => body);
+      const same = { job: change.id, budget: { key: change.id } };
+      expect(saved).toMatchObject([
+        { ...same, step: { version: change.from } },
+        { ...same, step: { version: change.to } },
+      ]);
+    }),
+  depth,
 );

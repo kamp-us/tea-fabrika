@@ -160,16 +160,24 @@ function ownerOf(tx: Transaction, { root, computer }: Scope, step: Pick<Binding,
   for (;;) {
     if (seen.has(current.id)) throw new Error("cyclic process owner");
     seen.add(current.id);
-    const { holder } = registration(tx, current);
+    const { holder, claimed, starts, effective } = registration(tx, current);
     const parent = holder?.parent;
     if (!holder || holder.id !== current.id || holder.place !== computer || !parent?.id)
       throw new Error("missing process owner");
     const above = { name: Process.Name.make(parent.process), id: parent.id };
     if (above.id === root) {
       const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(current.name))).find(
-        ({ type, body }) => type === "starting" && Equal.equals(body, holder),
+        ({ position }) => position === claimed,
       );
-      if (!row) throw new Error("missing start");
+      // A service may run a newer version since. Its row keeps the first one.
+      const first = starts.find(({ position }) => position === claimed)?.start;
+      if (
+        !row ||
+        !first ||
+        !Equal.equals(row.body, first) ||
+        !Equal.equals(effective(first), holder)
+      )
+        throw new Error("missing start");
       if (projectOf(row.metadata)._tag === "Some") return { job: current.id, person: null };
       const chain = stamp(row.metadata.identity);
       if (chain._tag === "None") throw new Error("missing starter");
