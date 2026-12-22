@@ -66,8 +66,8 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
     .tasks.filter((each) => each.command !== NONE)
     .map((each) => each.taskId);
 
-  // These two are the only commands that plan, so the checks below miss none.
-  expect(workflow.match(/turbo run .*--dry=json/g), "the planning commands").toHaveLength(2);
+  // Every plan goes through split.ts, however turbo is called, so the two read below are all of them.
+  expect(workflow.match(/split\.ts --dry/g), "the plans").toHaveLength(2);
 
   // The `fast-times` label lists every task; every other run, only those the change reaches.
   expect(labeled.split(" "), "the labeled command").not.toContain("--affected");
