@@ -3,12 +3,29 @@ import { Context, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect"
 import { Digest, SecureRandom } from "effect/crypto";
 
 import { fault } from "./internal/location.ts";
-import { read } from "./internal/read.ts";
+import { answerLine, read } from "./internal/read.ts";
 import { Fault, Line, Range } from "./Syntax.ts";
 
-const Submission = Schema.Struct({ source: Schema.String });
+const Submission = Schema.Struct({
+  source: Schema.String,
+  question: Schema.optionalKey(Schema.NonEmptyString),
+});
 const Choice = Schema.Struct({ name: Schema.String, room: Schema.String, origin: Range });
 const Choices = Schema.Array(Choice);
+const Question = Schema.Struct({
+  id: Schema.NonEmptyString,
+  line: Schema.NonEmptyString,
+  details: Schema.NonEmptyArray(Schema.NonEmptyString),
+});
+const Receipt = {
+  actor: Schema.optionalKey(Schema.NonEmptyString),
+  risks: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  entry: Schema.NonEmptyString,
+  position: Schema.Int,
+  revision: Schema.Int,
+  action: Schema.Literals(["stop", "kill"]),
+  name: Schema.NonEmptyString,
+};
 const Reply = Schema.TaggedUnion({
   local: {},
   accepted: {
@@ -18,13 +35,15 @@ const Reply = Schema.TaggedUnion({
     position: Schema.Int,
   },
   refused: { fault: Fault },
-  confirmationRequired: {},
+  confirmationRequired: { question: Schema.optionalKey(Question) },
+  ending: Receipt,
+  ended: Receipt,
   pending: {},
 });
 export type Reply = typeof Reply.Type;
 const Ref = Schema.Struct({
   id: Program.DeliveryId,
-  source: Schema.String,
+  ...Submission.fields,
   post: Schema.optionalKey(Schema.Literal(true)),
 });
 const Request = Schema.Struct({
@@ -133,7 +152,10 @@ const fabsh = Program.make("fabsh").pipe(
     const resume =
       plan._tag === "dispatch"
         ? plan
-        : plan._tag === "pending"
+        : plan._tag === "pending" ||
+            plan._tag === "ending" ||
+            plan._tag === "ended" ||
+            (plan._tag === "confirmationRequired" && !!plan.question)
           ? Retry.cases.prepare.make({ choices: before })
           : undefined;
     yield* last.set({
@@ -181,9 +203,11 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     Effect.provide(Journal.layerMemory),
     Effect.forkScoped,
   );
+  const offers = new Map<string, string>();
   const attempts = new Map<
     Program.DeliveryId,
     {
+      question: string | undefined;
       post: boolean;
       source: string;
       id: Program.DeliveryId;
@@ -207,7 +231,13 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
         ).pipe(Effect.provide(Digest.layerWebCrypto), Effect.orDie)
       : source;
     const prior = key === undefined ? undefined : attempts.get(key);
-    if ((prior && prior.source !== reference) || (prior && prior.post !== posting))
+    const line = answerLine(parsed);
+    const question = prior ? prior.question : (decoded.value.question ?? offers.get(line));
+    if (
+      (decoded.value.question && prior && question !== decoded.value.question) ||
+      (prior && prior.source !== reference) ||
+      (prior && prior.post !== posting)
+    )
       return refused(
         fault("conflict", "This request already has another line.", {
           start: 0,
@@ -223,7 +253,8 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
     const answer = yield* Deferred.make<typeof Answer.Type>();
     const id = prior?.id ?? fresh();
     const delivery = fresh();
-    if (key !== undefined) attempts.set(key, { post: posting, source: reference, id, answer });
+    if (key !== undefined)
+      attempts.set(key, { question, post: posting, source: reference, id, answer });
     waiting.set(delivery, answer);
     if (posting && !prior) live.set(id, post.text);
     yield* Queue.offer(
@@ -233,12 +264,23 @@ export const openPrompt = Effect.fn("fabsh.openPrompt")(function* (
           ...(posting ? { source: "", post: true as const } : { source }),
           entry,
           id,
+          ...(question ? { question } : {}),
           ...(saved?.retry ? { retry: saved.retry } : {}),
         },
         { id: delivery },
       ),
     );
-    return (yield* wait(answer).pipe(Effect.ensuring(Effect.sync(() => live.delete(id))))).reply;
+    const { reply } = yield* wait(answer).pipe(Effect.ensuring(Effect.sync(() => live.delete(id))));
+    if (reply._tag === "confirmationRequired" && reply.question)
+      offers.set(answerLine(read(reply.question.line, entry)), reply.question.id);
+    else if (
+      question &&
+      reply._tag !== "pending" &&
+      !(reply._tag === "refused" && reply.fault.code === "offline") &&
+      offers.get(line) === question
+    )
+      offers.delete(line);
+    return reply;
   });
   // The caller's retry key is prompt-local. The room knows the post's own id.
   const postId = (key: Program.DeliveryId) => {

@@ -1,12 +1,5 @@
 import { expectTypeOf, it } from "@effect/vitest";
-import type {
-  AdmissionRefused,
-  Failure,
-  IdReused,
-  Ledger,
-  RemoteLedger,
-  TooBig,
-} from "@kalfa/ledger";
+import type { AdmissionRefused, Failure, IdReused, Ledger, TooBig } from "@kalfa/ledger";
 import type { Effect, Scope, Stream } from "effect";
 
 import type {
@@ -23,13 +16,7 @@ import type {
   UnknownHarness,
   Update,
 } from "./index.ts";
-import type {
-  AgentsRefused,
-  AgentsUnavailable,
-  makeHistory,
-  readProject,
-  UnknownTurn,
-} from "./ledger.ts";
+import type { AgentsRefused, AgentsUnavailable, makeHistory, UnknownTurn } from "./ledger.ts";
 
 it("type: H9 only the local adapter requires a transaction and no call leaks Ledger errors", () => {
   type Local = ReturnType<typeof makeHistory>;
@@ -39,9 +26,6 @@ it("type: H9 only the local adapter requires a transaction and no call leaks Led
   type Setup = SignedOut | NotOffered | HarnessFailed | AgentsUnavailable | NoSession;
   expectTypeOf<Parameters<typeof makeHistory>[0]>().toEqualTypeOf<Ledger["Service"]>();
   expectTypeOf<Effect.Services<Local>>().toEqualTypeOf<Agents | Scope.Scope>();
-  expectTypeOf<Parameters<typeof readProject>[0]>().toEqualTypeOf<RemoteLedger["Service"]>();
-  expectTypeOf<Effect.Services<ReturnType<typeof readProject>>>().toBeNever();
-  expectTypeOf<Effect.Error<ReturnType<typeof readProject>>>().toEqualTypeOf<AgentsUnavailable>();
   expectTypeOf<ReturnType<History["open"]>>().toEqualTypeOf<
     Effect.Effect<Session, Setup | AgentsRefused | UnknownHarness>
   >();

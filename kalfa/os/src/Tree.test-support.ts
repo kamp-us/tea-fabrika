@@ -80,6 +80,7 @@ const treeFixture = Effect.fnUntraced(function* (
       ),
     ),
   );
+  inputs.install(ledger);
   const members = yield* Membership.make.pipe(
     Effect.provide(Identity.layer),
     Effect.provideService(RemoteLedger, ledger),

@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 
 import { expect, it } from "@effect/vitest";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import * as Memory from "@kalfa/transport/memory";
 import {
   Arbitrary,
@@ -20,12 +21,15 @@ import { TerminalCapabilities } from "effect/cli";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
+import { Woken } from "./Connection.ts";
+import { delivery } from "./node.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { failed } from "./ProjectFile.ts";
 import { type Line, prompts, share } from "./RoomPrompt.ts";
 import { answer, show, version } from "./RoomSocket.ts";
-import { network } from "./Routing.test-support.ts";
+import { network, register } from "./Routing.test-support.ts";
 import type { Operation } from "./RoutingLedger.ts";
+import { read } from "./Send.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 
@@ -45,12 +49,16 @@ const draws = {
 const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
   const net = yield* network(draw);
   const { f, a, b, A, B, open } = net;
-  const link = yield* open(a);
+  const wakes = new Set<(room?: string) => void>();
+  let heard: (tell: () => void) => void = (tell) => tell();
+  const wake = (room: string) => heard(() => wakes.forEach((tell) => tell(room)));
+  const link = yield* open(a).pipe(Effect.provideService(Woken, wake));
   const receiver = yield* Scope.make();
   yield* Effect.addFinalizer((exit) => Scope.close(receiver, exit));
   let line: Line = { _tag: "live", link };
   const run = prompts({
     line: () => line,
+    wakes,
     scope: receiver,
     name: "sample",
     retry: Duration.millis(1),
@@ -126,7 +134,7 @@ const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
       see,
       reading: () => reading,
       send: (...input: Terminal.UserInput[]) => Queue.offerAll(keys, input),
-      resize: (columns: number) => Queue.offer(sizes, { columns, rows: 6 }),
+      resize: (columns: number, rows = 6) => Queue.offer(sizes, { columns, rows }),
     };
   });
   const other = B.remote(yield* open(b)).posts;
@@ -145,8 +153,24 @@ const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
     receiver,
     answers: (socket: Socket.Socket) => answer(socket, run),
     connect: (next: Line) => (line = next),
+    wakes,
+    /** What happens to each wake on its way to the prompts. */
+    wire: (next: typeof heard) => (heard = next),
   };
 });
+type Command = Effect.Success<ReturnType<Effect.Success<ReturnType<typeof laptop>>["command"]>>;
+const joinRoom = Effect.fnUntraced(function* (s: Command) {
+  yield* s.see("> ");
+  yield* s.send(key("pageup"));
+  yield* s.see("Join for updates");
+  yield* s.send(key("j", "j"));
+  yield* s.see("Joined for updates");
+  yield* s.send(key("escape"));
+  yield* s.see("> ");
+  // Let the prompt finish what it was reading, so the next request has a new cause.
+  yield* Effect.repeat(Effect.yieldNow, { times: 500 });
+});
+const times = (s: Command, part: string) => s.output.join("").split(part).length - 1;
 
 it.effect.prop(
   "RP4 two prompts on one laptop keep their own drafts and share its one connection",
@@ -517,4 +541,254 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: depth.arbitrary.runs * 3 } },
+);
+
+// Plants: let a prompt's own exchange end with the prompt, and the connection is cut. Ask the project again with a new reference, and a
+// second exit is saved.
+it.effect.prop(
+  "RP14 a stop or kill typed in a command's prompt asks first and ends the job once, also when the tab dies with its answer on the way",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const action of ["stop", "kill"] as const)
+        for (const end of ["stays", "before", "after"] as const) {
+          const at = action + " " + end;
+          const net = yield* laptop(draw);
+          const { A, f, third, command, connect, link } = net;
+          yield* f.fact({ _tag: "released", process: f.name, id: third.to.id });
+          yield* register(net);
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          let cut = 0;
+          const hold = Effect.andThen(Deferred.succeed(held, undefined), Deferred.await(release));
+          const exchange: typeof link.exchange = (op) =>
+            op._tag !== "decideControl" || end === "stays"
+              ? link.exchange(op)
+              : (end === "before"
+                  ? Effect.andThen(hold, link.exchange(op))
+                  : Effect.tap(link.exchange(op), () => hold)
+                ).pipe(Effect.onInterrupt(() => Effect.sync(() => cut++)));
+          connect({ _tag: "live", link: { ...link, exchange } });
+          const signals = read(f.ledger, ProcessLedger.SIGNALS);
+          const s = yield* command();
+          yield* s.resize(100, 13);
+          yield* s.see("> ");
+          const line = action + " @" + f.name;
+          yield* s.send(type(line), enter);
+          yield* s.see("? Tab  " + line + " --yes");
+          expect(yield* signals, at).toHaveLength(0);
+          yield* s.send(key("tab"), enter);
+          if (end === "stays") yield* s.see("Ending @" + f.name);
+          else {
+            yield* Deferred.await(held);
+            yield* Fiber.interrupt(s.fiber);
+            yield* Fiber.interrupt(s.host);
+            expect(cut, at).toBe(0);
+            // A catch-up meets the answer that is still on its way.
+            yield* A.sync(link);
+            yield* Deferred.succeed(release, undefined);
+            const next = yield* command();
+            yield* next.see("Ending @" + f.name);
+            yield* Fiber.interrupt(next.fiber);
+          }
+          yield* A.sync(link);
+          expect(yield* signals, at).toHaveLength(1);
+          expect(yield* read(f.ledger, "os/endings"), at).toHaveLength(1);
+        }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** The requests a prompt makes on the connection, by the room each names. */
+const counted = (link: Extract<Line, { _tag: "live" }>["link"]) => {
+  const asked: { tag: string; room: string | undefined; nothing: boolean }[] = [];
+  const exchange: typeof link.exchange = (op) => {
+    const read =
+      "read" in op ? op.read : "request" in op && "read" in op.request && op.request.read;
+    asked.push({
+      tag: op._tag,
+      room: read ? read.room : "pin" in op ? op.pin.room : undefined,
+      nothing: op._tag === "page" && op.request.after === op.request.head,
+    });
+    return link.exchange(op);
+  };
+  /** The reads that found nothing new. */
+  const empty = () => asked.filter(({ nothing }) => nothing).length;
+  return { asked, empty, line: { _tag: "live", link: { ...link, exchange } } as const };
+};
+
+it.effect.prop(
+  "W1 a post shows on every joined prompt with no time passing, and the slow look is there when a wake is lost",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { command, other, wire } = yield* laptop(draw);
+      const one = yield* command();
+      const two = yield* command();
+      yield* joinRoom(one);
+      yield* joinRoom(two);
+      const read = yield* other.open("/public");
+      yield* other.submit(read, delivery("first"), "first" + draw.id);
+      for (const s of [one, two]) yield* s.see("#  first" + draw.id);
+      // The next wake is lost, and the one after comes three times.
+      wire(() => {});
+      yield* other.submit(read, delivery("second"), "second" + draw.id);
+      yield* Effect.repeat(Effect.yieldNow, { times: 500 });
+      expect(times(one, "#  second")).toBe(0);
+      yield* TestClock.adjust("10 seconds");
+      for (const s of [one, two]) yield* s.see("#  second" + draw.id);
+      wire((tell) => [1, 2, 3].forEach(tell));
+      yield* other.submit(read, delivery("third"), "third" + draw.id);
+      for (const s of [one, two]) yield* s.see("#  third" + draw.id);
+      yield* TestClock.adjust("20 seconds");
+      for (const s of [one, two])
+        for (const word of ["first", "second", "third"])
+          expect(times(s, "#  " + word), word).toBe(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "W6 a burst of posts during one read shows each post once, and at most two reads find nothing",
+  {
+    ...draws,
+    burst: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 30 }))),
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const { command, connect, link, other, wire } = yield* laptop(draw);
+      const { line, empty } = counted(link);
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let hold = false;
+      let heard = 0;
+      wire((tell) => {
+        heard++;
+        tell();
+      });
+      connect({
+        _tag: "live",
+        link: {
+          ...line.link,
+          exchange: (op) =>
+            hold && op._tag === "page"
+              ? line.link.exchange(op).pipe(
+                  Effect.tap(() => Deferred.succeed(held, undefined)),
+                  Effect.tap(() => Deferred.await(release)),
+                )
+              : line.link.exchange(op),
+        },
+      });
+      const s = yield* command();
+      yield* joinRoom(s);
+      const read = yield* other.open("/public");
+      const before = empty();
+      hold = true;
+      yield* other.submit(read, delivery("0"), "word0.");
+      yield* Deferred.await(held).pipe(
+        Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("never woke") }),
+        TestClock.withLive,
+      );
+      const asked = heard;
+      for (let i = 1; i <= draw.burst; i++) {
+        yield* other.submit(read, delivery(String(i)), "word" + i + ".");
+        yield* Effect.repeat(Effect.yieldNow, { until: () => heard >= asked + i });
+      }
+      yield* Effect.repeat(Effect.yieldNow, { times: 500 });
+      hold = false;
+      yield* Deferred.succeed(release, undefined);
+      yield* s.see("#  word" + draw.burst + ".");
+      yield* Effect.repeat(Effect.yieldNow, { times: 3000 });
+      for (let i = 0; i <= draw.burst; i++) expect(times(s, "#  word" + i + "."), "" + i).toBe(1);
+      expect(empty() - before).toBeLessThanOrEqual(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "W8 a wake reaches the tabs in its room alone, on one connection, and a closed tab hears nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, command, connect, link, links, other, wakes } = yield* laptop(draw);
+      yield* f.add("public", f.room, f.path.slice(8), "own");
+      yield* f.setup(f.room);
+      yield* f.grant(f.room, "reader");
+      const { asked, line } = counted(link);
+      connect(line);
+      const dials = links.length;
+      const near = [yield* command(f.path), yield* command(f.path)];
+      const far = yield* command();
+      for (const s of [...near, far]) yield* joinRoom(s);
+      asked.length = 0;
+      const read = yield* other.open(f.path);
+      yield* other.submit(read, delivery("near"), "near" + draw.id);
+      for (const s of near) yield* s.see("#  near" + draw.id);
+      yield* Effect.repeat(Effect.yieldNow, { times: 500 });
+      expect(new Set(asked.map(({ room }) => room))).toEqual(new Set([read.room]));
+      expect(links).toHaveLength(dials);
+      expect(wakes.size).toBe(3);
+      for (const s of [...near, far]) {
+        yield* s.send(key("d", undefined, true));
+        yield* Fiber.join(s.host);
+      }
+      expect(wakes.size).toBe(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "W9 an idle joined prompt makes the same few requests with wakes as without",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const idle = Effect.fnUntraced(function* (deaf: boolean) {
+        const { command, connect, link, wire } = yield* laptop(draw);
+        if (deaf) wire(() => {});
+        const { asked, line } = counted(link);
+        connect(line);
+        yield* joinRoom(yield* command());
+        asked.length = 0;
+        for (let i = 0; i < 6; i++) {
+          yield* TestClock.adjust("10 seconds");
+          yield* Effect.repeat(Effect.yieldNow, { times: 1000 });
+        }
+        return asked.map(({ tag }) => tag);
+      });
+      const quiet = yield* idle(true);
+      expect(yield* idle(false)).toEqual(quiet);
+      // Six slow looks, each a handful of requests. That is 24 today.
+      expect(quiet.length).toBeGreaterThanOrEqual(6);
+      expect(quiet.length).toBeLessThanOrEqual(60);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "W10 a connection that comes back makes each joined prompt look once, one after the other",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { command, connect, link, other, wakes, wire } = yield* laptop(draw);
+      const tabs = [yield* command(), yield* command(), yield* command()];
+      for (const s of tabs) yield* joinRoom(s);
+      // The post is made while this laptop is away, so its wake never comes.
+      connect({ _tag: "away" });
+      wire(() => {});
+      yield* other.submit(yield* other.open("/public"), delivery("away"), "away" + draw.id);
+      const { asked, line } = counted(link);
+      connect(line);
+      for (const wake of wakes) wake();
+      yield* tabs[0]!.see("#  away" + draw.id);
+      yield* Effect.repeat(Effect.yieldNow, { times: 1000 });
+      expect(tabs.map((s) => times(s, "#  away"))).toEqual([1, 0, 0]);
+      const each = asked.length;
+      yield* TestClock.adjust("1 second");
+      for (const s of tabs)
+        yield* s.see("#  away" + draw.id).pipe(Effect.when(Effect.succeed(s !== tabs[0])));
+      yield* Effect.repeat(Effect.yieldNow, { times: 1000 });
+      expect(tabs.map((s) => times(s, "#  away"))).toEqual([1, 1, 1]);
+      expect(asked).toHaveLength(3 * each);
+    }).pipe(Effect.scoped),
+  depth,
 );

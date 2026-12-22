@@ -489,11 +489,9 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   The program declares events and final answers separately. Accepting a fix does not promise a push
   ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
   [3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
-  The checker refuses a script when it finds no route from its `fix` input to the promised result. A route
-  whose steps can each happen, but not all in one run, can still pass. So an
-  accepted fix does not always work. In drawn scripts of one and two levels, 10 of 87,850 accepted fixes were dead.
-  At three levels it was 8 of 2,845, a small sample. [4183](https://github.com/kamp-us/tea-fabrika/issues/4183) closes
-  this gap.
+  Every `fix` input it accepts can reach the promised result. The checker finds one run that gets there while the
+  steps that input needs are still running. When it finds a route but no such run, it refuses the script, says that
+  it could not show the fix, and lists that route ([4183](https://github.com/kamp-us/tea-fabrika/issues/4183)).
 - Landing names a planner, builder and reviewer. Review requires an independent reviewer identity and refuses
   an agent that builds in that room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
 
