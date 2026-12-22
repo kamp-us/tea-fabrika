@@ -30,6 +30,8 @@ interface Source {
   readonly owner?: Id;
   readonly version: string;
   readonly program: Any;
+  /** The host holds this flow, with its steps, when its restarts run out. */
+  readonly held?: boolean;
 }
 interface Occurrence {
   readonly source: Id;
@@ -185,12 +187,22 @@ function valid(parts: Parts, event: typeof Event.Type) {
   );
 }
 
-/** A flow is told as ended at its release, after everything it started. Any other process is told at its exit. */
-function toldAt(copy: Copy, { process, id, role }: facts.Starting, exit: Occurrence | undefined) {
-  if (!exit || role !== "flow") return exit;
-  const row = copy(processesOf(process)).find((e) =>
-    Option.exists(facts.decode(e.body), (f) => f._tag === "released" && f.id === id),
-  );
+/** A flow is told as ended at its release, after everything it started. Any other process is told at its
+ * exit. So is a flow held after its last restart: no release is due, since it keeps its steps. */
+function toldAt(copy: Copy, start: facts.Starting, exit: Occurrence | undefined, held = false) {
+  if (!exit || start.role !== "flow") return exit;
+  const rows = copy(processesOf(start.process));
+  const find = (tag: "closing" | "released") =>
+    rows.find((e) =>
+      Option.exists(facts.decode(e.body), (f) => f._tag === tag && f.id === start.id),
+    );
+  const spent = rows.some((e) => e.position === exit.position && e.type === "ended");
+  const holds = held || (!!start.restart && start.restart.exhaustion !== "end");
+  // A stop can also write `ended`, for a flow that was between two lives. Its `closing` comes first.
+  const closing = find("closing");
+  const stopped = closing && closing.position < exit.position;
+  if (spent && holds && !stopped) return exit;
+  const row = find("released");
   return row && { ...exit, position: row.position, revision: row.revision };
 }
 
@@ -412,7 +424,7 @@ function project(
     start.parent?.id !== owner
   )
     return Effect.succeedNone;
-  const told = toldAt(copy, start, exit);
+  const told = toldAt(copy, start, exit, source.held);
   return Effect.gen(function* () {
     const result = yield* read;
     if (Option.isNone(result)) return Option.none();
