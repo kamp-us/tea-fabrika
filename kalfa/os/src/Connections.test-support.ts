@@ -617,7 +617,8 @@ export const world = Effect.fnUntraced(function* (
     );
   });
   /** What the sender of one line reads, once the room has answered it. */
-  const told = Effect.fnUntraced(function* (who: Who, send: Answer["send"]) {
+  /** One prompt that waits for the answer to one line of its own. Each run is one look at the room. */
+  const listen = Effect.fnUntraced(function* (who: Who, send: Answer["send"]) {
     const { p, sendDoor } = yield* connect(rooms, people[who]);
     const { read: pin } = yield* (yield* f.browser(people[who], source)).open(here.path);
     // As a prompt does: it remembers its own line, reads the answer and hands its window one row that only this reader sees.
@@ -638,12 +639,17 @@ export const world = Effect.fnUntraced(function* (
       to,
     };
     starts.remember(p.starts, send, request);
-    const [report] = yield* starts.read(pin, false).pipe(Effect.provideService(SendDoor, sendDoor));
-    const row = report && startRow(pin, who, report);
-    return row?._tag === "refusal" && row.reader === JSON.stringify(pin.readers)
-      ? row.text
-      : undefined;
+    return Effect.gen(function* () {
+      yield* p.notices(pin);
+      const [report] = yield* starts.read(pin, false);
+      const row = report && startRow(pin, who, report);
+      return row?._tag === "refusal" && row.reader === JSON.stringify(pin.readers)
+        ? row.text
+        : undefined;
+    }).pipe(Effect.provideService(SendDoor, sendDoor));
   });
+  const told = (who: Who, send: Answer["send"]) => Effect.flatten(listen(who, send));
+
   /** The sends the room's connections chose, with each one's sender chain and whether it was accepted. */
   const sends = Effect.gen(function* () {
     const to = yield* flow;
@@ -738,6 +744,7 @@ export const world = Effect.fnUntraced(function* (
     reads: () => taken,
     ended,
     told,
+    listen,
     sends,
     seen,
     submit,

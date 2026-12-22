@@ -557,3 +557,33 @@ for (const [how, watchers] of [
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "L23 the answer to a line reaches its sender once, also when the prompt looked many times before the room gave it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      yield* f.step("box", "a");
+      yield* f.step("box", "b");
+      const text = "@a: said -> @b.check";
+      const later = [
+        [text, `connected ${text} · starts with the next said`],
+        [text + " { commit: commit }", `not connected · already connected as ${text}, by `],
+      ] as const;
+      for (const [line, answer] of later) {
+        const busy = yield* f.pause((stream, type) => flowSaves(stream) && type !== "read");
+        const reply = yield* f.type("ada", line);
+        if (reply._tag !== "accepted") return yield* Effect.die(new Error(JSON.stringify(reply)));
+        yield* busy.reached;
+        const { send } = yield* f.mail(reply.position);
+        const look = yield* f.listen("ada", send);
+        for (let i = 0; i <= draw.word % 3; i++) expect(yield* look).toBeUndefined();
+        yield* busy.release;
+        yield* f.answered(send);
+        expect(yield* look).toContain(answer);
+        expect(yield* yield* f.listen("ada", send)).toContain(answer);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
