@@ -22,6 +22,16 @@ const Currency = Schema.NonEmptyString.check(Schema.isMaxLength(32));
 export const Cost = Schema.Struct({ amount: Schema.Finite, currency: Currency });
 export type Cost = typeof Cost.Type;
 
+/** Session totals the harness said that no turn cost can be worked out from: the newest of each kind. */
+const Seen = Schema.Struct({
+  lowerTotal: Schema.optionalKey(Cost),
+  otherCurrency: Schema.optionalKey(Cost),
+  unreadable: Schema.optionalKey(Schema.Literal(true)),
+});
+/** What one turn is known to have cost. Null says nobody knows. */
+const Paid = Schema.Struct({ cost: Schema.NullOr(Cost), seen: Schema.optionalKey(Seen) });
+export type Paid = typeof Paid.Type;
+
 const Ready = Schema.Struct({
   reference: Uuid,
   turn: TurnId,
@@ -33,7 +43,7 @@ const Retired = Schema.Struct({ attempt: Uuid });
 const Spent = Schema.Struct({
   session: SessionId,
   turn: TurnId,
-  cost: Schema.NullOr(Cost),
+  ...Paid.fields,
   count: Schema.Natural,
 });
 const Told = Schema.Struct({
@@ -55,6 +65,8 @@ const stops = "agents/stops";
 const cancels = "agents/cancels";
 const told = "agents/told";
 export const costs = "agents/costs";
+/** Costs of turns that still run. They are apart because a row in `costs` says its turn is over. */
+const spending = "agents/spending";
 
 const zero = Revision.make(0);
 const strict = { onExcessProperty: "error" } as const;
@@ -280,11 +292,31 @@ export const store = (book: Ledger["Service"], now: number) => {
     const id = child(EntryName.make("cost-" + body.count), parent);
     if (!has(tx, costs, id)) put(tx, costs, id, "cost", body);
   };
-  /** Save how a turn ended, with its cost. The first ending is the one that counts. */
+  const spendingId = (parent: EntryId, count: number) =>
+    child(EntryName.make("spending-" + count), parent);
+  /** Save what a running turn cost so far, for a worker that never sees its end. */
+  const running = Effect.fnUntraced(function* (body: typeof Spent.Type) {
+    const id = spendingId(yield* idOf(body.session, body.turn), body.count);
+    yield* step((tx) => {
+      if (!has(tx, spending, id)) put(tx, spending, id, "spending", Spent.make(body));
+    });
+  });
+  const lastSpending = (tx: Transaction, parent: EntryId) => {
+    let paid: Paid = { cost: null };
+    for (let count = 0; ; count++) {
+      const row = tx.get(spending, spendingId(parent, count));
+      if (Option.isNone(row)) return paid;
+      // One nobody can read takes nothing from the ones before it.
+      const body = Schema.decodeUnknownOption(Spent)(row.value.body);
+      if (Option.isSome(body)) paid = body.value;
+    }
+  };
+  /** Save how a turn ended, with its cost. The first ending is the one that counts. A cost of
+   * "saved" takes the last one a worker saved while the turn ran. */
   const end = Effect.fnUntraced(function* (
     session: SessionId,
     body: Ended | Over,
-    cost: Cost | null | undefined,
+    paid: Paid | "saved" | undefined,
   ) {
     const { turn } = body;
     const rows = yield* rowsOf(turn);
@@ -293,7 +325,10 @@ export const store = (book: Ledger["Service"], now: number) => {
     yield* step((tx) => {
       if (rows.over.some((o) => has(tx, stream(session), o))) return;
       put(tx, stream(session), id, entry.type, entry.body);
-      if (cost !== undefined) spend(tx, spent, Spent.make({ session, turn, cost, count: 0 }));
+      if (!paid) return;
+      const { cost, seen } = paid === "saved" ? lastSpending(tx, spent) : paid;
+      const body = { session, turn, cost, ...(seen ? { seen } : {}), count: 0 };
+      spend(tx, spent, Spent.make(body));
     });
   });
   /** A better cost for a turn that already has one. */
@@ -419,6 +454,7 @@ export const store = (book: Ledger["Service"], now: number) => {
     cancel,
     stop,
     update,
+    running,
     end,
     again,
     tell,
