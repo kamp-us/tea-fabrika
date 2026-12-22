@@ -35,6 +35,12 @@ const kinds = [
   { kind: "step", name: "step", held: false, start: {} },
 ];
 
+const picky = Program.make("task").pipe(
+  Program.inputs(Schema.Int, function* (n) {
+    if (n < 0) yield* Effect.fail("typed refusal");
+  }),
+);
+
 type Fact = "exited" | "taken_over" | "ended" | "closing" | "released";
 const reason = { _tag: "defect", class: "Bad" };
 
@@ -250,8 +256,7 @@ it.effect.prop(
           Effect.provide(JournalLedger.layer()),
           Effect.provideService(RemoteLedger, ledger),
         );
-        const message = { _tag: "go", data: n } as const;
-        const mail = Effect.fnUntraced(function* (key: string) {
+        const mail = Effect.fnUntraced(function* (key: string, message: number) {
           yield* ledger.append("inbox/" + name, EntryId.make(key), { type: "go", body: message });
           return Program.deliver(message, { id: Program.DeliveryId.make(key) });
         });
@@ -260,7 +265,7 @@ it.effect.prop(
           return yield* Effect.forEach(rows, (row) =>
             ledger
               .transaction((tx) => ({
-                read: ProcessLedger.deliveryResult(tx, name, id, row, message),
+                read: ProcessLedger.deliveryResult(tx, name, id, row, row.body),
               }))
               .pipe(Effect.flatMap(({ read }) => read)),
           );
@@ -274,22 +279,23 @@ it.effect.prop(
         });
         const first = yield* open;
         yield* append("started", { ...life, pid: "old" });
-        const running = yield* mail("running");
-        const waiting = yield* mail("waiting");
+        const running = yield* mail("running", n);
+        const waiting = yield* mail("waiting", n);
+        const wrong = yield* mail("wrong", -n);
         // The old place is lost before its step's answer is saved.
-        yield* live(program(), stopped(first, "step_ok", false), [running]);
+        yield* live(picky(), stopped(first, "step_ok", false), [running]);
         const second = yield* open;
         yield* append("taken_over", { pid: "old" });
-        const [one, two] = yield* results;
-        expect(Option.getOrThrow(one!).ending, kind).toBeUndefined();
-        expect(Option.getOrThrow(two!).ending, kind).toBeUndefined();
+        for (const open of yield* results)
+          expect(Option.getOrThrow(open).ending, kind).toBeUndefined();
         const { position } = yield* append("released", { process: name, id });
         const settled = yield* results;
         expect(settled, kind).toMatchObject([
           Option.some({ taken: true, answered: undefined, ending: position }),
           Option.some({ taken: false, answered: undefined, ending: position }),
+          Option.some({ taken: false, refused: undefined, ending: position }),
         ]);
-        const next = yield* live(program(), second, [waiting]);
+        const next = yield* live(picky(), second, [waiting, wrong]);
         expect(next.exit._tag, kind).toBe("Success");
         expect(yield* results, kind).toEqual(settled);
       }

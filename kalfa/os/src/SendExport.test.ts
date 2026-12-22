@@ -547,6 +547,76 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "F10 a take or a refusal saved after the release leaves the settled rows alone",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const { send } = yield* f.sender([f.guest]);
+      const to = yield* f.begin();
+      const open = yield* send(to, "open", "block");
+      yield* f.blocked;
+      const waiting = yield* send(to, "waiting");
+      yield* f.end(to, "stop");
+      const stream = "processes/" + to.name;
+      const rows = yield* read(f.ledger, stream);
+      const [starting, started, stopping] = rows;
+      const released = rows.at(-1);
+      const takes = yield* read(f.ledger, "os/takes");
+      const mine = (yield* read(f.ledger, "os/sends")).at(-1);
+      const [taking] = takes;
+      if (!starting || !started || !stopping || !released || !mine || !taking)
+        return yield* Effect.die("missing row");
+      // The local registry saves no release after a takeover. The takeover, the end's place, and the
+      // new place's take or refusal are written by hand.
+      const over = {
+        ...stopping,
+        type: "taken_over",
+        body: { _tag: "taken_over", pid: json(started.body).pid! },
+      };
+      const { send: key, to: target, decision } = json(mine.body);
+      const { entry, revision } = json(decision!);
+      const body = { send: key!, to: target!, entry: entry!, revision: revision! };
+      for (const late of [false, true]) {
+        const end = { ...released, position: Position.make(1_000_000) };
+        const position = Position.make(end.position + (late ? 1 : -1));
+        const base = saved(f.ledger, stream, [starting, started, over, end]);
+        const row = { ...taking, id: mine.id, position, body };
+        const refusal = {
+          ...row,
+          stream: "os/refusals",
+          type: "refused",
+          body: { ...body, reason: "denied" },
+        };
+        const views = [
+          { view: base, tag: "untouched", text: untouched("waiting"), at: end },
+          {
+            view: saved(base, "os/takes", [...takes, row]),
+            tag: late ? "untouched" : "interrupted",
+            text: late ? untouched("waiting") : interrupted("waiting"),
+            at: end,
+          },
+          {
+            view: saved(base, "os/refusals", [refusal]),
+            tag: late ? "untouched" : "refused",
+            text: late ? untouched("waiting") : refused("waiting"),
+            at: late ? end : refusal,
+          },
+        ] as const;
+        for (const { view, tag, text, at } of views) {
+          const reader = yield* f.reader([f.guest], view);
+          const items = [f.place(interrupted("open"), open, end), f.place(text, waiting, at)].sort(
+            (a, b) => a.position - b.position || a.accepted - b.accepted,
+          );
+          check(yield* reader.files(), items);
+          expect(yield* reader.results).toEqual(["interrupted", tag]);
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "S7 ps never calls a job that was taken over ended, and never asks it for input",
   draws,
   (draw) =>
