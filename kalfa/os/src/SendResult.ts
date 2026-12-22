@@ -12,10 +12,16 @@ export const Notice = Schema.Struct({
 });
 export type Notice = typeof Notice.Type;
 const risks = Schema.optionalKey(Schema.Array(Schema.NonEmptyString));
+/** Why a step that answers once was refused. Only its sender may read it: the room sees that the step ended, and nothing of this. */
+const Refusal = Schema.Struct({
+  program: Schema.NonEmptyString,
+  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
+  waited: Schema.optionalKey(Schema.Finite),
+});
 export const SendResult = Schema.TaggedUnion({
   untouched: { risks },
   interrupted: { risks },
-  refused: { entry: EntryId, risks },
+  refused: { entry: EntryId, refusal: Schema.optionalKey(Refusal), risks },
   answered: { position: Position, risks },
 });
 export type SendResult = typeof SendResult.Type;
@@ -26,8 +32,30 @@ const words = {
   refused: "was refused.",
   answered: "was answered.",
 };
-export const sentence = (send: { local: string }, result: SendResult["_tag"]) =>
-  "Your input " + send.local + " " + words[result];
+export const sentence = (
+  send: { local: string },
+  result: { _tag: SendResult["_tag"]; refusal?: typeof Refusal.Type },
+) =>
+  result.refusal
+    ? refusedWords(result.refusal)
+    : "Your input " + send.local + " " + words[result._tag];
+
+/** `1 minute`, `90 seconds`: the largest of the two that is whole. */
+const spell = (waited: number) => {
+  const seconds = Math.max(1, Math.round(waited / 1000));
+  const [count, unit] = seconds % 60 ? [seconds, "second"] : [seconds / 60, "minute"];
+  return count + " " + unit + (count === 1 ? "" : "s");
+};
+const refusedWords = ({ program, reason, waited }: typeof Refusal.Type) => {
+  const name = program.slice(program.lastIndexOf("/") + 1);
+  if (reason === "denied") return name + " was refused: you may not do this here.";
+  if (reason === "invalid")
+    return name + " was refused: the project could not use the values it was given.";
+  const time = waited ? " for " + spell(waited) : "";
+  return (
+    name + " gave up: the project's record could not be reached" + time + ". Start it again later."
+  );
+};
 
 const Waits = Schema.Struct({ reason: Schema.Literal("question"), line: Schema.NonEmptyString });
 /** The line that waits for an answer, when that is why this refusal was saved. */
@@ -78,13 +106,19 @@ export function settle(
   {
     answered,
     refused,
+    refusal,
     ending,
     taken,
   }: Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.deliveryResult>>>,
   admitted: boolean,
 ) {
   if (answered) return { _tag: "answered", position: answered } as const;
-  if (refused) return { _tag: "refused", position: refused } as const;
+  if (refused)
+    return {
+      _tag: "refused",
+      position: refused,
+      ...(refusal ? { refusal } : {}),
+    } as const;
   if (ending)
     return { _tag: admitted || taken ? "interrupted" : "untouched", position: ending } as const;
 }
@@ -118,7 +152,8 @@ export const outcomeOf = Effect.fnUntraced(function* (
   if (refused) return { _tag: "refused", entry: refused.id };
   const settled = result && settle(result, !!inTime(take, result.ending));
   if (!settled) return;
-  const { _tag } = settled;
-  if (_tag === "answered") return settled;
-  return _tag === "refused" ? { _tag, entry: decision.entry } : { _tag };
+  if (settled._tag === "answered") return settled;
+  if (settled._tag !== "refused") return { _tag: settled._tag };
+  const { position: _, ...rest } = settled;
+  return { ...rest, entry: decision.entry };
 });

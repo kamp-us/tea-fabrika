@@ -3,6 +3,7 @@ import type { Traced } from "@kalfa/fabsh";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result } from "effect";
+import { TestClock } from "effect/testing";
 
 import { type Borrowed, chosen, resolve } from "./Bindings.ts";
 import { version } from "./Pack.test-support.ts";
@@ -309,3 +310,57 @@ for (const kind of kinds)
       }).pipe(Effect.scoped),
     depth,
   );
+
+// Plant: look for a script's events alone, and never at the version its service runs.
+it.effect.prop(
+  "I15 property: a switch asked for a script job is refused and leaves the job as it was, and when its service switches instead the next look tells the job once, which then waits, is not told again, and goes on when its version is back",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(id, 0, "script", false, {
+        builds: [yield* build(2, true), yield* build(3, true)],
+      });
+      const w = yield* drive(f);
+      const service = (yield* w.deploy(tickets))[0]!.actual!;
+      const job = (yield* w.launch(direct)).actual!;
+      expect(yield* w.woken(job)).toBe("started");
+      const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
+      const look = Effect.andThen(TestClock.adjust("10 seconds"), settle);
+      const saved = Effect.all({
+        facts: read(f.ledger, ProcessLedger.streamOf(job.name)),
+        journal: read(f.ledger, "journal/" + job.name + "#" + job.id),
+        inbox: read(f.ledger, "inbox/" + job.name),
+      });
+      yield* settle;
+      const before = yield* saved;
+      const change = {
+        request: key("other"),
+        name: job.name,
+        id: job.id,
+        registration: before.facts.flatMap(({ type, body }) =>
+          type === "starting" ? [(body as { program: string }).program] : [],
+        )[0]!,
+        from: job.version,
+        to: version(2),
+      };
+      expect((yield* w.project().changeService(change))._tag).toBe("refused");
+      yield* Effect.repeat(look, { times: 9 });
+      expect(yield* saved).toEqual(before);
+
+      yield* w.change(service, 1, 2);
+      yield* look;
+      const waits = yield* saved;
+      expect(waits.inbox.length).toBe(before.inbox.length + 1);
+      expect((yield* w.deadlines(job)).size).toBe(1);
+      // The wait checks its service by itself, and only that is saved until the service is back.
+      yield* Effect.repeat(look, { times: 2 });
+      expect((yield* saved).inbox).toEqual(waits.inbox);
+      yield* w.change(service, 2, 1);
+      expect(yield* w.woken(job)).toBe("started");
+      yield* settle;
+      const after = yield* saved;
+      yield* Effect.repeat(look, { times: 9 });
+      expect(yield* saved).toEqual(after);
+    }).pipe(Effect.scoped),
+  depth,
+);

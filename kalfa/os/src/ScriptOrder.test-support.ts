@@ -250,6 +250,8 @@ export const setup = Effect.fnUntraced(function* (
     hold: "",
     dispatch: -1,
     awaitReview: false,
+    /** What a script's saved turn becomes before it is written, for a journal this build would not write. */
+    rewrite: (body: typeof success.Type): Schema.Json => body as Schema.Json,
     arrived: yield* Deferred.make<void>(),
     resume: yield* Deferred.make<void>(),
   };
@@ -261,8 +263,10 @@ export const setup = Effect.fnUntraced(function* (
   const remote = RemoteLedger.of({
     ...runner,
     append: (name, key, entry, options) => {
-      const save = runner.append(name, key, entry, options);
-      if (!name.startsWith("journal/task") || !Schema.is(success)(entry.body)) return save;
+      const { body } = entry;
+      if (!name.startsWith("journal/task") || !Schema.is(success)(body))
+        return runner.append(name, key, entry, options);
+      const save = runner.append(name, key, { ...entry, body: controls.rewrite(body) }, options);
       if (controls.hold === "before") return Effect.andThen(pause, save);
       if (controls.hold === "after") return Effect.tap(save, () => pause);
       return save;

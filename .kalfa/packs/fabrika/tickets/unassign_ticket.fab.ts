@@ -14,7 +14,7 @@ const field = {
 const reasons = new Map([
   ["Request refused", "the request was refused"],
   ["Request changed", "the request changed after it was sent"],
-  ["No local ticket", "this project has no such ticket"],
+  ["No local ticket", "no such ticket, or this person cannot read it"],
 ]);
 const failure = ({ why }: { readonly why: string }) =>
   ({

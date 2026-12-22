@@ -19,14 +19,16 @@ import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
 import { inspector } from "./Inspect.ts";
 import { bin, inspectHost } from "./InspectHost.ts";
-import { command } from "./InstalledBindings.ts";
+import { command, project } from "./InstalledBindings.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { type Binding as Asker, PaidTurns, type TurnHosts } from "./PaidTurns.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
+import { start as startProject, type StartHost } from "./Project.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
@@ -36,6 +38,7 @@ import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost } from "./Send.ts";
+import type { StartupHost } from "./Start.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
@@ -48,6 +51,7 @@ export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
 const { roomHost, commands } = command;
 const installedCommand = command.install.pipe(Effect.mapError(failed("program")));
+const startupBuild = project.open.pipe(Effect.mapError(failed("program")));
 
 type Programs = readonly Program.Any[];
 type Required<P extends Programs> = Exclude<
@@ -69,6 +73,13 @@ interface Installation<P extends Programs> extends Local {
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly authority?: ControlAuthority;
   readonly versions?: ReadonlyMap<Program.Any, string>;
+  /** The programs of the project's start file. They join the one recovery, and the runner's `startup` reads the file. */
+  readonly startup?: Pick<
+    StartHost,
+    "available" | "authorize" | "contracts" | "grants" | "replacements" | "supply"
+  > & {
+    readonly installation: StartupHost["Service"]["installation"];
+  };
 }
 
 export interface Runner<P extends Programs> extends Omit<
@@ -105,6 +116,7 @@ export interface Runner<P extends Programs> extends Omit<
     mounts?: readonly { path: string; binding: Binding }[],
   ) => Effect.Effect<ReturnType<typeof connection>, ConnectionFailed, Scope.Scope>;
   readonly whereis: Process["Service"]["whereis"];
+  readonly startup: Effect.Success<ReturnType<typeof startProject>> | undefined;
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
     child: ProcessLedger.ChildSpec<A>,
@@ -167,6 +179,43 @@ const queuer =
       Effect.provideService(Ledger, runner),
     );
 
+/** Paid turns on the runner's Ledger. Only `ask` and `raise` name a saved request, and its people are looked up here. */
+const payments =
+  (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
+  (hosts: TurnHosts) => {
+    const { ask, raise, admit, status, record, changed, facts } = PaidTurns.make(
+      { project: computer.project, computer: computer.place, root },
+      hosts,
+    );
+    const on = <A, E>(run: Effect.Effect<A, E, Ledger>) =>
+      Effect.provideService(run, Ledger, runner);
+    const asked =
+      <A, E>(use: (asker: Asker, input: unknown) => Effect.Effect<A, E, Ledger>) =>
+      (request: Request, input: unknown) =>
+        on(
+          Effect.flatMap(requesterOf(runner, computer, request), (asker) =>
+            use(
+              {
+                ...asker,
+                program: request[0],
+                version: request[1],
+                request: EntryId.make(request[2]),
+              },
+              input,
+            ),
+          ),
+        );
+    return {
+      ask: asked(ask),
+      raise: asked(raise),
+      admit: (...args: Parameters<typeof admit>) => on(admit(...args)),
+      status: (reference: string) => on(status(reference)),
+      record: (...args: Parameters<typeof record>) => on(record(...args)),
+      changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
+      facts: (job: Parameters<typeof facts>[0]) => on(facts(job)),
+    };
+  };
+
 /** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
   /** A summoned worker must write through the project's stamped process ledger
@@ -202,8 +251,17 @@ export interface QueueingHost extends PublishingHost {
    */
   readonly queue: ReturnType<typeof queuer>;
 }
+/** The same host, which can also decide and count paid turns. */
+export interface PayingHost extends QueueingHost {
+  /**
+   * `PaidTurns` on the runner's Ledger. A step saves its request with `ask` before it sends the prompt. The computer that pays
+   * then asks with `admit` and reports with `record`, each time as itself. `status` and `facts` check no reader: whoever shows
+   * them checks the room first.
+   */
+  readonly turns: ReturnType<typeof payments>;
+}
 type Services<P extends Programs, R> = (
-  host: QueueingHost,
+  host: PayingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
@@ -217,11 +275,22 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Schema.NonEmptyArray(Sender),
     strict,
   )(options.senders).pipe(Effect.mapError(failed("computer")));
-  const programs: ReadonlyArray<P[number]> = options.programs.slice();
+  const { startup } = options;
+  const later = startup?.replacements ?? [];
+  const programs: readonly Program.Any[] = [
+    ...options.programs,
+    ...(startup?.installation.programs ?? []),
+    ...later.map((entry) => entry.program),
+  ];
   // A project has a `/bin`. A personal computer has no tree of its own.
   const builtin = Computer.guards.project(computer) ? bin : undefined;
-  const installed = [...programs, ...(builtin?.programs ?? [])];
-  const versions = new Map([...(options.versions ?? []), ...(builtin?.versions ?? [])]);
+  const installed = [...new Set([...programs, ...(builtin?.programs ?? [])])];
+  const versions = new Map([
+    ...(options.versions ?? []),
+    ...(startup?.installation.versions ?? []),
+    ...later.map((entry) => [entry.program, entry.version] as const),
+    ...(builtin?.versions ?? []),
+  ]);
   const shell = (chosen: Fabsh = {}): Fabsh =>
     builtin
       ? { ...chosen, direct: new Map([...(chosen.direct ?? []), ...builtin.direct]) }
@@ -373,6 +442,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         bind,
         publish: publisher(runner, computer),
         queue: queuer(runner, computer, limited.messageBytes),
+        turns: payments(runner, computer, root),
         messageBytes: limited.messageBytes,
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
@@ -390,10 +460,25 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       ),
     ),
   );
-  const processes = yield* rooms.recover(sendFrom, scripts).pipe(
-    Effect.provideContext(services),
-    Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
-  );
+  const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
+    rooms.recover(sendFrom, scripts, joined).pipe(
+      Effect.provideContext(joined ? Context.merge(services, joined.services) : services),
+      Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
+    );
+  const started =
+    startup && Computer.guards.project(computer)
+      ? yield* startProject(startup, {
+          ...startup,
+          build: yield* startupBuild,
+          computer,
+          root,
+          ledger,
+          services,
+          catalog: rooms.installed,
+          registry: recover,
+        }).pipe(Effect.mapError(failed("history")))
+      : undefined;
+  const processes = started?.registry ?? (yield* recover());
   if (host) yield* Effect.forkScoped(host.watchShares);
   if (content)
     yield* Effect.forkScoped(
@@ -510,6 +595,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       bound.inspect(runner, root, target),
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
+    startup: started,
   };
 });
 

@@ -770,6 +770,33 @@ it.effect.prop(
   depth,
 );
 
+it.effect.prop(
+  "J10 a follow checks access before it says anything about a job's record",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const { open, next } = requests(f.to);
+      const { through } = picture(yield* reader(f)(open));
+      const facts = ProcessLedger.streamOf(f.to.name);
+      const short = reader(f, prefix(facts, (yield* read(f.ledger, facts)).slice(0, 1)));
+      const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
+      yield* f.change({ _tag: "restricted", room });
+      expect(yield* short(next(through))).toMatchObject({ _tag: "ended", reason: "access" });
+      // The same for a hole that was told, and saved, while access held.
+      const told = requests(f.to, "told");
+      yield* f.setup(room);
+      yield* f.grant(room, "reader");
+      const second = picture(yield* reader(f)(told.open));
+      for (const request of [told.next(second.through), told.open])
+        expect(yield* short(request)).toMatchObject({ _tag: "ended", reason: "history" });
+      yield* f.grant(room, "reader", f.them, "Delete");
+      for (const request of [told.open, told.next(second.through)])
+        expect(yield* short(request)).toMatchObject({ _tag: "ended", reason: "access" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 for (const mode of endings)
   it.effect.prop(
     "J9 a follow read at any moment hears each end once and finishes after the last: " + mode,

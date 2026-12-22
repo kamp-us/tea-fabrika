@@ -5,13 +5,14 @@ import { Arbitrary, Effect, Schema } from "effect";
 import {
   changed,
   commitOf,
-  refused,
   repository,
   scene,
   type Scene,
   unrelated,
   unverified,
+  absent,
 } from "./Merges.test-support.ts";
+import { request } from "./Tracker.test-support.ts";
 
 const c1 = commitOf(0xc1);
 const c2 = commitOf(0xc2);
@@ -571,7 +572,7 @@ it.effect("V5 evidence a caller made up is refused at the write", () =>
   }),
 );
 
-// Plants: read a row that does not read as absence; say that the ticket is missing.
+// Plants: read a row that does not read as absence; look the ticket up without asking whether this person may see it.
 it.effect(
   "V6 rows that cannot be read are no answer, and a refusal does not tell a ticket from none",
   () =>
@@ -588,11 +589,24 @@ it.effect(
       }
       const s = yield* scene;
       const { ticket } = yield* landed(s);
-      for (const missing of [code(99), { ...code(ticket), criterion: 9 }])
-        expect(yield* s.check(missing, m1)).toEqual(refused);
+      expect(yield* s.check(code(99), m1)).toEqual(absent);
+      expect(yield* s.check({ ...code(ticket), criterion: 9 }, m1)).toEqual({
+        _tag: "rejected",
+        why: "Ticket or criterion changed",
+      });
+      // A ticket in a room this person may not use or read is not there for them.
+      const elsewhere = { ...s.origin, room: "elsewhere" };
+      const other = yield* s.connect(s.db, elsewhere).fileTicket(request("elsewhere"));
+      const hidden = other._tag === "filed" ? other.ticket : 0;
+      expect(yield* s.check(code(hidden), m1)).toEqual(unrelated);
+      for (const action of ["use", "read"] as const) {
+        s.deny(action, s.origin.senders[0], "elsewhere");
+        expect(yield* s.check(code(hidden), m1)).toEqual(absent);
+        expect(yield* s.check({ ...code(hidden), criterion: 9 }, m1)).toEqual(absent);
+        s.clear();
+      }
       s.deny("read");
-      for (const each of [code(ticket), code(99)])
-        expect(yield* s.check(each, m1)).toEqual(refused);
+      for (const each of [code(ticket), code(99)]) expect(yield* s.check(each, m1)).toEqual(absent);
       s.clear();
       expect(yield* s.check(code(ticket), m1)).toMatchObject({ _tag: "checked" });
     }),

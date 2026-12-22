@@ -9,7 +9,7 @@ import { Choice, type JobClaim, Outside, ConfirmationPolicy, member, descendants
 import { publicName, roomName, stepName, Rules } from "./Pause.ts";
 import { access, proof } from "./Read.ts";
 import { roomStarter } from "./RoomFlow.ts";
-import { evidence, stamp } from "./Send.ts";
+import { evidence, isWakeUp, stamp } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 type Id = typeof Process.Id.Type;
 type Reads = Pick<Transaction, "read" | "head" | "get">;
@@ -42,15 +42,15 @@ const Work = Schema.Struct({
   }),
 });
 /**
- * Whether a journal entry says that a job worked on something new. A job's own timer, and the step it starts, only look again. When such a
- * step starts a child, sends a message or uses a tool with an outside effect, that is compared by itself.
+ * Whether a journal entry says that a job worked on something new. A job's own timer, its host's wake-ups, and the step that either starts only
+ * look again. When such a step starts a child, sends a message or uses a tool with an outside effect, that is compared by itself.
  */
-function worked({ body }: Pick<Entry, "body">) {
+function worked({ body }: Pick<Entry, "body">, wakeUps: ReadonlySet<string>) {
   if (!Schema.is(Work)(body)) return false;
   const { msg } = body.record;
   if (msg._tag === "fired") return false;
   const id = "cmd" in msg ? msg.cmd.id : "id" in msg ? msg.id : undefined;
-  return !id?.startsWith("timer:");
+  return id === undefined || (!id.startsWith("timer:") && !wakeUps.has(id));
 }
 const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
 /** The project's own stamp on a root job: only the start file starts one. */
@@ -172,11 +172,18 @@ export function inspect(
   const { owned, generation } = descendants(tx, target);
   const jobs = [target, ...owned];
   const waiting: Choice["waiting"][number][] = [];
+  const wakeUps = new Map(jobs.map((j) => [j.id, new Set<string>()]));
   for (const receipt of Result.getOrThrow(rows(tx, "os/sends"))) {
-    const { senders, to: destination, decision } = evidence(tx, receipt).saved;
+    const record = evidence(tx, receipt);
+    const { senders, to: destination, decision } = record.saved;
     const job = jobs.find((j) => j.id === destination.id);
-    if (!job || decision._tag !== "accepted" || Option.isSome(tx.get("os/refusals", receipt.id)))
+    if (!job || decision._tag !== "accepted") continue;
+    // One set aside ran no more than it had to, so it is no work either.
+    if (isWakeUp(record)) {
+      wakeUps.get(job.id)!.add(decision.entry);
       continue;
+    }
+    if (Option.isSome(tx.get("os/refusals", receipt.id))) continue;
     if (!senders.length) throw new Error("missing sender");
     const { entry, position, revision } = decision;
     waiting.push({
@@ -191,8 +198,9 @@ export function inspect(
   }
   const journals = jobs.map(
     (j) =>
-      Result.getOrThrow(rows(tx, "journal/" + j.name + "#" + j.id)).findLast(worked)?.revision ??
-      Revision.make(0),
+      Result.getOrThrow(rows(tx, "journal/" + j.name + "#" + j.id)).findLast((row) =>
+        worked(row, wakeUps.get(j.id)!),
+      )?.revision ?? Revision.make(0),
   );
   const effects = risks(tx, jobs, host);
   const visible = Array.from(

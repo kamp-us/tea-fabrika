@@ -1,0 +1,496 @@
+{
+  "image": [
+    {
+      "configuration": {
+        "creationDate": "2026-12-22T14:42:50Z",
+        "descriptor": {
+          "annotations": {
+            "com.apple.containerization.image.name": "docker.io/library/kalfa-probe:1",
+            "io.containerd.image.name": "docker.io/library/kalfa-probe:1",
+            "org.opencontainers.image.created": "2026-12-22T14:42:53Z",
+            "org.opencontainers.image.ref.name": "1"
+          },
+          "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "mediaType": "application/vnd.oci.image.index.v1+json",
+          "size": 374
+        },
+        "name": "docker.io/library/kalfa-probe:1"
+      },
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "variants": [
+        {
+          "config": {
+            "architecture": "arm64",
+            "config": {
+              "Cmd": [
+                "bash"
+              ],
+              "Env": [
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              ]
+            },
+            "created": "2026-12-22T14:42:50.608882094Z",
+            "os": "linux",
+            "rootfs": {
+              "diff_ids": [
+                "sha256:5de7abcf0b931c66a9dd4d75fc69ae8b34866bcb2adf1e550e9a12a3bd156879",
+                "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+                "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+              ],
+              "type": "layers"
+            }
+          },
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "platform": {
+            "architecture": "arm64",
+            "os": "linux"
+          },
+          "size": 67578648
+        }
+      ]
+    }
+  ],
+  "inspect-running": [
+    {
+      "configuration": {
+        "capAdd": [
+          "CAP_NET_ADMIN",
+          "CAP_SETUID",
+          "CAP_SETGID",
+          "CAP_SETPCAP",
+          "CAP_CHOWN"
+        ],
+        "capDrop": [
+          "ALL"
+        ],
+        "creationDate": "2026-12-22T14:43:05Z",
+        "dns": {
+          "nameservers": [],
+          "options": [],
+          "searchDomains": []
+        },
+        "id": "kalfa-probe",
+        "image": {
+          "descriptor": {
+            "annotations": {
+              "com.apple.containerization.image.name": "docker.io/library/kalfa-probe:1",
+              "io.containerd.image.name": "docker.io/library/kalfa-probe:1",
+              "org.opencontainers.image.created": "2026-12-22T14:42:53Z",
+              "org.opencontainers.image.ref.name": "1"
+            },
+            "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "size": 374
+          },
+          "reference": "docker.io/library/kalfa-probe:1"
+        },
+        "initProcess": {
+          "arguments": [
+            "infinity"
+          ],
+          "environment": [
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          ],
+          "executable": "/usr/bin/sleep",
+          "rlimits": [],
+          "supplementalGroups": [],
+          "terminal": false,
+          "user": {
+            "id": {
+              "gid": 0,
+              "uid": 0
+            }
+          },
+          "workingDirectory": "/"
+        },
+        "labels": {
+          "kalfa.probe": "1"
+        },
+        "mounts": [
+          {
+            "destination": "/tmp",
+            "options": [],
+            "source": "tmpfs",
+            "type": {
+              "tmpfs": {}
+            }
+          },
+          {
+            "destination": "/run",
+            "options": [],
+            "source": "tmpfs",
+            "type": {
+              "tmpfs": {}
+            }
+          },
+          {
+            "destination": "/session",
+            "options": [],
+            "source": "~/container-app/volumes/kalfa-probe/volume.img",
+            "type": {
+              "volume": {
+                "cache": {
+                  "on": {}
+                },
+                "format": "ext4",
+                "name": "kalfa-probe",
+                "sync": {
+                  "fsync": {}
+                }
+              }
+            }
+          }
+        ],
+        "networks": [
+          {
+            "network": "kalfa-probe",
+            "options": {
+              "hostname": "kalfa-probe",
+              "mtu": 1280
+            }
+          }
+        ],
+        "platform": {
+          "architecture": "arm64",
+          "os": "linux"
+        },
+        "publishedPorts": [],
+        "publishedSockets": [],
+        "readOnly": true,
+        "resources": {
+          "cpuOverhead": 1,
+          "cpus": 4,
+          "memoryInBytes": 1073741824
+        },
+        "rosetta": false,
+        "runtimeHandler": "container-runtime-linux",
+        "ssh": false,
+        "sysctls": {},
+        "useInit": true,
+        "virtualization": false
+      },
+      "id": "kalfa-probe",
+      "status": {
+        "networks": [
+          {
+            "hostname": "kalfa-probe",
+            "ipv4Address": "192.0.2.2/24",
+            "ipv4Gateway": "192.0.2.1",
+            "ipv6Address": "2001:db8::2/64",
+            "macAddress": "02:00:00:00:00:01",
+            "mtu": 1280,
+            "network": "kalfa-probe",
+            "variant": "reserved"
+          }
+        ],
+        "startedDate": "2026-12-22T14:43:06Z",
+        "state": "running"
+      }
+    }
+  ],
+  "list-empty": [],
+  "list-running": [
+    {
+      "configuration": {
+        "capAdd": [
+          "CAP_NET_ADMIN",
+          "CAP_SETUID",
+          "CAP_SETGID",
+          "CAP_SETPCAP",
+          "CAP_CHOWN"
+        ],
+        "capDrop": [
+          "ALL"
+        ],
+        "creationDate": "2026-12-22T14:43:05Z",
+        "dns": {
+          "nameservers": [],
+          "options": [],
+          "searchDomains": []
+        },
+        "id": "kalfa-probe",
+        "image": {
+          "descriptor": {
+            "annotations": {
+              "com.apple.containerization.image.name": "docker.io/library/kalfa-probe:1",
+              "io.containerd.image.name": "docker.io/library/kalfa-probe:1",
+              "org.opencontainers.image.created": "2026-12-22T14:42:53Z",
+              "org.opencontainers.image.ref.name": "1"
+            },
+            "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "size": 374
+          },
+          "reference": "docker.io/library/kalfa-probe:1"
+        },
+        "initProcess": {
+          "arguments": [
+            "infinity"
+          ],
+          "environment": [
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          ],
+          "executable": "/usr/bin/sleep",
+          "rlimits": [],
+          "supplementalGroups": [],
+          "terminal": false,
+          "user": {
+            "id": {
+              "gid": 0,
+              "uid": 0
+            }
+          },
+          "workingDirectory": "/"
+        },
+        "labels": {
+          "kalfa.probe": "1"
+        },
+        "mounts": [
+          {
+            "destination": "/tmp",
+            "options": [],
+            "source": "tmpfs",
+            "type": {
+              "tmpfs": {}
+            }
+          },
+          {
+            "destination": "/run",
+            "options": [],
+            "source": "tmpfs",
+            "type": {
+              "tmpfs": {}
+            }
+          },
+          {
+            "destination": "/session",
+            "options": [],
+            "source": "~/container-app/volumes/kalfa-probe/volume.img",
+            "type": {
+              "volume": {
+                "cache": {
+                  "on": {}
+                },
+                "format": "ext4",
+                "name": "kalfa-probe",
+                "sync": {
+                  "fsync": {}
+                }
+              }
+            }
+          }
+        ],
+        "networks": [
+          {
+            "network": "kalfa-probe",
+            "options": {
+              "hostname": "kalfa-probe",
+              "mtu": 1280
+            }
+          }
+        ],
+        "platform": {
+          "architecture": "arm64",
+          "os": "linux"
+        },
+        "publishedPorts": [],
+        "publishedSockets": [],
+        "readOnly": true,
+        "resources": {
+          "cpuOverhead": 1,
+          "cpus": 4,
+          "memoryInBytes": 1073741824
+        },
+        "rosetta": false,
+        "runtimeHandler": "container-runtime-linux",
+        "ssh": false,
+        "sysctls": {},
+        "useInit": true,
+        "virtualization": false
+      },
+      "id": "kalfa-probe",
+      "status": {
+        "networks": [
+          {
+            "hostname": "kalfa-probe",
+            "ipv4Address": "192.0.2.2/24",
+            "ipv4Gateway": "192.0.2.1",
+            "ipv6Address": "2001:db8::2/64",
+            "macAddress": "02:00:00:00:00:01",
+            "mtu": 1280,
+            "network": "kalfa-probe",
+            "variant": "reserved"
+          }
+        ],
+        "startedDate": "2026-12-22T14:43:06Z",
+        "state": "running"
+      }
+    }
+  ],
+  "list-stopped": [
+    {
+      "configuration": {
+        "capAdd": [
+          "CAP_NET_ADMIN",
+          "CAP_SETUID",
+          "CAP_SETGID",
+          "CAP_SETPCAP",
+          "CAP_CHOWN"
+        ],
+        "capDrop": [
+          "ALL"
+        ],
+        "creationDate": "2026-12-22T14:43:05Z",
+        "dns": {
+          "nameservers": [],
+          "options": [],
+          "searchDomains": []
+        },
+        "id": "kalfa-probe",
+        "image": {
+          "descriptor": {
+            "annotations": {
+              "com.apple.containerization.image.name": "docker.io/library/kalfa-probe:1",
+              "io.containerd.image.name": "docker.io/library/kalfa-probe:1",
+              "org.opencontainers.image.created": "2026-12-22T14:42:53Z",
+              "org.opencontainers.image.ref.name": "1"
+            },
+            "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "size": 374
+          },
+          "reference": "docker.io/library/kalfa-probe:1"
+        },
+        "initProcess": {
+          "arguments": [
+            "infinity"
+          ],
+          "environment": [
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          ],
+          "executable": "/usr/bin/sleep",
+          "rlimits": [],
+          "supplementalGroups": [],
+          "terminal": false,
+          "user": {
+            "id": {
+              "gid": 0,
+              "uid": 0
+            }
+          },
+          "workingDirectory": "/"
+        },
+        "labels": {
+          "kalfa.probe": "1"
+        },
+        "mounts": [
+          {
+            "destination": "/tmp",
+            "options": [],
+            "source": "tmpfs",
+            "type": {
+              "tmpfs": {}
+            }
+          },
+          {
+            "destination": "/run",
+            "options": [],
+            "source": "tmpfs",
+            "type": {
+              "tmpfs": {}
+            }
+          },
+          {
+            "destination": "/session",
+            "options": [],
+            "source": "~/container-app/volumes/kalfa-probe/volume.img",
+            "type": {
+              "volume": {
+                "cache": {
+                  "on": {}
+                },
+                "format": "ext4",
+                "name": "kalfa-probe",
+                "sync": {
+                  "fsync": {}
+                }
+              }
+            }
+          }
+        ],
+        "networks": [
+          {
+            "network": "kalfa-probe",
+            "options": {
+              "hostname": "kalfa-probe",
+              "mtu": 1280
+            }
+          }
+        ],
+        "platform": {
+          "architecture": "arm64",
+          "os": "linux"
+        },
+        "publishedPorts": [],
+        "publishedSockets": [],
+        "readOnly": true,
+        "resources": {
+          "cpuOverhead": 1,
+          "cpus": 4,
+          "memoryInBytes": 1073741824
+        },
+        "rosetta": false,
+        "runtimeHandler": "container-runtime-linux",
+        "ssh": false,
+        "sysctls": {},
+        "useInit": true,
+        "virtualization": false
+      },
+      "id": "kalfa-probe",
+      "status": {
+        "networks": [],
+        "startedDate": "2026-12-22T14:43:06Z",
+        "state": "stopped"
+      }
+    }
+  ],
+  "network": [
+    {
+      "configuration": {
+        "creationDate": "2026-12-22T14:43:05Z",
+        "labels": {
+          "kalfa.probe": "1"
+        },
+        "mode": "nat",
+        "name": "kalfa-probe",
+        "options": {},
+        "plugin": "container-network-vmnet"
+      },
+      "id": "kalfa-probe",
+      "status": {
+        "ipv4Gateway": "192.0.2.1",
+        "ipv4Subnet": "192.0.2.0/24",
+        "ipv6Subnet": "2001:db8::/64"
+      }
+    }
+  ],
+  "volume": [
+    {
+      "configuration": {
+        "creationDate": "2026-12-22T14:43:05Z",
+        "driver": "local",
+        "format": "ext4",
+        "labels": {
+          "kalfa.probe": "1"
+        },
+        "name": "kalfa-probe",
+        "options": {
+          "size": "1G"
+        },
+        "sizeInBytes": 1073741824,
+        "source": "~/container-app/volumes/kalfa-probe/volume.img"
+      },
+      "id": "kalfa-probe"
+    }
+  ]
+}

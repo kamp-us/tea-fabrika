@@ -54,7 +54,7 @@ it.effect.prop(
 
       const [missing] = yield* api.runRead(9);
       expect(row(read.declaration, missing!.answer!)).toBe(
-        "failed to find the ticket: this project has no such ticket",
+        "failed to find the ticket: no such ticket, or this person cannot read it",
       );
 
       const clear = { _tag: "unassign", ticket: 1, expected: empty } as const;
@@ -65,7 +65,7 @@ it.effect.prop(
         "failed to take the assignee off the ticket: the request changed after it was sent",
       );
       expect(yield* clears("nobody", { ...clear, ticket: 9 })).toBe(
-        "failed to take the assignee off the ticket: this project has no such ticket",
+        "failed to take the assignee off the ticket: no such ticket, or this person cannot read it",
       );
 
       const criteria = connectCriteria(env, db);
@@ -107,6 +107,17 @@ it.effect.prop(
         "failed to drop the criterion: the request changed after it was sent",
       );
 
+      const nowhere = { ...first, ticket: 9 };
+      expect(yield* meets("nobody", nowhere, { ...evidence, ticket: 9 }, good)).toBe(
+        "failed to record the evidence: no such ticket, or this person cannot read it",
+      );
+      expect(yield* reopens("nobody", nowhere)).toBe(
+        "failed to reopen the criterion: no such ticket, or this person cannot read it",
+      );
+      expect(yield* drops("nobody", nowhere)).toBe(
+        "failed to drop the criterion: no such ticket, or this person cannot read it",
+      );
+
       const job = yield* startJob(db, origin, 20);
       const lands = (local: string, brief: typeof before) =>
         landing(local, { _tag: "if_empty", brief }, job).pipe(
@@ -116,7 +127,7 @@ it.effect.prop(
         "failed to assign the ticket: the ticket's details do not match its record",
       );
       expect(yield* lands("nobody", { ...before, ticket: 9 })).toBe(
-        "failed to assign the ticket: this project has no such ticket",
+        "failed to assign the ticket: no such ticket, or this person cannot read it",
       );
       // Someone had it and gave it back, so the field is empty again under another version.
       const expected = { assignmentVersion: 2, assignee: member };
@@ -127,6 +138,9 @@ it.effect.prop(
       );
       const now = yield* env.read();
       expect(yield* lands("start", now)).toBe("assigned ticket 1");
+      expect(yield* lands("start", before)).toBe(
+        "failed to assign the ticket: the request changed after it was sent",
+      );
 
       const other = yield* startJob(db, origin, 30, "build");
       const takes = (...args: Parameters<typeof take>) =>
@@ -140,9 +154,9 @@ it.effect.prop(
       expect(yield* clears("refused", clear)).toBe(
         "failed to take the assignee off the ticket: the request was refused",
       );
-      expect(yield* lands("refused", now)).toBe(
-        "failed to assign the ticket: the request was refused",
-      );
+      // An assignment that is refused ends its program, so the room gets no row of it.
+      const { assigning, input } = yield* prepare("refused", { _tag: "if_empty", brief: now }, job);
+      expect(yield* assigning.call(input)).toEqual({ _tag: "failed", reason: "denied" });
       expect(yield* takes("c", job, now)).toBe(
         "failed to reserve the work: the request was refused",
       );

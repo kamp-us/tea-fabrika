@@ -16,6 +16,11 @@ const startFile = Result.getOrThrow(
 const startRead = Result.getOrThrow(
   Program.bind({ declaration: read.declaration, implementation: read.implementation }),
 );
+/** All that a refusal leaves where others may read it, the same for every reason. The program is over, so its message is not taken twice. */
+const ended = {
+  outputs: [],
+  events: [{ _tag: "ended", reason: { _tag: "defect", class: "Refused" } }],
+};
 it.effect.prop(
   "T2 an admitted wake publishes the exact public answer once",
   { id: Program.DeliveryId, text: Schema.String, brief: read.brief },
@@ -25,7 +30,6 @@ it.effect.prop(
         id,
         metadata: { stamp: text },
       });
-      const activation = Stream.make(input);
       const duplicate = Stream.make(input, input);
       const { ticket, revision } = brief;
       const args = { title: "☀" + text, body: text, criteria: [] };
@@ -76,8 +80,8 @@ it.effect.prop(
       }
       for (const reason of ["denied", "invalid", "unavailable"] as const) {
         const failed = { _tag: "failed", reason } as const;
-        expect(yield* runFile(failed, activation)).toEqual({ outputs: [], events: [] });
-        expect(yield* runRead(failed, activation)).toEqual({ outputs: [], events: [] });
+        expect(yield* runFile(failed)).toEqual(ended);
+        expect(yield* runRead(failed)).toEqual(ended);
       }
     }),
   { arbitrary: { runs: runsFor({ fast: 3, full: 15 }) } },
@@ -181,7 +185,7 @@ it.effect.prop(
       for (const reason of ["invalid", "denied", "unavailable"] as const) {
         const failed = { _tag: "failed", reason } as const;
         for (const run of [runRecord, runDrop, runReopen])
-          expect(yield* run(failed)).toEqual({ outputs: [], events: [] });
+          expect(yield* run(failed)).toEqual(ended);
       }
     }),
   { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } },

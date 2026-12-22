@@ -181,3 +181,28 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plants: write the final values in either place, and a page reads an answer from a program that was refused.
+it.effect.prop(
+  "C8 a refused step that ended its program is told as refused, though the life or the process stops before that is written",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const killed of [true, false]) {
+        const w = yield* family(draw, { once: true });
+        const other = yield* w.start(w.other);
+        w.faults.before = "refused";
+        yield* w.post(w.name, "go", { _tag: "go", data: 1 });
+        yield* w.wake(w.p.id);
+        w.faults.before = "";
+        w.faults.offline = false;
+        expect(yield* w.outputs).toEqual([]);
+        if (killed) yield* w.act(w.other, other.id, "kill", Process.exit(w.p.pid, "kill"));
+        yield* w.wake(w.p.id);
+        yield* w.wake(w.p.id);
+        expect(yield* w.count(w.name, "released")).toHaveLength(1);
+        expect(yield* w.outputs).toEqual([{ _tag: "refused", answers: "go", error: "Refused" }]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
