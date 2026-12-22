@@ -117,24 +117,24 @@ type Target = { sources: Source[]; paused: boolean; starter?: string; args?: Sch
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
-const started = Schema.decodeUnknownOption(
-  Schema.Struct({ _tag: Schema.Literal("started"), id: Process.Id }),
-);
 /**
- * Whether the host that runs this script wrote this row: a host that started one of the script's lives. It refuses a script's send itself
- * when the sender is gone from the project, so only its rows may name a sender who is not their writer.
+ * Whether the person whose host started this script wrote this row. That host refuses a script's send itself when the sender is gone from
+ * the project. The start is one row under one key, so nobody can add a second one.
  */
-function byHost(tx: Transaction, { send, to }: Record["saved"], writer: unknown) {
-  if (!to.id) return false;
-  const parent = registration(tx, { name: to.name, id: to.id }).original?.parent;
-  return (
-    !!parent &&
-    parent.id === send.issuer &&
-    Result.getOrThrow(rows(tx, ProcessLedger.streamOf(Process.Name.make(parent.process)))).some(
-      (row) =>
-        Option.exists(started(row.body), ({ id }) => id === send.issuer) &&
-        Equal.equals(row.metadata.identity, writer),
-    )
+function byHost(
+  tx: Transaction,
+  { send, to }: Record["saved"],
+  writers: ReturnType<typeof readersOf>,
+) {
+  const parent = to.id && registration(tx, { name: to.name, id: to.id }).original?.parent;
+  if (!parent || parent.id !== send.issuer) return false;
+  const start = tx.get(
+    ProcessLedger.streamOf(Process.Name.make(parent.process)),
+    EntryId.make("starting:" + send.issuer),
+  );
+  return Option.exists(
+    Option.flatMap(start, (row) => stamp(row.metadata.identity)),
+    ({ senders }) => Equal.equals(readersOf(senders), writers),
   );
 }
 
@@ -232,11 +232,12 @@ function collect(
     const found = steps.get(row.id);
     const mine = permitted(tx, record, readers[0]);
     const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
-    if (
-      !Equal.equals(readersOf(original), saved.senders) &&
-      !(decision._tag === "refused" && byHost(tx, saved, row.metadata.identity))
-    )
-      throw failure("unavailable");
+    const writers = readersOf(original);
+    if (!Equal.equals(writers, saved.senders)) {
+      if (decision._tag !== "refused") throw failure("unavailable");
+      // A refusal that names a sender who did not write it, and that is not the host's, is nobody's.
+      if (!byHost(tx, saved, writers)) continue;
+    }
     if (decision._tag === "refused") {
       if (found || saved.source !== undefined) throw failure("unavailable");
       if (mine) records.push({ record, visible: true });

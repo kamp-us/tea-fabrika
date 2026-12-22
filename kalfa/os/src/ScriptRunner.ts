@@ -482,6 +482,8 @@ export function runner(
         const waking = timer || message._tag === wake._tag;
         let held = blocked?.held ?? [];
         let kept = false;
+        /** The message this step answers: its own, or on the script's timer after a wait the oldest one held. */
+        const turn = timer ? (paused ? undefined : held[0]?.turn) : step.id;
         /**
          * Go on waiting, with the inputs held so far. Only the recheck itself sets the next one: a timer
          * keeps the authority of the step that set it, and the wait acts for its first sender.
@@ -504,7 +506,7 @@ export function runner(
         });
         /** This step's sender may not go on. A wait goes on, a job loses this one input, started or not, or waits for the access, and nothing else. */
         const without = Effect.fnUntraced(function* () {
-          yield* drop(timer ? (paused ? undefined : held[0]?.turn) : step.id);
+          yield* drop(turn);
           if (paused) return yield* stay(paused);
           // Only this input's sender lost access. The ones behind it go on.
           if (timer && prior && blocked && held.length) {
@@ -534,7 +536,7 @@ export function runner(
           const holder = yield* host.ledger.transaction((tx) => {
             const read = ProcessLedger.registration(tx, args.name, id);
             const start = Result.isSuccess(read) ? read.success.holder : undefined;
-            const aside = host.wasSetAside(tx, { name: args.name, id }, step.id);
+            const aside = !!turn && host.wasSetAside(tx, { name: args.name, id }, turn);
             return { start, root: start && rootOf(tx, start), aside };
           });
           // A crash came between the record and the end of this step. The record stands.
