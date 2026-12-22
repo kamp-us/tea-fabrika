@@ -28,6 +28,7 @@ _Avoid_: push (one of the requests), deploy, release
 **Unsettled publish**:
 A **Publish** whose result the **Change writer** cannot prove yet. It takes no other request until it can. An asker who
 lost access does not hold it up: the next request learns the result from the host, and the asker is told if access returns.
+While the **Change writer**'s own process is down it waits, with no write, and goes on when that process is back.
 _Avoid_: failed push, pending review
 
 **Push receipt**:
