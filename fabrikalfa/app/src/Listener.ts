@@ -22,6 +22,7 @@ import {
   Fiber,
   Match,
   Option,
+  Predicate,
   Result,
   Schedule,
   Schema,
@@ -54,16 +55,16 @@ export const answerRetry = Setting.make("listener.answer-retry", Setting.Duratio
 );
 
 /**
- * The largest answer a watch gets. The listener saves every answer and one of its steps writes it three times, so the default is a tenth
- * of the Ledger's limit for one entry.
+ * The largest answer a watch gets. One entry of the listener's journal can hold an answer three times, beside its saved state five times, so
+ * the default, a tenth of the Ledger's limit for one entry, is also the most a setting may say.
  */
 export const answerBytes = Setting.make(
   "listener.answer-bytes",
-  Schema.Int.check(Schema.isGreaterThan(0)),
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200_000 })),
 ).pipe(
   Setting.withDefault(200_000),
   Setting.withDescription(
-    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut.",
+    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut. At most 200000.",
   ),
 );
 
@@ -105,9 +106,9 @@ export const settings = [
 ] as const;
 export type Values = SettingGroup.Values<typeof settings>;
 
-/** What one read came to: the answer, or why there is none. */
+/** What one read came to: the answer with its hash, or why there is none. */
 export type Reply =
-  | { readonly _tag: "answer"; readonly answer: Schema.Json }
+  | { readonly _tag: "answer"; readonly answer: Schema.Json; readonly hash: string }
   | { readonly _tag: "none"; readonly reason: listener.Reason };
 
 const none = (reason: listener.Reason): Reply => ({ _tag: "none", reason });
@@ -118,6 +119,25 @@ const reasonOf = Match.typeTags<Errors.ReadError, listener.Reason>()({
   HostUnreadable: () => "unreadable",
   TooMany: () => "tooMany",
 });
+
+/** The SHA-256 of a text, in hex. */
+const sha256 = (text: string) =>
+  Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, encoder.encode(text))).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+  );
+
+/**
+ * An answer's hash, by which the listener knows a large one again: the SHA-256 of its JSON with every object's keys in order, so two answers
+ * the listener would call the same have the same hash.
+ */
+export const hashOf = (answer: Schema.Json) =>
+  sha256(
+    JSON.stringify(answer, (_key, one: unknown) =>
+      Predicate.isObject(one)
+        ? Object.fromEntries(Object.entries(one).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+        : one,
+    ),
+  );
 
 /**
  * Reads a watch's subject once. It always succeeds: every way a read can end is a reply. The host read has its own fiber and only the wait
@@ -140,7 +160,7 @@ export const reply = Effect.fn("fabrikalfa.listener.reply")(function* (
     const answer = exit.value;
     return encoder.encode(JSON.stringify(answer)).length > values.answerBytes
       ? none("tooMany")
-      : ({ _tag: "answer", answer } satisfies Reply);
+      : ({ _tag: "answer", answer, hash: yield* hashOf(answer) } satisfies Reply);
   }
   if (Cause.hasDies(exit.cause)) {
     yield* Effect.logWarning("A listener's read died", exit.cause);
@@ -174,11 +194,8 @@ const opened = (
 
 /** One answer's id: the read's token and the message's hash, so a read answered differently after a restart is a new send, not a conflict. */
 const keyOf = (token: string, message: Schema.Json) =>
-  Digest.Digest.use((digest) =>
-    digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(message))),
-  ).pipe(
-    Effect.provide(Digest.layerWebCrypto),
-    Effect.map((hash) => child(EntryName.make(token), EntryId.make(hash))),
+  Effect.map(sha256(JSON.stringify(message)), (hash) =>
+    child(EntryName.make(token), EntryId.make(hash)),
   );
 
 type Asked = typeof listener.read.input.Type;
@@ -188,7 +205,7 @@ const messageOf = ({ read, token }: Asked, told: Reply) =>
     _tag: "@read",
     data:
       told._tag === "answer"
-        ? Tool.succeed(token, { read, answer: told.answer })
+        ? Tool.succeed(token, { read, answer: told.answer, hash: told.hash })
         : Tool.fail(token, { read, reason: told.reason }),
   });
 
