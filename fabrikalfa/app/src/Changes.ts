@@ -4,13 +4,23 @@ import * as Ref from "@kalfa/git/Ref";
 import { EntryId } from "@kalfa/ledger";
 import { BranchHosts, type BranchSettings, ChangeHosts, Pack, PackRefused } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
-import { Tool } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Schedule, Schema } from "effect";
+import { type Process, Tool } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Context, type Duration, Effect, Option, Schedule, Schema } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
 
 type Input = typeof changerequest.publish.input.Type;
+const { message: Message } = changerequest.publish.input.fields;
+const readSent = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
+const isSame = Schema.toEquivalence(Message);
+
+/** The whole message of a saved inbox entry, when it is the request this use carries. */
+const storedOf = (body: Schema.Json, message: Input["message"]) =>
+  Schema.decodeUnknownOption(ProcessLedger.Addressed)(body).pipe(
+    Option.map((mail) => mail.message),
+    Option.filter((sent) => Option.exists(readSent(sent), (read) => isSame(read, message))),
+  );
 
 interface Options {
   /** The one repository whose changes this app publishes. */
@@ -43,23 +53,45 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       Context.add(ChangeHosts, yield* ChangeHosts),
     );
     const waiting = new Set<string>();
+    /** The request as its sender saved it, with the process it was sent to. None when no later look can find it either. */
+    const savedOf = Effect.fnUntraced(function* ({ id, message }: Input) {
+      const recipient = yield* ProcessLedger.Recipient;
+      const { holder, life } =
+        (yield* ProcessLedger.registrationsOn(host.ledger)).find(
+          (known) => known.holder !== undefined && known.holder.id === recipient,
+        ) ?? {};
+      if (
+        !holder?.room ||
+        life?.fate._tag === "gone" ||
+        holder.program !== name ||
+        holder.version !== version
+      ) {
+        yield* Effect.logWarning("a publish stops, its process has ended or changed");
+        return;
+      }
+      const { process, room } = holder;
+      const { entry } = yield* host.ledger.transaction((tx) => ({
+        entry: tx.get(InboxLedger.streamOf(process), EntryId.make(id)),
+      }));
+      // `bind` compares the whole saved message, and the one here has lost every key the program does not know.
+      const stored = Option.flatMap(entry, ({ body }) => storedOf(body, message));
+      if (Option.isSome(stored)) return { process, room, message: stored.value };
+      yield* Effect.logWarning("a publish stops, it is not the saved request");
+      return;
+    });
     const publish = Effect.fnUntraced(function* (
       { args, id, change, message }: Input,
+      { process, room }: { readonly process: typeof Process.Name.Type; readonly room: string },
       { recipient, senders }: Effect.Success<ReturnType<ProjectHost["bind"]>>,
     ) {
       if (args.repository !== repository) return refused("denied");
       if (!Schema.is(Ref.BranchName)(args.branch)) return refused("host");
-      const { holder } =
-        (yield* ProcessLedger.registrationsOn(host.ledger)).find(
-          (known) => known.holder?.id === recipient,
-        ) ?? {};
-      if (!holder?.room) return;
       const binding = {
         project,
         computer,
-        room: holder.room,
+        room,
         senders,
-        name: holder.process,
+        name: process,
         id: recipient,
         entry: loaded,
         repository,
@@ -82,15 +114,11 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
     });
     /** Whether the publish is over. False means try again later. */
     const run = Effect.fnUntraced(function* (input: Input) {
-      const { id, message, token } = input;
-      const original = yield* host.bind(
-        name,
-        version,
-        id,
-        yield* Schema.decodeUnknownEffect(Schema.Json)(message),
-      );
-      const answer = yield* publish(input, original);
-      if (!answer) return false;
+      const { id, token } = input;
+      const saved = yield* savedOf(input);
+      if (!saved) return true;
+      const original = yield* host.bind(name, version, id, saved.message);
+      const answer = yield* publish(input, saved, original);
       const reply = { _tag: "@published", data: Tool.succeed(token, { request: id, answer }) };
       return yield* original.answer(
         token.id,
@@ -107,6 +135,10 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
             // The saved request holds other content than this one. No later look can change that.
             Effect.as(error._tag === "BranchRefused" && error.reason === "duplicate"),
           ),
+        ),
+        // A defect, such as a row that does not read, must not end the work without a word.
+        Effect.catchDefect(() =>
+          Effect.logWarning("publish pending", "defect").pipe(Effect.as(false)),
         ),
         Effect.repeat({ while: (done) => !done, schedule: Schedule.spaced(poll) }),
         Effect.ensuring(
