@@ -131,7 +131,7 @@ const worker = (name: string, acts: boolean) => {
 
 it.effect.prop(
   "Q5 the question names every action its answer can reach, however deep, and what is left of each capped line",
-  { ...draws, nodes },
+  { ...draws, nodes, parked: between(0, 2) },
   (draw) =>
     Effect.gen(function* () {
       const { nodes } = draw;
@@ -191,10 +191,14 @@ it.effect.prop(
             "from . use verify, " + used.join(", "),
             "inputs fix s0.go",
             "       report checks.report",
+            ...(draw.parked ? [`       other s${draw.parked}.go`] : []),
             ...steps,
             "verify as checks",
             "@checks: failed -> ? -> @s0.go",
-            "@checks: changes -> fixed",
+            // Another question can wait at a step on the way. It can be answered first, so it hides nothing behind it.
+            draw.parked
+              ? `@checks: changes -> ? -> @s${draw.parked}.go`
+              : "@checks: changes -> fixed",
             "@checks: landed -> fixed",
             ...lines,
           ]
@@ -202,6 +206,7 @@ it.effect.prop(
             .replace("inputs fix", "inputs go"),
         },
       });
+      if (draw.parked) yield* f.report(f.to, nodes.length, "changes", "c3");
       yield* f.report(f.to, nodes.length, "failed", "c4");
       const { details } = yield* f.ada.question("@t7 go");
       // The second walk: only the drawn table, never the script or its checker.
@@ -267,6 +272,56 @@ it.effect.prop(
         { line: 1, remaining: 2 },
         { line: 2, remaining: 0 },
       ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q5 an answer that leads to a waiting input shows, and is blocked by, what that input goes on to do",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const book = costs({ payer: "ada", amount: 20 });
+      const text = asks
+        .replace("verify as checks", "verify as checks\nverify as prep")
+        .replace("       end builder.end", "       go prep.report")
+        .replace(
+          "@checks: changes -> changed",
+          "@checks: changes -> ? -> @prep.report\n@prep: failed -> @builder.fix { notes: notes }\n@prep: changes -> seen\n@prep: landed -> seen",
+        );
+      const files = { land: text };
+      const f = yield* answers(draw, { files, work: paid, authority: book.authority });
+      const { ada, noor, to } = f;
+      const go = "@t7 go --event failed --commit c --notes again";
+      yield* f.add("public", "vault", "vault", "own");
+      yield* f.setup("vault");
+      yield* f.report(to, 1, "changes", "c4");
+      const alone = yield* ada.question(go);
+      expect(alone.details.slice(3)).toEqual([
+        "ada pays · $20",
+        "builder may start a paid turn.",
+        "deliver may queue this commit for merge.",
+      ]);
+      yield* f.report(to, 1, "failed", "c4");
+      expect(yield* ada.question(go)).toEqual(alone);
+      book.set(undefined);
+      expect((yield* ada.question(go)).details).toContain(
+        "The payer and cost are not available yet, so @t7 go cannot be answered.",
+      );
+      book.set({ payer: "ada", amount: 20, room: "vault" });
+      expect((yield* noor.question(go)).details).toEqual([
+        "This answer can do something you may not see, so you cannot give it.",
+      ]);
+      book.set({ payer: "ada", amount: 20 });
+      // The other answer is saved and its job has not taken it.
+      yield* f.close;
+      const other = yield* noor.question(fix);
+      expect((yield* noor.answer(fix, other.id))._tag).toBe("accepted");
+      expect(yield* ada.question(go)).toEqual(alone);
+      expect((yield* ada.answer(go, alone.id))._tag).toBe("accepted");
+      yield* f.reopen;
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag", "again"]);
     }).pipe(Effect.scoped),
   depth,
 );
