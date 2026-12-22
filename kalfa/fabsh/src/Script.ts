@@ -15,6 +15,7 @@ import {
   unique,
   unsupported,
 } from "./internal/routes.ts";
+import { allWork, type Work } from "./internal/work.ts";
 import {
   ArgSource,
   Line,
@@ -94,7 +95,10 @@ function inputsOf(
 }
 
 /** Inspect the entire original file without starting any step or needing concrete argument values. */
-export function inspectScript(file: ScriptFile) {
+export const inspectScript = (file: ScriptFile) => inspectWithin(file, allWork());
+
+/** The same, drawing on the work it is given. */
+export function inspectWithin(file: ScriptFile, _work: Work) {
   return Result.gen(function* () {
     const reading = read(file.source, "script", file.handle);
     if (reading.faults[0]) return yield* Result.fail(reading.faults[0]);

@@ -16,6 +16,7 @@ import {
   type Route,
   type Send,
 } from "./routes.ts";
+import { allWork, type Work } from "./work.ts";
 
 interface Selection {
   readonly version: string;
@@ -1189,7 +1190,11 @@ function outcomesOf(paths: Paths, hops: readonly Hop[], certain: Certain) {
 }
 
 /** Recheck the selected calls with the actual bindings, saved counts and answer policy. */
-export function checkPaths(paths: Paths, options: Options = {}) {
+export const checkPaths = (paths: Paths, options: Options = {}) =>
+  checkWithin(paths, options, allWork());
+
+/** The same, drawing on the work it is given. */
+export function checkWithin(paths: Paths, options: Options, _work: Work) {
   return Result.gen(function* () {
     const connections = [{ paths, ...options }, ...(options.existing ?? [])];
     const counts = yield* savedCounts(connections);
