@@ -127,7 +127,7 @@ const onlyQueue = Effect.fnUntraced(function* (place: Place) {
         refuse(
           isBusy(error)
             ? "Another queue process runs for this project. Stop it before you start this one."
-            : `The queue's lock file cannot be used. Check who may write it, or delete it: ${path}`,
+            : `The queue's lock file cannot be used: ${path}. Stop every queue process, check who may write the file, then delete it.`,
         ),
     }),
     (db) => Effect.sync(() => db.close()),

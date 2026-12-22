@@ -2,14 +2,28 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { BuildHost } from "@kalfa/ci";
 import type { Builds } from "@kalfa/ci/local";
+import type * as changerequest from "@kalfa/fabrika/changerequest";
+import type * as ci from "@kalfa/fabrika/ci";
+import type * as deliver from "@kalfa/fabrika/deliver";
 import type { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import type { Layer } from "effect";
+import type { Context, Effect, Layer, Scope } from "effect";
 
 import type { projectHosts } from "./LocalHosts.ts";
+import type { localPrograms } from "./LocalPrograms.ts";
 
 // Plant: add `PostCheckWriter` to the layer.
 it("T1 type: the project gets five hosts, none of which writes a check, sets a rule, adds a review or merges", () => {
   expectTypeOf<Layer.Success<ReturnType<typeof projectHosts>>>().toEqualTypeOf<
     BuildHost.BuildHost | Builds | BranchHosts | ChangeHosts | QueueHosts
   >();
+});
+
+type Services = ReturnType<Effect.Success<ReturnType<typeof localPrograms>>["services"]>;
+type Ports<A> = A extends Context.Context<infer R> ? R : never;
+// Plant: add the hosts to what the runner is given.
+it("T1 type: a runner gets the ports of the three programs and no host, and needs no host to get them", () => {
+  expectTypeOf<Ports<Effect.Success<Services>>>().toEqualTypeOf<
+    ci.Observe | ci.Check | changerequest.Publish | changerequest.Outcome | deliver.Follow
+  >();
+  expectTypeOf<Effect.Services<Services>>().toEqualTypeOf<Scope.Scope>();
 });

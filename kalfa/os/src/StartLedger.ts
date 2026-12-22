@@ -148,7 +148,7 @@ export function book(tx: Transaction, host: Host) {
   const pending = new Map<Name, { choice: Choice; position: number }>();
   const actual = new Map<Name, Start>();
   const starts = new Map<EntryId, Start>();
-  const declined = new Set<EntryId>();
+  const declined = new Map<EntryId, Choice>();
   const reports = new Map<EntryId, readonly Report[]>();
   const uses = new Map<EntryId, readonly Name[]>();
   const decisions = new Map<EntryId, Decision>();
@@ -207,7 +207,7 @@ export function book(tx: Transaction, host: Host) {
         if (!claim || evidence(tx, host, claim.choice, claim.position) !== "refused")
           throw history();
         pending.delete(claim.choice.name);
-        declined.add(request);
+        declined.set(request, claim.choice);
       },
       reported: (r) => {
         if (!files.has(r.request) || reports.has(r.request)) throw history();

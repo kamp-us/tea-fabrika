@@ -12,6 +12,7 @@ import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { operations as removal, Reply as RemovalReply } from "./Removal.ts";
 import { Query, Snapshot } from "./Requests.ts";
+import { Query as Starts, Reply as StartsReply } from "./ScriptStarts.ts";
 import { canonical, Decision, failure, keyOf, receipt, type SendFailed } from "./Send.ts";
 import { operations, Reply as ShareReply } from "./Share.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -200,6 +201,7 @@ export type RoomOutcome = typeof RoomOutcome.Type;
 export const Operation = Schema.TaggedUnion({
   ...roomOperations,
   inspect: { ...Query.fields, agent },
+  starts: { ...Starts.fields, agent },
   ...operations,
   ...approvals,
   ...removal,
@@ -231,6 +233,7 @@ export const Operation = Schema.TaggedUnion({
 export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
+  StartsReply,
   ShareReply,
   ApprovalReply,
   RemovalReply,

@@ -18,6 +18,7 @@ import {
 } from "effect";
 
 import { Computer } from "./Computer.ts";
+import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
 import {
   credential,
@@ -219,7 +220,11 @@ const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope
 }, Effect.scoped);
 const up = Effect.fnUntraced(function* (initial: boolean) {
   const scope = yield* Scope.fork(yield* Effect.scope);
-  const { p, verified, link, other, expected } = yield* laptop(initial, scope);
+  const wakes = new Set<(room?: string) => void>();
+  const awake = Effect.provideService(Woken, (room) => {
+    for (const wake of wakes) wake(room);
+  });
+  const { p, verified, link, other, expected } = yield* laptop(initial, scope).pipe(awake);
   const { ledger, calls, self, peer: prior, owner, shell } = yield* receiver(file, p, verified);
   const { binding, to } = self;
   const peerRole = p.human === "a" ? "b" : "a";
@@ -271,6 +276,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
           },
           connected: (value, live) => {
             project = live ? { _tag: "live", link: live } : { _tag: "away" };
+            if (live) for (const wake of wakes) wake();
             // A person's own sync may hear a refusal first. Keep it, even if they leave at once.
             sync = value?.pipe(
               Effect.tapError(({ reason }) =>
@@ -291,6 +297,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
             project = { _tag: "ended", error };
           }),
         ),
+        awake,
         Effect.forkScoped,
       );
   let worker: Fiber.Fiber<void, ConnectionFailed> | undefined = yield* work(true);
@@ -304,6 +311,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
     folder,
     prompts({
       line: () => project,
+      wakes,
       scope: yield* Effect.scope,
       name,
       retry: (yield* settings).initial,

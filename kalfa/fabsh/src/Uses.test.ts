@@ -68,7 +68,7 @@ const file = (
 ): ScriptFile => ({
   name,
   source,
-  handle: { path: folder + "/" + name, revision: "r1" },
+  handle: { path: folder + "/" + name, revision: "v-" + name },
   programs,
   actors,
 });
@@ -77,6 +77,7 @@ const nested = (script: ScriptFile) => {
   return {
     ...select(script.name, inspected.declaration, "v-" + script.name),
     uses: inspected.uses,
+    paths: inspected.paths,
   };
 };
 const rows = (script: ScriptFile) => success(inspectScript(script)).uses.map(rowOf);
@@ -831,3 +832,40 @@ it.prop(
   },
   checks,
 );
+
+/** What a program can list as the optional members of one service: nothing, a member, another version or copy of it, and one more. */
+const listings = [
+  undefined,
+  { more: apply },
+  { more: { ...apply, version: "2" } },
+  { more: { ...apply } },
+  { more: apply, last: apply },
+] as const;
+
+// W15. Plants: compare only the contracts; keep the last step's need.
+it("W15 two steps that need one service list the same optional members, in either order, or their script is refused", () => {
+  const listing = (name: string, n: number) =>
+    select(
+      name,
+      Program.make(name, {
+        ...blank,
+        needs: [{ service: Watch, contract: watch, optional: listings[n] }],
+      } as never),
+    );
+  const pairs = listings.flatMap((_, first) =>
+    listings.map((_, second) => [first, second] as const),
+  );
+  for (const [first, second] of pairs) {
+    const programs = new Map([
+      ["one", listing("one", first)],
+      ["two", listing("two", second)],
+    ]);
+    const script = (order: string) =>
+      inspectScript(file("job", "from . use one, two\n" + order, programs));
+    for (const order of ["one as a\ntwo as b", "two as b\none as a"]) {
+      const inspected = script(order);
+      if (first !== second) refusal(inspected);
+      else expect(success(inspected).declaration.needs[0]!.optional).toEqual(listings[first]);
+    }
+  }
+});

@@ -45,14 +45,18 @@ const target = Program.make("target", {
 export const send = "@sink.check { commit: head }";
 export const review = "@audit.examine { commit: head }";
 const wake = { _tag: "@wake" };
+// A private audit can occupy any slot, including the first.
+type Audit = "local" | boolean | number;
+const auditSlot = (audit: Audit) => (typeof audit === "number" ? audit : 3);
 export const packOf = Effect.fnUntraced(function* (
   routes: readonly string[],
   cancel = "stopped!",
-  separate: boolean | number = false,
+  audit: Audit = "local",
   init?: Effect.Effect<void, string>,
 ) {
   const slots = ["source as left", "source as right", "target as sink"];
-  slots.splice(typeof separate === "number" ? separate : 3, 0, "alias as audit");
+  const separate = audit === true || typeof audit === "number";
+  if (audit !== false) slots.splice(auditSlot(audit), 0, "alias as audit");
   const ordinary: string[] = [];
   const reviews: string[] = [];
   const delivered = yield* Queue.unbounded<void>();
@@ -95,19 +99,20 @@ export const packOf = Effect.fnUntraced(function* (
       version(2),
     ),
     script(
-      separate !== false ? "private/alias" : "alias",
+      separate ? "private/alias" : "alias",
       "from /packs/sample use target\ninputs examine worker.inspect\ntarget as worker",
     ),
     script(
       "task",
       [
-        ...(separate !== false
-          ? ["from . use source, target", "from /packs/sample/private use alias"]
-          : ["from . use source, target, alias"]),
+        audit === "local" ? "from . use source, target, alias" : "from . use source, target",
+        ...(separate ? ["from /packs/sample/private use alias"] : []),
         "inputs report left.report",
         "       cancel right.cancel",
-        "       request audit.examine",
+        ...(audit !== false ? ["       request audit.examine"] : []),
         "       timeout sink.check",
+        "       refill right.reset",
+        "       unrelated left.reset",
         "outputs stopped {}",
         ...slots,
         ...routes.map((target) => "@left: passed -> " + target),
@@ -137,6 +142,8 @@ export const success = Schema.Struct({
 });
 const applied = Schema.Struct({ record: Schema.Struct({ sourceId: Schema.String }) });
 const written = Schema.Struct({
+  counts: Schema.Array(Schema.JsonObject),
+  questions: Schema.optionalKey(Schema.Array(Schema.JsonObject)),
   choice: Schema.optionalKey(
     Schema.Struct({
       trigger: Schema.JsonObject,
@@ -197,10 +204,10 @@ export const setup = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
   routes: readonly string[],
   cancel?: string,
-  separate: boolean | number = false,
+  audit: Audit = "local",
   init?: Effect.Effect<void, string>,
 ) {
-  const sample = yield* packOf(routes, cancel, separate, init);
+  const sample = yield* packOf(routes, cancel, audit, init);
   const view = yield* lab(draw);
   for (const change of sample.pack.changes) yield* view.change(change);
   const plan = yield* Script.prepare(sample.pack, root, "task").pipe(
@@ -325,7 +332,7 @@ export const setup = Effect.fnUntraced(function* (
         return { ...to, name, id: (yield* child(name)).id! };
       }),
     );
-    yield* child(Script.childName(children[typeof separate === "number" ? separate : 3]!.id, 0));
+    if (audit !== false) yield* child(Script.childName(children[auditSlot(audit)]!.id, 0));
     const rows = read(ledger, stream(to));
     const ready = (key: string) => appliedAnswer(stream(to), key);
     yield* ready("start" + key);
