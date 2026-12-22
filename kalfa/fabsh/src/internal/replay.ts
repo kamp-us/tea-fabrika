@@ -339,7 +339,8 @@ function decidersOf(work: Purse, flows: readonly Flow[], triggers: readonly Trig
   };
 }
 
-// How many replies one word of anyone else costs. At 1, the shortest runs go first and a landing script uses up all its work.
+// How many replies one word of anyone else costs. With no such cost the shortest runs go first, and a landing script uses up
+// all its work.
 const patience = 7;
 // The same for a word that changes nothing the next reply reads. It can still matter further on, so it is tried late, not never.
 const idle = 70;
