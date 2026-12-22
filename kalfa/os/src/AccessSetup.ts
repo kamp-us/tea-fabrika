@@ -56,7 +56,8 @@ interface Idle {
 
 /** What one approved file gave a project. Only `applyAccess` makes one, and only a project host reads its rights. */
 class Applied {
-  readonly #made = true;
+  /** Only this class has it, so no object of the same shape passes for one. */
+  protected readonly made = true;
   readonly project: ProjectId;
   readonly revision: Approval["revision"];
   readonly digest: Approval["digest"];
@@ -110,12 +111,9 @@ class Applied {
     this.policy = rules;
     Object.freeze(this);
   }
-  static is(value: unknown): value is Applied {
-    return typeof value === "object" && value !== null && #made in value;
-  }
 }
 export type { Applied };
-export const isApplied = Applied.is;
+export const isApplied = (value: unknown) => value instanceof Applied;
 
 /** Saved grants hold an agent's id as a reference takes it. */
 const subjectOf = (who: string) =>
