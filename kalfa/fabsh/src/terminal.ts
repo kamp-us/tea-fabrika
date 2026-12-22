@@ -25,8 +25,27 @@ export type Submit = (
   source: string,
   id: Program.DeliveryId,
 ) => Effect.Effect<Reply & { readonly occurrence?: string }>;
+type Membership = { readonly joined: boolean; readonly revision: number };
+/** A checked page. Acknowledge only after the writer has applied the rows. */
+export interface RoomFrame<E, R> {
+  readonly membership: Membership;
+  readonly rows: readonly Row[];
+  readonly peers: ReadonlySet<string>;
+  readonly current: Effect.Effect<boolean, E, R>;
+  readonly applied: (result: "covered" | "held" | "stale") => Effect.Effect<void>;
+}
+type Completion<R> =
+  | { refresh: Effect.Effect<Visible | undefined, never, R> }
+  | { invalidate: true };
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
+  readonly destination?: string;
+  readonly frames?: Stream.Stream<RoomFrame<E, R> | Completion<R>, E, R>;
+  readonly membership?: Membership;
+  readonly roomAction?: (
+    action: "join" | "leave" | "history" | "resume",
+    revision: number,
+  ) => Effect.Effect<void>;
   readonly reader: string;
   readonly submit: Submit;
   readonly preferences?: Partial<typeof Preferences.Type>;
@@ -42,16 +61,14 @@ type Entry = typeof Action.cases.entered.Type & {
 /** The host serializes changes to visible names with the rows they belong to. */
 export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   options: Options<E, R>,
-  rows: Stream.Stream<
-    Row | { refresh: Effect.Effect<Visible | undefined, never, R> } | { invalidate: true },
-    E,
-    R
-  >,
+  rows: Stream.Stream<Row | Completion<R>, E, R>,
 ) {
   const terminal = yield* Terminal.Terminal;
   const { canPrompt, canColor } = yield* TerminalCapabilities.TerminalCapabilities;
   const { label, reader, room, project, senders, submit } = options;
-  const output = screen(label, canPrompt, canColor);
+  const output = screen(label, canPrompt, canColor, options.destination);
+  let membership = options.membership;
+  let deferred = false;
   const { render, actor } = format(canPrompt && canColor);
   const display = (bytes: string) => (bytes ? terminal.display(bytes) : Effect.void);
   const change = yield* openEditor;
@@ -77,9 +94,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     ),
   );
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
+  const arrivals = rows.pipe(Stream.map((row) => ({ row })));
   const events = Stream.merge(
-    Stream.merge(changes, replies),
-    Stream.merge(rows.pipe(Stream.map((row) => ({ row }))), Stream.fromQueue(snapshots)),
+    Stream.merge(Stream.merge(changes, replies), Stream.fromQueue(snapshots)),
+    options.frames
+      ? Stream.merge(
+          arrivals,
+          options.frames.pipe(
+            Stream.map((frame) => ("rows" in frame ? { frame } : { row: frame })),
+          ),
+        )
+      : arrivals,
   );
   const seen = new Set<string>();
   const mentions = new Map<string, string>();
@@ -180,11 +205,87 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     }
     return true;
   };
+  const paint = (drained: boolean, refreshing = false) => {
+    advice = visible
+      ? complete(
+          edit,
+          visible,
+          [...history.values()].reverse().sort((a, b) => b.at - a.at),
+          senders,
+          guess,
+          [...speakers.values()].reverse().sort((a, b) => b.at - a.at),
+        )
+      : undefined;
+    const automatic =
+      advice &&
+      !dismissed &&
+      open !== "tab" &&
+      advice.range.start < advice.range.end &&
+      (open === "word" || edit.text[advice.range.start] === "@");
+    const matches = advice?.words ?? [];
+    if (openedAt !== undefined && advice && openedAt !== advice.range.start) {
+      before = undefined;
+      openedAt = undefined;
+    }
+    if (automatic && matches.length && !before) {
+      openedAt = advice?.range.start;
+      before = edit;
+    }
+    const menu =
+      (list || automatic) && matches.length
+        ? matches.join("  ") + "  (" + matches.length + ")"
+        : list
+          ? (advice?.hint ?? "")
+          : "";
+    const faint = advice?.guess;
+    // A refresh with nothing to change cannot repaint a blank prompt
+    // ahead of the pending marker for the same submission.
+    if (refreshing && !showingAdvice && !menu && !faint) return Effect.void;
+    showingAdvice = !!menu || !!faint;
+    const label = faint?.senders ? "  " + faint.senders.map(actor).join(" + ") : "";
+    return display(
+      output.paint(
+        edit,
+        failed,
+        pending.size > 0,
+        drained,
+        place,
+        menu,
+        faint ? { suffix: faint.suffix, label } : undefined,
+        membership?.joined,
+      ),
+    );
+  };
   let waiting = 0;
   let ended = false;
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
+        if ("frame" in event) {
+          const frame = event.frame;
+          const changed = membership?.revision !== frame.membership.revision;
+          membership = frame.membership;
+          let held = false;
+          for (const row of frame.rows) {
+            if (frame.peers.has(row.id)) {
+              // Leave in a different tab can overtake any prior display.
+              // Keep peer words out of the log until we can print them.
+              if (ended || "offset" in edit.focus || (canPrompt && (!edit.columns || !edit.rows))) {
+                held = true;
+                deferred = true;
+                continue;
+              }
+              if (!(yield* frame.current)) {
+                yield* frame.applied("stale");
+                return true;
+              }
+            }
+            if (show(row) && !ended) yield* paint(false);
+          }
+          if (changed && !ended && "offset" in edit.focus) yield* paint(false);
+          yield* frame.applied(held ? "held" : "covered");
+          return true;
+        }
         const refreshing = "generation" in event || ("row" in event && !("_tag" in event.row));
         if ("generation" in event) {
           if (event.generation !== generation || ended) return true;
@@ -266,7 +367,40 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
-          const frame = yield* change(next(event));
+          if (
+            options.roomAction &&
+            membership &&
+            deferred &&
+            (Change.guards.escape(event) ||
+              (Change.guards.resize(event) &&
+                !("offset" in edit.focus) &&
+                event.columns &&
+                event.rows))
+          ) {
+            deferred = false;
+            yield* options.roomAction("resume", membership.revision);
+          }
+          if ("offset" in edit.focus && options.roomAction && membership) {
+            if (Change.guards.insert(event) && !event.pasted) {
+              const { joined, revision } = membership;
+              if (event.text === "h") {
+                deferred = false;
+                yield* options.roomAction("history", revision);
+                edit = (yield* change({ _tag: "escape" })).edit;
+                yield* paint(false);
+              }
+              if (event.text === (joined ? "l" : "j"))
+                yield* options.roomAction(joined ? "leave" : "join", revision);
+              return true;
+            }
+          }
+          const frame = yield* change(
+            next(
+              Change.guards.history(event)
+                ? { ...event, rows: output.historyRows(edit, membership?.joined) }
+                : event,
+            ),
+          );
           edit = frame.edit;
           if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
@@ -289,54 +423,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         const drained = ended && waiting === 0;
         if (ended && !drained) return true;
         if (drained && options.finalRead) for (const row of yield* options.finalRead) show(row);
-        advice = visible
-          ? complete(
-              edit,
-              visible,
-              [...history.values()].reverse().sort((a, b) => b.at - a.at),
-              senders,
-              guess,
-              [...speakers.values()].reverse().sort((a, b) => b.at - a.at),
-            )
-          : undefined;
-        const automatic =
-          advice &&
-          !dismissed &&
-          open !== "tab" &&
-          advice.range.start < advice.range.end &&
-          (open === "word" || edit.text[advice.range.start] === "@");
-        const matches = advice?.words ?? [];
-        if (openedAt !== undefined && advice && openedAt !== advice.range.start) {
-          before = undefined;
-          openedAt = undefined;
-        }
-        if (automatic && matches.length && !before) {
-          openedAt = advice?.range.start;
-          before = edit;
-        }
-        const menu =
-          (list || automatic) && matches.length
-            ? matches.join("  ") + "  (" + matches.length + ")"
-            : list
-              ? (advice?.hint ?? "")
-              : "";
-        const faint = advice?.guess;
-        // A refresh with nothing to change cannot repaint a blank prompt
-        // ahead of the pending marker for the same submission.
-        if (refreshing && !showingAdvice && !menu && !faint) return true;
-        showingAdvice = !!menu || !!faint;
-        const label = faint?.senders ? "  " + faint.senders.map(actor).join(" + ") : "";
-        yield* display(
-          output.paint(
-            edit,
-            failed,
-            pending.size > 0,
-            drained,
-            place,
-            menu,
-            faint ? { suffix: faint.suffix, label } : undefined,
-          ),
-        );
+        yield* paint(drained, refreshing);
         return !drained;
       }),
     ),

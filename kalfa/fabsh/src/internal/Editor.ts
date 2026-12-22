@@ -15,7 +15,7 @@ const Edit = Schema.Struct({
 });
 export type Edit = typeof Edit.Type;
 export const Change = Schema.TaggedUnion({
-  insert: { text: Schema.String },
+  insert: { text: Schema.String, pasted: Schema.optionalKey(Schema.Literal(true)) },
   left: {},
   right: {},
   tab: {},
@@ -23,7 +23,7 @@ export const Change = Schema.TaggedUnion({
   backspace: {},
   clear: {},
   escape: {},
-  history: {},
+  history: { rows: Schema.optionalKey(Schema.Natural) },
   up: {},
   down: {},
   eof: {},
@@ -94,7 +94,8 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
             edit: { ...edit, ...empty, revision: revision + 1 },
             action: { _tag: "entered", id, source: text },
           } satisfies Frame),
-    history: () => paint({ focus: history(looking ? offset + Math.max(1, edit.rows - 1) : 0) }),
+    history: ({ rows = edit.rows }) =>
+      paint({ focus: history(looking ? offset + Math.max(1, rows - 1) : 0) }),
     up: () => (looking ? paint({ focus: history(offset + 1) }) : paint()),
     down: () => (looking ? paint({ focus: history(Math.max(0, offset - 1)) }) : paint()),
     escape: () => paint({ focus: line }),
@@ -158,7 +159,10 @@ export function keyboard() {
       return;
     }
     const text = Option.getOrElse(input, () => "");
-    if (paste) return text ? { _tag: "insert", text: text.replaceAll(/[\r\n]/gu, " ") } : undefined;
+    if (paste)
+      return text
+        ? { _tag: "insert", pasted: true, text: text.replaceAll(/[\r\n]/gu, " ") }
+        : undefined;
     // Node readline sets meta even for a standalone Escape.
     if (meta && (name !== "escape" || key.shift)) return;
     if (ctrl) return name === "c" ? { _tag: "clear" } : name === "d" ? { _tag: "eof" } : undefined;

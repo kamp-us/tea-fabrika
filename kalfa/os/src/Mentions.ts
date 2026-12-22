@@ -220,7 +220,7 @@ export function projectMentions(
   row: Posted,
   request: PostAttempt,
   after: number,
-): PostRow {
+): Posted {
   const readers = readersOf(senders);
   const authors = readersOf(request.senders);
   const author =
@@ -275,9 +275,14 @@ export function recovery(
       found.request.read.computer !== computer.place
     )
       throw new Error("missing mention");
-    const row = projectRoom(tx, found.decision.stream, items, content, keyOf(post)).get(
-      keyOf(post),
-    );
+    const row = projectRoom(
+      tx,
+      found.decision.stream,
+      items,
+      content,
+      owner,
+      new Set([keyOf(post)]),
+    ).visible.get(keyOf(post));
     if (row?._tag !== "posted") throw new Error("missing room post");
     return { ...found, m, row };
   };
