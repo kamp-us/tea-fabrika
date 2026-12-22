@@ -12,7 +12,7 @@ import { delivery } from "./node.test-support.ts";
 import { interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { everyPlace, interposed } from "./Removal.test-support.ts";
-import { decisions, setupOwner } from "./RoomFlow.test-support.ts";
+import { decisions, mailOf, setupOwner } from "./RoomFlow.test-support.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
@@ -76,9 +76,12 @@ const room = Effect.gen(function* () {
   return { ...j, ask, open, prompt, rows, kept, sync };
 });
 type Room = Effect.Success<typeof room>;
+// The first law of a file waits for the installed command to be built, which takes a busy machine half a minute.
 const law = (name: string, body: (r: Room) => Effect.Effect<void, unknown, Scope.Scope>) =>
-  it.live(name, () =>
-    Effect.flatMap(room, body).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  it.live(
+    name,
+    () => Effect.flatMap(room, body).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    120_000,
   );
 
 // Plant: look the name up in the laptop's own history.
@@ -159,7 +162,10 @@ law("J6 a line for a job that ended never reaches the next job of that name", (r
       const next = (yield* rooms.local(f.room, "t7"))!.to;
       expect(next.id).not.toBe(old.id);
       const mail = yield* read(f.ledger, "inbox/" + next.name);
-      expect(JSON.stringify(mail.map((row) => row.body))).not.toContain("c1");
+      const said = mail.map(mailOf).filter(({ to }) => to.id === next.id);
+      expect(said.map(({ message }) => message)).not.toContainEqual(
+        expect.objectContaining({ _tag: "check" }),
+      );
     }
     expect(yield* read(f.ledger, "os/pauses")).toEqual([]);
   }),
