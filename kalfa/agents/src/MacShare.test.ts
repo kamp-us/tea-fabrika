@@ -1,9 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import { AgentId } from "@kalfa/identity";
 import { Process } from "@kalfa/program";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 
 import { normal } from "./Ledger.test-support.ts";
+import { read } from "./ledger/history.ts";
 import { fixture } from "./Mac.test-support.ts";
 import { handshake, hold } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
@@ -83,6 +84,51 @@ it.effect.prop(
       expect(live?.active()).toBe(false);
       expect(yield* receive).toBeUndefined();
       expect(yield* check).toBeUndefined();
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "S3 a terminal turn revokes old and in-flight handles before the reply",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const wait = hold();
+      const f = yield* fixture(draw, [...handshake(draw.n), wait.receive, normal], 2, "computer");
+      const { host, origin, prompt } = f;
+      const script = {
+        name: "land",
+        issuer: Process.Id.make(crypto.randomUUID()),
+        senders: [f.current(origin).senders[0]!] as const,
+      };
+      const data = yield* host.issue(origin, { ...prompt, script });
+      f.origins.set(data.reference, origin);
+      yield* f.process.send(f.address, { _tag: "prompt", data }, { id: data.reference });
+      const wire = yield* wait.wire;
+      const live = yield* host.recipient(data.reference);
+      if (!live?.active()) return yield* Effect.die("missing pending turn");
+      const paused = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      let ending = false;
+      f.change.before = (action) =>
+        Effect.gen(function* () {
+          if (!ending && action === "state") {
+            ending = true;
+            wire.respond(normal);
+            yield* Deferred.await(paused);
+          } else if (ending && action === "turn") {
+            yield* Deferred.succeed(paused, undefined);
+            yield* Deferred.await(resume);
+          }
+        });
+      const recipient = yield* host.recipient(data.reference);
+      const saved = yield* read(f.local, live.value.session);
+      const active = [live.active(), !!recipient?.active()];
+      yield* Deferred.succeed(resume, undefined);
+      yield* until(() => f.replies.length > 0);
+      expect(saved.pending).toBeUndefined();
+      expect(saved.turns.get(live.value.turn)?.end).toBeDefined();
+      expect(active).toEqual([false, false]);
     }).pipe(Effect.provide(services)),
   runs,
 );

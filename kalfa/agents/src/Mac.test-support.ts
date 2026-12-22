@@ -227,11 +227,18 @@ export const fixture = Effect.fnUntraced(function* (
     place: locate(o).place,
   });
   const contributors: Sender[] = [];
-  const change: { current: (o: Origin) => ReturnType<typeof current> } = { current };
+  const change: {
+    current: (o: Origin) => ReturnType<typeof current>;
+    before?: (action: Parameters<Mac.Workers["current"]>[1]) => Effect.Effect<void>;
+  } = { current };
   const workers: Mac.Workers = {
     rows: jobs.map((j) => j.row),
     storage: Effect.succeed(roots),
-    current: (o) => Effect.sync(() => change.current(o)),
+    current: (o, action) =>
+      Effect.gen(function* () {
+        if (change.before) yield* change.before(action);
+        return change.current(o);
+      }),
     mayUse: (s) => Effect.sync(() => grants.room || s.actsFor === other),
   };
   const connect = (book: Ledger["Service"] = local, pool = workers) =>

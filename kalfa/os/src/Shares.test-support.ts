@@ -10,6 +10,7 @@ import { memoryContent } from "./PostContent.ts";
 import { wire } from "./Routing.test-support.ts";
 import type { Operation } from "./RoutingLedger.ts";
 import { id } from "./Send.test-support.ts";
+import type { Recipient } from "./Share.ts";
 
 export const setup = Effect.fnUntraced(function* (
   draw: Parameters<typeof personalHost>[0] & { text: string },
@@ -55,7 +56,7 @@ export const setup = Effect.fnUntraced(function* (
     delivery: delivery("edit" + draw.word),
   };
   const state: {
-    current: typeof original | undefined;
+    current: Recipient | undefined;
     live: boolean;
     before: Effect.Effect<void>;
   } = { current: original, live: true, before: Effect.void };
@@ -108,6 +109,7 @@ export const setup = Effect.fnUntraced(function* (
   const consume = () => take(reference, original.session, original.turn);
   return {
     ...local,
+    localContent: local.content,
     target,
     content,
     install,

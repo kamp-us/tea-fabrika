@@ -360,7 +360,6 @@ it.effect.prop(
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const s = yield* setup(draw);
       const delegate = yield* Tracer.Tracer;
       const traces: Tracer.Span[] = [];
       const tracer = Tracer.make({
@@ -370,6 +369,8 @@ it.effect.prop(
           return span;
         },
       });
+      const s = yield* setup(draw).pipe(Effect.withTracer(tracer));
+      const before = traces.length;
       const { offer } = yield* s.preview().pipe(Effect.withTracer(tracer));
       const results = yield* Effect.all([s.choose(offer), s.choose(offer)], {
         concurrency: "unbounded",
@@ -386,8 +387,24 @@ it.effect.prop(
       yield* Effect.flip(s.f.client.append("os/shares", key, { type: "offered", body: {} }));
       yield* Effect.flip(s.f.ledger.append("os/shares", key, { type: "offered", body: {} }));
       const raw = [yield* history(s.f.ledger), yield* history(s.runner)];
-      for (const item of [raw, s.responses, bad, invalid, traces.map((span) => span.status)])
-        expect(inspect(item, { depth: null })).not.toContain("unique-sentinel");
+      const bytes = Buffer.from(draw.text);
+      const observed = inspect(
+        [
+          raw,
+          s.responses,
+          bad,
+          invalid,
+          traces.slice(before).map((span) => [span.name, [...span.attributes], span.status]),
+        ],
+        { depth: null, maxArrayLength: null, maxStringLength: null },
+      );
+      for (const marker of [
+        "unique-sentinel",
+        bytes.toString("base64"),
+        bytes.toString("base64url"),
+        bytes.toString("hex"),
+      ])
+        expect(observed.includes(marker)).toBe(false);
       expect(JSON.stringify(raw)).not.toContain("land.fab");
       expect(yield* s.consume()).toMatchObject({ text: draw.text });
       expect(JSON.stringify(s.content.keys().map((key) => s.content.get(key)))).not.toContain(
@@ -497,6 +514,120 @@ it.effect.prop(
       expect(yield* s.choose(offer)).toMatchObject({ _tag: "delivered" });
       expect(yield* s.consume()).toBeDefined();
       expect(yield* s.consume()).toBeUndefined();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S2 the attached requester needs local read and write for each additional sender",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { original, state, f } = s;
+      state.current = { ...original, senders: [f.host, ...original.senders] };
+      // Both commands can use this project. Only the requester's other command can use this home.
+      expect((yield* s.link.exchange({ _tag: "openShare", reference: s.reference }))._tag).toBe(
+        "shareOffer",
+      );
+      expect(yield* Effect.isSuccess(s.preview())).toBe(false);
+      expect(s.sent.some((op) => op._tag === "transferShare")).toBe(false);
+      state.current = { ...original, senders: [f.guest, ...original.senders] };
+      const { offer } = yield* s.preview();
+      expect(yield* s.choose(offer)).toMatchObject({ _tag: "delivered" });
+      expect(yield* s.consume()).toMatchObject({ text: draw.text });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S5 known local withdrawal wins over a missing project answer",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      for (const mode of ["offline", "missing"] as const) {
+        const { offer } = yield* s.preview();
+        let allowed = true;
+        const gate = SendDoor.of(() =>
+          Result.succeed({
+            project: s.f.project,
+            computer: s.computer.place,
+            senders: s.senders,
+            gate: {
+              check: (_room, action) =>
+                allowed || action !== (draw.order ? "read" : "write")
+                  ? Result.void
+                  : Result.fail(new TreeRefused({ reason: "denied" })),
+            },
+          }),
+        );
+        s.state.before = Effect.sync(() => {
+          allowed = false;
+          s.state.current = undefined;
+        });
+        const shares =
+          mode === "offline" ? s.attach(interrupt(s.link, "verifyShare", true).link) : s.shares;
+        const first = yield* s.run(shares.choose({ _tag: "share", offer }), gate);
+        s.state.before = Effect.void;
+        s.state.current = s.original;
+        allowed = true;
+        const second = yield* s.choose(offer);
+        expect([first, second]).toEqual([ended, ended]);
+        expect(s.sent.some((op) => op._tag === "transferShare")).toBe(false);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S6 only confirmed retirement erases an unclaimed copy after restart",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { offer } = yield* s.preview();
+      const result = yield* s.choose(offer);
+      expect(result._tag).toBe("delivered");
+      const present = () =>
+        s.content.keys().some((k) => s.content.get(k)?.includes("unique-sentinel"));
+      s.state.current = undefined;
+      expect(yield* s.consume()).toBeUndefined();
+      expect(present()).toBe(true);
+      yield* s.f.leave(s.original.agent.id);
+      const { take } = yield* s.install();
+      expect(yield* take(s.reference, s.original.session, s.original.turn)).toBeUndefined();
+      expect(present()).toBe(false);
+      expect(yield* s.lookup(offer)).toEqual(result);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S6 sealed receipt recovery reads no current file text",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { offer } = yield* s.preview();
+      const lost = interrupt(s.link, "transferShare", true);
+      expect(yield* s.choose(offer, s.attach(lost.link))).toEqual(waiting);
+      yield* s.save(edit(s.saved, draw.text + " changed"));
+      const get = s.localContent.get;
+      let reads = 0;
+      s.localContent.get = (key) => {
+        if (key !== "state") reads++;
+        return get(key);
+      };
+      const result = yield* s.lookup(offer);
+      expect(result._tag).toBe("delivered");
+      expect(yield* s.lookup(offer)).toEqual(result);
+      expect(yield* s.choose(offer)).toEqual(result);
+      expect(reads).toBe(0);
+      expect(yield* s.run(s.files.read(bin("land")))).toMatchObject({
+        text: draw.text + " changed",
+      });
+      expect(reads).toBeGreaterThan(0);
     }).pipe(Effect.scoped),
   depth,
 );
