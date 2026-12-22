@@ -10,7 +10,18 @@ import {
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
+import {
+  Context,
+  type Duration,
+  Effect,
+  Equal,
+  Exit,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Borrowed, KnownPrograms } from "./Bindings.ts";
@@ -21,6 +32,7 @@ import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
+import { recoverAfter, recovering } from "./Restart.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
@@ -202,6 +214,8 @@ interface Installation<P extends readonly Program.Any[]> {
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
   readonly flow?: typeof shared;
   readonly rootAvailable?: Effect.Effect<boolean>;
+  /** The wait before each life the project gives a room's flow that gets nothing done. No wait: it stays down. */
+  readonly recover?: readonly Duration.Input[];
 }
 
 export function roomHost<P extends readonly Program.Any[]>(
@@ -433,14 +447,17 @@ export function roomHost<P extends readonly Program.Any[]>(
         programs,
         versions,
         root,
-        guard: guardFor(
-          ledger,
-          options.computer,
-          root,
-          Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
-          doors,
-          saved,
-        ),
+        guard: {
+          ...guardFor(
+            ledger,
+            options.computer,
+            root,
+            Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+            doors,
+            saved,
+          ),
+          exhausted: recovering(ledger, options.recover ?? recoverAfter),
+        },
         sendFrom,
         installation: installed,
         holdOnExhaustion: ProcessLedger.isShared,
