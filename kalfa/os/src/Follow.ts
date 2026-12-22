@@ -146,11 +146,13 @@ function observe<Line = never>(
                     );
                   return { _tag: "ended", id, target, reason };
                 };
+                const known = previous ?? first;
+                const reader = [tx, authenticated.success, senders, scope] as const;
+                // Access that still holds since a saved place needs none of the job's own records.
+                let allowed = !!known && holds(known, ...reader);
                 if (stop) {
-                  const reader = [tx, authenticated.success, senders, scope] as const;
-                  // Said again only while the access behind it holds.
-                  if (whole && previous && !holds(previous, ...reader)) return { _tag: "hidden" };
-                  return end(stop.reason);
+                  // A hole is said again only while the access behind it holds.
+                  return end(stop.reason === "history" && !allowed ? "access" : stop.reason);
                 }
                 if (request._tag === "leave") {
                   return end("left");
@@ -159,7 +161,6 @@ function observe<Line = never>(
                 const bound =
                   winner ?? (previous?.finished ? previous : release?.snapshot.boundary);
                 if (release && release.snapshot.boundary.through !== bound?.through) return;
-                let allowed = false;
                 try {
                   const current = capture(
                     tx,

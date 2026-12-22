@@ -162,6 +162,11 @@ function permission(
     job.reads.every((read) => Equal.equals(permitted(read.room), read));
   return { state, permitted, holds };
 }
+/** Whether this reader may read every one of these rooms now. */
+export const permits = (rooms: readonly string[], ...reader: Parameters<typeof permission>) => {
+  const { permitted } = permission(...reader);
+  return rooms.every((room) => !!permitted(room));
+};
 /** Whether the access behind a saved place still holds. */
 export const holds = (from: Boundary, ...reader: Parameters<typeof permission>) =>
   permission(...reader).holds(from);

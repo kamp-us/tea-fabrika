@@ -7,7 +7,7 @@ import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "eff
 import { readersOf } from "./Access.ts";
 import { author, gapRow, RoomPublication } from "./ExportRows.ts";
 import { followWhole, type Picture } from "./Follow.ts";
-import { capture } from "./FollowLedger.ts";
+import { capture, permits } from "./FollowLedger.ts";
 import { eventKey } from "./FollowSteps.ts";
 import type { Read } from "./Read.ts";
 import { launchOf } from "./RoomExport.ts";
@@ -106,18 +106,30 @@ export function jobRows(
   executable: Rooms["executable"] | undefined,
 ) {
   const follow = followWhole(linesOf, ledger, computer, senders, root, executable);
-  const programOf = (name: typeof Process.Name.Type, id: Id) =>
-    ledger
-      .transaction((tx) => tx.get(ProcessLedger.streamOf(name), EntryId.make("starting:" + id)))
-      .pipe(
-        Effect.mapError(unavailable),
-        Effect.map((row) => {
-          const { program } = Schema.decodeUnknownSync(Schema.Struct({ program: Schema.String }))(
-            Option.getOrThrow(row).body,
-          );
-          return program.split("/").at(-1)!;
+  /** What the start itself says of a job whose own records say nothing. */
+  const launchedAs = Effect.fnUntraced(function* (step: Step, read: Read) {
+    const door = yield* SendDoor;
+    const found = yield* ledger
+      .transaction((tx) =>
+        Result.try({
+          try: () => {
+            const gate = Result.getOrThrow(authenticate(tx, door, computer, senders));
+            const { message } = evidence(tx, Option.getOrThrow(tx.get("os/sends", step.key)));
+            const { launched, selected } = launchOf(message);
+            return {
+              allowed: permits(launched.rooms, tx, gate, senders, {
+                ...computer,
+                readers: read.readers,
+              }),
+              program: selected.source.registration.split("/").at(-1)!,
+            };
+          },
+          catch: unavailable,
         }),
-      );
+      )
+      .pipe(Effect.mapError(unavailable));
+    return Result.getOrUndefined(found);
+  });
   /** The line for a job that waits for a missing version. The export's own check says who may read it. */
   const gapOf = Effect.fnUntraced(function* (step: Step, read: Read) {
     const door = yield* SendDoor;
@@ -226,9 +238,12 @@ export function jobRows(
             if (history || mine || (joined !== undefined && line.position >= joined))
               found.push({ ...line, job: { id: target, name: label, starter: starter.id } });
         };
-        const gap = yield* gapOf(step, read);
-        if (gap === "hidden") continue;
-        if (gap) {
+        const early = yield* gapOf(step, read);
+        // With a saved place the follow knows more: whether the access behind it still holds.
+        const unsure = early === "hidden" && !after;
+        if (unsure && !(yield* launchedAs(step, read))?.allowed) continue;
+        const gap = unsure ? "later" : early;
+        if (gap && gap !== "hidden") {
           if (isNew) through = position;
           // Asked again each time, since the version can come back. The line keeps one id, so it prints once.
           jobs.push({ target, ...(after ? { after } : {}) });
@@ -243,7 +258,8 @@ export function jobRows(
           after ? { _tag: "next", id, target, after } : { _tag: "open", id, target, name },
         );
         // Nothing may tell a hidden job from none.
-        if (seen._tag === "hidden") continue;
+        if (seen._tag === "hidden" && (after || !(yield* launchedAs(step, read))?.allowed))
+          continue;
         if (isNew) through = position;
         if (seen._tag !== "seen") {
           asked++;
@@ -261,7 +277,7 @@ export function jobRows(
           label = name.startsWith("steps/")
             ? Schema.decodeUnknownSync(Schema.StringFromHex)(name.split("/").at(-1))
             : name.startsWith("unnamed/")
-              ? yield* programOf(name, target)
+              ? ((yield* launchedAs(step, read))?.program ?? name)
               : name;
           lines.push({
             source: target,
