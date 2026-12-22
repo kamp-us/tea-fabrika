@@ -231,11 +231,10 @@ it.effect(
       for (const to of [
         { _tag: "event", event: "told" },
         { _tag: "ending", event: "over" },
-        { _tag: "question", text: "go on", id: "q" },
+        { _tag: "question", actor: "b", id: b[0].id, input: "check" },
       ]) {
-        const post = yield* Effect.result(f.post({ _tag: "edge", from, to }));
-        if (post._tag === "Failure") continue;
-        expect((yield* f.answered(post.success.send)).result).toEqual({
+        const { send } = yield* f.post({ _tag: "edge", from, to });
+        expect((yield* f.answered(send)).result).toEqual({
           _tag: "refused",
           reason: "NoProcess",
         });
@@ -245,4 +244,76 @@ it.effect(
       yield* t.say("ada", a);
       expect((yield* t.drain()).sent).toBe(1);
     }).pipe(Effect.scoped),
+);
+
+it.effect.prop(
+  "L15 a count written another way is the same count, in the check, the record and an equal line",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const t = track(f);
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      yield* f.step("box", "b");
+      yield* f.step("box", "c");
+      const largest = Number.MAX_SAFE_INTEGER;
+      const count = [1 + (draw.word % 3), 10, largest][draw.id % 3]!;
+      const line = (event: string, text: string) =>
+        `@a: ${event} -> @b.check max ${text} then -> @b.note { why: commit }`;
+      const padded = "0".repeat(1 + (draw.word % 20)) + count;
+      const [first, second] = draw.order ? [padded, String(count)] : [String(count), padded];
+      const saved = yield* f.wire("ada", line("said", first));
+      expect(saved.result).toMatchObject({
+        _tag: "connected",
+        edge: { cap: { count: String(count) } },
+      });
+      expect(yield* f.told("ada", saved.send)).toContain(
+        `connected ${line("said", String(count))} · starts with the next said`,
+      );
+      const equal = yield* f.wire("noor", line("said", second));
+      expect(equal.result).toEqual({ _tag: "present", connection: saved.number });
+      const other = yield* f.wire("noor", line("said", "0" + (count - 1 || 2)));
+      expect(other.result).toEqual({ _tag: "overlap", connection: saved.number });
+      // A loop that this count ends is one the room can carry, and a count of nothing is none.
+      const loop = yield* f.wire("ada", `@b: said -> @b.pass max ${padded} then -> @c.quit {}`);
+      expect(loop.result).toMatchObject({ _tag: "connected" });
+      expect((yield* f.type("ada", line("failed", "00")))._tag).toBe("refused");
+      const turns = Math.min(count, 3);
+      for (let i = 0; i <= turns; i++) yield* t.say("noor", a);
+      for (let i = 0; i <= turns; i++) yield* f.look();
+      const got = yield* f.until(
+        "every word",
+        Effect.sync(() => (f.heard.length > turns ? f.heard.map(({ input }) => input) : undefined)),
+      );
+      expect(got).toEqual([
+        ...Array<string>(turns).fill("check"),
+        count > turns ? "check" : "note",
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L16 a connection as the first line of a room is refused, saves nothing, and the room starts as always",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const before = yield* f.starting;
+      for (const line of draw.order
+        ? ["@a: said -> @b.check", "@a: said -> @a.check max 1 then -> @b.check"]
+        : ["@a: ended -> @b.quit"]) {
+        const { fault } = explained(yield* f.type(draw.word % 2 ? "ada" : "noor", line));
+        expect(fault.code).toBe("unknown-actor");
+      }
+      expect(yield* f.starting).toEqual(before);
+      const a = [yield* f.step("box", "a"), "a"] as const;
+      const b = [yield* f.step("box", "b"), "b"] as const;
+      expect(yield* f.answers).toEqual([]);
+      const t = track(f);
+      yield* t.wire("ada", a, b);
+      yield* t.say("noor", a);
+      expect((yield* t.drain()).sent).toBe(1);
+    }).pipe(Effect.scoped),
+  depth,
 );

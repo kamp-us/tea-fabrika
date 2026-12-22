@@ -172,11 +172,15 @@ export const world = Effect.fnUntraced(function* (
     byNoor: [f.host, f.guest],
   } as const;
   const roomId = "room" + draw.id;
-  const path = "/public/" + f.name;
-  yield* f.add("public", roomId, f.name, "own");
-  for (const who of [f.me, f.them])
-    for (const relation of ["reader", "writer", "user"]) yield* f.grant(roomId, relation, who);
-  yield* f.seal(roomId, f.me);
+  /** The room that every helper below speaks of. */
+  let here = { id: roomId, path: "/public/" + f.name };
+  const found = Effect.fnUntraced(function* (id: string, name: string) {
+    yield* f.add("public", id, name, "own");
+    for (const who of [f.me, f.them])
+      for (const relation of ["reader", "writer", "user"]) yield* f.grant(id, relation, who);
+    yield* f.seal(id, f.me);
+  });
+  yield* found(roomId, f.name);
   for (const change of pack.changes) yield* f.change(change);
   const tree = yield* f.browser([f.host]);
   const plan = yield* Script.prepare(pack, packs, "catalog").pipe(
@@ -242,11 +246,17 @@ export const world = Effect.fnUntraced(function* (
     return { p, runner, sendDoor };
   });
   const seeded = f.ledger;
+  /** A program this host does not have. */
+  let missing: string | undefined;
   const start = Effect.fnUntraced(function* () {
     if (file) store = yield* file(seeded, (from) => current?.executable(from));
     const { runner } = yield* stamped(raw, people.noor);
     const rooms = roomHost(
-      { programs: plan.programs, versions: plan.versions, computer },
+      {
+        programs: plan.programs.filter((p) => Program.binding(p).name !== missing),
+        versions: plan.versions,
+        computer,
+      },
       runner,
       root,
       raw,
@@ -284,17 +294,18 @@ export const world = Effect.fnUntraced(function* (
     ).pipe(Effect.onInterrupt(() => Fiber.interrupt(host)));
   });
   /** A person's prompt stays open while the host restarts. */
-  const prompts = new Map<Who, Effect.Success<ReturnType<typeof newPrompt>>>();
+  const prompts = new Map<string, Effect.Success<ReturnType<typeof newPrompt>>>();
   const promptAs = Effect.fnUntraced(function* (who: Who) {
-    const prompt = prompts.get(who) ?? (yield* newPrompt(who));
-    prompts.set(who, prompt);
+    const at = who + here.path;
+    const prompt = prompts.get(at) ?? (yield* newPrompt(who));
+    prompts.set(at, prompt);
     return prompt;
   });
   const newPrompt = Effect.fnUntraced(function* (who: Who) {
     const { p, sendDoor } = yield* connect(rooms, people[who]);
     const prompt = yield* p
       .fabsh(options)
-      .prompt(path)
+      .prompt(here.path)
       .pipe(Effect.provideService(SendDoor, sendDoor), Scope.provide(outer));
     yield* prompt.line("from /packs/sample use box, relay, retry");
     return prompt;
@@ -311,7 +322,7 @@ export const world = Effect.fnUntraced(function* (
   const flowId = Effect.map(starting, (rows) =>
     rows
       .flatMap((e) =>
-        e.stream === ProcessLedger.streamOf(roomName(roomId))
+        e.stream === ProcessLedger.streamOf(roomName(here.id))
           ? [Schema.decodeUnknownSync(Schema.Struct({ id: Process.Id }))(e.body).id]
           : [],
       )
@@ -348,7 +359,7 @@ export const world = Effect.fnUntraced(function* (
   });
   const flow = Effect.gen(function* () {
     const owner = yield* until("the room's flow", flowId);
-    return { name: roomName(roomId), id: owner, computer: f.computer, room: roomId };
+    return { name: roomName(here.id), id: owner, computer: f.computer, room: here.id };
   });
   const record = Effect.flatMap(flow, (to) => read(store, "os/connections/" + to.id));
   const answers = Effect.map(record, (rows) =>
@@ -518,7 +529,7 @@ export const world = Effect.fnUntraced(function* (
   /** What the sender of one line reads, once the room has answered it. */
   const told = Effect.fnUntraced(function* (who: Who, send: Answer["send"]) {
     const { p, sendDoor } = yield* connect(rooms, people[who]);
-    const { read: pin } = yield* (yield* f.browser(people[who], source)).open(path);
+    const { read: pin } = yield* (yield* f.browser(people[who], source)).open(here.path);
     // As a prompt does: it remembers its own line, reads the answer and hands its window one row that only this reader sees.
     const to = yield* flow;
     const rows = yield* Effect.map(read(store, InboxLedger.streamOf(to.name)), (all) =>
@@ -565,7 +576,7 @@ export const world = Effect.fnUntraced(function* (
   });
   const access = (operation?: "Delete") =>
     Effect.gen(function* () {
-      yield* f.grant(roomId, "user", f.them, operation);
+      yield* f.grant(here.id, "user", f.them, operation);
       return (yield* read(f.ledger, grants)).at(-1)!.position;
     });
   /** Ada loses use of the room, or has it again. Noor owns it. */
@@ -602,6 +613,7 @@ export const world = Effect.fnUntraced(function* (
     step,
     renew,
     flow,
+    starting,
     record,
     answers,
     wire,
@@ -625,6 +637,27 @@ export const world = Effect.fnUntraced(function* (
     close,
     open,
     reopen: Effect.andThen(close, open),
+    /** Restart the host without one program, or with all of them again. Every prompt is opened anew. */
+    without: (program?: string) =>
+      Effect.andThen(
+        close,
+        Effect.suspend(() => {
+          prompts.clear();
+          missing = program && packs + "/" + program;
+          return open;
+        }),
+      ),
+    /** A second room on the same host. From here on every helper speaks of that one, until `enter` changes it back. */
+    second: Effect.gen(function* () {
+      const first = here;
+      const [id, name] = [roomId + "x", f.name + "x"];
+      yield* found(id, name);
+      here = { id, path: "/public/" + name };
+      return [first, here] as const;
+    }),
+    enter: (room: typeof here) => {
+      here = room;
+    },
     until,
     /** Stop the host at one row of its own, until it is released or closed. */
     pause: Effect.fnUntraced(function* (match: Pause["match"]) {
