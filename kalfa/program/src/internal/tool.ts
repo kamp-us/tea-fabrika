@@ -5,12 +5,10 @@ import { Base64Url } from "effect/encoding";
 import { type DeliveryId } from "../Step.ts";
 import { prepare, type Definition, type Definitions, TokenId } from "./deferred.ts";
 import { Guard } from "./guard.ts";
-import { hostWork } from "./hostWork.ts";
+import { HandoffDenied, hostWork } from "./hostWork.ts";
 import type { Answered, Part, Requested } from "./machine.ts";
 import { SelfKey } from "./self.ts";
 import type { Link } from "./timers.ts";
-
-class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
 
 /** An inconclusive reply keeps the same tool use open. Recheck before polling again. */
 export const beforeRetry = Effect.gen(function* () {

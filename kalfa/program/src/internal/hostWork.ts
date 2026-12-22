@@ -1,8 +1,12 @@
-import { Cause, Context, Effect } from "effect";
+import { Cause, Context, Effect, Schema } from "effect";
 
 const HostTrouble = Context.Reference<boolean>("@kalfa/program/HostTrouble", {
   defaultValue: () => false,
 });
+/** The host refuses the sender of a tool's use. A program may turn it into a death of its own, so it counts as the host's by itself. */
+export class HandoffDenied extends Schema.TaggedError<HandoffDenied>()("HandoffDenied", {}) {}
+const isDenied = Schema.is(HandoffDenied);
+
 const mark = Context.make(HostTrouble, true);
 
 /**
@@ -14,8 +18,10 @@ export const hostWork = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A
     Effect.failCause(Cause.hasDies(cause) ? Cause.annotate(cause, mark) : cause),
   );
 
-/** Whether a defect that crossed the border is in the cause. */
+/** Whether a defect that crossed the border, or a refusal of the host, is in the cause. */
 export const isHostTrouble = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.some(
-    (reason) => Cause.isDieReason(reason) && reason.annotations.has(HostTrouble.key),
+    (reason) =>
+      Cause.isDieReason(reason) &&
+      (reason.annotations.has(HostTrouble.key) || isDenied(reason.defect)),
   );

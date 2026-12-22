@@ -1,18 +1,20 @@
-// DE1 to DE9: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
+// DE1 to DE10: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
 // the next open. They run on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
 import { Cause, Effect, Exit, Redacted, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { check } from "./InboxLedger.test-support.ts";
 import { Process, Program, State, Tool } from "./index.ts";
+import type { Guard } from "./internal/guard.ts";
 import { isHostTrouble } from "./internal/hostWork.ts";
 import type { Registry } from "./internal/registry.ts";
 import { memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
 import { between, nameOf, pick, policyOf, settle, untilEffect } from "./Process.test-support.ts";
 import { serviceOver } from "./Process.ts";
-import { draw, on, ready, recover, rows } from "./ProcessLedger.recover.test-support.ts";
+import { draw, on, place, ready, recover, rows } from "./ProcessLedger.recover.test-support.ts";
 
 const depth = check(5);
 type Ledger = RemoteLedger["Service"];
@@ -367,3 +369,54 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// DE10. Plant: do not count a refused hand-off as the host's, and each of them ends the program.
+for (const at of ["a later try", "the first use"] as const)
+  it.effect.prop(
+    "DE10 property: a program whose sender is refused at " +
+      at +
+      " of a tool saves no end, also when it turns the refusal into a death",
+    draw,
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+        const name = nameOf(drawn);
+        const refused = at === "a later try" ? { retry: false } : { handoff: false };
+        const ask = Tool.make("ask", { parameters: Schema.Void, execute: () => Effect.void });
+        const program = Program.make("asks").pipe(
+          Program.inputs(Schema.Int, () =>
+            at === "a later try"
+              ? Program.retryWhile(
+                  () => Effect.succeed("pending" as string),
+                  (answer): answer is "pending" => answer === "pending",
+                )
+              : Effect.orDie(ask(undefined)),
+          ),
+        );
+        const guard = {
+          timer: () => Effect.succeed({}),
+          parked: Effect.void,
+          input: () => Effect.succeed(true),
+          retry: () => Effect.succeed(refused.retry ?? true),
+          handoff: () => Effect.succeed(refused.handoff ?? true),
+        };
+        const forJob = (owner: Guard["owner"]) => ({ ...guard, owner });
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const p = yield* ProcessLedger.recover({
+              place,
+              programs: [program],
+              guard: { forJob, claim: () => Effect.void } as never,
+            });
+            yield* p.startChild({ name, program }, { id: "start" });
+            yield* p.send(name, 1, { id: "go" });
+            yield* settle(500);
+            yield* TestClock.adjust("10 seconds");
+            yield* settle(500);
+          }),
+        );
+        expect(yield* kinds(ledger, name)).toEqual(["starting", "started"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
