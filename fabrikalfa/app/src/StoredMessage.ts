@@ -21,7 +21,7 @@ export type Stored = Data.TaggedEnum<{
 export const Stored = Data.taggedEnum<Stored>();
 
 /** A read that failed or died, as a failure the caller asks again after. */
-export const unavailable = (cause: unknown) =>
+const unavailable = (cause: unknown) =>
   new SendFailed({ reason: "unavailable", cause: Redacted.make(cause) });
 
 /** Reads the message behind a deferred use. Made once per project host, so it looks up each process's name once. */

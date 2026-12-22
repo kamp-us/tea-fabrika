@@ -8,6 +8,7 @@
     ".": "./index.ts",
     "./changerequest": "./changerequest.fab.ts",
     "./ci": "./ci.fab.ts",
+    "./deliver": "./deliver.fab.ts",
     "./listener": "./listener.fab.ts",
     "./tickets/assign_ticket": "./tickets/assign_ticket.fab.ts",
     "./tickets/unassign_ticket": "./tickets/unassign_ticket.fab.ts",
