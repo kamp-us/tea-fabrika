@@ -7,5 +7,9 @@ import { base } from "@kalfa/quality/vitest";
 import { mergeConfig } from "vitest/config";
 
 export default mergeConfig(base, {
-  test: { globalSetup: [join(import.meta.dirname, "e2e/suite-root.global-setup.ts")] },
+  test: {
+    globalSetup: [join(import.meta.dirname, "e2e/suite-root.global-setup.ts")],
+    // The oxlint exam reads every tracked oxlint config from disk.
+    forceRerunTriggers: ["**/.oxlintrc.json"],
+  },
 });
