@@ -616,32 +616,30 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const { f, A, B, a, b, last, right, two, open, send, status, accepted, mail } =
+      const { f, A, B, a, b, last, right, two, open, send, status, accepted, mail, input } =
         yield* network(draw);
       const x = yield* open(a);
       const y = yield* open(b);
-      yield* send(A, last, two.to);
-      yield* A.sync(x);
-      yield* B.sync(y);
       const late = delivery("late");
+      yield* send(A, last, two.to);
       yield* send(A, last, two.to, late);
       yield* A.sync(x);
       let ran: Parameters<typeof y.exchange>[0] | undefined;
       const lost = {
         ...y,
         exchange: (op: Parameters<typeof y.exchange>[0]) => {
-          if (op._tag !== "complete") return y.exchange(op);
+          if (op._tag !== "complete" || op.call.send.local !== late) return y.exchange(op);
           ran = op;
           return Effect.fail(failed("temporary")());
         },
       };
       yield* Effect.flip(B.sync(lost));
-      // The receiver took both calls. The project knows of the first alone.
+      // The receiver took both calls. The project knows of the first alone, and the sender of neither.
+      expect(yield* read(a.ledger, "os/answers")).toHaveLength(0);
       expect(yield* mail(b.ledger)).toHaveLength(2);
       const [completed] = yield* read(f.ledger, "os/completed");
       yield* f.submit(Change.Revoked.make({ project: f.project, key: right.sender.key }), f.device);
       expect(yield* y.exchange(ran!)).toMatchObject({ _tag: "failed" });
-      // The first was answered before this sync, so its receipt was already there to fetch.
       expect(yield* outcome(A.sync(x))).toBe("sent");
       const got = yield* accepted(A);
       expect(completed?.body).toMatchObject({
@@ -650,6 +648,12 @@ it.effect.prop(
       expect(yield* status(A, late)).toEqual({
         _tag: "decided",
         decision: { _tag: "refused", reason: "denied" },
+      });
+      // An id already used for another message is still a conflict, not a refusal.
+      const changed = { ...input(two.to), message: "changed" };
+      expect(yield* x.exchange({ _tag: "route", owner: last, request: changed })).toEqual({
+        _tag: "failed",
+        reason: "conflict",
       });
       expect(yield* read(f.ledger, "os/completed")).toHaveLength(1);
       expect(yield* read(a.ledger, "os/answers")).toHaveLength(2);
@@ -668,6 +672,16 @@ it.effect.prop(
       const p = yield* unregistered.home.prepare(f.project, f.owner, f.device);
       const revoke = (key: typeof p.key) =>
         f.submit(Change.Revoked.make({ project: f.project, key }), f.device);
+      // A receiver that is still in and may not use the room is no removed one.
+      const closed = "closed";
+      yield* f.add("public", closed, closed, "own");
+      for (const relation of ["reader", "user"]) yield* f.grant(closed, relation);
+      yield* f.seal(closed);
+      const kept = { ...input(two.to, delivery("kept")), to: { ...two.to, room: closed } };
+      expect(yield* x.exchange({ _tag: "route", owner: last, request: kept })).toEqual({
+        _tag: "failed",
+        reason: "denied",
+      });
       // A computer key that never registered is no receiver, in or out.
       yield* f.members.submit(yield* grantOf(p));
       yield* revoke(p.key);
@@ -714,7 +728,7 @@ it.effect.prop(
       const shut = { ...input(two.to, delivery("shut")), to: { ...two.to, room: f.room } };
       expect(yield* x.exchange({ _tag: "route", owner: last, request: shut })).toEqual({
         _tag: "failed",
-        reason: "denied",
+        reason: "unauthenticated",
       });
       yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
       expect(yield* x.exchange(route(last))).toMatchObject({ _tag: "failed" });
