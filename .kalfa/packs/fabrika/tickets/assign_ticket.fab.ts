@@ -81,7 +81,8 @@ const replacement = { ...field, assignee: Person };
 /** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
 const reasons = new Map([
   ["Request refused", "the request was refused"],
-  ["No local ticket", "this project has no such ticket"],
+  ["Request changed", "the request changed after it was sent"],
+  ["No local ticket", "no such ticket, or this person cannot read it"],
   ["Assignment changed", "someone else changed the assignee"],
   ["Invalid ticket brief", "the ticket's details do not match its record"],
 ]);

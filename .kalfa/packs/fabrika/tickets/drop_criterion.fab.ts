@@ -32,6 +32,7 @@ const Remaining = Schema.Struct({
 /** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
 const reasons = new Map([
   ["Request changed", "the request changed after it was sent"],
+  ["No local ticket", "no such ticket, or this person cannot read it"],
   ["Ticket or criterion changed", "the ticket or its criterion changed"],
 ]);
 const failure = ({ why }: { readonly why: string }) =>

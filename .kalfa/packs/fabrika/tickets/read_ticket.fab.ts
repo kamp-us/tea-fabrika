@@ -73,7 +73,7 @@ export const brief = Schema.Struct({
 
 const args = { ticket: Positive };
 /** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
-const reasons = new Map([["No local ticket", "this project has no such ticket"]]);
+const reasons = new Map([["No local ticket", "no such ticket, or this person cannot read it"]]);
 const failure = ({ why }: { readonly why: string }) =>
   ({
     _tag: "step",
