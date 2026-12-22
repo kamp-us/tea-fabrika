@@ -397,7 +397,8 @@ it.effect.prop(
         { root: id() },
         { project: ProjectId.make("other") },
         { grant: stays.p.grant },
-        { sender: stays.binding.sender },
+        { sender: { ...gone.binding.sender, key: w.sheet } },
+        { sender: { ...gone.binding.sender, actsFor: stays.p.human } },
       ])
         yield* Effect.flip(
           join(again, first, second, {
