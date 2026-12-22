@@ -309,6 +309,9 @@ it("type: installed hosts need no services and every packed API keeps the worksp
   expectTypeOf<Bindings["command"]["install"]>().toExtend<Effect.Effect<unknown, BuildError>>();
   expectTypeOf<Bindings["project"]["open"]>().toExtend<Effect.Effect<unknown, BuildError>>();
   expectTypeOf<Bindings["interpreter"]>().toExtend<Effect.Effect<unknown, BuildError>>();
+  expect(Object.keys(os.exports)).toEqual(
+    expect.arrayContaining([".", "./node", "./startup", "./version", "./build", "./package.json"]),
+  );
   expect(Object.keys(os.publishConfig.exports).sort()).toEqual(Object.keys(os.exports).sort());
   for (const [name, mapping] of Object.entries(os.publishConfig.exports)) {
     const source = Object.entries(os.exports).find(([key]) => key === name)?.[1];
