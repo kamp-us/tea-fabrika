@@ -183,6 +183,15 @@ export const fromReceiver = ({
   }),
 });
 
+/** The origin of a host that does not say who it sends as: it cannot vouch for a delivery, so none counts, and each one is warned of. */
+const noReceiver: Program.Provider<typeof listener.origin> = {
+  contract: listener.origin,
+  call: () =>
+    Effect.logWarning(
+      "A webhook delivery was ignored: the listener's host has no root to check it by",
+    ).pipe(Effect.as(false)),
+};
+
 const deliveredOf = Schema.encodeSync(Schema.toCodecJson(listener.Delivered));
 
 /**
@@ -306,8 +315,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
             Effect.asVoid,
           );
         }),
-      // (a host that does not say who it sends as cannot vouch for a delivery, so none counts)
-      ...(root === undefined ? {} : { origin: fromReceiver({ root, ledger }) }),
+      origin: root === undefined ? noReceiver : fromReceiver({ root, ledger }),
     });
   });
   return { program, version, services };
