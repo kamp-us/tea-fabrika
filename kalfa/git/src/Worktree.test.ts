@@ -90,7 +90,7 @@ const check = (
 };
 
 // A drawn edit: a few names that collide as a file and a folder, and names a shell or a list would break on. Each is given text or removed.
-const NAMES = ["a", "a/b", "a/b/c", "d", "d/e f", "-x", "g\nh", "ü", "z/ ", 'q"r'] as const;
+const NAMES = ["a", "run", "a/b", "a/b/c", "d", "d/e f", "-x", "g\nh", "ü", "z/ ", 'q"r'] as const;
 
 const editArb = Arbitrary.array(
   Arbitrary.all({
@@ -116,9 +116,10 @@ const UNFIT: ReadonlyArray<readonly ["mode" | "path" | "text", ReadonlyArray<Fil
   ["mode", [...START, file("new", "0\n", "100755")]],
   ["mode", [...START, file("new", "a", "120000")]],
   ["mode", [...without("a"), file("a", "0\n", "100755")]],
-  ["mode", [...without("run"), file("run", "1\n", "100755")]],
+  ["mode", [...without("run"), file("run", "1\n")]],
+  ["mode", [...without("a"), file("a", "1\n", "100755")]],
+  ["mode", [...without("run"), file("ran", "0\n", "100755")]],
   ["mode", [...without("run"), file("run", "0\n")]],
-  ["mode", without("run")],
   ["mode", [...without("l"), file("l", "d", "120000")]],
   ["mode", [...without("l"), file("l", "0\n")]],
   ["mode", without("l")],
@@ -126,24 +127,27 @@ const UNFIT: ReadonlyArray<readonly ["mode" | "path" | "text", ReadonlyArray<Fil
   ["text", [...START, { path: "new", mode: "100644", content: Uint8Array.of(255, 10) }]],
 ];
 
-// Plant (W7): give `path` for a mode and for text too; skip the comparison of the trees; send only the files that are new.
+// Plant (W7): compare paths and contents and no mode; give `path` for a mode and for text too; skip the comparison of the trees; send only the files that are new.
 it.effect.prop(
   "W7 the commits of a drawn line of edits are taken, oldest first, with the trees of the index and the files as they are, and what no edit makes refuses them with its own reason",
   {
     edits: Arbitrary.array(editArb, { maxLength: 4 }),
     unfit: Arbitrary.schema(
-      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: UNFIT.length - 1 })),
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: UNFIT.length })),
     ),
   },
   ({ edits, unfit }) =>
     Effect.gen(function* () {
       const { repository, ids } = yield* memorySubject.seed(
         {
-          ...line(START, ...UNFIT.map(([, files]) => files)),
-          nodes: line(START, ...UNFIT.map(([, files]) => files)).nodes.map((node, index) => ({
-            ...node,
-            parents: index === 0 ? [] : [0],
-          })),
+          ...line(START),
+          // Each case on the first commit, and last the executable gone in one commit and back in the next.
+          nodes: line(START, ...UNFIT.map(([, files]) => files), without("run"), START).nodes.map(
+            (node, index) => ({
+              ...node,
+              parents: index === 0 ? [] : [index === UNFIT.length + 2 ? index - 1 : 0],
+            }),
+          ),
         },
         settings(),
       );
@@ -181,8 +185,8 @@ it.effect.prop(
 
       expect(yield* check(repository, parent, at)).toEqual({ commits: made, index, files: last });
 
-      const [reason] = UNFIT[unfit] ?? ["path"];
-      at = idAt(ids, unfit + 1);
+      const [reason] = UNFIT[unfit] ?? ["mode"];
+      at = idAt(ids, unfit === UNFIT.length ? unfit + 2 : unfit + 1);
       yield* write(last, "index");
       yield* write(last, "files");
       expect(yield* failed(check(repository, parent, at), `case ${unfit}`)).toEqual(

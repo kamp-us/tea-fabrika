@@ -662,9 +662,9 @@ git bundle create -q "$ROOT/entry" ${from.base}..work`,
   LONG,
 );
 
-// Plant (W7): give `path` for a mode and for text too; skip the comparison of the edit's tree with the commit's; skip the look at a file's mode; let a name that is not UTF-8 fail as git being unavailable.
+// Plant (W7): compare paths and contents and no mode; give `path` for a mode and for text too; skip the comparison of the edit's tree with the commit's; skip the look at a file's mode; let a name that is not UTF-8 fail as git being unavailable.
 it.live(
-  "W7 a commit is taken only when its files, sent as whole contents, make its own tree: odd names, removals and a file that becomes a folder pass, and an executable, a link, a submodule, a name or a line that is not UTF-8 is refused, each with the reason that fits and always the same one",
+  "W7 a commit is taken only when its files, sent as whole contents, make its own tree: odd names, removals, a file that becomes a folder and an executable that stays one or goes pass, and a new executable, a changed mode, a link, a submodule, a name or a line that is not UTF-8 is refused, each with the reason that fits and always the same one",
   () =>
     really(
       each(
@@ -685,9 +685,30 @@ it.live(
           ["a new executable", `echo 1 > x; chmod +x x; ${TWO}`, "refused mode"],
           ["a file made executable", `chmod +x a.txt; ${TWO}`, "refused mode"],
           ["a mode alone", `chmod +x b.txt; ${TWO}`, "refused mode"],
-          ["a change to an executable", `echo more >> run; ${TWO}`, "refused mode"],
+          ["a change to an executable that stays one", `echo more >> run; ${TWO}`, "2"],
+          [
+            "a change to an executable and its mode",
+            `echo more >> run; chmod -x run; ${TWO}`,
+            "refused mode",
+          ],
+          [
+            "a change to a file and its mode",
+            `echo more >> b.txt; chmod +x b.txt; ${TWO}`,
+            "refused mode",
+          ],
+          ["a renamed executable", `mv run ran; ${TWO}`, "refused mode"],
+          [
+            "an executable removed, and back as a plain file",
+            `rm run; ${TWO} echo 1 > run; git add -A; git commit -q -m back`,
+            "3",
+          ],
+          [
+            "an executable removed, and back as one",
+            `mv run "$ROOT/run"; ${TWO} mv "$ROOT/run" run; git add -A; git commit -q -m back`,
+            "refused mode",
+          ],
           ["an executable made a file", `chmod -x run; ${TWO}`, "refused mode"],
-          ["a removed executable", `git rm -q run; ${TWO}`, "refused mode"],
+          ["a removed executable", `git rm -q run; ${TWO}`, "2"],
           ["a link", `ln -s a.txt l; ${TWO}`, "refused mode"],
           ["a link to another file", `ln -sf b.txt link; ${TWO}`, "refused mode"],
           ["a link made a file", `rm link; echo 1 > link; ${TWO}`, "refused mode"],
@@ -715,7 +736,7 @@ git update-ref refs/heads/work "$(git commit-tree "$T" -p HEAD -m odd)"`,
           ["a line made UTF-8", `echo e > latin.txt; ${TWO}`, "refused text"],
           [
             "a name before all else",
-            `echo 1 > "$(printf 'z\\377')"; echo more >> run; echo e > latin.txt; git update-index --cacheinfo 160000,2222222222222222222222222222222222222222,sub; ${TWO}`,
+            `echo 1 > "$(printf 'z\\377')"; chmod +x b.txt; echo e > latin.txt; git update-index --cacheinfo 160000,2222222222222222222222222222222222222222,sub; ${TWO}`,
             "refused path",
           ],
           [
@@ -725,7 +746,7 @@ git update-ref refs/heads/work "$(git commit-tree "$T" -p HEAD -m odd)"`,
           ],
           [
             "text before an executable",
-            `echo e > latin.txt; echo more >> run; ${TWO}`,
+            `echo e > latin.txt; echo 1 > x; chmod +x x; ${TWO}`,
             "refused text",
           ],
           [
@@ -734,13 +755,13 @@ git update-ref refs/heads/work "$(git commit-tree "$T" -p HEAD -m odd)"`,
             "refused mode",
           ],
           [
-            "an executable before a path in the way",
-            `rm -r d; echo 1 > d; rm run; ${TWO}`,
+            "a removed link before a path in the way",
+            `rm -r d; echo 1 > d; rm link; ${TWO}`,
             "refused mode",
           ],
           [
             "the oldest commit before a newer one",
-            `echo more >> run; ${TWO} echo 1 > "$(printf '\\377')"; git add -A; git commit -q -m name`,
+            `chmod +x b.txt; ${TWO} echo 1 > "$(printf '\\377')"; git add -A; git commit -q -m name`,
             "refused mode",
           ],
         ].map(([label = "", script = "", says = ""]): Arm => [label, script, says as Verdict]),
