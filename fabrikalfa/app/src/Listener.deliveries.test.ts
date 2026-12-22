@@ -196,6 +196,7 @@ it.effect.prop(
           disarm: () => Effect.void,
           redeliver: Effect.void,
           read: (read) => Effect.sync(() => void (open = read)),
+          readAll: () => Effect.die(new Error("one watch asks alone")),
           emit: (event) =>
             Effect.sync(() => {
               if (event._tag === "answered") named.push(event.account);

@@ -36,7 +36,8 @@ export const project = ProjectId.make("trial");
 export const place = Process.Place.make("local");
 export const computer = Node.Computer.cases.project.make({ project, place });
 const repository = Build.Repository.make("sample");
-const key = Effect.fnUntraced(function* (name: string) {
+/** A key pair that signs, made from a sheet of its own. */
+export const key = Effect.fnUntraced(function* (name: string) {
   const label = Sheet.Label.make(name);
   const sheet = yield* Sheet.make(label);
   return Result.getOrThrow(Sheet.signer(sheet.words, label));

@@ -124,7 +124,10 @@ export const diagnostic = (error: ConnectionFailed, name: string) => {
 export const Installed = Context.Reference<{
   readonly first?: Link;
   readonly waiting?: () => void;
-  readonly connected: (sync: Effect.Effect<void, ConnectionFailed> | undefined) => void;
+  readonly connected: (
+    sync: Effect.Effect<void, ConnectionFailed> | undefined,
+    link?: Link,
+  ) => void;
 }>("@kalfa/os/Installed", { defaultValue: () => ({ connected: () => {} }) });
 export const run = Effect.fnUntraced(function* (
   home: Personal,
@@ -173,7 +176,7 @@ export const run = Effect.fnUntraced(function* (
               outgoingOnly: true,
             });
           if (calls) {
-            session.connected(worker.sync(link));
+            session.connected(worker.sync(link), link);
             yield* Effect.addFinalizer(() => Effect.sync(() => session.connected(undefined)));
           }
           return yield* worker.serve(link, retry.initial, output);
