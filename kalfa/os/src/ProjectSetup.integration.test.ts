@@ -344,7 +344,7 @@ it.effect("L21 the person's own Git settings stay out of the project's repositor
     );
     yield* f.put({ owner: "a", name: "b", text: "", more: "" });
     yield* f.set.pipe(
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...process.env } }))),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: hostile.PATH } }))),
     );
     const git = join(f.folder, ".kalfa", "repository.git");
     const given = (yield* Effect.promise(() =>
