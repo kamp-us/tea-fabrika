@@ -1,10 +1,12 @@
 import dns from "node:dns";
 import { once } from "node:events";
-import fs, { link, lstat, readdir, realpath, unlink } from "node:fs/promises";
+import fs, { chmod, link, lstat, readdir, readFile, realpath, unlink } from "node:fs/promises";
+import { get } from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:tls";
+import { inspect } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -12,6 +14,7 @@ import { Change } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { ConnectWait } from "@kalfa/transport";
 import {
+  ConfigProvider,
   Deferred,
   Duration,
   Effect,
@@ -19,6 +22,7 @@ import {
   Fiber,
   FileSystem,
   Queue,
+  Redacted,
   Scope,
   Stream,
   Option,
@@ -30,6 +34,8 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { WebSocket } from "ws";
 
+import { earlier, secretsOf } from "./Authority.test-support.ts";
+import { freePort } from "./Browser.test-support.ts";
 import { fileOf, seed } from "./node.test-support.ts";
 import { Computer, open, prepare, connectProject, confirmTrust } from "./node.ts";
 import { authority, room } from "./Project.test-support.ts";
@@ -445,4 +451,153 @@ it.live(
       expect(lines[1]).toContain("os.trust");
       expect(dials).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+/** The same start, on a project computer whose settings give this address for its page. */
+const paged = (port: number) =>
+  Effect.provideService(
+    ConfigProvider.ConfigProvider,
+    ConfigProvider.fromEnv({ env: { KALFA_APPROVAL_ADDRESS: `https://mini.local:${port}` } }),
+  );
+/** What a browser that trusts this authority gets from the page's address, or nothing after a moment. */
+const visited = (ca: string, port: number) =>
+  Effect.callback<string | undefined>((resume) => {
+    const asked = get(
+      {
+        host: options.bind,
+        port,
+        path: "/approve",
+        ca,
+        servername: "mini.local",
+        headers: { host: `mini.local:${port}` },
+      },
+      (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (part) => (body += part));
+        response.on("end", () => resume(Effect.succeed(body)));
+      },
+    );
+    asked.on("error", () => resume(Effect.succeed(undefined)));
+    return Effect.sync(() => asked.destroy());
+  }).pipe(Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(undefined) }));
+const contents = (folder: string) =>
+  Effect.promise(async () =>
+    Promise.all(
+      (await readdir(folder)).sort().map(async (name) => {
+        const { mode, mtimeMs } = await lstat(join(folder, name));
+        return { name, mode, mtimeMs, text: await readFile(join(folder, name), "utf8") };
+      }),
+    ),
+  );
+
+// Plant: check only the server's certificate against the name.
+it.live("A3 a project whose name is not the one its authority is limited to does not start", () =>
+  Effect.gen(function* () {
+    const { f, host } = yield* room({ id: 31, word: 13, order: true });
+    const folder = yield* temporary;
+    const service = projectService(host, f.runner, folder);
+    const { ca } = yield* Effect.scoped(service.setup(options));
+    const before = yield* contents(folder);
+    for (const hostname of ["other.local", "mini2.local"]) {
+      const refused = yield* Effect.flip(Effect.scoped(service.listen({ ...options, hostname })));
+      expect(refused.reason).toBe("trust");
+      expect(String(refused.cause && Redacted.value(refused.cause))).toContain("another name");
+    }
+    expect((yield* read(f.ledger, "os/authority")).length).toBe(1);
+    expect(yield* contents(folder)).toEqual(before);
+    // The same name in another spelling is the same name.
+    for (const hostname of ["mini.local", "MINI.local"])
+      expect((yield* Effect.scoped(service.listen({ ...options, hostname }))).ca).toBe(ca);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plant: mount the page without reading the limit.
+it.live(
+  "A4 an old home, whose authority has no limit, connects its laptops as before, gets no page and stays as it is",
+  () =>
+    Effect.gen(function* () {
+      yield* loopback;
+      for (const old of [true, false]) {
+        const { f, host } = yield* room({ id: 32, word: 14, order: old });
+        const home = yield* temporary;
+        const folder = yield* temporary;
+        const service = projectService(host, f.runner, folder);
+        const prepared = yield* prepare(f.project, f.member, f.other, home);
+        yield* service.register(prepared);
+        const made = yield* Effect.promise(() => earlier(f.project));
+        if (old)
+          yield* Effect.promise(() =>
+            fs.writeFile(
+              join(folder, host.root + "-1.json"),
+              JSON.stringify({ root: host.root, project: f.project, ...made }),
+              { mode: 0o600 },
+            ),
+          );
+        const port = yield* Effect.promise(freePort);
+        const first = yield* Effect.scoped(service.setup({ ...options, port }));
+        expect(first.ca === made.cert).toBe(old);
+        const before = yield* contents(folder);
+        yield* Effect.gen(function* () {
+          const file = yield* service.listen({ ...options, port }).pipe(paged(port));
+          expect(file).toEqual(first);
+          const { binding } = yield* Effect.scoped(connectProject(JSON.stringify(file), home));
+          expect(binding.sender.actsFor).toBe(f.member);
+          const seen = yield* visited(file.ca, port);
+          if (old) expect(seen).toBeUndefined();
+          else expect(seen).toContain("/approve.js");
+        }).pipe(Effect.scoped);
+        expect(yield* contents(folder)).toEqual(before);
+        expect(yield* read(f.ledger, "os/authority")).toHaveLength(1);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plants: publish the key with the certificate; save the file for others to read; put the key in an error.
+it.live("A5 the authority's private key is only in its own private file", () =>
+  Effect.gen(function* () {
+    const { f, host } = yield* room({ id: 33, word: 15, order: false });
+    yield* loopback;
+    const home = yield* temporary;
+    const folder = join(yield* temporary, "authorities");
+    const service = projectService(host, f.runner, folder);
+    yield* service.register(yield* prepare(f.project, f.member, f.other, home));
+    const file = yield* service.setup(options);
+    yield* Effect.scoped(connectProject(JSON.stringify(file), home));
+    const path = join(folder, host.root + "-1.json");
+    expect(yield* Effect.promise(() => readdir(folder))).toEqual([host.root + "-1.json"]);
+    expect((yield* Effect.promise(() => lstat(folder))).mode & 0o777).toBe(0o700);
+    expect((yield* Effect.promise(() => lstat(path))).mode & 0o777).toBe(0o600);
+    const { key } = JSON.parse(yield* Effect.promise(() => readFile(path, "utf8"))) as {
+      key: string;
+    };
+    const failures = [
+      yield* Effect.flip(Effect.scoped(service.listen({ ...options, hostname: "other.local" }))),
+      yield* Effect.flip(Effect.scoped(service.replace(options, "another"))),
+    ];
+    // A file that others can read is refused, and the refusal does not quote it.
+    yield* Effect.promise(() => chmod(path, 0o644));
+    failures.push(yield* Effect.flip(Effect.scoped(service.listen(options))));
+    const seen: unknown[] = [
+      file,
+      ...failures,
+      ...failures.map(({ cause }) => cause && Redacted.value(cause)),
+    ];
+    for (const stream of yield* Stream.runCollect(f.ledger.streams("")))
+      seen.push(...(yield* read(f.ledger, stream)));
+    const kept = yield* Effect.promise(async () => {
+      const files = await readdir(home, { recursive: true, withFileTypes: true });
+      return Promise.all(
+        files
+          .filter((one) => one.isFile())
+          .map((one) => readFile(join(one.parentPath, one.name), "latin1")),
+      );
+    });
+    expect(kept.length).toBeGreaterThan(1);
+    const all = seen.map((one) => inspect(one, { depth: 20 }) + String(one) + JSON.stringify(one));
+    const text = [...all, ...kept].join("\n");
+    expect(text).toContain(file.project);
+    for (const secret of secretsOf(key))
+      expect(text.includes(secret), "the private key").toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

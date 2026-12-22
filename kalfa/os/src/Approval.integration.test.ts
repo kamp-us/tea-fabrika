@@ -13,7 +13,6 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -24,7 +23,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import type { Page } from "playwright";
 
-import { authenticator, browser, skipped, visit } from "./Browser.test-support.ts";
+import { authenticator, browser, freePort, skipped, visit } from "./Browser.test-support.ts";
 
 // The laptop finds the project computer's name on this machine, as it would on the person's own network.
 const lookup = `
@@ -91,15 +90,6 @@ const setup = Effect.acquireRelease(
       await rm(temp, { recursive: true, force: true });
     }),
 );
-const freePort = async () => {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  server.close();
-  if (!address || typeof address === "string") throw Error("no port");
-  return address.port;
-};
-
 // Plants: call decide with a yes of the service's own making; leave the page out of the listener; answer the page
 // before the project decided.
 it.live(
