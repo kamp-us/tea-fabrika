@@ -6,8 +6,9 @@ import * as Local from "@kalfa/ci/local";
 import type { RefRule } from "@kalfa/codehost";
 import * as Ref from "@kalfa/git/Ref";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Exit, Option, Result, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Option, Result, Schema, type Scope } from "effect";
 
+import { checkHosts } from "./LocalSettings.ts";
 import {
   between,
   build,
@@ -320,6 +321,32 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// Plant: say that nothing merged.
+it.effect(
+  "K5 scenario: a merge whose reply is lost is made once, and the line names the error alone",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      const queue = yield* w.start();
+      for (const row of [at(0, "running"), at(0, "passed")]) w.tell(row);
+      yield* queue.step;
+      yield* w.enqueue(0);
+      w.take();
+      // The first call reads the history and finds nothing new, so the second is the merge.
+      w.meet({ lose: 1 });
+      yield* queue.step;
+      const { calls, logs } = w.take();
+      expect(calls).toEqual(["history", "merge"]);
+      expect(logs).toEqual(["The queue hit an error and will try again: WriteMayHaveApplied."]);
+      const head = yield* w.head;
+      expect((yield* w.git.readCommit(head)).parents).toEqual([w.base, w.commits[0]]);
+      for (let turn = 0; turn < 3; turn++) yield* queue.step;
+      expect(yield* w.head).toBe(head);
+      expect(w.take().logs).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("K5 scenario: several waiting changes merge in one go, without a wait between them", () =>
   Effect.gen(function* () {
     const w = yield* world;
@@ -370,7 +397,7 @@ it.effect.prop(
 type Runs = readonly (readonly [string, readonly string[]])[];
 // Plants: skip the comparison; wait for good; take turns before the build host said what it runs.
 it.effect.prop(
-  "F2: a build host that runs something else than the file stops the queue process, which names both, and one that never ran is waited for",
+  "F2: a build host that runs something else than the file stops the queue process, which names what differs, and one that never ran is waited for",
   {
     runs: pick<Runs>([
       [[lint, ["pnpm", "lint"]]],
@@ -409,8 +436,13 @@ it.effect.prop(
       const error = Option.getOrThrow(Exit.findErrorOption(stopped.ended));
       expect(error._tag).toBe("HostsRefused");
       if (error._tag !== "HostsRefused") return;
-      for (const [name, words] of [...runs, ...commands])
-        expect(error.message).toContain(`${name} = ${JSON.stringify(words)}`);
+      const now = new Map(runs);
+      for (const name of new Set([...now.keys(), ...commands.keys()])) {
+        const differs =
+          JSON.stringify(now.get(name)) !== JSON.stringify(commands.get(Build.JobName.make(name)));
+        expect(new RegExp(`\\b${name}\\b`, "u").test(error.message), name).toBe(differs);
+      }
+      expect(error.message).toMatch(/Restart the build host\.$/u);
       expect(yield* w.rules.read(repository, main)).toEqual(Option.none());
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 24 } },
@@ -432,4 +464,54 @@ it.effect("a build of a commit the repository lacks is named and holds nothing b
     expect(calls).toContain("merge");
     expect(yield* w.all).toEqual([passed, {}, {}]);
   }).pipe(Effect.scoped),
+);
+
+const before = {
+  commands: new Map([[lint, ["pnpm", "lint", "--old"] as const]]),
+  required: [lint],
+  rules: new Map([[main, { checks: [], needs: strict.needs }]]),
+} as const;
+const when = ["never", "old file", "new file"] as const;
+
+// Plants: name the queue process alone while the build host never ran; make the build host's check wait for the queue's.
+it.effect.each(when.flatMap((builds) => when.map((queue) => ({ builds, queue }))))(
+  "a person who follows each line gets everything running on the new file: build host started on $builds, queue process on $queue",
+  (began) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      if (began.builds !== "never")
+        w.serves(began.builds === "old file" ? before.commands : commands);
+      let queue: Effect.Success<ReturnType<typeof w.start>> | undefined;
+      if (began.queue !== "never")
+        queue = yield* w.start(began.queue === "old file" ? before : rows);
+      const lineOf = <A>(exit: Exit.Exit<A, { readonly message: string }>) =>
+        Option.getOrUndefined(Exit.findErrorOption(exit))?.message;
+      /** Does what a line says, in its order. A queue process that stops again has a line of its own. */
+      const follow = (line: string): Effect.Effect<void, unknown, Scope.Scope> =>
+        Effect.gen(function* () {
+          for (const [, what] of line.matchAll(/start the (build host|queue process)/giu)) {
+            if (what === "build host") w.serves(commands);
+            else {
+              yield* queue?.stop ?? Effect.void;
+              queue = yield* w.start();
+              const { first } = queue;
+              const said = typeof first === "string" ? undefined : lineOf(first.ended);
+              if (said) {
+                yield* follow(said);
+                queue = yield* w.start();
+              }
+            }
+          }
+        });
+      const start = Effect.map(Effect.exit(checkHosts(rows, w.hosts)), lineOf);
+      let line = yield* start;
+      for (let left = 3; line !== undefined && left > 0; left--) {
+        yield* follow(line);
+        line = yield* start;
+      }
+      expect(line).toBeUndefined();
+      // Whatever still waits for its turn takes it now.
+      if (queue && began.builds === "never") yield* queue.step;
+      expect(yield* w.rules.read(repository, main)).toEqual(Option.some(rule));
+    }).pipe(Effect.scoped),
 );

@@ -181,13 +181,13 @@ it.effect.each([
     why: "a job without a command",
     parts: { commands: GOOD.commands.slice(0, 3) },
     tag: "HostsRefused",
-    says: ["tests", "[ci.local.commands]"],
+    says: ["no command: tests.", "[ci.local.commands]"],
   },
   {
     why: "a command without a job",
     parts: { jobs: GOOD.jobs.slice(0, 3) },
     tag: "HostsRefused",
-    says: ["docs", "[ci.jobs]"],
+    says: ["no job: docs.", "[ci.jobs]", "or remove the command"],
   },
 ] as const)("F2: a file with $why stops the start and says so", ({ parts, tag, says }) =>
   Effect.gen(function* () {
@@ -206,7 +206,7 @@ const more = Check.CheckName.make("docs");
 it.effect.each([
   { why: "all is as the file says", says: undefined },
   { why: "the build host never ran", runs: undefined, says: undefined },
-  { why: "it runs fewer jobs", runs: fewer, says: ['tests = ["pnpm","test"]', "build host"] },
+  { why: "it runs fewer jobs", runs: fewer, says: ["tests differs", "Restart the build host."] },
   { why: "there is no rule", host: undefined, says: ["main", "queue process"] },
   {
     why: "the rule has other checks",

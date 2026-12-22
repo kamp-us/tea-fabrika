@@ -443,6 +443,8 @@ export const world = Effect.gen(function* () {
     start,
     enqueue,
     head: headOf(main),
+    /** What the project looks at when it starts. */
+    hosts: { repository, commands: history.commands, rules },
     all,
     /** What every commit's checks must be now. */
     expected: () => commits.map((_id, commit) => modelOf(told, commit)),
