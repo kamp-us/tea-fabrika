@@ -81,6 +81,19 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect("scenario: a process already works while its start is not confirmed yet", () =>
+  Effect.gen(function* () {
+    const f = yield* lab(fixed);
+    f.state.cut = "confirmed";
+    const p = yield* f.open;
+    expect(Exit.isFailure(yield* Effect.exit(f.deploy(p, "first", { job: "tool" })))).toBe(true);
+    yield* TestClock.adjust("1 second");
+    yield* f.logged(1);
+    expect(f.log).toEqual(["timer tool: done"]);
+    expect((yield* f.rows("os/startup")).map((e) => e.type)).toEqual(["activated", "requested"]);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("scenario: a person's message and its answer are taken in as that person", () =>
   Effect.gen(function* () {
     const f = yield* lab(fixed);
@@ -208,11 +221,11 @@ const missing: ReadonlyArray<{
   {
     part: "its name's start line was only reserved",
     take: Effect.fnUntraced(function* (f, p) {
-      f.state.cut = true;
+      f.state.cut = "starting";
       expect(Exit.isFailure(yield* Effect.exit(f.deploy(p, "first", { job: "nothing" })))).toBe(
         true,
       );
-      f.state.cut = false;
+      delete f.state.cut;
       expect((yield* f.rows("os/startup")).map((e) => e.type)).toEqual(["activated", "requested"]);
       return yield* plant(f, p, job);
     }),

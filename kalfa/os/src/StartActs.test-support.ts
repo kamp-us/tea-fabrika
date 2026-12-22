@@ -220,7 +220,10 @@ export const lab = Effect.fnUntraced(function* (
 ) {
   const log: string[] = [];
   const denied = new Set<string>();
-  const state: Parameters<typeof acting>[1] & { cut: boolean } = { hold: Effect.void, cut: false };
+  // `cut` is a host that stops before it saves this step of a start.
+  const state: Parameters<typeof acting>[1] & { cut?: "starting" | "confirmed" } = {
+    hold: Effect.void,
+  };
   const program = acting(log, state);
   const installation = yield* prepareStartup({
     packs: [],
@@ -262,11 +265,21 @@ export const lab = Effect.fnUntraced(function* (
       installation,
       ledger: Ledger.of({
         ...ledger,
-        // `cut` is a host that stops after the reservation, before the registration.
         append: (stream, entry, value, options) =>
-          state.cut && stream.startsWith("processes/")
+          state.cut === "starting" && value.type === state.cut
             ? Effect.die(new Error("host cut"))
             : ledger.append(stream, entry, value, options),
+        transaction: (step) =>
+          ledger.transaction((tx) =>
+            step({
+              ...tx,
+              append: (stream, entry, value) => {
+                if (state.cut === "confirmed" && value.type === state.cut)
+                  throw new Error("host cut");
+                return tx.append(stream, entry, value);
+              },
+            }),
+          ),
       }),
       contracts: new Map(),
       supply: () => undefined,
