@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import dns from "node:dns";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -10,7 +11,7 @@ import * as Local from "@kalfa/ci/local";
 import { Local as Trial } from "@kalfa/ci/test";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
-import { Sender } from "@kalfa/identity";
+import { HumanId, Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import {
   AdmissionRefused,
@@ -26,17 +27,25 @@ import {
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
-import type { ProjectHost } from "@kalfa/os/node";
+import {
+  Computer,
+  open as openHost,
+  prepare as preparePersonal,
+  type ProjectHost,
+  terminal,
+} from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { type Process, Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
+  type Cause,
   Context,
   Deferred,
   Duration,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   Logger,
@@ -49,10 +58,13 @@ import {
   Schema,
   Scope,
   Stream,
+  Terminal,
 } from "effect";
+import { TerminalCapabilities } from "effect/cli";
 import { Digest } from "effect/crypto";
 import { ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 
 import type { Beside } from "./Runner.test-support.ts";
 
@@ -190,10 +202,21 @@ const scene = Effect.fnUntraced(function* (
   others: readonly CommitId[] = [],
   why?: number,
   from = pack,
+  connects = false,
 ) {
-  const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const fs = yield* FileSystem.FileSystem;
+  // The project takes no private home behind an alias, as a Mac's temporary directory is.
+  const dir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
   const file = dir + "/project.db";
-  const installation = yield* prepare(file, from, true, poll, false, why);
+  const installation = yield* prepare(
+    file,
+    from,
+    true,
+    poll,
+    false,
+    why,
+    connects ? dir + "/authorities" : undefined,
+  );
   const db = fromNodeSqlite(yield* database(":memory:"));
   const commits = new Set([commit, ...others]);
   const as = (account?: string) =>
@@ -245,6 +268,7 @@ const scene = Effect.fnUntraced(function* (
   return {
     db,
     file,
+    dir,
     commits,
     starts,
     nextStart: Queue.take(accepted),
@@ -2550,7 +2574,7 @@ const team = (f: Scene, ledger: Ledgered) => {
         alias,
       ).pipe(Effect.provideService(SendDoor, f.door)),
     close: change(f, ledger, Tree.stream, "changed", { _tag: "restricted", room: "team" }),
-    reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+    reopen: Effect.forEach(["reader", "user", "owner"], (relation) =>
       change(f, ledger, Permissions.STREAM, relation === "owner" ? "First" : "Write", {
         object: "room:team",
         relation,
@@ -3112,28 +3136,23 @@ for (const [ending, result, said] of [
           .split("\n")
           .slice(0, -1)
           .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(line));
-        const [row] = rows;
+        const from = { author: "after", job: files.target.id, starter: "member" };
+        const saved = { at: expect.any(Number), occurrence: expect.any(String) };
         expect(rows).toEqual([
-          {
-            _tag: "step",
-            result,
-            text,
-            author: "after",
-            job: files.target.id,
-            starter: "member",
-            at: expect.any(Number),
-            occurrence: expect.any(String),
-          },
+          { ...from, ...saved, _tag: "notice", text: "running" },
+          { ...from, ...saved, _tag: "step", result, text },
         ]);
         expect(plain!.split("\n").slice(1)).toEqual([
-          [
-            row!.occurrence,
-            row!.at,
-            "step",
-            "after",
-            files.target.id,
-            "started by member: " + text,
-          ].join(" · "),
+          ...rows.map((row) =>
+            [
+              row.occurrence,
+              row.at,
+              row._tag,
+              "after",
+              files.target.id,
+              "started by member: " + String(row.text),
+            ].join(" · "),
+          ),
           "",
         ]);
         for (const body of files.bodies) expect(body).not.toContain("sentinel");
@@ -3141,6 +3160,125 @@ for (const [ending, result, said] of [
         expect(yield* exported(f, again)).toEqual(files.bodies);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
     depth,
+  );
+
+/** One frame at a time from the product's own Node terminal, given no update stream: what it shows comes from its own follow. */
+const screen = Effect.fnUntraced(function* (
+  shell: Parameters<typeof terminal>[0],
+  door: SendDoor["Service"],
+) {
+  const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
+  const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
+  const frames = yield* Queue.unbounded<string>();
+  yield* Queue.offer(sizes, { columns: 160, rows: 24 });
+  const shown: string[] = [];
+  const fiber = yield* terminal(shell, "/public", Stream.empty).pipe(
+    Effect.provideService(SendDoor, door),
+    Effect.provideService(
+      Terminal.Terminal,
+      Terminal.make({
+        rows: Effect.succeed(24),
+        columns: Effect.succeed(160),
+        size: Effect.succeed(sizes),
+        readInput: Effect.succeed(keys),
+        readLine: Effect.die("no line"),
+        display: (frame) => Effect.asVoid(Queue.offer(frames, frame)),
+      }),
+    ),
+    Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
+      canPrompt: true,
+      canAnimate: true,
+      canColor: false,
+    }),
+    Effect.forkScoped,
+  );
+  const see = (part: string) =>
+    Effect.gen(function* () {
+      while (!shown.join("").includes(part)) shown.push(yield* Queue.take(frames));
+    }).pipe(
+      Effect.raceFirst(Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal closed")))),
+      Effect.timeoutOrElse({
+        duration: "25 seconds",
+        orElse: () => Effect.die("never shown: " + part + "\n" + shown.join("")),
+      }),
+    );
+  return { shown, see };
+});
+
+// The whole path of the file above, to a person's screen: the real program, the real build record, a project file, and a member's own computer
+// over loopback TLS. An account of the code host can hold anything.
+// Plants: let the prompt read only a publication's own words, and it says `failed`; print a row's text as it came.
+for (const [ending, account, line] of [
+  ["one job fails", undefined, "failed tests"],
+  ["canceled", "octo\u202ecat\u001b[2J", "canceled by octo\\u202ecat\\u001b[2J"],
+] as const)
+  it.effect.prop(
+    "W8 a joined prompt tells how a real check ended, in the words of its program, and nothing of its log (" +
+      ending +
+      ")",
+    { commit: CommitId },
+    ({ commit }) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick, [], undefined, undefined, true);
+        const original = dns.lookup;
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            vi.spyOn(dns, "lookup").mockImplementation((host, ...args) => {
+              if (host !== "mini.local" && host !== "127.0.0.1")
+                throw new Error("unexpected network");
+              Reflect.apply(original, dns, ["127.0.0.1", ...args]);
+            }),
+          ),
+          (spy) => Effect.sync(() => spy.mockRestore()),
+        );
+        const app = yield* f.openProject();
+        const { gateway } = app.runner;
+        if (!gateway || !f.device) return yield* Effect.die("no way in for a member");
+        const owner = HumanId.make("member");
+        const home = f.dir + "/laptop";
+        const binding = yield* gateway.register(
+          yield* preparePersonal(project, owner, f.device, home),
+        );
+        const address = { hostname: "mini.local", bind: "127.0.0.1", port: 0 };
+        const input = JSON.stringify(yield* gateway.setup({ name: "rows", ...address }));
+        const laptop = yield* openHost({
+          computer: Computer.cases.personal.make({
+            project,
+            place: Process.Place.make("personal"),
+            owner,
+          }),
+          file: home + "/history.db",
+          programs: [],
+          senders: [binding.sender],
+        });
+        const { remote } = yield* (yield* laptop.attach(binding, [])).connect(input);
+        const s = yield* screen(laptop.fabsh({ remote }), laptop.fileDoor!);
+        yield* s.see("> ");
+        const machine = Trial.platform({
+          host: { poll: quick },
+          job: (name) => ({
+            status: Effect.succeed(Trial.exited(!account && name === jobs[1] ? 7 : 0)),
+            stdout: Stream.make(Buffer.from("log-sentinel exit 1\n\nlog-sentinel exit 2")),
+          }),
+        });
+        const { target, send } = yield* app.begin();
+        expect((yield* send("check", commit, "check"))._tag).toBe("accepted");
+        yield* f.nextStart;
+        if (account) {
+          const ctx = yield* Layer.build(f.as(account));
+          const saved = yield* app.builds.read(startOf(f.starts[0]!, commit));
+          yield* Context.get(ctx, BuildHost.BuildHost).cancel(Option.getOrThrow(saved).state);
+        }
+        yield* machine.serve(f.db, jobs);
+        yield* app.published(target, 1);
+        yield* s.see("  " + line + (account ? "" : "\r\n"));
+        const all = s.shown.join("");
+        expect(all).toContain("after    ·  running");
+        expect(all).not.toContain("sentinel");
+        expect(all).not.toContain("cat\u001b[2J");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+    // One run crosses a TLS connection and waits on a real clock. The draw is only the commit.
+    { arbitrary: { runs: 1 } },
   );
 
 // Plants: take the hosts when a runner opens; return them with the ports.
@@ -3836,6 +3974,34 @@ it.effect.prop(
         expect(log.whys("observe")).toEqual([coming([asker, "at work"])]);
         yield* work.fail;
         expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "AC12 a check saved under other jobs holds no observe, however long it stands at the project's door",
+  { commit: CommitId, uncounted: Schema.Literals(jobs) },
+  ({ commit, uncounted }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        yield* savedOnly(f, commit);
+        const arrived = yield* Deferred.make<void>();
+        // The check never leaves the door, so no look of the observe can fall between two of its tries.
+        const app = yield* f.openProject(false, uncounted, false, (host) => ({
+          ...host,
+          bind: (name, version, id, message) =>
+            Predicate.isTagged(message, "check")
+              ? Effect.andThen(Deferred.succeed(arrived, undefined), Effect.never)
+              : host.bind(name, version, id, message),
+        }));
+        yield* Deferred.await(arrived);
+        const watcher = yield* app.begin("watcher");
+        yield* ask(f, app, watcher, "observe", commit);
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+        expect(log.whys("observe"), "it never waits").toEqual([]);
+        expect(f.starts, "nothing is built").toEqual([]);
       }),
     ),
   whole,

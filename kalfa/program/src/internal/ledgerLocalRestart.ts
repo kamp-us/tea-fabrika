@@ -17,7 +17,10 @@ const invalid = () => Effect.die(new Error("invalid local restart evidence"));
 // Tea checks the frame sequence and answer ids. The answer must also return
 // the very step that was asked, even when the handler refused the message.
 const isDropped = Schema.is(Schema.TaggedStruct("dropped", {}));
-const settlements = Effect.fnUntraced(function* (ledger: Ledger, start: Starting) {
+export const settlements = Effect.fnUntraced(function* (
+  ledger: Ledger,
+  start: Pick<Starting, "journal">,
+) {
   const key = "journal/" + start.journal;
   const all = yield* unavailable(Stream.runCollect(ledger.read(key, Revision.make(0))));
   if (!all.every(framed)) return yield* invalid();

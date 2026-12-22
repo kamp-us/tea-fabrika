@@ -44,6 +44,7 @@ import {
   canonical,
   deliveryOf,
   evidence,
+  isWakeUp,
   failure,
   keyOf,
   refusals,
@@ -369,8 +370,9 @@ export function guardFor(
             }),
           );
         if (permit !== false) return permit;
-        // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted".
-        if (Option.isSome(tx.get("os/takes", receipt))) return false;
+        // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted". Nobody hears of a wake-up,
+        // and only a refusal lets the job's host send the next one.
+        if (Option.isSome(tx.get("os/takes", receipt)) && !isWakeUp(record)) return false;
         Result.getOrThrow(tx.append(refusals, receipt, { type: "refused", body }));
         return false;
       });
@@ -440,6 +442,9 @@ export function guardFor(
       const admit = ledger.transaction((tx) => {
         const { holder, life } = registration(tx, job);
         if (holder?.id !== job.id || life.stopping) return false;
+        // Out of restarts, only the one pid that a saved approval names may live.
+        const { approval } = life;
+        if (approval ? approval.next !== pid : ProcessLedger.isHeld(life)) return false;
         const body = { job: { ...job }, pid };
         Result.getOrThrow(tx.append(lives, EntryId.make(pid), { type: "admitted", body }));
         return true;

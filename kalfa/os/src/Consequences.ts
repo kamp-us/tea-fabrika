@@ -1,4 +1,4 @@
-import { type Entry, Revision, type Transaction } from "@kalfa/ledger";
+import { type Entry, type Prefix, Revision, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Equal, Option, Result, Schema } from "effect";
@@ -6,10 +6,11 @@ import { Equal, Option, Result, Schema } from "effect";
 import { readersOf, permits } from "./Access.ts";
 import { type Host } from "./ControlAdmission.ts";
 import { Choice, type JobClaim, Outside, ConfirmationPolicy, member, descendants } from "./Job.ts";
+import { kept } from "./Kept.ts";
 import { publicName, roomName, stepName, Rules } from "./Pause.ts";
 import { access, proof } from "./Read.ts";
 import { roomStarter } from "./RoomFlow.ts";
-import { evidence, stamp } from "./Send.ts";
+import { evidence, isWakeUp, stamp } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 type Id = typeof Process.Id.Type;
 type Reads = Pick<Transaction, "read" | "head" | "get">;
@@ -42,33 +43,47 @@ const Work = Schema.Struct({
   }),
 });
 /**
- * Whether a journal entry says that a job worked on something new. A job's own timer, and the step it starts, only look again. When such a
- * step starts a child, sends a message or uses a tool with an outside effect, that is compared by itself.
+ * Whether a journal entry says that a job worked on something new. A job's own timer, its host's wake-ups, and the step that either starts only
+ * look again. When such a step starts a child, sends a message or uses a tool with an outside effect, that is compared by itself.
  */
-function worked({ body }: Pick<Entry, "body">) {
+function worked({ body }: Pick<Entry, "body">, wakeUps: ReadonlySet<string>) {
   if (!Schema.is(Work)(body)) return false;
   const { msg } = body.record;
   if (msg._tag === "fired") return false;
   const id = "cmd" in msg ? msg.cmd.id : "id" in msg ? msg.id : undefined;
-  return !id?.startsWith("timer:");
+  return id === undefined || (!id.startsWith("timer:") && !wakeUps.has(id));
 }
 const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
 /** The project's own stamp on a root job: only the start file starts one. */
 const startedByFile = (start: ProcessLedger.Starting, identity: unknown, project: string) =>
   start.role === "root" && Equal.equals(identity, { _tag: "project", project, program: "root" });
 
-export function risks(tx: Reads, jobs: readonly Member[], host: Host) {
-  const facts: Outside[] = [];
-  for (const row of Result.getOrThrow(rows(tx, "os/handoffs"))) {
-    const work = handoff(row.body);
-    const job = jobs.find((j) => j.id === work.job.id);
-    if (job?.room && !inside.has(work.tool))
-      facts.push({ _tag: "handoff", id: row.id, room: job.room, revision: String(row.revision) });
-  }
+type Handoff = { readonly id: string; readonly revision: Revision };
+const handoffs = kept(() => new Map<Id, Handoff[]>());
+
+/** What jobs left running outside, or could. The saved handoffs are read once for every job asked about. */
+export function risksOf(tx: Reads, host: Host, prefix?: Prefix) {
+  const saved = handoffs(tx, prefix, "", ["os/handoffs"], (state, next) => {
+    for (const { id, revision, body } of next("os/handoffs")) {
+      const { job, tool } = handoff(body);
+      if (inside.has(tool)) continue;
+      const known = state.get(job.id) ?? [];
+      known.push({ id, revision });
+      state.set(job.id, known);
+    }
+  });
   const { get, read, head } = tx;
-  for (const job of jobs)
-    facts.push(...outside(host.authority?.outside?.(job.id, { get, read, head }) ?? []));
-  return facts;
+  return (jobs: readonly Member[]) => {
+    const facts: Outside[] = [];
+    const theirs = [...new Map(jobs.map((job) => [job.id, job])).values()].flatMap(({ id, room }) =>
+      room ? (saved.get(id) ?? []).map((h) => ({ ...h, room })) : [],
+    );
+    for (const { id, room, revision } of theirs.sort((a, b) => a.revision - b.revision))
+      facts.push({ _tag: "handoff", id, room, revision: String(revision) });
+    for (const job of jobs)
+      facts.push(...outside(host.authority?.outside?.(job.id, { get, read, head }) ?? []));
+    return facts;
+  };
 }
 
 export function inspect(
@@ -164,11 +179,18 @@ export function inspect(
   const { owned, generation } = descendants(tx, target);
   const jobs = [target, ...owned];
   const waiting: Choice["waiting"][number][] = [];
+  const wakeUps = new Map(jobs.map((j) => [j.id, new Set<string>()]));
   for (const receipt of Result.getOrThrow(rows(tx, "os/sends"))) {
-    const { senders, to: destination, decision } = evidence(tx, receipt).saved;
+    const record = evidence(tx, receipt);
+    const { senders, to: destination, decision } = record.saved;
     const job = jobs.find((j) => j.id === destination.id);
-    if (!job || decision._tag !== "accepted" || Option.isSome(tx.get("os/refusals", receipt.id)))
+    if (!job || decision._tag !== "accepted") continue;
+    // One set aside ran no more than it had to, so it is no work either.
+    if (isWakeUp(record)) {
+      wakeUps.get(job.id)!.add(decision.entry);
       continue;
+    }
+    if (Option.isSome(tx.get("os/refusals", receipt.id))) continue;
     if (!senders.length) throw new Error("missing sender");
     const { entry, position, revision } = decision;
     waiting.push({
@@ -183,10 +205,11 @@ export function inspect(
   }
   const journals = jobs.map(
     (j) =>
-      Result.getOrThrow(rows(tx, "journal/" + j.name + "#" + j.id)).findLast(worked)?.revision ??
-      Revision.make(0),
+      Result.getOrThrow(rows(tx, "journal/" + j.name + "#" + j.id)).findLast((row) =>
+        worked(row, wakeUps.get(j.id)!),
+      )?.revision ?? Revision.make(0),
   );
-  const effects = risks(tx, jobs, host);
+  const effects = risksOf(tx, host)(jobs);
   const visible = Array.from(
     new Set(
       [...jobs.map((j) => j.room), ...effects.map((f) => f.room)].filter(

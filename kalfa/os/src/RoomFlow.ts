@@ -10,7 +10,18 @@ import {
 } from "@kalfa/ledger";
 import { Journal, Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
+import {
+  Context,
+  type Duration,
+  Effect,
+  Equal,
+  Exit,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Borrowed, KnownPrograms } from "./Bindings.ts";
@@ -21,9 +32,11 @@ import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
+import { recoverAfter, recovering } from "./Restart.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { LineClaim } from "./Start.ts";
+import { summoned } from "./StartLedger.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -203,6 +216,10 @@ interface Installation<P extends readonly Program.Any[]> {
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
   readonly flow?: typeof shared;
   readonly rootAvailable?: Effect.Effect<boolean>;
+  /** The wait before each life the project gives a room's flow that gets nothing done. No wait: it stays down. */
+  readonly recover?: readonly Duration.Input[];
+  /** The version of the runner that is open. A new one gives a flow that stayed down its lives again. */
+  readonly build?: string;
 }
 
 export function roomHost<P extends readonly Program.Any[]>(
@@ -218,7 +235,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   const programs = [...options.programs, flow.program];
   const doors = standaloneDoors();
   const versions = new Map(options.versions).set(flow.program, flow.version);
-  const installed = installation(programs, versions, options.deployment);
+  const installed = installation(programs, versions, options.deployment, { place, root });
   const matches = (
     registration: string,
     version: string,
@@ -289,6 +306,20 @@ export function roomHost<P extends readonly Program.Any[]>(
         Effect.catchDefect(unavailable),
       );
   };
+  /** The first of these project names that a script cannot count on, and why. */
+  const unsupplied = (names: readonly (typeof Process.Name.Type)[]) =>
+    ledger
+      .transaction((tx) => {
+        for (const name of names) {
+          const why = summoned(tx, { computer: options.computer, root }, name);
+          if (why !== "ready") return { name, why };
+        }
+        return undefined;
+      })
+      .pipe(
+        Effect.mapError((cause) => failure("unavailable", cause)),
+        Effect.catchDefect(unavailable),
+      );
   const local = (room: string, alias: string) =>
     ledger
       .transaction((tx) => {
@@ -461,15 +492,18 @@ export function roomHost<P extends readonly Program.Any[]>(
         programs,
         versions,
         root,
-        guard: guardFor(
-          ledger,
-          options.computer,
-          root,
-          Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
-          doors,
-          saved,
-          startup?.starts,
-        ),
+        guard: {
+          ...guardFor(
+            ledger,
+            options.computer,
+            root,
+            Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+            doors,
+            saved,
+            startup?.starts,
+          ),
+          exhausted: recovering(ledger, options.recover ?? recoverAfter, options.build),
+        },
         sendFrom,
         installation: startup?.installation ?? installed,
         holdOnExhaustion: ProcessLedger.isShared,
@@ -558,6 +592,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     current,
     local,
     publicActor,
+    unsupplied,
     resolve,
     recover,
     availability,
@@ -578,6 +613,7 @@ export type Rooms = Pick<
   | "resolve"
   | "local"
   | "publicActor"
+  | "unsupplied"
   | "matches"
   | "step"
 >;

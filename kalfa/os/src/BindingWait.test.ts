@@ -157,9 +157,9 @@ it.effect.prop(
             const f = yield* world(draw, { wait, recheck });
             const leaf = draw.order ? ("i1" as const) : ("i2" as const);
             const { job, ends } = yield* waiting(f, leaf, active);
-            // An active script's own timer fires here once, so only the wait's recheck is left to resume the job.
+            // Past the time of an active script's own look, so only the wait's recheck is left to resume the job.
             yield* TestClock.adjust(Duration.seconds(12));
-            yield* f.handled(job.to, active ? 2 : 1);
+            yield* f.handled(job.to, 1);
             yield* f.fail(job.to.id, after);
             yield* TestClock.adjust(recheck);
             yield* Effect.raceFirst(f.failed(job.to), pause());
@@ -255,14 +255,14 @@ it.effect.prop(
   times,
 );
 
-// O17. Plant: after the held input goes on, keep the script's old timer, which fired during the wait, and this is red.
+// O17. Plant: after the held input goes on, leave the script without a watch, and this is red.
 it.effect.prop(
-  "O17 property: a script whose own timer fired while it waited reads its steps as often as before once it resumes",
+  "O17 property: a script whose time to look came while it waited reads its steps as often as before once it resumes",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* world(draw, {
-        // Long enough that the deadline's own timer cannot hide a script timer that is gone.
+        // Long enough that the deadline's own timer cannot hide a watch that is gone.
         wait: Duration.minutes(2),
         recheck,
         scripts: {
@@ -288,7 +288,7 @@ it.effect.prop(
       yield* f.stop(svc.name);
       yield* job.submit({ _tag: "one", data: { n: 1 } });
       yield* f.blocked(job.to);
-      // The script reads its steps every 10 seconds. That timer fires here.
+      // A script's steps are looked at every 10 seconds. That time passes here.
       yield* TestClock.adjust(Duration.seconds(12));
       yield* f.handled(job.to, 1);
       yield* f.start("svc");
@@ -377,7 +377,7 @@ const Senders = Arbitrary.schema(
   ),
 );
 
-// O43. Plants: end a running job for an input whose sender may not use the service's room, or only when the script's own timer meets that; or
+// O43. Plants: end a running job for an input whose sender may not use the service's room, or only when a turn with no input meets that; or
 // go idle there, and the inputs held behind that one are never answered.
 it.effect.prop(
   "O43 property: in a running job an input whose sender may use the job's room but not the service's is dropped alone, held behind a wait or not, and every other sender's is answered in order",
@@ -397,7 +397,7 @@ it.effect.prop(
           });
           const leaf = draw.order ? ("i1" as const) : ("i2" as const);
           const svc = yield* f.start("svc", true, far);
-          // The guest starts the job, so its script's own timer acts for the guest.
+          // The guest starts the job, so its host's looks act for the guest.
           const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
           for (const slot of [slots.i1, slots.i2]) {
             const inner = yield* f.child(job.step(slot));
@@ -614,8 +614,8 @@ for (const [kind, provider] of [
                 now = time;
                 return TestClock.adjust(by);
               });
-            // Every look before the provider is there, the one on the script's own ten-second timer too, each saved before the clock moves on.
-            const looks = [long - last, 10_000];
+            // Every look before the provider is there, each saved before the clock moves on.
+            const looks = [long - last];
             for (let look = every; look < long - last; look += every) looks.push(look);
             for (const [i, look] of looks
               .filter((look) => look < at && look <= long - last)
@@ -707,7 +707,7 @@ const promised = Effect.fnUntraced(function* (
       .map((at) => [at, Effect.void] as const),
     [long, Effect.void],
   ];
-  // From ten seconds on, a nested script's own timer starts a wait of its own, with its own checks. Only the held input is followed then.
+  // From ten seconds on, a look at a nested script starts a wait of its own, with its own checks. Only the held input is followed then.
   const exactly =
     long < 10_000
       ? once(f, job.submit, leaf, long)
@@ -735,7 +735,7 @@ const promised = Effect.fnUntraced(function* (
     return;
   }
   const answer = yield* answered(f, 1);
-  // A script's own timer may see it too, before the limit. Nothing is promised then but one call at the most.
+  // A look at a script may see it too, before the limit. Nothing is promised then but one call at the most.
   if (answer === "answered") {
     expect(ready, why).toBeLessThan(long);
     if (away && away.from <= ready) expect(away.to, why).toBeLessThan(long);
@@ -1001,7 +1001,7 @@ it.effect.prop(
         Effect.gen(function* () {
           const f = yield* world(draw, { wait, recheck, owned: true });
           const leaf = draw.order ? ("i1" as const) : ("i2" as const);
-          // The owner's input ends the first wait and starts the script, so its own timer acts for the owner.
+          // The owner's input ends the first wait and starts the script, so its host's looks act for the owner.
           const { job } = yield* waiting(f, leaf, false, "owner");
           const svc = yield* f.start("svc");
           yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } }, "owner");
@@ -1009,7 +1009,7 @@ it.effect.prop(
           yield* f.quiet(job.to);
           yield* f.stop(svc.name);
           if (kind === "recheck") {
-            // The script's own timer finds the service gone, so this wait acts for the owner, with nothing held.
+            // A look finds the service gone, so this wait acts for the owner, with nothing held.
             yield* TestClock.adjust("10 seconds");
             yield* f.blocked(job.to);
           }
@@ -1044,5 +1044,40 @@ it.effect.prop(
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+  times,
+);
+
+// I16. Plant: look for events alone, and an input held back is answered only when something else comes.
+it.effect.prop(
+  "I16 property: inputs still held after a wait, because the turn for the oldest could not read, are answered once and in order by the next looks, though nothing else comes",
+  { ...draws, count: Arbitrary.schema(Schema.Literals([1, 2, 3])) },
+  ({ count, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { wait, recheck });
+      const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+      const { job } = yield* waiting(f, leaf, true);
+      for (let n = 2; n <= count; n++) {
+        yield* job.submit({ _tag: inputs[leaf], data: { n } });
+        yield* f.blocked(job.to, n);
+      }
+      yield* f.start("svc");
+      // The recheck reads twice and ends the wait. The script's next turn, for the oldest input, cannot read.
+      yield* f.fail(job.to.id, 2);
+      yield* TestClock.adjust(recheck);
+      yield* f.failed(job.to);
+      yield* f.quiet(job.to);
+      const after = (yield* f.states(job.to))["binding-wait"] as {
+        readonly waiting: boolean;
+        readonly held: readonly unknown[];
+      };
+      expect({ waits: after.waiting, held: after.held.length }).toEqual({
+        waits: false,
+        held: count,
+      });
+      expect(f.calls).toEqual([]);
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* answered(f, count)).toBe("answered");
+      expect(f.calls.map((c) => c.n)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+    }).pipe(Effect.scoped),
   times,
 );

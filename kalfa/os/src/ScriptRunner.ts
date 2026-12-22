@@ -1,5 +1,6 @@
 import "#source-snapshot";
-import { type checkScript, type Traced } from "@kalfa/fabsh";
+import { type checkGiven, type Traced } from "@kalfa/fabsh";
+import * as Identity from "@kalfa/identity/ledger";
 import { TreeRefused } from "@kalfa/kernel";
 import {
   EntryId,
@@ -11,6 +12,7 @@ import {
   StorageFailed,
   Unreachable,
 } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -23,6 +25,7 @@ import {
   Predicate,
   Result,
   Schema,
+  type Scope,
 } from "effect";
 
 import {
@@ -43,11 +46,13 @@ import {
   type Shape,
   sliceFor,
 } from "./Bindings.ts";
+import { type Asked, DefaultRefused, type Pinned, readDefaults, unanswered } from "./Defaults.ts";
 import {
   choose,
   Current,
   forward,
   local,
+  oldestUnhandled,
   save,
   type Inspected,
   type Occurrence,
@@ -55,14 +60,16 @@ import {
   ScriptAction,
 } from "./ScriptDecision.ts";
 import type { Tree } from "./Tree.ts";
+import { stream as tree } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
+import type { Wait as Watched } from "./Watcher.ts";
 
 type Id = typeof Process.Id.Type;
 type GuardedInput = Parameters<ReturnType<ProcessLedger.InstallationGuard["forJob"]>["input"]>[0];
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
 type Job = Pick<To, "name" | "id">;
-type Checked = Result.Result.Success<ReturnType<typeof checkScript>>;
+type Checked = Result.Result.Success<ReturnType<typeof checkGiven>>;
 export { childName };
 export const Selection = Schema.Struct({
   registration: Schema.NonEmptyString,
@@ -193,6 +200,9 @@ export class ScriptHost extends Context.Service<
     readonly ledger: Ledger["Service"];
     readonly place: typeof Process.Place.Type;
     readonly resolveChild?: (child: Child) => Child;
+    /** Whether whoever is behind this may use the room, as this transaction reads it. */
+    readonly permits: (tx: Transaction, input: Program.Metadata, room: string) => boolean;
+    /** The same, in a transaction of its own. */
     readonly verify: (
       input: Program.Metadata,
       room: string,
@@ -200,6 +210,17 @@ export class ScriptHost extends Context.Service<
     /** Put on record that a job set this message aside because its sender may not use it, and read that record. */
     readonly setAside: (job: Job, id: Program.DeliveryId) => Effect.Effect<void>;
     readonly wasSetAside: (tx: Transaction, job: Job, id: Program.DeliveryId) => boolean;
+    /**
+     * Watch the sources of a job that waits, in place of its last watch, or with no `wait` stop. The news comes as a start message, sent as the
+     * person behind `metadata`.
+     */
+    readonly watch: (
+      job: To,
+      metadata: Program.Metadata,
+      wait?: Omit<Watched, "tell">,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /** This job has ended, and so does its watch. */
+    readonly unwatch: (id: Id) => Effect.Effect<void>;
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
       action: typeof ScriptAction.Type,
@@ -207,7 +228,7 @@ export class ScriptHost extends Context.Service<
   }
 >()("@kalfa/os/ScriptHost") {}
 
-const wake = { _tag: "@wake" } as const;
+export const wake = { _tag: "@wake" } as const;
 /**
  * What whoever starts a program sends it first, as the person behind the start: a script always gets it, a program only when it
  * declares the input. The send's id comes from the start's, so a start tried again sends nothing twice.
@@ -232,17 +253,10 @@ const checkedInput = (contract: Inspected) =>
       );
     }),
   );
-const committed = Effect.gen(function* () {
-  const state = yield* Current;
-  if (!state?.actions.length) return;
-  const id = yield* ProcessLedger.Recipient;
-  if (!id) return yield* Effect.die(new Error("unregistered flow"));
-  const host = yield* ScriptHost;
-  for (const action of state.actions) yield* host.dispatch(id, action);
-});
-
+/** Who answers a role's defaults: the process that holds the role, and the program and version its script was checked with. */
+type Answerer = Pick<Asked, "to" | "program" | "version">;
 type Verdict =
-  | { readonly _tag: "ready" }
+  | { readonly _tag: "ready"; readonly answerers: ReadonlyMap<string, Answerer> }
   /** `opening`: every provider that is not there is saved as living, and this host has not opened it yet. */
   | { readonly _tag: "waiting"; readonly opening: boolean }
   | {
@@ -263,12 +277,17 @@ const check = Effect.fnUntraced(function* (
   const host = yield* ScriptHost;
   const service = yield* Process;
   const open = uses.filter((u) => u.choice._tag === "outstanding");
+  const asking = new Map<string, Omit<Answerer, "to">>();
+  const answerers = new Map<string, Answerer>();
   const resolved = yield* host.ledger.transaction((tx) =>
     open.flatMap((use): (Resolved & { readonly role: string })[] => {
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation, which its own calls refuse.
       if (!entry && "need" in use) return [];
       const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use) : use;
+      const { program, version } = "need" in asked ? {} : asked.requirement;
+      if ("defaults" in use && program !== undefined && version !== undefined)
+        asking.set(use.role, { program, version: ProgramVersion.make(version) });
       return [{ ...resolve(tx, entry, asked, ownerOf(entry), declarations), role: use.role }];
     }),
   );
@@ -283,14 +302,23 @@ const check = Effect.fnUntraced(function* (
     }
     if (!(yield* host.verify(metadata, answer.to.room)))
       return { _tag: "refused", role: answer.role, cause: "access" } satisfies Verdict;
+    const from = asking.get(answer.role);
+    if (from) answerers.set(answer.role, { ...from, to: answer.to });
     const current = yield* service.whereis(answer.to.name);
     if (Option.exists(current, (r) => r.id === answer.to.id && r.place === answer.to.computer))
       continue;
     ready = false;
     if (Option.isSome(current)) opening = false;
   }
-  return (ready ? { _tag: "ready" } : { _tag: "waiting", opening }) satisfies Verdict;
+  return (ready ? { _tag: "ready", answerers } : { _tag: "waiting", opening }) satisfies Verdict;
 });
+
+type Services = (
+  launch: typeof Launch.Type,
+  metadata: Program.Metadata,
+  nested: boolean,
+  started: boolean,
+) => Effect.Effect<Verdict, Failure | Refusal, ScriptHost | Process>;
 
 /** This step's sender may not use the job any more. The step is dropped with its input and saves nothing; the job goes on. */
 class InputRefused extends Schema.TaggedError<InputRefused>()("InputRefused", {}) {}
@@ -310,7 +338,9 @@ const activate = Effect.fnUntraced(function* (
   const specs = [];
   for (const [slot, child] of steps.entries()) {
     const name = childName(id, slot);
-    const { args, bindings } = checked.steps[slot]!;
+    const step = checked.steps[slot];
+    if (!step) return yield* Effect.die(new Error("a step waits for a default"));
+    const { args, bindings } = step;
     const borrowed = sliceFor(child.uses ?? [], bindings, shape, id, launch.borrowed);
     const nested = child.nested
       ? yield* Effect.fromResult(child.nested(name, launch.room, args, borrowed)).pipe(Effect.orDie)
@@ -326,6 +356,8 @@ const activate = Effect.fnUntraced(function* (
     return yield* Process.finish;
   }
   const children = started.value.map((c) => ({ ...c, room: launch.room, computer: host.place }));
+  // The sender can lose access while the steps start. Then none of them may stay.
+  if (!(yield* host.verify(metadata, launch.room))) return yield* new InputRefused();
   const delivery = yield* Program.Step;
   const actions = children.flatMap((to, index) => {
     const { nested, declaration } = steps[index]!;
@@ -351,24 +383,24 @@ function continuing(prior: Saved): Saved {
   return { ...kept, actions: [] };
 }
 
-const hear = Effect.fnUntraced(function* (
-  id: Id,
-  process: typeof Process.Name.Type,
+/** What a job has to act on now: the oldest event it has not handled, else its next review, or what keeps it from knowing. Only reads. */
+const search = Effect.fnUntraced(function* (
+  host: ScriptHost["Service"],
+  { name, id }: Job,
   state: Saved,
   contract: Inspected,
   steps: readonly Child[],
 ) {
-  const host = yield* ScriptHost;
-  const wait = (source: Id, reason: NonNullable<Saved["waiting"]>["reason"]) =>
-    save({ ...state, waiting: { source, reason } }, "idle");
+  const waiting = (source: Id, reason: NonNullable<Saved["waiting"]>["reason"]) =>
+    ({ _tag: "waiting", source, reason }) as const;
   const [request, ...later] = state.reviews;
   let before: Position | undefined;
   if (request) {
     const snapshot = yield* host.ledger.transaction((tx) => ({
-      read: ProcessLedger.readStepPosition(tx, process, id, request.step),
+      read: ProcessLedger.readStepPosition(tx, name, id, request.step),
     }));
     const found = yield* snapshot.read;
-    if (Option.isNone(found)) return yield* wait(id, "request");
+    if (Option.isNone(found)) return waiting(id, "request");
     before = found.value;
   }
   const reads = yield* host.ledger.transaction((tx) =>
@@ -381,41 +413,59 @@ const hear = Effect.fnUntraced(function* (
       );
     }),
   );
-  let next: Occurrence | undefined;
+  const events: Occurrence[] = [];
   for (const [i, read] of reads.entries()) {
-    const source = state.children[i]!.id;
     const result = yield* read;
-    if (Option.isNone(result)) return yield* wait(source, "unverified");
-    const prior = state.progress.find((p) => p.source === source);
-    for (const current of result.value.events) {
-      if (
-        prior &&
-        (prior.position > current.position ||
-          (prior.position === current.position && prior.index >= current.index))
-      )
-        continue;
-      if (
-        !next ||
-        current.position < next.position ||
-        (current.position === next.position && current.index < next.index)
-      )
-        next = current;
-    }
+    if (Option.isNone(result)) return waiting(state.children[i]!.id, "unverified");
+    events.push(...result.value.events);
   }
-  if (next) {
-    const slot = state.children.findIndex((c) => c.id === next.source);
+  const event = oldestUnhandled(events, state.progress);
+  if (event) {
+    const slot = state.children.findIndex((c) => c.id === event.source);
     if (
-      !ProcessLedger.Event.guards.ended(next.event) &&
-      !(yield* host.verify(next.metadata, state.children[slot]!.room))
+      !ProcessLedger.Event.guards.ended(event.event) &&
+      !(yield* host.verify(event.metadata, state.children[slot]!.room))
     )
-      return yield* wait(next.source, "access");
-    return yield* choose(id, state, contract, next, slot);
+      return waiting(event.source, "access");
+    return { _tag: "event", event, slot } as const;
   }
-  if (request) return yield* save({ ...state, actions: [request.action], reviews: later }, "again");
-  yield* save(state, "idle");
+  if (request) return { _tag: "review", action: request.action, later } as const;
+  return { _tag: "nothing" } as const;
+});
+
+const hear = Effect.fnUntraced(function* (
+  job: Job,
+  state: Saved,
+  contract: Inspected,
+  steps: readonly Child[],
+) {
+  const found = yield* search(yield* ScriptHost, job, state, contract, steps);
+  switch (found._tag) {
+    case "event":
+      return yield* choose(job.id, state, contract, found.event, found.slot);
+    case "review":
+      return yield* save({ ...state, actions: [found.action], reviews: found.later }, "again");
+    case "waiting": {
+      const { source, reason } = found;
+      return yield* save({ ...state, waiting: { source, reason } }, "idle");
+    }
+    case "nothing":
+      return yield* save(state, "idle");
+  }
 });
 
 const launchOf = Schema.decodeUnknownOption(Launch);
+/** The launch with every default its job took in place. */
+const filled = (launch: typeof Launch.Type, defaults: readonly Pinned[]) =>
+  defaults.length === 0
+    ? launch
+    : {
+        ...launch,
+        args: {
+          ...(launch.args as Schema.JsonObject),
+          ...Object.fromEntries(defaults.map(({ arg, answer }) => [arg, answer])),
+        },
+      };
 type Starting = NonNullable<
   Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>["holder"]
 >;
@@ -459,6 +509,81 @@ const shut = (cause: unknown) =>
   Schema.is(TreeRefused)(cause) &&
   (cause.reason === "denied" || cause.reason === "unauthenticated");
 
+/**
+ * Send what the last turn chose, then watch for what the next one waits for. This runs after each saved turn and again when a host opens the job,
+ * so nothing of the watch is saved.
+ */
+const committed = (
+  contract: Inspected,
+  steps: readonly Child[],
+  validate: Validate,
+  services: Services,
+) =>
+  Effect.fnUntraced(function* (launch: typeof Launch.Type) {
+    const state = yield* Current;
+    if (!state) return;
+    const id = yield* ProcessLedger.Recipient;
+    if (!id) return yield* Effect.die(new Error("unregistered flow"));
+    const host = yield* ScriptHost;
+    for (const action of state.actions) yield* host.dispatch(id, action);
+    if (state.answer) return yield* host.unwatch(id);
+    const { name, room } = launch;
+    const to = { name, id, room, computer: host.place };
+    const { activation, timer } = state;
+    // The wait for a service has checks of its own.
+    const blocked = yield* Wait;
+    if (blocked?.waiting) return yield* host.watch(to, activation);
+    // The guard skips a timer whose sender lost access, and it never comes again. So a job is watched beside its timer too.
+    const turn = state.turn ?? Program.DeliveryId.make("timer:" + (timer ?? id));
+    const streams = [
+      ...state.children.flatMap((c) => [
+        ProcessLedger.streamOf(c.name),
+        "journal/" + c.name + "#" + c.id,
+      ]),
+      ...launch.borrowed.map((b) =>
+        ProcessLedger.streamOf(b._tag === "process" ? b.to.name : b.name),
+      ),
+      tree,
+      Identity.STREAM,
+      Permissions.STREAM,
+    ];
+    // The checks of a turn, in its order. Only a turn can act on what they find.
+    const taken = filled(launch, state.defaults ?? []);
+    const look = Effect.gen(function* () {
+      if (!(yield* host.verify(activation, room))) return { blocked: "access " + id };
+      const valid = yield* Effect.result(validate(taken, activation));
+      if (Result.isFailure(valid)) {
+        if (passing(valid.failure)) return { blocked: "unavailable " + id };
+        // `ended` is also what a host hears that another person opened. Only the job's own next turn may end it.
+        const ended = Schema.is(TreeRefused)(valid.failure) && valid.failure.reason === "ended";
+        if (ended || shut(valid.failure)) return { blocked: "access " + id };
+        return { id: local("news-over", turn) };
+      }
+      const nested = yield* host.ledger.transaction((tx) => {
+        const { original } = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
+        return !!original && rootOf(tx, original) !== undefined;
+      });
+      const verdict = yield* services(taken, activation, nested, true);
+      if (verdict._tag === "refused" && verdict.cause === "access")
+        return { blocked: "access " + verdict.role };
+      if (verdict._tag !== "ready") return { id: local("news-service", turn) };
+      // A turn that could not read left an input held back.
+      if (blocked?.held.length) return { id: local("news-held", turn) };
+      const found = yield* search(host, to, continuing(state), contract, steps);
+      if (found._tag === "nothing") return "nothing" as const;
+      if (found._tag === "waiting") return { blocked: found.reason + " " + found.source };
+      if (found._tag === "review") return { id: local("news-review", turn) };
+      const { source, position, index } = found.event;
+      return { id: local("news-" + source + "-" + position + "-" + index, turn) };
+    });
+    // A look runs beside the job's turns, so it takes along what they read.
+    const context = yield* Effect.context<Tree | ScriptHost | Process>();
+    yield* host.watch(to, activation, {
+      streams: Effect.succeed(streams),
+      look: Effect.provideContext(look, context),
+    });
+  });
+
 export function runner(
   registration: string,
   contract: Inspected,
@@ -467,6 +592,26 @@ export function runner(
   declarations: Declarations = () => undefined,
 ) {
   const shape = shapeOf(contract, steps);
+  /** Whether an answer from the ledger is one its argument takes. */
+  const takes = (arg: string) => {
+    const decode = Schema.decodeUnknownResult(
+      Schema.toCodecJson(Schema.make<Schema.Codec<unknown>>(contract.fields.get(arg)!.ast)),
+      strict,
+    );
+    return (answer: Schema.Json) => Result.isSuccess(decode(answer));
+  };
+  /** What the services this launch borrows are now. A job that has started took its defaults, so it needs no role only they use. */
+  const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started) {
+    const known = yield* KnownPrograms;
+    return yield* check(
+      launch,
+      started ? contract.uses.filter((use) => !("once" in use)) : contract.uses,
+      metadata,
+      (program, at) => declarations(program, at) ?? known(program, at),
+      nested,
+    );
+  });
+  const send = committed(contract, steps, validate, services);
   return Program.make(registration, { args: Launch }).pipe(
     Program.inputs(
       Schema.Union([Process.Timeout, checkedInput(contract)]),
@@ -529,6 +674,21 @@ export function runner(
               "idle",
             );
         });
+        /** Check the launch. None when this step is over: its sender may not read the sources now, or the launch is wrong. */
+        const valid = Effect.fnUntraced(function* (
+          launch: typeof Launch.Type,
+          metadata: Program.Metadata,
+        ) {
+          const validated = yield* Effect.result(validate(launch, metadata));
+          if (Result.isSuccess(validated)) return validated.success;
+          const cause = validated.failure;
+          if ((paused || (prior && waking)) && passing(cause)) return yield* Effect.fail(cause);
+          if (shut(cause)) {
+            held = blocked?.held ?? [];
+            yield* without();
+          } else yield* Process.finish;
+          return undefined;
+        });
         const run = Effect.gen(function* () {
           // A timer acts for the sender who started the wait, else for the oldest input held back, else for the script's starter.
           const metadata = timer
@@ -556,31 +716,26 @@ export function runner(
           }
           const { start } = holder;
           if (start?.id !== id || start.room !== args.room) return yield* Process.finish;
-          const validated = yield* Effect.result(validate(args, metadata));
-          if (Result.isFailure(validated)) {
-            const cause = validated.failure;
-            if ((paused || (prior && waking)) && passing(cause)) return yield* Effect.fail(cause);
-            if (shut(cause)) {
-              held = blocked?.held ?? [];
-              return yield* without();
-            }
-            return yield* Process.finish;
-          }
-          const known = yield* KnownPrograms;
-          const verdict = yield* check(
-            args,
-            contract.uses,
-            metadata,
-            (program, at) => declarations(program, at) ?? known(program, at),
-            holder.root !== undefined,
-          );
+          let launch = filled(args, prior?.defaults ?? []);
+          let validated = yield* valid(launch, metadata);
+          if (!validated) return;
+          // Only a job that has not started asks. A started one has all it asked for.
+          const missing = prior
+            ? []
+            : contract.defaults.filter(({ arg }) => !Object.hasOwn(launch.args as object, arg));
+          /** Someone who sent something is told once what to do. A timer has nobody to tell. */
+          const denied = Effect.fnUntraced(function* (arg: string | undefined) {
+            if (arg !== undefined && !timer)
+              yield* Effect.logWarning(unanswered(arg, "access", ""));
+            held = blocked?.held ?? [];
+            return yield* without();
+          });
+          const verdict = yield* services(launch, metadata, holder.root !== undefined, !!prior);
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
             // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
-            if (cause === "access") {
-              held = blocked?.held ?? [];
-              return yield* without();
-            }
+            if (cause === "access")
+              return yield* denied(missing.find((asked) => asked.role === role)?.arg);
             yield* Effect.logWarning("Refused a borrowed service").pipe(
               Effect.annotateLogs({ role, cause }),
             );
@@ -614,12 +769,37 @@ export function runner(
               held: input && !kept ? [input] : held,
             });
           }
+          let defaults: readonly Pinned[] = [];
+          if (missing.length > 0) {
+            const asked = missing.map(({ arg, role, operation }) => {
+              const answerer = verdict.answerers.get(role);
+              return answerer && { arg, role, operation, ...answerer, takes: takes(arg) };
+            });
+            const from = { name: args.name, id, room: args.room, computer: host.place };
+            const read = yield* host.ledger.transaction((tx) =>
+              readDefaults(tx, from, metadata, asked.filter(Predicate.isNotUndefined), (room) =>
+                host.permits(tx, metadata, room),
+              ),
+            );
+            if (Result.isFailure(read)) {
+              const { arg, cause, program } = read.failure;
+              if (cause === "access") return yield* denied(arg);
+              yield* Effect.logWarning(unanswered(arg, cause, program));
+              return yield* ProcessLedger.propagate(DefaultRefused);
+            }
+            defaults = read.success;
+            launch = filled(args, defaults);
+            // The steps that waited for a default are checked now, the ones of called scripts too, before any of them starts.
+            validated = yield* valid(launch, metadata);
+            if (!validated) return;
+          }
           if (blocked) yield* Wait.set({ ...blocked, waiting: false, held });
           let state: Saved;
           if (!prior) {
             const selected = host.resolveChild ? steps.map(host.resolveChild) : steps;
-            const initial = yield* activate(id, args, validated.success, selected, shape, metadata);
-            if (!initial) return;
+            const begun = yield* activate(id, launch, validated, selected, shape, metadata);
+            if (!begun) return;
+            const initial = { ...begun, ...(defaults.length > 0 && { defaults }) };
             if (waking && !held.length) return yield* save(initial, "idle");
             state = initial;
           } else state = continuing(prior);
@@ -635,7 +815,7 @@ export function runner(
             if (after) yield* save(after, "again");
             return;
           }
-          if (waking) return yield* hear(id, args.name, state, contract, steps);
+          if (waking) return yield* hear({ name: args.name, id }, state, contract, steps);
           return yield* forward(id, state, contract, String(message._tag), message.data!);
         });
         return yield* run.pipe(
@@ -670,6 +850,8 @@ export function runner(
       const answer = (yield* Current)?.answer;
       return answer && ProcessLedger.Event.guards.ending(answer) ? answer.data : {};
     }),
-    Program.flow(contract.declaration, committed),
+    Program.flow(contract.declaration, ({ args }: { readonly args: typeof Launch.Type }) =>
+      send(args),
+    ),
   );
 }

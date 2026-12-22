@@ -16,6 +16,7 @@ import {
   type ControlFailed,
   type TreeRefused,
 } from "@kalfa/kernel";
+import type { Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -23,12 +24,14 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import type { Binding as JobBinding } from "./Confirmation.ts";
+import { unaccepted } from "./Defaults.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { JobQuery } from "./RoutingLedger.ts";
 import type { scriptStart } from "./Script.ts";
 import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
@@ -48,7 +51,7 @@ type Contract = Described & { readonly version: string };
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "followJobs" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -131,6 +134,27 @@ const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
 });
+/** A project process that a script needs and cannot count on: the start file has no line for it, or another process has its name. */
+export const Lacking = Schema.Struct({
+  name: Process.Name,
+  why: Schema.Literals(["no-line", "name-taken"]),
+});
+/** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
+export const lacks = ({ name, why }: typeof Lacking.Type, range: Range): Reply => ({
+  _tag: "refused",
+  fault: {
+    ...faultOf(
+      why,
+      range,
+      why === "no-line"
+        ? `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`
+        : `A different process holds @${name}.`,
+    ),
+    expected: name,
+  },
+});
+export const lackingOf = ({ code, expected }: Fault) =>
+  Schema.decodeUnknownOption(Lacking)({ name: expected, why: code });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
@@ -259,6 +283,11 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
+  /** Read something for the sender of this work, once they may do it. */
+  readonly look?: <A>(
+    work: Work,
+    read: (tx: Transaction) => A,
+  ) => Effect.Effect<A, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly starts?: ReadStarts<SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
@@ -308,7 +337,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       const privateView = options.remote?.questions?.(pin.room);
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
-      const { membership, change, page } = posts;
+      const { membership, change, page, followJobs } = posts;
       const unread = posts.unread?.(pin);
       return {
         pin,
@@ -317,6 +346,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ? {
               inspect: (job?: string) =>
                 inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
+        ...(followJobs
+          ? {
+              followJobs: (query: Omit<JobQuery, "read">) =>
+                check(followJobs({ ...query, read: pin })),
             }
           : {}),
         ...(privateView
@@ -577,6 +612,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         }
         let message: Schema.Json;
         let to: To | undefined;
+        /** Why a program this line's `with` chose has no answer for a default the line leaves out. */
+        let unanswerable: ((tx: Transaction) => Fault | undefined) | undefined;
         if (call._tag === "input" && actor) {
           if (actor.registration.split("/").at(-1) !== actor.declaration.name)
             return refuse("declaration", node.range);
@@ -595,6 +632,39 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
             const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
             if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
+            const line = node._tag === "summon" ? node.start : node;
+            if (script && "bindings" in line && line.bindings) {
+              const { args } = call.start;
+              const pairs = line.bindings;
+              unanswerable = (tx) => {
+                for (const { field, value } of pairs) {
+                  const { text } = value;
+                  const why = unaccepted(
+                    tx,
+                    script.contract.uses,
+                    args,
+                    field.text,
+                    text,
+                    endpoints.get(text)!,
+                  );
+                  if (why) return faultOf("binding", value.range, why);
+                }
+                return undefined;
+              };
+            }
+            // A role nobody fills is the project's process of that name, so the start file must have a line for it.
+            const roles = (script?.contract.uses ?? []).flatMap((use) =>
+              use.choice._tag !== "outstanding" ||
+              "need" in use ||
+              lent.some(({ role }) => role === use.role)
+                ? []
+                : [Process.Name.make(use.role)],
+            );
+            const lacking = roles.length ? yield* admission.rooms!.unsupplied(roles) : undefined;
+            if (lacking) {
+              yield* tree.check(read.room, "use");
+              return lacks(lacking, node.range);
+            }
             message = {
               ...call,
               start: bindings ? Object.assign({}, started, { bindings }) : started,
@@ -632,6 +702,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           })),
           ...(actor ? { actor: { registration: actor.registration, version: actor.version } } : {}),
         });
+        if (unanswerable && admission.look) {
+          const fault = yield* admission
+            .look(work, unanswerable)
+            .pipe(Effect.provideContext(proof));
+          if (fault) return { _tag: "refused", fault } as const;
+        }
         if (shared && admission.resolve) {
           const before = waiting.get(line.id);
           if (before && !Equal.equals(before, work))

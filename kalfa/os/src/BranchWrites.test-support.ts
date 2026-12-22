@@ -1,7 +1,6 @@
 import { expect } from "@effect/vitest";
 import { CodeHost, HostCommit, RepositoryPath, Settings, type Write } from "@kalfa/codehost";
 import * as Memory from "@kalfa/codehost/memory";
-import { SettingGroup } from "@kalfa/config";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { TooMany } from "@kalfa/git/Repository";
@@ -13,18 +12,18 @@ import {
   ConfigProvider,
   Context,
   Effect,
-  FileSystem,
   HashMap,
   Layer,
   Option,
-  Path,
   Result,
   Schema,
 } from "effect";
 import { Digest } from "effect/crypto";
 
+import { approve } from "./AccessFile.test-support.ts";
+import { readAccess } from "./AccessFile.ts";
 import { assemble } from "./build-pack.ts";
-import { BranchHosts, BranchSettings, BranchWrites, Tree } from "./index.ts";
+import { BranchHosts, BranchWrites, Tree } from "./index.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
@@ -50,28 +49,25 @@ export function configuration(
   env = {},
   configured = repository,
 ) {
-  const group = SettingGroup.make("example", BranchSettings.relationships(repository));
-  const text =
-    pattern === undefined
-      ? ""
+  const rows = [
+    "[access]",
+    `repository = "${repository}"`,
+    "roles = []",
+    "rooms = []",
+    ...(pattern === undefined ? ["relationships = []"] : []),
+    "[access.controls]",
+    ...["pause", "resume", "stop", "kill"].map((control) => control + ' = "allow"'),
+    ...(pattern === undefined
+      ? []
       : [
-          "[[relationships]]",
+          "[[access.relationships]]",
           'relation = "pusher"',
           "subject = " + JSON.stringify(who),
           "object = " + JSON.stringify("branches:" + configured + "/" + pattern),
-        ].join("\n");
-  return group.pipe(
-    Effect.provide(
-      SettingGroup.layer(group, { repo: "/work", version: "0.0.0" }).pipe(
-        Layer.provide(
-          Layer.merge(Path.layer, ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
-        ),
-      ),
-    ),
-    Effect.provideService(
-      FileSystem.FileSystem,
-      FileSystem.makeNoop({ readFileString: () => Effect.succeed(text) }),
-    ),
+        ]),
+  ];
+  return readAccess(approve(rows.join("\n"))).pipe(
+    Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(env)),
     Effect.map(({ relationships }) => relationships),
   );
 }
