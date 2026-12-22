@@ -136,6 +136,34 @@ it.effect.prop(
   depth,
 );
 
+// Plants: name the process whatever its room; hide it from a person who may read that room.
+it.effect.prop(
+  "V1 property: only a person who may read the room of the process that holds the name hears that it is taken",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, undefined, { role: "own", switches: true });
+      const vault = "vault" + draw.id;
+      yield* f.add("public", vault, vault, "own");
+      yield* f.setup(vault);
+      // To use a room is not yet to read it.
+      yield* f.use(vault);
+      const at = { project: f.project, root: f.root, place: f.computer };
+      yield* activate(f.ledger, at, "named", config + "own");
+      yield* f.serve("own", "listener", vault);
+      const p = yield* f.prompt({});
+      const hidden = yield* p.line("task as job");
+      expect(hidden).toMatchObject(refused("The computer cannot accept this line."));
+      expect(JSON.stringify(hidden)).not.toContain("@own");
+      expect(hidden).not.toHaveProperty("fault.expected");
+      yield* f.grant(vault, "reader");
+      yield* f.use(vault, "Delete");
+      expect(yield* p.line("task as job")).toMatchObject(refused(words.taken("own")));
+      expect(yield* f.sends).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // Plant: ask for the needs of the steps too.
 it.effect.prop(
   "V1 property: a step's own need under a role the script does not use asks for no start line",

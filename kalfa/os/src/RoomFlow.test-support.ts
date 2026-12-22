@@ -267,7 +267,7 @@ export const setup = Effect.fnUntraced(function* (
     flow,
     folder,
   );
-  return { ...f, ...installed, other: [f.host] as const };
+  return { ...f, ...installed, other: [f.host] as const, laptopKey: f.other };
 });
 
 export const setupOwner = Effect.fnUntraced(function* (draw: Draw) {

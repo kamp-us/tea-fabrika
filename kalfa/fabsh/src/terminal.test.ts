@@ -52,7 +52,16 @@ it("T1 type: every row and action has a renderer and the writer needs a terminal
     Effect.Services<ReturnType<typeof run<never, never>>>
   >().toEqualTypeOf<Terminal.Terminal>();
   expectTypeOf<Row["_tag"]>().toEqualTypeOf<
-    "line" | "talk" | "notice" | "question" | "step" | "refusal" | "mention" | "pending" | "removed"
+    | "line"
+    | "talk"
+    | "notice"
+    | "question"
+    | "step"
+    | "refusal"
+    | "mention"
+    | "request"
+    | "pending"
+    | "removed"
   >();
   expectTypeOf<Action["_tag"]>().toEqualTypeOf<"paint" | "entered" | "closed">();
 });
