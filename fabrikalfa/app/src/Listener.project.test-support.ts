@@ -126,7 +126,7 @@ export interface Given {
   readonly github?: GitHub["Service"];
   /** With this the listener is supervised, by the policy a flow has: this many restarts at once, then it ends for good. */
   readonly restarts?: number;
-  readonly readTimeout?: Setting.DurationText;
+  readonly readTimeout?: typeof Setting.DurationText.Type;
 }
 
 /** A project file with the pack in it, and a local code host that outlives every opening of it. */
@@ -281,7 +281,10 @@ export const scene = Effect.fnUntraced(function* (
                 ...pack,
                 resolve: (selection) =>
                   Effect.map(pack.resolve(selection), (loaded) =>
-                    loaded.version === version ? { ...loaded, program: supervised } : loaded,
+                    loaded.version === version
+                      ? // SAFETY: the prompt only compares the program with the ones the project host was given, and that is this one.
+                        { ...loaded, program: supervised as typeof loaded.program }
+                      : loaded,
                   ),
               };
         const prompt = yield* runner

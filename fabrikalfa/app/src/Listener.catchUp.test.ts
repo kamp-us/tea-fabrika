@@ -84,9 +84,9 @@ it.effect.prop(
           return Effect.void;
         })) as unknown as Send;
       let down = outages;
-      const failing = <A, E>(real: Stream.Stream<A, E>) =>
+      const failing = <A, E>(real: Stream.Stream<A, E>): Stream.Stream<A, E | StorageFailed> =>
         Stream.unwrap(
-          Effect.sync(() =>
+          Effect.sync((): Stream.Stream<A, E | StorageFailed> =>
             down-- > 0
               ? Stream.fail(new StorageFailed({ cause: Redacted.make(new Error("full")) }))
               : real,

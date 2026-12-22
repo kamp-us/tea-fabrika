@@ -349,7 +349,7 @@ for (const how of ["close", "crash"] as const)
 
               through = true;
               yield* when(() => github.rows.filter(({ redelivery }) => redelivery).length === 2);
-              yield* settle(f, app, listener, "settle again");
+              yield* settle(f, app, listener, "settle-again");
               expect(github.asked.toSorted(), "each missed delivery, once").toEqual(["d2", "d3"]);
               expect(yield* app.answered(listener, w41), "41's change, once").toHaveLength(2);
               expect(yield* app.answered(listener, w42), "42's change, once").toHaveLength(2);
@@ -408,6 +408,7 @@ it.effect(
                 github.world.receiver = () => Effect.succeed(202);
                 yield* github.happens(`old${n}`, yield* change("changeRequest", 50 + n));
               }
+              yield* github.age;
               const { app, listener, caughtUp } = yield* opened(f, github);
               yield* caughtUp;
               const w41 = yield* app.send(
@@ -436,7 +437,7 @@ it.effect(
               );
               yield* app.told(listener, [w41], 2);
               yield* settle(f, app, listener, "settle");
-              yield* settle(f, app, listener, "settle again");
+              yield* settle(f, app, listener, "settle-again");
               const last = (yield* livesOf(app, listener)).at(-1)!;
               const inbox = (yield* inboxOf(app, listener.to.name)).map(({ send }) => send.local);
               expect(inbox, "the last life sent its own").toContain("life:" + last);
@@ -446,7 +447,10 @@ it.effect(
                 expect(reads, "however many lives waited").toBeLessThanOrEqual(2);
               }
               expect(github.passes.length - 1, "a pass per life at most").toBeLessThanOrEqual(3);
-              expect(Math.max(...github.passes.slice(1)), "each of them short").toBeLessThan(6);
+              expect(
+                github.passes.slice(1).every((pages) => pages === 1),
+                "and none walks the old window again",
+              ).toBe(true);
               expect(yield* app.answered(listener, w41), "the change, once").toHaveLength(2);
 
               // Now it dies for good.

@@ -106,6 +106,10 @@ export const scriptedGitHub = Effect.gen(function* () {
         tellings.set(guid, telling);
         return attempt(guid, false, true);
       }),
+    /** Makes everything listed so far a day older. */
+    age: Effect.sync(() => {
+      for (const [n, row] of rows.entries()) rows[n] = { ...row, at: row.at - 24 * 3600 * 1000 };
+    }),
     /** The same, with the delivery lost on its way. */
     drops: (guid: string, telling: Telling) =>
       Effect.suspend(() => {
