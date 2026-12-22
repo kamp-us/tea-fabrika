@@ -185,6 +185,15 @@ function valid(parts: Parts, event: typeof Event.Type) {
   );
 }
 
+/** A flow is told as ended at its release, after everything it started. Any other process is told at its exit. */
+function toldAt(copy: Copy, { process, id, role }: facts.Starting, exit: Occurrence | undefined) {
+  if (!exit || role !== "flow") return exit;
+  const row = copy(processesOf(process)).find((e) =>
+    Option.exists(facts.decode(e.body), (f) => f._tag === "released" && f.id === id),
+  );
+  return row && { ...exit, position: row.position, revision: row.revision };
+}
+
 type Saved = { answer: typeof Success.Type; position: Position; revision: number };
 
 function matches({ cmd, value }: typeof Success.Type, next: Model) {
@@ -403,6 +412,7 @@ function project(
     start.parent?.id !== owner
   )
     return Effect.succeedNone;
+  const told = toldAt(copy, start, exit);
   return Effect.gen(function* () {
     const result = yield* read;
     if (Option.isNone(result)) return Option.none();
@@ -459,7 +469,7 @@ function project(
       if (!matches(saved.answer, model) || !collect(saved)) return Option.none();
       applied.push(saved);
     }
-    if (exit && !terminal && (before === undefined || exit.position < before)) events.push(exit);
+    if (told && !terminal && (before === undefined || told.position < before)) events.push(told);
     // Request history needs only saved events and turns. An output projection invokes user code.
     const outputs =
       follow === "history" ? {} : yield* projection(parts, start, model?.states ?? {});
