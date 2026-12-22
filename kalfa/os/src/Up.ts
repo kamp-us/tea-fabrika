@@ -106,11 +106,11 @@ export const once = Effect.fnUntraced(function* (
 export const diagnostic = (error: ConnectionFailed, name: string) => {
   switch (error.reason) {
     case "trust":
-      return `Couldn’t verify ${name}. Get a fresh file from the mini. [os.trust]`;
+      return `Couldn’t verify ${name}. Get a fresh file from the brain. [os.trust]`;
     case "file":
-      return "Get a valid project file from the mini. [os.file]";
+      return "Get a valid project file from the brain. [os.file]";
     case "access":
-      return "Check this laptop’s access on the mini. [os.access]";
+      return "Check this laptop’s access on the brain. [os.access]";
     case "temporary":
       return `Waiting for ${name}.`;
     case "storage":
@@ -194,7 +194,7 @@ export const run = Effect.fnUntraced(function* (
     const delay = Math.min(cap, Duration.toMillis(retry.initial) * 2 ** waits);
     if (!hinted && delay === cap && waits > 1) {
       hinted = true;
-      yield* output("Check the local network and the mini’s local name.");
+      yield* output("Check the local network and the brain’s local name.");
     }
     waits++;
     yield* Effect.sleep(delay);

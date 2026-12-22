@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 if (import.meta.main) {
   if (
-    process.argv[2] === "mini" ||
+    process.argv[2] === "brain" ||
     (process.argv[2] === "up" && existsSync(join(homedir(), ".kalfa-mini")))
   ) {
     const { runMini } = await import("./Mini.ts");

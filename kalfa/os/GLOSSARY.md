@@ -11,6 +11,11 @@ The operating system project, called kalfa OS where it has to be told apart from
 as one package, `@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
 _Avoid_: fabOS (its first name), `@kalfa/fabos` (a package name that was never made), the OS
 
+**Brain**:
+The project **computer** ([Program's](../program/GLOSSARY.md) word) that keeps the project's state and runs its
+programs. Laptops connect to it, and `kalfa brain` sets it up and serves it.
+_Avoid_: mini (one owner's hardware), server, host
+
 **Kernel**:
 The part of kalfa that runs processes and calls the door before accepting work.
 _Avoid_: runtime, supervisor
