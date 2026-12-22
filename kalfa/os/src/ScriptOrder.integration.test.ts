@@ -287,7 +287,7 @@ it.effect.prop(
   depth,
 );
 
-// Ticket 3831. A stand-in ledger cannot show that the row survives a real file. Plant: do not save the row, and the job starts with the later value.
+// Ticket 3831. A stand-in ledger cannot show that the row survives a real file.
 it.effect.prop(
   "D4 installed fabsh gives a job the default it saved, though the project accepts another one while the host is closed, on SQLite",
   draws,

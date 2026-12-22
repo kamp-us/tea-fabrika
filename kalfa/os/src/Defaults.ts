@@ -102,7 +102,7 @@ export interface Asked extends Pick<DefaultRead["request"], "to" | "program" | "
   /** Whether the argument takes this answer. */
   readonly takes: (answer: Schema.Json) => boolean;
 }
-export type Unanswered = "access" | "elsewhere" | "empty" | "unfit" | "conflict";
+type Unanswered = "access" | "elsewhere" | "empty" | "unfit" | "conflict";
 
 /**
  * Read every default a job left out, in one transaction. Whoever asks now must have access before a saved row is even looked for. A
