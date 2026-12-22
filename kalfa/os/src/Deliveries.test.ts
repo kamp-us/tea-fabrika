@@ -27,7 +27,7 @@ import {
   waiting,
   world,
 } from "./Deliveries.test-support.ts";
-import { Deliveries, type Look } from "./index.ts";
+import { Deliveries, type Look, Publications } from "./index.ts";
 
 const other = (commit: CommitId, merged: boolean) => ({ _tag: "other", commit, merged });
 const permission = { _tag: "permission" };
@@ -952,6 +952,12 @@ it.effect.prop(
       if (end._tag !== "landed") return yield* Effect.die(end);
       const landed = Option.some({ change: at.change.number, commit: at.c1 });
       expect(yield* ask(end.commit)).toEqual(landed);
+      const dates = Result.getOrThrow(yield* w.ledger.transaction((tx) => Publications.dates(tx)));
+      expect([at.c1, end.commit, waits.c1].map((each) => dates.has(each))).toEqual([
+        true,
+        true,
+        false,
+      ]);
       // A second delivery of the same merge names the same.
       yield* settle(w, w.bindingOf(at, "observe", { request: EntryId.make("again") }));
       expect(yield* ask(end.commit)).toEqual(landed);

@@ -103,12 +103,13 @@ it.effect.prop(
       const named = lands === "by hand" ? undefined : pushes.at(-1 - lands)?.commit;
       yield* s.deliver(change, named ?? commitOf(0xb1), m1);
       // Only what was pushed up to the landed commit is in it. Nobody knows what a commit pushed by hand holds, so its oldest push counts.
-      const same = pushes.filter(({ commit }) => commit === named);
-      const first = same.find((push) => push.tickets.length) ?? same[0];
-      const counted = first ? pushes.slice(0, pushes.indexOf(first) + 1) : pushes;
+      const ages = [...since.keys()];
+      const counted = named
+        ? pushes.filter(({ commit }) => ages.indexOf(commit) <= ages.indexOf(named))
+        : pushes;
       const tickets = new Set(counted.flatMap((push) => push.tickets));
       const reads = counted.flatMap((push) => push.read ?? []);
-      const last = named ? reads.at(-1) : reads[0];
+      const last = named ? Math.max(...reads) : Math.min(...reads);
       const target = code(ticket, opening);
       const evidence = s.evidence(target, m1, opening);
       const fits = tickets.size === 1 && tickets.has(ticket);
@@ -309,7 +310,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: take the brief behind the newest push of the change; behind the newest push of the commit; behind the oldest.
+// Plants: date a commit by its own push, not by its first; take the oldest reading.
 for (const rewords of [true, false])
   for (const second of [true, false])
     it.effect(
@@ -371,6 +372,21 @@ const older: Record<
       yield* again;
       yield* s.push(change, c1, own(job));
     }),
+  "a commit whose first request was refused after it was made": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change, c1, own(job), {
+        settled: true,
+        answer: { _tag: "refused", why: "host", head: c1 },
+      });
+      yield* again;
+      yield* s.push(change, c1, own(job));
+    }),
+  "a commit of another change that the branch was pointed at by hand": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change + 1, c1, own(job));
+      yield* again;
+      yield* s.push(change, commitOf(0xc4), own(job));
+    }),
 };
 for (const [name, publish] of Object.entries(older))
   // Plants: date a push by when the host took it; date a commit by the job's own push; date it by its own change alone.
@@ -397,6 +413,25 @@ for (const [name, publish] of Object.entries(older))
     }),
   );
 
+// Plant: count nothing for a commit whose first request was refused.
+it.effect("V3 a refused request that is asked again with no rewording between still counts", () =>
+  Effect.gen(function* () {
+    const s = yield* scene;
+    const ticket = yield* s.file();
+    const job = yield* s.job();
+    yield* s.take(job, yield* s.brief(ticket));
+    yield* s.push(change, c1, own(job), {
+      settled: true,
+      answer: { _tag: "refused", why: "host", head: c1 },
+    });
+    yield* s.take(job, yield* s.brief(ticket));
+    yield* s.push(change, c1, own(job));
+    yield* s.deliver(change, c1, m1);
+    const evidence = s.evidence(code(ticket), m1);
+    expect(yield* s.check(code(ticket), m1)).toEqual({ _tag: "checked", evidence });
+  }),
+);
+
 // Plant: date a commit by the job's own push.
 it.effect("V3 a commit the job published before it held the ticket is not made for it later", () =>
   Effect.gen(function* () {
@@ -408,6 +443,19 @@ it.effect("V3 a commit the job published before it held the ticket is not made f
     yield* s.push(change, c1, own(job));
     yield* s.deliver(change, c1, m1);
     expect(yield* s.check(code(ticket), m1)).toEqual(unrelated);
+  }),
+);
+
+// Plant: count what was pushed after the landed commit.
+it.effect("V2 another ticket's push after the landed commit takes nothing from it", () =>
+  Effect.gen(function* () {
+    const s = yield* scene;
+    const { ticket } = yield* landed(s);
+    const other = yield* s.job();
+    yield* s.take(other, yield* s.brief(yield* s.file()));
+    yield* s.push(change, c2, own(other));
+    const evidence = s.evidence(code(ticket), m1);
+    expect(yield* s.check(code(ticket), m1)).toEqual({ _tag: "checked", evidence });
   }),
 );
 
@@ -539,5 +587,8 @@ it.effect(
       yield* s.take(job, yield* s.brief(ticket));
       yield* s.push(change, c2, own(job));
       expect(yield* s.check(code(ticket, 2), m1)).toEqual(changed);
+      const later = commitOf(0xa4);
+      yield* s.deliver(change, commitOf(0xc7), later);
+      expect(yield* s.check(code(ticket, 2), later)).toEqual(changed);
     }),
 );

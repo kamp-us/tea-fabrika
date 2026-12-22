@@ -87,6 +87,8 @@ export const scene = Effect.gen(function* () {
       readonly to?: string;
       /** A request that was sent before and waited for the host until now. */
       readonly request?: string;
+      /** Whether the commit was made and saved before the answer. */
+      readonly settled?: boolean;
     } = {},
   ) {
     const request = other.request ?? (yield* send(change, from, other.to));
@@ -114,6 +116,14 @@ export const scene = Effect.gen(function* () {
       parent: commitOf(1),
       commits: [],
     });
+    if (other.settled)
+      yield* append("os/branch-outcomes", "settled" + n, "settled", {
+        _tag: "settled",
+        ...at,
+        step: 1,
+        commit,
+        recovered: false,
+      });
     yield* append("os/branch-outcomes", "answered" + n, "answered", {
       _tag: "answered",
       ...at,
