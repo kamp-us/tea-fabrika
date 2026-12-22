@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { Setting, SettingGroup } from "@kalfa/config";
 import { Preferences } from "@kalfa/fabsh/terminal";
+import type { Presence } from "@kalfa/identity";
 import * as Transport from "@kalfa/transport/Settings";
 import { Duration, Effect, Schema, Layer } from "effect";
 
@@ -65,6 +66,10 @@ const group = SettingGroup.make(
     Setting.files(["user"]),
   ),
 );
+/** The page's address, or nothing for a host with no page. */
+export const policyOf = (_unbuilt: string): Presence.Policy | undefined => {
+  throw new Error("the page's address is not read");
+};
 const read = Schema.decodeSync(Schema.DurationFromString);
 export const settings = Effect.gen(function* () {
   const values = yield* group;
