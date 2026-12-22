@@ -35,5 +35,5 @@ it.live.prop(
       yield* copyMembers(f, ledger);
       yield* stillIn(f, ledger, gateway, at);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  { arbitrary: { runs: runsFor({ fast: 12, full: 40 }) } },
+  { arbitrary: { runs: runsFor({ fast: 25, full: 60 }) } },
 );

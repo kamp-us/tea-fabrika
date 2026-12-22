@@ -293,10 +293,13 @@ describe.each(policies)("P9 the address $origin", (policy) => {
     "P11 two people with their own links to one failure get one row and one answer, and neither ends the other's page",
     {
       draw: Arbitrary.all(draws),
-      ends: Arbitrary.array(Arbitrary.schema(Schema.Literals(["yes", "yes", "yes", "no", "close", "late"])), {
-        minLength: 2,
-        maxLength: 2,
-      }),
+      ends: Arbitrary.array(
+        Arbitrary.schema(Schema.Literals(["yes", "yes", "yes", "no", "close", "late"])),
+        {
+          minLength: 2,
+          maxLength: 2,
+        },
+      ),
     },
     ({ draw, ends }) =>
       Effect.gen(function* () {

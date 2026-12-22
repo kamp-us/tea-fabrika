@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Change, KeyId } from "@kalfa/identity";
+import { Change } from "@kalfa/identity";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect } from "effect";
 
@@ -16,7 +16,8 @@ const house = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0]) 
   return { f, ledger, host };
 });
 
-// Plants: leave the check out; check in a transaction before the one that appends; check only the first try.
+// Plants: leave the check out; check once, before the submit; check in an earlier transaction and drop the revision;
+// drop the revision.
 it.effect.prop(
   "J1 a signed change is taken only from a computer that is still in the project, whenever the removal comes",
   moments,
@@ -25,7 +26,7 @@ it.effect.prop(
       const { f, ledger, host } = yield* house(draw);
       yield* stillIn(f, ledger, host, at);
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: runsFor({ fast: 40, full: 200 }) } },
+  { arbitrary: { runs: runsFor({ fast: 60, full: 300 }) } },
 );
 
 // Plant: answer with the signed-in person's first computer.
@@ -48,7 +49,7 @@ it.effect.prop(
       expect(yield* host.prepared(next.key)).toEqual(next);
       expect(prepared.author).toBe(f.other.key);
       expect(next.author).toBe(second.key);
-      for (const key of [f.other.key, KeyId.make("ed25519:" + "A".repeat(43))])
+      for (const key of [f.other.key, (yield* f.key("unknown")).key])
         expect((yield* Effect.flip(host.prepared(key))).reason).toBe("access");
       // A removed computer keeps its row: only the check above says who is still in.
       yield* submit(Change.Revoked.make({ project: f.project, key: next.key }), f.other);
