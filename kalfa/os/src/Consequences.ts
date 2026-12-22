@@ -19,12 +19,16 @@ const registration = (tx: Reads, name: Member["name"], id?: Id) =>
 const handoff = Schema.decodeUnknownSync(
   Schema.Struct({ job: Schema.Struct({ id: Process.Id }), tool: Schema.String }),
 );
-/** What these tools do stays in the runner and ends with the job, or shows as a step of its own. */
-const inside = new Set(
-  ["startTimer", "startChild", "terminateChild", "whereis", "monitor", "demonitor"].map(
-    (name) => "program." + name,
-  ),
-);
+/** What these tools do stays in the runner and ends with the job, or shows as a step of its own. The last is a script's clock. */
+const inside = new Set([
+  "program.startTimer",
+  "program.startChild",
+  "program.terminateChild",
+  "program.whereis",
+  "program.monitor",
+  "program.demonitor",
+  "binding-clock",
+]);
 const named = Schema.Struct({ id: Schema.String });
 const Work = Schema.Struct({
   record: Schema.Struct({
@@ -38,8 +42,8 @@ const Work = Schema.Struct({
   }),
 });
 /**
- * Whether a journal entry says that a job worked on something new. A job's own timer, and the step it starts, only look again. What such a
- * step does to anybody else shows as a child, a message or a handoff, and each of those is compared by itself.
+ * Whether a journal entry says that a job worked on something new. A job's own timer, and the step it starts, only look again. When such a
+ * step starts a child, sends a message or uses a tool with an outside effect, that is compared by itself.
  */
 function worked({ body }: Pick<Entry, "body">) {
   if (!Schema.is(Work)(body)) return false;

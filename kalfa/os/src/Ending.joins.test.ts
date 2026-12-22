@@ -117,7 +117,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      for (const does of ["looks", "is paused", "mails", "sends", "starts"] as const) {
+      for (const does of ["looks", "is paused", "asks", "mails", "sends", "starts"] as const) {
         const action = draw.order ? "stop" : "kill";
         let now = "looks";
         let woke = 0;
@@ -130,15 +130,21 @@ it.effect.prop(
         const quiet = Program.make("quiet").pipe(Program.inputs(Schema.Int, () => Effect.void));
         const flow = Program.make("watcher").pipe(
           Program.init(() => Effect.asVoid(Process.startTimer("10 seconds"))),
-          Program.inputs(Schema.Union([Schema.Int, Process.Timeout]), function* () {
+          Program.inputs(Schema.Union([Schema.Int, Process.Timeout, Process.Down]), function* () {
             woke++;
             const turn = now;
-            now = "looks";
+            if (turn === "asks") {
+              yield* Process.whereis(other);
+              yield* Process.demonitor(yield* Process.monitor(other));
+              yield* Effect.ignore(Process.terminateChild(nameOf("nobody")));
+            }
             if (turn === "mails") yield* mail(1);
             if (turn === "sends") yield* Process.send(other, 1);
             if (turn === "starts")
               yield* Process.startChild({ name: nameOf("leaf"), program: quiet, room: "public" });
             yield* Process.startTimer("10 seconds");
+            // Only a step that ran to its end is over.
+            now = "looks";
           }),
         );
         const f = yield* lab(draw, [flow, quiet]);
@@ -167,8 +173,8 @@ it.effect.prop(
         const first = yield* ask();
         expect(first.details, does).not.toContain("Admitted work may continue.");
         const before = woke;
-        const idle = does === "looks" || does === "is paused";
-        if (!idle) now = does;
+        const idle = does === "looks" || does === "is paused" || does === "asks";
+        if (does !== "is paused") now = does;
         yield* wait();
         if (does === "is paused") expect(woke).toBe(before);
         else expect(woke, does).toBeGreaterThan(before);
@@ -190,6 +196,54 @@ it.effect.prop(
         expect(next.details.length, does).toBe(first.details.length + 1);
         yield* wait();
         expect((yield* answer(next.id))._tag, does).toBe("ending");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: count the clock that a waiting script reads as outside work, and a script that waits for a service can never be ended with a slow yes.
+it.effect.prop(
+  "F30 a script that waits for a service keeps one question while it waits, and asks again once the service took its input",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const back of [false, true]) {
+        const f = yield* world(draw, {
+          wait: Duration.minutes(15),
+          recheck: Duration.seconds(5),
+          guarded: true,
+        });
+        const service = yield* f.start("svc");
+        const job = yield* f.launch([{ _tag: "process", role: "changes", to: service }]);
+        for (const slot of [slots.i1, slots.i2]) {
+          const nested = yield* f.child(job.step(slot));
+          yield* f.child(Script.childName(nested.id!, 0));
+        }
+        yield* f.quiet(job.to);
+        yield* f.stop(service.name);
+        yield* job.submit({ _tag: inputs.i1, data: { n: 1 } });
+        yield* f.blocked(job.to, 1);
+        const wait = Effect.fnUntraced(function* () {
+          for (let round = 0; round < 4; round++) {
+            yield* TestClock.adjust("5 seconds");
+            yield* f.quiet(job.to);
+          }
+        });
+        yield* wait();
+        const action = draw.order ? "stop" : "kill";
+        const asked = yield* f.act(jobOf(job.to, action, "ask", { _tag: "ask" }));
+        if (asked._tag !== "confirmationRequired" || !asked.question)
+          return yield* Effect.die("no question");
+        expect(asked.question.details).not.toContain("Admitted work may continue.");
+        const looks = f.steps(job.to);
+        const before = yield* looks;
+        if (back) yield* f.start("svc");
+        yield* wait();
+        expect(yield* looks).toBeGreaterThan(before);
+        if (back) yield* f.called(1);
+        const yes = { _tag: "answer", question: asked.question.id } as const;
+        const reply = yield* f.act(jobOf(job.to, action, "yes", yes));
+        expect(reply._tag).toBe(back ? "confirmationRequired" : "ending");
       }
     }).pipe(Effect.scoped),
   depth,
