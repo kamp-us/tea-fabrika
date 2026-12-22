@@ -777,7 +777,7 @@ it.effect.prop(
 // LW26. Plants: free the place at the cancel; or free it on any reply for that watch; or free every place of a short reply's step. A short reply asks
 // each read of its request again alone, so one that the step just before it asked is counted once.
 it.effect.prop(
-  "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
+  "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask, with one that a short reply asks again alone counted once; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
   {
     first: between(18, 30),
     moves: Arbitrary.array(
