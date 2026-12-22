@@ -19,7 +19,7 @@ import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { checkHosts, readRows, refuse } from "./LocalSettings.ts";
-import { serveQueue } from "./QueueProcess.ts";
+import { retrying, serveQueue } from "./QueueProcess.ts";
 
 /** Where one project's local hosts are. The three processes get the same one. */
 export const Place = Schema.Struct({
@@ -29,7 +29,10 @@ export const Place = Schema.Struct({
   git: Schema.NonEmptyString,
   /** The SQLite file of the build host. */
   builds: Schema.NonEmptyString,
-  /** The SQLite file of the code host: its changes, reviews, checks, rules and queue. */
+  /**
+   * The SQLite file of the code host: its changes, reviews, checks, rules and queue. The queue process makes a third file beside it, with
+   * `.queue` after the name, as its lock.
+   */
   changes: Schema.NonEmptyString,
   repository: RepositoryPath.RepositoryPath,
   /** The account the project and the queue process write as. */
@@ -75,15 +78,18 @@ const changeHost = Effect.fnUntraced(function* (place: Place, repo: Repository["
   const settings = yield* changeSettings.pipe(
     Effect.provide(SettingGroup.layer(changeSettings, from(place))),
   );
-  const context = yield* Layer.build(
-    Changes.layer({
-      database: yield* open(place.changes),
-      repositories: new Map([[place.repository, repo]]),
-      writer: place.account,
-      settings,
-    }),
+  const database = yield* open(place.changes);
+  const host = Effect.suspend(() =>
+    Layer.build(
+      Changes.layer({
+        database,
+        repositories: new Map([[place.repository, repo]]),
+        writer: place.account,
+        settings,
+      }),
+    ),
   );
-  return { context, poll: duration(settings.pollInterval) };
+  return { host, poll: duration(settings.pollInterval) };
 });
 const repositoryAt = (place: Place) =>
   Effect.map(Layer.build(Git.layer({ path: place.git, settings: git })), Context.get(Repository));
@@ -104,26 +110,40 @@ export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: 
   });
 }, Effect.scoped);
 
+// SQLite's own number for a file that another connection holds.
+const isBusy = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
 /** Holds the queue of a code host file for as long as this process lives. The system lets go of it when the process dies. */
 const onlyQueue = Effect.fnUntraced(function* (place: Place) {
-  const db = yield* Effect.acquireRelease(
-    // One that was just killed may take a moment to be gone.
-    Effect.sync(() => new DatabaseSync(place.changes + ".queue", { timeout: 5_000 })),
-    (lock) => Effect.sync(() => lock.close()),
+  const path = place.changes + ".queue";
+  yield* Effect.acquireRelease(
+    Effect.try({
+      try: () => {
+        // One that was just killed may take a moment to be gone.
+        const db = new DatabaseSync(path, { timeout: 5_000 });
+        db.exec("BEGIN EXCLUSIVE");
+        return db;
+      },
+      catch: (error) =>
+        refuse(
+          isBusy(error)
+            ? "Another queue process runs for this project. Stop it before you start this one."
+            : `The queue's lock file cannot be used. Check who may write it, or delete it: ${path}`,
+        ),
+    }),
+    (db) => Effect.sync(() => db.close()),
   );
-  yield* Effect.try({
-    try: () => db.exec("BEGIN EXCLUSIVE"),
-    catch: () =>
-      refuse("Another queue process runs for this project. Stop it before you start this one."),
-  });
 });
 
 /** Copies finished builds to the code host as checks and merges its queue, until it is stopped. */
 export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {
   const rows = yield* readRows(place.settings);
   yield* onlyQueue(place);
-  const history = yield* Builds.history({ database: yield* open(place.builds) });
-  const { context, poll } = yield* changeHost(place, yield* repositoryAt(place));
+  const builds = yield* open(place.builds);
+  const { host, poll } = yield* changeHost(place, yield* repositoryAt(place));
+  // The other processes write these files too, and one may hold a file right now.
+  const again = retrying(poll);
+  const history = yield* again(Builds.history({ database: builds }));
+  const context = yield* again(host);
   return yield* serveQueue({ repository: place.repository, rows, history, poll }).pipe(
     Effect.provideContext(context),
   );
@@ -139,7 +159,7 @@ export const projectHosts = (place: Place) =>
       const rows = yield* readRows(place.settings);
       const { repository, account } = place;
       const repo = yield* repositoryAt(place);
-      const { context } = yield* changeHost(place, repo);
+      const context = yield* (yield* changeHost(place, repo)).host;
       const builds = yield* open(place.builds);
       const { commands } = yield* Builds.history({ database: builds });
       const rules = Context.get(context, Changes.RefRules);

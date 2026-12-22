@@ -36,7 +36,7 @@ interface Options {
 
 /**
  * One turn: copy until the build host has nothing new, then merge at most one change. Any failure ends it before the merge. The look that
- * finds nothing new comes right before the merge, so only a build told in that last instant can be missed.
+ * finds nothing new comes right before the merge, so only a build told while the host judges and merges can be missed.
  */
 const turns = Effect.fnUntraced(function* ({ repository, rows, history }: Options) {
   const host = yield* CodeHost.CodeHost;
@@ -98,13 +98,10 @@ const turns = Effect.fnUntraced(function* ({ repository, rows, history }: Option
   });
 });
 
-/** Puts the file's rules in place, then copies and merges until it is stopped. Only a host that disagrees with the file ends it. */
-export const serveQueue = Effect.fn("fabrikalfa.queue.serve")(function* (options: Options) {
-  const { repository, rows, history, poll } = options;
-  const rules = yield* RefRules;
+/** Does a step until it works, and says each new trouble once. */
+export const retrying = (poll: Duration.Duration) => {
   let trouble: string | undefined;
-  /** Does the step until it works, and says each new trouble once. */
-  const again = <A, E extends { readonly _tag: string }, R>(step: Effect.Effect<A, E, R>) =>
+  return <A, E extends { readonly _tag: string }, R>(step: Effect.Effect<A, E, R>) =>
     step.pipe(
       Effect.tap(() =>
         Effect.sync(() => {
@@ -119,6 +116,13 @@ export const serveQueue = Effect.fn("fabrikalfa.queue.serve")(function* (options
       }),
       Effect.retry(Schedule.spaced(poll)),
     );
+};
+
+/** Puts the file's rules in place, then copies and merges until it is stopped. Only a host that disagrees with the file ends it. */
+export const serveQueue = Effect.fn("fabrikalfa.queue.serve")(function* (options: Options) {
+  const { repository, rows, history, poll } = options;
+  const rules = yield* RefRules;
+  const again = retrying(poll);
   let runs = yield* again(history.commands);
   if (Option.isNone(runs))
     yield* Effect.logInfo("The queue waits for the build host, which has not started yet.");

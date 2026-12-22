@@ -2,6 +2,7 @@
 // Git repository and two SQLite files, and the project is this process, with only what `projectHosts` gives.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -86,7 +87,7 @@ const scene = Effect.gen(function* () {
         Schema.encodeSync(Schema.fromJsonString(Place))(place),
         kill,
       ],
-      { stdin: "ignore", stdout: "inherit" },
+      { stdin: "ignore" },
     );
   const project = Layer.build(projectHosts(place));
   /** The project's hosts, once the two processes have put in place what it needs. */
@@ -280,10 +281,10 @@ it.live(
   () =>
     law(
       Effect.gen(function* () {
-        const { child, ready } = yield* scene;
+        const { base, child, ready, place } = yield* scene;
         yield* child("builds");
         const first = yield* child("queue");
-        yield* Effect.scoped(ready);
+        const hosts = yield* ready;
         const second = yield* child("queue");
         expect(yield* Stream.mkString(Stream.decodeText(second.stderr))).toContain(
           "Another queue process runs for this project.",
@@ -292,8 +293,51 @@ it.live(
         expect(yield* first.isRunning).toBe(true);
         yield* first.kill({ killSignal: "SIGKILL" });
         const third = yield* child("queue");
-        yield* Effect.sleep("3 seconds");
-        expect(yield* third.isRunning).toBe(true);
+        // It works, so it holds the queue.
+        yield* checked(base, "third").pipe(Effect.provideContext(hosts));
+        yield* third.kill({ killSignal: "SIGKILL" });
+
+        writeFileSync(place.changes + ".queue", "no SQLite file".repeat(100));
+        const fourth = yield* child("queue");
+        const words = yield* Stream.mkString(Stream.decodeText(fourth.stderr));
+        expect(words).toContain("The queue's lock file cannot be used.");
+        expect(yield* fourth.exitCode).toBe(3);
+      }),
+    ),
+);
+
+// Plants: open either file outside the retry.
+it.live(
+  "a file that another process holds while the queue process starts is said once and waited for",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { base, child, ready, place } = yield* scene;
+        const hold = (path: string) => {
+          const db = new DatabaseSync(path);
+          db.exec("BEGIN EXCLUSIVE");
+          return () => db.close();
+        };
+        const builds = yield* child("builds");
+        const first = yield* child("queue");
+        const hosts = yield* ready;
+        yield* first.kill();
+        yield* builds.kill();
+        const freeChanges = hold(place.changes);
+        const freeBuilds = hold(place.builds);
+        const queue = yield* child("queue");
+        let said = "";
+        yield* Stream.runForEach(Stream.decodeText(queue.stdout), (text) =>
+          Effect.sync(() => void (said += text)),
+        ).pipe(Effect.forkScoped);
+        const tries = Effect.sync(() => said.split("will try again").length - 1);
+        yield* until("the first trouble", tries, (count) => count === 1);
+        freeBuilds();
+        yield* until("the second trouble", tries, (count) => count === 2);
+        freeChanges();
+        yield* child("builds");
+        yield* checked(base, "late").pipe(Effect.provideContext(hosts));
+        expect(yield* tries).toBe(2);
       }),
     ),
 );

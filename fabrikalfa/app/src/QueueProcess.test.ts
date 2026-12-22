@@ -385,6 +385,21 @@ it.effect.each(["commands", "rule", "set rule"] as const)(
     }).pipe(Effect.scoped),
 );
 
+// Plant: keep the last trouble after a step that worked.
+it.effect("K5 scenario: a trouble that comes back after a good turn is said again", () =>
+  Effect.gen(function* () {
+    const w = yield* world;
+    w.serves(commands);
+    const queue = yield* w.start();
+    w.take();
+    for (const down of ["history", "history", undefined, "history"] as const) {
+      w.meet(down ? { down } : {});
+      yield* queue.step;
+    }
+    expect(w.take().logs).toHaveLength(2);
+  }).pipe(Effect.scoped),
+);
+
 // Plant: say that nothing merged.
 it.effect(
   "K5 scenario: a merge whose reply is lost is made once, and the line names the error alone",
