@@ -126,17 +126,26 @@ const answers = {
   StorageFailed: () => new StorageFailed({ cause: Redacted.make("down") }),
   BadRow: () => new BadRow({ cause: Redacted.make("down") }),
 };
-const answer = pick([
-  "AdmissionRefused",
-  "IdReused",
-  "BadEntry",
-  "RevisionConflict",
-  "Unreachable",
-  "StorageFailed",
-  "BadRow",
-] as const);
 const failed = (tag: keyof typeof answers) =>
   tag === "Unreachable" || tag === "StorageFailed" || tag === "BadRow";
+
+/** Every answer, with the entry kept or not. A refusal never keeps it. Each runs every time: a draw can miss one. */
+const cases = (
+  [
+    "AdmissionRefused",
+    "IdReused",
+    "BadEntry",
+    "RevisionConflict",
+    "Unreachable",
+    "StorageFailed",
+    "BadRow",
+  ] as const
+).flatMap((tag) =>
+  (failed(tag) || tag === "RevisionConflict" ? [false, true] : [false]).map((kept) => ({
+    tag,
+    kept,
+  })),
+);
 
 /**
  * `ledger` with one wrong answer: to the first append that carries a checkpoint, or to the first append after a `TooBig`. `kept` keeps the
@@ -197,15 +206,14 @@ const goesOn = Effect.fnUntraced(function* (ledger: RemoteLedger["Service"], sho
 
 // L19. Plant: write the record again without its checkpoint after any other refusal or failure, and it is red on how the life ends; after a
 // conflict, and it is red on the record that goes out without its checkpoint.
-it.effect.prop(
-  "L19 property: only a record the Ledger called too big is written again without its checkpoint: after any other answer to the append that carries the checkpoint, kept or not, the record never goes out without it; a conflict is decided again and every other answer ends the life, and the next life goes on with every message the first one took",
-  { tag: answer, size: pick([0, 100]), kept: pick([true, false]) },
-  ({ tag, size, kept }) =>
+it.effect.each(cases)(
+  "L19 $tag, kept $kept: only a record the Ledger called too big is written again without its checkpoint: after any other answer to the append that carries the checkpoint, kept or not, the record never goes out without it; a conflict is decided again and every other answer ends the life, and the next life goes on with every message the first one took",
+  ({ tag, kept }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const ledger = yield* narrow;
-        const sent = Array.from({ length: 52 }, () => "x".repeat(size));
-        const stand = answering(ledger, "with a checkpoint", tag, kept && failed(tag));
+        const sent = Array.from({ length: 52 }, () => "x".repeat(100));
+        const stand = answering(ledger, "with a checkpoint", tag, kept);
         const first = yield* live(pages(), journalOn(stand.service), sent);
 
         endsAs(tag, first.exit);
@@ -217,25 +225,18 @@ it.effect.prop(
         yield* goesOn(ledger, tag === "RevisionConflict" ? 53 : first.outputs.length + 2);
       }),
     ),
-  check(20),
 );
 
 // L20. Plant: send the record without its checkpoint again when it fails, or answer that failure as an unknown error, and it is red on how
 // the life ends.
-it.effect.prop(
-  "L20 property: the record written without its checkpoint is a save like any other: when it fails, kept or not, or is refused, it is sent once and the life ends with that answer; a conflict is read and decided again; the next life goes on with every message the first one took",
-  { tag: answer, kept: pick([true, false]) },
+it.effect.each(cases)(
+  "L20 $tag, kept $kept: the record written without its checkpoint is a save like any other: when it fails, kept or not, or is refused, it is sent once and the life ends with that answer; a conflict is read and decided again; the next life goes on with every message the first one took",
   ({ tag, kept }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const ledger = yield* narrow;
         const sent = Array.from({ length: 52 }, () => "x".repeat(7_000));
-        const stand = answering(
-          ledger,
-          "after a TooBig",
-          tag,
-          kept && (failed(tag) || tag === "RevisionConflict"),
-        );
+        const stand = answering(ledger, "after a TooBig", tag, kept);
         const first = yield* live(pages(), journalOn(stand.service), sent);
 
         endsAs(tag, first.exit);
@@ -246,5 +247,4 @@ it.effect.prop(
         yield* goesOn(ledger, tag === "RevisionConflict" ? 53 : first.outputs.length + 2);
       }),
     ),
-  check(20),
 );
