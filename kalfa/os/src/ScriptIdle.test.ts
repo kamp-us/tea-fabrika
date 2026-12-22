@@ -244,12 +244,13 @@ const talk = Effect.fnUntraced(function* (
   return { ...f, on: job, kept, says, service, lose: grant("Delete"), regain: grant("Write") };
 });
 
-// I7. Plants: use the same id again after a refusal; or send without reading the access first.
+// I7. Plants: use the same id again after a refusal; send without reading the access first; or set no watch in a life whose first step was
+// refused, as the one is that a host left behind when access was lost.
 it.effect.prop(
   "I7 a job whose starter loses access at any point between an event and its handling saves nothing while it is lost, and handles the event once when it is back",
   {
     ...draws,
-    at: Arbitrary.schema(Schema.Literals(["event", "taken", "turn", "aside"])),
+    at: Arbitrary.schema(Schema.Literals(["event", "taken", "turn", "aside", "down"])),
     times: Arbitrary.schema(Schema.Literals([1, 2])),
   },
   ({ at, times, ...draw }) =>
@@ -273,15 +274,18 @@ it.effect.prop(
           }),
         // The turn reads its sender's access for the last time.
         afterVerify: () =>
-          Effect.suspend(() => (turn && (at === "turn" || at === "aside") ? strike : Effect.void)),
-        afterAside: Effect.suspend(() => hold),
+          Effect.suspend(() => {
+            if (!turn || at === "event" || at === "taken") return Effect.void;
+            return at === "down" ? hold : strike;
+          }),
+        afterAside: Effect.suspend(() => (at === "aside" ? hold : Effect.void)),
       });
       job = f.on.to.name;
       const words: string[] = [];
       for (let i = 0; i < times; i++) {
         turn = false;
         const reached = yield* Deferred.make<void>();
-        if (at === "aside")
+        if (at === "aside" || at === "down")
           hold = Effect.andThen(Deferred.succeed(reached, undefined), Effect.never);
         lose = f.lose;
         const word = "w" + i;
@@ -289,11 +293,13 @@ it.effect.prop(
         yield* f.says(draw.order ? 0 : 1, word);
         if (at === "event") yield* strike;
         yield* round;
-        if (at === "aside") {
-          // The host stops after the message is set aside and before its turn ends.
+        if (at === "aside" || at === "down") {
+          // The host stops after the message is set aside and before its turn ends, or in the turn, and access goes while it is down.
           yield* Deferred.await(reached);
           hold = Effect.void;
-          yield* f.restart;
+          yield* f.down;
+          yield* strike;
+          yield* f.up;
         }
         yield* rounds(3);
         const lost = yield* sizes(f.ledger);
@@ -449,6 +455,26 @@ it.effect.prop(
       // Not even a refused one.
       expect(yield* wakeUps(f.ledger, f.on.to)).toEqual(told);
       expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I17. Plant: say nothing when the scripts of a waiting job no longer hold, and it waits for ever.
+it.effect.prop(
+  "I17 a waiting job whose scripts can never be read again ends by its next look, as by its next message",
+  { ...draws, reason: Arbitrary.schema(Schema.Literals(["ended", "invalid"])) },
+  ({ reason, ...draw }) =>
+    Effect.gen(function* () {
+      let refuses: typeof reason | undefined;
+      const f = yield* talk(draw, { refuses: () => refuses });
+      yield* f.says(0, "one");
+      yield* rounds(3);
+      expect(f.kept).toEqual(["one"]);
+      refuses = reason;
+      yield* f.says(1, "two");
+      yield* rounds(3);
+      expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
+      expect(f.kept).toEqual(["one"]);
     }).pipe(Effect.scoped),
   depth,
 );
