@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11 to LJ16: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11 to LJ17: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -8,7 +8,7 @@ import { Check, CodeHost } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listeners from "@kalfa/fabrika/listener";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Exit, FileSystem, Layer, type Schema, Scope } from "effect";
+import { Arbitrary, Effect, Exit, FileSystem, Layer, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -815,6 +815,8 @@ const opened = Effect.fnUntraced(function* (
 });
 const CATCH_UP = { _tag: "catch_up", data: {} };
 
+/** Whether an offered message answers a joint read, in full or in short. */
+const isJoint = Schema.is(Schema.Struct({ _tag: Schema.Literal("@reads") }));
 /** What a joint reply says, by list, or nothing when an offer is no joint reply. */
 const joined = (offer: App["offers"][number] | undefined) => {
   // SAFETY: the provider's own message, which JR6 holds to its schema; another shape has no `@reads` tag.
@@ -1129,6 +1131,74 @@ it.effect(
             }));
             expect(all[n], `watch ${n}, its first answer and the change, once`).toEqual(expected);
           }
+        }),
+      { host: host.host, readWait: LONG, readTimeout: LONG },
+    );
+  },
+);
+
+// LJ17. Plants: build the joint reply without the project's limit, and it is refused and offered again for good; or build no short one, and the ids
+// alone are over the limit.
+it.effect.each(["from the start", "lowered while the joint read is in flight"] as const)(
+  "LJ17 scenario: in a project that takes no message over 1,000 bytes, %s, a joint read of ten watches whose ids are longer than that together is answered once, by a reply that says to read each alone; each watch then ends with its answer, or with `tooMany` when that is too large, and nothing is offered again",
+  (since) => {
+    const small = [0, 1, 2, 4, 5, 7, 8, 9];
+    let allowed = Infinity;
+    const host = sized(
+      (n) => (small.includes(n) || host.held.turn === 0 ? 100 : 2_000),
+      () =>
+        Effect.suspend(() => {
+          allowed -= 1;
+          return allowed < 0 ? Effect.never : Effect.void;
+        }),
+    );
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          const lowered = since !== "from the start";
+          const open = (limit: number | undefined) =>
+            f.open(undefined, undefined, undefined, undefined, limit);
+          const { listener, watches } = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const app = yield* open(lowered ? undefined : 1_000);
+              const listener = yield* app.start("10min");
+              const watches = yield* Effect.forEach(Array.from({ length: 10 }).keys(), (n) =>
+                app.send(listener, "w".repeat(150) + n, watchOf(checksOf(n))),
+              );
+              yield* toldAll(app, listener, watches, 1);
+              host.held.turn = 1;
+              // Stopped with the joint read in flight, so it is answered under the limit the project opens with next.
+              allowed = 0;
+              const reads = f.reads.length;
+              yield* app.send(listener, "again", CATCH_UP);
+              yield* when(() => f.reads.length === reads + 10);
+              return { listener, watches };
+            }),
+          );
+          allowed = Infinity;
+          const app = yield* open(1_000);
+          for (const watch of watches) yield* app.due(listener, watch);
+          // (longer than many of the lab's retries, 20 milliseconds apart)
+          yield* Effect.sleep("500 millis");
+
+          const joint = app.offers.filter(({ message }) => isJoint(message));
+          expect(
+            joint.map(({ took }) => took),
+            "one joint reply, taken",
+          ).toEqual([true]);
+          expect(bytes(joint[0]!.message), "within the limit").toBeLessThanOrEqual(1_000);
+          const alone = app.offers.filter((offer) => !joint.includes(offer));
+          for (const [n, watch] of watches.entries()) {
+            const took = alone.filter((offer) => offer.watch === watch).map((offer) => offer.took);
+            // (a single answer that is too large is refused once and then told as tooMany)
+            expect(took, `watch ${n}`).toEqual(small.includes(n) ? [true] : ["failed", true]);
+            const answers = yield* app.answered(listener, watch);
+            expect(answers.length, `watch ${n}: its answers`).toBe(small.includes(n) ? 2 : 1);
+          }
+          const refused = (yield* app.events(listener)).filter(({ name }) => name === "tooMany");
+          expect(refused.map(({ watch }) => watch).toSorted()).toEqual(
+            [watches[3], watches[6]].toSorted(),
+          );
         }),
       { host: host.host, readWait: LONG, readTimeout: LONG },
     );
