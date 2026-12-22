@@ -26,11 +26,16 @@ import { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import { Path } from "@kalfa/git/Tree";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { Arbitrary, Cause, Context, Effect, Layer, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Cause, Context, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
+
+import { answerBytes } from "./Listener.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 4019;
+
+/** The largest answer a watch gets, in bytes of its JSON, as the setting says it. */
+export const LARGEST = Option.getOrThrow(answerBytes.default);
 
 /** One of the choices. */
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
