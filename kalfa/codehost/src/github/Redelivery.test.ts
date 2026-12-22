@@ -296,7 +296,7 @@ const quiet = (id: number, at: number): Attempt => ({ ...failedAt(id, at), code:
 // RD2. Plants: forget the guids already asked for, and one whose new attempt is not listed yet is asked for twice; drop the overlap, and a
 // failure GitHub listed late is never asked for; keep no mark, and the second pass reads every page again.
 it.effect.prop(
-  "RD2 property: later passes of one life ask for nothing twice, even while the new attempt is not listed yet, ask for each new failure, one listed late among them, and read fewer pages; a pass with its memory lost asks for nothing twice once the attempts are listed",
+  "RD2 property: later passes of one life ask for nothing twice, even while the new attempt is not listed yet, ask for each new failure, one listed late among them, and read one page once nothing is new; a pass with its memory lost asks for nothing twice once the attempts are listed",
   {
     old: Arbitrary.array(flip, { minLength: 8, maxLength: 20 }),
     fresh: between(0, 3),
@@ -323,15 +323,12 @@ it.effect.prop(
         // (a long first pass can see the late one itself)
         const first = asked().filter((id) => id !== late.id);
         expect(first, "the first pass").toEqual(failures.toSorted());
-        const pages = host.lists.length;
         yield* TestClock.adjust(Duration.millis(wait));
-        const again = host.lists.length;
         yield* running(pass);
         expect(
           asked().filter((id) => id !== late.id),
           "nothing twice",
         ).toEqual(first);
-        expect(host.lists.length - again, "a later pass reads less").toBeLessThan(pages);
         yield* TestClock.adjust(Duration.seconds(41));
         const then = yield* Clock.currentTimeMillis;
         host.rows.push(failedAt(9000, then - SECOND));
@@ -340,11 +337,21 @@ it.effect.prop(
         expect(asked(), "and each new failure once").toEqual(all);
         // The host starts again: the memory is lost, and every attempt is listed.
         yield* TestClock.adjust(Duration.minutes(5));
+        yield* running(pass);
+        yield* TestClock.adjust(Duration.minutes(5));
+        const quietly = host.lists.length;
+        yield* running(pass);
+        expect(host.lists.length - quietly, "with nothing new, a later pass reads one page").toBe(
+          1,
+        );
         const reborn = yield* CodeHostGitHub.redeliverer(options);
         expect(yield* running(reborn.pass), "a new life finds all of it done").toEqual(
           Exit.succeed({ requested: 0 }),
         );
         expect(asked()).toEqual(all);
+        expect(host.lists.length - quietly - 1, "after it read the whole window").toBeGreaterThan(
+          1,
+        );
       }).pipe(Effect.provide(host.layer));
     }),
   check(30, 200),
@@ -429,7 +436,7 @@ it.effect(
   "RD4 scenario: under the App's own login and under an installation's, the list and the request both go out with the App's JWT, through the live client",
   () =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
+      const now = yield* Clock.currentTimeMillis;
       const key = Redacted.make(keys.privateKey);
       const INSTALLATION = "ghs_made-up-installation-token";
       for (const login of [
@@ -440,7 +447,7 @@ it.effect(
           ...JSON.parse(
             '{"id":42,"guid":"g","redelivery":false,"status_code":503,"event":"status"}',
           ),
-          delivered_at: new Date(NOW - SECOND).toISOString(),
+          delivered_at: new Date(now - SECOND).toISOString(),
         };
         const answers: ReadonlyArray<GitHubTest.Answer> = [
           { route: LIST, reply: () => ({ status: 200, headers: {}, body: JSON.stringify([row]) }) },
@@ -460,7 +467,7 @@ it.effect(
               headers: {},
               body: JSON.stringify({
                 token: INSTALLATION,
-                expires_at: new Date(NOW + HOUR).toISOString(),
+                expires_at: new Date(now + HOUR).toISOString(),
                 permissions: {},
               }),
             }),
@@ -471,7 +478,7 @@ it.effect(
         });
         const exit = yield* Effect.gen(function* () {
           const { pass } = yield* CodeHostGitHub.redeliverer(options);
-          return yield* running(pass);
+          return yield* Effect.exit(pass);
         }).pipe(
           Effect.provide(GitHubLive.layer({ login, settings }).pipe(Layer.provide(client.layer))),
         );
@@ -486,5 +493,6 @@ it.effect(
             ).toHaveLength(3);
         }
       }
-    }),
+      // (a key signs in real time, which the test's clock does not wait for)
+    }).pipe(TestClock.withLive),
 );
