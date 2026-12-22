@@ -54,6 +54,13 @@ const refuse = (reason: string) => () => new ProjectRefused({ reason });
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
   install: Effect.fnUntraced(function* (place, host) {
+    const file = packs
+      .find(({ name }) => name === "fabrika")
+      ?.files.find(({ path }) => path === "ci.fab.ts");
+    if (!file || !("version" in file))
+      return yield* refuse(
+        "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
+      )();
     const {
       lookEvery,
       whyBytes: why,
@@ -62,13 +69,6 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
       Effect.mapError(settingsRefused),
     );
-    const file = packs
-      .find(({ name }) => name === "fabrika")
-      ?.files.find(({ path }) => path === "ci.fab.ts");
-    if (!file || !("version" in file))
-      return yield* refuse(
-        "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
-      )();
     const database = yield* Effect.acquireRelease(
       // The build host, a process of its own, writes to this file too.
       Effect.try({

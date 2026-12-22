@@ -64,6 +64,49 @@
               }
             ]
           }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "Buffer",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "process",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "global",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "require",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "module",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "exports",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "__dirname",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "__filename",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "setImmediate",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          },
+          {
+            "name": "clearImmediate",
+            "message": "Every host of a project uses this part, a Worker too. Take what only Node has as a value."
+          }
         ]
       }
     },

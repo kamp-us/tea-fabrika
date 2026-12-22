@@ -39,10 +39,18 @@ interface Saved {
 }
 
 /** What a person reads of a settings problem: the place and the fault, without how an app's start would close it. */
-export const settingsRefused = (error: SettingGroup.SettingsError) =>
-  new ProjectRefused({
-    reason: lines.settings(error.message.slice(0, -error.closing.length).trimEnd()),
+export const settingsRefused = (error: SettingGroup.SettingsError) => {
+  const at = error.place?._tag;
+  const line =
+    at === "home"
+      ? lines.personal
+      : at === "environment" || at === "flag"
+        ? lines.variable
+        : lines.settings;
+  return new ProjectRefused({
+    reason: line(error.message.slice(0, -error.closing.length).trimEnd()),
   });
+};
 
 const access = SettingGroup.make(
   "kalfa",
