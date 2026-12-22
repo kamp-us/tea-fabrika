@@ -1,15 +1,15 @@
-// Z1 to Z17: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
+// Z1 to Z18: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
 // anything is saved. Work its sender already saved is answered once, with a small refusal that carries none of the message.
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, State } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Layer, Queue, Result, Schema } from "effect";
 
 import { connect } from "./Connection.ts";
 import { setup } from "./Fabsh.test-support.ts";
 import { projectHost } from "./Gateway.ts";
-import { bytesOf, oversize } from "./MessageSize.ts";
+import { bytesOf, mostBytes, oversize } from "./MessageSize.ts";
 import { delivery } from "./node.test-support.ts";
 import { history } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
@@ -292,6 +292,47 @@ it.effect.prop(
       });
     }).pipe(Effect.scoped),
   depth,
+);
+
+// Plant: raise the most a setting may ask for, and it is red.
+it.effect.prop(
+  "Z18 a program that keeps each message whole still answers the next one after two of the most bytes a setting allows",
+  { ...draws, text: inputs.text },
+  ({ text, ...draw }) =>
+    Effect.gen(function* () {
+      const Kept = State.make("kept", { schema: Schema.Json, defaultValue: () => "" });
+      const answers = yield* Queue.unbounded<number>();
+      const keeper = Program.make("keeper").pipe(
+        Program.inputs(Schema.Json, function* (message) {
+          yield* Kept.set(message);
+          yield* Queue.offer(answers, bytes(message));
+        }),
+      );
+      const programs = [keeper];
+      const f = yield* lab(draw, programs);
+      const registry = yield* ProcessLedger.recover({
+        programs,
+        place: f.computer,
+        sendFrom: f.p.sendFrom,
+      }).pipe(
+        Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+        Effect.provideService(RemoteLedger, f.runner),
+      );
+      const name = Process.Name.make("keeper");
+      yield* registry.start({ name, program: keeper, room: "public" }, { id: "keeper" });
+      for (const [i, message] of [
+        sized(plain, mostBytes, text),
+        sized(plain, mostBytes, "y"),
+        "small",
+      ].entries()) {
+        yield* f.runner.append("inbox/keeper", EntryId.make("m" + i), {
+          type: "message",
+          body: message,
+        });
+        expect(yield* Queue.take(answers)).toBe(bytes(message));
+      }
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
 );
 
 // Plant: fail the send instead of saving the refusal, and it is red: the flow stops on the same action each time it runs.

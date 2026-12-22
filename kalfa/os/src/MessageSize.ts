@@ -4,6 +4,9 @@ import type { Schema } from "effect";
 /** What one message may hold when no setting says otherwise. */
 export const messageBytes = 200_000;
 
+/** The most a setting may ask for: a program that keeps whole messages has room for it, three copies to a Ledger entry. */
+export const mostBytes = 500_000;
+
 export const bytesOf = (value: Schema.Json) => Buffer.byteLength(JSON.stringify(value));
 
 const kilobytes = (bytes: number) => bytes / 1000 + " KB";

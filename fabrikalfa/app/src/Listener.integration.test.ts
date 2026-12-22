@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11 to LJ13: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -823,9 +823,9 @@ it.effect.prop(
   depth,
 );
 
-// LJ8. Plant: offer the same answer again when the project refuses it for its size.
+// LJ12. Plant: offer the same answer again when the project refuses it for its size.
 it.effect(
-  "LJ8 scenario: an answer the listener may give but the project's message limit refuses is told once as tooMany, and is not offered again",
+  "LJ12 scenario: an answer the listener may give but the project's message limit refuses is told once as tooMany, and is not offered again",
   () =>
     lab((f) =>
       Effect.gen(function* () {
@@ -846,7 +846,31 @@ it.effect(
             result: { _tag: "failure", error: { read, reason: "tooMany" } },
           },
         });
-        expect(yield* app.events(listener), "nothing is told").toEqual([]);
+        expect(yield* app.events(listener)).toEqual([{ name: "tooMany", watch }]);
+      }),
+    ),
+);
+
+// LJ13. Plant: raise the default limit, and it is red on the larger one.
+it.effect(
+  "LJ13 scenario: the listener answers the next watch after a message of exactly the size limit, and a larger one is refused and changes nothing",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const app = yield* f.open();
+        const listener = yield* app.start("10min");
+        const message = (size: number) => {
+          const make = (x: string) => ({
+            _tag: "delivered",
+            data: { touches: { _tag: "repository", repository: REPO }, shows: { x } },
+          });
+          return make("x".repeat(size - JSON.stringify(make("")).length));
+        };
+        yield* settle(f, app, listener, "before");
+        const large = yield* Effect.flip(app.send(listener, "large", message(200_001)));
+        expect(large.reason).toBe("too-large");
+        yield* app.send(listener, "fits", message(200_000));
+        yield* settle(f, app, listener, "after");
       }),
     ),
 );

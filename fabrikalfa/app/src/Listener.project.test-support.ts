@@ -205,7 +205,7 @@ export const scene = Effect.fnUntraced(function* (
         versions: new Map([[program, version]]),
         senders,
         authorityHome,
-          ...(messageBytes === undefined ? {} : { messageBytes }),
+        ...(messageBytes === undefined ? {} : { messageBytes }),
       },
       (opened) => {
         trusted = opened;

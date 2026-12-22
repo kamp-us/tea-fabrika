@@ -4,7 +4,7 @@ import { Preferences } from "@kalfa/fabsh/terminal";
 import * as Transport from "@kalfa/transport/Settings";
 import { Duration, Effect, Schema, Layer } from "effect";
 
-import { messageBytes } from "./MessageSize.ts";
+import { messageBytes, mostBytes } from "./MessageSize.ts";
 import { storage } from "./ProjectFile.ts";
 
 const group = SettingGroup.make(
@@ -58,10 +58,10 @@ const group = SettingGroup.make(
   // The least still holds the small answers that programs and providers send.
   Setting.make(
     "project.message-bytes",
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000)),
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: mostBytes })),
   ).pipe(
     Setting.withDefault(messageBytes),
-    Setting.withDescription("How many bytes one message may hold."),
+    Setting.withDescription("How many bytes one message may hold: 1,000 to 500,000."),
     Setting.files(["user"]),
   ),
 );

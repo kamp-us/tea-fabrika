@@ -58,7 +58,8 @@ export const shorten = (why: string, bytes: number) => {
   if (size(why) <= bytes) return why;
   const at = why.indexOf("\n\n");
   const jobs = at < 0 ? why : why.slice(0, at);
-  if (size(jobs) > bytes) return endOf(jobs, bytes - size(""));
+  if (size(jobs) > bytes)
+    return ending("", jobs, bytes - size("")) || endOf(jobs, bytes - size(""));
   return jobs + (at < 0 ? "" : ending("\n\n", why.slice(at + 2), bytes - size(jobs)));
 };
 

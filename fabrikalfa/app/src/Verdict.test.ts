@@ -464,6 +464,8 @@ it.prop(
       expect(bytesOf(again)).toBeLessThanOrEqual(bytes);
       expect(shorten(again, bytes)).toBe(again);
       if (bytes >= bytesOf(full)) expect(again).toBe(full);
+      // A list of jobs that lost its start says so too, once there is room to say it.
+      else if (bytes < bytesOf(line) && bytes > 200) expect(again.startsWith(cut)).toBe(true);
       else if (bytes >= bytesOf(line)) {
         expect(again.startsWith(line)).toBe(true);
         const kept = again.slice(line.length);

@@ -293,7 +293,10 @@ function decide(
   if (original) {
     if (original.type !== "pending" || original.id !== key || original.stream !== waiting)
       throw new Error("invalid pending send");
-    if (!Equal.equals(readClaim(original.body), claim)) return Result.fail(failure("conflict"));
+    const held = readClaim(original.body);
+    // Nobody has read an answer that still waits, so its sender may have cut it to another limit since.
+    const same = mode === "answer" ? { ...held, fingerprint: claim.fingerprint } : held;
+    if (!Equal.equals(same, claim)) return Result.fail(failure("conflict"));
   }
   const save = (decision: Decision) => {
     append(tx, stream, key, "decision", {

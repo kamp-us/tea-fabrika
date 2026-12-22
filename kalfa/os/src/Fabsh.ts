@@ -326,7 +326,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     const personal = admission.personal?.();
     const uncertain = new Set<Program.DeliveryId>();
     const waiting = new Map<Program.DeliveryId, Work>();
-    /** The refusal of a value over the limit. A sender who cannot use the room hears that, and never the size. */
+    /** The refusal of a value over the limit. A sender whose use of the room was refused hears that, and not the size. */
     const heavy = Effect.fnUntraced(function* (value: Schema.Json, range: Range) {
       const large = oversize(value, admission.limit);
       if (large === undefined) return;
