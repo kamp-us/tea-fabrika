@@ -1,0 +1,122 @@
+// Ticket 4204: this project's own kalfa, built with the Fabrika pack and copied away, starts the pack's real `ci` over a
+// real Git folder, and finds the same process again after a kill. Fixed: it is one path through one installation. The
+// refusals and a second project are in kalfa/os, ProjectComputer.integration.test.ts.
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { copyFile, cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+
+import manifest from "../package.json" with { type: "json" };
+
+const Report = Schema.fromJsonString(
+  Schema.Struct({
+    state: Schema.String,
+    status: Schema.optionalKey(Schema.String),
+    name: Schema.optionalKey(Schema.String),
+    program: Schema.optionalKey(Schema.String),
+    reason: Schema.optionalKey(Schema.String),
+    id: Schema.optionalKey(Schema.String),
+  }),
+);
+const decode = Schema.decodeUnknownSync(Report);
+
+it("the built kalfa starts the pack's ci once, and finds it again after a kill", async () => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), "programs-")));
+  const children = new Set<ReturnType<typeof spawn>>();
+  try {
+    const built = join(temp, "built");
+    const [node, script, output, ...rest] = manifest.scripts["build:command"].split(" ");
+    expect([node, output]).toEqual(["node", "dist/kalfa"]);
+    const build = spawnSync(process.execPath, [script!, built, ...rest], {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+    });
+    expect([build.status, build.stderr]).toEqual([0, ""]);
+    const kalfa = join(temp, "copied");
+    await cp(built, kalfa, { recursive: true });
+    await rm(built, { recursive: true });
+    const open = (home: string, line: string) => {
+      const child = spawn(process.execPath, [join(kalfa, "kalfa"), ...line.split(" ")], {
+        cwd: home,
+        env: { HOME: home, PATH: process.env["PATH"] },
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      children.add(child);
+      const ended = once(child, "close").then(([code, signal]) => {
+        children.delete(child);
+        return code ?? signal;
+      });
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      const next = async () => {
+        const said = await lines.next();
+        if (said.done) throw new Error(line + " ended with " + (await ended));
+        return decode(said.value);
+      };
+      return { child, ended, next };
+    };
+    const step = async (home: string, line: string) => {
+      const { child, ended, next } = open(home, line);
+      const said = await next();
+      child.stdin.end();
+      expect([line, said.state, said.reason, await ended]).toEqual([line, "saved", undefined, 0]);
+    };
+    const [home, a, b] = [join(temp, "project"), join(temp, "a"), join(temp, "b")];
+    for (const folder of [home, a, b]) await mkdir(folder, { mode: 0o700 });
+    const move = (from: string, to: string, name: string) =>
+      copyFile(join(from, name + ".json"), join(to, name + ".json"));
+    const listener = createServer().listen(0, "127.0.0.1");
+    await once(listener, "listening");
+    const address = listener.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    listener.close();
+    await once(listener, "close");
+    await step(home, "mini init mini.local 127.0.0.1 " + address.port);
+    await move(home, a, "project");
+    await move(home, b, "project");
+    await step(b, "mini candidate project.json");
+    await move(b, a, "candidate");
+    await step(a, "mini invite project.json candidate.json");
+    await move(a, b, "invitation");
+    await move(a, home, "invitation");
+    await step(b, "mini accept invitation.json");
+    await move(b, a, "answer");
+    await move(b, home, "answer");
+    await step(a, "mini finish answer.json");
+    await move(a, home, "members");
+
+    const give = (name: string, text: string) => writeFile(join(home, name), text, { mode: 0o600 });
+    await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
+    await give(
+      "kalfa.toml",
+      '[access]\nrepository = "sample/one"\n[ci.jobs]\nlint = { counts = true }\n',
+    );
+    await step(home, "project configure start.fab kalfa.toml");
+    const first = open(home, "mini serve invitation.json answer.json members.json");
+    const started = await first.next();
+    expect(started).toEqual({
+      state: "program",
+      status: "started",
+      name: "ci",
+      program: "/packs/fabrika/ci",
+      id: expect.any(String),
+    });
+    expect((await first.next()).state).toBe("ready");
+    first.child.kill("SIGKILL");
+    expect(await first.ended).toBe("SIGKILL");
+    const second = open(home, "mini serve");
+    expect(await second.next()).toEqual({ ...started, status: "running" });
+    expect((await second.next()).state).toBe("ready");
+    second.child.stdin.end("stop\n");
+    expect((await second.next()).state).toBe("stopped");
+    expect(await second.ended).toBe(0);
+  } finally {
+    for (const child of children) child.kill("SIGKILL");
+    await rm(temp, { recursive: true, force: true });
+  }
+}, 180_000);
