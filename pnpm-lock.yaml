@@ -1375,6 +1375,42 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
+  kalfa/design:
+    devDependencies:
+      '@kalfa/quality':
+        specifier: workspace:*
+        version: link:../quality
+      '@manti-ui/styles':
+        specifier: 'catalog:'
+        version: 0.13.0(patch_hash=09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e)
+      '@radix-ui/colors':
+        specifier: 'catalog:'
+        version: 3.0.0
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
+      postcss-value-parser:
+        specifier: 'catalog:'
+        version: 4.2.0
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.1
+      stylelint:
+        specifier: 'catalog:'
+        version: 18.2.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+
   kalfa/diagnostics:
     devDependencies:
       '@arethetypeswrong/core':
