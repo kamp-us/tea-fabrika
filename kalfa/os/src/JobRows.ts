@@ -6,7 +6,7 @@ import { type Array as Arrays, Effect, Equal, Option, Result, Schema } from "eff
 
 import { readersOf } from "./Access.ts";
 import { author, gapRow, RoomPublication } from "./ExportRows.ts";
-import { followWhole } from "./Follow.ts";
+import { followWhole, type Picture } from "./Follow.ts";
 import { capture } from "./FollowLedger.ts";
 import { eventKey } from "./FollowSteps.ts";
 import type { Read } from "./Read.ts";
@@ -20,14 +20,14 @@ import { rows, strict } from "./TreeLedger.ts";
 type Id = typeof Process.Id.Type;
 /** Jobs with news in one reply, so a busy room or a long history answers before the connection gives up. */
 const jobsPerReply = 8;
+/** Jobs asked in one reply that had nothing to tell. The rest take the next turn. */
+const askedPerReply = 64;
 const missing =
   "Some of this job's steps are missing from the project's record. Later steps are not shown.";
 const { ended } = ProcessLedger.Event.guards;
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
-type Seen = Effect.Success<ReturnType<ReturnType<typeof followWhole>>>;
-type Picture = NonNullable<Extract<Seen, { _tag: "seen" }>["picture"]>;
 type Line = Omit<JobRow, "job">;
 type Step = {
   to: { name: typeof Process.Name.Type; id: Id };
@@ -57,7 +57,8 @@ function wordsOf({ source }: Details, { event, metadata }: Said): Words | undefi
 }
 
 /** The changes of one released picture, in their saved order. A route is not said again: the step it reaches says so. */
-const linesOf = Effect.fnUntraced(function* (picture: Picture, target: Id) {
+const linesOf = Effect.fnUntraced(function* (picture: Picture) {
+  const target = picture.steps[0]!.id;
   const lines: Line[] = [];
   const events = new Map<string, { position: number; words: Words | undefined }>();
   for (const details of picture.all.values())
@@ -99,12 +100,12 @@ const linesOf = Effect.fnUntraced(function* (picture: Picture, target: Id) {
 /** The jobs one reader may see in one room, each followed from its first step. */
 export function jobRows(
   ledger: Ledger["Service"],
-  computer: Parameters<typeof followWhole>[1],
+  computer: Parameters<typeof followWhole>[2],
   senders: Arrays.NonEmptyReadonlyArray<Sender>,
   root: Id,
   executable: Rooms["executable"] | undefined,
 ) {
-  const follow = followWhole(ledger, computer, senders, root, executable);
+  const follow = followWhole(linesOf, ledger, computer, senders, root, executable);
   const programOf = (name: typeof Process.Name.Type, id: Id) =>
     ledger
       .transaction((tx) => tx.get(ProcessLedger.streamOf(name), EntryId.make("starting:" + id)))
@@ -117,20 +118,22 @@ export function jobRows(
           return program.split("/").at(-1)!;
         }),
       );
-  /** The line for a job whose version is not installed. The export's own check says who may read it. */
+  /** The line for a job that waits for a missing version. The export's own check says who may read it. */
   const gapOf = Effect.fnUntraced(function* (step: Step, read: Read) {
     const door = yield* SendDoor;
     const { name, id } = step.to;
+    let allowed = false;
     const found = yield* ledger
       .transaction((tx) =>
         Result.try({
           try: () => {
+            allowed = false;
             const start = Result.getOrThrow(ProcessLedger.registration(tx, name, id)).original;
             if (!start) throw failure("denied");
             if (executable?.(start)) return;
             const gate = Result.getOrThrow(authenticate(tx, door, computer, senders));
             const { message } = evidence(tx, Option.getOrThrow(tx.get("os/sends", step.key)));
-            const { gaps } = capture(
+            const { gaps, sources } = capture(
               tx,
               gate,
               senders,
@@ -141,15 +144,21 @@ export function jobRows(
               undefined,
               undefined,
               launchOf(message).launched,
+              () => (allowed = true),
             );
-            return gaps[0];
+            // One line for the job under its own name, whichever step lacks its version.
+            return gaps.length ? (sources[0] ?? gaps[0]) : "later";
           },
           catch: unavailable,
         }),
       )
       .pipe(Effect.mapError(unavailable));
-    if (Result.isFailure(found)) return "hidden";
-    return found.success && (yield* gapRow(found.success, step.starter, read));
+    if (Result.isFailure(found)) return allowed ? "later" : "hidden";
+    if (!found.success || found.success === "later") return found.success;
+    return yield* gapRow(found.success, step.starter, read).pipe(
+      Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+      Effect.orElseSucceed(() => "later" as const),
+    );
   });
   return Effect.fn("os.jobs.follow")(
     function* (
@@ -194,6 +203,7 @@ export function jobRows(
       ];
       let through = query.after?.through ?? Position.make(0);
       let told = 0;
+      let asked = 0;
       const found: JobRow[] = [];
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
       const waiting: typeof jobs = [];
@@ -201,7 +211,7 @@ export function jobRows(
         const isNew = !known.has(target);
         const after = known.get(target);
         // Before anything is looked up. A place with no job behind it must wait like any other.
-        if (told === jobsPerReply) {
+        if (told === jobsPerReply || (!isNew && asked === askedPerReply)) {
           if (!isNew) waiting.push({ target, ...(after ? { after } : {}) });
           continue;
         }
@@ -222,30 +232,27 @@ export function jobRows(
           if (isNew) through = position;
           // Asked again each time, since the version can come back. The line keeps one id, so it prints once.
           jobs.push({ target, ...(after ? { after } : {}) });
+          if (gap === "later") continue;
           const { at, text } = gap.row;
           const line = { source: target, occurrence: "version", at, text };
           show(gap.row.author, [{ ...line, position: Position.make(gap.position) }]);
           continue;
         }
         const id = Program.DeliveryId.make(yield* digest(["job", query.follow, target]));
-        const answer = yield* Effect.result(
-          follow(after ? { _tag: "next", id, target, after } : { _tag: "open", id, target, name }),
+        const seen = yield* follow(
+          after ? { _tag: "next", id, target, after } : { _tag: "open", id, target, name },
         );
-        if (Result.isFailure(answer)) {
-          // Nothing may tell a hidden job from one that cannot be read, or from none. A saved
-          // boundary under this reader is the only proof that the job was shown before.
-          if (after && answer.failure.reason === "unavailable") jobs.push({ target, after });
-          continue;
-        }
+        // Nothing may tell a hidden job from none.
+        if (seen._tag === "hidden") continue;
         if (isNew) through = position;
-        const seen = answer.success;
         if (seen._tag !== "seen") {
+          asked++;
           jobs.push({ target, ...(after ? { after } : {}) });
           continue;
         }
         told++;
-        const { reply, picture, end } = seen;
-        const lines: Line[] = [];
+        const { reply, end } = seen;
+        const lines = [...seen.lines];
         let label: string;
         if (reply._tag === "ended") {
           // Lost access says nothing. The rows only stop.
@@ -265,7 +272,6 @@ export function jobRows(
           });
         } else {
           label = reply.steps[0]!.name;
-          if (picture && reply.changes.length) lines.push(...(yield* linesOf(picture, target)));
           if (reply._tag !== "finished") jobs.push({ target, after: reply.through });
         }
         show(label, lines);

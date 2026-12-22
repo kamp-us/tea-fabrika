@@ -5,7 +5,7 @@ import { type Array, Effect, Equal, Option, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { readersOf } from "./Access.ts";
-import { Boundary, capture, Lost, Revoked, Scope, Stop } from "./FollowLedger.ts";
+import { holds, Boundary, capture, Lost, Revoked, Scope, Stop } from "./FollowLedger.ts";
 import { project } from "./FollowSteps.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { authenticate, digest, failure, SendFailed } from "./Send.ts";
@@ -68,48 +68,51 @@ type Snapshot = {
   drained: boolean;
 };
 type Release = { snapshot: Snapshot; reply: Reply };
-type Read = Snapshot | Reply | undefined;
-type Picture = Effect.Success<ReturnType<typeof project>>;
+/** Only a whole follow gives these. "later" means access was checked, and the steps cannot be read right now. */
+type Unread = { readonly _tag: "hidden" } | { readonly _tag: "later" };
+type Read = Snapshot | Reply | Unread | undefined;
+export type Picture = Effect.Success<ReturnType<typeof project>>;
 /** What the host itself may read beside a released reply. None of it is part of the reply. */
-type Seen =
+type Seen<Line> =
   | {
       readonly _tag: "seen";
       readonly reply: Reply;
-      readonly picture?: Picture;
+      readonly lines: readonly Line[];
       readonly end?: Entry;
     }
-  /** Access was checked, and nothing was saved since the last place. */
+  /** Access was checked, and there is nothing to tell since the last place. It stays the place to ask from. */
   | { readonly _tag: "quiet" }
-  /** Access was checked, and the steps cannot be read right now. */
-  | { readonly _tag: "later" };
+  | Unread;
+type Tell<Line> = (picture: Picture) => Effect.Effect<readonly Line[], SendFailed>;
 
-/** The place just before a job's first step, for a reader whose access has held since the job was claimed. */
-function beginning(scope: typeof Scope.Type, root: Boundary["sources"][0]): Boundary | undefined {
-  if (!root.reads.every(({ since }) => since <= root.start)) return;
+/** The same capture, told from each step's start, for a reader whose access has held since the job was claimed. */
+function fromStart(data: ReturnType<typeof capture>): typeof data {
+  const held = ({ reads, start }: Boundary["sources"][0]) =>
+    reads.every(({ since }) => since <= start);
   const zero = Revision.make(0);
   return {
-    ...scope,
-    target: root.id,
-    name: root.name,
-    through: scope.id,
-    sources: [{ ...root, facts: root.before, journal: zero, inbox: zero }],
-    finished: false,
+    ...data,
+    sources: data.sources.map((source) => {
+      const { point } = source;
+      if (!held(point)) return source;
+      return { ...source, previous: { ...point, facts: point.before, journal: zero, inbox: zero } };
+    }),
   };
 }
 
 // Read and validate outside the store. Only the final synchronous step can
 // install a successor. A concurrent winner is read again at its original cut.
-function observe(
+function observe<Line = never>(
   ledger: Ledger["Service"],
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   senders: Array.NonEmptyReadonlyArray<Sender>,
   follower: typeof Process.Id.Type,
   executable: Rooms["executable"] | undefined,
   watcher: { stream: string; initiating: Program.DeliveryId } | undefined,
-  whole: boolean,
+  whole?: Tell<Line>,
 ) {
   return Effect.fn("os.follow")(
-    function* (input: Request): Effect.fn.Return<Seen, SendFailed, SendDoor> {
+    function* (input: Request): Effect.fn.Return<Seen<Line>, SendFailed, SendDoor> {
       const request = yield* Schema.decodeUnknownEffect(
         Program.FollowRequest,
         strict,
@@ -143,7 +146,12 @@ function observe(
                     );
                   return { _tag: "ended", id, target, reason };
                 };
-                if (stop) return end(stop.reason);
+                if (stop) {
+                  const reader = [tx, authenticated.success, senders, scope] as const;
+                  // Said again only while the access behind it holds.
+                  if (whole && previous && !holds(previous, ...reader)) return { _tag: "hidden" };
+                  return end(stop.reason);
+                }
                 if (request._tag === "leave") {
                   return end("left");
                 }
@@ -151,22 +159,22 @@ function observe(
                 const bound =
                   winner ?? (previous?.finished ? previous : release?.snapshot.boundary);
                 if (release && release.snapshot.boundary.through !== bound?.through) return;
+                let allowed = false;
                 try {
-                  const read = (from: Boundary | undefined) =>
-                    capture(
-                      tx,
-                      authenticated.success,
-                      senders,
-                      scope,
-                      name,
-                      target,
-                      executable,
-                      from,
-                      bound,
-                    );
-                  const current = read(previous);
-                  const from = whole && !previous ? beginning(scope, current.points[0]) : undefined;
-                  const data = from ? read(from) : current;
+                  const current = capture(
+                    tx,
+                    authenticated.success,
+                    senders,
+                    scope,
+                    name,
+                    target,
+                    executable,
+                    previous,
+                    bound,
+                    undefined,
+                    () => (allowed = true),
+                  );
+                  const data = whole && !previous ? fromStart(current) : current;
                   if (release) {
                     const { snapshot, reply } = release;
                     if (!Equal.equals(data.points, snapshot.data.points)) return;
@@ -205,27 +213,41 @@ function observe(
                     return end("access");
                   }
                   if (cause instanceof Lost && first) return end("history");
+                  if (whole && allowed) return { _tag: "later" };
                   throw cause;
                 }
               },
               catch: unavailable,
             }),
           )
-          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+          .pipe(
+            Effect.mapError(unavailable),
+            // A store that fails is no fact about this job, so it stays an error.
+            Effect.flatMap((result) =>
+              whole && Result.isFailure(result)
+                ? Effect.succeed({ _tag: "hidden" } as const)
+                : Effect.fromResult(result),
+            ),
+          );
       for (;;) {
         const snapshot = yield* transact();
         if (!snapshot) continue;
         if ("_tag" in snapshot) {
-          if (!whole || snapshot._tag !== "ended") return { _tag: "seen", reply: snapshot };
+          if (snapshot._tag === "hidden" || snapshot._tag === "later") return snapshot;
+          const seen = { _tag: "seen", reply: snapshot, lines: [] } as const;
+          if (!whole || snapshot._tag !== "ended") return seen;
           const end = yield* ledger
             .transaction((tx) => Option.getOrUndefined(tx.get(stream, EntryId.make("ended"))))
             .pipe(Effect.mapError(unavailable));
-          return { _tag: "seen", reply: snapshot, ...(end ? { end } : {}) };
+          return { ...seen, ...(end ? { end } : {}) };
         }
         const { data, boundary, previous, drained } = snapshot;
         // That one transaction checked access and found the same places. There is no history to read again.
         if (whole && !drained && boundary === previous) return { _tag: "quiet" };
-        const projected = yield* project(data.sources, boundary, previous).pipe(
+        const projected = yield* Effect.gen(function* () {
+          const picture = yield* project(data.sources, boundary, previous);
+          return { ...picture, lines: whole && !drained ? yield* whole(picture) : [] };
+        }).pipe(
           Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
           Effect.result,
         );
@@ -233,8 +255,9 @@ function observe(
           if (whole) return { _tag: "later" };
           return yield* projected.failure;
         }
-        const picture = projected.success;
-        const { steps, changes, finished } = picture;
+        const { steps, changes, finished, lines } = projected.success;
+        // A new place would tell the reader that something happened where they may not look.
+        if (whole && previous && !finished && !lines.length) return { _tag: "quiet" };
         const reply: Reply = {
           _tag: finished ? "finished" : previous ? "updated" : "opened",
           id,
@@ -245,8 +268,9 @@ function observe(
         };
         const ready = yield* transact({ snapshot, reply });
         if (!ready || !("_tag" in ready)) continue;
+        if (ready._tag === "hidden" || ready._tag === "later") return ready;
         // The access check can end the follow here, after the steps were read.
-        return { _tag: "seen", reply: ready, ...("steps" in ready ? { picture } : {}) };
+        return { _tag: "seen", reply: ready, lines: "steps" in ready ? lines : [] };
       }
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
@@ -261,10 +285,10 @@ export function followOn(
   executable: Rooms["executable"] | undefined,
   watcher?: { stream: string; initiating: Program.DeliveryId },
 ) {
-  const run = observe(ledger, computer, senders, follower, executable, watcher, false);
+  const run = observe(ledger, computer, senders, follower, executable, watcher);
   return Effect.fnUntraced(function* (input: Request) {
     const seen = yield* run(input);
-    // Only a whole follow answers quiet or later.
+    // Only a whole follow answers anything else.
     if (seen._tag !== "seen") return yield* failure("unavailable");
     return seen.reply;
   });
@@ -272,8 +296,10 @@ export function followOn(
 
 /**
  * The same follow for a host that shows one job to one person. It opens at the job's first step, so its opening has
- * changes. A program's follow never does, since its opening must start no reaction.
+ * changes. A program's follow never does, since its opening must start no reaction. `tell` says what each picture has
+ * for the reader.
  */
-export const followWhole = (
+export const followWhole = <Line>(
+  tell: Tell<Line>,
   ...[ledger, computer, senders, follower, executable]: Parameters<typeof followOn>
-) => observe(ledger, computer, senders, follower, executable, undefined, true);
+) => observe(ledger, computer, senders, follower, executable, undefined, tell);
