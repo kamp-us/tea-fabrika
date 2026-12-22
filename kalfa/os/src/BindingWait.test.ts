@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Process, type Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
@@ -14,7 +14,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { endedAs, inputs, room, slots, world } from "./Bindings.test-support.ts";
+import { blank, endedAs, inputs, room, served, slots, world } from "./Bindings.test-support.ts";
 import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
@@ -56,12 +56,13 @@ const waiting = Effect.fnUntraced(function* (
   return { job, ends };
 });
 /** Real time, for a job that should have moved and did not. A passing run never waits for it. */
-const pause = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 10_000)));
+const pause = (millis = 10_000) =>
+  Effect.promise(() => new Promise<void>((done) => setTimeout(done, millis)));
 /** Wait until the job's calls reach `total`, or answer how it failed to: its end, or no movement at all. */
 const answered = (f: World, total: number) =>
   Effect.raceFirst(
     Effect.as(f.called(total), "answered"),
-    Effect.raceFirst(Effect.as(f.released(f.job), "ended"), Effect.as(pause, "stuck")),
+    Effect.raceFirst(Effect.as(f.released(f.job), "ended"), Effect.as(pause(), "stuck")),
   );
 /** Move the clock far past the deadline. The job must end there, for this reason. */
 const expired = Effect.fnUntraced(function* (
@@ -71,7 +72,7 @@ const expired = Effect.fnUntraced(function* (
   yield* TestClock.adjust(deadline * 3);
   const answer = yield* Effect.raceFirst(
     Effect.as(f.released(f.job), "ended"),
-    Effect.as(pause, "still running past its deadline"),
+    Effect.as(pause(), "still running past its deadline"),
   );
   expect(answer).toBe("ended");
   expect(yield* endedAs(f, to, "BindingExpired")).toBe(true);
@@ -159,7 +160,7 @@ it.effect.prop(
             yield* f.handled(job.to, active ? 2 : 1);
             yield* f.fail(job.to.id, after);
             yield* TestClock.adjust(recheck);
-            yield* Effect.raceFirst(f.failed(job.to), pause);
+            yield* Effect.raceFirst(f.failed(job.to), pause());
             if (serves) {
               yield* f.start("svc");
               yield* TestClock.adjust(recheck);
@@ -296,7 +297,7 @@ it.effect.prop(
       yield* TestClock.adjust(Duration.seconds(12));
       const heard = yield* Effect.raceFirst(
         Effect.as(f.released(job.to.name), "ended by its edge"),
-        Effect.as(pause, "never read its step"),
+        Effect.as(pause(), "never read its step"),
       );
       expect(heard).toBe("ended by its edge");
     }).pipe(Effect.scoped),
@@ -316,7 +317,7 @@ it.effect.prop(
       yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } });
       const kept = yield* Effect.raceFirst(
         Effect.as(f.blocked(job.to, 2), "kept"),
-        Effect.raceFirst(Effect.as(f.released(f.job), "ended"), Effect.as(pause, "lost")),
+        Effect.raceFirst(Effect.as(f.released(f.job), "ended"), Effect.as(pause(), "lost")),
       );
       expect(kept).toBe("kept");
       yield* f.start("svc");
@@ -429,6 +430,83 @@ it.effect.prop(
           yield* job.submit({ _tag: inputs[leaf], data: { n: 11 } }, "guest");
           expect(yield* answered(f, kept.length + 2), String(held)).toBe("answered");
           expect(f.calls.map((c) => c.n)).toEqual([...kept, 10, 11]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  times,
+);
+
+// O44. Plants: save the job's deadline when the service's saved record says it lives and only this host has not opened it yet; or keep
+// waiting as for an opening service after it left, and the job's deadline is never saved.
+it.effect.prop(
+  "O44 property: after a restart a service that has not finished opening is not a missing one: the job answers its input once it is open and its one deadline is not saved, whichever of the two opens first, and one that leaves instead starts that deadline",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      [false, true].flatMap((later) => [false, true].map((leaves) => ({ later, leaves }))),
+      ({ later, leaves }) =>
+        Effect.gen(function* () {
+          const gate = yield* Deferred.make<void>();
+          const runs = yield* Queue.unbounded<true>();
+          const declaration = Program.make("slow", {
+            ...blank,
+            inputs: { probe: Schema.String.annotate({ actions: [] }) },
+            provides: served,
+          });
+          const program = Result.getOrThrow(
+            Program.bind({
+              declaration,
+              implementation: Program.implement(declaration, {
+                inputs: {
+                  probe: () => Effect.andThen(Queue.offer(runs, true), Deferred.await(gate)),
+                },
+              }),
+            }),
+          );
+          const f = yield* world(draw, {
+            wait,
+            recheck,
+            extra: {
+              programs: [program],
+              declared: [["slow", declaration]],
+              services: Context.empty(),
+            },
+          });
+          const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+          let svc = yield* f.start("svc", program);
+          const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+          for (const slot of [slots.i1, slots.i2]) {
+            const inner = yield* f.child(job.step(slot));
+            yield* f.child(Script.childName(inner.id!, 0));
+          }
+          if (later) {
+            // The replacement was registered after the job, so the job opens before it.
+            yield* f.stop(svc.name);
+            svc = yield* f.start("svc", program);
+          }
+          yield* f.tell(svc, { _tag: "probe", data: "x" });
+          yield* Queue.take(runs);
+          yield* f.down;
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
+          const up = yield* Effect.forkScoped(f.up);
+          // The service's step runs again and is not over while the job gets its input.
+          yield* Queue.take(runs);
+          // The job meets the service that is not open yet. A runner that took it for a missing one has saved the deadline by now.
+          yield* pause(500);
+          yield* Deferred.succeed(gate, undefined);
+          yield* Fiber.join(up);
+          expect(yield* read(f.ledger, "os/binding-deadlines"), String(later)).toEqual([]);
+          if (leaves) {
+            yield* f.stop(svc.name);
+            yield* TestClock.adjust(recheck);
+            yield* Effect.raceFirst(f.stalled, pause());
+            expect(yield* read(f.ledger, "os/binding-deadlines"), "it left").toHaveLength(1);
+            yield* expired(f, job.to);
+            return;
+          }
+          yield* TestClock.adjust(recheck);
+          expect(yield* answered(f, 1), String(later)).toBe("answered");
+          expect(yield* read(f.ledger, "os/binding-deadlines")).toEqual([]);
         }).pipe(Effect.scoped),
       { discard: true },
     ),
