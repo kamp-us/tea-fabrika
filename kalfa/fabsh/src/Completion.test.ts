@@ -1,0 +1,422 @@
+import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Deferred, Effect, Fiber, Schema, type Terminal } from "effect";
+
+import { ActorName, ProgramSelection, Step } from "./index.ts";
+import {
+  declare,
+  from,
+  gap,
+  identifier,
+  integer,
+  note,
+  quote,
+  success,
+} from "./Line.test-support.ts";
+import {
+  back,
+  cells,
+  clear,
+  enter,
+  escape,
+  key,
+  large,
+  notice,
+  open,
+  person,
+  room,
+  small,
+  strip,
+  type,
+} from "./terminal.test-support.ts";
+import type { Submit } from "./terminal.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) } };
+const tab = key("tab", false, "\t");
+const right = key("right");
+const left = key("left");
+const other = { ...person, id: "second", starter: "second" };
+const agent = { id: "agent", name: "Scout", starter: person.id };
+const line = (id: string, text: string, at = 1) =>
+  ({ ...notice(id, text), at, _tag: "line", senders: [person, agent] }) as const;
+const described = success(
+  Program.inspect(
+    Program.make("job", {
+      args: {},
+      inputs: { fix: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) },
+      events: { failed: Schema.Struct({}) },
+      outputs: {},
+      startup: { actions: [] },
+      needs: [],
+    }),
+  ),
+);
+const visible = (actors: string[] = [], field = "ticket") => ({
+  actors: new Map(actors.map((name) => [name, described])),
+  taken: new Set(actors),
+  programs: new Map([
+    [
+      "land",
+      success(
+        Program.inspect(
+          declare("land", { [field]: Schema.Int, by: ActorName, note: Schema.String }),
+        ),
+      ),
+    ],
+    [
+      "schedule",
+      success(Program.inspect(declare("schedule", { step: Step, job: ProgramSelection }))),
+    ],
+  ]),
+  imports: new Map([["/work", ["land", "later", "land"]]]),
+});
+const session = Effect.fnUntraced(function* (
+  data: ReturnType<typeof visible>,
+  settings: Parameters<typeof open>[2] = {},
+  size = { columns: 200, rows: 6 },
+  canColor = false,
+  submit: Submit = () => Effect.succeed({ _tag: "local" }),
+  canPrompt = true,
+) {
+  const sent: string[] = [];
+  const s = yield* open(
+    (source, id) => {
+      sent.push(source);
+      return submit(source, id);
+    },
+    { size, canColor, canPrompt },
+    settings,
+  );
+  const latest = Effect.gen(function* () {
+    yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+    return strip(s.output.at(-1) ?? "");
+  });
+  const press = Effect.fnUntraced(function* (...keys: Terminal.UserInput[]) {
+    yield* s.send(...keys);
+    yield* Effect.repeat(Effect.yieldNow, { times: 40 * keys.length });
+    return yield* latest;
+  });
+  yield* s.show({ refresh: Effect.succeed(data) });
+  yield* latest;
+  return { ...s, latest, press, sent };
+});
+
+it.effect.prop(
+  "C1 Tab extends only the certain spelling at the grapheme cursor",
+  {
+    stem: identifier,
+    gap,
+    note,
+    order: from("r", "t"),
+    n: integer(0, 5),
+  },
+  ({ stem, gap, note, order, n }) =>
+    Effect.gen(function* () {
+      const base = stem + "ou";
+      const a = base + "r",
+        b = base + "t";
+      const names = [a, b, "solo", "solos", "Mix", "mixed", "unique"];
+      const s = yield* session(visible(names));
+      const newest = base + order;
+      yield* s.show({ ...line("recent", "ps"), senders: [{ ...other, name: newest }] });
+      yield* s.latest;
+      const start = "stop @" + stem.toUpperCase();
+      const first = yield* s.press(type(start), tab);
+      expect(first).toContain("stop @" + base);
+      expect(first).not.toContain("(2)");
+      expect(yield* s.press(tab)).toContain(
+        "@" + newest + "  @" + (newest === a ? b : a) + "  (2)",
+      );
+      expect(yield* s.press(type(order))).not.toContain("@" + (newest === a ? b : a));
+      yield* s.press(escape, enter);
+      const typed = [
+        "stop @solo",
+        "stop @mi",
+        "stop @absent",
+        "stop @Un",
+        "stop @",
+        "from /work use la",
+      ];
+      for (const word of typed) yield* s.press(type(word), tab, enter);
+      const lead = "land" + gap + "--note " + quote("👩‍💻界é" + note) + " --by @";
+      const suffix = " as " + stem;
+      yield* s.press(
+        type(lead + "unique".slice(0, n + 1) + "xx" + suffix),
+        ...Array.from({ length: suffix.length + 2 }, () => left),
+        tab,
+        enter,
+      );
+      expect(s.sent).toEqual([
+        start,
+        typed[0],
+        typed[1],
+        typed[2],
+        "stop @unique",
+        typed[4],
+        typed[5],
+        lead + "unique" + suffix,
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C2 the current declaration owns words and private diagnostics",
+  { name: identifier, gap },
+  ({ name, gap }) =>
+    Effect.gen(function* () {
+      const s = yield* session(visible([name]));
+      const examples = [
+        ["la", "land"],
+        ["summon la", "summon land"],
+        ["st", "stop"],
+        ["@n", "@" + name],
+        ["stop @", "stop @" + name],
+        ["land --t", "land --ticket"],
+        ["land --by" + gap + "@", "land --by" + gap + "@" + name],
+        ["schedule --job la", "schedule --job land"],
+        ["schedule --step (land --t", "schedule --step (land --ticket"],
+        ["schedule --step (land --j", "schedule --step (land --j"],
+        ["@" + name + " f", "@" + name + " fix"],
+        ["@" + name + " fix --", "@" + name + " fix --notes"],
+        ["@" + name + ": f", "@" + name + ": failed"],
+        ["@" + name + ": failed -> @n", "@" + name + ": failed -> @" + name + ".fix"],
+        ["from /work use lat", "from /work use later"],
+      ] as const;
+      for (const [word] of examples) yield* s.press(type(word), tab, enter);
+      const unchanged = [
+        "# stop @",
+        "// stop @",
+        "land --note @",
+        'land --note "@',
+        'land --note "@"',
+        "land --ticket 7 --t",
+        "from /other use lat",
+      ];
+      for (const word of unchanged) yield* s.press(type(word), tab, enter);
+      yield* s.latest;
+      expect(s.sent).toEqual([...examples.map(([, result]) => result), ...unchanged]);
+      for (const word of ["land as", "land as ", "land as n"]) {
+        const frame = yield* s.press(clear, type(word), tab);
+        expect(frame).toContain("a new name");
+        expect(frame).not.toContain("@" + name);
+        expect(frame).not.toContain("(1)");
+      }
+      for (const word of ["land --unknown", "stop @missing", "land |", "use other"]) {
+        const frame = yield* s.press(clear, type(word), tab);
+        expect(frame.split(word).at(-1)?.trim()).toBeTruthy();
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C3 current permitted lines prefer the whole sender chain and forget removals",
+  { name: identifier, stamp: integer(1, 90) },
+  ({ name, stamp }) =>
+    Effect.gen(function* () {
+      for (const guess of ["room", "own", "off"] as const) {
+        const s = yield* session(visible(), { guess });
+        const mine = { ...line("mine", name + "mine", stamp), senders: [person] } as const;
+        const recent = line("agent", name + "agent", stamp + 5);
+        yield* s.show(
+          { ...mine, id: "early", text: name + "early", at: 0 },
+          mine,
+          { ...line("same", name + "same", stamp + 2), senders: [other] },
+          recent,
+          { ...recent, project: "wrong", id: "project", text: name + "wrong", at: stamp + 8 },
+          { ...recent, room: "wrong", id: "room", text: name + "wrong", at: stamp + 8 },
+          { ...recent, id: "notice", _tag: "notice", text: name + "notice", at: stamp + 9 },
+          { ...recent, id: "post", _tag: "talk", text: name + "post", at: stamp + 9 },
+          { ...recent, text: name + "replay", at: stamp + 9 },
+        );
+        yield* s.latest;
+        const first = yield* s.press(type(name));
+        if (guess !== "off") expect(first).toContain("mine");
+        yield* s.press(right, enter);
+        expect(s.sent).toEqual([guess === "off" ? name : name + "mine"]);
+        const t = yield* session(visible(), { guess });
+        yield* t.show(recent, { ...line("same", name + "same", stamp + 2), senders: [other] });
+        yield* t.latest;
+        const frame = yield* t.press(type(name));
+        if (guess === "room") expect(frame).toContain("Ada + Scout");
+        else expect(frame).not.toContain("agent");
+        yield* t.show({ ...room, _tag: "removed", id: "agent" }, recent);
+        yield* t.latest;
+        yield* t.press(right, enter);
+        expect(t.sent).toEqual([guess === "room" ? name + "same" : name]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C4 Right takes a displayed suffix once, stopping at an occupied alias",
+  { name: identifier, gap, note },
+  ({ name, gap, note }) =>
+    Effect.gen(function* () {
+      for (const prefix of ["", "summon "]) {
+        const command =
+          prefix + "schedule --step (land --note " + quote("as " + name + " " + note) + ") as";
+        const source = command + gap + name;
+        const s = yield* session(visible([name]));
+        yield* s.show(line("job", source));
+        yield* s.latest;
+        const typed = prefix + "sch";
+        yield* s.press(type(typed), left, right, enter);
+        expect(s.sent).toEqual([typed]);
+        yield* s.press(type(typed), right, right);
+        expect(s.sent).toEqual([typed]);
+        yield* s.press(enter);
+        expect(s.sent.at(-1)).toBe(command);
+        const t = yield* session(visible());
+        yield* t.show(line("job", source));
+        yield* t.latest;
+        yield* t.press(type(typed), right, enter, type(typed.toUpperCase()), right, enter);
+        expect(t.sent).toEqual([source, typed.toUpperCase()]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C5 replacement, loss and close invalidate even a late return to the same import",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const a = visible(["a"], "a" + name),
+        b = visible(["b"], "b" + name);
+      const importing = yield* Deferred.make<void>();
+      const held = yield* session(a, { open: "word" }, large, false, () =>
+        Deferred.await(importing).pipe(Effect.as({ _tag: "local" as const })),
+      );
+      expect(yield* held.press(type("land --"))).toContain("--a" + name);
+      expect(
+        yield* held.press(clear, type("from /b use land"), enter, type("land --")),
+      ).not.toContain("--a" + name);
+      yield* held.show({ refresh: Effect.succeed(b) });
+      expect(yield* held.latest).not.toContain("--b" + name);
+      yield* Deferred.succeed(importing, undefined);
+      expect(yield* held.latest).toContain("--b" + name);
+      const s = yield* session(a, { open: "word" });
+      expect(yield* s.press(type("land --"))).toContain("--a" + name);
+      yield* s.show({ refresh: Deferred.await(gate).pipe(Effect.as(b)) });
+      expect(yield* s.latest).not.toContain("--a" + name);
+      yield* s.press(
+        clear,
+        type("from /b use land"),
+        enter,
+        type("from /a use land"),
+        enter,
+        type("land --"),
+        left,
+        right,
+        type("a"),
+        key("backspace"),
+        back,
+      );
+      yield* s.show({ refresh: Effect.succeed(a) });
+      yield* s.latest;
+      expect(yield* s.press(escape)).toContain("--a" + name);
+      yield* Deferred.succeed(gate, undefined);
+      expect(yield* s.latest).not.toContain("--b" + name);
+      yield* s.press(type("a"), tab, enter);
+      expect(s.sent.at(-1)).toBe("land --a" + name);
+      yield* s.show(line("past", "land --a" + name + " 7"));
+      yield* s.latest;
+      expect(yield* s.press(type("la"))).toContain("nd --a");
+      yield* s.show({ invalidate: true });
+      expect(yield* s.latest).not.toContain("nd --a");
+      yield* s.press(right, enter);
+      expect(s.sent.at(-1)).toBe("la");
+      yield* s.show({ refresh: Effect.never });
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C6 Enter alone submits the exact edit and only accepted commands become guesses",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const accepted = "land --note " + name;
+      const s = yield* session(visible(["scout"]), {}, large, false, (source) =>
+        Effect.succeed(
+          source === accepted
+            ? { _tag: "accepted", stream: "log", entry: "item", position: 1, revision: 1 }
+            : {
+                _tag: "refused",
+                fault: {
+                  explanation: "refused",
+                  code: "unknown-actor",
+                  range: { start: 0, end: source.length },
+                  related: [],
+                },
+              },
+        ),
+      );
+      yield* s.press(type(accepted), enter, type("land --bad"), enter);
+      expect(yield* s.press(type("la"))).toContain("nd --note " + name);
+      yield* s.press(enter, type("stop @Sc"), tab);
+      expect(s.sent).toEqual([accepted, "land --bad", "la"]);
+      yield* s.press(escape, enter, type("x"), key("paste-start"), tab, key("paste-end"), enter);
+      expect(s.sent).toEqual([accepted, "land --bad", "la", "stop @Sc", "x\t"]);
+      expect(yield* s.press(type("stop @Scout"), enter)).toContain("@scout");
+      expect(s.sent.at(-1)).toBe("stop @Scout");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C7 list placement and guesses preserve cells, focus and private output",
+  { name: identifier, width: integer(14, 23) },
+  ({ name, width }) =>
+    Effect.gen(function* () {
+      for (const place of ["below", "over", "above", "inline"] as const) {
+        const s = yield* session(visible(["scout", "scour"]), {
+          place,
+          open: place === "inline" ? "word" : "at",
+        });
+        const frame = yield* s.press(type("stop @s"));
+        expect(frame).toContain("@scour  @scout  (2)");
+        expect(frame.indexOf("(2)") < frame.indexOf("stop")).toBe(
+          place === "over" || place === "above",
+        );
+        if (place === "inline") expect(frame).not.toContain("\n");
+        yield* s.press(enter, type("stop @S"), tab, tab, escape, type("x"), enter);
+        expect(s.sent).toEqual(["stop @s", "stop @Sx"]);
+        expect(yield* s.press(back)).not.toContain("(2)");
+        yield* Fiber.interrupt(s.fiber);
+      }
+      for (const color of [true, false]) {
+        const s = yield* session(visible(), {}, large, color);
+        const suffix = "界".repeat(width) + "é" + name;
+        yield* s.show(line("wide", "go --text " + suffix));
+        yield* s.latest;
+        const frame = yield* s.press(type("go"));
+        expect(frame).toContain(suffix + "  Ada + Scout");
+        expect(frame).not.toContain("go --text");
+        expect(cells(s.output.at(-1)!, 100).cursor).toBe(10);
+        expect(s.output.at(-1)).toContain(color ? "\x1b[2m" : "Scout");
+        yield* s.resize(small);
+        expect(yield* s.latest).not.toContain("Scout");
+        yield* s.press(right, enter);
+        expect(s.sent).toEqual(["go"]);
+      }
+      const redirected = yield* session(
+        visible(["scout"]),
+        { open: "word" },
+        large,
+        true,
+        undefined,
+        false,
+      );
+      yield* redirected.press(type("stop @s"), tab);
+      expect(redirected.output).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);

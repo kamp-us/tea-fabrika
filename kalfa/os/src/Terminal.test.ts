@@ -1,7 +1,19 @@
 import { expect, it } from "@effect/vitest";
-import { type Cause, Deferred, Effect, Fiber, Option, Queue, Stream, Terminal } from "effect";
+import { ProjectId } from "@kalfa/identity";
+import {
+  type Cause,
+  Deferred,
+  Effect,
+  Fiber,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+  Terminal,
+} from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
+import { setup } from "./Fabsh.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { network } from "./Routing.test-support.ts";
 import { read } from "./Send.test-support.ts";
@@ -15,16 +27,18 @@ const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => 
 const enter = key("return");
 const type = (text: string) => key("", text);
 const screen = Effect.fnUntraced(function* (
-  f: Effect.Success<ReturnType<typeof network>>["f"],
+  f: Pick<Effect.Success<ReturnType<typeof network>>["f"], "run">,
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
   interactive = true,
+  preferences: Parameters<typeof inTerminal>[3] = {},
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
   const updates = yield* Queue.unbounded<Update>();
   const frames = yield* Queue.unbounded<string>();
   const log: string[] = [];
+  let last = "";
   yield* Queue.offer(sizes, { columns: 100, rows: 6 });
   const terminal = Terminal.make({
     rows: Effect.succeed(6),
@@ -34,11 +48,12 @@ const screen = Effect.fnUntraced(function* (
     readLine: Effect.die("line"),
     display: (frame) =>
       Effect.gen(function* () {
+        last = frame;
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
       }),
   });
-  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates))).pipe(
+  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates), preferences)).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
     Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
       canPrompt: interactive,
@@ -60,6 +75,7 @@ const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
+    latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
     see,
     fiber,
@@ -377,6 +393,143 @@ it.effect.prop(
       yield* s.wake(update("end", true));
       yield* s.see("end");
       expect(s.log).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C2 public declarations follow the prompt selection and never load handlers",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const path = "/packs/demo" + draw.id;
+      yield* f.add("packs", "demo", "demo" + draw.id);
+      yield* f.installEntry(path, "demo", "child", { ["other" + draw.word]: Schema.String });
+      const target = path + "/child";
+      const saved = f.direct.get(target)!;
+      const s = yield* screen(
+        f,
+        f.shell({
+          actorNames: () => ["after", "missing"],
+          packs: new Map([["sample", { ...f.pack, resolve: () => Effect.die("unexpected load") }]]),
+        }),
+        "/public",
+        true,
+        { open: "word" },
+      );
+      yield* s.send(type("child --"));
+      expect(yield* s.latest).toContain("--ticket");
+      const clear = key("c", undefined, true);
+      const builtin = f.direct.get("/bin/child")!;
+      yield* s.send(key("tab"), type(" 7"));
+      expect(yield* s.latest).toContain("child --ticket 7");
+      f.direct.delete("/bin/child");
+      yield* s.send(enter);
+      yield* s.see("to you");
+      expect(f.routeCalls).toEqual([]);
+      f.direct.set("/bin/child", builtin);
+      yield* s.send(clear, type("from " + path + " use child"), enter, type("child --"));
+      expect(yield* s.latest).toContain("--other" + draw.word);
+      for (const changed of [
+        { ...saved, version: saved.version + draw.id },
+        { ...saved, room: "bin" },
+        { ...saved, declaration: f.pair.declaration },
+      ]) {
+        f.direct.set(target, changed);
+        yield* s.wake();
+        expect(yield* s.latest).not.toMatch(/--ticket|--other/u);
+      }
+      f.direct.set(target, saved);
+      yield* s.send(clear, type("from /gone use child"), enter, type("child --"));
+      yield* s.see("to you");
+      expect(yield* s.latest).not.toMatch(/--ticket|--other/u);
+      yield* s.send(clear, type("@after ch"));
+      expect(yield* s.latest).toContain("check");
+      yield* s.send(clear, type("stop @"));
+      expect(yield* s.latest).toContain("@after");
+      expect(yield* s.latest).not.toContain("@missing");
+      expect(f.calls).toEqual([]);
+      expect(yield* f.mail()).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C6 pin and recheck each line while keeping guesses off the wire and ledgers",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, b, A, B, open, third } = yield* network(draw);
+      const sent: string[] = [];
+      const link = interrupt(yield* open(a), "post", false);
+      const remote = A.remote(link.link);
+      const pin = yield* remote.posts.open("/public");
+      const second = yield* B.remote(yield* open(b)).posts.open("/public");
+      const s = yield* screen(
+        f,
+        f.p.fabsh({
+          remote,
+          control: (line) =>
+            Effect.sync(() => {
+              sent.push(line.source);
+              return {
+                _tag: "refused",
+                fault: {
+                  code: "unknown-actor",
+                  explanation: "missing",
+                  range: { start: 5, end: line.source.length },
+                  related: [],
+                },
+              };
+            }),
+        }),
+      );
+      const source = "stop @test" + draw.id;
+      const update = {
+        read: pin,
+        reply: {
+          _tag: "updated",
+          id: f.local,
+          target: third.to.id,
+          through: f.local,
+          steps: [],
+          changes: [
+            {
+              _tag: "event",
+              source: third.to.id,
+              occurrence: "job",
+              event: { _tag: "event", name: "passed", data: "job" },
+            },
+          ],
+        },
+        describe: () =>
+          ({
+            kind: "line",
+            at: 0,
+            senders: [{ name: "user", id: "other" }],
+            text: source,
+          }) as const,
+      } as const;
+      for (const read of [
+        { ...pin, readers: second.readers },
+        { ...pin, project: ProjectId.make(f.project + "x") },
+        { ...pin, room: f.room },
+      ]) {
+        yield* s.wake({ ...update, read, describe: () => expect.fail("different reader") });
+      }
+      yield* s.wake(update);
+      yield* s.see(">  " + source);
+      const draft = source.slice(0, -1);
+      yield* s.send(type(draft));
+      expect(yield* s.see("> " + draft)).toContain("user");
+      expect(sent).toEqual([]);
+      for (const ledger of [f.ledger, a.ledger])
+        expect(JSON.stringify(yield* history(ledger))).not.toContain(draft);
+      expect(JSON.stringify(link.sent)).not.toContain(draft);
+      yield* s.send(enter);
+      yield* s.see("to you");
+      expect(sent).toEqual([draft]);
     }).pipe(Effect.scoped),
   depth,
 );
