@@ -82,9 +82,8 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
   return Effect.fnUntraced(function* (
     edit: (start: Start) => Start = (start) => start,
     by: Lab["p"] = f.p,
-    again = false,
   ) {
-    if (!again) count++;
+    count++;
     const source = line(f.role, "chosen").replace(/ as .*$/u, "") + " as job" + count;
     const host = yield* f.host({ chosen }, by);
     const local = delivery("line" + count);
@@ -93,7 +92,13 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
     if (work._tag !== "dispatch") return expect.fail(JSON.stringify(work));
     const request = Schema.decodeUnknownSync(Request)(work.request);
     const message = edit(Schema.decodeUnknownSync(Input.cases.start)(request.message));
-    return yield* host.admit(local, { ...request, message });
+    const admit = host.admit(local, { ...request, message });
+    if (by !== f.down) return yield* admit;
+    // The room is down when the line comes, and up when its sender asks again.
+    f.held.room = true;
+    expect(yield* admit).toEqual({ _tag: "pending" });
+    f.held.room = false;
+    return yield* admit;
   });
 });
 /** What the room holds: its mail and its answers. */
@@ -151,13 +156,11 @@ it.effect.prop(
         fault: { code: "invalid" },
       });
       const fault = (start: Start) => faults[name]!(start, { n, text });
-      expect(yield* send(fault, f.down)).toEqual({ _tag: "pending" });
-      expect(yield* send(fault, f.p, true), name).toMatchObject({
+      expect(yield* send(fault, f.down), name).toMatchObject({
         _tag: "refused",
         fault: { code: "invalid" },
       });
-      expect(yield* send(undefined, f.down)).toEqual({ _tag: "pending" });
-      expect(yield* send(undefined, f.p, true)).toMatchObject({ _tag: "accepted" });
+      expect(yield* send(undefined, f.down)).toMatchObject({ _tag: "accepted" });
       expect(yield* results(f, 1)).toMatchObject([{ _tag: "started" }]);
     }).pipe(Effect.scoped),
   depth,
