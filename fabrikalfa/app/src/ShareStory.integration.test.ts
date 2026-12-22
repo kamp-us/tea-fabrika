@@ -268,8 +268,9 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
       }),
       transport: (server) =>
         Effect.gen(function* () {
-          clients.set(server.name, yield* client(server));
-          return [{ name: server.name, command: "/peer", args: [], env: [] }];
+          const id = crypto.randomUUID();
+          clients.set(id, yield* client(server));
+          return [{ name: server.name, command: "/peer", args: [id], env: [] }];
         }),
       send: (r) =>
         Effect.sync(() => {
@@ -353,11 +354,23 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
     );
     return { ...data, wire };
   });
-  const take = (i: number) =>
-    clients
-      .get(workers[i]!.agent.name)!
+  const take = (i: number) => {
+    const worker = workers[i]!;
+    const params = worker.p.calls.find((c) => c.method === "session/new")?.params;
+    const { mcpServers } = Schema.decodeUnknownSync(
+      Schema.Struct({
+        mcpServers: Schema.Array(
+          Schema.Struct({ name: Schema.String, args: Schema.NonEmptyArray(Schema.String) }),
+        ),
+      }),
+    )(params);
+    const privateServers = mcpServers.filter((s) => s.name !== worker.agent.name);
+    expect(privateServers).toHaveLength(1);
+    return clients
+      .get(privateServers[0]!.args[0])!
       .callTool({ name: "take_shared_script", arguments: {} })
       .pipe(Effect.map((r) => r.structuredContent));
+  };
   const open = Effect.fnUntraced(function* () {
     const { remote } = yield* attach.connect(input);
     const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
@@ -416,7 +429,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
   const first = yield* ask(0);
   expect(yield* take(0)).toMatchObject({ available: false });
   yield* a.wake;
-  yield* a.see("Tab");
+  yield* a.see("<tab>");
   yield* a.send(fire("tab"));
   const preview = yield* a.see("Share once");
   for (const word of [
@@ -441,7 +454,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
   );
   yield* ask(0, true);
   yield* a.wake;
-  yield* a.see("Tab");
+  yield* a.see("<tab>");
   yield* a.send(fire("tab"));
   yield* a.see("fixes 2");
   const other = yield* ask(1);
@@ -457,7 +470,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
   // the second worker's copy. Reconnection must never transfer it again.
   const b = yield* open();
   yield* b.wake;
-  yield* b.see("Tab");
+  yield* b.see("<tab>");
   yield* b.send(fire("tab"));
   expect(yield* b.see("fixes 2")).toContain(other.reference);
   const send = WebSocket.prototype.send;

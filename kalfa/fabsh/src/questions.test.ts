@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Queue, Schema, Stream } from "effect";
 
-import { open, key, type, enter, escape, clear } from "./terminal.test-support.ts";
+import { open, key, type, enter, escape, clear, strip } from "./terminal.test-support.ts";
 
 it.effect.prop(
   "S10 only a visible, explicitly selected choice answers its original question",
@@ -20,7 +20,7 @@ it.effect.prop(
         text:
           "marker\x1b[31m\n" + "🌿".repeat(n) + text + "\n" + "body\n".repeat(40) + "end-marker",
       };
-      const second = { ...first, offer: "second", session: "different" };
+      const second = { ...first, offer: "second", session: "different", agent: "other" };
       let items = [first];
       const answers: string[] = [];
       const ui = {
@@ -65,7 +65,7 @@ it.effect.prop(
       yield* term.until("> ");
       items = [first, second];
       yield* Queue.offer(change, undefined);
-      yield* term.until("2");
+      yield* term.until("@other");
       yield* term.send({ ...tab, key: { ...tab.key, shift: true } });
       yield* term.until("different");
       yield* term.resize({ columns: 12, rows: 3 });
@@ -73,7 +73,7 @@ it.effect.prop(
       yield* term.send(key("right"), enter);
       yield* term.resize(size);
       yield* term.until("different");
-      yield* term.send(enter, tab);
+      yield* term.send(enter, tab, tab);
       yield* term.until("original");
       yield* term.send(...Array.from({ length: 50 }, () => key("down")));
       yield* term.until("end-marker");
@@ -86,6 +86,102 @@ it.effect.prop(
       yield* term.until("Enter to Cancel");
       yield* term.until("Closed");
       expect(answers).toEqual(["first-share", "second-cancel"]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 3 } },
+);
+
+const question = (i: number) => ({
+  offer: "offer" + i,
+  reference: "request-" + i,
+  requester: "me",
+  agent: "scout" + i,
+  path: "~/bin/land.fab",
+  revision: "v1",
+  session: "session-" + i,
+  text: "private-script-" + i,
+});
+const forward = key("tab");
+const backward = { ...forward, key: { ...forward.key, shift: true } };
+const pane = { size: { columns: 90, rows: 24 }, canColor: true };
+
+it.effect.prop(
+  "S10 four waiting rows keep their age and order and Tab stops at both ends",
+  { n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      const change = yield* Queue.unbounded<void>();
+      const ordered = [1, 2, 3, 4].map((i) => question(n + i));
+      let items = ordered;
+      const t = yield* open(
+        undefined,
+        pane,
+        {},
+        {
+          changes: Stream.fromQueue(change),
+          read: Effect.sync(() => items),
+          answer: () => Effect.die("unexpected answer"),
+        },
+      );
+      yield* Effect.repeat(Effect.yieldNow, { times: 80 });
+      const waiting = t.output.at(-1)!;
+      const lines = waiting.split("\r\n").filter((l) => l.includes("waiting"));
+      expect(lines).toHaveLength(3);
+      for (const [i, line] of lines.entries()) {
+        expect(strip(line)).toContain("@" + ordered[i]!.agent);
+        expect(strip(line)).toContain("only you may");
+        expect(strip(line)).toContain("waiting 0m");
+        expect(line.includes("<tab>")).toBe(i === 0);
+        expect(line.includes("\x1b[38;")).toBe(i === 0);
+      }
+      expect(strip(lines[2]!)).toContain("+1 more");
+      expect(waiting).not.toContain("private-script");
+      items = [...ordered].reverse();
+      yield* Queue.offer(change, undefined);
+      for (const q of ordered) {
+        yield* t.send(forward);
+        const frame = yield* t.until(q.text);
+        expect(strip(frame)).toContain("<tab> @" + q.agent);
+        expect(frame.match(/\x1b\[38;/gu)).toHaveLength(1);
+      }
+      yield* t.send(forward);
+      expect(yield* t.until("> ")).not.toContain("private-script");
+      for (const q of items) {
+        yield* t.send(backward);
+        yield* t.until(q.text);
+      }
+      yield* t.send(backward);
+      expect(yield* t.until("> ")).not.toContain("private-script");
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 3 } },
+);
+
+it.effect.prop(
+  "S11 waiting and settlement name the same offer beside an older placement",
+  { n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      const change = yield* Queue.unbounded<void>();
+      const fresh = question(n);
+      const old = { ...question(n + 1), status: "Placed in inbox" as const };
+      let items: readonly import("./terminal.ts").Question[] = [fresh];
+      const t = yield* open(
+        undefined,
+        pane,
+        {},
+        {
+          changes: Stream.fromQueue(change),
+          read: Effect.sync(() => items),
+          answer: () => Effect.succeed("Waiting"),
+        },
+      );
+      yield* Effect.repeat(Effect.yieldNow, { times: 80 });
+      yield* t.send(forward, key("right"), enter);
+      yield* t.until("Waiting");
+      items = [old, { ...fresh, status: "Closed" }];
+      yield* Queue.offer(change, undefined);
+      yield* Effect.repeat(Effect.yieldNow, { times: 80 });
+      expect(strip(t.output.at(-1)!)).toContain("Closed · @" + fresh.agent);
+      expect(strip(t.output.at(-1)!)).not.toContain("Placed in inbox");
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 3 } },
 );

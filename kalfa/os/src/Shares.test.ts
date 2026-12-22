@@ -645,6 +645,16 @@ it.effect.prop(
     Effect.gen(function* () {
       const s = yield* setup(draw);
       const { state, original, session, binding, link, run } = s;
+      state.current = { ...original, requester: s.f.owner };
+      expect(yield* link.exchange({ _tag: "pendingShares", room: original.room })).toEqual({
+        _tag: "pendingShares",
+        requests: [],
+      });
+      state.current = original;
+      expect(yield* link.exchange({ _tag: "pendingShares", room: original.room })).toEqual({
+        _tag: "pendingShares",
+        requests: [original],
+      });
       const read = (room = original.room) => run(session.questions(link, binding, room).read);
       for (const patch of [
         { requester: s.f.owner },
@@ -731,6 +741,64 @@ it.effect.prop(
       s.state.current = s.original;
       expect(yield* s.run(ui.read)).toEqual([]);
       expect(yield* s.choose(question!.offer)).toEqual(ended);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S9 the final read gate filters gathered previews even while assembling other offers",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const ui = s.session.questions(s.link, s.binding, s.original.room);
+      const [q] = yield* s.run(ui.read);
+      s.state.other = { ...s.original, reference: crypto.randomUUID(), session: "other" };
+      const all = yield* s.run(ui.read);
+      expect(all.map((a) => a.text)).toEqual([draw.text, draw.text]);
+      for (const reason of ["unavailable", "denied"] as const) {
+        let calls = 0;
+        const door = SendDoor.of(() =>
+          Result.succeed({
+            project: s.f.project,
+            computer: s.computer.place,
+            senders: s.senders,
+            gate: {
+              check: (_, action) =>
+                action === "read" && ++calls > (draw.order ? 3 : 4)
+                  ? Result.fail(new TreeRefused({ reason }))
+                  : Result.void,
+            },
+          }),
+        );
+        const final = yield* s.run(ui.read, door);
+        expect(final.some((a) => a.text !== undefined)).toBe(false);
+        expect(yield* s.lookup(q!.offer)).toEqual(reason === "denied" ? ended : waiting);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S11 a transfer lost before arrival closes its own offer beside an older placement",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const ui = (link = s.link) => s.session.questions(link, s.binding, s.original.room);
+      const [q] = yield* s.run(ui().read);
+      expect(yield* s.run(ui().answer(q!.offer, "share"))).toBe("Placed in inbox");
+      s.state.current = { ...s.original, session: "later" };
+      const [next] = yield* s.run(ui().read);
+      const lost = interrupt(s.link, "transferShare", false);
+      expect(yield* s.run(ui(lost.link).answer(next!.offer, "share"))).toBe("Waiting");
+      const again = yield* s.open();
+      const read = again.questions(s.link, s.binding, s.original.room).read;
+      for (const results of [yield* s.run(read), yield* s.run(read)]) {
+        expect(results[0]).toMatchObject({ offer: next!.offer, status: "Closed" });
+        expect(results[1]).toMatchObject({ offer: q!.offer, status: "Placed in inbox" });
+      }
+      expect(yield* s.lookup(next!.offer)).toEqual(ended);
     }).pipe(Effect.scoped),
   depth,
 );

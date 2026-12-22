@@ -34,11 +34,11 @@ const windowKey = () =>
         .toString("base64url"),
   );
 const keys = [windowKey(), windowKey()] as const;
-const target = (role: string) =>
+const target = (role: string, input = "note") =>
   Program.make(role, {
     args: {},
     inputs: {
-      note: Schema.Struct({ line: Schema.String }).annotate({
+      [input]: Schema.Struct({ line: Schema.String }).annotate({
         actions: [],
         description: "Record a line.",
       }),
@@ -98,6 +98,7 @@ export const fixture = Effect.fnUntraced(function* (
   script?: Parameters<typeof peer>[1],
   count = 2,
   requester: "window" | "computer" = "window",
+  opened?: { name: string; input: string },
 ) {
   const session = yield* setup(draw);
   const { request, human, other, process, address, members } = session;
@@ -182,7 +183,7 @@ export const fixture = Effect.fnUntraced(function* (
     open: (o) => ({
       folder: locate(o).place.folder.path,
       permissions: grants.permissions,
-      declaration: target(o.work.role),
+      declaration: target(opened?.name ?? o.work.role, opened?.input),
       caller: {
         sender: o.work.agent,
         check: () => Effect.sync(() => grants.tool),

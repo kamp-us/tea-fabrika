@@ -161,7 +161,17 @@ it.effect.prop(
       yield* f.process.send(f.address, { _tag: "prompt", data }, { id: data.reference });
       const wire = yield* wait.wire;
       expect(host.pending()).toEqual([data.reference]);
-      const tool = f.clients[0]!.callTool({ name: "take_shared_script", arguments: {} });
+      expect(f.clients).toHaveLength(2);
+      expect((yield* f.clients[0]!.listTools()).tools.map((t) => t.name)).toEqual(["note"]);
+      const worker = f.clients[1]!;
+      expect(
+        (yield* worker.callTool({
+          name: "take_shared_script",
+          arguments: { reference: data.reference },
+        })).structuredContent,
+      ).toMatchObject({ reason: "bad_input" });
+      expect(received).toEqual([]);
+      const tool = worker.callTool({ name: "take_shared_script", arguments: {} });
       expect((yield* tool).structuredContent).toMatchObject({
         name: "land",
         text: draw.text,
@@ -175,3 +185,59 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+for (const opened of [
+  { name: "kalfa_share", input: "take_shared_script" },
+  { name: "a".repeat(41), input: "note" },
+])
+  it.effect.prop(
+    "S12 an ordinary first prompt keeps its declared " +
+      opened.input +
+      " and a later edit has a separate endpoint",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const wait = hold();
+        const f = yield* fixture(
+          draw,
+          [...handshake(draw.n), normal, wait.receive],
+          2,
+          "computer",
+          opened,
+        );
+        const calls: string[] = [];
+        f.host.bindPickup((reference) =>
+          Effect.sync(() => {
+            calls.push(reference);
+            return { name: "land", text: draw.text, receipt: "one" };
+          }),
+        );
+        expect((yield* f.finish())?.outcome).toBe("ended");
+        expect(f.clients).toHaveLength(2);
+        const program = f.clients[0]!;
+        expect((yield* program.listTools()).tools.map((t) => t.name)).toEqual([opened.input]);
+        const ordinary = program.callTool({
+          name: opened.input,
+          arguments: { data: { line: draw.text } },
+        });
+        expect((yield* ordinary).structuredContent).toMatchObject({ _tag: "taken" });
+        const pickup = f.clients[1]!.callTool({ name: "take_shared_script", arguments: {} });
+        expect((yield* pickup).structuredContent).toMatchObject({ available: false });
+        const data = yield* f.host.issue(f.origin, {
+          ...f.prompt,
+          script: {
+            name: "land",
+            issuer: Process.Id.make(crypto.randomUUID()),
+            senders: [f.current(f.origin).senders[0]!],
+          },
+        });
+        f.origins.set(data.reference, f.origin);
+        yield* f.process.send(f.address, { _tag: "prompt", data }, { id: data.reference });
+        yield* wait.wire;
+        expect((yield* ordinary).structuredContent).toMatchObject({ _tag: "taken" });
+        expect(calls).toEqual([]);
+        expect((yield* pickup).structuredContent).toMatchObject({ text: draw.text });
+        expect(calls).toEqual([data.reference]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );

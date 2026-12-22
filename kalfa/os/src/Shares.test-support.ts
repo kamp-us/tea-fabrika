@@ -56,6 +56,7 @@ export const setup = Effect.fnUntraced(function* (
     delivery: delivery("edit" + draw.word),
   };
   const state: {
+    other?: Recipient;
     current: Recipient | undefined;
     live: boolean;
     before: Effect.Effect<void>;
@@ -63,7 +64,7 @@ export const setup = Effect.fnUntraced(function* (
   const provider = (key: string) =>
     Effect.gen(function* () {
       yield* state.before;
-      const value = state.current;
+      const value = state.other?.reference === key ? state.other : state.current;
       return value?.reference === key ? { value, active: () => state.live } : undefined;
     });
   const content = memoryContent();
@@ -76,7 +77,9 @@ export const setup = Effect.fnUntraced(function* (
       undefined,
       content,
     );
-    const take = host.bindShares(provider, targets, () => [reference]);
+    const take = host.bindShares(provider, targets, () =>
+      state.other ? [reference, state.other.reference] : [reference],
+    );
     return { host, take };
   });
   const { host, take } = yield* install();
