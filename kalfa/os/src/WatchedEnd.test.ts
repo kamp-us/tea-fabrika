@@ -6,6 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Deferred, Effect, Exit, Option, Schedule, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
+import { job, line, released } from "./Confirmation.test-support.ts";
 import { signals } from "./Control.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { delivery } from "./node.test-support.ts";
@@ -37,7 +38,12 @@ const Handoff = Schema.Struct({
 const setup = Effect.fnUntraced(function* (draw: Draw) {
   const seen: string[] = [];
   const steps: Program.Metadata[] = [];
-  const state = { gate: yield* Deferred.make<void>(), pid: Process.Pid.make("none") };
+  const state = {
+    gate: yield* Deferred.make<void>(),
+    pid: Process.Pid.make("none"),
+    /** Try each act by itself and count the refused ones, instead of dying of the first. */
+    trying: false,
+  };
   const plain = Program.make("plain").pipe(Program.inputs(Schema.String, () => Effect.void));
   const target = Program.supervise(
     Program.make("target").pipe(
@@ -75,6 +81,17 @@ const setup = Effect.fnUntraced(function* (draw: Draw) {
           return;
         }
         steps.push((yield* Program.Step).metadata);
+        if (state.trying) {
+          const tried = [
+            yield* Effect.exit(Process.send(names.peer, "end")),
+            yield* Effect.exit(
+              Process.startChild({ program: plain, name: names.kid, room: "public" }),
+            ),
+            yield* Effect.exit(Process.startTimer(5)),
+          ];
+          seen.push("refused " + tried.filter(Exit.isFailure).length);
+          return;
+        }
         const secret = yield* Effect.exit(Process.send(names.secret, "secret"));
         yield* Process.send(names.peer, "end");
         yield* Process.startChild({ program: plain, name: names.kid, room: "public" });
@@ -385,6 +402,95 @@ it.effect.prop(
       const { stop } = yield* f.connect([f.guest]);
       expect((yield* stop({ ...to, pid }))._tag).toBe("accepted");
       yield* f.actedFor([f.guest], 0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** The worker is busy with a step, and the guest asks for its stop: by the job's own question, or by its pid. */
+const stopping = Effect.fnUntraced(function* (f: Lab, by: "job" | "pid", paused = false) {
+  const registry = yield* f.host.open;
+  const { to } = yield* f.started(registry);
+  yield* f.host.send(to, "busy", "unlink");
+  yield* f.saw("unlink");
+  if (paused) expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
+  // The project checks a stop with the approval of whoever connected last.
+  const asker = yield* f.connect([f.guest]);
+  if (by === "pid") {
+    const { pid } = Option.getOrThrow(yield* registry.whereis(to.name));
+    expect((yield* asker.stop({ ...to, pid }))._tag).toBe("accepted");
+    yield* f.told;
+  } else {
+    const ask = job(to, "stop", id());
+    expect((yield* asker.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+    const facts = f.rows(ProcessLedger.streamOf(to.name));
+    yield* until(Effect.map(facts, (all) => all.some((e) => e.type === "closing")));
+  }
+  return to;
+});
+
+/** The process ended, once, for this reason. */
+const endedOnce = Effect.fnUntraced(function* (f: Lab, reason: string) {
+  const all = yield* released(f.ledger, names.worker);
+  expect(all.filter((e) => e.type === "exited")).toMatchObject([
+    { body: { reason: { _tag: reason } } },
+  ]);
+  for (const type of ["started", "released"])
+    expect(all.filter((e) => e.type === type)).toHaveLength(1);
+});
+
+it.effect.prop(
+  "W7 a stopped job handles its stop for the one who asked, also when it is paused, and can send, start and set nothing",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      f.state.trying = true;
+      yield* stopping(f, "job", draw.order);
+      yield* f.open;
+      yield* endedOnce(f, "shutdown");
+      expect(f.steps.map((metadata) => metadata["identity"])).toEqual([
+        { _tag: "stamped", senders: [f.guest] },
+      ]);
+      expect(f.seen).toEqual(["unlink", "refused 3"]);
+      expect(yield* f.rows("inbox/" + names.peer)).toEqual([]);
+      expect(yield* f.rows(ProcessLedger.streamOf(names.kid))).toEqual([]);
+      expect(yield* f.admitted).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const paused of [false, true])
+  it.effect.prop(
+    "W7 a stopped job whose asker has no access any more handles nothing and still ends once" +
+      (paused ? ", paused when the access goes" : ""),
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw);
+        yield* stopping(f, "job", paused);
+        yield* f.revoke;
+        yield* f.open;
+        yield* endedOnce(f, "shutdown");
+        expect(f.steps).toEqual([]);
+        expect(f.seen).toEqual(["unlink"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "W7 a kill ends a process once after it handled no stop, since the asker of that stop had no access any more",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const to = yield* stopping(f, "pid");
+      yield* f.revoke;
+      yield* f.open;
+      yield* f.actedForNobody(to, 0);
+      const ask = job(to, "kill", id());
+      expect((yield* f.host.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+      yield* endedOnce(f, "killed");
+      expect(f.steps).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
