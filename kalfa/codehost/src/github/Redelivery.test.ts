@@ -445,7 +445,7 @@ it.effect.prop(
           Exit.succeed({ requested: failures - inBroken }),
         );
         expect(host.asked.map(({ id }) => id).toSorted(), "once each").toEqual(all);
-      }).pipe(Effect.provide(host.layer), Effect.provide(Logger.layer([logger])));
+      }).pipe(Effect.provide(Layer.merge(host.layer, Logger.layer([logger]))));
     }),
   check(100),
 );
