@@ -29,7 +29,6 @@
     "@kalfa/github": "workspace:*",
     "@kalfa/program": "workspace:*",
     "@kalfa/quality": "workspace:*",
-    "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",
     "ajv": "catalog:",
     "effect": "catalog:",

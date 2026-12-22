@@ -11,7 +11,7 @@ import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Cause, Effect, Exit, Result, Schema } from "effect";
 
 import { Setting, SettingGroup } from "../index.ts";

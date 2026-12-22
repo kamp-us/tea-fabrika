@@ -3,7 +3,7 @@
 // law runs `Records.list` on a repo held in memory (Records.files.test-support.ts). Ticket 3668's L3 and L4, at the end,
 // add globs kinds and the walk that skips what the root `.gitignore` names.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Cause, Effect, Exit, Option, Schema, Tracer } from "effect";
 
 import {

@@ -6,7 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import * as TestDatabase from "@kampus/vitest/TestDatabase";
+import * as TestDatabase from "@kalfa/quality/vitest/TestDatabase";
 import { Duration, Effect, FileSystem, Layer, Option, Predicate, Schedule } from "effect";
 import { ChildProcess } from "effect/process";
 
