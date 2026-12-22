@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing";
 
 import { actions, job, line, released } from "./Confirmation.test-support.ts";
 import { signals } from "./Control.test-support.ts";
+import { ends } from "./EndingRestart.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -355,6 +356,164 @@ it.effect.prop(
       });
       const releases = (yield* facts(f.ledger)).filter((row) => row.type === "released");
       expect(releases.map((row) => row.stream)).toEqual(["processes/c", "processes/first"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F20 a stopped or killed job takes every step it started with it, for a start file job and a flow alike, and a job it only uses stays up",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const v = version(1);
+      const board = nameOf("board");
+      for (const role of ["root", "flow"] as const)
+        for (const action of actions)
+          // Decided while the job runs, or while its project is closed.
+          for (const running of [true, false]) {
+            const ready = yield* Queue.unbounded<string>();
+            const leaf = Program.make("leaf").pipe(
+              Program.inputs(Schema.String, () => Effect.void),
+            );
+            // A script starts its plain steps with no role and its script steps as flows.
+            const nested = Program.make("nested").pipe(
+              Program.inputs(Schema.String, function* (name) {
+                started(
+                  yield* Process.startChild({
+                    name: nameOf(name),
+                    program: leaf,
+                    room,
+                    version: v,
+                  }),
+                );
+                yield* Queue.offer(ready, name);
+              }),
+            );
+            const owner = Program.make("owner").pipe(
+              Program.inputs(Schema.String, function* (name) {
+                yield* Process.startChildren([
+                  { name: nameOf(name + "leaf"), program: leaf, room, version: v },
+                  {
+                    name: nameOf(name + "nested"),
+                    program: nested,
+                    room,
+                    version: v,
+                    role: "flow",
+                  },
+                ]);
+                yield* Process.send(board, name);
+                yield* Queue.offer(ready, name);
+              }),
+            );
+            const programs = [owner, nested, leaf];
+            const f = yield* lab(draw, programs);
+            const home = { project: f.project, place: f.computer };
+            const raw = Context.make(Ledger, f.ledger);
+            const { sendDoor } = yield* f.bind([f.guest]);
+            const versions = new Map<Program.Any, string>(programs.map((p) => [p, v]));
+            const open = Effect.gen(function* () {
+              const rooms = roomHost({ computer: home, programs, versions }, f.runner, f.root, raw);
+              const p = commands(f.runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
+              const registry = yield* rooms
+                .recover(p.sendFrom, p.scripts)
+                .pipe(
+                  Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+                  Effect.provideService(RemoteLedger, f.runner),
+                );
+              return { registry, p };
+            });
+            const where = (
+              registry: Effect.Success<typeof open>["registry"],
+              names: readonly string[],
+            ) =>
+              Effect.forEach(names, (name) =>
+                Effect.map(registry.whereis(nameOf(name)), (at) => Option.getOrUndefined(at)?.id),
+              );
+            const tree = (name: string) => [name, name + "leaf", name + "nested", name + "deep"];
+            const mine = tree("mine");
+            const others = [board, ...tree("peer")];
+            const none = mine.map(() => undefined);
+            const ask = Effect.fnUntraced(function* (to: Parameters<typeof job>[0]) {
+              const request = job(to, action, id());
+              expect((yield* f.submit(line(request), "prompt", request))._tag).toBe("ending");
+              return request;
+            });
+            const { to, kept, request } = yield* Effect.gen(function* () {
+              const { registry, p } = yield* open;
+              const start = Effect.fnUntraced(function* (
+                name: string,
+                program: typeof leaf | typeof owner,
+              ) {
+                const answer = yield* registry.start(
+                  { name: nameOf(name), program, room, version: v, role },
+                  {
+                    id: name,
+                    root: f.root,
+                    caller: { name: "root", pid: Process.Pid.make("root") },
+                  },
+                );
+                return {
+                  name: nameOf(name),
+                  id: started(answer).id,
+                  room,
+                  computer: f.computer,
+                };
+              });
+              yield* start(board, leaf);
+              const send = (to: Parameters<typeof job>[0], body: string) =>
+                p.submit(to, delivery(body), body).pipe(
+                  Effect.provideService(SendDoor, sendDoor),
+                  Effect.tap((sent) => Effect.sync(() => expect(sent._tag).toBe("accepted"))),
+                );
+              const grow = Effect.fnUntraced(function* (name: string) {
+                const to = yield* start(name, owner);
+                yield* send(to, name);
+                yield* Queue.take(ready);
+                const inner = name + "nested";
+                const { id } = Option.getOrThrow(yield* registry.whereis(nameOf(inner)));
+                yield* send({ ...to, name: nameOf(inner), id: id! }, name + "deep");
+                yield* Queue.take(ready);
+                return to;
+              });
+              yield* grow("peer");
+              const to = yield* grow("mine");
+              const kept = yield* where(registry, others);
+              for (const at of [...kept, ...(yield* where(registry, mine))])
+                expect(at).toBeDefined();
+              if (!running) return { to, kept, request: undefined };
+              const request = yield* ask(to);
+              expect((yield* ends(f.ledger, to.name)).at(-1)?.type).toBe("released");
+              expect(yield* where(registry, mine)).toEqual(none);
+              expect(yield* where(registry, others)).toEqual(kept);
+              return { to, kept, request };
+            }).pipe(Effect.scoped);
+            const decision = request ?? (yield* ask(to));
+            // The rows of each job that say it started, one more after each open it was up for.
+            const lives = Effect.forEach([...others, ...mine], (name) =>
+              Effect.map(
+                read(f.ledger, "processes/" + name),
+                (rows) => rows.filter((row) => row.type === "started").length,
+              ),
+            );
+            const before = yield* lives;
+            const { registry } = yield* open;
+            // The reopen starts what is still up, and nothing the stopped job owned.
+            expect(yield* where(registry, others)).toEqual(kept);
+            expect(yield* where(registry, mine)).toEqual(none);
+            expect(yield* lives).toEqual(
+              before.map((count, i) => (i < others.length ? count + 1 : count)),
+            );
+            for (const name of mine) {
+              const rows = yield* read(f.ledger, "processes/" + name);
+              expect(rows.filter((row) => row.type === "exited")).toHaveLength(1);
+              expect(rows.at(-1)?.type).toBe("released");
+            }
+            const releases = (yield* facts(f.ledger)).filter((row) => row.type === "released");
+            expect(releases.map((row) => row.stream)).toEqual(
+              ["minedeep", "minenested", "mineleaf", "mine"].map((name) => "processes/" + name),
+            );
+            expect((yield* f.submit(line(decision), "prompt", decision))._tag).toBe("ended");
+          }
     }).pipe(Effect.scoped),
   depth,
 );
