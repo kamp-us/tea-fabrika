@@ -1757,8 +1757,10 @@ it.effect.prop(
       const other = yield* screen(f, shell);
       for (const t of [tab, other]) yield* t.see(last);
       yield* other.resize(100, 18);
-      yield* other.send(back, key("paste-start"), mark, key("paste-end"));
-      expect(yield* other.see("Joined for updates")).toContain(first);
+      yield* other.send(back);
+      expect(yield* other.see("M Mark read")).toContain(first);
+      yield* other.send(key("paste-start"), mark, key("paste-end"));
+      expect(yield* other.latest).toContain("3 unread");
       yield* tab.resize(columns, 6);
       yield* tab.send(back);
       // The first count can arrive after the view opens. One frame then holds every control.
@@ -1853,7 +1855,7 @@ it.effect.prop(
       expect(bells(a, b, late)).toBe(1);
       expect(yield* check).toMatchObject({ unread: 3 });
       yield* a.send(back, type("l"));
-      yield* a.see("Join for updates");
+      expect(yield* a.see("j Join for updates")).not.toMatch(/unread|Mark read/u);
       expect(yield* a.latest).not.toMatch(/unread|Mark read/u);
       expect(bells(pipe)).toBe(0);
       expect(pipe.output.join("")).not.toContain("unread");
