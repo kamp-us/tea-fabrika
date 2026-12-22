@@ -61,7 +61,14 @@ export function cells(bytes: string, columns: number) {
 
 export const open = Effect.fnUntraced(function* (
   submit: Submit = () => Effect.succeed({ _tag: "local" }),
-  { label = "land-7", reader = "a", canPrompt = true, canColor = false, size = small } = {},
+  {
+    label = "land-7",
+    destination = "",
+    reader = "a",
+    canPrompt = true,
+    canColor = false,
+    size = small,
+  } = {},
   preferences: Parameters<typeof runWithCompletion>[0]["preferences"] = {},
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
@@ -92,7 +99,16 @@ export const open = Effect.fnUntraced(function* (
       }),
   });
   const fiber = yield* runWithCompletion(
-    { ...room, label, reader, senders: [person], submit, preferences },
+    {
+      ...room,
+      label,
+      reader,
+      senders: [person],
+      submit,
+      preferences,
+      destination,
+      ...(destination ? { membership: { joined: false, revision: 0 } } : {}),
+    },
     Stream.fromQueue(rows).pipe(Stream.ensuring(done("rows"))),
   ).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
