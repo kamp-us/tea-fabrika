@@ -59,6 +59,8 @@ export const acts = ["send", "child", "follow", "output"] as const;
 export const causes = ["init", "timer", "saved timer"] as const;
 interface Own {
   readonly what: (typeof acts)[number];
+  /** Its timer sets the next one, so it goes on acting for as long as the project is open. */
+  readonly repeats?: boolean;
   readonly by: (typeof causes)[number];
   readonly peer: typeof Process.Name.Type;
   readonly child: typeof Process.Name.Type;
@@ -98,6 +100,10 @@ interface Seen {
   readonly calls: Array<{ by: string; role: string; process: Id | undefined; n: number }>;
   readonly work: Array<{ process: Id | undefined; n: number; metadata: Program.Metadata }>;
   readonly own: string[];
+  /** What a script would send with, had this process been one: its host's own service. */
+  scripts?: ScriptHost["Service"];
+  /** Which process did each of those acts. */
+  readonly by: Array<Id | undefined>;
 }
 
 const outcome = (exit: Exit.Exit<unknown, unknown>) =>
@@ -137,7 +143,9 @@ const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [],
       const request = { id: delivery("own"), target, name: own.peer };
       return (yield* follow.call({ _tag: "open", ...request }))._tag;
     }).pipe(Effect.provideService(Process, process), Effect.provideService(Journal, journal));
-    seen.own.push(outcome(yield* Effect.exit(run)));
+    const answer = outcome(yield* Effect.exit(run));
+    seen.by.push(yield* ProcessLedger.Recipient);
+    seen.own.push(answer);
   });
   const leafDeclaration = Program.make("leaf", { ...common, inputs: {}, outputs: {} });
   const leaf = {
@@ -164,6 +172,8 @@ const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [],
         work: ({ n }: typeof Work.Type) =>
           Effect.gen(function* () {
             const process = yield* ProcessLedger.Recipient;
+            const scripts = Option.getOrUndefined(yield* Effect.serviceOption(ScriptHost));
+            if (scripts) seen.scripts = scripts;
             seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
             if (index === 0) for (const need of mine) yield* (yield* need.service).call(n);
           }),
@@ -177,7 +187,8 @@ const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [],
         ? Program.implement(declaration, {
             ...handlers,
             init: () => Effect.andThen(began, Effect.asVoid(Process.startTimer(10))),
-            timeout: () => act,
+            timeout: () =>
+              own.repeats ? Effect.andThen(act, Effect.asVoid(Process.startTimer(10))) : act,
           })
         : Program.implement(declaration, {
             ...handlers,
@@ -203,7 +214,7 @@ export const lab = Effect.fnUntraced(function* (
     readonly limited?: boolean;
   },
 ) {
-  const seen: Seen = { inits: [], calls: [], work: [], own: [] };
+  const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
   const mine = options.needs ?? [];
   const made = files(seen, options.names, mine, options.own);
   const pack = yield* build(made.files);
@@ -334,7 +345,7 @@ export const lab = Effect.fnUntraced(function* (
             ? { ...provider(bound.id, contract.role), contract }
             : undefined;
         },
-        registry: ({ runner, services: chosen }) =>
+        registry: ({ runner, services: chosen, starts }) =>
           (unguarded
             ? ProcessLedger.recoverOn(runner, {
                 place: f.computer,
@@ -345,7 +356,7 @@ export const lab = Effect.fnUntraced(function* (
                 ]),
                 root,
               })
-            : rooms.recover(caller.p.sendFrom, caller.p.scripts, runner)
+            : rooms.recover(caller.p.sendFrom, caller.p.scripts, { runner, starts })
           ).pipe(Effect.provideContext(Context.merge(services, chosen))),
       },
     );
@@ -395,6 +406,8 @@ export const lab = Effect.fnUntraced(function* (
   });
   return {
     ...f,
+    /** Where the fixture writes who may do what. `ledger` is a copy of it as the lab was made. */
+    members: f.ledger,
     ledger,
     history,
     cut,

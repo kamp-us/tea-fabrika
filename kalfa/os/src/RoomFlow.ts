@@ -14,7 +14,7 @@ import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream 
 import { SecureRandom } from "effect/crypto";
 
 import { KnownPrograms } from "./Bindings.ts";
-import { guardFor, standaloneDoors } from "./Execution.ts";
+import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
@@ -410,14 +410,14 @@ export function roomHost<P extends readonly Program.Any[]>(
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
-    project?: Ledger["Service"],
+    startup?: { readonly runner: Ledger["Service"]; readonly starts: Starts },
   ) {
     yield* installed.load(ledger);
     const guarded = (writer: Ledger["Service"]) =>
       protectedLedger(writer, options.mentions, options.computer, installed, root);
     const own = guarded(ledger);
     // Nobody stands behind a start file's line, so its claim, and no other row, is the project's.
-    const file = project && guarded(project);
+    const file = startup && guarded(startup.runner);
     const registry = yield* ProcessLedger.recoverOn(
       file
         ? {
@@ -444,6 +444,7 @@ export function roomHost<P extends readonly Program.Any[]>(
           root,
           Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
           doors,
+          startup?.starts,
         ),
         sendFrom,
         installation: installed,

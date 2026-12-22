@@ -2913,3 +2913,61 @@ it.effect("CA12 scenario: a check whose build could not be seated once is still 
     }),
   ),
 );
+
+// Four builds fill the slots and a fifth waits. The first one ends, and the answer to that one save is lost. The other three do not end until the fifth has started.
+it.effect(
+  "CA13 scenario: the answer to a saved ending is lost, and the next build still starts",
+  () =>
+    hosted(() =>
+      Effect.gen(function* () {
+        const commits = Array.from({ length: 5 }, (_, i) =>
+          CommitId.make(String(i + 1).repeat(40)),
+        );
+        let endings = 0;
+        const one = yield* Deferred.make<void>();
+        const rest = yield* Deferred.make<void>();
+        const f = yield* scene(commits[0]!, quick, commits);
+        const app = yield* f.openProject(false, false, false, (host) => ({
+          ...host,
+          ledger: {
+            ...host.ledger,
+            append: (stream, id, entry, options) => {
+              const save = host.ledger.append(stream, id, entry, options);
+              return entry.type === "Ended" && endings++ === 0
+                ? Effect.andThen(
+                    save,
+                    Effect.fail(new StorageFailed({ cause: Redacted.make("planned") })),
+                  )
+                : save;
+            },
+          },
+        }));
+        // The builds run side by side, so a job's own checkout says which build it is of.
+        const ofFirst = () => {
+          const here = machine.calls.at(-1)?.cwd;
+          return machine.calls.some(({ cwd, head }) => cwd === here && head === commits[0]);
+        };
+        const machine: ReturnType<typeof Trial.platform> = Trial.platform({
+          host: { poll: quick },
+          job: () => ({
+            status: Effect.as(Deferred.await(ofFirst() ? one : rest), Trial.exited(0)),
+          }),
+        });
+        yield* machine.serve(f.db, jobs);
+        const asker = yield* app.begin();
+        for (const [i, commit] of commits.entries())
+          expect((yield* asker.send("check", commit, "check" + i))._tag).toBe("accepted");
+        yield* until(() => f.starts.length === 4);
+        yield* settled;
+        expect(f.starts, "the slots are full").toHaveLength(4);
+        yield* Deferred.succeed(one, undefined);
+        yield* until(() => f.starts.length === 5);
+        expect(f.starts, "the fifth starts").toHaveLength(5);
+        expect(endings, "one save of one ending").toBe(1);
+        yield* Deferred.succeed(rest, undefined);
+        expect(yield* answersOf(app, asker, 5)).toHaveLength(5);
+        expect(new Set(f.starts).size, "each build starts once").toBe(5);
+        expect(f.starts).toHaveLength(5);
+      }),
+    ),
+);

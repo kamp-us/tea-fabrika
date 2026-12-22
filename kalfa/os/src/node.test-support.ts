@@ -19,6 +19,7 @@ export const disk = Effect.fnUntraced(function* (file: string) {
   return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
 });
 
+/** Every row of one ledger, on another, up to and with the write at `last`. A row that is there already stays as it is. */
 export const copy = Effect.fnUntraced(function* (
   source: Ledger["Service"],
   ledger: Ledger["Service"],

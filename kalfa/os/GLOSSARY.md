@@ -71,7 +71,8 @@ _Avoid_: invite, credentials, start file
 **Start file**:
 The project's file of `summon` lines that the **root program** reads at each deploy: `/etc/start.fab` in the tree and
 `.kalfa/etc/start.fab` in the repo. At a deploy the root program starts each new name in the file once, and a deploy
-never stops, replaces or brings back a process.
+never stops, replaces or brings back a process. Nobody stands behind a process that the file started. Its saved start
+lets it set timers and call tools for itself, but not send to another process or start one.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
 **Project programs**:
