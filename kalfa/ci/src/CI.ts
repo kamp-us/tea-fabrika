@@ -371,12 +371,13 @@ export const layer = (
           Effect.tapError(() => recoverStart(work).pipe(Effect.forkIn(scope))),
         );
 
-      // A start beside its round, so one the host never answers holds up no round and ends with no caller. It owes a round in turn: the host may say the
-      // build is already over, which frees its slot.
+      // A start beside its round, so one the host never answers holds up no round and ends with no caller. It owes a round in turn, failed or not:
+      // the host may say the build is already over, which frees its slot, and that ending can be on record though its save failed. That round begins only
+      // builds not begun before, so owed rounds come to an end while the host is down.
       const beginBeside = (work: Start) =>
         startSeated(work).pipe(
-          Effect.andThen(Queue.offer(owed, undefined)),
           Effect.ignore,
+          Effect.andThen(Queue.offer(owed, undefined)),
           Effect.forkIn(scope),
         );
 
