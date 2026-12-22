@@ -10,6 +10,12 @@ import { current, ownerOf } from "./Access.ts";
 import { fold, saver } from "./AccessSetup.ts";
 import { members, stream, unavailable } from "./TreeLedger.ts";
 
+/**
+ * Whether an agent may run under this process name. The project makes its own names with these prefixes, so a person
+ * whose id is one of them cannot have an agent.
+ */
+export const free = (name: string) => !/^(?:flow|rooms|steps|unnamed)\//u.test(name);
+
 const denied = () => Result.fail(new TreeRefused({ reason: "denied" }));
 const isRefusal = Schema.is(TreeRefused);
 

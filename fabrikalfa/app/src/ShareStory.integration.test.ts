@@ -316,6 +316,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
       caller: { name: "root", pid: Process.Pid.make(crypto.randomUUID()) },
       root: installer!.root,
       room: () => Effect.succeed("public"),
+      free: () => true,
     },
   });
   const targets = yield* Effect.forEach(workers, ({ agent }) =>

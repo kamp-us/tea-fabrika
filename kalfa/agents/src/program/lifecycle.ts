@@ -56,6 +56,8 @@ export interface Home {
   readonly root: typeof Process.Id.Type;
   /** The agent's own room, made if it is not there. The reason `unavailable` is an outage, and any other is a refusal. */
   readonly room: (agent: AgentId) => Effect.Effect<string, { readonly reason: string }>;
+  /** Whether an agent may have this process name. It is asked before the join: a name of the project's own never starts. */
+  readonly free: (name: typeof Process.Name.Type) => boolean;
 }
 
 /** Bind a human signer and the stable host program. Always use the same
@@ -67,7 +69,7 @@ export const make = <E, I, R>({
   error,
   program,
   version,
-  home: { caller, root, room: roomOf },
+  home: { caller, root, room: roomOf, free },
 }: {
   readonly signer: Signer<E, R>;
   readonly error: Schema.Codec<E, I>;
@@ -100,6 +102,7 @@ export const make = <E, I, R>({
     const address = nameOf(human, request.name);
     if (Option.isNone(address)) return yield* invalid();
     const name = address.value;
+    if (!free(name)) return yield* new SummonRefused({ reason: "reserved" });
     const args = { ...request, human, agent };
     const change = Change.Joined.make({
       project: project.id,

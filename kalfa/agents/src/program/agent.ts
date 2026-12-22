@@ -27,7 +27,14 @@ export const Started = Schema.TaggedUnion({
 });
 
 export class SummonRefused extends Schema.TaggedError<SummonRefused>()("SummonRefused", {
-  reason: Schema.Literals(["invalid", "occupied", "not_started", "unconfirmed", "conflict"]),
+  reason: Schema.Literals([
+    "invalid",
+    "reserved",
+    "occupied",
+    "not_started",
+    "unconfirmed",
+    "conflict",
+  ]),
 }) {}
 
 const declaration = Program.make("agent", {

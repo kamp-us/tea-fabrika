@@ -322,6 +322,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
           caller: { name: "root", pid: Process.Pid.make(crypto.randomUUID()) },
           root: host!.root,
           room: () => Effect.succeed("team"),
+          free: () => true,
         },
       });
       const starts = yield* Effect.forEach(workers, ({ agent }) =>
