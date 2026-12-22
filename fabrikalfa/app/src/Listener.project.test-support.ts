@@ -146,7 +146,7 @@ export const scene = Effect.fnUntraced(function* (
     const offers: Offer[] = [];
     const asked: Asked[] = [];
     const binds: string[] = [];
-    const checks: boolean[] = [];
+    const checks: Array<boolean | "died"> = [];
     let scripts: ScriptDoor["Service"] | undefined;
     let reader: listener.Reader["Service"] | undefined;
     let trusted: Node.ProjectHost | undefined;
@@ -202,9 +202,10 @@ export const scene = Effect.fnUntraced(function* (
               Context.add(listener.Origin, {
                 ...origin,
                 call: (input) =>
-                  checking
-                    .call(origin.call(input).pipe(Effect.provideService(Checks, true)))
-                    .pipe(Effect.tap((real) => Effect.sync(() => void checks.push(real)))),
+                  checking.call(origin.call(input).pipe(Effect.provideService(Checks, true))).pipe(
+                    Effect.tap((real) => Effect.sync(() => void checks.push(real))),
+                    Effect.tapDefect(() => Effect.sync(() => void checks.push("died"))),
+                  ),
               }),
             );
           }),

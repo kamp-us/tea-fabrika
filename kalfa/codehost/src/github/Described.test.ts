@@ -1,4 +1,4 @@
-// DE1 to DE4 of ticket 3520: what a webhook delivery describes, and what `/github/webhook` exports. Bodies are made up in GitHub's own shape, and DE2's answers come from
+// DE1 to DE5 of ticket 3520: what a webhook delivery describes, and what `/github/webhook` exports. Bodies are made up in GitHub's own shape, and DE2's answers come from
 // `Subject.read` over a fake GitHub that holds the same state the body tells of, so no law reaches real GitHub.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Predicate, Schema } from "effect";
@@ -141,7 +141,7 @@ const pullStates = (world: World): ReadonlyArray<State> => {
     ].map((each): State => ({
       label: `${each._tag} ${each.title} ${each.newest} ${each.description}`,
       delivery: deliver.pullRequest("d", repository, id.number),
-      body: { action: "edited", pull_request: toPull(each) },
+      body: { action: "opened", pull_request: toPull(each) },
       answers: [onePull(toPull(each))],
       tells: Option.some([each._tag, each.title, each.newest]),
     })),
@@ -298,11 +298,18 @@ it.effect.prop(
         ...[pull, review, checkRun, status].map(
           ({ delivery, body }) => [delivery, body, true] as const,
         ),
-        [pull.delivery, { pull_request: { number: world.id.number } }, false],
-        [review.delivery, { review: { state: "approved", user: null } }, false],
+        [pull.delivery, { action: "opened", pull_request: { number: world.id.number } }, false],
+        [
+          review.delivery,
+          { action: "submitted", review: { state: "approved", user: null } },
+          false,
+        ],
         [
           checkRun.delivery,
-          { check_run: runRow(world.head, marker, "completed", "a word GitHub adds later") },
+          {
+            action: "completed",
+            check_run: runRow(world.head, marker, "completed", "a word GitHub adds later"),
+          },
           false,
         ],
         [status.delivery, { context: marker, state: "a word GitHub adds later" }, false],
@@ -322,6 +329,105 @@ it.effect.prop(
           expect(found.shows, `${named}: the sender changes no shows`).toEqual(alone.shows);
         }
       }
+    }),
+  run,
+);
+
+// ---- DE5
+
+/** GitHub's own words for what happened to a pull request, a review and a check run, and which of them change a field the delivery shows. */
+const ACTIONS = {
+  pull_request: {
+    shows: [
+      "opened",
+      "synchronize",
+      "closed",
+      "reopened",
+      "converted_to_draft",
+      "ready_for_review",
+    ],
+    quiet: [
+      "assigned",
+      "unassigned",
+      "labeled",
+      "unlabeled",
+      "locked",
+      "unlocked",
+      "milestoned",
+      "demilestoned",
+      "review_requested",
+      "review_request_removed",
+      "auto_merge_enabled",
+      "auto_merge_disabled",
+      "enqueued",
+      "dequeued",
+    ],
+  },
+  pull_request_review: { shows: ["submitted"], quiet: ["edited", "dismissed"] },
+  check_run: { shows: ["created", "completed"], quiet: ["rerequested", "requested_action"] },
+} as const;
+
+/** What stands beside the action: nothing, or what an edit says it changed. */
+const CHANGES: ReadonlyArray<readonly [changes: Json, title: boolean]> = [
+  [{}, false],
+  [{ changes: null }, false],
+  [{ changes: {} }, false],
+  [{ changes: { body: { from: "a title" } } }, false],
+  [{ changes: { base: { ref: { from: "main" }, title: "x" } } }, false],
+  [{ changes: { title: { from: "old" } } }, true],
+  [{ changes: { body: { from: "old" }, title: { from: "" } } }, true],
+];
+
+// DE5. Plants: ignore the action; take an `edited` that does not name the title.
+it.effect.prop(
+  "DE5 a delivery shows its fields only when its action changed one of them: by each event's own list, and for a pull request's `edited` only when the title is among its changes; with any other action, one GitHub adds later or none it shows nothing, but wakes the same read and names the same account; a status, which has no action, always shows",
+  { world: reviewCheckScene, later: Arbitrary.schema(Schema.String) },
+  ({ world, later }) =>
+    Effect.gen(function* () {
+      const [pull] = pullStates(world);
+      const [review] = reviewStates(world);
+      const [checkRun] = checkStates(world);
+      const status = checkStates(world).find(({ delivery }) => delivery._tag === "status");
+      if (!pull || !review || !checkRun || !status) return yield* Effect.die("states are drawn");
+      const sender = { sender: { login: world.marker, id: 7, type: "User" } };
+      const events: ReadonlyArray<readonly [State, ReadonlySet<string>]> = [
+        [pull, new Set(ACTIONS.pull_request.shows)],
+        [review, new Set(ACTIONS.pull_request_review.shows)],
+        [checkRun, new Set(ACTIONS.check_run.shows)],
+      ];
+      // Each event meets every other event's words too.
+      const words = Object.values(ACTIONS).flatMap(({ shows, quiet }) => [...shows, ...quiet]);
+      const told: ReadonlyArray<Json> = [
+        ...new Set([...words, ...words.map((word) => word.toUpperCase()), later]),
+      ].map((action) => ({ action }));
+      for (const [{ delivery, body }, shows] of events) {
+        const { action: _drawn, ...detail } = body;
+        const whole = yield* described(world.repository, delivery, { ...body, ...sender });
+        expect(whole.shows, `${delivery._tag}: its detail is whole`).toBeDefined();
+        for (const action of [...told, {}, { action: null }, { action: ["opened"] }])
+          for (const [changes, title] of CHANGES) {
+            const found = yield* described(world.repository, delivery, {
+              ...detail,
+              ...sender,
+              ...action,
+              ...changes,
+            });
+            const word = action["action"];
+            const expected =
+              typeof word === "string" &&
+              (shows.has(word) || (delivery._tag === "pull_request" && word === "edited" && title));
+            const { shows: _shows, ...rest } = whole;
+            expect(found, `${delivery._tag} ${JSON.stringify([action, changes])}`).toEqual(
+              expected ? whole : rest,
+            );
+          }
+      }
+      const plain = yield* described(world.repository, status.delivery, status.body);
+      expect(plain.shows, "status").toBeDefined();
+      for (const action of told)
+        expect(
+          yield* described(world.repository, status.delivery, { ...status.body, ...action }),
+        ).toEqual(plain);
     }),
   run,
 );

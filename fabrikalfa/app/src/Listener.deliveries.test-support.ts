@@ -6,12 +6,12 @@ import { realpath } from "node:fs/promises";
 import { RepositoryPath } from "@kalfa/codehost";
 import type * as Listening from "@kalfa/fabrika/listener";
 import { HumanId, type Signer } from "@kalfa/identity";
-import { Revision } from "@kalfa/ledger";
+import { EntryId, Revision } from "@kalfa/ledger";
 import { SendDoor } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Option, Result, Schema, type Scope, Stream } from "effect";
 import { vi } from "vitest";
 
 import { project } from "./CI.test-support.ts";
@@ -100,6 +100,7 @@ export const changing = (local: Lab["local"]) => {
         return told(
           "pull_request_review",
           {
+            action: "submitted",
             pull_request: { number },
             review: { state: "approved", user, commit_id: commit },
           },
@@ -113,6 +114,7 @@ export const changing = (local: Lab["local"]) => {
         return told(
           "pull_request",
           {
+            action: "synchronize",
             number,
             pull_request: {
               number,
@@ -189,41 +191,73 @@ export const readsOf = (app: App, entry: string) =>
   new Set(app.asked.filter(({ read }) => read.step === entry).map(({ token }) => token.id)).size;
 
 /** Where a message GitHub never sent comes from. */
-export const SOURCES = ["flow", "host", "computer"] as const;
+export const SOURCES = ["flow", "host", "client", "computer"] as const;
 export type Source = (typeof SOURCES)[number];
+
+const Failed = Schema.TaggedStruct("failed", { reason: Schema.String });
+/** Why a send was not taken: the error's name, or the reason a member's computer is told. None when it was. */
+const whyNot = (outcome: Result.Result<unknown, { readonly _tag: string }>) =>
+  Result.match(outcome, {
+    onFailure: ({ _tag }) => _tag,
+    onSuccess: (told) => Option.getOrUndefined(Schema.decodeUnknownOption(Failed)(told))?.reason,
+  });
 
 /**
  * The ways to send the listener a delivery GitHub never sent: as the flow that started it, which sends as itself with the receiver's own
- * senders; as the project host itself, whose own sends never carry the receiver's prefix; and from a member's computer over a real loopback
- * link. The host saves the first two for the listener to judge. It refuses the third unsaved: a listener a typed line started is behind its
- * flow. Gives what was saved, if anything.
+ * senders; as the project host itself, whose own sends never carry the receiver's prefix; as a client of the project's Ledger, which may write
+ * a plain inbox entry that is no send at all; and from a member's computer over a real loopback link. The host saves the first three for the
+ * listener to judge, and refuses the last unsaved: a listener a typed line started is behind its flow. Gives how many entries were saved, and
+ * why none was.
  */
 export const forging = Effect.fnUntraced(function* (f: Lab, app: App, { to, target }: Started) {
   const { device, senders, file, door } = f;
   const { gateway } = app.runner;
   if (!device || !gateway) return yield* Effect.die("a member's computer needs the project host");
   const home = yield* Effect.cached(linked(file + "-member", gateway, device));
-  const sends = {
-    flow: (local: Program.DeliveryId, message: Schema.Json) =>
+  const sends: Record<
+    Source,
+    (
+      local: Program.DeliveryId,
+      message: Schema.Json,
+    ) => Effect.Effect<unknown, { readonly _tag: string }, Scope.Scope>
+  > = {
+    flow: (local, message) =>
       app.dispatch(target.owner, {
         to,
         local,
         message,
         metadata: { identity: { _tag: "stamped", senders } },
       }),
-    host: (local: Program.DeliveryId, message: Schema.Json) =>
+    host: (local, message) =>
       app.runner.submit(to, local, message).pipe(Effect.provideService(SendDoor, door)),
-    computer: (local: Program.DeliveryId, message: Schema.Json) =>
+    client: (local, message) =>
+      app.ledger.append(InboxLedger.streamOf(to.name), EntryId.make(local), {
+        type: "message",
+        body: message,
+        metadata: { identity: { _tag: "stamped", senders }, writer: { _tag: "client" } },
+      }),
+    computer: (local, message) =>
       Effect.flatMap(home, ({ submit }) => submit({ to, local, message })),
-  } satisfies Record<Source, unknown>;
+  };
   return Effect.fnUntraced(function* (source: Source, local: string, data: Telling["message"]) {
-    const before = (yield* inboxOf(app, to.name)).map(({ entry }) => entry);
-    const outcome = yield* sends[source](deliveryId(local), { _tag: "delivered", data });
-    // (the listener's own reads are answered through the same inbox)
-    const saved = (yield* inboxOf(app, to.name)).filter(
-      ({ entry, send }) => !before.includes(entry) && send.local === local,
+    // (the listener's own reads are answered through the same inbox, so only entries under this id count)
+    const own = Stream.runCollect(
+      app.ledger.read(InboxLedger.streamOf(to.name), Revision.make(0)),
+    ).pipe(
+      Effect.map(
+        (rows) =>
+          rows.filter((row) =>
+            row.type === "addressed"
+              ? Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body).send.local === local
+              : row.id === local,
+          ).length,
+      ),
     );
-    return { outcome, saved };
+    const before = yield* own;
+    const outcome = yield* Effect.result(
+      sends[source](deliveryId(local), { _tag: "delivered", data }),
+    );
+    return { refused: whyNot(outcome), saved: (yield* own) - before };
   });
 });
 

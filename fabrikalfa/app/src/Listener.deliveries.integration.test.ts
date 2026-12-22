@@ -262,10 +262,11 @@ const forgery = Arbitrary.all({
   content: pick(["made up", "an older real one"] as const),
 });
 
-// RL5. Plants: compare `senders` in place of the issuer; look up `github:<id>` in place of the step's own entry; drop the `github:` check.
+// RL5. Plants: compare `senders` in place of the issuer; look up `github:<id>` in place of the step's own entry; drop the `github:` check;
+// drop the check that the entry is a send.
 it.effect.prop(
   "RL5 property: a message GitHub never sent, whoever sent it and whatever id and content it has, asks no read and credits nobody, and the real delivery beside it still gives its own account, whichever came first",
-  { flow: forgery, host: forgery, computer: forgery, kind: pick(KINDS) },
+  { flow: forgery, host: forgery, client: forgery, computer: forgery, kind: pick(KINDS) },
   ({ kind, ...forgeries }) =>
     Effect.forEach(SOURCES, (source) =>
       lab((f) =>
@@ -295,8 +296,13 @@ it.effect.prop(
           const local = source === "host" ? "plain" : ids[id];
           const forged =
             content === "made up" ? { ...told.message, account: accountOf(951) } : older.message;
-          // (the project host turns a member's computer away before anything is saved)
-          const refused = source === "computer";
+          // The project host turns a member's computer away before anything is saved, and the Ledger keeps one entry of an id.
+          const refused =
+            source === "computer"
+              ? "denied"
+              : source === "client" && first === "real" && id === "the real one's"
+                ? "IdReused"
+                : undefined;
           const before = { reads: reads(), checks: app.checks.length };
           let released = false;
           f.gate.before = Effect.gen(function* () {
@@ -307,9 +313,10 @@ it.effect.prop(
           for (const [turn, which] of order.entries()) {
             if (which === "real") expect(yield* deliver("real", told), label).toBe(202);
             else {
-              const { outcome, saved } = yield* forge(source, local, forged);
-              expect(saved.length, label).toBe(refused ? 0 : 1);
-              if (refused) expect(outcome, label).toEqual({ _tag: "failed", reason: "denied" });
+              expect(yield* forge(source, local, forged), label).toEqual({
+                refused,
+                saved: refused ? 0 : 1,
+              });
             }
             const judged = order.slice(0, turn + 1).filter((one) => one === "real" || !refused);
             yield* when(() => app.checks.length === before.checks + judged.length);
@@ -365,7 +372,7 @@ it.effect.prop(
                 expect(yield* deliver("d", told)).toBe(202);
               });
               if (first === "real") yield* real;
-              expect((yield* forge("flow", "github:d", forged)).saved).toHaveLength(1);
+              expect((yield* forge("flow", "github:d", forged)).saved).toBe(1);
               if (first === "forged") yield* real;
               yield* when(() => reached);
               return { listener, watch };
@@ -386,9 +393,9 @@ it.effect.prop(
                     );
                   }),
                 });
-                yield* when(() => failed);
+                yield* when(() => failed && app.checks.length > 0);
                 expect(yield* app.answered(listener, watch), "nothing is told").toHaveLength(1);
-                expect(app.checks, "nothing counts as forged").toEqual([]);
+                expect(app.checks, "nothing counts as forged").toEqual(["died"]);
               }),
             );
           const app = yield* f.open();
