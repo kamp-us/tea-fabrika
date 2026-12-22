@@ -14,17 +14,14 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
-import type { Sender } from "@kalfa/identity";
-import * as Identity from "@kalfa/identity/ledger";
-import { Ledger, LedgerMiddleware } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, SendDoor, Tree } from "@kalfa/os";
+import { BranchHosts, ChangeHosts, type ControlAuthority, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
+import { Context, type Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 
 import { installChanges } from "./Changes.ts";
@@ -47,6 +44,12 @@ export const gitSettings = Schema.decodeUnknownSync(GitSettings.Settings)({
   },
   committer: { name: "local host", email: "host@local.invalid" },
 });
+
+// Every member may pause and resume here. No law of this file is about who may.
+const authority: ControlAuthority = {
+  verify: () => Result.fail("denied"),
+  policy: () => ({ project: "allow" }),
+};
 
 // The reviewed program itself, under a fixed version, so every process of one law installs the same one.
 const version = ProgramVersion.make("c".repeat(64));
@@ -136,29 +139,6 @@ export const changeHost = Effect.fnUntraced(function* (
   return { context, changesOf, historyOf };
 });
 
-class Writer extends LedgerMiddleware.Service<Writer>()("test/Writer", { slot: "writer" }) {}
-/**
- * Stands in for the runner's own Ledger, which `ProjectHost` does not hand out yet: the raw Ledger with the two
- * stamps the runner puts on what it writes.
- */
-const runnerOf = Effect.fnUntraced(function* (ledger: Ledger["Service"], sender: Sender) {
-  const stamps = Layer.merge(
-    LedgerMiddleware.layer(
-      Writer,
-      Effect.succeed(() => Option.some({ _tag: "runner" })),
-    ),
-    Identity.stamp.pipe(
-      Layer.provide(Layer.succeed(Identity.Senders, Effect.succeed([sender] as const))),
-    ),
-  );
-  const built = yield* Layer.build(
-    LedgerMiddleware.wrap(Writer, Identity.Stamp).pipe(
-      Layer.provide(Layer.merge(stamps, Layer.succeed(Ledger, ledger))),
-    ),
-  );
-  return Context.get(built, Ledger);
-});
-
 export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner: Process.Id });
 /** One use of the publish tool as the program hands it over, with the host's own binding for its process. A law that asks for these has
  * each use handed over twice. */
@@ -203,14 +183,18 @@ export const prepare = Effect.fnUntraced(function* (
     const door = SendDoor.bound(project, place, senders);
     let trusted: Node.ProjectHost | undefined;
     const runner = yield* Node.openWith(
-      { file, computer, programs: [program], versions: new Map([[program, version]]), senders },
+      {
+        file,
+        computer,
+        programs: [program],
+        versions: new Map([[program, version]]),
+        senders,
+        authority,
+      },
       (host) => {
         trusted = host;
         return Effect.gen(function* () {
-          const provided = yield* selected.services({
-            ...host,
-            runner: yield* runnerOf(host.ledger, sender),
-          });
+          const provided = yield* selected.services(host);
           const real = Context.get(provided, changerequest.Publish);
           return Context.add(provided, changerequest.Publish, {
             ...real,
@@ -291,7 +275,19 @@ export const prepare = Effect.fnUntraced(function* (
       runner
         .submit(to, Program.DeliveryId.make(id), message)
         .pipe(Effect.provideService(SendDoor, door));
-    return { events, start, submit };
+    /** Pauses or resumes the process a `start` gave this alias. */
+    const control = (
+      action: "pause" | "resume",
+      alias: string,
+      to: Parameters<typeof runner.submit>[0],
+    ) =>
+      runner.control(`${action} @${alias}`, "prompt", {
+        _tag: action,
+        name: Process.Name.make(alias),
+        to,
+        local: Program.DeliveryId.make(crypto.randomUUID()),
+      });
+    return { events, start, submit, control, ledger };
   });
   return { open, ...people };
 });

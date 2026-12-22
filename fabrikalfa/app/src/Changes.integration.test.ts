@@ -11,6 +11,7 @@ import * as Git from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import { Repository } from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
+import { EntryId } from "@kalfa/ledger";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
@@ -43,7 +44,7 @@ import {
   repository,
   write,
 } from "./Changes.test-support.ts";
-import { database } from "./CI.test-support.ts";
+import { database, read } from "./CI.test-support.ts";
 
 const seeder = new Commit.Signature({
   name: "seed",
@@ -80,7 +81,19 @@ const scene = Effect.gen(function* () {
   let refusals = 0;
   let writes = 0;
   let held = 0;
-  let gate: Deferred.Deferred<void> | undefined;
+  let gate:
+    | {
+        readonly what: "read" | "commit";
+        readonly from: number;
+        readonly open: Deferred.Deferred<void>;
+      }
+    | undefined;
+  const wait = (what: Down) =>
+    Effect.suspend(() => {
+      if (gate?.what !== what || writes < gate.from - 1) return Effect.void;
+      held++;
+      return Deferred.await(gate.open);
+    });
   const meet = (what: Down) =>
     Effect.suspend(() => {
       if (down !== what) return Effect.void;
@@ -88,14 +101,10 @@ const scene = Effect.gen(function* () {
       return Effect.fail(unavailable);
     });
   const host = yield* changeHost(git, fromNodeSqlite(yield* database(":memory:")), {
-    read: Effect.suspend(() => {
-      if (!gate) return meet("read");
-      held++;
-      return Deferred.await(gate);
-    }),
+    read: Effect.andThen(wait("read"), meet("read")),
     write: (what, effect) =>
       Effect.andThen(
-        meet(what),
+        Effect.andThen(wait(what), meet(what)),
         Effect.suspend(() => {
           writes++;
           return effect;
@@ -113,13 +122,13 @@ const scene = Effect.gen(function* () {
       down = what;
       refusals = 0;
     },
-    /** Every read of a branch waits from now on, and `held` counts them, until `release`. */
-    hold: Effect.gen(function* () {
-      gate = yield* Deferred.make<void>();
+    /** Every host call of this kind waits from now on, once `from - 1` writes were made, and `held` counts them, until `release`. */
+    hold: Effect.fnUntraced(function* (what: "read" | "commit", from = 1) {
+      gate = { what, from, open: yield* Deferred.make<void>() };
     }),
     held: () => held,
     release: Effect.suspend(() => {
-      const open = gate ?? Deferred.makeUnsafe<void>();
+      const open = gate?.open ?? Deferred.makeUnsafe<void>();
       gate = undefined;
       return Deferred.succeed(open, undefined);
     }),
@@ -301,6 +310,110 @@ it.effect.prop(
   depth,
 );
 
+for (const at of ["first commit", "later commit", "open"] as const)
+  it.effect.prop(
+    `A1 a publish that meets a pause sends nothing more until resume, then ends once (${at})`,
+    {
+      first: chain,
+      job: Arbitrary.schema(word),
+      reopens: Arbitrary.schema(Schema.Boolean),
+    },
+    ({ first, job, reopens }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const branch = "fabrikalfa/" + job;
+        const asker = { job, turn: "turn" };
+        const proposed = commitsOf("first", [["a"], ...first]);
+        // The pause comes during the call before, so it is this one that meets it.
+        const sent = { "first commit": 0, "later commit": 1, open: proposed.length }[at];
+        const still = Effect.gen(function* () {
+          yield* Effect.sleep(Duration.times(poll, 8));
+          expect(f.writes()).toBe(sent);
+          expect(yield* f.changesOf(branch)).toEqual([]);
+        });
+        const { to, target } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.open("caller");
+            const process = yield* app.start("one", branch);
+            yield* sent ? f.hold("commit", sent) : f.hold("read");
+            const data = {
+              ...asker,
+              base: f.root,
+              title: "title",
+              description: "",
+              commits: proposed,
+            };
+            const answer = yield* app.submit(process.to, "d1", { _tag: "propose", data });
+            expect(answer._tag).toBe("accepted");
+            yield* Effect.repeat(Effect.sleep("5 millis"), { until: () => f.held() > 0 });
+            expect((yield* app.control("pause", "one", process.to))._tag).toBe("accepted");
+            yield* f.release;
+            yield* still;
+            if (!reopens) {
+              expect((yield* app.control("resume", "one", process.to))._tag).toBe("accepted");
+              yield* app.events(process.target, 1);
+            }
+            return process;
+          }),
+        );
+        const app = yield* f.open("caller");
+        if (reopens) {
+          yield* still;
+          expect((yield* app.control("resume", "one", to))._tag).toBe("accepted");
+        }
+        const events = yield* app.events(target, 1);
+        const made = yield* f.historyOf(branch, f.root);
+        expect(made.map(({ message }) => message)).toEqual(messages(proposed));
+        expect(f.writes()).toBe(proposed.length + 1);
+        const changes = yield* f.changesOf(branch);
+        expect(changes).toHaveLength(1);
+        expect(events.map(({ event }) => event)).toEqual([
+          {
+            _tag: "event",
+            name: "pushed",
+            data: {
+              repository,
+              change: changes[0]!.number,
+              patchSet: 1,
+              commit: made.at(-1)!.id,
+              ...asker,
+              request: "d1",
+              account,
+            },
+          },
+        ]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
+
+it.effect.prop(
+  "A1 the Ledger an installer holds saves no row of the runner's",
+  {
+    stream: Arbitrary.schema(
+      Schema.Literals(["os/branch-writes", "os/branch-dispatches", "os/branch-outcomes"]),
+    ),
+    type: Arbitrary.schema(word),
+    body: Arbitrary.schema(Schema.Json),
+  },
+  ({ stream, type, body }) =>
+    Effect.gen(function* () {
+      const { ledger } = yield* (yield* scene).open("caller");
+      const id = EntryId.make(crypto.randomUUID());
+      const answer = yield* Effect.flip(ledger.append(stream, id, { type, body }));
+      expect(answer._tag).toBe("AdmissionRefused");
+      expect(yield* read(ledger, stream)).toEqual([]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
 it.effect.prop(
   "A2 only the answer to a process's own request settles it: a copy for another request or process changes nothing",
   { first: chain, second: chain, job: Arbitrary.schema(word), patchSet: Schema.Natural },
@@ -321,7 +434,7 @@ it.effect.prop(
           };
         }),
       );
-      yield* f.hold;
+      yield* f.hold("read");
       for (const [n, { to, asker, commits }] of sites.entries()) {
         const data = { ...asker, base: f.root, title: "title", description: "", commits };
         expect((yield* app.submit(to, "ask" + n, { _tag: "propose", data }))._tag).toBe("accepted");
