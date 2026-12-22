@@ -30,7 +30,8 @@ const declaration = Program.make("counter", {
   needs: [{ service: Reads, contract }],
 });
 
-// Written out in full: a type derived from the program under test would go wrong along with it.
+// `Counter` and `Started` are written out in full: a type derived from the program under test would go wrong along with
+// it. The type of a program does not compare its services, so the stream it starts holds those.
 type Counter = Program.Program<
   "counter",
   { readonly initial: number },
@@ -42,6 +43,10 @@ type Counter = Program.Program<
   Program.HasInit<StartRefused | Program.InvalidProgram>
 >;
 type Bound = Result.Result<Counter, Program.InvalidProgram>;
+type Started = Result.Result<
+  Stream.Stream<{ readonly total: number }, StartRefused | Program.InvalidProgram, Journal | Reads>,
+  Program.InvalidProgram
+>;
 
 /** Each callback logs its name when it is called, so a call whose Effect never runs shows up too. */
 const separate = (log: Array<string>) =>
@@ -74,11 +79,17 @@ const separate = (log: Array<string>) =>
 
 const int = Schema.Int.check(Schema.isBetween({ minimum: -50, maximum: 50 }));
 
-it("C1, C2, C3 type: a separate setup, an inline one and one with the caller's own data bind to one exact type", () => {
+it("C1, C2, C3 type: a separate setup, an inline one and one with the caller's own data bind to one exact type and start one exact stream", () => {
+  const messages = Stream.make({ _tag: "clear", data: {} } as const);
   const handlers = separate([]);
-  const plain = Program.implement(declaration, handlers);
-  expectTypeOf(Program.bind({ declaration, implementation: plain })).toEqualTypeOf<Bound>();
-  const inline = Program.implement(declaration, {
+  const plain = Program.bind({
+    declaration,
+    implementation: Program.implement(declaration, handlers),
+  });
+  expectTypeOf(plain).toEqualTypeOf<Bound>();
+  const plainStarted = Result.map(plain, (counter) => messages.pipe(counter({ initial: 0 })));
+  expectTypeOf(plainStarted).toEqualTypeOf<Started>();
+  const inlineSetup = Program.implement(declaration, {
     init: ({ args }) =>
       args.initial === 100 ? Effect.fail(new StartRefused()) : Total.set(args.initial),
     inputs: {
@@ -88,10 +99,18 @@ it("C1, C2, C3 type: a separate setup, an inline one and one with the caller's o
     },
     outputs: () => Effect.map(Total, (total) => ({ total })),
   });
-  expectTypeOf(Program.bind({ declaration, implementation: inline })).toEqualTypeOf<Bound>();
+  const inline = Program.bind({ declaration, implementation: inlineSetup });
+  expectTypeOf(inline).toEqualTypeOf<Bound>();
+  const inlineStarted = Result.map(inline, (counter) => messages.pipe(counter({ initial: 0 })));
+  expectTypeOf(inlineStarted).toEqualTypeOf<Started>();
   const setup = { ...handlers, states: ["idle", "busy"] };
-  const labeled = Program.implement(declaration, setup);
-  expectTypeOf(Program.bind({ declaration, implementation: labeled })).toEqualTypeOf<Bound>();
+  const labeled = Program.bind({
+    declaration,
+    implementation: Program.implement(declaration, setup),
+  });
+  expectTypeOf(labeled).toEqualTypeOf<Bound>();
+  const labeledStarted = Result.map(labeled, (counter) => messages.pipe(counter({ initial: 0 })));
+  expectTypeOf(labeledStarted).toEqualTypeOf<Started>();
 });
 
 it.effect.prop(
