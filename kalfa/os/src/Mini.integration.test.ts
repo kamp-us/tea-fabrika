@@ -165,10 +165,20 @@ const scenario = (lostLaptop: boolean) => async () => {
       await projectHost.ask("", "ready");
       for (const home of [a, b]) await transfer(mini, home, "connection");
       const right = run(b, "up connection.json");
-      await right.ask("", "ready");
-      await right.stop();
       const left = run(a, "up connection.json");
-      await left.ask("", "ready");
+      await Promise.all([right.ask("", "ready"), left.ask("", "ready")]);
+      await right.ask("export", "saved");
+      await right.stop();
+      await left.ask("export", "saved");
+      await transfer(a, mini, "a");
+      await transfer(b, mini, "b");
+      await projectHost.ask("pair a.json b.json", "saved");
+      await transfer(mini, a, "for-a");
+      await left.ask("peer for-a.json", "saved");
+      // A call waits for the laptop that is off.
+      await left.ask("send r1 lost", "waiting");
+      await left.ask("sync", "synced");
+      await left.ask("status r1", "waiting");
       const list = async () => {
         const { say = [] } = await left.ask("computers", "computers");
         return say.map((row) => row.replaceAll(/\d+ \p{L}+ \d{4}/gu, "DAY"));
@@ -181,6 +191,12 @@ const scenario = (lostLaptop: boolean) => async () => {
       ]);
       expect(await list()).toEqual([own, "2 · b · added DAY"]);
       expect((await left.ask("remove 2 yes", "removed")).say).toEqual(["Computer 2 is removed."]);
+      // That call ends, and so does a new one. A itself stays connected.
+      await left.ask("sync", "synced");
+      await left.ask("status r1", "refused");
+      await left.ask("send r2 lost", "waiting");
+      await left.ask("sync", "synced");
+      await left.ask("status r2", "refused");
       await step(b, "up connection.json", false);
       await projectHost.stop();
       projectHost = run(mini, "project serve");
@@ -191,7 +207,7 @@ const scenario = (lostLaptop: boolean) => async () => {
         "Computer 2 was already removed.",
       ]);
       await step(b, "up", false);
-      await left.ask("edit r1 mine", "accepted");
+      await left.ask("edit r3 mine", "accepted");
       await left.ask("sync", "synced");
       await left.stop();
       await projectHost.stop();

@@ -965,6 +965,137 @@ it.effect.prop(
   depth,
 );
 
+// The same worker the installed terminal runs, with a count of the times it dialed.
+it.effect.prop(
+  "R10 a saved call to a removed computer is refused, the next one goes out once, and only the sender's own removal ends its connection",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, left, right, last, project, third, host, send, status, accepted, mail } =
+        yield* network(draw);
+      const input = JSON.stringify({
+        version: 1,
+        name: "room",
+        project: f.project,
+        address: "wss://mini.local:4000/",
+        ca: yield* authority(),
+      });
+      let dials = 0;
+      let syncs = 0;
+      const counted: typeof host = {
+        ...host,
+        exchange: (binding, op) => {
+          if (op._tag === "receive") syncs++;
+          return host.exchange(binding, op);
+        },
+      };
+      const retry = { initial: Duration.millis(10), maximum: Duration.millis(20) };
+      const online = Effect.forkScoped(
+        run(
+          a.home,
+          input,
+          () => {
+            dials++;
+            return wire(counted);
+          },
+          () => Effect.void,
+          retry,
+          undefined,
+          A,
+        ),
+      );
+      const removed = Change.Revoked.make({ project: f.project, key: right.sender.key });
+      yield* f.submit(removed, f.device);
+      for (const round of [1, 2]) {
+        // Both are saved while the sender is off, and the one nobody can take comes first.
+        const [never, works] = [delivery("never" + round), delivery("works" + round)];
+        yield* send(A, last, third.to, never);
+        yield* send(A, project, third.to, works);
+        const order = [...(yield* routed(a.ledger).pending("outgoing")).values()];
+        expect(order.filter((item) => !item.decision).map((item) => item.call.send.local)).toEqual([
+          never,
+          works,
+        ]);
+        const worker = yield* online;
+        const turns = (done: Effect.Effect<boolean, unknown>) =>
+          Effect.repeat(Effect.andThen(TestClock.adjust("10 millis"), Effect.orDie(done)), {
+            until: (value) => value,
+          }).pipe(Effect.raceFirst(Fiber.join(worker)));
+        const answers = read(a.ledger, "os/answers");
+        yield* turns(Effect.map(answers, (rows) => rows.length === round * 2));
+        expect(yield* status(A, never)).toEqual({
+          _tag: "decided",
+          decision: { _tag: "refused", reason: "denied" },
+        });
+        yield* accepted(A, works);
+        // It goes on through more turns of its own sync, and sends nothing again.
+        const synced = syncs;
+        yield* turns(Effect.sync(() => syncs >= synced + 3));
+        expect(worker.pollUnsafe()).toBeUndefined();
+        expect(dials).toBe(round);
+        expect(yield* mail(f.ledger)).toHaveLength(round);
+        expect(yield* read(a.ledger, "os/answers")).toHaveLength(round * 2);
+        if (round === 1) yield* Fiber.interrupt(worker);
+        else {
+          yield* f.submit(
+            Change.Revoked.make({ project: f.project, key: left.sender.key }),
+            f.other,
+          );
+          const failure = yield* Effect.flip(Fiber.join(worker)).pipe(
+            Effect.raceFirst(Effect.forever(TestClock.adjust("10 millis"))),
+          );
+          expect(failure.reason).toBe("access");
+          expect(dials).toBe(round);
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R11 a sender removed at any moment while its call is taken in leaves the receiver connected, and only the receiver's own removal ends it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const moment of ["before receive", "before complete", "after complete"]) {
+        const { f, A, B, a, b, left, right, last, project, third, two, open, send, ...n } =
+          yield* network(draw);
+        const x = yield* open(a);
+        const y = yield* open(b);
+        yield* send(A, last, two.to);
+        yield* A.sync(x);
+        const revoke = f
+          .submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other)
+          .pipe(Effect.orDie);
+        const [when, tag] = moment.split(" ");
+        const link: typeof y = {
+          ...y,
+          exchange: (op) => {
+            if (op._tag !== tag) return y.exchange(op);
+            return when === "before"
+              ? Effect.andThen(revoke, y.exchange(op))
+              : Effect.tap(y.exchange(op), () => revoke);
+          },
+        };
+        expect(yield* outcome(B.sync(link)), moment).toBe("sent");
+        expect(yield* n.mail(b.ledger)).toHaveLength(moment === "before receive" ? 0 : 1);
+        expect(yield* read(f.ledger, "os/completed")).toHaveLength(
+          moment === "after complete" ? 1 : 0,
+        );
+        // The receiver still sends, on the same connection and with nothing in between.
+        yield* send(B, project, third.to);
+        expect(yield* outcome(B.sync(y)), moment).toBe("sent");
+        yield* n.accepted(B);
+        yield* f.submit(
+          Change.Revoked.make({ project: f.project, key: right.sender.key }),
+          f.device,
+        );
+        expect(yield* outcome(B.sync(y)), moment).toBe("access");
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it("type: sending requires a door and serving requires a scope", () => {
   type Calls = ReturnType<typeof routing>;
   expectTypeOf<Effect.Services<ReturnType<Calls["send"]>>>().toEqualTypeOf<SendDoor>();
