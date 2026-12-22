@@ -145,7 +145,7 @@ interface Entry {
   readonly owner: string;
   readonly children: Entry[];
   final?: boolean;
-  /** One of its own steps ended it. */
+  /** One of its own steps ended it, or ended the script it belongs to. */
   ending?: boolean;
   closed: boolean;
   released: boolean;
@@ -208,10 +208,6 @@ export interface Saved {
   readonly args: unknown;
   readonly owner: string;
   readonly first: number | undefined;
-  /** Its last life that was ready, when no end of it is saved. */
-  readonly live?: Pid;
-  /** Its last life, when that one crashed and the next was not ready yet. */
-  readonly owed?: Pid;
   readonly held: boolean;
   readonly remaining?: Remaining;
   readonly selected?: boolean;
@@ -929,6 +925,7 @@ export const makeRegistry = (
                   )
                     return false;
                   if (entry.final) member.final = true;
+                  if (entry.ending) member.ending = true;
                   yield* ask(member, pid);
                   return true;
                 }),
@@ -997,16 +994,21 @@ export const makeRegistry = (
               (pid === undefined || entry.sent !== pid)
                 ? last
                 : undefined;
-            // Ended by its own step before it was ready again. No life of this opening is saved, so its last one says how it ended.
-            const boot = entry.ending && !ready && !waited;
-            const { live, owed } = saved?.registration ?? {};
+            // Ended by its own step before this registry knew it to be ready. Its facts name the life that ends, which may be an earlier one.
+            const fate =
+              entry.ending && !ready && !waited && registrations
+                ? (yield* registrations.life(registration).pipe(
+                    // The end goes on without it, as it does when it cannot save its reason.
+                    Effect.catchCause((cause) => Effect.as(ErrorReporter.report(cause), undefined)),
+                  ))?.fate
+                : undefined;
             if (reason._tag === "taken_over") yield* tellTakenOver(pid);
             else if (waited && entry.sent === waited.last)
               // The crash was not saved yet, so this end tells it.
               yield* tellEnd(waited.last, waited.reason);
-            else if (boot && live !== undefined)
+            else if (fate?._tag === "live")
               yield* facts
-                .exited(child.name, { _tag: "exited", pid: live, reason })
+                .exited(child.name, { _tag: "exited", pid: fate.pid, reason })
                 .pipe(Effect.catchCause(ErrorReporter.report));
             else yield* tellEnd(pid, reason);
             yield* locked(
@@ -1033,8 +1035,8 @@ export const makeRegistry = (
                 yield* tellDecided({ _tag: "ended", pid: entry.life.last });
               } else if ((entry.final || entry.ending) && waited && !entry.exhausted) {
                 yield* tellDecided({ _tag: "ended", pid: waited.last });
-              } else if (boot && owed !== undefined) {
-                yield* tellDecided({ _tag: "ended", pid: owed });
+              } else if (fate?._tag === "owed") {
+                yield* tellDecided({ _tag: "ended", pid: fate.last });
               }
               yield* endChildren(pid);
               if (registrations !== undefined) {
@@ -1309,7 +1311,8 @@ export const makeRegistry = (
         Effect.gen(function* () {
           const owner = Array.from(table.values()).find((one) => one.start.id === entry.owner);
           if (!owner || owner.closed || owner.resume) return;
-          if (registrations && (yield* Effect.orDie(registrations.ending(owner.start)))) return;
+          const life = registrations && (yield* Effect.orDie(registrations.life(owner.start)));
+          if (life?.closing || life?.stopping) return;
           owner.ending = true;
           yield* endNow(owner, reason);
         }),

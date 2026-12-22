@@ -98,6 +98,7 @@ A host can bind a service to one running process and save which one a call was s
   host ends the job. It never sends the request to a replacement.
 - **A refusal is not yours to handle.** When the sender may not make a call, the host refuses the whole step. A catch or a
   retry around the call does not see it. The step closes, keeps none of its writes, and the process takes its next input.
+  One limit: work that waits, in a region that cannot be interrupted, for something only a refused child would do never closes.
 
 ## Install
 

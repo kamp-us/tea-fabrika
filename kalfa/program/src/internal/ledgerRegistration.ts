@@ -154,10 +154,9 @@ export const registrations = (
       answer.id === id
     );
   }),
-  ending: ({ process, id }) =>
-    Effect.map(
-      readFacts(ledger, process),
-      ({ holder, life }) => holder?.id !== id || life.closing || life.stopping !== undefined,
+  life: ({ process, id }) =>
+    Effect.map(readFacts(ledger, process), ({ life }) =>
+      life.holder?.id === id ? life : undefined,
     ),
   close: ({ process, id }) => confirm(ledger, { _tag: "closing", process, id }).pipe(Effect.asVoid),
   finish: Effect.fnUntraced(function* (start, failed) {

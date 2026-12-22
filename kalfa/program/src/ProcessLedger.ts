@@ -398,6 +398,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.holdOnExhaustion,
       options.installation,
       options.guard?.endedBy,
+      options.guard !== undefined,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(

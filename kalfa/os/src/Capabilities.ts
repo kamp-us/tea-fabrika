@@ -172,8 +172,10 @@ function look(tx: Transaction, host: CallHost, request: Request, now: number, wa
   if (!start) return { _tag: "over" };
   const found = chosenFor(tx, host, start, request.service);
   if (found === "own") return { _tag: "own" };
+  // The guard reads every owner above this step, so ask it only while they are there.
+  if (found === "over" || over(tx, start)) return { _tag: "over" };
   const held = host.guard.held(tx, job);
-  if (held === false || found === "over" || over(tx, start)) return { _tag: "over" };
+  if (held === false) return { _tag: "over" };
   if (held !== undefined) return { _tag: "held", wake: wake(host.ledger, held) };
   if (found === "unread") return { _tag: "ends", reason: BindingRefused };
   const history = historyOf(tx, request.stream);
