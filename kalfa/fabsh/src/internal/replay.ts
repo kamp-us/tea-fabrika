@@ -276,7 +276,7 @@ export interface Owed {
 }
 
 // The most lines read and counts copied. It takes about a second to use up, however long, wide or deep the job is. The landing
-// script needs 13,000 of it. It counts work and not time, and is no setting: a script must pass or fail alike on every computer.
+// script needs about 21,000. It counts work and not time, and is no setting: a script must pass or fail alike on every computer.
 const most = 10_000_000;
 // Keeping a count takes memory too, so it costs more than reading one.
 const keeping = 4;
