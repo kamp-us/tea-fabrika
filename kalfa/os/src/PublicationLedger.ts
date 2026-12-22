@@ -3,8 +3,9 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { TreeId } from "@kalfa/git/Tree";
 import { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
+import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
@@ -102,6 +103,42 @@ const published = (tx: Transaction) =>
     for (const entry of yield* rows(tx, stream))
       if (isTag(entry.type)) found.push(yield* decode(entry.body));
     return found;
+  });
+
+type View = Pick<Transaction, "read" | "head">;
+const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
+
+/**
+ * Each publish of a change that ended as pushed, oldest first: the job its request names, the process that sent that request, and where
+ * it was accepted. `job` is only the sender's word. `issuer` is the project's own record.
+ */
+export const pushedTo = (
+  view: View,
+  at: Pick<Place, "project" | "repository"> & {
+    readonly change: typeof ChangeRequest.ChangeNumber.Type;
+  },
+) =>
+  Result.gen(function* () {
+    const entries = yield* rows(view, stream);
+    const asked = new Map<string, { readonly row: Asked; readonly position: Position }>();
+    const pushed: { job: string; issuer: typeof Process.Id.Type; position: Position }[] = [];
+    for (const { type, body, position } of entries) {
+      if (type !== "asked" && type !== "answered") continue;
+      const row = yield* decode(body);
+      if (row.project !== at.project || row.repository !== at.repository) continue;
+      const key = JSON.stringify([row.name, row.id, "request" in row ? row.request : ""]);
+      if (Row.guards.asked(row)) asked.set(key, { row, position });
+      if (!Row.guards.answered(row) || !Answer.guards.pushed(row.answer)) continue;
+      const from = asked.get(key);
+      if (row.answer.change !== at.change || !from) continue;
+      const inbox = yield* rows(view, InboxLedger.streamOf(row.name));
+      const sent = inbox.find(({ id }) => id === row.request);
+      if (!sent) continue;
+      const mail = yield* readMail(sent.body);
+      if (mail.to.id !== row.id) continue;
+      pushed.push({ job: from.row.job, issuer: mail.send.issuer, position: from.position });
+    }
+    return pushed.toSorted((a, b) => a.position - b.position);
   });
 
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */

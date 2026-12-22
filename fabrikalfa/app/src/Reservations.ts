@@ -1,7 +1,7 @@
 import { brief, Positive } from "@kalfa/fabrika/tickets/read_ticket";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, type LedgerAdmission, type Transaction } from "@kalfa/ledger";
-import { waitingOnPause } from "@kalfa/os";
+import { Script, waitingOnPause } from "@kalfa/os";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Equal, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -15,6 +15,7 @@ import {
   strict,
   TicketFailure,
   unavailable,
+  type View,
 } from "./TicketHistory.ts";
 
 const Key = Schema.Struct({ project: ProjectId, ticket: Positive, work: Schema.NonEmptyString });
@@ -47,7 +48,7 @@ const refuse = () =>
 // A closing or released registration can hide its last life. Read that life under the original
 // id, stopping before any subsequent owner of the name. Only an observed end can free work.
 const processAt = (
-  tx: Transaction,
+  tx: View,
   name: typeof Process.Name.Type,
   id: typeof Process.Id.Type,
   at: number,
@@ -100,7 +101,7 @@ const processAt = (
   });
 
 export const ownerOf = (
-  tx: Transaction,
+  tx: View,
   origin: Checked,
   job: typeof Job.Type,
   value: typeof brief.Type,
@@ -165,11 +166,11 @@ export const writable = (tx: Transaction, origin: Checked, name: typeof Process.
   return after === undefined ? Result.void : Result.fail(unavailable());
 };
 
-const free = (tx: Transaction, slot: Slot, at: number) =>
+const free = (tx: View, slot: Slot, at: number) =>
   Result.map(processAt(tx, slot.name, slot.holder, at), (state) => state.ended);
 const releaseId = (revision: number) => EntryId.make("release:" + revision);
 
-function fold(tx: Transaction, project: ProjectId) {
+function fold(tx: View, project: ProjectId) {
   const slots = new Map<string, Slot>();
   const versions = new Map<string, number>();
   const receipts = new Map<EntryId, typeof Saved.cases.take.Type>();
@@ -230,6 +231,43 @@ function fold(tx: Transaction, project: ProjectId) {
     return { decide, receipts, releasable, slots };
   });
 }
+
+/** The ticket work one job held, as each of its accepted takes saved it, oldest first. */
+export const heldBy = (view: View, project: ProjectId, job: string, work: string) =>
+  Result.gen(function* () {
+    // The fold checks every row, so what is read below is what the rule decided.
+    const { receipts } = yield* fold(view, project);
+    return (yield* entriesOf(view, stream(project))).flatMap(({ id, position }) => {
+      const take = receipts.get(id);
+      return take?.decision === "held" && take.job.id === job && take.work === work
+        ? [{ brief: take.brief, position }]
+        : [];
+    });
+  });
+
+const Child = Schema.Struct({ id: Process.Id, parent: Schema.Struct({ id: Process.Id }) });
+const readChild = Schema.decodeUnknownResult(Child);
+
+/** Whether a process is the job itself or a step inside it, at any depth. A script names its steps in order, with no gap. */
+export const isWithin = (view: View, job: typeof Process.Id.Type, id: typeof Process.Id.Type) =>
+  Result.gen(function* () {
+    const all = new Set([job]);
+    for (const owner of all) {
+      for (let slot = 0; ; slot++) {
+        const entries = yield* entriesOf(
+          view,
+          ProcessLedger.streamOf(Script.childName(owner, slot)),
+        );
+        if (!entries.length) break;
+        for (const { type, body } of entries) {
+          if (type !== "starting") continue;
+          const step = yield* Result.mapError(readChild(body), unavailable);
+          if (step.parent.id === owner) all.add(step.id);
+        }
+      }
+    }
+    return all.has(id);
+  });
 
 type Append = (
   tx: Transaction,
