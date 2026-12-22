@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { AgentName, Sender } from "@kalfa/identity";
+import { Ledger, TooBig } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Duration, Effect, Schema } from "effect";
+import { Duration, Effect, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { AgentsUnavailable } from "./ledger.ts";
@@ -304,9 +305,15 @@ for (const end of ["a crash", "a closed connection"] as const) {
         const reference = yield* w.send();
         const wire = yield* w.next;
         const expected = rule(draw.said, unit);
-        for (const { units, currency } of draw.said) w.spend(wire, units * unit, currency);
-        if (draw.said.length) yield* w.landed("spending");
-        yield* rest;
+        let rows = 0;
+        for (const [i, { units, currency }] of draw.said.entries()) {
+          w.spend(wire, units * unit, currency);
+          // Each total that says something new is a row of its own.
+          const [was, now] = [i, i + 1].map((n) =>
+            JSON.stringify(rule(draw.said.slice(0, n), unit)),
+          );
+          if (was !== now) yield* w.landed("spending", ++rows);
+        }
         // A saved amount is no ending, so nothing is told while the turn runs.
         expect(w.paid.reports).toEqual([]);
         if (end === "a crash") {
@@ -327,6 +334,72 @@ for (const end of ["a crash", "a closed connection"] as const) {
     runs,
   );
 }
+
+it.effect.prop(
+  "A7 a cost still being saved when its turn is given up becomes a later cost of that turn",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const one = yield* w.life({
+        at: "before spending",
+        only: true,
+        exited: () => w.load.running === 0,
+      });
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const amount = cost(draw.n);
+      w.spend(wire, amount);
+      yield* one.reached;
+      wire.respond("eof");
+      w.load.running--;
+      yield* w.hears(reference);
+      expect(w.paid.shown(reference)).toMatchObject({ ends: ["stuck"], cost: null });
+      yield* one.letGo;
+      yield* reach("the cost", () => w.paid.shown(reference).cost !== null);
+      expect(w.paid.shown(reference).cost).toEqual({ amount, currency: "USD" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A7 one amount that no row takes hides none of the others",
+  { ...inputs, refused: Schema.Literals([1, 2, 3]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      let tries = 0;
+      const refusal = Result.fail(new TooBig({ bytes: 2, limit: 1 }));
+      const book = Ledger.of({
+        ...w.local,
+        transaction: (step) =>
+          w.local.transaction((tx) =>
+            step({
+              ...tx,
+              append: (name, id, row) =>
+                row.type === "spending" && ++tries === draw.refused
+                  ? refusal
+                  : tx.append(name, id, row),
+            }),
+          ),
+      });
+      yield* w.life({ book, exited: () => w.load.running === 0 });
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const unit = cost(draw.n);
+      for (const n of [1, 2, 3]) {
+        w.spend(wire, n * unit);
+        yield* reach("the save", () => tries >= n);
+      }
+      const kept = draw.refused === 3 ? 2 : 3;
+      yield* w.landed("spending", 2);
+      wire.respond("eof");
+      w.load.running--;
+      yield* w.hears(reference);
+      expect(w.paid.shown(reference).cost).toEqual({ amount: kept * unit, currency: "USD" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
 
 it.effect.prop(
   "A15 the tools of a stopped job refuse while its harness finishes the cancel",

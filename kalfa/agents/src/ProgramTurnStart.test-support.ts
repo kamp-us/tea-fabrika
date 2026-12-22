@@ -275,9 +275,9 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       return [value.outcome === "ended" ? value.reason : value.outcome];
     });
   /** Give a row time to be saved, and leave the clock alone. The law itself says what must follow. */
-  const landed = Effect.fnUntraced(function* (type: string) {
+  const landed = Effect.fnUntraced(function* (type: string, count = 1) {
     for (let i = 0; i < 100; i++) {
-      if ((yield* all(f.local)).some((row) => row.type === type)) return;
+      if ((yield* all(f.local)).filter((row) => row.type === type).length >= count) return;
       yield* settle;
       yield* pause;
     }

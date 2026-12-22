@@ -408,15 +408,20 @@ for (const save of ["before cancel", "after cancel"] as const)
           yield* w.send({ _tag: "cancel", turn });
           yield* one.reached;
           if (draw.first !== "cancel") yield* one.start.letGo;
-          // The turn goes as far as it can while the cancel is held.
-          if (draw.first === "turn") yield* rest;
+          const far = reach(
+            "as far as the turn can go",
+            () => w.queued() > 0 || w.told(reference).length > 0,
+          );
+          // The turn goes there while the cancel is still held.
+          const refused = save === "after cancel" && stand !== "after dispatch";
+          if (draw.first === "turn") yield* refused ? w.landed("closed") : far;
           yield* one.letGo;
           if (draw.first === "cancel") {
             yield* reach("the cancel's answer", () => answers.length > 0);
             yield* one.start.letGo;
           }
           yield* reach("the cancel's answer", () => answers.length > 0);
-          yield* rest;
+          yield* far;
           if (w.queued() > 0) {
             const wire = yield* w.next;
             yield* reach("the harness hears the cancel", () => w.p.notifications.length > 0);
@@ -436,37 +441,53 @@ for (const save of ["before cancel", "after cancel"] as const)
     );
   }
 
-it.effect.prop(
-  "A8 a worker does not accept a cancel for a turn that another one runs",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const w = yield* world(draw);
-      const one = yield* w.life();
-      const reference = yield* w.send();
-      const wire = yield* w.next;
-      const call = w.calls.find((c) => c._tag === "prompt" && c.reference === reference);
-      const { turn } = Object(call) as { turn: TurnId };
-      const two = yield* w.life();
-      const { data } = yield* w.issue({ _tag: "cancel", turn });
-      const origin = w.calls[0]!;
-      const input = {
-        _tag: "cancel" as const,
-        agent: origin.agent,
-        delivery: Program.DeliveryId.make(crypto.randomUUID()),
-        reference: data.reference,
-      };
-      expect(yield* two.host.provider.call(input)).toBe(false);
-      expect(w.p.notifications).toEqual([]);
-      // The worker that runs it still can.
-      const { data: again } = yield* w.issue({ _tag: "cancel", turn });
-      const next = { ...input, reference: again.reference };
-      expect(yield* one.host.provider.call(next)).toBe(true);
-      yield* reach("the harness hears the cancel", () => w.p.notifications.length > 0);
-      yield* w.answer(wire, { stopReason: "cancelled" });
-    }).pipe(Effect.provide(services)),
-  runs,
-);
+for (const runner of ["older", "newer"] as const) {
+  it.effect.prop(
+    "A8 a worker does not accept a cancel for a turn that another one runs: the " + runner,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        // The older worker stands right before its claim, and the newer one takes the turn from it.
+        const older = yield* w.life(runner === "newer" ? { prompt: "before dispatch" } : {});
+        const reference = yield* w.send();
+        if (runner === "newer") yield* older.start.reached;
+        const newer = runner === "newer" ? yield* w.life() : undefined;
+        if (newer) yield* newer.again;
+        const wire = yield* w.next;
+        const call = w.calls.find((c) => c._tag === "prompt" && c.reference === reference);
+        const { turn } = Object(call) as { turn: TurnId };
+        const [one, two] = newer ? [newer, older] : [older, yield* w.life()];
+        const { data } = yield* w.issue({ _tag: "cancel", turn });
+        const origin = w.calls[0]!;
+        const input = {
+          _tag: "cancel" as const,
+          agent: origin.agent,
+          delivery: Program.DeliveryId.make(crypto.randomUUID()),
+          reference: data.reference,
+        };
+        expect(yield* two.host.provider.call(input)).toBe(false);
+        expect(w.p.notifications).toEqual([]);
+        // The worker that runs it still can.
+        const { data: again } = yield* w.issue({ _tag: "cancel", turn });
+        const next = { ...input, reference: again.reference };
+        expect(yield* one.host.provider.call(next)).toBe(true);
+        yield* reach("the harness hears the cancel", () => w.p.notifications.length > 0);
+        yield* w.answer(wire, { stopReason: "cancelled" });
+        yield* w.hears(reference);
+        // A turn that is over has nothing left to end, so a cancel holds for whoever is asked.
+        for (const life of [one, two]) {
+          const { data: late } = yield* w.issue({ _tag: "cancel", turn });
+          expect(yield* life.host.provider.call({ ...input, reference: late.reference })).toBe(
+            true,
+          );
+        }
+        expect(w.p.notifications).toHaveLength(1);
+        yield* older.start.letGo;
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
 
 it.effect.prop(
   "A9 a wait is not a no and holds no other job",
