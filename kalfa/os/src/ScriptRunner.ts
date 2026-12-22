@@ -537,13 +537,8 @@ export function runner(
           }
           if (verdict._tag === "waiting") {
             const { opening } = verdict;
-            // A provider that was opening left after all: from this check on, the wait is the job's. A regular check still to come finds it.
-            const left =
-              timer &&
-              paused?.opening &&
-              !opening &&
-              message.ref === paused.recheck &&
-              paused.regular === undefined;
+            // A provider that was opening left after all: from this check on, the wait is the job's.
+            const left = timer && paused?.opening && !opening && message.ref === paused.recheck;
             if (paused && !left) return yield* stay(paused);
             const now = yield* clock({});
             const proposed = now + Duration.toMillis(yield* BindingWait);
@@ -580,6 +575,8 @@ export function runner(
           // One held input per answer, oldest first. The rest follow on the script's next turn.
           const [next, ...rest] = held;
           if (blocked && next) {
+            // This step checked its own sender or the wait's, not the oldest input's. The script's own timer, set at once, acts for that one.
+            if (paused || !timer) return yield* save(state, "again");
             yield* Wait.set({ ...blocked, waiting: false, held: rest });
             yield* forward(id, state, contract, next.input, next.data, next);
             // The script's own timer may have fired during the wait, so set it again.
