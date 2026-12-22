@@ -19,6 +19,7 @@ import { fixture } from "./Tree.test-support.ts";
 import { Tree } from "./Tree.ts";
 import type { ProgramVersion } from "./version.ts";
 import { installation as installed } from "./Versions.ts";
+import { watcher } from "./Watcher.ts";
 import { rules, stamped } from "./Writers.ts";
 
 type Entry = NonNullable<StartupHost["Service"]["replacements"]>[number];
@@ -370,6 +371,7 @@ export const lab = Effect.fnUntraced(function* (
         ),
       );
       const all = Context.merge(Context.add(provided, Scope.Scope, yield* Effect.scope), services);
+      const watches = watcher(runner);
       const runtime = scriptSetup
         ? Context.add(Context.add(all, Tree, scriptSetup.tree), ScriptHost, {
             ledger: runner,
@@ -377,6 +379,22 @@ export const lab = Effect.fnUntraced(function* (
             verify: () => Effect.succeed(true),
             setAside: () => Effect.void,
             wasSetAside: () => false,
+            // The real watch. The project's member tells the job, as they send it everything else here.
+            watch: (job, _, wait) =>
+              watches.set(
+                job,
+                wait && {
+                  ...wait,
+                  tell: (id) =>
+                    member
+                      .append("inbox/" + job.name, key(id), {
+                        type: "message",
+                        body: { _tag: "@wake" },
+                      })
+                      .pipe(Effect.as("told" as const), Effect.orDie),
+                },
+              ),
+            unwatch: watches.end,
             dispatch: (_, action) =>
               Effect.sync(() => {
                 calls.push(action.to.name);

@@ -523,11 +523,13 @@ export const bootLife = (
     const committed = Effect.suspend(() =>
       parts.committed === undefined
         ? Effect.void
-        : parts.committed.pipe(
-            Effect.provideContext(
-              bufferContext(new StepBuffer(names, live.getState().states, "outputs")),
+        : parts
+            .committed(extras)
+            .pipe(
+              Effect.provideContext(
+                bufferContext(new StepBuffer(names, live.getState().states, "outputs")),
+              ),
             ),
-          ),
     );
     /** What a step that ended well shows: the output of the Model it left, with the step's delivery id. */
     const outputs = (
@@ -806,7 +808,9 @@ export const bootLife = (
 
         shownRecovered = true;
 
-        return settle();
+        // A refused step leaves the saved intent as it was, and nothing in this life has acted on it yet.
+        const refused = ended?._tag === "refused";
+        return refused ? Effect.andThen(committed, settle()) : settle();
       }),
       handle,
       waiting: () => waiting.size > 0,

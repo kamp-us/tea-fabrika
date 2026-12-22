@@ -8,6 +8,7 @@ import { expectTypeOf } from "vitest";
 import { connect, type Link } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import type { Fabsh, SendDoor, SendFailed } from "./index.ts";
+import { delivery } from "./node.test-support.ts";
 import { type Runner, terminal } from "./node.ts";
 import { history, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
@@ -117,17 +118,35 @@ it.effect.prop(
       expect(question).not.toContain("Admitted work");
       const endings = read(f.ledger, "os/endings");
       expect(yield* endings).toEqual([]);
-      // A person takes a while to read. The script looks at its step several times meanwhile.
+      // A person takes a while to read. The host looks at the script's step several times meanwhile, and wakes the script once.
       const looks = Effect.map(
         read(f.ledger, "journal/" + job.name + "#" + job.id),
         (rows) => rows.length,
       );
+      const rounds = Effect.fnUntraced(function* (count: number) {
+        for (let round = 0; round < count; round++) {
+          yield* TestClock.adjust("10 seconds");
+          yield* tab.latest;
+        }
+      });
+      // The turn that started the step may still be saving its end.
+      yield* rounds(2);
       const before = yield* looks;
-      for (let round = 0; round < 6; round++) {
-        yield* TestClock.adjust("10 seconds");
-        yield* tab.latest;
+      yield* rounds(6);
+      expect(yield* looks).toBe(before);
+      const [start] = yield* read(f.ledger, "inbox/" + job.name);
+      for (const news of ["news", "news-aside"]) {
+        const last = yield* looks;
+        yield* f.p.scripts.watch(job, start!.metadata, {
+          streams: Effect.succeed([]),
+          look: Effect.succeed({ id: delivery(news) }),
+        });
+        yield* rounds(2);
+        expect(yield* looks).toBeGreaterThan(last);
       }
-      expect(yield* looks).toBeGreaterThan(before);
+      // One of them is set aside, as when its sender loses access for a moment. It is no work either.
+      yield* f.p.scripts.setAside(job, delivery("news-aside"));
+      yield* f.p.scripts.watch(job, start!.metadata);
       yield* asked;
       yield* tab.send(key("tab"), enter);
       yield* f.released(job);
@@ -140,6 +159,8 @@ it.effect.prop(
       yield* close(tab);
       expect(yield* told).toHaveLength(1);
       expect(startLines(tab.log)).toEqual([known(name, f.count)]);
+      // The wake-up went out in the person's name, and they hear nothing of it.
+      expect(tab.log.join("\n")).not.toContain("news");
     }).pipe(Effect.scoped),
   slow,
 );
