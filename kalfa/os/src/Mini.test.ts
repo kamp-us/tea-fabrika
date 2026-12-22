@@ -70,7 +70,9 @@ const chain = Effect.fnUntraced(function* (draw: { id: number; word: number }) {
   const checked = yield* checkChain(request, invitation, accepted, granted);
   const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
   const members = yield* membership(ledger);
-  const host = yield* projectHost(ledger, { project, place: Process.Place.make("mini") }, id(), []);
+  const root = id();
+  const open = () => projectHost(ledger, { project, place: Process.Place.make("mini") }, root, []);
+  const host = yield* open();
   return {
     project,
     request,
@@ -83,6 +85,7 @@ const chain = Effect.fnUntraced(function* (draw: { id: number; word: number }) {
     checked,
     members,
     host,
+    open,
     command,
     a,
     b,
@@ -353,6 +356,66 @@ it.effect.prop(
       expect((yield* live.exchange({ _tag: "receive" }))._tag).toBe("deliver");
       expect(yield* host.current(peer.sender.key)).toEqual(peer);
       expect(yield* read(home.ledger, "os/answers")).toHaveLength(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "P7 the project opens again after removals: a removed computer keeps its saved binding and no access, and the rest sign in",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* chain(draw);
+      const { members, checked, command, host, first, second, a, b, left, right, project } = w;
+      yield* submit(members, checked, command);
+      const bindings = yield* join(host, first, second);
+      const one = { p: first, signer: a, home: left, binding: bindings.a };
+      const two = { p: second, signer: b, home: right, binding: bindings.b };
+      const [gone, stays] = draw.order ? [one, two] : [two, one];
+      const enter = Effect.fnUntraced(function* (on: typeof host, { home }: typeof one) {
+        const prepared = yield* home.home.saved;
+        return yield* connect(yield* wire(on), prepared, yield* home.home.signer(prepared));
+      });
+      const remove = Effect.fnUntraced(function* ({ p, signer }: typeof one) {
+        const change = Change.Revoked.make({ project, key: p.key });
+        yield* removal(members, p, encoded(yield* Signed.make(change, signer)));
+      });
+      const prior = { members, bindings };
+      // Nobody is removed yet, so a wrong saved binding is never taken.
+      const none = yield* w.open();
+      expect(yield* join(none, first, second, prior)).toEqual(bindings);
+      const wrong = yield* Effect.result(
+        join(none, first, second, { members, bindings: { ...bindings, a: bindings.b } }),
+      );
+
+      yield* remove(gone);
+      const again = yield* w.open();
+      expect(yield* join(again, first, second, prior)).toEqual(bindings);
+      const side = draw.order ? "a" : "b";
+      for (const patch of [
+        { issuer: id() },
+        { root: id() },
+        { project: ProjectId.make("other") },
+        { grant: stays.p.grant },
+        { sender: { ...gone.binding.sender, key: w.sheet } },
+        { sender: { ...gone.binding.sender, actsFor: stays.p.human } },
+      ])
+        yield* Effect.flip(
+          join(again, first, second, {
+            members,
+            bindings: { ...bindings, [side]: { ...gone.binding, ...patch } },
+          }),
+        );
+      yield* Effect.flip(enter(again, gone));
+      yield* Effect.flip(again.current(gone.p.key));
+      const live = yield* enter(again, stays);
+      expect((yield* live.exchange({ _tag: "receive" }))._tag).toBe("deliver");
+
+      yield* remove(stays);
+      const empty = yield* w.open();
+      expect(yield* join(empty, first, second, prior)).toEqual(bindings);
+      for (const each of [gone, stays]) yield* Effect.flip(enter(empty, each));
+      expect(wrong._tag).toBe("Failure");
     }).pipe(Effect.scoped),
   depth,
 );

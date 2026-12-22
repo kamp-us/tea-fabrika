@@ -347,6 +347,7 @@ export function projectService(
     return yield* handoff(host, key, previous, ca.cert);
   });
   return {
+    root: host.root,
     register: host.register,
     setup: (options: Endpoint) => start("setup", options),
     listen: (options: Endpoint) => start("start", options),
