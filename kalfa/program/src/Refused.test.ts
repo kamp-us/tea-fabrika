@@ -1,4 +1,4 @@
-// A program that answers once ends when a step of it fails: the rule, what is saved, and how long a provider is asked. The programs are made up.
+// A program that answers once can ask a provider, and ends when it is refused. Any other typed error leaves it open: the rule, what is saved, and how long a provider is asked. The programs are made up.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Context, Duration, Effect, Exit, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -68,7 +68,7 @@ const go = (n: number) => ({ _tag: "go", data: n }) as const;
 class Other extends Schema.TaggedError<Other>()("Other", { secret: Schema.String }) {}
 
 it.effect.prop(
-  "RF1 a typed failure ends exactly the programs whose events are all final, and only the bare end is an event",
+  "RF1 only a refusal ends a program, and only one that answers once; any other typed error leaves every program open",
   {
     n: between(1, 99),
     kind: pick(["once", "more", "none"]),
@@ -88,7 +88,7 @@ it.effect.prop(
       const program = made(kind, (value) => (value === n ? failure : undefined));
       const run = yield* live(program(), opened, [go(100), go(n), go(100)]);
       expect(Exit.isSuccess(run.exit)).toBe(how !== "defect");
-      const ends = kind === "once" && how !== "defect";
+      const ends = kind === "once" && how !== "defect" && how !== "other";
       // The failed step shows nothing, keeps no write, and the message after it is taken only by a program that goes on.
       expect(run.outputs).toEqual(
         how === "defect" || ends ? [{ seen: 100 }] : [{ seen: 100 }, { seen: 200 }],
@@ -101,7 +101,7 @@ it.effect.prop(
               writes: {},
               finish: true,
               events: [bare],
-              refused: how === "other" ? {} : { reason: how },
+              refused: { reason: how },
             }
           : how === "defect"
             ? undefined

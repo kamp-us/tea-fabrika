@@ -760,16 +760,18 @@ it.effect.prop(
           _tag: "ask",
           data: { how, ...(waited ? { waited } : {}) },
         });
-        const row = yield* answer(f.ledger, to, "step_ok", sent.entry);
+        // Any other typed error leaves the job open, so it is stopped here.
+        const open = how === "other";
+        const row = yield* answer(f.ledger, to, open ? "step_err" : "step_ok", sent.entry);
         expected.push(f.place(text, sent, row));
-        yield* f.end(to, "normal");
+        yield* f.end(to, open ? "stop" : "normal");
         others.push({ files: yield* other.files(), told: yield* other.told });
-        if (how !== "answer") room.push(Option.getOrThrow(yield* f.published(to)));
+        if (how !== "answer" && !open) room.push(Option.getOrThrow(yield* f.published(to)));
       }
       // The room's record, which a follow and an export read, is the same for each reason.
       const bare = { _tag: "ended", reason: { _tag: "defect", class: "Refused" } };
       expect(room).toEqual(room.map(() => ({ events: [bare], outputs: {} })));
-      expect(room).toHaveLength(4);
+      expect(room).toHaveLength(3);
       for (const seen of others) expect(seen).toEqual(others[0]);
       check(yield* reader.files(), expected);
       const told = (yield* reader.told).map(({ text }) => text);

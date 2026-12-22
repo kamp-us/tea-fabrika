@@ -6,6 +6,10 @@ declare module "*?raw" {
 
 /** Vite's own glob, for a law over every program file of the pack. */
 interface ImportMeta {
+  glob(
+    patterns: readonly string[],
+    options: { readonly query: "?raw"; readonly import: "default" },
+  ): Record<string, () => Promise<string>>;
   glob(patterns: readonly string[]): Record<
     string,
     () => Promise<{
