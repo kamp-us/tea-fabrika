@@ -11,9 +11,9 @@ works, and takes the exact contents of that worktree back out.
   rights of the account the worktree belongs to. A program with the same rights that still runs during a take can hide a
   leftover file from it. It cannot make other bytes leave.
 - No hook, filter or other program the worktree names is run, and none of its git config is read: no git call uses the
-  worktree's `.git` as its repository.
+  worktree's `.git` as its repository, and none enters a repository inside the worktree.
 - An ignored file is no part of the contents, and neither is a pipe or a socket. A `.gitignore` that hides itself is
-  refused.
+  refused, and so is anything named `.git` below the top, in any letter case. An ignored folder may hold a repository.
 
 ## Where each call runs
 
@@ -34,8 +34,8 @@ failure: they never go on with the attributes of the files in force.
 
 Runs one program and answers what it printed once it ended with exit code 0. `limit` is `{ bytes, time }`: the most bytes
 it may print and the longest it may take. Any other ending fails with your own error, `E`. When the time is up or the call
-is interrupted, end the program with `SIGTERM` and give it a moment, so `take` removes its scratch files. A program killed
-hard leaves one `kalfa-take-*` folder in `scratch`.
+is interrupted, end the program with `SIGTERM` and give it a moment, so `take` removes its scratch files. Signal the whole process group
+and not the shell alone, which waits for its git first. A program killed hard leaves one `kalfa-take-*` folder in `scratch`.
 
 ## `seed(read, { store, commit, limit })`
 
@@ -60,7 +60,9 @@ of your store. The files are byte for byte the commit's: no attribute changes a 
 
 `scratch` is the absolute path of a folder outside `folder`. The take makes a repository of its own in it, and removes it after every ending
 but a hard kill. It reads the branch `work`, a copy of the index, the objects and every file that is not ignored. `limit.bytes` is the
-most bytes of the bundle. It fails `Refused` with `"worktree"` or `"size"`.
+most bytes of the bundle. It fails `Refused` with `"worktree"` or `"size"`. A worktree can also make a take reach its time
+limit, by its size alone. That comes as the read's own failure, so take one that does so again and again as the worktree's
+fault, and do not try for ever.
 
 The bundle holds two commits on top of the worktree's own: one with the files of the index, one with the files on disk.
 
@@ -94,16 +96,16 @@ there is no commit.
 
 The tagged error `WorktreeRefused`, with `reason` alone. It holds no path, no message and nothing git said.
 
-| `reason`     | Means                                                                                                                                                                                                                                                                                     |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"worktree"` | It is not a plain worktree on the branch `work`, or git could not read all of it: a `.git`, `objects`, index, ref or `HEAD` that is a link or missing, objects borrowed from elsewhere, a split index, an unfinished merge, an empty repository inside, a `.gitignore` that hides itself. |
-| `"bundle"`   | The bytes are no bundle of that one ref, or git refused an object in it.                                                                                                                                                                                                                  |
-| `"parent"`   | It stands on another commit than `parent`, or your repository lacks `parent`.                                                                                                                                                                                                             |
-| `"order"`    | The commits are not in one line, such as a merge.                                                                                                                                                                                                                                         |
-| `"mode"`     | A commit adds an executable, a renamed one included, changes a file's mode, or adds, changes, replaces or removes a link or a submodule. An executable that stays one may be edited, and may be removed.                                                                                  |
-| `"path"`     | A commit has a name that is not UTF-8, or a file in the place of a folder.                                                                                                                                                                                                                |
-| `"text"`     | A commit changes a text file with a line that is not UTF-8, before or after.                                                                                                                                                                                                              |
-| `"size"`     | The bundle, the number of commits, a commit, a file or a diff is over its limit.                                                                                                                                                                                                          |
+| `reason`     | Means                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"worktree"` | It is not a plain worktree on the branch `work`, or git could not read all of it: a `.git`, `objects`, index, ref or `HEAD` that is a link or missing, objects borrowed from elsewhere, a split index, an unfinished merge, anything named `.git` below the top and outside ignored folders, anything in the folder of a submodule, a `.gitignore`, `.gitattributes` or `.gitmodules` that is a pipe or a device, a `.gitignore` that hides itself. |
+| `"bundle"`   | The bytes are no bundle of that one ref, or git refused an object in it, or a commit's message is not UTF-8.                                                                                                                                                                                                                                                                                                                                        |
+| `"parent"`   | It stands on another commit than `parent`, or your repository lacks `parent`.                                                                                                                                                                                                                                                                                                                                                                       |
+| `"order"`    | The commits are not in one line, such as a merge.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `"mode"`     | A commit adds an executable, a renamed one included, changes a file's mode, or adds, changes, replaces or removes a link or a submodule. An executable that stays one may be edited, and may be removed.                                                                                                                                                                                                                                            |
+| `"path"`     | A commit has a name that is not UTF-8, or a file in the place of a folder.                                                                                                                                                                                                                                                                                                                                                                          |
+| `"text"`     | A commit changes a text file with a line that is not UTF-8, before or after.                                                                                                                                                                                                                                                                                                                                                                        |
+| `"size"`     | The bundle, the number of commits, a commit, a file or a diff is over its limit.                                                                                                                                                                                                                                                                                                                                                                    |
 
 A commit can be refused for several of these. The oldest such commit gives the reason, and in one commit the first of these
 does: a name that is not UTF-8 (`"path"`), a submodule (`"mode"`), more files or bytes than a diff may hold (`"size"`), text

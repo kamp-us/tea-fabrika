@@ -54,12 +54,21 @@ find "$1" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + &&
  *
  * **Details**
  *
- * No git call here names the worktree's `.git` as its repository: each runs on a new one in the scratch folder, which borrows the worktree's objects. Of the `.git` it reads `HEAD` and the ref `work` as text, a copy of `index`, and `objects`, once each is a plain file or folder. The files are read against the last commit's own list and never the agent's index, whose flags could hide a change. What `add` cannot read whole it says on stderr and goes on, so a word there stops the take. The agent's index is written out as a list and read back, so a tree id it keeps for a folder is never believed. The scratch folder is named by the script's own process id: one of that name that is there already was left by a script that was killed.
+ * No git call here enters a repository of the worktree. `add` starts a second git in a submodule's folder, and waits on a pipe where an ignore file should be, so three things stop the take before it: such a pipe, anything in the folder of a submodule, and anything named `.git` below the top that is not in an ignored folder. No git call names the worktree's own `.git` as its repository: each runs on a new one in the scratch folder, which borrows the worktree's objects. Of the `.git` it reads `HEAD` and the ref `work` as text, a copy of `index`, and `objects`, once each is a plain file or folder. The files are read against the last commit's own list and never the agent's index, whose flags could hide a change. What `add` cannot read whole it says on stderr and goes on, so a word there stops the take. The agent's index is written out as a list and read back, so a tree id it keeps for a folder is never believed. The scratch folder is named by the script's own process id: one of that name that is there already was left by a script that was killed.
  */
 export const TAKE = String.raw`${START}
 stop() {
   printf 'kalfa: %s\n' "$1"
   exit 0
+}
+# Names that end with NUL as lines. A line break in a name becomes the byte 1, which no list may hold.
+X=$(printf '\001')
+lines() { tr '\n\000' '\001\n'; }
+# Writes to hidden those paths of a list that the ignore rules leave out and the last commit does not hold. This reads ignore files and no folder.
+hidden() {
+  ! grep -q "$X" "$1" || return 1
+  tr '\n' '\000' <"$1" | g --work-tree="$W" check-ignore -z --stdin >"$T/hidden"
+  [ $? -le 1 ]
 }
 G=$1/.git
 S=$(cd -- "$2" && pwd -P) || exit 1
@@ -96,12 +105,30 @@ g ls-files --stage -z >"$T/staged" || stop worktree
 export GIT_INDEX_FILE="$T/staged-index"
 g update-index -z --index-info <"$T/staged" && I=$(g write-tree) || stop worktree
 
+cd -- "$W" || stop worktree
+[ -z "$(find . -path ./.git -prune -o ! -type f ! -type d ! -type l \
+  \( -iname .gitignore -o -iname .gitattributes -o -iname .gitmodules \) -print | head -n 1)" ] || stop worktree
 export GIT_INDEX_FILE="$T/files-index"
-cd -- "$W" && g read-tree "$H" || stop worktree
+g read-tree "$H" && g ls-tree -r -z "$H" >"$T/tree" || stop worktree
+lines <"$T/tree" | sed -n 's/^160000 commit [0-9a-f]\{40\}.//p' >"$T/modules"
+while IFS= read -r p; do
+  case $p in *"$X"*) stop worktree ;; esac
+  if folder "./$p"; then
+    q=$(ls -A "./$p") && [ -z "$q" ] || stop worktree
+  fi
+done <"$T/modules"
+
+find . -path ./.git -prune -o -iname .gitignore -print0 | lines >"$T/rules"
+hidden "$T/rules" || stop worktree
+{
+  find . -path ./.git -prune -o -iname .git -print0 | lines
+  lines <"$T/hidden"
+} | sed 's|/[^/]*$||' >"$T/inside"
+find . -path ./.git -prune -o -type d ! -perm -500 -print0 | lines >>"$T/inside"
+hidden "$T/inside" && [ "$(wc -l <"$T/inside")" -eq "$(tr -dc '\000' <"$T/hidden" | wc -c)" ] || stop worktree
+
 g --work-tree="$W" add -A --no-warn-embedded-repo -- . 2>"$T/said" && [ ! -s "$T/said" ] || stop worktree
 F=$(g write-tree) || stop worktree
-g --work-tree="$W" ls-files --others --ignored --exclude-standard --directory -z >"$T/ignored" || stop worktree
-tr '\n\000' '?\n' <"$T/ignored" | grep -q -x -e '\.gitignore' -e '.*/\.gitignore' && stop worktree
 
 C=$(g commit-tree "$I" -p "$H" -m index) &&
   C=$(g commit-tree "$F" -p "$C" -m files) &&
