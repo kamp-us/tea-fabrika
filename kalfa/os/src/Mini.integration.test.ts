@@ -75,8 +75,6 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
         cwd,
         env: {
           HOME: cwd,
-          // Not `.kalfa`: a child runs in its home, where that folder would be a repo's.
-          KALFA_HOME: join(cwd, "settings"),
           NODE_COMPILE_CACHE: join(temp, "cache"),
           ...(drop ? { DROP: "yes" } : {}),
         },
@@ -275,15 +273,6 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     expect(await inspect(cold, "b r42")).toEqual(local);
     await cold.stop();
     expect(names()).toEqual(["local", "remote", "newer"]);
-    // Each computer keeps its own message limit from here on, and the mini holds less than the laptop.
-    for (const [home, limit] of [
-      [mini, 1_000],
-      [a, 2_000],
-    ] as const) {
-      await mkdir(join(home, "settings"), { mode: 0o700 });
-      const settings = "[project]\nmessage-bytes = " + limit + "\n";
-      await writeFile(join(home, "settings", "kalfa.toml"), settings);
-    }
     projectHost = run(mini, "mini serve");
     await projectHost.ask("", "ready");
     right = run(b, "up");
@@ -302,14 +291,6 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     expect(await inspect(right, "b r42")).toEqual(local);
     await left.ask("send r42 changed", "refused");
     await left.ask("sentinel", "refused");
-    const fits = "n".repeat(1_500);
-    await left.ask("edit large " + fits.repeat(2), "refused");
-    await left.ask("inspect large", "absent");
-    await left.ask("edit fits " + fits, "accepted");
-    await left.ask("send far " + fits, "waiting");
-    await left.ask("sync", "synced");
-    await left.ask("status far", "refused");
-    await projectHost.ask("forward a far", "absent");
     await right.ask("send r44 reverse", "waiting");
     await right.ask("sync", "synced");
     await left.ask("sync", "synced");

@@ -1,3 +1,6 @@
+import { join } from "node:path";
+
+import type { Sender } from "@kalfa/identity";
 import { Door, StartRefused, Target } from "@kalfa/kernel";
 import { type Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -89,6 +92,31 @@ export const start = Effect.fnUntraced(function* (
   )
     return yield* access();
   return { name, room: target.room, computer: place, id: answer.id };
+});
+/** Opens the mini's project in its folder, under this computer's settings. */
+export const host = Effect.fnUntraced(function* (
+  computer: typeof Computer.cases.project.Type,
+  sender: Sender,
+  folder: string,
+) {
+  let ledger: Ledger["Service"] | undefined;
+  const { messageBytes } = yield* settings;
+  const { gateway } = yield* openWith(
+    {
+      computer,
+      file: join(folder, "history.db"),
+      messageBytes,
+      authorityHome: join(folder, "authorities"),
+      senders: [sender],
+      programs: [],
+    },
+    (opened) => {
+      ledger = opened.ledger;
+      return Effect.succeed(Context.empty());
+    },
+  );
+  if (!ledger || !gateway) return yield* storage();
+  return { gateway, ledger };
 });
 const mount = (binding: Binding) => ({
   binding,

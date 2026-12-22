@@ -1,14 +1,11 @@
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { NodeRuntime } from "@effect/platform-node";
 import { Change, Device } from "@kalfa/identity";
-import type { Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ConnectWait } from "@kalfa/transport";
 import {
   Console,
-  Context,
   Deferred,
   Effect,
   Equal,
@@ -46,8 +43,7 @@ import {
   signed,
   submit,
 } from "./MiniMember.ts";
-import { dispatch, inspect, receiver, recipient } from "./MiniReceiver.ts";
-import { openWith } from "./node.ts";
+import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
 import { attachPersonal } from "./Personal.ts";
 import { access, type ConnectionFailed, failed, storage, strict } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
@@ -99,24 +95,7 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
 }, Effect.scoped);
 const serve = Effect.fnUntraced(function* (importing: boolean) {
   const { sender, computer, first, second, options } = yield* bootstrap(importing);
-  const { messageBytes } = yield* settings;
-  let store: Ledger["Service"] | undefined;
-  const { gateway } = yield* openWith(
-    {
-      computer,
-      file,
-      messageBytes,
-      authorityHome: join(folder, "authorities"),
-      senders: [sender],
-      programs: [],
-    },
-    (host) => {
-      store = host.ledger;
-      return Effect.succeed(Context.empty());
-    },
-  );
-  if (!store || !gateway) return yield* storage();
-  const ledger: Ledger["Service"] = store;
+  const { gateway, ledger } = yield* host(computer, sender, folder);
   const members = yield* membership(ledger);
   const bindings = yield* register(gateway, first, second);
   yield* pin(ledger, "bindings", bindings);
