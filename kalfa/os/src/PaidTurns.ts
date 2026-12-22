@@ -25,7 +25,6 @@ import {
   type Evidence,
   open,
   outside,
-  type Reads,
   Report,
   reportId,
   Request,
@@ -50,7 +49,7 @@ const unavailable = (cause: unknown) =>
 /** What only the app can read, on the same draft as the decision. */
 export interface TurnHosts {
   readonly current: (
-    tx: Reads,
+    tx: Transaction,
     asked: Asked,
   ) => Result.Result<
     {
@@ -64,7 +63,7 @@ export interface TurnHosts {
   >;
   /** The dollars a new budget in this room starts with, or nothing, or zero, when nobody chose. */
   readonly budget: (
-    tx: Reads,
+    tx: Transaction,
     project: ProjectId,
     room: string,
   ) => Result.Result<number | undefined, unknown>;
