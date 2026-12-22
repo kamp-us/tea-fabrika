@@ -152,11 +152,7 @@ export const serve = (
           );
           const request = yield* store.claim(id);
           if (request)
-            yield* Jobs.run(options, path, store, request).pipe(
-              Effect.withSpan("ci.local.dispatch"),
-              Effect.ignore,
-              Effect.forkScoped,
-            );
+            yield* Jobs.run(options, path, store, request).pipe(Effect.ignore, Effect.forkScoped);
         }).pipe(Effect.withSpan("ci.local.dispatch"), Effect.ignore);
       }
       yield* Effect.sleep(options.poll);

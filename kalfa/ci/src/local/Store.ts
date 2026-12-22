@@ -72,13 +72,13 @@ export const failure = (reason: string) =>
 // SQLite's own numbers for a fault that passes: busy, locked, I/O, disk full, cannot open and protocol.
 const PASSING = new Set([5, 6, 10, 13, 14, 15]);
 const isSqliteError = Schema.is(Schema.Struct({ errcode: Schema.Int, errstr: Schema.String }));
-// Busy and locked: another connection holds the file.
-const HELD = new Set([5, 6]);
+// Busy: another connection holds the file.
+const HELD = 5;
 /** A fault that passes, with SQLite's words for it, or none. An extended number holds its plain one in the low byte. */
 const passing = (thrown: unknown) => {
   if (!isSqliteError(thrown)) return undefined;
   const code = thrown.errcode & 0xff;
-  return PASSING.has(code) ? { held: HELD.has(code), words: thrown.errstr } : undefined;
+  return PASSING.has(code) ? { held: code === HELD, words: thrown.errstr } : undefined;
 };
 const attempt = <A>(body: () => A) => Effect.try({ try: body, catch: passing });
 type Trouble = NonNullable<ReturnType<typeof passing>>;

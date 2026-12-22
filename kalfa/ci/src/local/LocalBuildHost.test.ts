@@ -951,8 +951,12 @@ it.effect.prop(
     Effect.gen(function* () {
       const { build, commit, jobs, db, host, saved, code } = yield* scene(input);
       const gate = yield* Deferred.make<void>();
+      // Only the last job waits, so its result is the build's ending.
+      const last = jobs.at(-1);
       const machine = platform({
-        job: (name) => ({ status: Effect.as(Deferred.await(gate), exited(code(name))) }),
+        job: (name) => ({
+          status: Effect.as(name === last ? Deferred.await(gate) : Effect.void, exited(code(name))),
+        }),
       });
       const { fault, connection } = faulty(db);
       const said: Array<string> = [];
@@ -970,23 +974,26 @@ it.effect.prop(
       expect(fault.met, "one try for each look").toBeLessThanOrEqual(4);
       fault.errcode = 0;
       yield* ticks;
-      expect(machine.calls.map((call) => call.job)).toEqual([jobs[0]]);
+      expect(machine.calls.map((call) => call.job)).toEqual(jobs);
 
       fault.errcode = input.errcode;
       yield* Deferred.succeed(gate, undefined);
       yield* ticks;
-      expect((yield* saved()).outcomes).toEqual({});
+      expect(Object.keys((yield* saved()).outcomes)).toEqual(jobs.slice(0, -1));
       expect(server.pollUnsafe(), "the host goes on").toBeUndefined();
+      const freed = yield* DateTime.now;
       fault.errcode = 0;
       yield* ticks;
 
       expect((yield* saved()).outcomes).toEqual(
         Object.fromEntries(jobs.map((job) => [job, exited(code(job))])),
       );
-      expect((yield* saved()).state._tag).toBe("HostEnded");
+      const { state } = yield* saved();
+      expect(state._tag).toBe("HostEnded");
+      expect(yield* host.list(freed), "listed by when it was saved").toEqual([state]);
       expect(machine.calls.map((call) => call.job)).toEqual(jobs);
-      // A held file (busy and locked) is said as that, with the file's name, which a memory database has none of.
-      const line = [5, 6, 261].includes(input.errcode)
+      // A held file (busy) is said as that, with the file's name, which a memory database has none of.
+      const line = [5, 261].includes(input.errcode)
         ? "The build host waits: another process holds its file . It goes on by itself once the file is free."
         : "The build host hit an error and will try again: planned.";
       expect(said).toEqual([line, line]);

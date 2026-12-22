@@ -349,7 +349,7 @@ A row that cannot be read is `HostError`, never left out.
 
 While another process holds the file, `serve` waits and tries again, at its start and while it runs, and says each new
 trouble once. A running job goes on, and its result is saved once the file is free. A full disk or an I/O fault is
-waited for the same way. Wrong settings, a file that is not a build host's and SQLite's other errors end it.
+waited for the same way. The wait reads the errors of a `node:sqlite` connection. Wrong settings, a file that is not a build host's and SQLite's other errors end it.
 
 `ci.local.commands` holds each job's program and arguments. It is required, and only the project's own file may set it:
 
