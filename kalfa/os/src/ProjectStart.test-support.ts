@@ -22,10 +22,11 @@ import {
 import { SendDoor } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
 import { build, native, version } from "./Pack.test-support.ts";
+import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
-import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
+import { prepareStartup } from "./StartFile.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rules, stamped } from "./Writers.ts";
 
@@ -318,11 +319,12 @@ export const lab = Effect.fnUntraced(function* (
       Context.add(ScriptHost, caller.p.scripts),
       Context.add(Program.Follow, caller.p.observer),
     );
-    const startup = yield* openStartup.pipe(
-      Effect.provideService(StartupHost, {
+    const startup = yield* start(
+      { installation },
+      {
+        build: { registration: "/bin/runner", version: version(91) },
         computer,
         root,
-        installation,
         ledger: source,
         services,
         contracts: new Map(
@@ -351,7 +353,7 @@ export const lab = Effect.fnUntraced(function* (
               })
             : rooms.recover(caller.p.sendFrom, caller.p.scripts, runner)
           ).pipe(Effect.provideContext(Context.merge(services, chosen))),
-      }),
+      },
     );
     const stop = (target: { name: typeof Process.Name.Type; id: Id }) =>
       startup.registry.terminateChild(target, {
@@ -415,5 +417,5 @@ export const lab = Effect.fnUntraced(function* (
 });
 /** What a reported line is now, by the name the line gave it. */
 export const statuses = (
-  reports: Effect.Success<ReturnType<Effect.Success<typeof openStartup>["deploy"]>>,
+  reports: Effect.Success<ReturnType<Effect.Success<ReturnType<typeof start>>["deploy"]>>,
 ) => new Map(reports.flatMap((r) => (r.name ? [[r.name, r] as const] : [])));

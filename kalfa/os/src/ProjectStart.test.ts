@@ -417,7 +417,7 @@ it.effect.prop(
             const p = yield* f.open();
             const after = n > stopAt;
             const reports = statuses(
-              yield* p.deploy(f.file("open" + n, after ? edit(lines) : lines)),
+              yield* p.deploySource(f.file("open", after ? edit(lines) : lines).source),
             );
             const main = reports.get(nameOf("main"))!;
             expect(main.actual, main.reason).toBeDefined();
