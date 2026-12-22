@@ -29,7 +29,10 @@ const words = {
 export const sentence = (send: { local: string }, result: SendResult["_tag"]) =>
   "Your input " + send.local + " " + words[result];
 
-/** The runner saves a take or a refusal after the receipt, for the same inbox entry. */
+/**
+ * The runner saves a take or a refusal after the receipt, for the same inbox entry. With both, a script took the message and then set it
+ * aside, so the refusal comes later and is what the sender hears.
+ */
 export function admission(
   row: Entry,
   { send, to }: Pick<ReturnType<typeof evidence>["saved"], "send" | "to">,
@@ -45,7 +48,7 @@ export function admission(
         !Equal.equals(take.body, fact) ||
         !Equal.equals(take.metadata.writer, { _tag: "runner" }))) ||
     (refusal &&
-      (take ||
+      (refusal.position <= (take ?? row).position ||
         refusal.type !== "refused" ||
         !Equal.equals(refusal.body, { ...fact, reason: "denied" }) ||
         !Equal.equals(refusal.metadata.writer, { _tag: "runner" })))

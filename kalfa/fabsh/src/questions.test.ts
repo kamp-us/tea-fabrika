@@ -330,3 +330,90 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 3 } },
 );
+
+// Plants: give the count its row first, and the question loses one. Drop the alert while the questions load, and nothing rings. Leave the
+// question on the screen unchecked when the count changes, and no second read comes.
+it.effect.prop(
+  "S10 F15 the unread count takes only a spare row beside a stop question, a new count keeps the question and its answer, and an alert before the first prompt still rings once",
+  {
+    n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })),
+    rows: Schema.Int.check(Schema.isBetween({ minimum: 3, maximum: 6 })),
+    kill: Schema.Boolean,
+  },
+  ({ n, rows, kill }) =>
+    Effect.gen(function* () {
+      const job = {
+        id: "job-" + n,
+        line: (kill ? "kill" : "stop") + " @job" + n + " --yes",
+        details: ["Ends this job"],
+      } as const;
+      const count = (unread: number, alert: boolean) =>
+        ({
+          unread,
+          mentions: 0,
+          mode: "all",
+          flagged: true,
+          alert,
+          waiting: false,
+          gap: undefined,
+        }) as const;
+      const counts = yield* Queue.unbounded<ReturnType<typeof count>>();
+      const release = yield* Deferred.make<void>();
+      const answers: (string | undefined)[] = [];
+      let reads = 0;
+      const quiet = Effect.repeat(Effect.yieldNow, { times: 200 });
+      const opening = yield* open(
+        (text, _id, ref) =>
+          Effect.sync(() => {
+            answers.push(text + " " + ref);
+            return { _tag: "local" } as const;
+          }),
+        { label: "room", destination: "public", size: { columns: 60, rows } },
+        {},
+        undefined,
+        {
+          membership: { joined: true, revision: 1 },
+          reminders: { changes: Stream.fromQueue(counts), act: () => Effect.void },
+          readNotices: Effect.succeed([]),
+          recovered: Effect.suspend(() => {
+            reads++;
+            return Effect.as(Deferred.await(release), [job]);
+          }),
+        },
+      ).pipe(Effect.forkScoped);
+      yield* quiet;
+      yield* Queue.offer(counts, count(n, true));
+      yield* quiet;
+      yield* Deferred.succeed(release, undefined);
+      const t = yield* Fiber.join(opening);
+      const shown = Effect.map(quiet, () => strip(t.output.at(-1)!));
+      const spare = rows > job.details.length + 2;
+      const check = Effect.fnUntraced(function* (unread: number) {
+        const frame = yield* shown;
+        expect(frame).toContain("? Tab  " + job.line);
+        expect(frame).toContain(job.details[0]);
+        if (spare) expect(frame).toContain(unread + " unread · 0 mentions\r\n");
+        else expect(frame).not.toContain("unread");
+      });
+      yield* check(n);
+      const bells = () => t.output.join("").split("\x07").length - 1;
+      expect(bells()).toBe(1);
+      const before = reads;
+      const drawn = t.output.length;
+      yield* Queue.offer(counts, count(n + 1, false));
+      if (spare) {
+        yield* check(n + 1);
+        expect(reads).toBeGreaterThan(before);
+      } else {
+        // With no room for the count nothing above the prompt is drawn again, so the question stays where it is.
+        yield* quiet;
+        expect(t.output.slice(drawn).join("")).not.toMatch(/\p{Cc}\[\d+A/u);
+      }
+      expect(bells()).toBe(1);
+      yield* t.send(key("tab"), enter);
+      yield* t.end;
+      yield* Fiber.join(t.fiber);
+      expect(answers).toEqual([job.line + " " + job.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 8 } },
+);

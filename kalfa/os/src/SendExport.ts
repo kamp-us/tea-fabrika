@@ -128,7 +128,8 @@ export const sendRows = Effect.fnUntraced(function* ({ found }: Sends) {
     );
     // Without the whole journal nothing shows that a send was never taken.
     if (!delivery || (delivery.ending && delivery.ending <= accepted)) return yield* unavailable();
-    if (refusal && (delivery.taken || delivery.answered || delivery.refused))
+    // Only a message the runner took can have a step. A script may set such a message aside later.
+    if (refusal && !take && (delivery.taken || delivery.answered || delivery.refused))
       return yield* unavailable();
     const refused = inTime(refusal, delivery.ending);
     if (refused) {

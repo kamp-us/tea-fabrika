@@ -669,6 +669,38 @@ it.effect.prop(
   depth,
 );
 
+// Plants: call a refusal beside a take broken history, and the file is unavailable. Let the saved step win, and it reads as answered.
+it.effect.prop(
+  "E28 a message a script took and then set aside reads as refused, whether its step was saved before or after that",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const { send } = yield* f.sender([f.guest]);
+      const to = yield* f.begin();
+      const one = yield* send(to, "one");
+      const step = yield* f.settled(to, "one", one);
+      const two = yield* send(to, "two");
+      const next = yield* f.settled(to, "two", two);
+      const take = (yield* read(f.ledger, "os/takes"))[0]!;
+      // This job's program is no script, so the refusal is written by hand. A held message is set aside after its step.
+      for (const at of [take.position + 1, next.position + 1]) {
+        const refusal = {
+          ...take,
+          stream: "os/refusals",
+          type: "refused",
+          position: Position.make(at),
+          body: { ...json(take.body), reason: "denied" },
+        };
+        const reader = yield* f.reader([f.guest], saved(f.ledger, "os/refusals", [refusal]));
+        check(yield* reader.files(), [f.place(refused("one"), one, refusal), next]);
+        expect(yield* reader.results).toEqual(["refused", "answered"]);
+      }
+      expect(step.text).toBe("Your input one was answered.");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "S7 ps never calls a job that was taken over ended, and never asks it for input",
   draws,
@@ -1104,6 +1136,12 @@ for (const [link, group] of Object.entries(links))
               body: { ...json(lost.body), reason: "denied" },
             })),
           ),
+          // A script sets aside only a message it took, so its refusal comes later.
+          "refusal before its take": patch("os/refusals", denial.id, (row) => ({
+            ...row,
+            id: lost.id,
+            body: { ...json(lost.body), reason: "denied" },
+          })),
           "refusal end": tail("os/refusals"),
           "journal missing": edit(journal, () => undefined),
           "journal gone": stop(journal, 0),
