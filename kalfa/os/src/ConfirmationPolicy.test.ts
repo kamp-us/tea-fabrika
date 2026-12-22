@@ -2,10 +2,11 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
 import { Change, PasskeyId, Signed } from "@kalfa/identity";
-import { EntryId } from "@kalfa/ledger";
-import { Effect, Fiber, Schema } from "effect";
+import { child, type Entry, EntryId, EntryName, Position } from "@kalfa/ledger";
+import { Deferred, Effect, Fiber, Schema } from "effect";
 
 import { actions, job, line } from "./Confirmation.test-support.ts";
+import type { Link } from "./Connection.ts";
 import { denied, signals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
 import { type ControlAuthority } from "./index.ts";
@@ -14,7 +15,8 @@ import { lab, nameOf } from "./Pause.test-support.ts";
 import { interrupt } from "./Posts.test-support.ts";
 import { connected } from "./ProjectConnection.ts";
 import { network } from "./Routing.test-support.ts";
-import { id, read } from "./Send.test-support.ts";
+import { Operation } from "./RoutingLedger.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -302,39 +304,128 @@ it.effect.prop(
   depth,
 );
 
+const outgoing = "os/outgoing-controls";
+type ProjectJob = Effect.Success<ReturnType<typeof projectJob>>;
+const prepareYes = Effect.fnUntraced(function* (
+  { n, query, prompt, source }: ProjectJob,
+  link: Link,
+  local = delivery("check"),
+) {
+  const client = n.A.remote(link);
+  const request = yield* client.prepare(
+    prompt,
+    query.path,
+    {
+      entry: "prompt",
+      source: source + " --yes",
+      id: local,
+      choices: [],
+    },
+    query.pin,
+  );
+  if (request._tag !== "dispatch") return yield* Effect.die("missing dispatch");
+  const { routed } = Schema.decodeUnknownSync(Schema.Struct({ routed: Schema.Json }))(
+    request.request,
+  );
+  return client.admit(local, routed);
+});
+
+const hold = Effect.fnUntraced(function* (link: Link, tag: "decideControl" | "readControl") {
+  const ready = yield* Deferred.make<void>();
+  const release = yield* Deferred.make<void>();
+  const exchange = (op: Operation) =>
+    link
+      .exchange(op)
+      .pipe(
+        Effect.tap(() =>
+          Operation.isAnyOf([tag])(op)
+            ? Deferred.succeed(ready, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Effect.void,
+        ),
+      );
+  return {
+    link: { ...link, exchange },
+    ready: Deferred.await(ready),
+    release: Deferred.succeed(release, undefined),
+  };
+});
+
+const race = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0], late: boolean) {
+  const job = yield* projectJob(draw);
+  const { n, registration, link, source } = job;
+  const decision = yield* hold(link, "decideControl");
+  const admit = yield* prepareYes(job, decision.link);
+  yield* n.send(n.A, n.project, { ...n.third.to, id: registration }, n.local);
+  yield* n.A.sync(link);
+  yield* n.accepted(n.A, n.local);
+  const reader = yield* hold(yield* n.open(n.a), "readControl");
+  const foreground = yield* Effect.forkScoped(admit);
+  yield* decision.ready;
+  const background = yield* Effect.forkScoped(n.A.sync(reader.link));
+  yield* reader.ready;
+  const finish = decision.release.pipe(Effect.andThen(Fiber.join(foreground)));
+  const offer = reader.release.pipe(Effect.andThen(Fiber.join(background)));
+  if (!late) yield* offer;
+  expect(yield* finish).toMatchObject({
+    _tag: "confirmationRequired",
+    question: { id: expect.any(String), line: source + " --yes" },
+  });
+  if (late) yield* offer;
+  expect((yield* read(n.a.ledger, outgoing)).map((row) => row.type)).toEqual(
+    late ? ["control", "finished", "offered"] : ["control", "offered", "finished"],
+  );
+  return job;
+});
+
+for (const action of actions)
+  it.effect.prop(
+    `F22 a finished ${action} question stays closed in either reply order after reconnect`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        for (const late of [true, false]) {
+          const { n, query, link } = yield* race({ ...draw, order: action === "kill" }, late);
+          for (const connection of [link, yield* n.open(n.a)]) {
+            const trace = interrupt(connection, "complete", false);
+            const client = connected(n.make(n.a.ledger, n.left, [n.one.to]), trace.link);
+            yield* client.sync;
+            yield* client.sync;
+            expect(yield* client.remote.questions!(query.pin)).toEqual([]);
+            yield* client.remote.notices!(query.pin);
+            expect(trace.sent.filter(Operation.isAnyOf(["readControl", "decideControl"]))).toEqual(
+              [],
+            );
+          }
+          expect(yield* read(n.f.ledger, signals)).toEqual([]);
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 it.effect.prop(
   "F21 a reconnected sender reads its own result and the project reply to a lost confirmation",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const { n, registration, pid, link, query, prompt, source } = yield* projectJob(draw);
+      const job = yield* projectJob(draw);
+      const { n, registration, pid, link, query, source } = job;
       const lost = interrupt(link, "decideControl", false);
-      const client = n.A.remote(lost.link);
-      const local = delivery("check");
-      const request = yield* client.prepare(
-        prompt,
-        query.path,
-        {
-          entry: "prompt",
-          source: source + " --yes",
-          id: local,
-          choices: [],
-        },
-        query.pin,
-      );
-      if (request._tag !== "dispatch") return yield* Effect.die("missing dispatch");
-      const { routed } = Schema.decodeUnknownSync(Schema.Struct({ routed: Schema.Json }))(
-        request.request,
+      const admit = yield* prepareYes(job, lost.link);
+      const other = yield* prepareYes(
+        { ...job, source: (draw.order ? "stop" : "kill") + " @" + n.f.name },
+        link,
+        delivery("other"),
       );
       const to = { ...n.third.to, id: registration };
       yield* n.send(n.A, n.project, to, n.local);
       yield* n.A.sync(link);
       yield* n.accepted(n.A, n.local);
+      expect((yield* other)._tag).toBe("confirmationRequired");
       if (draw.order) {
         yield* n.f.fact({ _tag: "exited", pid, reason: { _tag: "normal" } });
         yield* n.f.fact({ _tag: "released", process: to.name, id: registration });
       }
-      expect(yield* client.admit(local, routed)).toEqual({ _tag: "pending" });
+      expect(yield* admit).toEqual({ _tag: "pending" });
       const retry = yield* n.open(n.a);
       const reopened = connected(n.A, retry);
       yield* reopened.sync;
@@ -342,6 +433,21 @@ it.effect.prop(
       expect(yield* read(n.f.ledger, signals)).toEqual([]);
       if (draw.order) expect(JSON.stringify(notices)).toContain("No such job");
       else {
+        const questions = yield* reopened.remote.questions!(query.pin);
+        expect(questions).toMatchObject([{ id: expect.any(String), line: source + " --yes" }]);
+        expect(
+          yield* reopened.remote.questions!({
+            ...query.pin,
+            since: Position.make(query.pin.since + 1),
+          }),
+        ).toEqual([]);
+        const decide = lost.sent.find(Operation.guards.decideControl)!;
+        expect(
+          yield* retry.exchange({ _tag: "readControl", reference: decide.reference }),
+        ).toMatchObject({
+          _tag: "controlReply",
+          reply: { question: questions[0] },
+        });
         const shell = n.f.p.fabsh({ remote: reopened.remote });
         const small = yield* screen(n.f, shell, query.path, true, 3);
         yield* small.send(type(source + " --yes"), enter);
@@ -359,7 +465,7 @@ it.effect.prop(
         yield* Fiber.join(large.fiber);
         expect(yield* read(n.f.ledger, signals)).toHaveLength(1);
         yield* reopened.sync;
-        const history = yield* read(n.a.ledger, "os/outgoing-controls");
+        const history = yield* read(n.a.ledger, outgoing);
         const offered = history.find((row) => row.type === "offered");
         expect(offered).toBeDefined();
         expect(
@@ -371,6 +477,72 @@ it.effect.prop(
       }
       const result = yield* reopened.result(n.local);
       expect(result).toEqual(draw.order ? { _tag: "untouched" } : undefined);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F23 only matching markers from the same sender can change an outgoing control",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const late of [false, true]) {
+        const { n, query, link } = yield* race(draw, late);
+        const rows = yield* read(n.a.ledger, outgoing);
+        const control = rows[0]!;
+        const item = Schema.decodeUnknownSync(
+          Schema.Struct({ reference: EntryId, line: Operation.cases.prepareControl }),
+        )(control.body);
+        const trace = interrupt(yield* n.open(n.b), "complete", false);
+        const other = connected(n.make(n.a.ledger, n.right, []), trace.link);
+        yield* other.sync;
+        expect(yield* other.remote.questions!(query.pin)).toEqual([]);
+        expect(trace.sent.filter(Operation.isAnyOf(["readControl", "decideControl"]))).toEqual([]);
+        const reject = Effect.fnUntraced(function* (row: Entry, patch: Partial<Entry>) {
+          const ledger = wrap(n.a.ledger, (tx) => ({
+            ...tx,
+            read: (...args) => {
+              const page = tx.read(...args);
+              if (args[0] !== outgoing) return page;
+              return {
+                ...page,
+                entries: page.entries.map((r) => (r.id === row.id ? { ...r, ...patch } : r)),
+              };
+            },
+          }));
+          const client = connected(n.make(ledger, n.left, []), link);
+          expect(yield* Effect.result(client.sync)).toMatchObject({
+            _tag: "Failure",
+            failure: { reason: "storage" },
+          });
+          expect((yield* Effect.flip(client.remote.questions!(query.pin))).reason).toBe(
+            "unavailable",
+          );
+        });
+        const reference = EntryId.make(id());
+        for (const marker of rows.slice(1)) {
+          yield* reject(marker, { id: reference });
+          yield* reject(marker, {
+            type: "unknown",
+            id: child(EntryName.make("unknown"), item.reference),
+          });
+          yield* reject(marker, { body: { ...item, extra: true } });
+          yield* reject(marker, {
+            body: { ...item, line: { ...item.line, source: query.source } },
+          });
+          yield* reject(marker, {
+            body: { ...item, reference },
+            id: child(EntryName.make(marker.type), reference),
+          });
+        }
+        yield* reject(control, { id: reference });
+        yield* reject(control, {
+          metadata: {
+            ...control.metadata,
+            identity: { _tag: "stamped", senders: [n.right.sender] },
+          },
+        });
+      }
     }).pipe(Effect.scoped),
   depth,
 );
