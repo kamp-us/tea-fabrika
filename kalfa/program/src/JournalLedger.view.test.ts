@@ -9,9 +9,12 @@ import { RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Arbitrary, Context, Effect, Layer, Schema } from "effect";
 
-import type { Opened } from "../Journal.ts";
-import { memoryLedger, standIn, takenOverOf } from "../JournalLedger.test-support.ts";
-import { ProgramUnavailable } from "../JournalLedger.ts";
+import { lifeOn, logOf, memoryText, onceMore, openOn, viewOn } from "./internal/journal.ts";
+import { openLedgerJournal } from "./internal/ledger.ts";
+import { logKey } from "./internal/owned.ts";
+import type { Opened } from "./Journal.ts";
+import { memoryLedger, standIn, takenOverOf } from "./JournalLedger.test-support.ts";
+import { ProgramUnavailable } from "./JournalLedger.ts";
 import {
   between,
   Count,
@@ -28,13 +31,10 @@ import {
   runsOf,
   SEED,
   subject,
-} from "../laws/support.test-support.ts";
-import * as Program from "../Program.ts";
-import { deliver, DeliveryId } from "../Step.ts";
-import * as Tool from "../Tool.ts";
-import { lifeOn, logOf, memoryText, onceMore, openOn, viewOn } from "./journal.ts";
-import { openLedgerJournal } from "./ledger.ts";
-import { logKey } from "./owned.ts";
+} from "./laws/support.test-support.ts";
+import * as Program from "./Program.ts";
+import { deliver, DeliveryId } from "./Step.ts";
+import * as Tool from "./Tool.ts";
 
 type Text = ReturnType<typeof memoryText>;
 type Laws = NonNullable<Parameters<ReturnType<typeof logOf>["over"]>[1]>;
@@ -166,7 +166,7 @@ const scripts = Arbitrary.array(
   Arbitrary.all({
     on: pick(["new", "same", "old"] as const),
     ending: pick(["ok", "wait", "failOnce", "dieOnce"] as const),
-    inside: pick(["no", "message", "applied"] as const),
+    inside: pick(["no", "message", "applied", "read"] as const),
   }),
   { minLength: 2, maxLength: 5 },
 );
@@ -215,19 +215,31 @@ const played = Effect.fnUntraced(function* (
         ? Array.from({ length: prelude }, () => next("ok")[0]!)
         : next(at.ending);
     let due = at.inside !== "no";
-    // A newer open takes the log over right after this life kept a message, or kept that it owes the message's step, before the step starts.
+    let owes = false;
+    const takeover = () => {
+      due = false;
+
+      return Effect.runPromiseWith(context)(
+        Effect.gen(function* () {
+          note(yield* live(program, asking(yield* open, { viewed }), sent(next("ok"))));
+        }),
+      );
+    };
+    // A newer open takes the log over right after this life kept a message, right after it kept that it owes the message's step, or after the
+    // read that says the step is still owed, whose answer is by then too old.
     const wrap = (text: Text): Text => ({
       ...text,
+      read: async (stream, after, limit) => {
+        const answer = await text.read(stream, after, limit);
+        if (due && owes && at.inside === "read") await takeover();
+
+        return answer;
+      },
       appendFenced: async (stream, records, expected) => {
         const answer = await text.appendFenced(stream, records, expected);
-        if (due && answer._tag === "appended" && records[0].includes(`"_tag":"${at.inside}"`)) {
-          due = false;
-          await Effect.runPromiseWith(context)(
-            Effect.gen(function* () {
-              note(yield* live(program, asking(yield* open, { viewed }), sent(next("ok"))));
-            }),
-          );
-        }
+        if (answer._tag !== "appended") return answer;
+        owes ||= records[0].includes('"_tag":"applied"');
+        if (due && records[0].includes(`"_tag":"${at.inside}"`)) await takeover();
 
         return answer;
       },
@@ -250,9 +262,9 @@ const played = Effect.fnUntraced(function* (
   };
 });
 
-// J14. Plant: answer from the view without reading the journal's end first, and a step the newer owner finished runs again: red.
+// J14. Both runs use the installed tea, so an update whose view answers differently is red here. Plant: answer from the view without reading the journal's end first, and a step the newer owner finished runs again: red.
 it.effect.prop(
-  "J14 property: the view changes nothing a caller sees: for every script of 2 to 5 lives after a prelude that may cross a checkpoint, each on a new open, the newest one again or the first one, each ending well, cut inside a step, on a typed error or on a defect, with or without a newer open that takes over after a saved message or after the record that owes its step, a run with the view and a run without it show the same outputs, reported errors and endings, run each body as often, and keep the same values and records",
+  "J14 property: the view changes nothing a caller sees: for every script of 2 to 5 lives after a prelude that may cross a checkpoint, each on a new open, the newest one again or the first one, each ending well, cut inside a step, on a typed error or on a defect, with or without a newer open that takes over after a saved message, after the record that owes its step, or after the read that finds the step still owed, a run with the view and a run without it show the same outputs, reported errors and endings, run each body as often, and keep the same values and records",
   { kind: pick(KINDS), draw: draws, prelude: pick([0, 1, 55]), script: scripts },
   ({ kind, draw, prelude, script }) =>
     Effect.gen(function* () {
@@ -268,7 +280,8 @@ it.effect.prop(
 
 // ---- J15
 
-// J15. Plant: as J14's, and the older copy runs the step a second time: red.
+// J15. What it does not claim: a newer open can still land after the read that finds the step owed and before the step starts, and then the step
+// runs in both places. That window is as wide as it was when the engine read the whole log there, no wider; J14 draws it. Plant: as J14's, and the older copy runs the step a second time: red.
 it.effect.prop(
   "J15 property: a copy taken over between the record that owes a step and the step never runs a step the newer owner finished: after 0 to 60 messages, a newer open lands there and its life runs the step; the older copy runs no body, writes nothing more, and its next message ends it with TakenOver",
   { kind: pick(KINDS), draw: draws, prior: between(0, 60), more: between(1, 3) },
