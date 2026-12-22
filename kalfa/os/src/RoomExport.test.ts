@@ -735,7 +735,8 @@ const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   yield* say("second");
   expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
   yield* Effect.repeat(owner.files(), {
-    until: (files) => files.every((file) => rowsOf(file).some((row) => row.text === "job-words")),
+    until: (files) =>
+      files.every((file) => rowsOf(file).some((row) => row.text === "failed job-words")),
   });
   yield* say("third");
   const started = (yield* read(f.ledger, "processes/" + job.name))[0]!;
@@ -818,7 +819,7 @@ for (const [state, act] of Object.entries(states))
         expect(rowsOf(whole[0]!).map((row) => row.text)).toEqual([
           "first",
           "second",
-          "job-words",
+          "failed job-words",
           "third",
         ]);
         yield* f.grant("vault", "reader", f.them, "Delete");
@@ -836,12 +837,12 @@ for (const [state, act] of Object.entries(states))
             job: job.id,
             starter: f.owner,
           };
-          const keep = rowsOf(whole[0]!).filter((row) => row.text !== "job-words");
+          const keep = rowsOf(whole[0]!).filter((row) => row.text !== "failed job-words");
           const [first, ...rest] = keep;
           expect(rowsOf(json!), build).toEqual([first, gap, ...rest]);
           const row = rowsOf(json!)[1]!;
           const line = [row.occurrence, row.at, "gap", "after", job.id, "started by " + f.owner];
-          const lines = rowsOf(whole[1]!).filter((item) => item.text !== "job-words");
+          const lines = rowsOf(whole[1]!).filter((item) => item.text !== "failed job-words");
           expect(rowsOf(text!)).toEqual([
             lines[0],
             { line: line.join(" · ") + ": " + lost, text: lost },
@@ -998,7 +999,7 @@ it.effect.prop(
       const posts = ["first", "second", "third"];
       const without = [same(posts), same(posts)];
       const whole = [
-        same(["first", "second", "job-words", "third"]),
+        same(["first", "second", "failed job-words", "third"]),
         same(["first", lost, ...posts.slice(1)]),
       ];
       const kept: string[] = [];
@@ -1174,7 +1175,8 @@ it.effect.prop(
         for (const ledger of [side, broken])
           expect(yield* files(ledger), build + ", private").toEqual(both(posts));
         yield* f.grant("vault", "reader");
-        const own = build === "installed" ? ["first", "second", "job-words", "third"] : posts;
+        const own =
+          build === "installed" ? ["first", "second", "failed job-words", "third"] : posts;
         expect(yield* files(side), build + ", other folder private").toEqual(both(own));
         yield* f.grant("side", "reader");
         const open = build === "installed" ? own : ["first", lost, "second", "third"];
@@ -1231,7 +1233,7 @@ it.effect.prop(
         const seen = yield* Effect.repeat(host.files(), {
           until: (files) =>
             files.every(
-              (file) => Result.isSuccess(file) && file.success.body.includes("job-words"),
+              (file) => Result.isSuccess(file) && file.success.body.includes("failed job-words"),
             ),
         });
         if (ended) {
@@ -1280,9 +1282,15 @@ const tell = Effect.fnUntraced(function* (
   f.telling.push(...events, { kind: "notice", text: "job-is-done" });
   const before = (yield* f.member.files()).map(rowsOf);
   expect((yield* f.member.exec("@after check --commit tell"))._tag).toBe("accepted");
-  yield* Effect.repeat(f.member.files(), {
-    until: (files) => files.every((file) => rowsOf(file).at(-1)?.text === "job-is-done"),
-  });
+  // Wait on what the project saved, not on the file, so that a file that fails is told and not waited for.
+  const journal = yield* Effect.repeat(
+    Effect.gen(function* () {
+      const streams = yield* Stream.runCollect(f.ledger.streams("journal/"));
+      const rows = yield* Effect.forEach(streams, (stream) => read(f.ledger, stream));
+      return rows.flat().filter((row) => JSON.stringify(row.body).includes("job-is-done"));
+    }),
+    { until: (rows) => rows.length > 0 },
+  );
   const logged: unknown[] = [];
   const logger = Logger.make((entry) => {
     logged.push({
@@ -1291,19 +1299,15 @@ const tell = Effect.fnUntraced(function* (
       ...entry.fiber.getRef(References.CurrentLogAnnotations),
     });
   });
-  const files = yield* f.member
+  const saves = yield* f.member
     .files()
     .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
-  const [json, text] = files.map((file, i) => rowsOf(file).slice(before[i]!.length, -1));
-  const bodies = files.map((file) => Result.getOrThrow(file).body);
+  const bodies = saves.map((file) => Result.getOrThrow(file).body);
+  const all = saves.map((file, i) => rowsOf(file).slice(before[i]!.length));
+  expect(all.map((rows) => rows.at(-1)?.text)).toEqual(["job-is-done", "job-is-done"]);
+  const [json, text] = all.map((rows) => rows.slice(0, -1));
   // The project saved every event of the one step together.
-  const journal = (yield* Effect.forEach(
-    (yield* Stream.runCollect(f.ledger.streams("journal/"))).filter((name) =>
-      name.includes(f.job.id),
-    ),
-    (stream) => read(f.ledger, stream),
-  )).flat();
-  const at = journal.find((row) => JSON.stringify(row.body).includes("job-is-done"))!.arrivedAt;
+  const at = journal[0]!.arrivedAt;
   return { f, json: json!, text: text!, bodies, logged, at };
 });
 

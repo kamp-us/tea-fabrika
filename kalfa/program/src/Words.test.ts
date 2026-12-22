@@ -40,8 +40,8 @@ it("W1 type: `say` keeps the event's own type, and its words see the event's dat
   });
   expectTypeOf(said).toEqualTypeOf<typeof event>();
   expectTypeOf(Program.say(event, () => "quiet")).toEqualTypeOf<typeof event>();
-  // @ts-expect-error a notice has no result
-  Program.say(event, () => ({ _tag: "notice", result: "failed", text: "x" }) as const);
+  // @ts-expect-error a result is one of four words
+  Program.say(event, () => ({ _tag: "step", result: "landed", text: "x" }));
   // @ts-expect-error only "quiet" may stand in for words
   Program.say(event, () => "hidden");
 });

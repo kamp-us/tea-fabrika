@@ -267,7 +267,12 @@ for (const { path, name, schema, declaration, line } of events)
 
 const commit = "3f2a9c1".padEnd(40, "0");
 const asker = { job: "build", turn: "t1", request: "r1" };
-const watch = { watch: "w1", minimum: 60_000, most: 30, why: "free text" };
+const watch = {
+  watch: "w1",
+  minimum: { _tag: "Millis", value: 60_000 },
+  most: 30,
+  why: "free text",
+};
 /** The closed lists, one case for each, and the examples of the table word for word. */
 const vectors: readonly (readonly [path: string, name: string, data: Schema.Json, Said])[] = [
   ["ci", "passed", { commit }, passed("passed 3f2a9c1")],
@@ -401,6 +406,17 @@ const altered = (
   );
 };
 
+const isObject = (
+  value: Schema.Json | undefined,
+): value is { readonly [key: string]: Schema.Json } => Schema.is(Schema.JsonObject)(value);
+/** The same data with a plan on its brief. The plan is optional and deep, and no draw puts one there by itself. */
+const planned = (data: Schema.Json, recorded: Schema.Json) => {
+  const brief = isObject(data) ? data["brief"] : undefined;
+  return isObject(data) && isObject(brief)
+    ? [{ ...data, brief: { ...brief, plan: recorded } }]
+    : [];
+};
+
 /** The free texts the law must have reached in each program, from the plan's list of what stays out. */
 const kept: Readonly<Record<string, readonly string[]>> = {
   ci: ["why"],
@@ -408,7 +424,17 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   deliver: ["why"],
   listener: ["why", "watch", "answer", "name"],
   "tickets/file_ticket": ["why"],
-  "tickets/read_ticket": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
+  "tickets/read_ticket": [
+    "title",
+    "body",
+    "words",
+    "reference",
+    "reason",
+    "id",
+    "text",
+    "result",
+    "why",
+  ],
   "tickets/assign_ticket": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "tickets/unassign_ticket": ["why"],
   "tickets/record_evidence": ["words", "reference", "reason", "person", "why"],
@@ -425,15 +451,22 @@ for (const [path, { declaration }] of Object.entries(tables))
   it.effect("W5 no free text of " + path + " gets into a line, whichever field holds it", () =>
     Effect.gen(function* () {
       const reached = new Set<string>();
+      const Recorded = plan.declaration.events.ready.fields.plan;
+      const plans = (yield* Arbitrary.sampleEffect(Arbitrary.schema(Recorded), {
+        count: 10,
+      })).map((one) => saved(Recorded, one));
       for (const [name, schema] of Object.entries(declaration.events)) {
         const fits = Schema.is(schema);
         const decode = Schema.decodeUnknownOption(Schema.toCodecJson(schema));
         const all = yield* Arbitrary.sampleEffect(Arbitrary.schema(schema), {
           count: runsFor({ fast: 60, full: 400 }),
         });
-        for (const drawn of all)
+        const values = all
+          .map((drawn) => saved(schema, drawn))
+          .flatMap((value, i) => [value, ...planned(value, plans[i % plans.length]!)]);
+        for (const drawn of values)
           for (const change of [() => secret, (text: string) => text + secret])
-            for (const { field, value } of altered(saved(schema, drawn), change)) {
+            for (const { field, value } of altered(drawn, change)) {
               const data = decode(value);
               if (data._tag === "None" || !fits(data.value)) continue;
               const words = Program.wordsFrom(declaration, { name, data: value });

@@ -121,7 +121,7 @@ export const programFor = Effect.fnUntraced(function* (
               _tag: "step",
               at: args.ticket,
               result: "failed",
-              text: "job-words",
+              text: "failed job-words",
             });
           if (data.commit === "tell")
             for (const one of telling)
