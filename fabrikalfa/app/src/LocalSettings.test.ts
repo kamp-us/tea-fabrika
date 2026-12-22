@@ -245,3 +245,32 @@ it.effect.each([
     for (const word of given.says) expect(error?.message).toContain(word);
   }),
 );
+
+// Plant: compare the first branch alone.
+it.effect(
+  "F2: the rule of every branch in the file is compared, and the line names the one that differs",
+  () =>
+    Effect.gen(function* () {
+      const other = Ref.BranchName.make("release/1");
+      const exit = yield* Effect.exit(
+        checkHosts(
+          {
+            ...rows,
+            rules: new Map([
+              [main, rule],
+              [other, rule],
+            ]),
+          },
+          {
+            repository,
+            commands: Effect.succeedSome(commands),
+            rules: {
+              read: (_path, target) =>
+                Effect.succeedSome(target === other ? { ...rule, needs: [need] } : rule),
+            },
+          },
+        ),
+      );
+      expect(Option.getOrUndefined(Exit.findErrorOption(exit))?.message).toContain("release/1");
+    }),
+);

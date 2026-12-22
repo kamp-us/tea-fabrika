@@ -183,6 +183,8 @@ interface Plan {
   readonly lose?: number;
   /** Every such call fails, and nothing lands. */
   readonly down?: Call;
+  /** What another process does just after this call. */
+  readonly then?: { readonly at: number; readonly run: () => void };
 }
 
 const secret = { cause: Redacted.make("private") };
@@ -298,6 +300,7 @@ export const world = Effect.gen(function* () {
       if (plan.down === call) return yield* Effect.fail(lost);
       if (plan.kill?.at === nth && plan.kill.when === "before") return yield* dies;
       const answer = yield* effect;
+      if (plan.then?.at === nth) plan.then.run();
       if (plan.kill?.at === nth) return yield* dies;
       if (plan.lose === nth) return yield* Effect.fail(lost);
       return answer;

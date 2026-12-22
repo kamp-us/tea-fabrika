@@ -273,3 +273,27 @@ it.live(
       }),
     ),
 );
+
+// Plant: take no lock.
+it.live(
+  "one queue process at a time: a second one stops and says so, and a killed one leaves nothing behind",
+  () =>
+    law(
+      Effect.gen(function* () {
+        const { child, ready } = yield* scene;
+        yield* child("builds");
+        const first = yield* child("queue");
+        yield* Effect.scoped(ready);
+        const second = yield* child("queue");
+        expect(yield* Stream.mkString(Stream.decodeText(second.stderr))).toContain(
+          "Another queue process runs for this project.",
+        );
+        expect(yield* second.exitCode).toBe(3);
+        expect(yield* first.isRunning).toBe(true);
+        yield* first.kill({ killSignal: "SIGKILL" });
+        const third = yield* child("queue");
+        yield* Effect.sleep("3 seconds");
+        expect(yield* third.isRunning).toBe(true);
+      }),
+    ),
+);

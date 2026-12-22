@@ -321,6 +321,62 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// Plants: merge on what the turn read first; read once more and copy it, but do not look again after that.
+it.effect.prop(
+  "K5: a build that turns red after any call of a turn holds the merge back, unless the merge itself is the next call",
+  { after: between(0, 9), again: pick(["lint red", "canceled", "running"]), fresh: Schema.Boolean },
+  ({ after, again, fresh }) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      let queue = yield* w.start();
+      for (const row of [at(0, "running"), at(0, "passed")]) w.tell(row);
+      yield* queue.step;
+      yield* w.enqueue(0);
+      if (fresh) yield* queue.stop;
+      // Something new to copy, so that the turn has calls between its first read and the merge.
+      for (const row of [at(1, "running", 1), at(1, "passed", 1)]) w.tell(row);
+      w.take();
+      let told = -1;
+      const run = () => {
+        told = after;
+        w.tell(at(2, "running"));
+        if (again !== "running") w.tell(at(2, again));
+      };
+      w.meet({ then: { at: after, run } });
+      if (fresh) queue = yield* w.start();
+      else yield* queue.step;
+      const merge = w.take().calls.indexOf("merge");
+      expect(merge).toBeGreaterThan(-1);
+      const merged = (yield* w.head) !== w.base;
+      expect(merged).toBe(told === -1 || told >= merge - 1);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
+);
+
+// Plant: let a failed call at the start end the process.
+it.effect.each(["commands", "rule", "set rule"] as const)(
+  "K3: a start whose %s call fails is said once and tried again until it works, and a lost reply is too",
+  (down) =>
+    Effect.gen(function* () {
+      const w = yield* world;
+      w.serves(commands);
+      w.meet({ down });
+      const queue = yield* w.start();
+      expect(queue.first).toBe("waits");
+      expect(yield* queue.step).toBe("waits");
+      const { calls, logs } = w.take();
+      expect(calls).not.toContain("merge");
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatch(/^The queue hit an error and will try again: \w+\.$/u);
+      w.meet({ lose: ["commands", "rule", "set rule"].indexOf(down) });
+      yield* queue.step;
+      yield* queue.step;
+      expect(yield* w.rules.read(repository, main)).toEqual(Option.some(rule));
+      expect(w.take().calls).toContain("merge");
+    }).pipe(Effect.scoped),
+);
+
 // Plant: say that nothing merged.
 it.effect(
   "K5 scenario: a merge whose reply is lost is made once, and the line names the error alone",

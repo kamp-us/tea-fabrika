@@ -44,7 +44,7 @@ const moves = Arbitrary.array(
   { minLength: 1, maxLength: 6 },
 );
 
-// Plants: give the state without its request; read from the position itself; read the builds' newest rows instead of the changes.
+// Plants: order by the build's id; give the state without its request; read from the position itself; read the builds' newest rows instead of the changes.
 it.effect.prop(
   "H1 every state a build was told in is read once, in order, with its commit and jobs, from any position and after a reopen",
   { id: text(ID_CHARS, 1, 30), pool: text(HEX, 40, 100), moves, from: between(0, 12) },
@@ -61,7 +61,8 @@ it.effect.prop(
 
       for (const [index, move] of drawn.entries()) {
         const jobs = [...new Set(move.jobs)].map(toJob);
-        const build = asBuildId(buildText(`${id}.${index}`));
+        // Later builds have ids that sort first.
+        const build = asBuildId(buildText(`${id}.${9 - index}`));
         const commit = Arr.getUnsafe(commits, move.at);
 
         if (!Arr.isReadonlyArrayNonEmpty(jobs)) {
