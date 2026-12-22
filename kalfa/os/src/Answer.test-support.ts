@@ -41,7 +41,7 @@ const Report = Schema.Struct({
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
 const Said = Schema.Struct({ data: notes });
 /** When a message of a job is saved, when the job has begun it, and when the job has decided what to send on and sent nothing of it. */
-export type Moment = "saved" | "taken" | "decided";
+type Moment = "saved" | "taken" | "decided";
 const isDecided = Schema.is(
   Schema.Struct({
     record: Schema.Struct({
