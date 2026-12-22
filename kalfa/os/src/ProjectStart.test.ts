@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Fiber, Option, Schema } from "effect";
+import { Arbitrary, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { lines } from "./ProjectLines.ts";

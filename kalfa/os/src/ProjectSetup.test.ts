@@ -263,6 +263,33 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+const writes = ["makeDirectory", "writeFileString", "rename", "remove"] as const;
+it.effect.prop(
+  "L18 property: a setup the disk refuses to write says to run it again, and the next one finishes it",
+  { files: Arbitrary.schema(Files), what: Arbitrary.schema(Schema.Literals(writes)) },
+  Effect.fnUntraced(
+    function* ({ files, what }) {
+      const f = yield* lab;
+      yield* f.put(files);
+      const real = yield* FileSystem.FileSystem;
+      const full = real.readFileString("/no/such/file");
+      const error = yield* configure(f.home, f.folder, f.ledger).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...real,
+          [what]: () => Effect.asVoid(full),
+        }),
+        Effect.flip,
+      );
+      expect(error.reason, what).toBe(lines.notSaved);
+      yield* f.set;
+      expect(yield* f.get).toEqual(shown(files, f.folder));
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
 // Fixed: the exact words are the point, and there is one of each. The other laws take them from the file.
 it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
