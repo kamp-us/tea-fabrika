@@ -22,9 +22,11 @@ it.effect.prop(
       const ready = yield* Queue.unbounded<string>();
       const exits: string[] = [];
       const child = Program.make("child").pipe(
-        Program.inputs(Process.Exit, function* () {
-          exits.push("child");
-        }),
+        Program.inputs(Process.Exit, () =>
+          Effect.sync(() => {
+            exits.push("child");
+          }),
+        ),
       );
       const worker = Program.make("owner").pipe(
         Program.inputs(Schema.Union([Schema.String, Process.Exit]), function* (value) {
@@ -102,12 +104,21 @@ it.effect.prop(
         const ask = job(to, action, id());
         expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ending");
         expect(yield* read(f.ledger, signals)).toEqual([]);
+        const startedRow = (yield* read(f.ledger, stream)).find((r) => r.type === "started")!;
+        const retry = () =>
+          fact({
+            ...Schema.decodeUnknownSync(Schema.JsonObject)(startedRow.body),
+            _tag: "started",
+            pid: id(),
+          });
+        expect((yield* Effect.result(retry()))._tag).toBe("Failure");
         const other = yield* f.connect([f.host]);
         yield* Effect.scoped(other.open);
         const end = yield* read(f.ledger, stream);
         expect(end.filter((r) => r.type === "exited")).toMatchObject([{ body: { reason } }]);
         expect(end.filter((r) => r.type === "ended")).toMatchObject([{ body: { pid } }]);
         expect(end.at(-1)?.type).toBe("released");
+        expect((yield* Effect.result(retry()))._tag).toBe("Failure");
         expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ended");
       }
     }).pipe(Effect.scoped),
