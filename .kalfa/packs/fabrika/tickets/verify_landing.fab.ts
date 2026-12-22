@@ -15,10 +15,34 @@ const Evidence = Schema.Struct({
   reference: Words,
 });
 
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([
+  ["Request refused", "the request was refused"],
+  ["This commit is not a verified merge", "this commit is not a verified merge"],
+  ["This merge is not from work on this ticket", "this merge is not from work on this ticket"],
+  [
+    "The criterion changed after this work was pushed. Open a new change for it.",
+    "the criterion changed after this work was pushed. Open a new change for it",
+  ],
+]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text:
+      "failed to accept the merge as evidence: " +
+      (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
 const events = {
   /** The commit is the verified merge of this ticket's own work, for this opening. */
-  checked: Schema.Struct({ evidence: Evidence }).annotate({ final: true }),
-  rejected: Schema.Struct({ why: Words }).annotate({ final: true }),
+  checked: Program.say(
+    Schema.Struct({ evidence: Evidence }).annotate({ final: true }),
+    ({ evidence: { ticket } }) => ({
+      _tag: "notice",
+      text: "checked the merge: it is from work on ticket " + ticket,
+    }),
+  ),
+  rejected: Program.say(Schema.Struct({ why: Words }).annotate({ final: true }), failure),
 };
 const results = { checked: events.checked.fields, rejected: events.rejected.fields };
 const Result = Schema.TaggedUnion(results);
