@@ -358,3 +358,15 @@ export function book(tx: Transaction, host: Host) {
     },
   };
 }
+
+/** Whether a script may count on the project for this name. */
+export function summoned(
+  _tx: Transaction,
+  _host: {
+    readonly root: Host["root"];
+    readonly computer: Pick<Host["computer"], "project" | "place">;
+  },
+  _name: Name,
+): "ready" | "no-line" | "name-taken" {
+  return "ready";
+}

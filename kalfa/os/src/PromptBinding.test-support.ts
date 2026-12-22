@@ -160,7 +160,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
-    return { p, unchecked, registry, scope };
+    return { p, unchecked, registry, rooms, scope };
   });
   let live = yield* open;
   const reopen = Effect.fnUntraced(function* () {
@@ -317,6 +317,12 @@ export const lab = Effect.fnUntraced(function* (
     get unchecked() {
       return live.unchecked;
     },
+    get rooms() {
+      return live.rooms;
+    },
+    root: top,
+    programs,
+    options,
     host,
     prompt,
     serve,
