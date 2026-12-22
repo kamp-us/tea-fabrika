@@ -1,7 +1,7 @@
 // What a process holds. With an installation that answers for its programs, each one holds what that answer names and the runtime's own
 // parts. With no such answer a child holds the services of the call that started it.
 import { expect, it } from "@effect/vitest";
-import { Ledger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import {
   Arbitrary,
@@ -10,6 +10,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Queue,
   Result,
   Schema,
   SchemaGetter,
@@ -61,7 +62,7 @@ interface Look {
   readonly wait: number;
   readonly word?: unknown;
 }
-const Work = Schema.Literals(["look", "fall", "child", "sleep"]).annotate({ actions: [] });
+const Work = Schema.Literals(["look", "fall", "child", "sleep", "die"]).annotate({ actions: [] });
 const nameOf = Process.Name.make;
 
 const world = (words: boolean) => {
@@ -81,7 +82,8 @@ const world = (words: boolean) => {
       }),
     );
   let fallen = false;
-  let child: ProcessLedger.ChildSpec<Program.Any> | undefined;
+  let ill = true;
+  let kid: ProcessLedger.ChildSpec<Program.Any> | undefined;
   const load = (who: string, name: string) => {
     const declaration = Program.make(name, {
       args: { said: (words ? Said : Schema.String) as Schema.Codec<string, string> },
@@ -101,12 +103,13 @@ const world = (words: boolean) => {
               fallen = true;
               return yield* Effect.die("fell");
             }
+            if (act === "die" && ill) return yield* Effect.die("ill");
             if (act === "sleep") {
               yield* Effect.sleep("1 hour");
               yield* looked(who, "step", yield* Clock.currentTimeMillis);
             }
             // A declaration has no word for the runtime's own parts, which every process holds.
-            if (act === "child") yield* Process.startChild(child!);
+            if (act === "child") yield* Process.startChild(kid!);
           }) as Effect.Effect<void>,
       },
       outputs: () => Effect.as(looked(who, "output"), { n: 1 }),
@@ -116,7 +119,7 @@ const world = (words: boolean) => {
     }) as unknown as Program.Any;
   };
   const programs = { one: load("one", "main"), two: load("two", "main"), kid: load("kid", "kid") };
-  child = {
+  kid = {
     name: nameOf("kid"),
     program: programs.kid,
     version: "1",
@@ -133,8 +136,10 @@ const world = (words: boolean) => {
     ledger: Effect.Success<ReturnType<typeof memoryLedger>>,
     contextOf?: (program: object) => Context.Context<never>,
     opened?: (given: (program: object) => Context.Context<never>) => void,
+    more?: Pick<Parameters<typeof ProcessLedger.recover>[0], "guard" | "holdOnExhaustion">,
   ) =>
     ProcessLedger.recover({
+      ...more,
       place,
       programs: Object.values(programs),
       versions: new Map([
@@ -173,7 +178,11 @@ const world = (words: boolean) => {
     act: string,
     id: string,
   ) => Effect.andThen(service.send(nameOf(to), { _tag: "work", data: act }, { id }), quiet);
-  return { looks, programs, open, start, send, quiet };
+  /** From here on nothing dies of `die`. */
+  const heal = () => {
+    ill = false;
+  };
+  return { looks, programs, open, start, send, quiet, heal };
 };
 
 /** Every way a process of this place comes to run: started by the app, by a step, after a fall, under another version, after a reopen. */
@@ -282,6 +291,73 @@ it.effect.prop(
       expect(new Set(w.looks.map(({ who }) => who))).toEqual(new Set(["one", "two", "kid"]));
       for (const { who, values } of w.looks)
         expect([who, values]).toEqual([who, said("caller", caller)]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: take this way of starting out.
+it.effect.prop(
+  "C5 property: a life that an approval gives a held job holds the same, also when it begins at a reopen",
+  { one: held, opener: held, reopens: Arbitrary.schema(Schema.Boolean) },
+  ({ one, opener, reopens }) =>
+    Effect.gen(function* () {
+      const w = world(false);
+      const ledger = yield* memoryLedger();
+      const revives = yield* Queue.unbounded<Effect.Effect<boolean, unknown>>();
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const outer = yield* Effect.scope;
+          const open = Effect.gen(function* () {
+            const scope = yield* Scope.fork(outer);
+            const service = yield* w
+              .open(ledger, () => from("one", one), undefined, {
+                holdOnExhaustion: ProcessLedger.isShared,
+                guard: {
+                  forJob: (owner, parked) => ({
+                    owner,
+                    parked,
+                    begin: () => Effect.succeed(true),
+                    unsaved: () => Effect.succeed("failed"),
+                    timer: () => Effect.succeed({}),
+                    input: () => Effect.succeed(true),
+                    retry: () => Effect.succeed(true),
+                    handoff: () => Effect.succeed(true),
+                  }),
+                  claim: (_job, stream, key, entry, expectedRevision) =>
+                    ledger.append(stream, key, entry, { expectedRevision }),
+                  exhausted: (_start, revive) => Effect.asVoid(Queue.offer(revives, revive)),
+                },
+              })
+              .pipe(Effect.provideContext(from("opener", opener)), Scope.provide(scope));
+            return { service, close: Scope.close(scope, Exit.void) };
+          });
+          const host = yield* open;
+          const { id } = ready(yield* w.start(host.service));
+          yield* w.send(host.service, "main", "die", "die");
+          const revive = yield* Queue.take(revives);
+          const facts = yield* entriesOf(ledger, ProcessLedger.streamOf(nameOf("main")));
+          const { pid } = facts.findLast(({ type }) => type === "started")!.body as { pid: string };
+          yield* ledger.append(
+            ProcessLedger.streamOf(nameOf("main")),
+            child(EntryName.make("owed"), EntryId.make(pid)),
+            {
+              type: "owed",
+              body: { _tag: "owed", pid, approval: { id, request: "row", next: "next" } },
+            },
+          );
+          w.looks.length = 0;
+          w.heal();
+          if (reopens) {
+            yield* host.close;
+            yield* open;
+          } else expect(yield* revive).toBe(true);
+          yield* w.quiet;
+          expect(w.looks.some(({ at }) => at === "step")).toBe(true);
+          for (const { who, values } of w.looks)
+            expect([who, values]).toEqual(["one", said("one", one)]);
+        }),
+      );
     }).pipe(Effect.scoped),
   depth,
 );
