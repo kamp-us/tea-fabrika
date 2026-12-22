@@ -47,7 +47,10 @@ function calls() {
   session.post("Profiler.takePreciseCoverage", (error, answer) => {
     if (error) throw error;
     for (const { url, functions } of answer.result)
-      if (url !== import.meta.url) for (const { ranges } of functions) sum += ranges[0]?.count ?? 0;
+      if (url !== import.meta.url)
+        for (const { functionName, ranges } of functions)
+          // A mutation run calls these of its own at nearly every statement. The check does none of that work.
+          if (!functionName.startsWith("__mutator")) sum += ranges[0]?.count ?? 0;
   });
   return sum;
 }
