@@ -415,6 +415,7 @@ it.effect(
                 watchOf({ ...f.local.subjects[FORTY_TWO] }),
               );
               yield* app.told(listener, [w41, w42], 1);
+              yield* when(() => (github.passes[0] ?? 0) >= 3);
               expect(github.passes, "the first pass of a host reads the whole window").toEqual([3]);
               const tokens = () => readsOf(app, w41).length + readsOf(app, w42).length;
               const read = tokens();

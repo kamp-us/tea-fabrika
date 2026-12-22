@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Redacted, Schema, Stream } from "effect";
+import { Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
 
 import { delivery } from "./node.test-support.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
@@ -301,6 +301,30 @@ it.effect.prop(
       yield* regain;
       expect(yield* attempt).toBe("waiting");
       expect(yield* read(ledger)).toEqual(before);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: compare the words of an answer that still waits, and it is red: its sender hears that it was taken, and nobody ever reads it.
+it.effect.prop(
+  "SB5 an answer that waits for its process may change its words until the process is back, and then only the decided words count",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, bind, steps } = yield* teamed(draw);
+      const { answer } = yield* bind;
+      const token = "token" + draw.word;
+      const before = yield* read(ledger);
+      yield* steps.down;
+      const saved = Stream.runHead(ledger.follow("os/pending", Revision.make(0)));
+      yield* Effect.raceFirst(answer(token, "whole"), saved);
+      expect(yield* read(ledger, "os/pending")).toHaveLength(1);
+      expect(yield* read(ledger)).toEqual(before);
+      const cut = yield* Effect.forkChild(answer(token, "cut"));
+      yield* steps.back;
+      yield* Fiber.join(cut);
+      expect(yield* read(ledger)).toHaveLength(before.length + 1);
+      expect((yield* Effect.flip(answer(token, "whole"))).reason).toBe("conflict");
     }).pipe(Effect.scoped),
   depth,
 );

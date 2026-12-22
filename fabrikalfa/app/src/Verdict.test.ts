@@ -5,7 +5,7 @@ import { CommitId } from "@kalfa/git/CommitId";
 import { runsFor } from "@kalfa/quality/vitest";
 import { DateTime, Equal, Option, Result, Schema } from "effect";
 
-import { judge, select } from "./Verdict.ts";
+import { judge, select, shorten } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -312,6 +312,7 @@ it.prop(
   { arbitrary: { runs: runsFor({ fast: 50, full: 500 }) } },
 );
 
+const cut = "(cut, this is the end)\n";
 // What a job may print, and what of it a person may be shown.
 const pieces: ReadonlyArray<readonly [raw: string, shown: string]> = [
   ["a", "a"],
@@ -435,8 +436,12 @@ it.prop(
       for (const block of blocks) {
         const end = block.indexOf(":\n");
         const name = Build.JobName.make(block.slice(0, end));
-        const tail = block.slice(end + 2);
         const whole = written.get(name)!.shown;
+        const rest = block.slice(end + 2);
+        // Only a log that lost its start says so.
+        const said = rest.startsWith(cut);
+        const tail = said ? rest.slice(cut.length) : rest;
+        expect(said).toBe(tail !== whole);
         expect(shares.get(name)).toEqual({ tail: "", size: 0 });
         shares.set(name, { tail, size: bytesOf("\n\n" + block) - 2 });
         expect(tail).not.toBe("");
@@ -451,11 +456,38 @@ it.prop(
         const { shown } = written.get(name)!;
         if (tail === shown || fits.length < notes.length) continue;
         const longest = Math.max(...shown.split("\n").map((each) => bytesOf(each + "\n")));
-        const slack = bytesOf("\n\n" + name + ":\n") + longest + 8;
+        const slack = bytesOf("\n\n" + name + ":\n" + cut) + longest + 8;
         for (const share of shares.values())
           expect(share.size).toBeLessThanOrEqual(size + 2 * slack);
+      }
+      const again = shorten(full, bytes);
+      expect(bytesOf(again)).toBeLessThanOrEqual(bytes);
+      expect(shorten(again, bytes)).toBe(again);
+      if (bytes >= bytesOf(full)) expect(again).toBe(full);
+      else if (bytes >= bytesOf(line)) {
+        expect(again.startsWith(line)).toBe(true);
+        const kept = again.slice(line.length);
+        if (kept) {
+          expect(kept.startsWith("\n\n" + cut)).toBe(true);
+          expect(kept.length).toBeGreaterThan(2 + cut.length);
+          expect(full.endsWith(kept.slice(2 + cut.length))).toBe(true);
+        }
       }
     }
   },
   { arbitrary: { runs: runsFor({ fast: 100, full: 1000 }) } },
+);
+
+// Plant: cut the list without the words, and it is red.
+it.each([300, 800])(
+  "O5 a saved list of failed jobs that does not fit in %i bytes keeps its end and says it was cut",
+  (bytes) => {
+    const notes = Array.from({ length: 200 }, (_, n) => "job" + n + " exit 1");
+    const line = notes.join(", ");
+    const why = shorten(line + "\n\n" + "tests:\nlost", bytes);
+    expect(bytesOf(why)).toBeLessThanOrEqual(bytes);
+    expect(why.startsWith(cut)).toBe(true);
+    expect(why.length).toBeGreaterThan(cut.length);
+    expect(line.endsWith(why.slice(cut.length))).toBe(true);
+  },
 );

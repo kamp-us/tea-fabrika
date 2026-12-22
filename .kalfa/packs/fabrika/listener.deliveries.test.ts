@@ -22,6 +22,7 @@ import {
   Before,
   befores,
   between,
+  bytesOf,
   type Call,
   canonical,
   catchUp,
@@ -30,6 +31,7 @@ import {
   emitted,
   everies,
   failure,
+  hashOf,
   id,
   type Input,
   lab,
@@ -241,17 +243,42 @@ const showsOf = (name: (typeof NAMES)[number], state: number, turned: boolean): 
 
 const Checks = Arbitrary.all({ lint: between(0, 2), tests: between(0, 2) });
 
+/** Titles of 200, 1,024 and 1,200 bytes, two of each: one a credit can hold, the longest GitHub allows, and one an outline leaves out. */
+const TITLES = [200, 1024, 1200].flatMap((bytes) =>
+  ["a", "b"].map((letter) => letter + "\u{1F600}".repeat(bytes / 4 - 1) + "abc"),
+);
+
+/** What an answer holds beside its checks: nothing, a title, a title and a long description, or a title and very many short texts. */
+const Beside = ["nothing", "a title", "a long description", "many texts"] as const;
+
+/** The host's answer with a title and what the run puts beside it. */
+const titled = (checks: Checks, title: number, inside: boolean, beside: (typeof Beside)[number]) =>
+  beside === "nothing"
+    ? answerOf(checks, inside)
+    : {
+        state: answerOf(checks, inside),
+        title: TITLES[title]!,
+        ...(beside === "a long description" ? { description: "d".repeat(3000) } : {}),
+        ...(beside === "many texts"
+          ? { list: Array.from({ length: 60 }, (_, n) => `${n} `.repeat(20)) }
+          : {}),
+      };
+
 const Turn = Arbitrary.all({
   kind: pick(["deliver", "deliver", "answer", "answer", "same", "failure"] as const),
   about: pick([
     "check",
     "check",
     "check",
+    "title",
+    "title",
+    "title",
     "no account",
     "no shows",
     "repository",
     "stranger",
   ] as const),
+  title: between(0, TITLES.length - 1),
   name: pick(NAMES),
   state: between(0, 2),
   turned: flip,
@@ -260,43 +287,62 @@ const Turn = Arbitrary.all({
 });
 
 // LW14. Plants: name the account on any change after a delivery; or drop the credit on a read that shows no change; or let a delivery the
-// last answer already shows replace the credit; or name one on the first answer.
+// last answer already shows replace the credit; or name one on the first answer; or ask a credit's size before asking whether the last answer
+// shows it; or let a watch whose answer is known by its hash alone keep a delivery.
 it.effect.prop(
-  "LW14 property: over any drawn run of deliveries, answers and failures, an `answered` names an account only when it is no first answer, it differs from the one before it, and it shows the watch's kept delivery; a delivery is kept until an answer shows it or a newer one about the same subject replaces or clears it, and one the last answer already shows, or one about something else, leaves it",
+  "LW14 property: over any drawn run of deliveries, answers and failures, an `answered` names an account only when it is no first answer, it differs from the one before it, and it shows the watch's kept delivery; a delivery is kept until an answer shows it or a newer one about the same subject replaces or clears it, and one the last answer already shows, or one about something else, leaves it; it is also cleared, never replaced, by a delivery that says over 1,000 bytes, by one with a text over 1,100 bytes while the last answer is saved as an outline, and by any while it is saved as its hash alone",
   {
     bounds: limits,
     inside: flip,
     early: everies,
+    beside: pick(Beside),
     turns: Arbitrary.array(Turn, { minLength: 4, maxLength: 24 }),
   },
-  ({ bounds, inside, early, turns }) =>
+  ({ bounds, inside, early, beside, turns }) =>
     Effect.gen(function* () {
       const f = yield* started(bounds);
       const w = id("w");
       const subject: Subject = { _tag: "checks", repository: REPO, commit: "a1" };
       yield* f.send(watchMsg(w, subject, 0, early));
       f.take();
-      // What the law keeps: the kept delivery and the last answer, both as the two checks they are about.
-      let kept: { name: (typeof NAMES)[number]; state: number; account: Account } | undefined;
-      let last: Checks | undefined;
+      // What the law keeps: the kept delivery as what an answer must hold to show it, and the last answer.
+      interface State extends Checks {
+        readonly title: number;
+      }
+      let kept: { shown: (now: State) => boolean; account: Account } | undefined;
+      let last: State | undefined;
       let asked: ReadId | undefined = readOf("w", w);
       for (const [n, turn] of turns.entries()) {
-        const { name, state, account } = turn;
+        const { name, state, title, account } = turn;
         if (turn.kind === "deliver") {
-          const shows = showsOf(name, state, turn.turned);
+          const check = showsOf(name, state, turn.turned);
           const told: Delivered = {
-            check: about(subject, shows, account),
-            "no account": about(subject, shows),
+            check: about(subject, check, account),
+            title: about(subject, { title: TITLES[title]! }, account),
+            "no account": about(subject, check),
             "no shows": about(subject, undefined, account),
             repository: wide(REPO, account),
-            stranger: about({ ...subject, commit: "b2" }, shows, account),
+            stranger: about({ ...subject, commit: "b2" }, check, account),
           }[turn.about];
           yield* f.send(deliver(`github:d${n}`, told, n));
-          if (turn.about === "no account" || turn.about === "no shows") {
-            const repeats = turn.about === "no account" && last?.[name] === state;
-            if (!repeats) kept = undefined;
-          } else if (turn.about === "check" && last?.[name] !== state) {
-            kept = { name, state, account };
+          if (turn.about !== "repository" && turn.about !== "stranger") {
+            const shown = (now: State) =>
+              turn.about === "title"
+                ? beside !== "nothing" && now.title === title
+                : now[name] === state;
+            // (what is saved of the last answer: all of it, an outline with no text over 1,100 bytes, or nothing to compare with)
+            const compares =
+              beside === "nothing" ||
+              beside === "a title" ||
+              (beside === "a long description" &&
+                (turn.about !== "title" || Buffer.byteLength(TITLES[title]!) <= 1100));
+            const repeats =
+              turn.about !== "no shows" && last !== undefined && shown(last) && compares;
+            const keeps =
+              (turn.about === "check" || turn.about === "title") &&
+              (last === undefined || compares) &&
+              bytesOf({ delivery: `github:d${n}`, account, shows: told.shows }) <= 1000;
+            if (!repeats) kept = keeps ? { shown, account } : undefined;
           }
         } else {
           if (asked === undefined) {
@@ -306,12 +352,16 @@ it.effect.prop(
           const step = id(`reply${n}`);
           if (turn.kind === "failure") yield* f.send(failure(asked, n, "unavailable", step));
           else {
-            const now = turn.kind === "same" && last !== undefined ? last : turn.checks;
-            const value = answerOf(now, inside);
+            const now: State =
+              turn.kind === "same" && last !== undefined ? last : { ...turn.checks, title };
+            const value = titled(now, now.title, inside, beside);
             yield* f.send(answer(asked, turn.turned ? reordered(value) : value, n, step));
             const changed =
-              last === undefined || now.lint !== last.lint || now.tests !== last.tests;
-            const shown = kept !== undefined && now[kept.name] === kept.state;
+              last === undefined ||
+              now.lint !== last.lint ||
+              now.tests !== last.tests ||
+              (beside !== "nothing" && now.title !== last.title);
+            const shown = kept !== undefined && kept.shown(now);
             const events = emitted(f.calls);
             expect(events.length, `turn ${n}: an event only on a change`).toBe(changed ? 1 : 0);
             const [event] = events;
@@ -770,6 +820,7 @@ it.effect.prop(
 
 // ---- the listener as its callers wrote to it before deliveries
 
+// (one answer's `hash` and the event `tooMany` came later, and a caller must name both)
 // Plants: require `account` in `answered`; require `again` in a read in flight; require `credit` in a watch; require `step` in an answer;
 // require `step` in a failure; add a message to `Msg`.
 it.effect(
@@ -783,6 +834,7 @@ it.effect(
           answered: (event) => event.watch,
           refused: (event) => event.watch,
           canceled: (event) => event.watch,
+          tooMany: (event) => event.watch,
         }),
       ).toBe(w);
       const kept = {
@@ -814,7 +866,7 @@ it.effect(
       const v = id("v");
       const asked: ReadId = { step: v, watch: v };
       const ends: ReadonlyArray<Msg> = [
-        { _tag: "Answered", read: asked, answer: 1 },
+        { _tag: "Answered", read: asked, answer: 1, hash: hashOf(1) },
         { _tag: "Failed", read: asked, reason: "unavailable", now: at(2) },
       ];
       yield* f.send(...ends);

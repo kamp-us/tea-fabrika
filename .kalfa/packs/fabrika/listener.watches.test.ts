@@ -40,6 +40,7 @@ import {
   OTHER,
   pick,
   readOf,
+  refusal,
   REPO,
   reordered,
   requestOf,
@@ -149,9 +150,9 @@ const ReplyKind = [
 ] as const;
 
 // LW3. Plant: match a reply by its `watch` alone, and an older read of the same watch renews it; or set `checked` when a read is
-// asked, and a read still in flight renews it.
+// asked, and a read still in flight renews it; or treat `unavailable` as too large, and it is told.
 it.effect.prop(
-  "LW3 property: only the reply that matches a watch's saved read renews it; a replay, an older read of the same watch, another watch's read, a canceled watch's late reply, a read still in flight and a failure leave its `checked` and events as they were, and `fresh` is false once the age has passed",
+  "LW3 property: only the reply that matches a watch's saved read renews it; a replay, an older read of the same watch, another watch's read, a canceled watch's late reply, a read still in flight and a failure leave its `checked` and events as they were, and `fresh` is false once the age has passed; the one failure that does more is an answer that is too large, which is told as `tooMany` and leaves the watch with no last check, never fresh",
   {
     bounds: limits,
     subjects: Arbitrary.all({ a: subjectIn(REPO), b: subjectIn(REPO), c: subjectIn(REPO) }),
@@ -200,16 +201,26 @@ it.effect.prop(
       })();
       if (reply !== undefined) yield* listener.send(reply);
       const model = listener.model();
+      expect(
+        fresh(model, c, Duration.millis(age), at(last)),
+        "a canceled watch is never fresh",
+      ).toBe(false);
+      const told = emitted(listener.take()).filter((event) => event.watch === a);
+      if (kind === "failure" && reason === "tooMany") {
+        expect(told, "too large, told once").toEqual([
+          { _tag: "tooMany", watch: a, checked: at(last) },
+        ]);
+        expect(show(model)[a], "no last successful check").not.toHaveProperty("checked");
+        expect(fresh(model, a, Duration.millis(age), at(last)), "not fresh").toBe(false);
+        return;
+      }
       const checked = kind === "current" ? last : mid;
       expect(model.watches[a]?.seen, "a's last successful check").toEqual({
         _tag: "seen",
         answer: value,
         checked: at(checked),
       });
-      expect(
-        emitted(listener.take()).filter((event) => event.watch === a),
-        "no event for a",
-      ).toEqual([]);
+      expect(told, "no event for a").toEqual([]);
       expect(fresh(model, a, Duration.millis(age), at(checked + age)), "fresh up to the age").toBe(
         true,
       );
@@ -217,18 +228,14 @@ it.effect.prop(
         fresh(model, a, Duration.millis(age), at(checked + age + 1)),
         "not fresh past it",
       ).toBe(false);
-      expect(
-        fresh(model, c, Duration.millis(age), at(last)),
-        "a canceled watch is never fresh",
-      ).toBe(false);
     }),
   check(60, 400),
 );
 
 // LW4. Plant: compare with `<=`, and an interval equal to the minimum is refused; or check against a fixed 10 seconds, and a drawn
-// minimum is not the one held.
+// minimum is not the one held; or say the reason with no limit in it.
 it.effect.prop(
-  "LW4 property: an `every` below the started minimum is refused `interval` with that minimum and saves nothing; equal and longer are accepted; a subject of another repository is refused `repository`; a refused request asks no read",
+  "LW4 property: an `every` below the started minimum is refused `interval` with that minimum and saves nothing; equal and longer are accepted; a subject of another repository is refused `repository`; a refused request asks no read, and is told the reason in words beside the limits",
   {
     bounds: limits,
     interval: pick(Interval),
@@ -255,7 +262,7 @@ it.effect.prop(
         expect(Object.keys(listener.model().watches)).toEqual([w]);
       } else {
         expect(calls, "refused, and nothing else").toEqual([
-          { _tag: "emit", event: { _tag: "refused", watch: w, reason, minimum: bounds.minimum } },
+          { _tag: "emit", event: refusal(w, reason, bounds.minimum) },
         ]);
         expect(listener.model(), "nothing saved").toEqual(before);
       }
