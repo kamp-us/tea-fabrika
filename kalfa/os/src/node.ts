@@ -64,7 +64,7 @@ interface Installation<P extends Programs> extends Local {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer"
+  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer" | "inspect"
 > {
   readonly files: Effect.Success<ReturnType<typeof installFiles>>["files"] | undefined;
   readonly fileDoor: Effect.Success<ReturnType<typeof installFiles>>["door"] | undefined;
@@ -96,8 +96,14 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
-/** Private to the installer. Neither capability enters the runner or a program's context. */
+/** Private to the installer. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
+  /** A summoned worker must write through the project's stamped process ledger
+   * so the project can verify its start. Only project installers receive it. */
+  readonly agentLedger?: Ledger["Service"];
+  readonly contribution?: Effect.Success<ReturnType<typeof installFiles>>["contribution"];
+  readonly installShares?: Effect.Success<ReturnType<typeof projectHost>>["installShares"];
+  readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
 }
@@ -221,10 +227,32 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       bound,
       personal?.select,
     );
+  const ledger = Context.get(raw, Ledger);
+  const host = Computer.guards.project(computer)
+    ? yield* projectHost(
+        ledger,
+        computer,
+        root,
+        programs,
+        {
+          rooms,
+          host: build,
+          options: options.shell ?? {},
+        },
+        content,
+      )
+    : undefined;
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
-      yield* provide({ ledger: Context.get(raw, Ledger), bind }).pipe(
+      yield* provide({
+        ledger,
+        bind,
+        ...(host
+          ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
+          : {}),
+        ...(personal ? { contribution: personal.contribution } : {}),
+      }).pipe(
         Effect.provideService(ScriptHost, scripts),
         Effect.provideService(Program.Follow, observer),
       ),
@@ -235,6 +263,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Effect.provideContext(services),
     Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
   );
+  if (host) yield* Effect.forkScoped(host.watchShares);
   if (content)
     yield* Effect.forkScoped(
       recovery(Context.get(raw, Ledger), computer, root, content, rooms, senders, build).watch,
@@ -288,24 +317,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ),
       );
   });
-  const ledger = Context.get(raw, Ledger);
-  const host = Computer.guards.project(computer)
-    ? yield* projectHost(
-        ledger,
-        computer,
-        root,
-        programs,
-        {
-          rooms,
-          host: build,
-          options: options.shell ?? {},
-        },
-        content,
-      )
-    : undefined;
   const route = { ledger, computer, root, senders, programs, rooms, build };
   const attach: Runner<P>["attach"] = Effect.fnUntraced(function* (binding, inputs, mounts = []) {
     if (
+      !personal ||
       !Computer.guards.personal(computer) ||
       root !== binding.issuer ||
       computer.project !== binding.project ||
@@ -327,7 +342,12 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     );
     const saved = yield* home.saved;
     if (saved.key !== binding.sender.key || saved.grant !== binding.grant) return yield* access();
-    return connection(home, routing({ ...route, binding, inputs, mounts }));
+    return connection(
+      home,
+      routing({ ...route, binding, inputs, mounts }),
+      (link) => personal.shares(link, binding),
+      (link, room) => personal.questions(link, binding, room),
+    );
   });
   const calls = host ? routing({ ...route, host }) : undefined;
   return {

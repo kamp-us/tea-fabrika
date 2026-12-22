@@ -70,6 +70,7 @@ export const open = Effect.fnUntraced(function* (
     size = small,
   } = {},
   preferences: Parameters<typeof runWithCompletion>[0]["preferences"] = {},
+  questions?: import("./terminal.ts").Questions,
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -106,6 +107,7 @@ export const open = Effect.fnUntraced(function* (
       senders: [person],
       submit,
       preferences,
+      questions,
       destination,
       ...(destination ? { membership: { joined: false, revision: 0 } } : {}),
     },

@@ -1,5 +1,5 @@
 import type { Program } from "@kalfa/program";
-import { Clock, Effect, Match, Queue, Stream, Terminal } from "effect";
+import { Clock, Effect, Match, Queue, Schema, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
 import { complete, Preferences, type Visible } from "./internal/Completion.ts";
@@ -12,12 +12,15 @@ import {
   keyboard,
   openEditor,
 } from "./internal/Editor.ts";
+import type { Selection } from "./internal/LookBack.ts";
+import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { parse } from "./internal/read.ts";
 import { format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
 
+export type { Question, Questions } from "./internal/Questions.ts";
 export { Row, Preferences, type Visible };
 export type Action = typeof Action.Type;
 /** A post reply carries the occurrence id of its authorized echo. */
@@ -48,6 +51,9 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   ) => Effect.Effect<void>;
   readonly reader: string;
   readonly submit: Submit;
+  readonly inspect?: (job?: string) => Effect.Effect<readonly Selection[], E, R>;
+  readonly readPosts?: Effect.Effect<readonly Row[], E, R>;
+  readonly questions?: Questions | undefined;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
@@ -69,6 +75,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const output = screen(label, canPrompt, canColor, options.destination);
   let membership = options.membership;
   let deferred = false;
+  const { look } = output;
   const { render, actor } = format(canPrompt && canColor);
   const display = (bytes: string) => (bytes ? terminal.display(bytes) : Effect.void);
   const change = yield* openEditor;
@@ -93,10 +100,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       Stream.map(({ columns, rows }): Change => ({ _tag: "resize", columns, rows })),
     ),
   );
+  const questions = canPrompt ? options.questions : undefined;
+  const choice = privateChoice(canColor, options.preferences?.waiting);
+  const input = Stream.merge(changes, replies);
+  const updates =
+    questions &&
+    Stream.succeed(undefined).pipe(
+      Stream.concat(questions.changes),
+      Stream.mapEffect(() => questions.read.pipe(Effect.map((items) => ({ items })))),
+    );
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
   const arrivals = rows.pipe(Stream.map((row) => ({ row })));
   const events = Stream.merge(
-    Stream.merge(Stream.merge(changes, replies), Stream.fromQueue(snapshots)),
+    Stream.merge(updates ? Stream.merge(updates, input) : input, Stream.fromQueue(snapshots)),
     options.frames
       ? Stream.merge(
           arrivals,
@@ -114,6 +130,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const answered = new Set<string>();
   let edit = initial;
   let failed = false;
+  let warning: string | undefined;
+  let reused: Selection | undefined;
   let visible: Visible | undefined;
   let generation = 0;
   let imports = 0;
@@ -181,7 +199,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       // A new state or narrower view supersedes the old text in look-back.
       if (previous !== undefined) output.remove(row.id);
       mentions.set(row.id, row.text);
-      output.append(row.id, render(row));
+      output.append({ id: row.id, text: row.text, post: true }, render(row));
       return true;
     }
     if (Row.guards.removed(row)) {
@@ -199,12 +217,53 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       seen.add(row.id);
       if ("senders" in row) speakers.set(row.id, { senders: row.senders, at: row.at });
       if (Row.guards.line(row)) history.set(row.id, row);
-      output.append(row.id, render(row), Row.guards.question(row));
+      const text = Row.guards.talk(row) ? "#" + row.text : row.text;
+      output.append(
+        {
+          id: row.id,
+          text,
+          ...(Row.guards.talk(row)
+            ? { source: text, post: true }
+            : Row.guards.line(row)
+              ? { source: text }
+              : {}),
+        },
+        render(row),
+        Row.guards.question(row),
+      );
       if (Row.guards.refusal(row)) failed = true;
       if ("offset" in edit.focus) return false;
     }
     return true;
   };
+  // Only the post read may revalidate post content. A final read releases pending events.
+  const recheck = Effect.fnUntraced(function* (item: Selection) {
+    if (item.local) return item;
+    if (item.post) {
+      if (!options.readPosts) return item;
+      const posts = yield* options.readPosts;
+      if (
+        posts.some(
+          (row) =>
+            row.id === item.id &&
+            (Row.guards.talk(row)
+              ? "#" + row.text === item.text
+              : Row.guards.mention(row) && row.text === item.text),
+        )
+      )
+        return item;
+      output.remove(item.id);
+      return;
+    }
+    if (!options.inspect) return options.readPosts ? undefined : item;
+    const fresh = yield* options.inspect();
+    return fresh.find(
+      (entry) =>
+        entry.source === item.source &&
+        entry.text === item.text &&
+        (entry.id === item.id || entry.occurrences?.includes(item.id)),
+    );
+  });
   const paint = (drained: boolean, refreshing = false) => {
     advice = visible
       ? complete(
@@ -253,11 +312,23 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         menu,
         faint ? { suffix: faint.suffix, label } : undefined,
         membership?.joined,
+        warning,
+        choice.view(edit),
       ),
     );
   };
   let waiting = 0;
   let ended = false;
+  const obscured = () =>
+    ended ||
+    choice.reviewing() ||
+    "offset" in edit.focus ||
+    (canPrompt && (!edit.columns || !edit.rows));
+  const resume = () => {
+    if (!deferred || !membership || !options.roomAction || obscured()) return Effect.void;
+    deferred = false;
+    return options.roomAction("resume", membership.revision);
+  };
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
@@ -270,7 +341,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             if (frame.peers.has(row.id)) {
               // Leave in a different tab can overtake any prior display.
               // Keep peer words out of the log until we can print them.
-              if (ended || "offset" in edit.focus || (canPrompt && (!edit.columns || !edit.rows))) {
+              if (obscured()) {
                 held = true;
                 deferred = true;
                 continue;
@@ -287,7 +358,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           return true;
         }
         const refreshing = "generation" in event || ("row" in event && !("_tag" in event.row));
-        if ("generation" in event) {
+        if ("items" in event) {
+          if (ended) return true;
+          choice.refresh(event.items, yield* Clock.currentTimeMillis);
+          yield* resume();
+        } else if ("generation" in event) {
           if (event.generation !== generation || ended) return true;
           visible = event.visible;
         } else if ("row" in event) {
@@ -359,28 +434,35 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
           if (why) {
             const fields = { room, project, id, at };
-            output.append(id, render({ ...fields, _tag: "line", senders, text: source }));
-            output.append(id, render({ ...fields, _tag: "refusal", text: why, reader }));
+            output.append(
+              { id, text: source, source, local: true },
+              render({ ...fields, _tag: "line", senders, text: source }),
+            );
+            output.append(
+              { id, text: why, local: true },
+              render({ ...fields, _tag: "refusal", text: why, reader }),
+            );
             failed = latest === id;
             if (!ended && "fault" in reply && reply.fault.code === "offline")
               edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
           }
         } else {
           if (ended) return true;
+          if (questions && choice.key(event, edit)) {
+            const answer = choice.answer();
+            if (answer) choice.done(yield* questions.answer(answer.offer, answer.action));
+            yield* resume();
+            yield* paint(false);
+            return true;
+          }
+          if (Change.guards.tab(event) && event.back) return true;
           if (
+            "offset" in edit.focus &&
             options.roomAction &&
             membership &&
-            deferred &&
-            (Change.guards.escape(event) ||
-              (Change.guards.resize(event) &&
-                !("offset" in edit.focus) &&
-                event.columns &&
-                event.rows))
+            !look.filtering() &&
+            !look.inspecting()
           ) {
-            deferred = false;
-            yield* options.roomAction("resume", membership.revision);
-          }
-          if ("offset" in edit.focus && options.roomAction && membership) {
             if (Change.guards.insert(event) && !event.pasted) {
               const { joined, revision } = membership;
               if (event.text === "h") {
@@ -388,11 +470,62 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 yield* options.roomAction("history", revision);
                 edit = (yield* change({ _tag: "escape" })).edit;
                 yield* paint(false);
+                return true;
               }
-              if (event.text === (joined ? "l" : "j"))
+              if (event.text === (joined ? "l" : "j")) {
                 yield* options.roomAction(joined ? "leave" : "join", revision);
+                return true;
+              }
+            }
+          }
+          if (
+            canPrompt &&
+            "offset" in edit.focus &&
+            !["escape", "resize", "close", "clear", "eof"].includes(event._tag)
+          ) {
+            const action = look.move(event, output.historyRows(edit, membership?.joined));
+            if (action === "inspect")
+              look.show(
+                options.inspect
+                  ? yield* options.inspect(look.job())
+                  : [{ id: "unavailable", text: "Request history unavailable" }],
+              );
+            else if (action === "copy" || action === "reuse") {
+              let item = look.selected();
+              if (look.inspecting() && options.inspect)
+                item = look.show(yield* options.inspect(look.job()), true);
+              else if (item) item = yield* recheck(item);
+              if (item && action === "copy" && look.copy())
+                yield* display(
+                  "\x1b]52;c;" + Schema.encodeSync(Schema.StringFromBase64)(look.copy()) + "\x07",
+                );
+              if (item?.source !== undefined && action === "reuse") {
+                edit = (yield* change({
+                  _tag: "reuse",
+                  revision: edit.revision,
+                  text: item.source,
+                })).edit;
+                warning = item.warning;
+                reused = item;
+                yield* resume();
+              }
+            }
+            yield* paint(false);
+            return true;
+          }
+          if (event._tag === "enter" && reused) {
+            const old = reused;
+            const fresh = yield* recheck(old);
+            if (!fresh || fresh.binding !== old.binding) {
+              if (fresh) reused = fresh;
+              warning = fresh ? "name changed" : "unavailable";
+              yield* paint(false);
               return true;
             }
+          }
+          if (event._tag === "clear" || event._tag === "enter") {
+            warning = undefined;
+            reused = undefined;
           }
           const frame = yield* change(
             next(
@@ -403,6 +536,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           );
           edit = frame.edit;
           if (Action.guards.closed(frame.action)) ended = true;
+          if (Change.guards.escape(event) || Change.guards.resize(event)) yield* resume();
           if (Action.guards.entered(frame.action)) {
             const node = parse(frame.action.source, "prompt").reading.nodes[0];
             if (node && Line.guards.imports(node)) {

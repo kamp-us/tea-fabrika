@@ -15,6 +15,7 @@ import {
   Deferred,
   Effect,
   Equal,
+  Match,
   Queue,
   Schema,
   type Scope,
@@ -29,6 +30,7 @@ import type { fabsh } from "./Fabsh.ts";
 import { settings } from "./HostSettings.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
+import type { Snapshot } from "./Requests.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
 import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
@@ -49,7 +51,7 @@ type Display = Effect.Success<Prompt["display"]>;
 // The runner supplies refresh. Existing bound prompts can still display and submit without it.
 type Bound = Pick<Prompt, "line" | "postId"> & {
   readonly display: Effect.Effect<
-    Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh">>,
+    Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh" | "resolve">>,
     SendFailed
   >;
 };
@@ -122,6 +124,105 @@ function occurrences(pin: Read, update: Update): Row[] {
   return rows;
 }
 
+function requests({ local, team, jobs, available }: Snapshot) {
+  const entry = (where: string) => (item: Snapshot["team"][number]) => {
+    const { send, source, receipt, work, outcome, name, operation } = item;
+    const placed = Match.valueTags(receipt, {
+      uncertain: () => "delivery uncertain",
+      placed: () => "inbox received",
+      refused: ({ reason }) => "private refusal " + reason,
+    });
+    const progress = Match.valueTags(work, {
+      unknown: () => "work unknown",
+      taken: () => "input taken",
+      started: () => "started",
+      refused: ({ reason }) => "work refused " + reason,
+    });
+    const result = outcome
+      ? outcome._tag === "ended"
+        ? "ended " + outcome.reason._tag
+        : outcome.name + " " + JSON.stringify(outcome.data)
+      : "result unknown";
+    // Keep the local uncertainty. Only the receipt for this exact send can establish its job.
+    const checked =
+      receipt._tag === "uncertain"
+        ? team.find((saved) => Equal.equals(saved.send, send) && saved.source === source)
+        : item;
+    const job = checked?.job;
+    const current = checked?.current;
+    const changed = job && current && current !== job;
+    return {
+      id: where + keyOf(send),
+      text: source ?? operation + " " + name,
+      detail: [
+        where + " · " + placed + " · " + progress,
+        result,
+        ...(job ? ["id " + job] : []),
+        ...(changed ? ["Name changed to " + current] : []),
+      ],
+      ...(source !== undefined && (receipt._tag !== "uncertain" || (available && job && current))
+        ? { source }
+        : {}),
+      ...(current ? { binding: current } : {}),
+      ...(item.occurrences
+        ? { occurrences: item.occurrences.map((key) => JSON.stringify([job, key])) }
+        : {}),
+      ...(changed ? { warning: "name changed" } : {}),
+    };
+  };
+  const detail = jobs.map(
+    ({
+      name,
+      id,
+      state,
+      pid,
+      last,
+      starter,
+      program,
+      version,
+      args,
+      next,
+      pending,
+      children,
+      remaining,
+      waits,
+      restart,
+    }) => ({
+      id: "job:" + id,
+      text: (state === "ended" ? "Past job " : "Current job ") + "@" + name + " · " + state,
+      detail: [
+        "Next " + next + " · " + pending + " outstanding",
+        "id " + id,
+        pid ? "pid " + pid : "last life " + (last ?? "unknown"),
+        "Started by " + (starter ?? "unknown"),
+        program + " version " + version,
+        "Arguments " + (args === undefined ? "unknown" : JSON.stringify(args)),
+        ...(restart !== undefined ? ["Restart due " + restart] : []),
+        ...waits.map((reason) => "Waiting for " + reason),
+        ...remaining.map((n) => (n === 0 ? "Route exhausted" : n + " left on route")),
+        ...children.map(
+          (c) => c.name + " " + c.state + " " + c.program + " " + c.version + " id " + c.id,
+        ),
+      ],
+    }),
+  );
+  return [
+    ...local.map(entry("Local pending")),
+    ...team.map(entry("Team")),
+    ...(!team.length
+      ? [
+          {
+            id: "empty",
+            text: available
+              ? "No team record · delivery uncertain"
+              : "Team unavailable · delivery uncertain",
+          },
+        ]
+      : []),
+    ...detail,
+  ];
+}
+
 const zero = Revision.make(0);
 const status = (state: Membership) => ({
   joined: state._tag === "joined",
@@ -152,17 +253,24 @@ export const inTerminal = Effect.fnUntraced(function* (
   const prompt = yield* shell.prompt(path);
   const {
     pin,
+    questions,
     membership,
     change,
     page,
     read,
+    resolve,
     answered,
     issuer,
+    inspect,
     refresh: project,
   } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
-  const wakes = Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry));
+  const questionChanges = yield* Queue.sliding<void>(1);
+  const signals = Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry));
+  const wakes = questions
+    ? signals.pipe(Stream.tap(() => Queue.offer(questionChanges, undefined)))
+    : signals;
   const actors = new Set<string>();
   // A visible start gives us a name to recheck, never proof it is still bound.
   const aliases = new Set<string>();
@@ -190,13 +298,26 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
+  // A room read by id alone cannot distinguish revocation followed by a regrant.
+  const readPosts = Effect.gen(function* () {
+    const rows = yield* read;
+    if (membership) yield* membership(pin);
+    else if (!resolve || !path.startsWith("/") || !Equal.equals(yield* resolve(path), pin))
+      return [];
+    return rows.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local)));
+  }).pipe(Effect.catchTag("SendFailed", () => Effect.succeed([])));
   const options = {
+    ...(questions
+      ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
+      : {}),
     preferences,
     project: pin.project,
     room: pin.room,
     label: path.split("/").at(-1) || "/",
     reader: identity(pin),
     destination: pin.room,
+    ...(inspect ? { inspect: (job?: string) => Effect.map(inspect(job), requests) } : {}),
+    readPosts,
     senders: [senders[0]!, ...senders.slice(1)],
     submit: (source, id) =>
       prompt.line(source, id).pipe(
@@ -458,8 +579,9 @@ export const terminal = Effect.fnUntraced(function* (
   const { preferences } = yield* settings.pipe(
     Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
   );
-  const service = yield* NodeTerminal.make(() => false);
+  const service = yield* Effect.serviceOption(Terminal.Terminal);
+  const current = service._tag === "Some" ? service.value : yield* NodeTerminal.make(() => false);
   yield* inTerminal(shell, path, updates, preferences).pipe(
-    Effect.provideService(Terminal.Terminal, service),
+    Effect.provideService(Terminal.Terminal, current),
   );
 }, Effect.scoped);

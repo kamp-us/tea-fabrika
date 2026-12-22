@@ -8,6 +8,7 @@ import { parse, words } from "./read.ts";
 import type { Spoken } from "./Rows.ts";
 
 export const Preferences = Schema.Struct({
+  waiting: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   guess: Schema.Literals(["room", "own", "off"]),
   place: Schema.Literals(["below", "over", "above", "inline"]),
   open: Schema.Literals(["tab", "at", "word"]),

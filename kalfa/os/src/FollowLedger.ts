@@ -134,7 +134,7 @@ export function capture(
   tx: Transaction,
   gate: RoomDoor["Service"],
   senders: Arrays.NonEmptyReadonlyArray<Sender>,
-  scope: typeof Scope.Type,
+  scope: Pick<typeof Scope.Type, "project" | "place" | "readers">,
   name: typeof Process.Name.Type,
   target: typeof Process.Id.Type,
   executable: Rooms["executable"] | undefined,

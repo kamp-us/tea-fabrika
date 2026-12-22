@@ -51,6 +51,7 @@ export const writer = (
     stream !== "os/code" &&
     stream !== "os/sends" &&
     stream !== "os/files" &&
+    stream !== "os/shares" &&
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&

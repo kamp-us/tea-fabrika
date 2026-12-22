@@ -9,6 +9,11 @@ import { storage } from "./ProjectFile.ts";
 const group = SettingGroup.make(
   "kalfa",
   ...Transport.all,
+  Setting.make("fabsh.waiting", Preferences.fields.waiting.schema).pipe(
+    Setting.withDefault(3),
+    Setting.withDescription("How many waiting questions to show above the prompt."),
+    Setting.files(["user"]),
+  ),
   Setting.make("fabsh.guess", Preferences.fields.guess).pipe(
     Setting.withDefault("room"),
     Setting.withDescription("Which earlier lines may offer a faint guess."),
@@ -69,9 +74,9 @@ export const settings = Effect.gen(function* () {
     Duration.toMillis(connectWait) < 1
   )
     return yield* storage();
-  const { guess, place, open } = values;
+  const { guess, place, open, waiting } = values;
   return {
-    preferences: { guess, place, open },
+    preferences: { guess, place, open, waiting },
     initial,
     maximum,
     authority,
