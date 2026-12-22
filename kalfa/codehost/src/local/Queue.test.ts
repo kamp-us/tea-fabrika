@@ -49,6 +49,7 @@ import {
   queueWorld,
   rowsOf,
   setRule,
+  stateOf,
   targetAt,
   wordOf,
 } from "./Queue.test-support.ts";
@@ -546,6 +547,51 @@ describe("the local host's queue: the host's own merge", () => {
           }).pipe(Effect.provide(hostAndWorld(scene.world.seed, settings)));
         }
       }),
+    run,
+  );
+
+  // Q9, a merge that ends between its two writes. Plant: take an entry that has its commit on record as judged for good.
+  it.effect.prop(
+    "Q9 a merge lost after its commit is on record and before the target moves has merged nothing: each break since then stops the next merge, which moves nothing; undone, but for the push, the same entry merges once",
+    { drawn: queueScene },
+    ({ drawn }) =>
+      Effect.forEach(
+        BREAKS,
+        (name) => {
+          const scene = queueWorld(drawn);
+          const { world } = scene;
+
+          return Effect.gen(function* () {
+            const held = yield* World;
+            const at = yield* allowed(scene);
+            const queued = Result.getOrThrow(yield* queue(askOf(at)));
+            yield* held.hook({ trouble: Option.some({ _tag: "Unclear", applies: false }) });
+            expect(wordOf(yield* merge(world)), name).toBe("WriteMayHaveApplied");
+            yield* held.hook({ trouble: Option.none() });
+            expect(yield* stateOf(at.id), `${name}: its commit is on record`).toEqual(["Merging"]);
+            expect(yield* targetAt(world), `${name}: the target did not move`).toBe(world.base);
+
+            yield* breaks[name].run(at);
+            expect(Result.getOrThrow(yield* merge(world)), `${name}: judged again`).toEqual(
+              Option.none(),
+            );
+            expect(yield* targetAt(world), `${name}: nothing moves`).toBe(world.base);
+            expect((yield* change(at.id))._tag, `${name}: still open`).toBe("Open");
+            expect(yield* entry(at.id), `${name}: the entry stays`).toEqual(queued);
+
+            if (name === "push") {
+              return;
+            }
+
+            yield* breaks[name].undo(at);
+            const merged = Option.getOrThrow(Result.getOrThrow(yield* merge(world)));
+            expect(yield* targetAt(world), `${name}, undone: merged`).toBe(merged.mergedAs);
+            expect(Result.getOrThrow(yield* merge(world)), "once").toEqual(Option.none());
+            expect(yield* targetAt(world)).toBe(merged.mergedAs);
+          }).pipe(Effect.provide(hostAndWorld(world.seed, settings)));
+        },
+        { discard: true },
+      ),
     run,
   );
 

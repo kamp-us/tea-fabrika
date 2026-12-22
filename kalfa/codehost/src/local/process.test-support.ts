@@ -1,6 +1,6 @@
 // The processes of L9 and Q7: a local host over a bare Git repository and an SQLite file, opened by each process on its own. Node runs this
 // file directly, outside Vitest, as a writer that makes one host commit when told to, as a reader that writes what a reopened host reads, or
-// as a host that merges its next queue entry and is killed the moment the target branch has moved.
+// as a host that merges its next queue entry and is killed the moment the target branch has moved, or the moment before.
 import { existsSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
@@ -32,18 +32,22 @@ export const SOURCE = Schema.decodeUnknownSync(Ref.BranchName)("fabrikalfa/7-hel
 
 type Git = Repository["Service"];
 
-/** Kills this process, with no time to do anything after, once a branch has moved. */
-const killedByMove = (git: Git): Git => ({
-  ...git,
-  moveRef: (move) =>
-    Effect.tap(git.moveRef(move), () =>
-      Effect.sync(() => {
+/** Kills this process, with no time to do anything after, just before a branch moves or once it has. */
+const killedAt =
+  (when: "before" | "after") =>
+  (git: Git): Git => ({
+    ...git,
+    moveRef: (move) => {
+      const kill = Effect.sync(() => {
         if (move.ref.startsWith("refs/heads/")) {
           process.kill(process.pid, "SIGKILL");
         }
-      }),
-    ),
-});
+      });
+      const moved = git.moveRef(move);
+
+      return when === "before" ? Effect.andThen(kill, moved) : Effect.tap(moved, () => kill);
+    },
+  });
 
 /** A local host over `root`'s bare repository and SQLite file, opened by this process alone. */
 export const hostAt = (root: string, over: (git: Git) => Git = (git) => git) =>
@@ -151,9 +155,10 @@ if (import.meta.main) {
   const [role = "", root = "", first = "", second = ""] = process.argv.slice(2);
   const work: Effect.Effect<void, unknown, Host> =
     role === "write" ? write(root, first, second) : role === "merge" ? merge : read(root, first);
+  const over = role === "merge" ? killedAt(first === "before" ? "before" : "after") : undefined;
   await Effect.runPromise(
     work.pipe(
-      Effect.provide(hostAt(root, role === "merge" ? killedByMove : undefined)),
+      Effect.provide(hostAt(root, over)),
       Effect.scoped,
       Effect.provide(NodeServices.layer),
     ),

@@ -208,6 +208,19 @@ export const rowsOf = (id: ChangeRequest.ChangeRequestId) =>
     ),
   );
 
+/** Where each entry the host keeps of a change stands, as its file says. */
+export const stateOf = (id: ChangeRequest.ChangeRequestId) =>
+  World.use((held) =>
+    Effect.sync(() =>
+      held.db
+        .prepare(
+          "SELECT row ->> '$._tag' AS state FROM queue_entries WHERE repository = ? AND number = ?",
+        )
+        .all(id.repository, id.number)
+        .map((each) => each["state"]),
+    ),
+  );
+
 /** The plain words of an answer: `answered`, or the failure's tag, and what a `NotReady` says is missing. */
 export const wordOf = (
   answer: Result.Result<unknown, { readonly _tag: string; readonly missing?: unknown }>,
