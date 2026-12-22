@@ -642,3 +642,28 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "R2 a narrow prompt distinguishes rooms with the same long label and id prefix",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const label = "界é".repeat(24) + name;
+      const prompts: string[] = [];
+      for (const ending of ["A", "B"]) {
+        const destination = "same".repeat(12) + ending;
+        const s = yield* open(undefined, { label, destination });
+        yield* s.send(type("ready"));
+        const line = cells(yield* s.until("ready"), small.columns).line;
+        expect(line).toContain("> ready");
+        expect(line).toContain(ending);
+        prompts.push(line);
+        yield* s.resize({ columns: 120, rows: 6 });
+        expect(strip(yield* s.until(destination))).toContain(destination);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+      }
+      expect(prompts[0]).not.toBe(prompts[1]);
+    }).pipe(Effect.scoped),
+  depth,
+);
