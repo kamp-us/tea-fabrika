@@ -345,7 +345,7 @@ const Turn = Arbitrary.all({
 // CU4. Plants: read the idle watches at once, and 42 is asked before 41's old read has ended; leave the cancel out, and canceling 41 leaves 42
 // unread; mark the reads on every `catch_up`, and a plain one reads twice; forget the wait when a delivery comes, and the pass is lost.
 it.effect.prop(
-  "CU4 property: a new life's catch-up with no read in flight reads every watch at once; with some, it asks no read until the last of those reads ends, by an answer, a failure or a cancel, and then every open watch is read once; the pass over failed deliveries does not wait; a delivery and a plain catch-up read as ever and do not lengthen the wait, and however many lives begin in it there is one pass after it",
+  "CU4 property: a new life's catch-up with no read in flight reads every watch at once; with some, it asks no read until the last of those reads ends, by an answer, a failure or a cancel, and then every open watch is read once; the pass over failed deliveries does not wait; a delivery and a plain catch-up read as ever and do not lengthen the wait, except that a delivery about a watch whose old read is waited for gets its one more read from that pass; however many lives begin in the wait there is one pass after it",
   {
     watches: Arbitrary.array(flip, { minLength: 1, maxLength: 4 }),
     turns: Arbitrary.array(Turn, { minLength: 3, maxLength: 24 }),
@@ -435,7 +435,7 @@ it.effect.prop(
         expect(
           settle(
             step,
-            over ? idle() : more && turn.how !== "cancel" ? [w] : [],
+            over ? idle() : more && !waited && turn.how !== "cancel" ? [w] : [],
             `${step}: ${turn.how} of ${w}${over ? ", the last old read" : ""}`,
           ),
         ).toBe(0);
@@ -501,9 +501,9 @@ it.effect.prop(
 const past = Schema.toCodecJson(Before);
 const present = Schema.toCodecJson(listener.Listening);
 
-// CU6. Plants: make the wait a required key; or save `again` as anything but `true`.
+// CU6. Plants: make `again` a required key; or let it take only the new life's value, and a saved `true` does not decode.
 it.effect.prop(
-  "CU6 property: any state saved before a new life sent a catch-up, reads with a delivery's `again` and kept credits among them, reads under today's shape and is written back as equal JSON; a new life then loses no watch, and each read whose delivery came during it is followed by one more",
+  "CU6 property: any state saved before a new life sent a catch-up, reads with a delivery's `again` and kept credits among them, reads under today's shape and is written back as equal JSON; a new life then loses no watch, and each one, with a delivery during its old read or not, is read once those reads have ended",
   {
     bounds: limits,
     before: befores,
@@ -551,9 +551,7 @@ it.effect.prop(
         yield* f.send(answer(readOf(read.step, w), { changed: value }, 6 * MINUTE));
         const calls = f.take();
         const reads = readBy(calls);
-        const last = w === busy.at(-1);
-        const again = more[all.indexOf(w) % 4]!;
-        if (!last) expect(reads, "the one more its delivery wants").toEqual(again ? [w] : []);
+        if (w !== busy.at(-1)) expect(reads, "not before the last old read").toEqual([]);
         for (const each of reads) after.add(each);
       }
       expect([...after].toSorted(), "every watch is read").toEqual(all.toSorted());
