@@ -1011,3 +1011,51 @@ it.effect.prop(
     }).pipe(Effect.provide(Journal.layerMemory), Effect.scoped),
   check(4),
 );
+
+// I21. Plant: end them first to last, or by name alone.
+it.effect.prop(
+  "I21 a flow ends its own named steps last first, and no process that another one started",
+  { drawn: goodNames, n: between(1, 5) },
+  ({ drawn, n }) =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const step = Program.make("step", { args: Schema.Int }).pipe(
+        Program.inputs(Process.Exit, (_, { args }) =>
+          Effect.sync(() => {
+            events.push("exit" + args);
+          }),
+        ),
+      );
+      const name = nameOf(drawn);
+      const other = nameOf(drawn + "/service");
+      const children = Array.from({ length: n }, (_, i) => ({
+        name: nameOf(drawn + "/" + i),
+        program: step,
+        args: i,
+      }));
+      const flow = Program.make("flow").pipe(
+        Program.inputs(Poke, function* () {
+          yield* Process.startChildren(children);
+          yield* ProcessLedger.endChildren([other, ...children.map((c) => c.name), other]);
+          events.push("done");
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const p = yield* Process;
+        const service = ready(
+          yield* p.startChild({ name: other, program: step, args: -1 }, { id: "other" }),
+        );
+        ready(yield* p.startChild({ name, program: flow, role: "flow" }, { id: "flow" }));
+        yield* p.send(name, Poke.make({ label: "go" }), { id: "go" });
+        yield* until(
+          () => events.includes("done") || registryOf(p)?.lastExit(name) !== undefined,
+          "flow answered",
+        );
+        expect(events).toEqual([...children.toReversed().map((c) => "exit" + c.args), "done"]);
+        for (const child of children)
+          expect(Option.isNone(yield* p.whereis(child.name))).toBe(true);
+        expect(Option.getOrThrow(yield* p.whereis(other)).pid).toBe(service.pid);
+      }).pipe(Effect.provide(Layer.merge(Process.layerMemory(), Journal.layerMemory)));
+    }),
+  depth,
+);
