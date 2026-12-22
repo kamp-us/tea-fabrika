@@ -25,18 +25,18 @@ import { strict } from "./TreeLedger.ts";
 
 const at = Schema.Int;
 const words = { at, text: Schema.String };
-// The fields a program's own words have. The time is the host's.
+// The fields a program's own words have, with the host's time. A publication's text may be blank: one saved so must
+// still be read.
 const { cases } = Program.RoomWords;
-const step = { at, ...Struct.omit(cases.step.fields, ["_tag"]) };
-const notice = { at, ...Struct.omit(cases.notice.fields, ["_tag"]) };
-const question = { at, ...Struct.omit(cases.question.fields, ["_tag"]) };
-const answer = { at, ...Struct.omit(cases.answer.fields, ["_tag"]) };
+const step = { ...Struct.omit(cases.step.fields, ["_tag"]), ...words };
+const question = { ...Struct.omit(cases.question.fields, ["_tag"]), ...words };
+const answer = { ...Struct.omit(cases.answer.fields, ["_tag"]), ...words };
 // Only a declaration in the selected executable can opt an event into room history: with this schema, or with words of
 // its own (`Program.say`).
 // An echo has no second copy of the words. Resolve it against the original room post.
 export const RoomPublication = Schema.TaggedUnion({
   step,
-  notice,
+  notice: words,
   question,
   answer,
   line: {
@@ -56,7 +56,7 @@ const Row = Schema.TaggedUnion({
   question: { ...question, ...job },
   answer: { ...answer, ...job },
   line: { ...words, ...job },
-  notice: { ...notice, ...job },
+  notice: { ...words, ...job },
   gap: { ...words, ...job },
 });
 type Row = typeof Row.Type;
@@ -270,9 +270,14 @@ function plain(row: Row) {
   if ("job" in row) fields.push(row.job, "started by " + row.starter);
   if ("question" in row) fields.push(row.question);
   if ("head" in row && row.head) fields.push(row.head);
-  // A step reads on from its result, which its text may already start with.
-  const apart = Row.guards.step(row) && !new RegExp("^" + row.result + "\\b", "u").test(row.text);
-  return fields.map(safe).join(" · ") + ": " + (apart ? row.result + " " : "") + safe(row.text);
+  let line = safe(row.text);
+  if (Row.guards.step(row)) {
+    // A step reads on from its result, which its text may already start with. With no text, the result is the line.
+    if (!row.text.trim()) line = row.result;
+    else if (!new RegExp("^" + row.result + "\\b", "u").test(row.text))
+      line = row.result + " " + line;
+  }
+  return fields.map(safe).join(" · ") + ": " + line;
 }
 
 export function formatHistory(
