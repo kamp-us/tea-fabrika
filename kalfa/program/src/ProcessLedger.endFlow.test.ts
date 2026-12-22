@@ -2,6 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import type { RemoteLedger } from "@kalfa/ledger";
 import { Deferred, Effect, Schedule, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import { Process, Program } from "./index.ts";
 import * as programs from "./index.ts";
@@ -28,7 +29,7 @@ const why = Schema.decodeUnknownSync(
 );
 
 type Call = (n: number) => Effect.Effect<number>;
-/** A script stand-in with two steps: `desk`, which asks its host, and one that does nothing. A 2 dies, a 3 finishes, and a 4 is `busy`. */
+/** A script stand-in with two steps: `desk`, which asks its host, and one that does nothing. A 2 dies after `dying`, a 3 finishes, and a 4 is `busy`. */
 const cast = Effect.fnUntraced(function* (
   way: Parameters<typeof refusing>[0] | "init",
   around: Parameters<typeof refusing>[1],
@@ -36,10 +37,12 @@ const cast = Effect.fnUntraced(function* (
   {
     role = "flow",
     busy = Effect.void,
+    dying = Effect.void,
     restart,
   }: {
     role?: "flow" | "root";
     busy?: Effect.Effect<void>;
+    dying?: Effect.Effect<void>;
     restart?: Schedule.Schedule<unknown>;
   } = {},
 ) {
@@ -49,7 +52,7 @@ const cast = Effect.fnUntraced(function* (
   const quiet = Program.make("quiet").pipe(Program.inputs(Schema.Int, () => Effect.void));
   const starts = Program.make("boss").pipe(
     Program.inputs(Schema.Int, function* (n) {
-      if (n === 2) return yield* Effect.die(new Error("boss"));
+      if (n === 2) return yield* Effect.andThen(dying, Effect.die(new Error("boss")));
       if (n === 3) return yield* Process.finish;
       if (n === 4) return yield* busy;
       yield* Process.startChildren([
@@ -90,8 +93,8 @@ const closes = (close: Effect.Effect<void>) =>
     );
   });
 
-// PE1. Plants: end only the step; interrupt only the step, not the fiber that asked; let the work go on once its job ends; give the step its
-// grace time; or leave the steps of a script from the start file.
+// PE1. Plants: end only the step; interrupt only the step, not the fiber that asked; give the step its grace time; or leave the steps of a
+// script from the start file.
 it.effect.each(
   (["plain", "quick", "later"] as const).flatMap((way) =>
     [undefined, ...everyWrap].map((wrap, i) => [way, wrap, i % 2 ? "flow" : "root"] as const),
@@ -238,11 +241,28 @@ it.effect.each(actions)(
   },
 );
 
-// PE5. Plants: end a script that already closes, and its reason changes; or one that is held, and it cannot be ended any more.
-it.effect.each(["asked", "died", "finished", "held", "held, opened again"] as const)(
+/** A ledger that does this before each write to a stream. */
+const writing =
+  (before: (stream: string, type: string) => Effect.Effect<void>) =>
+  (ledger: RemoteLedger["Service"]): RemoteLedger["Service"] => ({
+    ...ledger,
+    append: (stream, key, entry, options) =>
+      Effect.andThen(before(stream, entry.type), ledger.append(stream, key, entry, options)),
+  });
+
+// PE5. Plant: end a script that already closes, and one whose journal could not be written tells this reason later in place of its own.
+it.effect.each([
+  "asked",
+  "died",
+  "lost its journal",
+  "finished",
+  "held",
+  "held, opened again",
+] as const)(
   "PE5: a script that already ends, ended or is held stays as it is when a step asks for its end: %s",
-  (state) =>
-    run(
+  (state) => {
+    let away = false;
+    return run(
       Effect.gen(function* () {
         const gate = yield* Deferred.make<void>();
         const busy = Deferred.await(gate);
@@ -272,6 +292,11 @@ it.effect.each(["asked", "died", "finished", "held", "held, opened again"] as co
         if (state === "finished") yield* f.tell(boss, "finish", 3);
         if (state === "finished") yield* f.has(boss, "released");
         if (held) yield* f.has(boss, "ended");
+        if (state === "lost its journal") {
+          away = true;
+          yield* f.tell(boss, "busy", 4);
+          yield* Deferred.succeed(gate, undefined);
+        }
         yield* settle;
         if (state === "held, opened again") {
           yield* close;
@@ -287,6 +312,13 @@ it.effect.each(["asked", "died", "finished", "held", "held, opened again"] as co
           yield* f.has(boss, "released");
           expect(yield* f.ends(boss)).toEqual(["shutdown", "released"]);
         }
+        if (state === "lost its journal") {
+          expect(away).toBe(false);
+          const { carry } = yield* f.decide(boss);
+          yield* Effect.forkChild(carry("stop"));
+          yield* f.has(boss, "released");
+          expect(yield* f.ends(boss)).toEqual(["Error", "released"]);
+        }
         if (held) {
           yield* Effect.forkChild(p.terminateChild(boss, { id: "end" }));
           yield* f.has(boss, "released");
@@ -294,14 +326,25 @@ it.effect.each(["asked", "died", "finished", "held", "held, opened again"] as co
         }
         yield* closes(close);
       }),
-    ),
+      writing((stream) =>
+        Effect.suspend(() => {
+          if (!away || !stream.startsWith("journal/" + boss + "#")) return Effect.void;
+          away = false;
+          return Effect.die(new Error("no answer"));
+        }),
+      ),
+    );
+  },
 );
 
-// PE6. Plants: let a second end change the first one's reason; or let a refusal win over an end, and the step takes its next input.
+// PE6. Plants: let a second end change the first one's reason; let a refusal win over an end; or let the
+// work go on once its job ends: then the step takes its next input.
 it.effect.each(["two ends", "a refusal, then an end", "an end, then a refusal"] as const)(
   "PE6: %s asked for at the same moment end the script once, for the first reason, and its step takes no other input",
-  (what) =>
-    run(
+  (what) => {
+    // The script's end is slow to be saved, so its step has all the time to go on.
+    const saves = Deferred.makeUnsafe<void>();
+    return run(
       Effect.gen(function* () {
         const end = ProcessLedger.endFlow(lost);
         const both = {
@@ -319,37 +362,68 @@ it.effect.each(["two ends", "a refusal, then an end", "an end, then a refusal"] 
               )
             : Effect.succeed(n),
         );
+        // A law that fails must not hold its own host.
+        yield* Effect.addFinalizer(() => Deferred.succeed(saves, undefined));
         yield* f.tell(desk, "one", 1);
         yield* f.tell(desk, "two", 2);
+        const log = Effect.sync(() => f.log);
+        yield* untilEffect(log, (all) => all.includes("closed 1"), "the step closes");
+        yield* settle;
+        expect(f.log.filter((line) => line.startsWith("starts"))).toEqual(["starts 1 with 0"]);
+        yield* Deferred.succeed(saves, undefined);
         yield* f.has(boss, "released");
         yield* settle;
         expect(yield* f.ends(boss)).toEqual(["Lost", "released"]);
         expect(f.log.filter((line) => line.startsWith("starts"))).toEqual(["starts 1 with 0"]);
         yield* closes(f.close);
       }),
-    ),
+      writing((stream, type) =>
+        stream === ProcessLedger.streamOf(boss) && type === "exited"
+          ? Deferred.await(saves)
+          : Effect.void,
+      ),
+    );
+  },
 );
 
-// PE7. Plant: do not say that a script which waited to start again ended, and its saved facts leave it waiting for ever.
-it.effect("PE7: a script that died and waits to start again ends when a step asks for it", () =>
-  run(
-    Effect.gen(function* () {
-      const f = yield* cast("plain", {}, () => ProcessLedger.endFlow(lost), {
-        restart: Schedule.spaced("1 hour"),
-      });
-      yield* f.tell(boss, "die", 2);
-      yield* f.has(boss, "exited");
-      yield* settle;
-      yield* f.tell(desk, "one", 1);
-      yield* f.has(boss, "released");
-      expect((yield* f.facts(boss)).slice(-2).map((row) => row.type)).toEqual([
-        "ended",
-        "released",
-      ]);
-      expect(yield* f.ends(boss)).toEqual(["Error", "released"]);
-      yield* closes(f.close);
-    }),
-  ),
+// PE7. Plants: do not say that a script which waited to start again ended, and its saved facts leave it waiting for ever; or tell its crash twice.
+it.effect.each(["waits to start again", "starts again", "starts again as its host opens"] as const)(
+  "PE7: a script that died and %s ends when a step asks for it",
+  (state) =>
+    run(
+      Effect.gen(function* () {
+        let life = 1;
+        const f = yield* cast("plain", {}, () => ProcessLedger.endFlow(lost), {
+          restart: Schedule.spaced("1 hour"),
+          dying: Effect.suspend(() =>
+            life === 1 ? Effect.void : Effect.andThen(ProcessLedger.parked, Effect.never),
+          ),
+        });
+        yield* f.tell(boss, "die", 2);
+        yield* f.has(boss, "owed");
+        let { close } = f;
+        if (state !== "waits to start again") life = 2;
+        yield* settle;
+        if (state === "starts again") yield* TestClock.adjust("1 hour");
+        if (state === "starts again as its host opens") {
+          yield* close;
+          ({ close } = yield* f.open);
+        }
+        yield* settle;
+        yield* f.tell(desk, "one", 1);
+        yield* f.has(boss, "released");
+        expect((yield* f.facts(boss)).map((row) => row.type)).toEqual([
+          "starting",
+          "started",
+          "exited",
+          "owed",
+          "ended",
+          "released",
+        ]);
+        expect(yield* f.ends(boss)).toEqual(["Error", "released"]);
+        yield* closes(close);
+      }),
+    ),
 );
 
 // PE8. Plant: export it from the entry point.
