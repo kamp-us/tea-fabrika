@@ -156,18 +156,20 @@ for each target branch: [`RefRules.read`](local.md#exports) answers it.
 
 | Export         | Is                                                                                                                               |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Pattern`      | A path pattern, a non-empty string.                                                                                              |
 | `RefRule`      | `{ checks, needs }`: the check names that must pass, and the reviews a change needs by its paths.                                |
 | `Need`         | `{ paths, approvals, from, person }`: `approvals` reviews from the accounts of `from`, for these patterns.                       |
 | `Facts`        | `{ rule, ci, commit, author, reviews, checks, paths }`: what `missing` judges.                                                   |
 | `Missing`      | `rule`, `commit`, `checks` or `review`, told apart by `_tag`: one thing the commit still lacks.                                  |
 | `missing`      | `(facts) => ReadonlyArray<Missing>`. The empty list is the only yes.                                                             |
-| `Terms`        | `{ rule, ci }`: what a caller judged by, sent with a queue ask. `ci` holds at least one pattern.                                 |
+| `Terms`        | `{ rule, ci }`: what a caller judged by, sent with a queue ask. `ci` holds at least one `Pattern`.                               |
 | `changedPaths` | `({ target, commit })`: every path the commit changes since its merge base with `target`, an `Option`. Needs git's `Repository`. |
 
 - `paths` holds at least one pattern, as Effect's `Glob` reads one. A wildcard also matches a name that starts with a
-  dot, so `.github/**` covers `.github/.hidden`. A pattern that can match no path is refused as it is decoded: one that
-  ends in `/`, or steps up with `..`. Write `.github/**`, not `.github/`. A leading `/` changes nothing, and a leading
-  `!` is a plain character of the name.
+  dot, so `.github/**` covers `.github/.hidden`. A pattern that ends in `/` or `/.`, is `.`, or has a `..` part and no
+  braces is refused as it is decoded, since it matches no path. Write `.github/**`, not `.github/`. A few others that
+  match nothing are not refused, such as `{.github/,docs/}`. A leading `/` changes nothing, and a leading `!` is a plain
+  character of the name.
 - `from` is `"any"`, or a list of at least one `AccountId`. `person: true` counts only an account whose `kind` is
   `"person"`.
 - A need applies when the change touches one of its patterns. Each account counts by its newest review. An approval

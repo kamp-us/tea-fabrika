@@ -18,18 +18,29 @@ import { AccountId } from "./HostAccount.ts";
 import { CheckName } from "./internal/checkName.ts";
 import * as Review from "./Review.ts";
 
-/** Whether a pattern can match no path at all: no path ends in `/` or in a part `.`, and none holds a part `..`. */
+/**
+ * Whether a pattern ends in `/` or `/.`, is `.`, or has a `..` part and no braces. No path ends so or holds such a part, so it matches none.
+ * Others match none too, such as `{docs/,src/}`: this is no full check.
+ */
 const isDead = (pattern: string): boolean =>
   /(?:^|\/)\.?$/u.test(pattern) ||
   // Braces may hold the step up in one of their parts alone.
   (!pattern.includes("{") && pattern.split("/").includes(".."));
 
 /**
- * A path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot. One that can
- * match no path is refused: a need on it would ask nothing, and nobody would be told.
+ * Schema for a path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot.
+ *
+ * **Details**
+ *
+ * A pattern that ends in `/` or `/.`, is `.`, or has a `..` part and no braces is refused: it matches no path, so a need on it would ask
+ * nothing and nobody would be told. A few others that match nothing are taken, such as `{docs/,src/}`.
+ *
+ * @category models
  */
-const Pattern = Schema.NonEmptyString.check(
-  Schema.makeFilter((pattern) => !isDead(pattern), { title: "a pattern some path can match" }),
+export const Pattern = Schema.NonEmptyString.check(
+  Schema.makeFilter((pattern) => !isDead(pattern), {
+    title: "a pattern that does not end in `/` or step up with `..`",
+  }),
 );
 
 /**
