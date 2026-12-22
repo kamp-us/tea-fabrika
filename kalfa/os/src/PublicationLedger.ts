@@ -159,17 +159,6 @@ export const pushedTo = (
     return { pushes, first };
   });
 
-/** The requests that made this commit, which is on a branch only because of one. A commit that a request only found has none. */
-export const makersOf = (
-  view: View,
-  at: Pick<Place, "project" | "repository"> & { readonly commit: CommitId },
-) =>
-  Result.map(requested(view, at), (all) =>
-    all.flatMap(({ row, from }) =>
-      Row.guards.settled(row) && row.commit === at.commit ? [from] : [],
-    ),
-  );
-
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */
 function standing(found: readonly Row[], at: Place) {
   const open = new Set<EntryId>();

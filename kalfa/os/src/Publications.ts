@@ -30,7 +30,6 @@ import {
   get,
   keyOf,
   ownerOf,
-  makersOf,
   pushedTo,
   type Row,
 } from "./PublicationLedger.ts";
@@ -554,4 +553,4 @@ const owned = (
   );
 
 /** Publishes one change's patch sets in order, and after a lost reply looks before it writes again. */
-export const Publications = { bind, owned, pushed: pushedTo, makers: makersOf, dates: commitDates };
+export const Publications = { bind, owned, pushed: pushedTo, dates: commitDates };
