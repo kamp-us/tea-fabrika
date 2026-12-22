@@ -221,6 +221,12 @@ pull --age $age as p`;
         const hidden = yield* p.line(line("hidden"));
         expect(hidden).toMatchObject({ _tag: "refused", fault: { code: "unknown-actor" } });
         expect(hidden).toEqual(yield* p.line(line("nobody")));
+        // It says nothing about the settings to a sender who may read that service's room but not use it.
+        yield* f.grant(at, "reader");
+        expect(yield* p.line(line("hidden"))).toMatchObject({
+          _tag: "refused",
+          fault: { code: "denied" },
+        });
         if (value !== "")
           for (const [i, answers] of [
             undefined,
