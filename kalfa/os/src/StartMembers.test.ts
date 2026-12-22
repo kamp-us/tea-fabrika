@@ -4,6 +4,7 @@ import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Exit, Option, Schema, type Scope } from "effect";
 
+import { waitFor } from "./node.test-support.ts";
 import { id as newId } from "./Send.test-support.ts";
 import type { Choice } from "./Start.ts";
 import {
@@ -67,6 +68,8 @@ const project = Effect.fnUntraced(function* (
     supplying: (good: Good, _choice: Choice): unknown => good,
     /** The project stops just before it runs this name, so the start stays saved and has not run. */
     cut: undefined as string | undefined,
+    /** A provider's call never answers, so a program that asks in its init stays there. */
+    hangs: false,
   };
   let services: Context.Context<never> | undefined;
   const open = openStartup.pipe(
@@ -93,9 +96,9 @@ const project = Effect.fnUntraced(function* (
           const one = (who: string, contract: Program.Operation, add: number) => ({
             contract,
             call: (input: unknown) =>
-              Effect.sync(() => {
+              Effect.suspend(() => {
                 seen.push([who, by, input as number]);
-                return (input as number) + add;
+                return state.hangs ? Effect.never : Effect.succeed((input as number) + add);
               }),
           });
           const good = Object.assign(
@@ -274,8 +277,14 @@ it.effect.prop(
   depth,
 );
 
-const later = ["the same request", "a new request", "a check", "a reopen"] as const;
-// SO4. Plants: say what a lost grant says; open no project with such a start saved; let a grant that is lost too have the member's reason.
+const later = [
+  "the same request",
+  "a new request",
+  "a check",
+  "a reopen",
+  "a reopen after a stop inside its init",
+] as const;
+// SO4. Plants: say what a lost grant says; open no project with such a start saved; run one that was in its init; let a grant that is lost too have the member's reason.
 it.effect.prop(
   "SO4 property: a saved start whose provider changed since is refused by the member's name wherever it is asked for, and the project still opens",
   some,
@@ -296,21 +305,36 @@ it.effect.prop(
         expect(reason).toContain(JSON.stringify(named));
         expect(reason).toContain(words);
       };
-      if (how === "a reopen") {
+      if (how.startsWith("a reopen")) {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const started = yield* p.open;
-            p.state.cut = "tracker";
-            expect(Exit.isFailure(yield* Effect.exit(started.deploy(file("one", both))))).toBe(
-              true,
-            );
+            if (how === "a reopen") {
+              p.state.cut = "tracker";
+              const cut = yield* Effect.exit(started.deploy(file("one", both)));
+              expect(Exit.isFailure(cut)).toBe(true);
+              return;
+            }
+            p.state.hangs = true;
+            yield* Effect.forkScoped(started.deploy(file("one", both)));
+            yield* waitFor(() => p.seen.length > 0);
           }),
         );
         p.state.cut = undefined;
+        p.state.hangs = false;
+        // A lost grant still stops the open. Only a member does not.
+        p.denied.add("/packs/fabrika/sync_tickets");
+        expect((yield* Effect.scoped(Effect.flip(p.open))).reason).toBe("invalid");
+        p.denied.clear();
+        p.seen.length = 0;
         changed();
         const reports = yield* (yield* p.open).deploy(file("one", both));
         expect(reports.map((r) => r.status)).toEqual(["started", "started", "refused", "started"]);
         fits(reports[2]!.reason);
+        expect(
+          p.seen.map(([, by]) => by),
+          "its init does not run",
+        ).toEqual([reports[1]!.actual!.id]);
         return;
       }
       const started = yield* p.open;

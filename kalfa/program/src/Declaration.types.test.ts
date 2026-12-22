@@ -270,7 +270,13 @@ it("D11 type: a need lists exactly the optional members of its service, each wit
     Either,
     Program.Provider<typeof read> | (Program.Provider<typeof read> & { readonly more: More })
   >()("declaration-test/either") {}
+  class Sometimes extends Context.Service<
+    Sometimes,
+    Program.Provider<typeof read> & ({ readonly more: More } | { readonly more?: More })
+  >()("declaration-test/sometimes") {}
   const loose = {
+    sometimes: [{ service: Sometimes, contract: read }],
+    known: [{ service: Sometimes, contract: read, optional: { more: watch } }],
     maybe: [{ service: Maybe, contract: read }],
     listed: [{ service: Maybe, contract: read, optional: { more: watch } }],
     either: [{ service: Either, contract: read }],
@@ -278,7 +284,12 @@ it("D11 type: a need lists exactly the optional members of its service, each wit
   expectTypeOf(
     Program.make("listed", { ...blank, args, needs: loose.listed }).name,
   ).toEqualTypeOf<"listed">();
+  expectTypeOf(
+    Program.make("known", { ...blank, args, needs: loose.known }).name,
+  ).toEqualTypeOf<"known">();
   const missed = () => {
+    // @ts-expect-error A member that one shape of a service may leave out is optional.
+    Program.make("sometimes", { ...blank, args, needs: loose.sometimes });
     // @ts-expect-error A member that may be undefined is as optional as one that may be absent.
     Program.make("maybe", { ...blank, args, needs: loose.maybe });
     // @ts-expect-error A member only some of a service's shapes have cannot be listed, so it is refused.
