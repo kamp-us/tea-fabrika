@@ -4,15 +4,16 @@ name: scheduled
 # plain tests their change reaches (check.yaml, turbo `--affected`); this runs everything, the integration and visual
 # tests included, at full depth. Every push to main starts it, and a daily catch-up. GitHub's concurrency group holds
 # one run per ref and at most one waiting, so landings close together test the newest head once the running one ends.
-# A red run is the record. Its page annotates a failing test by name when the error's stack reaches the test file; a
-# failure from inside an async fast-check property is not annotated yet, and its name is in the failed job's log
-# (https://github.com/kamp-us/tea-fabrika/issues/3720).
+# A red run is the record, and on main it opens one ticket. Its page annotates a failing test by name when the error's
+# stack reaches the test file; a failure from inside an async fast-check property is not annotated yet, and its name is
+# in the failed job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
 #
 #   what           legs   how
 #   tests          2      `test` (every package's plain tests), `integration`; turbo runs each
 #                         package's own script
 #   visual         1      every package's `test:visual`, in Playwright's own image
 #   dead-exports   1      `lint:dead` and its ledger
+#   broken-main    1      on main, after the others: opens a ticket when one of them did not pass
 on:
   # Every push to main.
   push:
@@ -30,7 +31,7 @@ concurrency:
   group: scheduled-${{ github.ref }}
   cancel-in-progress: false
 
-# `contents: read` is the checkout's.
+# `contents: read` is the checkout's. The broken-main job alone takes `issues: write`, in its own map.
 permissions:
   contents: read
 
@@ -178,3 +179,44 @@ jobs:
         run: pnpm exec turbo run lint:dead --filter=//
       - name: dead exports ledger committed
         run: git diff --exit-code -- unreachable-ledger.json
+
+  # A broken main opens one ticket. After the other jobs, on any result, on main alone: when one of them did not end
+  # `success`, a job stopped at its limit included, the step opens a ticket with the commit, those jobs and the run's
+  # link. While a ticket labeled `broken-main` is open it opens no second one. A person closes it, never this job. A
+  # waiting run that a newer one replaced starts no job, so it opens nothing. The concurrency group above runs one full
+  # run of main at a time, so two never open two tickets. A step that cannot write fails, and the run shows it. `needs`
+  # folds the two test legs into `tests`; the run's page says which. A new job here joins this `needs`.
+  broken-main:
+    needs: [tests, visual, dead-exports]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Three short calls to GitHub.
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: open a ticket when main is broken
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |-
+          red=$(jq -r 'to_entries[] | select(.value.result != "success") | "- \(.key): \(.value.result)"' <<< "$NEEDS")
+          if [ -z "$red" ]; then
+            echo "Every job passed: nothing to open."
+            exit 0
+          fi
+
+          open=$(gh api "repos/$GH_REPO/issues?state=open&labels=broken-main&per_page=1" --jq '.[].html_url')
+          if [ -n "$open" ]; then
+            echo "Already open: $open"
+            exit 0
+          fi
+
+          gh label create broken-main --force --color B60205 --description "Main's full run failed (scheduled.yaml)"
+          gh issue create --label broken-main --title "Main is broken: the full run failed" --body "Main's full run failed at $GITHUB_SHA: $RUN_URL
+
+          $red
+
+          Follow [Incidents](https://github.com/$GH_REPO/blob/main/.kalfa/issue-tracker.md#incidents). Later red runs add nothing here, so read main's newest full run too. Close this once a full run with the fix passes."
