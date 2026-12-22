@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Deferred, Effect, Fiber, Schema, type Terminal } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Schema, type Terminal } from "effect";
 
 import { ActorName, ProgramSelection, read, Step } from "./index.ts";
 import {
@@ -774,6 +774,109 @@ it.effect.prop(
       yield* s.end;
       yield* Fiber.join(s.fiber);
       expect(sent).toEqual([name]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C7 F15 an edit from one job cannot answer a successor through undo",
+  {
+    name: identifier,
+    action: from("stop", "kill"),
+    source: from("direct", "recovered"),
+    moves: Arbitrary.array(from("history", "resize", "retry", "undo"), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+  },
+  ({ name, action, source, moves }) =>
+    Effect.gen(function* () {
+      for (const partial of [true, false]) {
+        const command = action + " @" + name;
+        const line = command + " --yes";
+        const first = { id: "first", line, details: ["original cost"] } as const;
+        const second = { id: "second", line, details: ["successor cost"] } as const;
+        let stage: "first" | "withdrawn" | "offline" | "second" = "first";
+        const read = Effect.sync(() =>
+          stage === "offline"
+            ? undefined
+            : stage === "second"
+              ? [second]
+              : stage === "first" && source === "recovered"
+                ? [first]
+                : [],
+        );
+        const direct = Effect.sync(() =>
+          stage === "offline"
+            ? ({ _tag: "pending" } as const)
+            : ({
+                _tag: "confirmationRequired",
+                ...(stage === "first" ? { question: first } : {}),
+              } as const),
+        );
+        const sent: [string, string | undefined][] = [];
+        const s = yield* open(
+          (text, _id, question) =>
+            text === command
+              ? direct
+              : Effect.sync(() => {
+                  sent.push([text, question]);
+                  return { _tag: "local" } as const;
+                }),
+          { size: large },
+          () => direct,
+          read,
+        );
+        const wake = Effect.gen(function* () {
+          yield* s.show({ invalidate: true }, { refresh: Effect.succeed(visible([name])) });
+          yield* Effect.repeat(Effect.yieldNow, { times: 120 });
+        });
+        const latest = () => strip(s.output.at(-1) ?? "");
+        yield* wake;
+        if (source === "direct") {
+          yield* s.send(type(command), enter);
+          yield* s.until("original cost");
+        }
+        yield* s.send(tab);
+        yield* s.until("> " + line);
+        if (partial) {
+          yield* s.send(key("backspace"));
+          yield* s.until("> " + line.slice(0, -1));
+          stage = "withdrawn";
+          yield* wake;
+          expect(latest()).not.toContain("original cost");
+          yield* s.send(type("s"));
+        }
+        const erase = Array.from(line, () => key("backspace"));
+        yield* s.send(tab, ...erase, type("z"));
+        yield* s.until("> z");
+        stage = "withdrawn";
+        yield* wake;
+        expect(latest()).not.toContain("original cost");
+        yield* s.send(escape);
+        yield* Effect.repeat(Effect.yieldNow, { times: 60 });
+        for (const move of moves) {
+          if (move === "history") yield* s.send(back, enter, escape);
+          if (move === "resize") yield* s.resize(small);
+          if (move === "retry") {
+            stage = "offline";
+            yield* wake;
+            yield* s.send(enter);
+            stage = "withdrawn";
+            yield* wake;
+          }
+          if (move === "undo" && latest().includes("> " + line)) {
+            yield* s.send(tab, ...erase, type("z"), escape);
+          }
+        }
+        stage = "second";
+        yield* wake;
+        yield* s.send(enter, clear, type("help"), enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(sent.filter(([text]) => text.includes("--yes"))).toEqual([]);
+        expect(sent.at(-1)).toEqual(["help", undefined]);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
