@@ -973,12 +973,30 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* world(draw, ["after"]);
       expect((yield* f.ask(undefined)).after.jobs).toHaveLength(1);
-      // Its program's folder can still be read, but its saved path no longer leads there.
-      yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "moved" });
+      // Its program's folder can still be read, but its own records name a path that led nowhere.
+      const own = "processes/" + f.tos[0]!.name;
+      const object = Schema.decodeUnknownSync(Schema.JsonObject);
+      const elsewhere = wrap(f.runner, (tx) => ({
+        ...tx,
+        read: (stream, after, options) => {
+          const page = tx.read(stream, after, options);
+          if (stream !== own) return page;
+          const entries = page.entries.map((row) => {
+            const body = object(row.body);
+            return "program" in body
+              ? { ...row, body: { ...body, program: "/public/nowhere/ci" } }
+              : row;
+          });
+          return { ...page, entries };
+        },
+      }));
       for (const build of ["installed", "missing"]) {
-        const reply = yield* f.ask(f.hosts[build], undefined, f.runner, "again" + build);
+        const reply = yield* f.ask(f.hosts[build], undefined, elsewhere, "again" + build);
         expect(reply).toMatchObject({ rows: [], after: { through: 0, jobs: [] }, more: false });
       }
+      // A new name for its folder changes nothing for its reader.
+      yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "moved" });
+      expect((yield* f.ask(undefined, undefined, f.runner, "renamed")).after.jobs).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );
