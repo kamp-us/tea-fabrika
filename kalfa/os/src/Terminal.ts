@@ -2,6 +2,7 @@ import { NodeTerminal } from "@effect/platform-node";
 import { read as readLine } from "@kalfa/fabsh";
 import {
   runWithCompletion,
+  type Reminder,
   type RoomFrame,
   type Row,
   type Preferences,
@@ -246,6 +247,65 @@ function next(
   return { _tag: "updates", read, join: state.join, after, head };
 }
 
+type Unread = NonNullable<Display["unread"]>;
+type Action = NonNullable<Parameters<Unread>[0]>;
+// A choice waits here, unchanged, until the project confirms or refuses it.
+const remind = Effect.fnUntraced(function* (unread: Unread) {
+  const due = yield* Queue.sliding<void>(1);
+  const actions: Action[] = [];
+  let recovering = false;
+  let last: Reminder | undefined;
+  const proof = yield* Effect.context<SendDoor>();
+  const look = Effect.suspend(() => {
+    const action = actions[0];
+    const after = recovering;
+    recovering = false;
+    return unread(action, after).pipe(
+      Effect.map((now) => {
+        if (action) actions.shift();
+        if (!now) actions.length = 0;
+        last = now && {
+          unread: now.unread,
+          mentions: now.mentions,
+          mode: now.mode,
+          flagged: now.flags.length > 0,
+          alert: now.alerts > 0,
+          waiting: actions.length > 0,
+          gap: now.gap,
+        };
+      }),
+      Effect.andThen(() => (actions.length ? Queue.offer(due, undefined) : Effect.void)),
+      Effect.catchTag("SendFailed", (cause) =>
+        Effect.sync(() => {
+          if (temporary(cause)) {
+            recovering = after;
+            last = last && { ...last, alert: false, gap: false, waiting: actions.length > 0 };
+          } else {
+            actions.length = 0;
+            last = undefined;
+          }
+        }),
+      ),
+      Effect.map(() => last),
+      Effect.provideContext(proof),
+    );
+  });
+  return {
+    changes: Stream.fromQueue(due).pipe(Stream.mapEffect(() => look)),
+    act: (action: Action) =>
+      Effect.suspend(() => {
+        if (!actions.some((waiting) => Equal.equals(waiting, action))) actions.push(action);
+        return Effect.asVoid(Queue.offer(due, undefined));
+      }),
+    // A lost connection ends the live view. What it missed is catch-up, not news.
+    check: (connected: boolean) =>
+      Effect.suspend(() => {
+        if (!connected) recovering = true;
+        return Effect.asVoid(Queue.offer(due, undefined));
+      }),
+  };
+});
+
 export const inTerminal = Effect.fnUntraced(function* (
   shell: Shell,
   path: string,
@@ -259,6 +319,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     membership,
     change,
     page,
+    unread,
     read,
     resolve,
     answered,
@@ -387,6 +448,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
     ),
   );
+  const reminders = unread && (yield* remind(unread));
   type Frame = RoomFrame<SendFailed, SendDoor>;
   type Completion = { invalidate: true } | { refresh: ReturnType<Display["refresh"]> };
   const frames = yield* Queue.unbounded<Frame | Completion>();
@@ -542,9 +604,12 @@ export const inTerminal = Effect.fnUntraced(function* (
     Stream.mapEffect((update) =>
       Queue.offer(frames, { invalidate: true }).pipe(
         Effect.andThen(refreshRows(update, false)),
+        Effect.as(true),
         Effect.catchTag("SendFailed", (cause) =>
-          temporary(cause) ? Effect.void : Effect.fail(cause),
+          temporary(cause) ? Effect.succeed(false) : Effect.fail(cause),
         ),
+        // A join or leave is settled by now, so the count follows it.
+        Effect.tap((held) => reminders?.check(held) ?? Effect.void),
       ),
     ),
     Stream.drain,
@@ -553,6 +618,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     {
       ...options,
       frames: Stream.fromQueue(frames),
+      ...(reminders ? { reminders } : {}),
       ...(opened ? { membership: status(opened.state) } : {}),
       roomAction: Effect.fnUntraced(function* (action, revision) {
         if (action === "history") requested = true;

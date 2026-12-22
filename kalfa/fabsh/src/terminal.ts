@@ -1,5 +1,5 @@
 import type { Program } from "@kalfa/program";
-import { Clock, Effect, Match, Queue, Schema, Stream, Terminal } from "effect";
+import { Clock, Effect, Equal, Match, Queue, Schema, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
 import { complete, Preferences, type Visible } from "./internal/Completion.ts";
@@ -16,12 +16,14 @@ import { exportMenu, type Save } from "./internal/Export.ts";
 import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { parse } from "./internal/read.ts";
+import { after, type Reminder, type Reminders } from "./internal/Reminders.ts";
 import { format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
 
 export type { Question, Questions } from "./internal/Questions.ts";
+export type { Reminder, Reminders } from "./internal/Reminders.ts";
 export { Row, Preferences, type Visible };
 export type Action = typeof Action.Type;
 /** A post reply carries the occurrence id of its authorized echo. */
@@ -56,6 +58,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly inspect?: (job?: string) => Effect.Effect<readonly Selection[], E, R>;
   readonly readPosts?: Effect.Effect<readonly Row[], E, R>;
   readonly questions?: Questions | undefined;
+  readonly reminders?: Reminders | undefined;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
@@ -112,12 +115,23 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       Stream.concat(questions.changes),
       Stream.mapEffect(() => questions.read.pipe(Effect.map((items) => ({ items })))),
     );
+  // A prompt that cannot show or ring an alert must not use one up.
+  const reminders = canPrompt ? options.reminders : undefined;
+  let reminder: Reminder | undefined;
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
   const arrivals = rows.pipe(Stream.map((row) => ({ row })));
   const events = Stream.merge(
     Stream.merge(
       updates ? Stream.merge(updates, input) : input,
-      Stream.merge(Stream.fromQueue(snapshots), files.replies),
+      Stream.merge(
+        Stream.fromQueue(snapshots),
+        reminders
+          ? Stream.merge(
+              files.replies,
+              reminders.changes.pipe(Stream.map((reminder) => ({ reminder }))),
+            )
+          : files.replies,
+      ),
     ),
     options.frames
       ? Stream.merge(
@@ -270,7 +284,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         (entry.id === item.id || entry.occurrences?.includes(item.id)),
     );
   });
-  const paint = (drained: boolean, refreshing = false) => {
+  const reminding = () => (membership?.joined ? reminder : undefined);
+  const paint = (drained: boolean, refreshing = false, ring = false) => {
     advice = visible
       ? complete(
           edit,
@@ -308,20 +323,22 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     if (refreshing && !showingAdvice && !menu && !faint) return Effect.void;
     showingAdvice = !!menu || !!faint;
     const label = faint?.senders ? "  " + faint.senders.map(actor).join(" + ") : "";
-    return display(
-      output.paint(
-        edit,
-        failed,
-        pending.size > 0,
-        drained,
-        place,
-        menu,
-        faint ? { suffix: faint.suffix, label } : undefined,
-        membership?.joined,
-        warning,
-        choice.view(edit),
-        files.controls(),
-      ),
+    const bytes = output.paint(
+      edit,
+      failed,
+      pending.size > 0,
+      drained,
+      place,
+      menu,
+      faint ? { suffix: faint.suffix, label } : undefined,
+      membership?.joined,
+      warning,
+      choice.view(edit),
+      files.controls(),
+      reminding(),
+    );
+    return display((ring ? "\x07" : "") + bytes).pipe(
+      Effect.tap(() => Effect.sync(() => look.painted(bytes))),
     );
   };
   let waiting = 0;
@@ -366,6 +383,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
           if (changed && !ended && "offset" in edit.focus) yield* paint(false);
           yield* frame.applied(held ? "held" : "covered");
+          return true;
+        }
+        if ("reminder" in event) {
+          const old = reminder;
+          // The reason stays until the next key, whatever the count does meanwhile.
+          reminder = event.reminder && {
+            ...event.reminder,
+            gap: event.reminder.gap || !!old?.gap,
+          };
+          if (!ended && (reminder?.alert || !Equal.equals(old, reminder)))
+            yield* paint(false, false, reminder?.alert);
           return true;
         }
         const refreshing = "generation" in event || ("row" in event && !("_tag" in event.row));
@@ -459,6 +487,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
+          if (reminder?.gap && !Change.guards.resize(event)) reminder = { ...reminder, gap: false };
           if (
             "offset" in edit.focus &&
             !look.filtering() &&
@@ -496,6 +525,16 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 yield* options.roomAction(joined ? "leave" : "join", revision);
                 return true;
               }
+              const now = reminding();
+              if (reminders && now && (event.text === "A" || event.text === "M")) {
+                const choice = look.choice();
+                if (event.text === "A") yield* reminders.act({ mode: after(now.mode) });
+                else if (choice) yield* reminders.act({ ...choice, revision });
+                else return true;
+                reminder = { ...now, alert: false, waiting: true, gap: false };
+                yield* paint(false);
+                return true;
+              }
             }
           }
           if (
@@ -505,7 +544,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           ) {
             const action = look.move(
               event,
-              output.historyRows(edit, membership?.joined, files.controls()),
+              output.historyRows(edit, membership?.joined, files.controls(), reminding()),
             );
             if (action === "inspect")
               look.show(
@@ -553,7 +592,15 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           const frame = yield* change(
             next(
               Change.guards.history(event)
-                ? { ...event, rows: output.historyRows(edit, membership?.joined, files.controls()) }
+                ? {
+                    ...event,
+                    rows: output.historyRows(
+                      edit,
+                      membership?.joined,
+                      files.controls(),
+                      reminding(),
+                    ),
+                  }
                 : event,
             ),
           );
