@@ -444,3 +444,39 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "L17 the end of a source is sent on as the people behind the connection, and as nobody else",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const { a, b, c } = yield* steps(f, ["a", "b", "c"]);
+      const chains = ["ada", "noor", "byAda", "byNoor"] as const;
+      const first = chains[draw.word % 4]!;
+      const second = chains[(draw.word + 1 + (draw.id % 3)) % 4]!;
+      yield* f.wire(first, "@a: ended -> @b.quit {}");
+      yield* f.wire(second, "@a: ended -> @c.quit {}");
+      // Whoever ends the source is not behind what the room sends.
+      yield* f.away(a[0]);
+      expect(yield* f.watched()).toBe("nothing");
+      yield* f.over(a[0], draw.order ? "ada" : "noor");
+      if (draw.id % 2) yield* f.reopen;
+      expect(yield* f.watched()).toBe("nothing");
+      const behind = (who: (typeof chains)[number]) =>
+        f.people[who].map(({ actsFor }) => ({ _tag: "human", id: actsFor }));
+      const edges = (yield* f.sends).filter(({ to }) =>
+        [b[0].id, c[0].id].includes(to.id as never),
+      );
+      expect(edges).toHaveLength(2);
+      for (const [to, who] of [
+        [b, first],
+        [c, second],
+      ] as const)
+        expect(edges.find((row) => row.to.id === to[0].id)).toMatchObject({
+          decision: { _tag: "accepted" },
+          senders: behind(who),
+        });
+    }).pipe(Effect.scoped),
+  depth,
+);

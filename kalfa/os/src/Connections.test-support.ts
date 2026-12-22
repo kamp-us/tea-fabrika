@@ -434,10 +434,11 @@ export const world = Effect.fnUntraced(function* (
   const fact = Effect.fnUntraced(function* (
     step: { readonly name: typeof Process.Name.Type },
     make: (pid: string) => Schema.JsonObject,
+    who: Who = "noor",
   ) {
     const stream = ProcessLedger.streamOf(step.name);
     const last = (yield* read(store, stream)).findLast(({ type }) => type === "started")!;
-    const { runner } = yield* stamped(Context.make(Ledger, store), people.noor);
+    const { runner } = yield* stamped(Context.make(Ledger, store), people[who]);
     const started = Schema.decodeUnknownSync(Schema.JsonObject)(last.body);
     const body = { ...make(String(started.pid)) };
     const type = String(body._tag);
@@ -456,8 +457,8 @@ export const world = Effect.fnUntraced(function* (
   const back = (step: { readonly name: typeof Process.Name.Type }) =>
     Effect.suspend(() => fact(step, () => ({ _tag: "started", pid: id() })));
   /** No life of the step follows the last one. It was never told to stop. */
-  const over = (step: { readonly name: typeof Process.Name.Type }) =>
-    fact(step, (pid) => ({ _tag: "ended", pid }));
+  const over = (step: { readonly name: typeof Process.Name.Type }, who?: Who) =>
+    fact(step, (pid) => ({ _tag: "ended", pid }), who);
   /** Mark a step as one that a confirmed stop is ending. The stop itself is not ours to test. */
   const stopping = Effect.fnUntraced(function* (step: {
     readonly name: typeof Process.Name.Type;
