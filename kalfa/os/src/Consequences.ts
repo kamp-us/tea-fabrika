@@ -108,7 +108,7 @@ export function inspect(
   const readers = readersOf(host.senders);
   const { gate, view, grants } = state;
   if (Result.isFailure(gate.check(to.room, "read"))) return "denied";
-  const { holder, life, claimed, starts, effective } = registration(tx, to.name, to.id);
+  const { holder, life, claimed } = registration(tx, to.name, to.id);
   if (
     !holder ||
     holder.id !== to.id ||

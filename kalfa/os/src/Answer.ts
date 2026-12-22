@@ -345,11 +345,11 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
   const [want, seen] = given?.split(".") ?? [];
   const now = (state: State): Asked | Verdict | undefined => {
     if (Result.isFailure(state.gate.check(to.room, "use")))
-      return given ? refused(plain) : undefined;
+      return given || look ? refused(plain) : undefined;
     const { life } = Result.getOrThrow(ProcessLedger.registration(tx, to.name));
     const ended = refused(`@${name} ended. Your notes weren't sent.`);
     if (life.holder?.id !== to.id || life.closing || life.stopping)
-      return given ? ended : undefined;
+      return given || look ? ended : undefined;
     const top = levelOf(on, to);
     // From the job that the line names down to the step that takes it.
     const places: Place[] = [];
@@ -361,7 +361,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     const open = at
       ? waitingAt(at.level.state, at).filter((question) => !won(questionId(question)))
       : [];
-    if (!open.length && !given) return;
+    if (!open.length && !given) return look ? refused(plain) : undefined;
     if (!mayAnswer(host.senders)) {
       const agent = host.senders.find(Sender.guards.agent)!;
       const waits = `${line} waits for an answer. Nothing was sent.`;
