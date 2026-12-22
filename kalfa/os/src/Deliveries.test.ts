@@ -505,6 +505,42 @@ it.effect.prop(
   depth,
 );
 
+// Plant: save the change that merged another commit as the one this delivery follows.
+it.effect.prop(
+  "D9 a merge of another commit is shown and not followed for good: a new change of the same commit is found later, and lands once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const kind of ["ready", "observe"] as const) {
+        const old = yield* w.site();
+        w.meet({});
+        // The host records c1 as a patch set, and then merges a later one that does not hold it.
+        yield* w.host.get(Read.Read.changeRequest(old.change)).pipe(Effect.orDie);
+        const c0 = yield* w.commit([(yield* w.headOf(w.main))!], { [`c0-${old.n}`]: "c0\n" });
+        yield* w.push(old.source, c0);
+        yield* w.check(c0);
+        yield* w.approve(old.change, c0);
+        yield* w.enqueue(old.change, c0);
+        expect(yield* w.merge).toBeDefined();
+        const b = w.bindingOf(old, kind);
+        for (const _again of [1, 2]) expect(yield* w.look(b)).toEqual(waiting(other(c0, true)));
+        const next = yield* w.site(undefined, old.c1);
+        yield* w.approve(next.change, old.c1);
+        if (kind === "observe") {
+          expect(yield* w.look(b)).toEqual(waiting());
+          yield* w.enqueue(next.change, old.c1);
+        }
+        expect(yield* w.look(b)).toEqual(queued(old.c1));
+        const m1 = yield* w.merge;
+        expect(yield* w.look(b)).toEqual(landed(m1));
+        expect(w.sends()).toBe(kind === "ready" ? 1 : 0);
+        expect([w.entries(old.change), w.entries(next.change)]).toEqual([1, 1]);
+      }
+    }),
+  depth,
+);
+
 const answers = (
   at: Site,
 ): Readonly<Record<string, readonly [Errors.QueueError, "all" | "one" | "none"]>> => ({
