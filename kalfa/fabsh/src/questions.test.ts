@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Queue, Schema, Stream } from "effect";
+import { Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { open, key, type, enter, escape, clear, strip } from "./terminal.test-support.ts";
@@ -275,6 +275,58 @@ it.effect.prop(
       yield* t.end;
       yield* Fiber.join(t.fiber);
       expect(answers).toEqual(["cancel " + file.offer, "job " + job.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 3 } },
+);
+
+it.effect.prop(
+  "S10 F15 Tab leaves a pending read alive, ignores its stale answer and closes it on exit",
+  { n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })), kill: Schema.Boolean },
+  ({ n, kill }) =>
+    Effect.gen(function* () {
+      const source = (kill ? "kill" : "stop") + " @job" + n;
+      const line = source + " --yes";
+      const offer = (detail: string) =>
+        ({
+          _tag: "confirmationRequired",
+          question: { id: "job-" + n, line, details: [detail] },
+        }) as const;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const closing = yield* Deferred.make<void>();
+      const interrupted = yield* Deferred.make<void>();
+      let refresh = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.as(offer("obsolete")),
+      );
+      const t = yield* open(
+        () => Effect.succeed(offer("original cost")),
+        pane,
+        () => refresh.pipe(Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined))),
+        {
+          read: Effect.succeed([question(n)]),
+          changes: Stream.empty,
+          answer: () => Effect.die("unexpected answer"),
+        },
+      );
+      yield* t.send(type(source), enter);
+      yield* t.until("original cost");
+      yield* t.send(forward);
+      yield* Deferred.await(started);
+      refresh = Effect.succeed(offer("current cost"));
+      yield* t.send(forward);
+      yield* t.until(question(n).text);
+      yield* t.send(backward);
+      yield* t.until("> " + line);
+      yield* Deferred.succeed(release, undefined);
+      yield* t.until("current cost");
+      expect(yield* Deferred.isDone(interrupted)).toBe(false);
+      expect(t.output.join("")).not.toContain("obsolete");
+      refresh = Deferred.succeed(closing, undefined).pipe(Effect.andThen(Effect.never));
+      yield* t.send(backward);
+      yield* Deferred.await(closing);
+      yield* Fiber.interrupt(t.fiber);
+      expect(yield* Deferred.isDone(interrupted)).toBe(true);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 3 } },
 );

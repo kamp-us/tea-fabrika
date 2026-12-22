@@ -1045,3 +1045,71 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const action of actions)
+  it.effect.prop(
+    "S10 F15 returning from a preview keeps the direct " +
+      action +
+      " answer on the same connection",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const job = yield* privateQuestion({ ...draw, order: action === "kill" }, false);
+        const { n, remote, query, source } = job;
+        const file = {
+          offer: "preview",
+          agent: "scout",
+          path: "~/bin/land.fab",
+          requester: "me",
+          reference: "flow",
+          revision: "v1",
+          session: "waiting",
+          text: "script body",
+        };
+        let question: string | undefined;
+        const shell = n.f.p.fabsh({
+          remote: {
+            ...remote,
+            prepare: (...args) =>
+              remote.prepare(...args).pipe(
+                Effect.tap((reply) =>
+                  Effect.sync(() => {
+                    if (reply._tag === "confirmationRequired") question ??= reply.question?.id;
+                  }),
+                ),
+              ),
+            questions: () => ({
+              read: Effect.succeed([file]),
+              answer: () => Effect.die("unexpected preview answer"),
+            }),
+          },
+        });
+        const tab = yield* screen(n.f, shell, query.path, true, 24);
+        yield* tab.send(type(source), enter);
+        yield* tab.see("? Tab");
+        yield* painted(tab, job);
+        expect(question).toBeDefined();
+        const forward = key("tab");
+        const backward = { ...forward, key: { ...forward.key, shift: true } };
+        const yes = source + " --yes";
+        yield* tab.send(forward);
+        yield* tab.see("> " + yes);
+        yield* tab.send(forward);
+        yield* tab.see(file.text);
+        yield* tab.send(key("right"), backward);
+        yield* tab.see("> " + yes);
+        const latest = yield* tab.latest;
+        expect(yield* read(n.f.ledger, signals)).toEqual([]);
+        expect(yield* remote.posts.open(query.path)).toEqual(query.pin);
+        expect(latest).toContain("> " + yes);
+        yield* tab.send(enter);
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+        expect(yield* read(n.f.ledger, signals)).toHaveLength(1);
+        const history = yield* read(n.a.ledger, outgoing);
+        expect(
+          history.filter((row) => row.type === "control").map((row) => row.body),
+        ).toMatchObject([{ line: { source: yes, question } }]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
