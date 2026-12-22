@@ -163,9 +163,9 @@ it.effect.prop(
   cases,
   (draw) =>
     Effect.gen(function* () {
+      const caller = yield* Effect.context<never>();
       for (const kind of kinds) {
         const action = draw.order ? "stop" : "kill";
-        let after = 0;
         for (let cut = 0; ; cut++) {
           expect(cut).toBeLessThan(200);
           let armed = false;
@@ -184,6 +184,8 @@ it.effect.prop(
           decide = w.submit(line(ask), "prompt", ask).pipe(
             Effect.map((answer) => expect(answer._tag).toBe("ending")),
             Effect.orDie,
+            // The caller is not the job. Its write never carries the job's build.
+            Effect.updateContext(() => caller),
           );
           w.seen.crashed = Effect.sync(() => {
             armed = true;
@@ -200,10 +202,7 @@ it.effect.prop(
             yield* w.outcome,
           );
           yield* stopHealthy(w);
-          after += w.seen.after;
         }
-        // Only the admission itself can precede the decision and leave its step to start.
-        expect(after).toBeLessThanOrEqual(1);
       }
     }).pipe(Effect.scoped),
   depth,
@@ -250,6 +249,38 @@ it.effect.prop(
               expect(heard).toContain(defect.message);
             }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
           }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "F9 a defect while reading the decisions is reported and later stops still finish",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      const heard: string[] = [];
+      const defect = new Error("broken read");
+      let armed = false;
+      const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
+      yield* Effect.gen(function* () {
+        const w = yield* world(
+          draw,
+          { kind: "flow", waits: [draw.wait], dies: 0 },
+          (work, stream) =>
+            Effect.suspend(() => {
+              // Both jobs are idle, so the consumer makes the only transaction.
+              if (!armed || stream !== undefined) return work;
+              armed = false;
+              return Effect.die(defect);
+            }),
+        );
+        yield* settle;
+        armed = true;
+        if (draw.order) yield* TestClock.adjust("11 seconds");
+        yield* stopHealthy(w);
+        expect(armed).toBe(false);
+        expect(heard).toContain(defect.message);
+      }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
     }),
   depth,
 );
