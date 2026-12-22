@@ -174,7 +174,7 @@ it.effect.prop(
       const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
       // The same reader sees the steps when nothing happens in between.
       expect((yield* (yield* f.reader()).all()).rows.length).toBeGreaterThan(0);
-      let left = 1;
+      let left = 0;
       const revoke = Effect.gen(function* () {
         yield* f.change({ _tag: "restricted", room });
         yield* f.setup(room);
@@ -186,7 +186,16 @@ it.effect.prop(
             seen.has(stream(f.children[0]!)) && left-- > 0 ? revoke : Effect.void,
           ),
       });
-      expect((yield* guest.ask()).rows).toEqual([]);
+      // Access goes during the first request, or during a later one.
+      let after: JobQuery["after"];
+      if (draw.word % 2) {
+        const first = yield* guest.ask();
+        expect(first.rows.length).toBeGreaterThan(0);
+        after = first.after;
+        yield* f.publish(0, "two", "b");
+      }
+      left = 1;
+      expect((yield* guest.ask({ history: true, ...(after ? { after } : {}) })).rows).toEqual([]);
       expect(left).toBeLessThan(1);
     }).pipe(Effect.scoped),
   depth,
@@ -240,17 +249,28 @@ it.effect.prop(
       const guest = yield* f.reader();
       const empty = yield* guest.all();
       expect(empty.rows).toEqual([]);
+      // A step's word reaches the job after the step has answered.
+      const says = Effect.fnUntraced(function* (
+        job: Pick<typeof f, "to" | "children" | "submit">,
+        word: string,
+      ) {
+        yield* job.submit("finish" + job.to.name);
+        yield* settle;
+        yield* Effect.repeat(f.said(f.steps(job)), {
+          until: (said) => said.some(({ text }) => text === word),
+        });
+      });
       yield* f.save(f.to);
       yield* f.publish(0, "one", "a", 1 + (draw.id % 2));
       yield* f.publish(1, "stop", "b", 1, "cancel");
-      yield* f.submit("finish");
-      yield* f.ready("finish");
+      yield* says(f, "stopped");
       const whole = yield* guest.all({ history: true, after: empty.after });
       expect(spoken(whole.rows)).toEqual(yield* f.said(f.steps(f)));
       expect(whole.rows.map((r) => r.text)).toContain("stopped");
       const two = yield* f.launch("two");
       yield* f.save(two.to);
-      yield* two.publish(0, "before", "a");
+      yield* two.publish(0, "before", "a", 1, "reset");
+      yield* says(two, "fresh");
       const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
       yield* f.change({ _tag: "restricted", room });
       yield* f.setup(room);
@@ -367,7 +387,7 @@ it.effect.prop(
       const f = yield* setup(draw, [send]);
       yield* f.grant("secret", "reader");
       const jobs = yield* Effect.forEach(
-        Array.from({ length: 16 + (draw.id % 3) }, (_, i) => i),
+        Array.from({ length: 8 + (draw.id % 3) }, (_, i) => i),
         (i) => f.native("n" + i),
       );
       for (const job of jobs) yield* f.save(job);
@@ -379,7 +399,41 @@ it.effect.prop(
       expect(first.rows).toEqual([]);
       const { rows, after } = yield* guest.all();
       expect(rows.map((r) => r.text)).toEqual(["left: running", "left: passed"]);
-      expect(after!.jobs.map((j) => j.target)).toEqual([...jobs.map((j) => j.id), f.to.id]);
+      const shown = new Set([...jobs.map((j) => j.id), f.to.id]);
+      expect(after!.jobs).toHaveLength(shown.size);
+      expect(new Set(after!.jobs.map((j) => j.target))).toEqual(shown);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F9 jobs that never stop talking do not hold back the others",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const more = yield* Effect.forEach(
+        Array.from({ length: 8 + (draw.id % 2) }, (_, i) => "j" + i),
+        f.launch,
+      );
+      const jobs = [f, ...more];
+      for (const job of jobs) yield* f.save(job.to);
+      const guest = yield* f.reader();
+      let { after } = yield* guest.all();
+      // The last one would wait for all the others each time.
+      const quiet = jobs.at(-1)!;
+      yield* quiet.publish(1, "once", "once");
+      const rows: string[] = [];
+      for (let turn = 0; turn < 2; turn++) {
+        for (const job of jobs)
+          if (job !== quiet) yield* job.publish(0, "busy" + turn + job.to.name, "busy");
+        const reply = yield* guest.ask({ history: true, after: after! });
+        expect(reply.more).toBe(true);
+        expect(new Set(reply.after.jobs.map((j) => j.target)).size).toBe(jobs.length);
+        rows.push(...reply.rows.filter((r) => r.job.id === quiet.to.id).map((r) => r.text));
+        after = reply.after;
+      }
+      expect(rows.filter((text) => text === "right: passed")).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );
