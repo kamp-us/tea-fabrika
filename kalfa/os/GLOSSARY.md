@@ -114,6 +114,11 @@ into effect for new reads. Restoring the same settings by an approved rollback i
 answers stay as they were.
 _Avoid_: approval, installation
 
+**Pinned default**:
+The project's answer a job took for an argument its start left out, saved once with what it asked and the
+**activation** the answer came from. The job keeps it for life, whatever the project accepts later.
+_Avoid_: cached default, resolved config, snapshot
+
 **External installer**:
 The one tool outside the project **computer** for all host changes, including ordinary deployments the project
 authorizes. On this project's existing service, the project owner may approve one exact release to install the
@@ -254,6 +259,16 @@ _Avoid_: name (a room's name is part of its path), title, topic
 **Child room**:
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
+
+**Access file**:
+The reviewed rows in a project's `kalfa.toml` that name its **rooms**, who may use them, its controls and its programs'
+rights.
+_Avoid_: project file (taken: what a computer needs to verify a project), policy, setup
+
+**Approved copy**:
+The project's copy of its **access file**, with the bytes it had at the commit that an installer named. A project starts
+with these bytes only.
+_Avoid_: deployed config
 
 **Confirmation**:
 The caller's choice about one action on an exact job and its observed effects.

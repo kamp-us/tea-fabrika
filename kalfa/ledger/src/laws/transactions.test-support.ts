@@ -1,12 +1,15 @@
 // The transaction laws (T2 to T7, T10, T12, and L4 from `pages.test-support.ts`) and G1, one ledger under both keys: they need the Ledger itself, not the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import {
+  Arbitrary,
   Array as Arr,
   Cause,
+  Context,
   Effect,
   Exit,
   Fiber,
   Inspectable,
+  Layer,
   Option,
   Redacted,
   Result,
@@ -64,6 +67,7 @@ import {
   ledgerAttributes,
   answered,
   said,
+  settingsWithLimit,
   type Service,
   send,
   sendRaw,
@@ -72,6 +76,7 @@ import {
   watching,
 } from "../Ledger.test-support.ts";
 import { Ledger, type Page, RemoteLedger, type Step, type Transaction } from "../Ledger.ts";
+import type * as LedgerAdmission from "../LedgerAdmission.ts";
 import { handlesTexture, listRaw, sorted } from "../Streams.test-support.ts";
 import {
   ELSEWHERE,
@@ -1042,6 +1047,55 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               sorted(second ?? []),
             );
           }),
+        ),
+      run,
+    );
+
+    // Plant: answer the head as `committed` (the step's own appends count); drop the second argument in `LedgerMiddleware.wrap` (red under `wrap()` alone); make the
+    // key per transaction; let a prefix outlive its step.
+    it.effect.prop(
+      "T13 a step is told what was committed before it: for each stream, the revision committed before the transaction, the same before and after the step's own appends and after a step that kept nothing, with one key for one ledger and another for another ledger, and only while the step runs",
+      { held: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))) },
+      ({ held }) =>
+        fresh(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const ledger = yield* Ledger;
+              const others = Context.get(
+                yield* Layer.build(subject.ledger(settingsWithLimit(ROOMY))),
+                Ledger,
+              );
+              for (let at = 0; at < held; at += 1) yield* send(ledger, FIRST, `h${at}`, PLAIN);
+              const kept: Array<LedgerAdmission.Prefix> = [];
+              const keys = new Set<object>();
+              const look = (fails: boolean) =>
+                ledger.transaction((tx, prefix) => {
+                  if (prefix === undefined) throw new Error("no prefix");
+                  kept.push(prefix);
+                  const seen = [prefix(FIRST), prefix("never written")];
+                  Result.getOrThrow(tx.append(FIRST, asId(`own${kept.length}`), PLAIN));
+                  seen.push(prefix(FIRST));
+                  for (const { ledger: key } of seen) keys.add(key);
+                  expect(seen.map(({ committed }) => Number(committed))).toEqual([
+                    committed,
+                    0,
+                    committed,
+                  ]);
+                  if (fails) throw new Error("given up");
+                });
+              let committed = held;
+              expect(Exit.isFailure(yield* Effect.exit(look(true)))).toBe(true);
+              yield* look(false);
+              committed += 1;
+              yield* look(false);
+              expect(keys.size, "one key for one ledger").toBe(1);
+              yield* others.transaction((_tx, prefix) => {
+                keys.add(prefix!(FIRST).ledger);
+              });
+              expect(keys.size, "another key for another ledger").toBe(2);
+              for (const prefix of kept) expect(() => prefix(FIRST)).toThrow(/prefix/u);
+            }),
+          ),
         ),
       run,
     );

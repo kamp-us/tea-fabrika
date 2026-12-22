@@ -1,9 +1,9 @@
 import { Program } from "@kalfa/program";
-import { Equal, Result, Schema } from "effect";
+import { Equal, Result, Schema, SchemaAST } from "effect";
 
-import { checkCall, inspectCall, type Selected } from "./Check.ts";
-import { type Field } from "./internal/fields.ts";
-import { locate } from "./internal/location.ts";
+import { checkCall, inspectCall, type Selected, unresolved } from "./Check.ts";
+import { type Field, type Step } from "./internal/fields.ts";
+import { fault, locate } from "./internal/location.ts";
 import { inspectPaths, type Options, type Paths } from "./internal/paths.ts";
 import { argsOf, described, sizeOf, weightOf } from "./internal/programs.ts";
 import { read } from "./internal/read.ts";
@@ -18,7 +18,7 @@ import {
 } from "./internal/routes.ts";
 import { allWork, spend, tooLarge, within, type Work } from "./internal/work.ts";
 import {
-  ArgSource,
+  type Fault,
   Line,
   ProgramWord,
   Value,
@@ -27,7 +27,7 @@ import {
   type Text,
   type UnnamedStart,
 } from "./Syntax.ts";
-import { usesOf } from "./Uses.ts";
+import { cannotAnswer, type Default, type Traced, usesOf } from "./Uses.ts";
 
 interface Choice extends Selected {
   readonly paths?: Paths;
@@ -65,7 +65,6 @@ const isStart = Line.isAnyOf(["start"]);
 const hasReference = Value.isAnyOf(["reference"]);
 const hasStep = Value.isAnyOf(["step"]);
 const namesReference = ProgramWord.isAnyOf(["reference"]);
-const sourcesDefault = ArgSource.isAnyOf(["default"]);
 
 // So many characters of a value are copied in one step.
 const COPIED = 100;
@@ -105,6 +104,51 @@ function inputsOf(
       }
     }
     return uses;
+  });
+}
+
+/** An argument's own type, without the mark that a called program may do without it. */
+const present = (field: Field): Field =>
+  SchemaAST.isOptional(field.ast) && "schema" in field && Schema.isSchema(field.schema)
+    ? present(field.schema as Field)
+    : field;
+
+/** Every actor given to a step as a value, also to a step that is itself a value. Such a step may use it at any time. */
+function handed(starts: readonly UnnamedStart[]) {
+  const names: string[] = [];
+  const pending = [...starts];
+  for (let start = pending.pop(); start; start = pending.pop())
+    for (const { value } of start.args) {
+      if (hasStep(value)) {
+        pending.push(value.start);
+        for (const { value: actor } of value.start.bindings ?? []) names.push(actor.text);
+      } else if (Value.isAnyOf(["actor"])(value)) names.push(value.text);
+    }
+  return names;
+}
+
+/**
+ * The script's uses, with what it asks each role for. A role that no edge names, no step was handed, and no other use needs, is needed only until
+ * the defaults are read, here and in every script this one hands it to.
+ */
+function asking(
+  uses: ReadonlyArray<Traced>,
+  defaults: ReadonlyArray<Default>,
+  named: ReadonlySet<string>,
+): ReadonlyArray<Traced> {
+  const once = (use: Traced) => "once" in use && use.once === true;
+  return uses.map((use) => {
+    if ("need" in use || use.path.length > 0) return use;
+    const own = defaults.filter((asked) => asked.role === use.role);
+    const others = uses.filter(
+      (other) => other !== use && other.role === use.role && other.choice._tag === "outstanding",
+    );
+    const only = !named.has(use.role) && own.length + others.length > 0 && others.every(once);
+    return {
+      ...use,
+      ...(own.length > 0 && { defaults: own }),
+      ...(only && { once: true as const }),
+    };
   });
 }
 
@@ -184,18 +228,36 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
     const uses = yield* inputsOf(starts, programs, names);
     for (const start of starts) yield* inspectCall(start, { programs, actors }, work);
     const fields = new Map<string, Field>();
-    for (const { name, source } of args) {
+    const defaults: Default[] = [];
+    for (const { name, type: written, default: asked } of args) {
       const all = [...uses.get(name.text)!];
-      const distinct = [...new Map(all.map((x) => [x.ast, x])).values()];
-      if (source && sourcesDefault(source)) return yield* unsupported(source.range);
-      const candidates = source
-        ? [get(programs.get(source.program.text)?.declaration.args, source.field.text)]
-        : distinct;
-      const valid = candidates.filter(
-        (type) => type && all.every((target) => fits(type, target, work)),
+      const candidates = written
+        ? [get(programs.get(written.program.text)?.declaration.args, written.field.text)]
+        : all;
+      // The start or the default gives it a value, which every step gets. So a step that could do without it takes it as its own type.
+      const kinds = new Map(
+        candidates.flatMap((type) => (type ? [[present(type).ast, present(type)]] : [])),
+      );
+      const valid = [...kinds.values()].filter((type) =>
+        all.every((target) => fits(type, present(target), work)),
       );
       if (valid.length !== 1 || !valid[0]) return yield* invalid(name.range);
-      fields.set(name.text, valid[0]);
+      if (!asked) {
+        fields.set(name.text, valid[0]);
+        continue;
+      }
+      const answer = valid[0];
+      const role = asked.actor.text;
+      const want = { arg: name.text, operation: asked.field.text, answer };
+      const selected = actors.get(role);
+      const why = !requirements.some(({ actor }) => actor.text === role)
+        ? `Add "use @${role}" to this script, so --${want.arg} can ask it.`
+        : !selected
+          ? `The project names no program for @${role}, so --${want.arg} has nobody to ask.`
+          : cannotAnswer(want, role, selected.declaration, work);
+      if (why || !selected) return yield* Result.fail(fault("default", why ?? "", asked.range));
+      defaults.push({ ...want, role, version: selected.version });
+      fields.set(name.text, answer);
     }
     const slots: Slot[] = starts.map((start) => ({
       start,
@@ -218,12 +280,23 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
         !Line.isAnyOf(["start", "edge", "requirement", "imports", "args", "inputs", "outputs"])(n),
     );
     if (other) return yield* unsupported(other.range);
-    const found = yield* usesOf(
+    const traced = yield* usesOf(
       new Map(requirements.map(({ actor: { text } }) => [text, actors.get(text)])),
       starts.map((start) => ({ start, selected: programs.get(start.program.text)! })),
       work,
     );
-    spend(work, found.length);
+    spend(work, traced.length);
+    const named = new Set([
+      ...handed(starts),
+      ...nodes.flatMap((node) => {
+        if (!Line.isAnyOf(["edge"])(node)) return [];
+        const { from, to, cap } = node;
+        return [from, to, cap?.refill, cap?.otherwise].flatMap((end) =>
+          end && "actor" in end ? [end.actor.text] : [],
+        );
+      }),
+    ]);
+    const found = asking(traced, defaults, named);
     const needs = new Map<string, Program.Declaration["needs"][number]>();
     const exposed = new Map(actors);
     for (const use of found) {
@@ -256,7 +329,12 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
     for (const { declaration } of slots) spend(work, declaration.startup.actions.length);
     for (const need of needs.values()) spend(work, sizeOf(need.contract.input));
     const derived = Program.derive(file.name, {
-      args: Object.fromEntries(fields),
+      args: Object.fromEntries(
+        [...fields].map(([name, field]) => [
+          name,
+          defaults.some(({ arg }) => arg === name) ? Schema.optionalKey(field) : field,
+        ]),
+      ),
       inputs: Object.fromEntries([...routes.inputs].map(([name, d]) => [name, d.schema])),
       events: routes.events,
       outputs,
@@ -284,6 +362,10 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
       ...routes,
       programs,
       actors: exposed,
+      /** Every argument's type, whether or not a start may leave it out. */
+      fields,
+      /** What the script asks for when a start leaves an argument out, in the order of its lines. */
+      defaults,
       uses: found,
       range,
       ...summary,
@@ -293,25 +375,51 @@ function inspectFile(file: ScriptFile, range: Range, work: Work, options?: Optio
 
 type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
 
-/** Substitute typed values in the checked calls and freeze their wire representations before launch. */
-export const checkArgs = (inspected: Inspected, args: unknown) => {
+const inRest = <A>(inspected: Inspected, step: (work: Work) => Result.Result<A, Fault>) => {
   // Like the paths of a start, its values draw on what the check of the file left.
   const work = { ...inspected.paths.rest };
   return within(
     work,
-    () => valuesOf(inspected, args, work),
+    () => step(work),
     () => tooLarge(inspected.range),
   );
 };
+
+/** Substitute typed values in the checked calls and freeze their wire representations before launch. */
+export const checkArgs = (inspected: Inspected, args: unknown) =>
+  inRest(inspected, (work) =>
+    Result.gen(function* () {
+      const { steps, ...checked } = yield* valuesOf(inspected, args, work);
+      const all = steps.filter((step) => step !== undefined);
+      // An argument that waits for its default is a hole in a step.
+      return all.length === steps.length
+        ? { ...checked, steps: all }
+        : yield* invalid(inspected.range);
+    }),
+  );
+/**
+ * Check a start that may leave out each argument with a default. What it gives is checked as `checkArgs` does. A step that takes one
+ * left out is `undefined`: it can be checked only once the default is read.
+ */
+export const checkGiven = (inspected: Inspected, args: unknown) =>
+  inRest(inspected, (work) => valuesOf(inspected, args, work));
 function valuesOf(inspected: Inspected, args: unknown, work: Work) {
   return Result.gen(function* () {
     const { schema } = argsOf(inspected.declaration);
     const supplied = Schema.decodeUnknownResult(Schema.toType(schema), strict)(args);
     if (Result.isFailure(supplied)) return yield* invalid(inspected.range);
     const encoded = yield* wire(schema, supplied.success, inspected.range, work);
-    const steps = [];
+    const holes = inspected.defaults.flatMap(({ arg }) =>
+      Object.hasOwn(supplied.success, arg) ? [] : [[arg, unresolved] as const],
+    );
+    const values = { ...supplied.success, ...Object.fromEntries(holes) };
+    const steps: (Step | undefined)[] = [];
     for (const { start, declaration } of inspected.slots) {
-      const step = yield* checkCall(start, inspected, supplied.success, work);
+      const step = yield* checkCall(start, inspected, values, work);
+      if (Object.values(step.args).includes(unresolved)) {
+        steps.push(undefined);
+        continue;
+      }
       yield* wire(argsOf(declaration).schema, step.args, start.range, work);
       steps.push(step);
     }

@@ -240,7 +240,9 @@ export const wrap = <const Tags extends ReadonlyArray<AnyService>>(
       const ledger = Ledger.of({
         ...stampedRemote(inner, read),
         transaction: <A>(step: Step<A>) =>
-          Effect.flatMap(read, (each) => inner.transaction<A>((tx) => step(stamped(tx, each)))),
+          Effect.flatMap(read, (each) =>
+            inner.transaction<A>((tx, prefix) => step(stamped(tx, each), prefix)),
+          ),
       });
 
       return Context.make(Ledger, ledger).pipe(Context.add(RemoteLedger, ledger));
