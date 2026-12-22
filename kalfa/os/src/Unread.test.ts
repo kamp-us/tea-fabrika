@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { Revision } from "@kalfa/ledger";
+import type { Sender } from "@kalfa/identity";
+import { EntryId, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Effect, Schema, Stream } from "effect";
 
@@ -11,6 +12,7 @@ import { history, inputs, interrupt, join } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
+import { fingerprint } from "./RoutingLedger.ts";
 import { wrap } from "./Send.test-support.ts";
 import { keyOf } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -340,7 +342,31 @@ it.effect.prop(
       const last = local.at(-1)!;
       const body = Schema.decodeUnknownSync(Schema.JsonObject)(last.body);
       const mark = Schema.decodeUnknownSync(Schema.JsonObject)(body.mark);
+      // A record filed under its own valid id must still fit this reader and room.
+      const later = (yield* send("later", draw.text)).slice("post:".length);
+      const filed = (changed: Schema.JsonObject, writer: Sender = left.sender) => ({
+        id: EntryId.make(fingerprint([last.revision, changed, [writer]])),
+        body: changed,
+      });
+      expect(filed(body).id).toBe(last.id);
+      const scopes = [
+        { ...pin, room: "other" },
+        { ...pin, project: "other" },
+        { ...pin, computer: "other" },
+        { ...pin, readers: [{ _tag: "human", id: f.owner }] },
+        { ...pin, since: pin.since + 1 },
+      ];
       for (const patch of [
+        ...scopes.map((read) => filed({ ...body, read })),
+        filed({ ...body, mark: { ...mark, entry: "other" } }),
+        filed({ ...body, mark: { ...mark, revision: revision + 2 } }),
+        filed({ ...body, mark: { ...mark, revision } }),
+        filed({ ...body, mark: { entry: later, revision: revision + 2 } }),
+        {
+          ...filed(body, f.host),
+          metadata: { ...last.metadata, identity: { _tag: "stamped", senders: [f.host] } },
+        },
+        filed({ ...body, alerted: revision + 2 }),
         { metadata: { ...last.metadata, writer: { _tag: "client" } } },
         { metadata: { ...last.metadata, identity: { _tag: "stamped", senders: [f.host] } } },
         { body: { ...body, mode: "loud" } },
@@ -368,7 +394,7 @@ it.effect.prop(
         const broken = make(ledger, left, []).remote(link).posts;
         expect((yield* Effect.flip(view(broken, pin)())).reason).toBe("unavailable");
       }
-      expect(yield* view(client, pin)()).toMatchObject({ unread: 0, mode: "quiet" });
+      expect(yield* view(client, pin)()).toMatchObject({ unread: 1, mode: "quiet" });
     }).pipe(Effect.scoped),
   depth,
 );
@@ -486,7 +512,11 @@ it.effect.prop(
       // The setting of a new prompt settles earlier posts for every prompt.
       yield* other({ mode: "quiet" });
       yield* send("hushed", draw.text);
-      yield* view(client, pin)({ mode: "all" });
+      const setter = draw.order ? other : view(client, pin);
+      expect(yield* setter({ mode: "all" })).toMatchObject({
+        unread: draw.order ? 5 : 3,
+        alerts: 0,
+      });
       expect(yield* tab()).toMatchObject({ alerts: 0 });
     }).pipe(Effect.scoped),
   depth,
