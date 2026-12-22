@@ -73,7 +73,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   let membership = options.membership;
   let deferred = false;
   const { render, actor } = format(canPrompt && canColor);
-  const display = (bytes: string) => (bytes ? terminal.display(bytes) : Effect.void);
+  // Reads run alongside the keyboard. A completed write can have held the
+  // writer while a private result sat in the queue.
+  let writes = 0;
+  const display = (bytes: string) =>
+    bytes
+      ? terminal.display(bytes).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              writes++;
+            }),
+          ),
+        )
+      : Effect.void;
   const change = yield* openEditor;
   const key = keyboard();
   const keys = yield* terminal.readInput;
@@ -81,17 +93,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   yield* Effect.addFinalizer(() => display(output.close()).pipe(Effect.ignore({ log: "Debug" })));
   const commands = yield* Queue.unbounded<Entry>();
   const replies = Stream.fromQueue(commands).pipe(
-    Stream.mapEffect(
-      Effect.fnUntraced(function* (entry: Entry) {
-        let reply = yield* submit(entry.source, entry.id, entry.question);
-        if (
-          readNotices &&
-          (reply._tag === "ending" || reply._tag === "ended") &&
-          !(yield* readNotices)
-        )
-          reply = { _tag: "pending" };
-        return { entry, reply };
-      }),
+    Stream.mapEffect((entry) =>
+      submit(entry.source, entry.id, entry.question).pipe(
+        Effect.map((reply) => ({ entry, reply })),
+      ),
     ),
   );
   const keyboardInput = Stream.fromQueue(keys).pipe(
@@ -262,21 +267,37 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   let latest: Program.DeliveryId | undefined;
   // Check just one printable outcome at a time. The next check starts
   // after the write, even when output is slower than the room reader.
+  const receipts = new Map<string, { row: Notice; end: string; actor?: string }>();
   const queued = new Map<string, Notice>();
   const check = yield* Queue.unbounded<Notice>();
   const checks = Stream.fromQueue(check).pipe(
-    Stream.mapEffect((notice) =>
-      Effect.map(readNotices ?? Effect.succeed(undefined), (items) => ({ notice, items })),
-    ),
+    Stream.mapEffect((notice) => {
+      const before = writes;
+      return Effect.map(readNotices ?? Effect.succeed(undefined), (items) => ({
+        notice,
+        items,
+        before,
+      }));
+    }),
   );
-  const current = (row: Notice, items: Checked | undefined) =>
-    items?.some(
+  const current = (row: Notice, items: Checked | undefined) => {
+    if (!items) return false;
+    const receipt = receipts.get(row.id);
+    if (receipt?.row === row) {
+      const released = items.find((item) => item.id === receipt.end);
+      // A released job supersedes a reply that still says it is ending.
+      return row.id === receipt.end
+        ? !!released && (!receipt.actor || released.actor === receipt.actor)
+        : !released;
+    }
+    return items.some(
       ({ id, actor, text }) =>
         id === row.id &&
         row.senders.length === 1 &&
         actor === row.senders[0].id &&
         text === row.text,
     );
+  };
   const show = (row: Row, approved = false) => {
     if (row.room !== room || row.project !== project || ("reader" in row && row.reader !== reader))
       return false;
@@ -318,6 +339,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       }
       pending.delete(row.id);
       seen.add(row.id);
+      receipts.delete(row.id);
       if ("senders" in row) speakers.set(row.id, { senders: row.senders, at: row.at });
       if (Row.guards.line(row)) history.set(row.id, row);
       output.append(row.id, render(row), Row.guards.question(row), transient);
@@ -373,9 +395,12 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     yield* Queue.offer(requests, { version: ++version, direct: new Map(sourceOf) });
   });
   const results = Stream.fromQueue(requests).pipe(
-    Stream.switchMap(({ version, direct }) =>
-      Stream.fromEffect(Effect.map(inspect(direct), (current) => ({ version, current }))),
-    ),
+    Stream.switchMap(({ version, direct }) => {
+      const before = writes;
+      return Stream.fromEffect(
+        Effect.map(inspect(direct), (current) => ({ version, current, before })),
+      );
+    }),
   );
   const arrivals = rows.pipe(Stream.map((row) => ({ row })));
   const incoming = options.frames
@@ -404,6 +429,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     "offset" in edit.focus ||
     (canPrompt && (!edit.columns || !edit.rows));
   const resume = () => {
+    if (!obscured()) for (const { row } of receipts.values()) show(row);
     if (!deferred || !membership || !options.roomAction || obscured()) return Effect.void;
     deferred = false;
     return options.roomAction("resume", membership.revision);
@@ -505,7 +531,12 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       Effect.gen(function* () {
         if ("notice" in event) {
           const { notice, items } = event;
+          if (event.before !== writes && items && !obscured()) {
+            yield* Queue.offer(check, notice);
+            return true;
+          }
           if (!ended && current(notice, items) && show(notice, true)) yield* paint(false);
+          else if (items && !obscured()) receipts.delete(notice.id);
           queued.delete(notice.id);
           const next = queued.values().next().value;
           if (next) yield* Queue.offer(check, next);
@@ -546,6 +577,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           yield* resume();
         } else if ("version" in event) {
           if (event.version !== version || ended) return true;
+          if (readNotices && event.current?.size && event.before !== writes) {
+            yield* recheck(false);
+            return true;
+          }
           recovering = false;
           fresh = true;
           yield* apply(event.current);
@@ -556,7 +591,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           if ("_tag" in event.row) {
             if (!show(event.row)) return true;
           } else {
-            if ("invalidate" in event.row && event.row.recheck !== false) yield* recheck();
+            if ("invalidate" in event.row) {
+              if (event.row.recheck !== false) yield* recheck();
+              if (!obscured()) for (const { row } of receipts.values()) show(row);
+            }
             refresh = "refresh" in event.row ? event.row.refresh : undefined;
             yield* update();
           }
@@ -584,6 +622,22 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               senders,
             });
           };
+          const receipt = (id: string, entry: string, text: string, actor?: string) => {
+            if (seen.has(id)) return;
+            const row: Notice = {
+              project,
+              room,
+              id,
+              at,
+              senders,
+              _tag: "notice",
+              transient: true,
+              text,
+            };
+            if (readNotices)
+              receipts.set(id, { row, end: "end:" + entry, ...(actor ? { actor } : {}) });
+            show(row);
+          };
           const why = Match.valueTags(reply, {
             local: () => {
               if (kind === "imports") remember();
@@ -607,40 +661,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               if (!readNotices) displayQuestion(event.entry, question);
               return undefined;
             },
-            ending: ({ name }) => {
-              output.append(
-                id,
-                render({
-                  project,
-                  room,
-                  id,
-                  at,
-                  senders,
-                  _tag: "notice",
-                  text: "Ending @" + name + ".",
-                }),
-                false,
-                true,
-              );
-            },
-            ended: ({ name, actor, entry }) => {
-              if (seen.has("end:" + entry)) return;
-              seen.add("end:" + entry);
-              output.append(
-                id,
-                render({
-                  project,
-                  room,
-                  id,
-                  at,
-                  senders,
-                  _tag: "notice",
-                  text: (actor ? actor + " ended @" : "Ended @") + name + ". The name is free.",
-                }),
-                false,
-                true,
-              );
-            },
+            ending: ({ entry, name }) => receipt("ending:" + entry, entry, "Ending @" + name + "."),
+            ended: ({ name, actor, entry }) =>
+              receipt(
+                "end:" + entry,
+                entry,
+                (actor ? actor + " ended @" : "Ended @") + name + ". The name is free.",
+                actor,
+              ),
             refused: ({ fault }) => {
               const why = fault.explanation + (fault.hint ? " " + fault.hint : "");
               if (!visible || fault.hint) return why;
@@ -832,7 +860,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         const drained = ended && waiting === 0;
         if (ended && !drained) return true;
         if (drained && options.finalRead) {
-          const final = yield* options.finalRead;
+          const final = [
+            ...Array.from(receipts.values(), (item) => item.row),
+            ...(yield* options.finalRead),
+          ];
           const items =
             readNotices && final.some((row) => Row.guards.notice(row) && row.transient)
               ? yield* readNotices

@@ -737,7 +737,7 @@ const privateQuestion = Effect.fnUntraced(function* (
   recovered: boolean,
 ) {
   const job = yield* projectJob(draw, true);
-  const { n, link, query, registration, source } = job;
+  const { n, link, query, registration } = job;
   const { f, A } = n;
   let remote = A.remote(link);
   if (recovered) {
@@ -948,7 +948,7 @@ for (const ended of [false, true])
                 }
                 yield* Deferred.succeed(done, undefined);
                 return result;
-              }),
+              }).pipe(Effect.orDie),
           },
         });
         const tab = yield* screen(f, shell, f.path, true, 13, (frame) =>
