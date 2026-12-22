@@ -17,6 +17,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Array as ReadonlyArrays,
   Context,
+  Data,
   Effect,
   Equal,
   Option,
@@ -230,6 +231,18 @@ export function current(tx: Transaction, to: Destination) {
   return { holder, life, to };
 }
 
+/**
+ * Whether a process can still act under its registration. A `held` one has no live pid but holds its name: its restarts ran
+ * out, or it is between two of them or still starting. It may come back, so nothing of it may be ended or thrown away.
+ */
+export const standingOf = (
+  { holder, life }: Pick<ReturnType<typeof resolve>, "holder" | "life">,
+  id: typeof Process.Id.Type,
+) => {
+  if (holder?.id !== id || life.closing) return "gone";
+  return life.fate._tag === "live" && life.fate.id === id ? "live" : "held";
+};
+
 type Mode = "normal" | "answer" | "route" | "private";
 
 function decide(
@@ -275,7 +288,13 @@ function decide(
     save({ _tag: "refused", reason });
   if (mode === "private") return refuse("denied");
   const recipient = current(tx, claim.to);
-  if (!recipient) return refuse("NoProcess");
+  if (!recipient) {
+    // A held process may come back for this one answer. A saved refusal would stand for good.
+    const { name, id } = claim.to;
+    if (mode === "answer" && id && standingOf(resolve(tx, name), id) === "held")
+      return Result.fail(failure("denied"));
+    return refuse("NoProcess");
+  }
   const { holder, life, to } = recipient;
   if (to.name.startsWith("rooms/") !== shared) return refuse("denied");
   if (owned) {
@@ -824,18 +843,17 @@ export function commands(
       return yield* failure("denied");
     return result;
   });
-  /** `askerOf`, for a sender who may still use the room: `denied` or `unauthenticated` when it may not. */
+  /**
+   * The saved request, for a sender who may still use the room. It fails `denied` when that sender may not, and also when the
+   * process is only held, so no failure here says that the request is over. `askers` tells those apart.
+   */
   const bind = Effect.fnUntraced(
     function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
-      const asker = yield* askerOf(ledger, computer, program, version, id, input);
-      const { recipient, to, senders: chain } = asker;
+      const saved = yield* requestOf(ledger, computer, program, version, id, input);
+      const { recipient, to, senders: chain } = saved;
       const door = SendDoor.bound(project, home, chain);
       yield* ledger
-        .transaction((tx) =>
-          Result.flatMap(authenticate(tx, door, computer, chain), (gate) =>
-            Result.mapError(gate.check(to.room, "use"), (cause) => failure("denied", cause)),
-          ),
-        )
+        .transaction((tx) => mayUse(tx, computer, to.room, chain))
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       return {
         recipient,
@@ -965,9 +983,29 @@ export const deliveryOf = Effect.fnUntraced(function* (
   return senders;
 });
 
+/** Whether these senders may use the room now. */
+const mayUse = (tx: Transaction, computer: Computer, room: string, senders: Chain) =>
+  Result.flatMap(
+    authenticate(tx, SendDoor.bound(computer.project, computer.place, senders), computer, senders),
+    (gate) => Result.mapError(gate.check(room, "use"), (cause) => failure("denied", cause)),
+  );
+
+/** The accepted send that put this message in a process's inbox. */
+const acceptedOf = (tx: Transaction, recipient: typeof Process.Id.Type, id: Program.DeliveryId) => {
+  for (const row of Result.getOrThrow(rows(tx, stream))) {
+    const { to, decision, send } = readSaved(row.body);
+    if (
+      to.id === recipient &&
+      Decision.guards.accepted(decision) &&
+      decision.entry === EntryId.make(id)
+    )
+      return { to, decision, send };
+  }
+};
+
 /**
  * Who sent the message behind a deferred use, as it was saved. It says nothing of what that sender may do now, so it is no
- * right to answer or to write. `bind` gives that.
+ * right to answer or to write, and it stays inside this package. `bind` gives the right to answer.
  *
  * A deferred use can wake without a Step. Recover the original receipt by
  * registration and inbox entry, never by the current command caller or name.
@@ -975,7 +1013,7 @@ export const deliveryOf = Effect.fnUntraced(function* (
  * does not match. Trying it again cannot help. `unavailable`: the Ledger failed, or its
  * entries are missing, malformed or do not match the receipt.
  */
-export const askerOf = Effect.fnUntraced(
+export const requestOf = Effect.fnUntraced(
   function* (
     ledger: Ledger["Service"],
     computer: Computer,
@@ -988,19 +1026,12 @@ export const askerOf = Effect.fnUntraced(
     if (!recipient) return yield* failure("denied");
     const source = yield* ledger
       .transaction((tx) => {
-        for (const row of Result.getOrThrow(rows(tx, stream))) {
-          const { to, decision, send } = readSaved(row.body);
-          if (
-            to.id !== recipient ||
-            !Decision.guards.accepted(decision) ||
-            decision.entry !== EntryId.make(id)
-          )
-            continue;
-          const live = current(tx, to);
-          if (!live || live.holder.program !== program || live.holder.version !== version) return;
-          const metadata = Option.getOrThrow(tx.get(decision.stream, decision.entry)).metadata;
-          return { route: { to: live.to, send }, metadata };
-        }
+        const found = acceptedOf(tx, recipient, id);
+        const live = found && current(tx, found.to);
+        if (!live || live.holder.program !== program || live.holder.version !== version) return;
+        const { decision, send } = found;
+        const { metadata } = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+        return { route: { to: live.to, send }, metadata };
       })
       .pipe(Effect.mapError(unavailable));
     if (!source) return yield* failure("denied");
@@ -1015,3 +1046,68 @@ export const askerOf = Effect.fnUntraced(
   },
   Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
 );
+
+/** What may become of the answer to a deferred use. Read in this order, so a held process without access is held. */
+export type Asker = Data.TaggedEnum<{
+  /** Nobody waits, and nobody will: drop the answer. The process lost its name, is closing, or is not the one that was asked. */
+  Gone: {};
+  /** The process may come back: keep the answer, write nothing outside, and look again. Access is judged when it is back. */
+  Held: {};
+  /** The process is live, and its sender may not use the room now: the request may be ended, and nobody is told. */
+  Lost: { readonly message: Schema.Json };
+  /** The sender may be answered. `message` is the request as it was saved, with each key the program does not know. */
+  Live: { readonly message: Schema.Json };
+}>;
+export const Asker = Data.taggedEnum<Asker>();
+
+/** Reads who waits for the answer to a deferred use of this program. A read that failed is a `SendFailed`, and says nothing. */
+export const askers = (
+  ledger: Ledger["Service"],
+  computer: Computer,
+  program: { readonly name: string; readonly version: string },
+) =>
+  Effect.fnUntraced(
+    function* (id: Program.DeliveryId) {
+      const recipient = yield* ProcessLedger.Recipient;
+      if (!recipient) return Asker.Gone();
+      const standing = (tx: Transaction, { name }: Pick<typeof To.Type, "name">) => {
+        const saved = resolve(tx, name, recipient);
+        const { holder } = saved;
+        return holder?.program === program.name && holder.version === program.version
+          ? standingOf(saved, recipient)
+          : "gone";
+      };
+      const ended = { gone: Asker.Gone(), held: Asker.Held() };
+      const found = yield* ledger
+        .transaction((tx) => {
+          const mail = acceptedOf(tx, recipient, id);
+          if (!mail) return ended.gone;
+          const life = standing(tx, mail.to);
+          if (life !== "live") return ended[life];
+          const { body, metadata } = Option.getOrThrow(
+            tx.get(mail.decision.stream, mail.decision.entry),
+          );
+          const { to, send, message } = readAddress(body);
+          return { route: { to, send }, message, metadata };
+        })
+        .pipe(Effect.mapError(unavailable));
+      if ("_tag" in found) return found;
+      const { route, message, metadata } = found;
+      const senders = yield* deliveryOf(ledger, route, { id, metadata }, message, computer);
+      // The process may have gone down since. Its life is read again with the access, so that is never taken for lost access.
+      const asker = yield* ledger.transaction((tx): Result.Result<Asker, SendFailed> => {
+        const life = standing(tx, route.to);
+        if (life !== "live") return Result.succeed(ended[life]);
+        return Result.match(mayUse(tx, computer, route.to.room, senders), {
+          onFailure: (error) =>
+            error.reason === "unavailable"
+              ? Result.fail(error)
+              : Result.succeed(Asker.Lost({ message })),
+          onSuccess: () => Result.succeed(Asker.Live({ message })),
+        });
+      });
+      return yield* Effect.fromResult(asker);
+    },
+    Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );

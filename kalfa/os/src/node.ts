@@ -31,7 +31,7 @@ import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
-import { askerOf, ScriptHost } from "./Send.ts";
+import { requestOf, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
@@ -97,9 +97,28 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
+type Publishing = Parameters<typeof Publications.bind>[0];
 const publisher =
-  (runner: Ledger["Service"]) => (binding: Parameters<typeof Publications.bind>[0], ask: unknown) =>
-    Publications.bind(binding).publish(ask).pipe(Effect.provideService(Ledger, runner));
+  (runner: Ledger["Service"], computer: typeof Computer.Type) =>
+  (
+    request: Parameters<ReturnType<typeof commands>["bind"]>,
+    binding: Omit<Publishing, "project" | "computer" | "room" | "senders" | "name" | "id">,
+    ask: unknown,
+  ) =>
+    Effect.gen(function* () {
+      const { recipient: id, senders, to } = yield* requestOf(runner, computer, ...request);
+      const { project, place } = computer;
+      const { room, name } = to;
+      return yield* Publications.bind({
+        ...binding,
+        project,
+        computer: place,
+        room,
+        senders,
+        name,
+        id,
+      }).publish(ask);
+    }).pipe(Effect.provideService(Ledger, runner));
 
 /** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
@@ -119,15 +138,12 @@ export interface RootedHost extends ProjectHost {
 /** The same host, which can also publish. */
 export interface PublishingHost extends RootedHost {
   /**
-   * `Publications` on the runner's Ledger, which the installer's own host services run with in their context. The sender
-   * and the request in the binding are believed, so they must come from `bind` or `asker`.
+   * `Publications` on the runner's Ledger, for one saved request, which the installer's own host services run with in their
+   * context. The request's process and senders are looked up here, and the installer is not told them. Access is checked
+   * before each write and not here, so a request whose sender lost it ends with a saved answer and no write. Only `bind` may
+   * deliver that answer.
    */
   readonly publish: ReturnType<typeof publisher>;
-  /**
-   * Who sent a saved request, also once that sender may no longer use the room. `publish` checks access itself before each
-   * write, so such a request ends with a saved answer and no write. Only `bind` may deliver the answer.
-   */
-  readonly asker: (...request: Parameters<ProjectHost["bind"]>) => ReturnType<typeof askerOf>;
 }
 type Services<P extends Programs, R> = (
   host: PublishingHost,
@@ -271,8 +287,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         root,
         ledger,
         bind,
-        publish: publisher(runner),
-        asker: (...request) => askerOf(runner, computer, ...request),
+        publish: publisher(runner, computer),
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
           : {}),

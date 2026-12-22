@@ -2,10 +2,17 @@ import type { RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Ref from "@kalfa/git/Ref";
 import { EntryId } from "@kalfa/ledger";
-import { BranchHosts, type BranchSettings, ChangeHosts, Pack, PackRefused } from "@kalfa/os";
+import {
+  askers,
+  BranchHosts,
+  type BranchSettings,
+  ChangeHosts,
+  Pack,
+  PackRefused,
+} from "@kalfa/os";
 import type { PublishingHost } from "@kalfa/os/node";
-import { type Process, Tool } from "@kalfa/program";
-import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Tool } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Option, Schedule, Schema } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
@@ -15,12 +22,9 @@ const { message: Message } = changerequest.publish.input.fields;
 const readSent = Schema.decodeUnknownOption(Schema.toCodecJson(Message));
 const isSame = Schema.toEquivalence(Message);
 
-/** The whole message of a saved inbox entry, when it is the request this use carries. */
-const storedOf = (body: Schema.Json, message: Input["message"]) =>
-  Schema.decodeUnknownOption(ProcessLedger.Addressed)(body).pipe(
-    Option.map((mail) => mail.message),
-    Option.filter((sent) => Option.exists(readSent(sent), (read) => isSame(read, message))),
-  );
+/** Whether the saved message is the request this use carries, which has lost every key the program does not know. */
+const isSent = (saved: Schema.Json, message: Input["message"]) =>
+  Option.exists(readSent(saved), (sent) => isSame(sent, message));
 
 /** A `propose` with nothing left out. It reads the saved request alone, so every try asks the host for the same change. */
 const wholeOf = (
@@ -66,47 +70,14 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
     /** How each request ended whose asker has not been told yet. A new runner is handed them again, and finds the same answers. */
     const ended = new Map<string, changerequest.Answer>();
     const keyOf = (recipient: string | undefined, request: string) => `${recipient}/${request}`;
-    /** The request as its sender saved it, with the process it was sent to. None when no later look can find it either. */
-    const savedOf = Effect.fnUntraced(function* ({ id, message }: Input) {
-      const recipient = yield* ProcessLedger.Recipient;
-      const { holder, life } =
-        (yield* ProcessLedger.registrationsOn(host.ledger)).find(
-          (known) => known.holder !== undefined && known.holder.id === recipient,
-        ) ?? {};
-      // A process still starting has no life saved yet, and reads as gone too.
-      if (
-        !holder?.room ||
-        (life?.started && life.fate._tag === "gone") ||
-        holder.program !== name ||
-        holder.version !== version
-      ) {
-        yield* Effect.logWarning("a publish stops, its process has ended or changed");
-        return;
-      }
-      const { process, room } = holder;
-      const { entry } = yield* host.ledger.transaction((tx) => ({
-        entry: tx.get(InboxLedger.streamOf(process), EntryId.make(id)),
-      }));
-      // `bind` compares the whole saved message, and the one here has lost every key the program does not know.
-      const stored = Option.flatMap(entry, ({ body }) => storedOf(body, message));
-      if (Option.isSome(stored)) return { process, room, message: stored.value };
-      yield* Effect.logWarning("a publish stops, it is not the saved request");
-      return;
-    });
+    const read = askers(host.ledger, { project, place: computer }, { name, version });
     const publish = Effect.fnUntraced(function* (
       { args, id, change, message }: Input,
-      { process, room }: { readonly process: typeof Process.Name.Type; readonly room: string },
-      { recipient, senders }: Effect.Success<ReturnType<PublishingHost["asker"]>>,
+      request: Parameters<PublishingHost["bind"]>,
     ) {
       if (args.repository !== repository) return refused("denied");
       if (!Schema.is(Ref.BranchName)(args.branch)) return refused("host");
       const binding = {
-        project,
-        computer,
-        room,
-        senders,
-        name: process,
-        id: recipient,
         entry: loaded,
         repository,
         branch: args.branch,
@@ -118,7 +89,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
         message._tag === "propose"
           ? { _tag: "propose", target, ...wholeOf(message.data, args) }
           : { _tag: "push", target, change, ...message.data };
-      return yield* host.publish(binding, ask).pipe(
+      return yield* host.publish(request, binding, ask).pipe(
         Effect.provideContext(hosts),
         Effect.catchTag("BranchRefused", (error) =>
           // No try can hold such a request, for example a base that is no commit id, and nothing was sent for it.
@@ -129,22 +100,24 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
     /** Whether the publish is over. False means try again later. */
     const run = Effect.fnUntraced(function* (input: Input) {
       const { id, token } = input;
-      const saved = yield* savedOf(input);
-      if (!saved) return true;
-      const request = [name, version, id, saved.message] as const;
-      const asker = yield* host.asker(...request).pipe(
-        // The saved request does not fit its own sender, place or project. No later look can change that.
-        Effect.catchIf(
-          (error) => error.reason === "invalid",
-          () => Effect.logWarning("a publish stops, its saved request does not hold"),
-        ),
-      );
-      if (!asker) return true;
+      const key = keyOf(yield* ProcessLedger.Recipient, id);
+      const asker = yield* read(id);
+      if (asker._tag === "Gone") {
+        ended.delete(key);
+        yield* Effect.logWarning("a publish stops, its process has ended or changed");
+        return true;
+      }
+      if (asker._tag === "Held") return false;
+      if (!isSent(asker.message, input.message)) {
+        yield* Effect.logWarning("a publish stops, it is not the saved request");
+        return true;
+      }
+      const request: Parameters<PublishingHost["bind"]> = [name, version, id, asker.message];
       // The request goes to its end first, whoever may hear of it. For an asker who lost access that end takes no more writes.
-      const key = keyOf(asker.recipient, id);
-      const answer = ended.get(key) ?? (yield* publish(input, saved, asker));
+      const answer = ended.get(key) ?? (yield* publish(input, request));
       ended.set(key, answer);
-      // Only an asker who still has access is answered. Until then this fails, and is tried again.
+      if (asker._tag === "Lost") return false;
+      // It may be down or without access by now. Then this fails, and the next look says which.
       const original = yield* host.bind(...request);
       const reply = { _tag: "@published", data: Tool.succeed(token, { request: id, answer }) };
       const told = yield* original.answer(
@@ -161,8 +134,11 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       yield* run(input).pipe(
         Effect.catch((error) =>
           Effect.logWarning("publish pending", error._tag).pipe(
-            // The saved request holds other content than this one. No later look can change that.
-            Effect.as(error._tag === "BranchRefused" && error.reason === "duplicate"),
+            // The saved request holds other content than this one, or does not fit its own sender. No later look can change that.
+            Effect.as(
+              (error._tag === "BranchRefused" && error.reason === "duplicate") ||
+                (error._tag === "SendFailed" && error.reason === "invalid"),
+            ),
           ),
         ),
         // A defect, such as a row that does not read, must not end the work without a word.
