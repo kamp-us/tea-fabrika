@@ -92,7 +92,11 @@ export const recoverable = Effect.fnUntraced(function* (
   const histories = yield* registrationsOn(ledger);
   const foreign = foreignStarts(histories, { place, root });
   const saved: Saved[] = [];
-  const owners = new Map<Id, Starting>();
+  const owners = new Set<Id>();
+  // A child can outlive its parent, so an ended start still tells where its children belong.
+  const issuers = new Map(
+    histories.flatMap(({ starts }) => starts.map(({ start }) => [start.id, start] as const)),
+  );
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
   for (const history of histories) {
@@ -105,7 +109,7 @@ export const recoverable = Effect.fnUntraced(function* (
     const [owner] = requestOf(start.request);
     const parent = start.parent;
     if (parent?.id !== undefined && owner === parent.id) {
-      const issuer = owners.get(parent.id);
+      const issuer = issuers.get(parent.id);
       // A registry starts every child in its own place.
       if (
         issuer !== undefined &&
@@ -119,7 +123,7 @@ export const recoverable = Effect.fnUntraced(function* (
     ) {
       return yield* invalid("invalid root");
     }
-    owners.set(start.id, start);
+    owners.add(start.id);
     if (foreign.has(start.id)) continue;
     const pending = first === undefined && !answers.has(start.request);
     const held =
