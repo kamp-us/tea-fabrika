@@ -904,7 +904,7 @@ it.effect.prop(
   depth,
 );
 
-// D14. Plants: wait for the version the script was checked with; ask for the version that runs now; ask again in a job that has started.
+// D14. Plants: wait for the version the script was checked with; ask for the version that runs now.
 it.effect.prop(
   "D14 property: when `@config` changes version between messages, a job still asks once, for the version its script was checked with, and never waits for it",
   draws,

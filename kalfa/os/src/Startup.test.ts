@@ -5,12 +5,14 @@ import { type Entry, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
+import { assemble } from "./build-pack.ts";
 import { job as jobOf, line as command } from "./Confirmation.test-support.ts";
 import { Script } from "./index.ts";
 import { waitFor } from "./node.test-support.ts";
-import { version } from "./Pack.test-support.ts";
+import { native, source, version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { quiet, until } from "./StartActs.test-support.ts";
 import {
@@ -26,7 +28,7 @@ import {
   stamp,
   stop,
 } from "./Startup.test-support.ts";
-import { openStartup, StartupHost } from "./startup.ts";
+import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -1127,7 +1129,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: let a start with a launch change version, or one whose new build is a script.
+// Plant: let a start with a launch change version, and this is red.
 it.effect.prop(
   "D14 property: a script's job never changes version, so no version can bring an argument it was never asked for",
   draws,
@@ -1137,7 +1139,18 @@ it.effect.prop(
       const builds: NonNullable<StartupHost["Service"]["replacements"]>[number][] = [];
       const { open, host } = yield* lab(id, 0, "default", false, { builds });
       const land = host.installation.entries.get(registration)!;
-      const { plan, ...native } = land;
+      const to = version(20);
+      // A later build of that name which is no script: only the job's own launch stands in its way.
+      const pack = yield* assemble("fabrika", [native("land", source("land", "land", []), to)]);
+      const restart = ProcessLedger.restartAfter([]);
+      const { entries } = yield* prepareStartup({
+        packs: [pack],
+        restart,
+        changes: [],
+        direct: [],
+      });
+      expect(entries.get(registration)!.source).toEqual(land.source);
+      builds.push(entries.get(registration)!);
       const p = yield* open;
       const lines = `from . use config
 from /packs/fabrika use land
@@ -1145,18 +1158,12 @@ summon config as config
 summon land as t7`;
       const [, job] = yield* p.deploy({ ...file("x", lines), answers: [] });
       const start = job!.actual!;
-      expect(plan?.defaults.map(({ arg }) => arg)).toEqual(["age"]);
-      // One build of the same name is a script too, the other is not.
-      for (const [i, entry] of [land, native].entries()) {
-        const to = version(20 + i);
-        builds.push({ ...entry, version: to });
-        const change = { name: start.name, id: start.id, registration, from: start.version, to };
-        const answer = yield* p.changeService({ request: key("change" + i), ...change });
-        expect(answer).toMatchObject({
-          _tag: "refused",
-          reason: "Service or replacement unavailable.",
-        });
-      }
-    }),
+      expect(land.plan?.defaults.map(({ arg }) => arg)).toEqual(["age"]);
+      const change = { name: start.name, id: start.id, registration, from: start.version, to };
+      expect(yield* p.changeService({ request: key("change"), ...change })).toMatchObject({
+        _tag: "refused",
+        reason: "Service or replacement unavailable.",
+      });
+    }).pipe(Effect.provide(Digest.layerWebCrypto)),
   depth,
 );
