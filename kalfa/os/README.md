@@ -1,6 +1,6 @@
-# Run two disposable receivers through the brain
+# Run two disposable receivers through the project computer
 
-Use three empty private test homes. Each laptop owns its own history and private keys. The brain registers the two computers and relays their calls. This exercise makes two test members. Keep it separate from any real project, enrollment or deployment.
+Use three empty private test homes. Each laptop owns its own history and private keys. The project computer registers the two computers and relays their calls. This exercise makes two test members. Keep it separate from any real project, enrollment or deployment.
 
 ## Build once
 
@@ -33,41 +33,41 @@ export HOME="$PWD"
 
 ## Prepare the members
 
-The trusted operator transfers only the named files into the recipient's test home, mode 600, owned by that user. Check the source at every step. Relay transfers between laptops through the brain. Keep setup files private. Never transfer a home, database or anything under `.kalfa-mini`. Each command through step 5 prints a JSON line with state `saved`. If a handoff stops midway, retry the step with exactly the same files. A matching staged output can finish on retry. A changed output is refused. A refusal means stop and check the file, role and home.
+The trusted operator transfers only the named files into the recipient's test home, mode 600, owned by that user. Check the source at every step. Relay transfers between laptops through the project computer. Keep setup files private. Never transfer a home, database or anything under `.kalfa-mini`. Each command through step 5 prints a JSON line with state `saved`. If a handoff stops midway, retry the step with exactly the same files. A matching staged output can finish on retry. A changed output is refused. A refusal means stop and check the file, role and home.
 
-1. On the brain set `HOSTNAME_LOCAL` to its Bonjour name ending in `.local`, `PRIVATE_IP` to the private IPv4 address to listen on, and `PORT` to a free, stable port. Run `kalfa brain init "$HOSTNAME_LOCAL" "$PRIVATE_IP" "$PORT"`. Give `project.json` to A and B.
-2. On B run `kalfa brain candidate project.json`. Give `candidate.json` to A.
-3. On A run `kalfa brain invite project.json candidate.json`. Give `invitation.json` to the brain and B.
-4. On B run `kalfa brain accept invitation.json`. Give `answer.json` to the brain and A.
-5. On A run `kalfa brain finish answer.json`. Give `members.json` to the brain.
-6. On the brain run `kalfa brain serve invitation.json answer.json members.json`. Wait for `ready`. Give the identical public `connection.json` to A and B. In a fourth empty private home with only that file, `kalfa up connection.json` must print `refused` and exit.
+1. On the project computer set `HOSTNAME_LOCAL` to its Bonjour name ending in `.local`, `PRIVATE_IP` to the private IPv4 address to listen on, and `PORT` to a free, stable port. Run `kalfa project init "$HOSTNAME_LOCAL" "$PRIVATE_IP" "$PORT"`. Give `project.json` to A and B.
+2. On B run `kalfa project candidate project.json`. Give `candidate.json` to A.
+3. On A run `kalfa project invite project.json candidate.json`. Give `invitation.json` to the project computer and B.
+4. On B run `kalfa project accept invitation.json`. Give `answer.json` to the project computer and A.
+5. On A run `kalfa project finish answer.json`. Give `members.json` to the project computer.
+6. On the project computer run `kalfa project serve invitation.json answer.json members.json`. Wait for `ready`. Give the identical public `connection.json` to A and B. In a fourth empty private home with only that file, `kalfa up connection.json` must print `refused` and exit.
 7. On A and B run `kalfa up connection.json`. Each reports `ready`, its role, issuer and target. Record the two distinct issuers and targets. A second runner in either home must be refused.
 
 ## Use the running terminals
 
 Type one line at a time on the named computer. Each line gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
 
-| Computer     | Input                                          | Expected result                                                                                                                |
-| ------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Both laptops | `export`                                       | `saved`. Give `a.json` and `b.json` to the brain.                                                                              |
-| Brain        | `pair a.json b.json`                           | `saved`. Give `for-a.json` to A and `for-b.json` to B.                                                                         |
-| A, then B    | `peer for-a.json` on A, `peer for-b.json` on B | Each saves the other receiver.                                                                                                 |
-| B            | `offline`                                      | `offline`. Only B's project connection stops.                                                                                  |
-| A            | `send r42 remote`, `sync`, `status r42`        | `waiting`, `synced`, `waiting`.                                                                                                |
-| Brain        | `forward a r42`                                | `waiting`. The brain has saved A's call.                                                                                       |
-| B            | `edit r42 local`, `inspect b r42`              | `accepted`. Repeat inspection until both admissions and actions equal 1.                                                       |
-| B            | `online`, `sync`, `inspect a r42`              | A's issuer, B's target, one admission and one action.                                                                          |
-| A            | `sync`, `status r42`                           | Once accepted, compare the receipt's stream, entry, position and revision with B's inspection and the brain's `forward a r42`. |
+| Computer     | Input                                          | Expected result                                                                                                                           |
+| ------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Both laptops | `export`                                       | `saved`. Give `a.json` and `b.json` to the project computer.                                                                              |
+| Project      | `pair a.json b.json`                           | `saved`. Give `for-a.json` to A and `for-b.json` to B.                                                                                    |
+| A, then B    | `peer for-a.json` on A, `peer for-b.json` on B | Each saves the other receiver.                                                                                                            |
+| B            | `offline`                                      | `offline`. Only B's project connection stops.                                                                                             |
+| A            | `send r42 remote`, `sync`, `status r42`        | `waiting`, `synced`, `waiting`.                                                                                                           |
+| Project      | `forward a r42`                                | `waiting`. The project computer has saved A's call.                                                                                       |
+| B            | `edit r42 local`, `inspect b r42`              | `accepted`. Repeat inspection until both admissions and actions equal 1.                                                                  |
+| B            | `online`, `sync`, `inspect a r42`              | A's issuer, B's target, one admission and one action.                                                                                     |
+| A            | `sync`, `status r42`                           | Once accepted, compare the receipt's stream, entry, position and revision with B's inspection and the project computer's `forward a r42`. |
 
 An accepted receipt proves admission. Zero actions means the journal has yet to confirm one successful step. Continue inspecting while it catches up. B has two records for `r42`. On B use `inspect b r42` for B's edit and `inspect a r42` for A's call. Compare the two distinct receipts. The short form `inspect r42` is refused when both match.
 
 ## Restart and revoke
 
-1. Type `stop` on both laptops, then the brain. Wait for each process to exit. EOF also stops it. Move the transferred `connection.json` out of the way on both laptops with `mv connection.json connection.saved`.
-2. With the brain still stopped, run `kalfa up` on B. A previously verified receiver reports `offline` with the saved issuer and target. It retries the connection automatically. Enter `edit b2 newer` and repeat `inspect b2` until it shows one action. Type `stop`.
-3. In the same terminals run `kalfa brain serve` on the brain and then `kalfa up` on each laptop. Verify both original issuers and targets. On A repeat `send r42 remote` and `status r42`. Expect the original receipt. On B repeat `inspect a r42` and `inspect b r42`. Verify each original receipt, one admission and one action.
+1. Type `stop` on both laptops, then the project computer. Wait for each process to exit. EOF also stops it. Move the transferred `connection.json` out of the way on both laptops with `mv connection.json connection.saved`.
+2. With the project computer still stopped, run `kalfa up` on B. A previously verified receiver reports `offline` with the saved issuer and target. It retries the connection automatically. Enter `edit b2 newer` and repeat `inspect b2` until it shows one action. Type `stop`.
+3. In the same terminals run `kalfa project serve` on the project computer and then `kalfa up` on each laptop. Verify both original issuers and targets. On A repeat `send r42 remote` and `status r42`. Expect the original receipt. On B repeat `inspect a r42` and `inspect b r42`. Verify each original receipt, one admission and one action.
 4. On B enter `send r44 reverse` then `sync`. On A enter `sync` then `inspect r44`. On B enter `sync` then `status r44`. Compare the new receipt with A's inspection. An exact retry keeps it. A changed message with the same id is refused.
-5. On A enter `revoke-self`. Give `remove.json` to the brain. With both laptops still connected enter `apply remove.json` on the brain. Expect `revoked`.
-6. On A enter `send r43 refused`. Expect `refused`. On the brain `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop A and try `kalfa up` again. Expect refusal. Stop B and the brain. Revocation ends this disposable exercise.
+5. On A enter `revoke-self`. Give `remove.json` to the project computer. With both laptops still connected enter `apply remove.json` on the project computer. Expect `revoked`.
+6. On A enter `send r43 refused`. Expect `refused`. On the project computer `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop A and try `kalfa up` again. Expect refusal. Stop B and the project computer. Revocation ends this disposable exercise.
 
 [The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).

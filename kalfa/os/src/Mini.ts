@@ -110,12 +110,12 @@ const serve = Effect.fnUntraced(function* (importing: boolean) {
   // An installed project keeps the name it saved: laptops hold it, and `published` refuses another.
   const { name } = Option.isSome(prior)
     ? yield* Schema.decodeUnknownEffect(ProjectFile)(prior.value).pipe(Effect.mapError(storage))
-    : { name: "brain" };
+    : { name: "project" };
   const named = { ...options, name };
   const connection = yield* Option.isSome(prior) ? gateway.listen(named) : gateway.setup(named);
   yield* pin(ledger, "published", connection);
   yield* publish("connection", connection);
-  yield* say("ready", { role: "brain" });
+  yield* say("ready", { role: "project" });
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "pair a.json b.json") {
@@ -351,14 +351,17 @@ export const runMini = (args: readonly string[]) => {
     const [command, action, host, bind, port] = args;
     const line = args.join(" ");
     if (line === "up" || line === "up connection.json") return yield* up(!!action);
-    if (line === "brain serve" || line === "brain serve invitation.json answer.json members.json")
+    if (
+      line === "project serve" ||
+      line === "project serve invitation.json answer.json members.json"
+    )
       return yield* serve(!!host);
-    if (command === "brain" && action === "init" && host && bind && port && args.length === 5)
+    if (command === "project" && action === "init" && host && bind && port && args.length === 5)
       yield* init(host, bind, Number(port));
-    else if (line === "brain invite project.json candidate.json") yield* prepare("invite");
-    else if (line === "brain candidate project.json") yield* prepare("candidate");
-    else if (line === "brain accept invitation.json") yield* prepare("accept");
-    else if (line === "brain finish answer.json") yield* prepare("finish");
+    else if (line === "project invite project.json candidate.json") yield* prepare("invite");
+    else if (line === "project candidate project.json") yield* prepare("candidate");
+    else if (line === "project accept invitation.json") yield* prepare("accept");
+    else if (line === "project finish answer.json") yield* prepare("finish");
     else return yield* invalid();
     yield* say("saved");
   }).pipe(

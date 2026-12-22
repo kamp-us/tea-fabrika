@@ -287,7 +287,7 @@ it.effect.prop(
         }
         const outage = [
           "Waiting for sample.",
-          "Check the local network and the brain’s local name.",
+          "Check the local network and the project computer’s local name.",
           `Connected to sample as ${f.member}.`,
         ];
         expect(lines).toEqual([...outage, ...outage]);
