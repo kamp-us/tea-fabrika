@@ -24,16 +24,13 @@ import * as Check from "../Check.ts";
 import * as Comment from "../Comment.ts";
 import type {
   AlreadyOpen,
-  AlreadyQueued,
   ChangeRequestEnded,
   HostUnreadable,
   NoSuchBranch,
   NoSuchChangeRequest,
-  NotReady,
   WriteError,
 } from "../Errors.ts";
 import * as HostCommit from "../HostCommit.ts";
-import { Terms } from "../RefRule.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 
 /**
@@ -44,19 +41,6 @@ import { RepositoryPath } from "../RepositoryPath.ts";
 export interface CommentAsk {
   readonly on: Comment.Target;
   readonly text: Comment.Text;
-}
-
-/**
- * What a queue write asks: this change request, at this commit, under these terms. `request` names the ask: a host that answers a repeated
- * one with its first entry takes the same `request` twice as one ask.
- *
- * @category models
- */
-export interface QueueAsk {
-  readonly request: string;
-  readonly change: ChangeRequest.ChangeRequestId;
-  readonly expected: CommitId;
-  readonly terms: Terms;
 }
 
 /** Each kind of write: what it asks, what it answers, and how it fails beside every write's `WriteError`. */
@@ -103,11 +87,6 @@ interface Kinds {
     };
     readonly answer: Check.Check;
     readonly failure: NoSuchCommit;
-  };
-  readonly queue: {
-    readonly ask: QueueAsk;
-    readonly answer: ChangeRequest.QueueEntry;
-    readonly failure: NotReady | AlreadyQueued | NoSuchChangeRequest | ChangeRequestEnded;
   };
 }
 
@@ -193,28 +172,6 @@ const ownedComment = (ask: CommentAsk): CommentAsk => ({
   text: Schema.decodeUnknownSync(Comment.Text)(ask.text),
 });
 
-/** Freezes a decoded value and every list and object it holds. */
-const frozen = <A extends object>(value: A): A => {
-  for (const each of Object.values(value)) {
-    if (typeof each === "object" && each !== null) {
-      frozen(each);
-    }
-  }
-
-  return Object.freeze(value);
-};
-
-/** The same for a queue ask, frozen whole: its rule's lists are the terms a host judges by. */
-const ownedQueue = (ask: QueueAsk): QueueAsk =>
-  frozen({
-    request: Schema.decodeUnknownSync(ChangeRequest.QueueEntry.fields.request)(ask.request),
-    change: Schema.decodeUnknownSync(ChangeRequest.ChangeRequestId)(
-      Schema.encodeUnknownSync(ChangeRequest.ChangeRequestId)(ask.change),
-    ),
-    expected: Schema.decodeUnknownSync(CommitId)(ask.expected),
-    terms: Schema.decodeUnknownSync(Terms)(ask.terms),
-  });
-
 // The readers of a write's ask. Each class's static block sets its own when the class is defined, before any write exists; none is exported.
 let deletionAskOf: (write: DeleteBranchWrite) => Ask<"deleteBranch">;
 let commitAskOf: (write: CommitWrite) => HostCommit.HostCommit;
@@ -223,7 +180,6 @@ let openAskOf: (write: OpenWrite) => Ask<"open">;
 let closeAskOf: (write: CloseWrite) => Ask<"close">;
 let closeNoteAskOf: (write: CloseNoteWrite) => Ask<"closeNote">;
 let postCheckAskOf: (write: PostCheckWrite) => Ask<"postCheck">;
-let queueAskOf: (write: QueueWrite) => QueueAsk;
 
 /** Delete one exact branch after checking its expected commit. */
 export class DeleteBranchWrite {
@@ -471,31 +427,6 @@ export class PostCheckWrite {
   }
 }
 
-/** A frozen write that puts one change request in the merge queue, at one commit. Its attributes never name the request or the terms. */
-export class QueueWrite {
-  readonly #ask: QueueAsk;
-  readonly name = "queue" as const;
-  readonly attributes: Attributes;
-  readonly answered = (): Attributes => ({});
-
-  constructor(ask: QueueAsk) {
-    const owned = ownedQueue(ask);
-    this.#ask = owned;
-    this.attributes = Object.freeze({
-      "kalfa.codehost.repository": owned.change.repository,
-      "vcs.change.id": String(owned.change.number),
-      "vcs.ref.head.revision": owned.expected,
-    });
-    Object.freeze(this);
-  }
-
-  static {
-    queueAskOf = (write) => write.#ask;
-    Object.freeze(this.prototype);
-    Object.freeze(this);
-  }
-}
-
 /** Each kind's write class and the reader of its ask: the one place that ties a kind to its class. */
 interface Classes {
   readonly deleteBranch: DeleteBranchWrite;
@@ -505,7 +436,6 @@ interface Classes {
   readonly close: CloseWrite;
   readonly closeNote: CloseNoteWrite;
   readonly postCheck: PostCheckWrite;
-  readonly queue: QueueWrite;
 }
 
 /**
@@ -525,7 +455,6 @@ const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
   close: (write) => closeAskOf(write),
   closeNote: (write) => closeNoteAskOf(write),
   postCheck: (write) => postCheckAskOf(write),
-  queue: (write) => queueAskOf(write),
 };
 
 const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) => Attributes } = {
@@ -536,11 +465,10 @@ const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) =
   close: (write, answer) => write.answered(answer),
   closeNote: (write, answer) => write.answered(answer),
   postCheck: (write, answer) => write.answered(answer),
-  queue: (write) => write.answered(),
 };
 
 /**
- * The constructors of a write: a host commit, a branch deletion, a comment, opening or closing a change request, a close note, posting a check, or queueing a change request. Frozen, so no program can re-point them for the
+ * The constructors of a write: a host commit, a branch deletion, a comment, opening or closing a change request, a close note, or posting a check. Frozen, so no program can re-point them for the
  * code that runs after it.
  *
  * @category constructors
@@ -571,8 +499,6 @@ export const Write = Object.freeze({
     commit: CommitId,
     post: Check.CheckPost,
   ): Write<"postCheck"> => new PostCheckWrite(repository, commit, post),
-  /** Puts a change request in the merge queue at one commit, under the caller's terms and the host's rule, and answers its entry. */
-  queue: (ask: QueueAsk): Write<"queue"> => new QueueWrite(ask),
 });
 
 /**

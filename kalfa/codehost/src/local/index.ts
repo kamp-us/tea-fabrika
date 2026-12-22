@@ -10,12 +10,8 @@
  * the source branch, and records the branch's commit as the next set when the two differ. It catches up after its own commit on a live
  * change's source branch, after an open, and on every read of a change request or its patch sets, so a branch moved with plain Git
  * becomes a patch set at the next read.
- *
- * It holds one ref rule for each target branch and a merge queue. It judges a commit as it queues it and again as it merges it, each in one
- * transaction with the rows it judges by, under its own rule and under the terms the ask came with.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
-import type * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import { type Array as Arr, Context, Effect, Layer, type Option, Schema } from "effect";
 
@@ -29,14 +25,12 @@ import type {
   ReadError,
   WriteError,
 } from "../Errors.ts";
-import type { AccountId, HostAccount } from "../HostAccount.ts";
+import type { HostAccount } from "../HostAccount.ts";
 import { writerOf } from "../internal/write.ts";
-import type { RefRule } from "../RefRule.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Review from "../Review.ts";
 import type * as Settings from "../Settings.ts";
 import type { PatchSet } from "./PatchSet.ts";
-import { queue } from "./Queue.ts";
 import { reads } from "./Reads.ts";
 import * as Store from "./Store.ts";
 import { writes } from "./Writes.ts";
@@ -74,7 +68,7 @@ export interface Database {
  * @category models
  */
 export interface Options {
-  /** The one SQLite file of the host's change requests, reviews, checks, ref rules and queue entries. */
+  /** The one SQLite file of the host's change requests, reviews and checks. */
   readonly database: Database;
   /** The repositories the host holds, each by its path. A path it does not hold is `HostRefused` with `missing`. */
   readonly repositories: ReadonlyMap<RepositoryPath, Repository["Service"]>;
@@ -101,8 +95,7 @@ export class PatchSets extends Context.Service<
 >()("@kalfa/codehost/local/PatchSets") {}
 
 /**
- * The service through which a person's review reaches the host, or is taken back: the local stand-in for the host's own page. It trusts its
- * caller, so a program is never given it.
+ * The service through which a person's review reaches the host: the local stand-in for approving on the host's page. It trusts its caller.
  *
  * @category services
  */
@@ -114,72 +107,17 @@ export class Reviews extends Context.Service<
       id: ChangeRequest.ChangeRequestId,
       review: Review.Review,
     ) => Effect.Effect<void, WriteError | NoSuchChangeRequest | ChangeRequestEnded>;
-    /** Takes back every answer an account gave on the change request. An account that gave none is `HostRefused` with `missing`. */
-    readonly dismiss: (
-      id: ChangeRequest.ChangeRequestId,
-      reviewer: AccountId,
-    ) => Effect.Effect<void, WriteError | NoSuchChangeRequest | ChangeRequestEnded>;
   }
 >()("@kalfa/codehost/local/Reviews") {}
 
 /**
- * The service that holds the host's rule for each target branch. `set` is the local stand-in for the host's settings page: it trusts its
- * caller, so a program is never given it.
- *
- * @category services
- */
-export class RefRules extends Context.Service<
-  RefRules,
-  {
-    /** The host's rule for a target branch, or none when it holds none. */
-    readonly read: (
-      repository: RepositoryPath,
-      target: Ref.BranchName,
-    ) => Effect.Effect<Option.Option<RefRule>, ReadError>;
-    /** Puts the one rule of a target branch in place of the one before. */
-    readonly set: (
-      repository: RepositoryPath,
-      target: Ref.BranchName,
-      rule: RefRule,
-    ) => Effect.Effect<void, WriteError>;
-  }
->()("@kalfa/codehost/local/RefRules") {}
-
-/**
- * The service that reads the host's merge queue. `merge` is the local stand-in for the host's own merge: a host merges by itself, so a
- * program is never given this service.
- *
- * @category services
- */
-export class Queue extends Context.Service<
-  Queue,
-  {
-    /** The change request's place in the queue, or none: never queued, or merged. */
-    readonly read: (
-      change: ChangeRequest.ChangeRequestId,
-    ) => Effect.Effect<Option.Option<ChangeRequest.QueueEntry>, ReadError>;
-    /** The entry the host merged the change request from, which holds the commit it merged, or none when no entry of it merged. */
-    readonly merged: (
-      change: ChangeRequest.ChangeRequestId,
-    ) => Effect.Effect<Option.Option<ChangeRequest.QueueEntry>, ReadError>;
-    /**
-     * Merges the oldest entry that may merge now and answers its change request, or none when none may. An entry that may not stays, and
-     * keeps no later one waiting.
-     */
-    readonly merge: (
-      repository: RepositoryPath,
-    ) => Effect.Effect<Option.Option<ChangeRequest.Merged>, ReadError | WriteError>;
-  }
->()("@kalfa/codehost/local/Queue") {}
-
-/**
- * A local host over the options' database and repositories: the reads, a writer for host commits, opens, checks and the queue, the patch
- * set read, and the stand-ins for reviews, ref rules and the host's own merge. It holds nothing in memory, so a layer built again over the same files answers the same. It fails
+ * A local host over the options' database and repositories: the reads, a writer for host commits, opens and checks, the patch set
+ * read and the review stand-in. It holds nothing in memory, so a layer built again over the same files answers the same. It fails
  * `HostUnavailable` when the database cannot be read, and `HostUnreadable` when a used file lacks the local host's tables.
  *
  * **Details**
  *
- * It gives no `CloseWriter` and no `CommentWriter`: closing and comments are not this host's yet, so a program that needs them
+ * It gives no `CloseWriter` and no `CommentWriter`: merging, closing and comments are not this host's yet, so a program that needs them
  * does not compile over it.
  *
  * @category layers
@@ -191,10 +129,7 @@ export const layer = (
   | CodeHost.CommitWriter
   | CodeHost.OpenWriter
   | CodeHost.PostCheckWriter
-  | CodeHost.QueueWriter
   | PatchSets
-  | Queue
-  | RefRules
   | Reviews,
   HostUnavailable | HostUnreadable
 > =>
@@ -204,7 +139,6 @@ export const layer = (
       const held = { repositories: options.repositories, store, writer: options.writer };
       const write = writes(held);
       const read = reads(held);
-      const queued = queue(held);
 
       const every = Schema.decodeSync(Schema.DurationFromString)(options.settings.pollInterval);
 
@@ -215,14 +149,8 @@ export const layer = (
         Context.add(CodeHost.CommitWriter, writerOf("commit", write.commit)),
         Context.add(CodeHost.OpenWriter, writerOf("open", write.open)),
         Context.add(CodeHost.PostCheckWriter, writerOf("postCheck", write.postCheck)),
-        Context.add(CodeHost.QueueWriter, writerOf("queue", queued.enter)),
         Context.add(PatchSets, Object.freeze({ read: read.patchSets })),
-        Context.add(
-          Queue,
-          Object.freeze({ read: queued.read, merged: queued.merged, merge: queued.merge }),
-        ),
-        Context.add(RefRules, Object.freeze({ read: read.rule, set: write.setRule })),
-        Context.add(Reviews, Object.freeze({ add: write.addReview, dismiss: write.dismiss })),
+        Context.add(Reviews, Object.freeze({ add: write.addReview })),
       );
     }),
   );

@@ -1,6 +1,5 @@
-// L9 and Q7, the local host with real Git and a real SQLite file in separate processes. Only real Git proves its lease across processes, only
-// a real file proves the reopen and only a killed process proves what is on disk, so no stand-in will do. They run in CI's integration leg
-// alone.
+// L9, the local host with real Git and a real SQLite file in separate processes. Only real Git proves its lease across processes and only
+// a real file proves the reopen, so no stand-in will do. It runs in CI's integration leg alone.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +9,7 @@ import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Path } from "@kalfa/git/Tree";
-import { Effect, Exit, FileSystem, Option, Result, Schema } from "effect";
+import { Effect, FileSystem, Option, Result, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
@@ -19,8 +18,6 @@ import * as Check from "../Check.ts";
 import * as CodeHost from "../CodeHost.ts";
 import { AccountId, HostAccount } from "../HostAccount.ts";
 import * as HostCommit from "../HostCommit.ts";
-import { Read } from "../Read.ts";
-import type * as RefRule from "../RefRule.ts";
 import * as Review from "../Review.ts";
 import { Write } from "../Write.ts";
 import * as Local from "./index.ts";
@@ -258,113 +255,5 @@ it.live(
           ),
         ).toEqual(Option.some(4));
       }).pipe(Effect.provide(hostAt(root)));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-// Q7. Plant: save m1 only after the move.
-it.live(
-  "Q7 scenario: a host killed between moving the target and saving the merge leaves an open change; the next merge finishes it with the same m1 and adds no second commit, though its review is dismissed by then",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-      const bare = `${root}/repo.git`;
-      const git = (...args: ReadonlyArray<string>) =>
-        execFileSync("git", ["--git-dir", bare, ...args], {
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            GIT_AUTHOR_NAME: "person",
-            GIT_AUTHOR_EMAIL: "person@local.invalid",
-            GIT_COMMITTER_NAME: "person",
-            GIT_COMMITTER_EMAIL: "person@local.invalid",
-          },
-        }).trim();
-      execFileSync("git", ["init", "--quiet", "--bare", bare]);
-      const tree = execFileSync("git", ["--git-dir", bare, "mktree"], {
-        encoding: "utf8",
-        input: "",
-      }).trim();
-      const base = git("commit-tree", tree, "-m", "base");
-      git("update-ref", "refs/heads/main", base);
-
-      const main = Schema.decodeUnknownSync(Ref.BranchName)("main");
-      const ada = new HostAccount({ id: AccountId.make(2), name: "ada", kind: "person" });
-      const rule: RefRule.RefRule = {
-        checks: [Check.CheckName.make("ci")],
-        needs: [{ paths: [".github/**"], approvals: 1, from: [ada.id], person: true }],
-      };
-
-      const { id, c1 } = yield* Effect.gen(function* () {
-        const c1 = yield* CodeHost.CommitWriter.use((writer) =>
-          writer.write(
-            Write.commit(
-              new HostCommit.HostCommit({
-                repository: REPOSITORY,
-                on: new HostCommit.NewBranch({ branch: SOURCE, parent: CommitId.make(base) }),
-                changes: new Map([
-                  [path(".github/workflows/check.yaml"), encoder.encode("on: push\n")],
-                ]),
-                message: "one\n",
-              }),
-            ),
-          ),
-        );
-        const { id } = yield* ChangeRequests.open(
-          REPOSITORY,
-          new ChangeRequest.OpenAsk({
-            source: { repository: REPOSITORY, name: SOURCE },
-            target: main,
-            title: "Help",
-            description: "",
-            draft: false,
-          }),
-        );
-        yield* Local.RefRules.use((rules) => rules.set(REPOSITORY, main, rule));
-        yield* Check.postCheck(REPOSITORY, c1, {
-          name: Check.CheckName.make("ci"),
-          state: "Passed",
-        });
-        yield* Local.Reviews.use((reviews) =>
-          reviews.add(id, new Review.Approve({ reviewer: ada, commit: c1 })),
-        );
-        yield* CodeHost.QueueWriter.use((writer) =>
-          writer.write(
-            Write.queue({
-              request: "ask-1",
-              change: id,
-              expected: c1,
-              terms: { rule, ci: [".github/**"] },
-            }),
-          ),
-        );
-
-        return { id, c1 };
-      }).pipe(Effect.provide(hostAt(root)));
-
-      const merging = yield* ChildProcess.make(
-        process.execPath,
-        [`${import.meta.dirname}/process.test-support.ts`, "merge", root],
-        { stdin: "ignore", stdout: "ignore", stderr: "inherit" },
-      );
-      const ended = yield* Effect.exit(merging.exitCode);
-      expect(Exit.isSuccess(ended) && ended.value === 0, "the merge was killed").toBe(false);
-      const m1 = git("rev-parse", "refs/heads/main");
-      expect(git("show", "-s", "--format=%P", m1), "it had moved the target").toBe(`${base} ${c1}`);
-
-      yield* Effect.gen(function* () {
-        const read = CodeHost.CodeHost.use((host) => host.get(Read.changeRequest(id)));
-        expect(Option.getOrThrow(yield* read)._tag, "and saved no merge").toBe("Open");
-        yield* Local.Reviews.use((reviews) => reviews.dismiss(id, ada.id));
-        const merged = Option.getOrThrow(
-          yield* Local.Queue.use((queue) => queue.merge(REPOSITORY)),
-        );
-        expect(merged.mergedAs, "the same m1").toBe(m1);
-        expect(Option.getOrThrow(yield* read)).toEqual(merged);
-        expect(yield* Local.Queue.use((queue) => queue.merge(REPOSITORY)), "once").toEqual(
-          Option.none(),
-        );
-      }).pipe(Effect.provide(hostAt(root)));
-      expect(git("rev-parse", "refs/heads/main"), "no second commit").toBe(m1);
-      expect(git("rev-list", "--count", `${base}..refs/heads/main`), "c1 and m1").toBe("2");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

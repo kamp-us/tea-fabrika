@@ -4,26 +4,20 @@
  * **Details**
  *
  * The rule is data the host keeps: which checks must pass, and which paths need whose reviews. `missing` answers what a commit still lacks,
- * and only the empty list is a yes, so a reader that asks before it queues and a host that asks again as it queues judge alike. It takes host
- * reviews and host checks only: a verdict posted as a check, or given in a room, is no review.
+ * and only the empty list is a yes, so everyone who asks it judges alike. It takes host reviews and host checks only: a verdict posted as a
+ * check, or given in a room, is no review.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
-import * as Repository from "@kalfa/git/Repository";
 import type { Path } from "@kalfa/git/Tree";
-import { Effect, Glob, Option, Schema } from "effect";
+import { Glob, Option, Schema } from "effect";
 
 import * as Author from "./Author.ts";
-import type { CheckSet } from "./Check.ts";
+import { CheckName, type CheckSet } from "./Check.ts";
 import { AccountId } from "./HostAccount.ts";
-import { CheckName } from "./internal/checkName.ts";
 import * as Review from "./Review.ts";
 
-/**
- * Schema for a path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot.
- *
- * @category models
- */
-export const Pattern = Schema.NonEmptyString;
+/** A path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot. */
+const Pattern = Schema.NonEmptyString;
 
 /**
  * Schema for the reviews a change to some paths needs: how many approvals, from which accounts, and whether the host must say that each is a
@@ -53,29 +47,18 @@ export const RefRule = Schema.Struct({
 export type RefRule = typeof RefRule.Type;
 
 /**
- * Schema for the terms a caller judged by: the rule it read, and its own list of CI paths, which the rule must cover. A host that queues
- * judges by these too, so a rule loosened after the caller read it cannot let the commit in.
- *
- * @category models
- */
-export const Terms = Schema.Struct({ rule: RefRule, ci: Schema.NonEmptyArray(Pattern) });
-
-export type Terms = typeof Terms.Type;
-
-/**
  * Schema for one thing a commit still lacks.
  *
  * **Details**
  *
  * `rule`: the host holds no rule or the changed paths cannot be read (`paths` is empty), or the rule does not ask a listed person's review of
- * these CI paths. `commit`: it is not the current patch set of an open change request. `checks`: these required checks have not passed.
- * `review`: a change to these patterns still needs reviews, a person's when `person` is true.
+ * these CI paths. `checks`: these required checks have not passed. `review`: a change to these patterns still needs reviews, a person's when
+ * `person` is true.
  *
  * @category models
  */
 export const Missing = Schema.Union([
   Schema.TaggedStruct("rule", { paths: Schema.Array(Schema.String) }),
-  Schema.TaggedStruct("commit", {}),
   Schema.TaggedStruct("checks", { names: Schema.Array(CheckName) }),
   Schema.TaggedStruct("review", { paths: Schema.Array(Schema.String), person: Schema.Boolean }),
 ]).pipe(Schema.toTaggedUnion("_tag"));
@@ -173,29 +156,3 @@ export const missing = (at: Facts): ReadonlyArray<Missing> => {
       .map((need) => ({ _tag: "review", paths: need.paths, person: need.person }) as const),
   ];
 };
-
-/**
- * Reads every path a commit changes against a target branch's commit: the files that differ between their merge base and the commit. A
- * rename is a delete and an add, so both its names are there. None when the diff cannot be read, such as one too large, or when there is no
- * one merge base: `missing` then waits.
- *
- * @category getters
- */
-export const changedPaths = Effect.fnUntraced(
-  function* (change: { readonly target: CommitId; readonly commit: CommitId }) {
-    const git = yield* Repository.Repository;
-    const [base, ...others] = yield* git.mergeBases(change.target, change.commit);
-
-    if (base === undefined || others.length > 0) {
-      return Option.none<ReadonlyArray<Path>>();
-    }
-
-    const diff = yield* git.diff(base, change.commit);
-
-    return Option.some(diff.map((each) => each.path));
-  },
-  Effect.catchTag(
-    ["NoSuchCommit", "TooMany", "HistoryTooShort", "NotUtf8", "NotAFile", "DiffTooLarge"],
-    () => Effect.succeedNone,
-  ),
-);

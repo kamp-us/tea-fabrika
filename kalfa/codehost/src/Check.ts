@@ -3,11 +3,13 @@ import { type Effect, Order, Schema } from "effect";
 
 import { PostCheckWriter } from "./CodeHost.ts";
 import type { PostCheckError } from "./Errors.ts";
-import { CheckName } from "./internal/checkName.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { Write } from "./Write.ts";
 
-export { CheckName };
+/** The check's exact name as given by the host. */
+export const CheckName = Schema.String.pipe(Schema.brand("@kalfa/codehost/CheckName"));
+
+export type CheckName = typeof CheckName.Type;
 
 /** Waiting on a person is pending. A check the host gave up on has state none, not a missing name. */
 export const CheckState = Schema.Literals(["Pending", "Passed", "Failed", "None"]);

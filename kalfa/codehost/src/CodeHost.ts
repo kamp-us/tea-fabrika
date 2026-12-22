@@ -195,11 +195,6 @@ export class PostCheckWriter extends Context.Service<PostCheckWriter, Write.Writ
   "@kalfa/codehost/PostCheckWriter",
 ) {}
 
-/** Puts change requests in this host's merge queue, each for one exact commit. */
-export class QueueWriter extends Context.Service<QueueWriter, Write.Writer<"queue">>()(
-  "@kalfa/codehost/QueueWriter",
-) {}
-
 /** Reads and writes repository variables through a grant for that repository. */
 export class RepositoryVariables extends Context.Service<
   RepositoryVariables,

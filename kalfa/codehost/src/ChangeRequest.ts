@@ -165,16 +165,6 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
   }
 }
 
-/**
- * A change request in the host's merge queue: the host will merge it by itself, at this one commit, while its rule allows it. `request` is
- * the id of the write that queued it.
- *
- * @category models
- */
-export class QueueEntry extends Schema.Class<QueueEntry, { readonly brand: unique symbol }>(
-  "@kalfa/codehost/QueueEntry",
-)({ change: ChangeRequestId, commit: CommitId, request: Schema.NonEmptyString }) {}
-
 /** Issues in order: the repository path as exact text, then the number. */
 const byPathThenNumber: Order.Order<Issue.IssueId> = Order.combine(
   Order.mapInput(Order.String, (issue: Issue.IssueId) => issue.repository),

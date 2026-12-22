@@ -11,10 +11,9 @@ import * as Hidden from "@kalfa/diagnostics/Hidden";
 import type { NoSuchCommit } from "@kalfa/git/Repository";
 import { Schema } from "effect";
 
-import { ChangeRequestId, QueueEntry } from "./ChangeRequest.ts";
+import { ChangeRequestId } from "./ChangeRequest.ts";
 import { Action } from "./internal/action.ts";
 import { Answered } from "./internal/answered.ts";
-import { Missing } from "./RefRule.ts";
 
 // The failure under an error, if it has one: never shown, and written as `"<redacted>"` in JSON.
 const fields = { cause: Schema.optional(Hidden.Cause) };
@@ -134,27 +133,9 @@ export class ChangeRequestEnded extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ChangeRequestEnded", changeFields) {}
 
-/** The host's rule, or the terms sent with the ask, do not allow this commit in the queue now. Nothing was queued. */
-export class NotReady extends Schema.TaggedError<NotReady, { readonly brand: unique symbol }>()(
-  "NotReady",
-  { missing: Schema.NonEmptyArray(Missing), ...fields },
-) {}
-
-/** The change request already waits in the queue, for the commit its entry names. Nothing was queued. */
-export class AlreadyQueued extends Schema.TaggedError<
-  AlreadyQueued,
-  { readonly brand: unique symbol }
->()("AlreadyQueued", { entry: QueueEntry, ...fields }) {}
-
 export type OpenError = WriteError | AlreadyOpen | NoSuchBranch;
 export type CloseError = WriteError | NoSuchChangeRequest | ChangeRequestEnded;
 export type PostCheckError = WriteError | NoSuchCommit;
-export type QueueError =
-  | WriteError
-  | NotReady
-  | AlreadyQueued
-  | NoSuchChangeRequest
-  | ChangeRequestEnded;
 
 /**
  * The host's access grant is not the one asked: it opens another repository, less than was asked, more than the host gives for the ask, or it is
