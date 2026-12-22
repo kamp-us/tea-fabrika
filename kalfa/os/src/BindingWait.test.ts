@@ -554,7 +554,7 @@ const blocked = Effect.fnUntraced(function* (
     yield* f.stop(svc.name);
     yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
   }
-  return { f, leaf, job, opens };
+  return { f, leaf, svc, job, opens };
 });
 
 /** How long before its limit a wait looks for its provider once more. */
@@ -850,3 +850,57 @@ for (const one of [
     (draw) => Effect.scoped(promised(draw, one)),
     times,
   );
+
+// O48. Plant: compare an input's missing timer with the wait's missing one, and any input after the last check takes the wait over.
+it.effect.prop(
+  "O48 property: another sender's input never takes a wait over: after the last check of a wait for an opening service that left, or before it, the limit does not move and the wait stays the first sender's",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      ["before", "after"] as const,
+      (when) =>
+        Effect.gen(function* () {
+          const { f, leaf, svc, job, opens } = yield* blocked(draw, "opens", {
+            wait,
+            recheck,
+            owned: true,
+          });
+          const saved = Effect.map(f.states(job.to), (states) => {
+            const {
+              deadline: limit,
+              asker,
+              ends,
+            } = states["binding-wait"] as {
+              readonly deadline: number;
+              readonly asker: Program.Metadata;
+              readonly ends: string;
+            };
+            return { limit, asker, ends };
+          });
+          const start = yield* Clock.currentTimeMillis;
+          yield* f.blocked(job.to, 1);
+          const first = yield* saved;
+          expect(first.limit, when).toBe(start + deadline);
+          const checks = regular(Duration.toMillis(recheck), deadline);
+          let now = 0;
+          for (const at of when === "after" ? [...checks, deadline - last] : checks) {
+            yield* TestClock.adjust(at - now);
+            now = at;
+            yield* f.quiet(job.to);
+          }
+          yield* opens;
+          yield* f.stop(svc.name);
+          yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } }, "owner");
+          yield* f.blocked(job.to, 2);
+          expect(yield* saved, when).toEqual(first);
+          expect(yield* read(f.ledger, "os/binding-deadlines"), when).toEqual([]);
+          if (when === "before") return;
+          yield* TestClock.adjust(deadline - now);
+          expect(yield* answered(f, 1), when).toBe("ended");
+          expect(yield* endedAs(f, job.to, "BindingExpired"), when).toBe(true);
+          expect(f.calls, when).toEqual([]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  times,
+);
