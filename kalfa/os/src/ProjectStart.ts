@@ -195,6 +195,8 @@ function lacks(tx: Transaction, host: Host, saved: Book, name: Name): Absent | u
   const claim = saved.pending.get(name)?.choice;
   const choice = start && status(tx, host, start) !== "stopped" ? start : claim;
   if (!choice) return undefined;
+  const { holder } = registration(tx, name);
+  if (host.catalog?.unreadable().some(({ id }) => id === holder?.id)) return "record";
   if (!entryOf(host, choice))
     return host.installation.entries.has(choice.program) ? "version" : "gone";
   return hasSteps(host, choice) ? undefined : "part";
@@ -204,7 +206,7 @@ function barred(tx: Transaction, host: Host, saved: Book, name: Name, choice: Ch
   if (!permitted(tx, host, entryOf(host, choice))) return refused(name, denied);
   for (const bound of choice.bindings) {
     const why = lacks(tx, host, saved, bound.name);
-    if (why) return refused(name, down(bound.name, why));
+    if (why) return refused(name, why === "record" ? lost : down(bound.name, why));
   }
   return refused(name, denial(tx, host, choice, lost));
 }
@@ -680,7 +682,8 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     const claim = saved.pending.get(name)?.choice;
     const ended = actual ? status(tx, host, actual) === "stopped" : isEnded(tx, host, saved, name);
     const why = lacks(tx, host, saved, name);
-    if (why) return { reason: down(name, why) };
+    // Here `name` is the program that the line waits for, and nobody can bring back one whose record does not read.
+    if (why) return { reason: why === "record" ? lost : down(name, why) };
     if (claim && !allowed(tx, host, claim))
       return { reason: barred(tx, host, saved, name, claim).reason };
     return ended ? { reason: lost } : {};

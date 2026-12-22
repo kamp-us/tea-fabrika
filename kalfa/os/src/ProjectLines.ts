@@ -16,13 +16,18 @@ const absent = {
   part: "this kalfa has another version of a program it runs",
   gone: "this kalfa does not have its program",
 } as const;
-export type Absent = keyof typeof absent;
+export type Absent = keyof typeof absent | "record";
+/** A saved job that this open holds, since its own record does not read. */
+export const unreadable =
+  "This job's record cannot be read, so it does not run. Everything else does. Start it again under a new name.";
 const again = ', or give the line a new name after "as"';
 /** Why a start file's program is down, and what to do, for the person who reads the start report. */
 export const down = (name: string, why: Absent, inFile = true) =>
-  `${name} is not running: ${absent[why]}. Go back to the earlier kalfa${
-    inFile ? (why === "gone" ? "" : again) : " to run it"
-  }.`;
+  why === "record"
+    ? unreadable
+    : `${name} is not running: ${absent[why]}. Go back to the earlier kalfa${
+        inFile ? (why === "gone" ? "" : again) : " to run it"
+      }.`;
 /** A program that a line uses has ended or changed. */
 export const lost =
   'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".';
