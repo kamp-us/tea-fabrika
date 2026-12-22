@@ -12,6 +12,7 @@ import {
   keyboard,
   openEditor,
 } from "./internal/Editor.ts";
+import { exportMenu, type Save } from "./internal/Export.ts";
 import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { parse } from "./internal/read.ts";
@@ -42,6 +43,7 @@ type Completion<R> =
   | { invalidate: true };
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
+  readonly saveHistory?: Save;
   readonly destination?: string;
   readonly frames?: Stream.Stream<RoomFrame<E, R> | Completion<R>, E, R>;
   readonly membership?: Membership;
@@ -79,6 +81,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const { render, actor } = format(canPrompt && canColor);
   const display = (bytes: string) => (bytes ? terminal.display(bytes) : Effect.void);
   const change = yield* openEditor;
+  const files = yield* exportMenu(canPrompt ? options.saveHistory : undefined);
   const key = keyboard();
   const keys = yield* terminal.readInput;
   const sizes = yield* terminal.size;
@@ -112,7 +115,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
   const arrivals = rows.pipe(Stream.map((row) => ({ row })));
   const events = Stream.merge(
-    Stream.merge(updates ? Stream.merge(updates, input) : input, Stream.fromQueue(snapshots)),
+    Stream.merge(
+      updates ? Stream.merge(updates, input) : input,
+      Stream.merge(Stream.fromQueue(snapshots), files.replies),
+    ),
     options.frames
       ? Stream.merge(
           arrivals,
@@ -314,6 +320,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         membership?.joined,
         warning,
         choice.view(edit),
+        files.controls(),
       ),
     );
   };
@@ -332,6 +339,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
+        if ("saved" in event) {
+          if (!ended && files.complete(event)) yield* paint(false);
+          return true;
+        }
         if ("frame" in event) {
           const frame = event.frame;
           const changed = membership?.revision !== frame.membership.revision;
@@ -448,6 +459,15 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
+          if (
+            "offset" in edit.focus &&
+            !look.filtering() &&
+            !look.inspecting() &&
+            (yield* files.handle(event))
+          ) {
+            yield* paint(false);
+            return true;
+          }
           if (questions && choice.key(event, edit)) {
             const answer = choice.answer();
             if (answer) choice.done(yield* questions.answer(answer.offer, answer.action));
@@ -483,7 +503,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             "offset" in edit.focus &&
             !["escape", "resize", "close", "clear", "eof"].includes(event._tag)
           ) {
-            const action = look.move(event, output.historyRows(edit, membership?.joined));
+            const action = look.move(
+              event,
+              output.historyRows(edit, membership?.joined, files.controls()),
+            );
             if (action === "inspect")
               look.show(
                 options.inspect
@@ -530,7 +553,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           const frame = yield* change(
             next(
               Change.guards.history(event)
-                ? { ...event, rows: output.historyRows(edit, membership?.joined) }
+                ? { ...event, rows: output.historyRows(edit, membership?.joined, files.controls()) }
                 : event,
             ),
           );

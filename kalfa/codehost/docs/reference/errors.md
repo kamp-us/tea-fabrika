@@ -34,7 +34,7 @@ it.
 
 ### The hidden cause
 
-`HostUnavailable`, `HostRefused`, `HostUnreadable`, `WriteMayHaveApplied` and the change request errors below may hold
+`HostUnavailable`, `HostRefused`, `HostUnreadable`, `WriteMayHaveApplied` and the change request and queue errors below may hold
 the failure under them as `cause`, a `@kalfa/diagnostics` `Hidden.Cause`: a `Redacted`. Read it on purpose with
 `Redacted.value(error.cause)`. JSON writes `"<redacted>"` in its place, and no span shows it. A check of the core, which
 has no failure under it, holds no cause.
@@ -47,6 +47,15 @@ has no failure under it, holds no cause.
 | `NoSuchBranch`        | `cause?`       | The source or target branch does not exist.                        |
 | `NoSuchChangeRequest` | `id`, `cause?` | The host has no change request with this id.                       |
 | `ChangeRequestEnded`  | `id`, `cause?` | The host already merged the change request.                        |
+
+## The queue errors
+
+| Error           | Fields              | Means                                                                                                                    |
+| --------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `NotReady`      | `missing`, `cause?` | The host's rule or the ask's terms do not allow the commit now. `missing` is one [`Missing`](values.md#refrule) or more. |
+| `AlreadyQueued` | `entry`, `cause?`   | The change request already waits in the queue. `entry` says at which commit, and which request put it there.             |
+
+Both queued nothing.
 
 ## The access grant error
 
@@ -62,14 +71,15 @@ has no failure under it, holds no cause.
 
 ## The unions
 
-| Type             | Is                                                                 |
-| ---------------- | ------------------------------------------------------------------ |
-| `ReadError`      | `HostUnavailable \| HostRefused \| HostUnreadable \| TooMany`      |
-| `WriteError`     | `HostUnavailable \| HostRefused \| WriteMayHaveApplied`            |
-| `OpenError`      | `WriteError \| AlreadyOpen \| NoSuchBranch`                        |
-| `CloseError`     | `WriteError \| NoSuchChangeRequest \| ChangeRequestEnded`          |
-| `PostCheckError` | `WriteError \| NoSuchCommit`                                       |
-| `GrantError`     | `GrantRefused \| HostUnavailable \| HostRefused \| HostUnreadable` |
+| Type             | Is                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `ReadError`      | `HostUnavailable \| HostRefused \| HostUnreadable \| TooMany`                          |
+| `WriteError`     | `HostUnavailable \| HostRefused \| WriteMayHaveApplied`                                |
+| `OpenError`      | `WriteError \| AlreadyOpen \| NoSuchBranch`                                            |
+| `CloseError`     | `WriteError \| NoSuchChangeRequest \| ChangeRequestEnded`                              |
+| `PostCheckError` | `WriteError \| NoSuchCommit`                                                           |
+| `QueueError`     | `WriteError \| NotReady \| AlreadyQueued \| NoSuchChangeRequest \| ChangeRequestEnded` |
+| `GrantError`     | `GrantRefused \| HostUnavailable \| HostRefused \| HostUnreadable`                     |
 
 A grant reads no list, so it never fails `TooMany`. A grant made but never received opens nothing, so it never fails
 `WriteMayHaveApplied`.
