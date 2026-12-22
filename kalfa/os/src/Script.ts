@@ -221,10 +221,9 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         { onExcessProperty: "error" },
       )(launch.args);
       const checked = yield* Effect.fromResult(checkScript(file, args));
-      if (launch.borrowed.length)
-        yield* Effect.fromResult(
-          checkPaths(checked.paths, { bindings: bindingsOf(launch.borrowed) }),
-        );
+      yield* Effect.fromResult(
+        checkPaths(checked.paths, { bindings: bindingsOf(launch.borrowed) }),
+      );
       // Borrowed publications need their own delivery path. Never poll them
       // as owned children or silently ignore an installed connection.
       const borrowed = checked.routes.find(
@@ -271,7 +270,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
       const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
         Result.gen(function* () {
           const checked = yield* checkScript(file, args);
-          if (borrowed.length) yield* checkPaths(checked.paths, { bindings: bindingsOf(borrowed) });
+          yield* checkPaths(checked.paths, { bindings: bindingsOf(borrowed) });
           return {
             name,
             room,

@@ -8,6 +8,7 @@ import { attains, type Flow, type Trigger } from "./replay.ts";
 import {
   conflict,
   fits,
+  get,
   invalid,
   overlap,
   routesFor,
@@ -468,10 +469,79 @@ function summarize(owner: string, last: string, lines: readonly Contribution[]):
   return { total, before, answers, publishers };
 }
 
-const borrowed = (connection: Connection, index: number, role: string) => {
-  const id = connection.bindings?.get(role);
-  return id ? "process/" + id : root(index) + "/role/" + role;
-};
+/** The process behind one role: its key, the program chosen for it, and what its own roles are. */
+interface Role {
+  readonly key: string;
+  readonly selected?: Selection | undefined;
+  /** This launch says which process it is. */
+  readonly known: boolean;
+  readonly roles: Roles;
+}
+type Roles = (role: string) => Role;
+
+// Whoever started a borrowed script filled its roles. Nobody here knows them, so they share no name with anyone else's.
+const apart =
+  (owner: string): Roles =>
+  (role) => {
+    const key = owner + "/role/" + role;
+    return { key, known: false, roles: apart(key) };
+  };
+
+const rolesOf =
+  ({ bindings }: Connection, index: number): Roles =>
+  (role) => {
+    const id = bindings?.get(role);
+    if (id === undefined) return apart(root(index))(role);
+    const key = "process/" + id;
+    return { key, known: true, roles: apart(key) };
+  };
+
+// A called script sees its own role names. Its caller can supply each one from an earlier step, another role of the
+// caller, or the role of the same name.
+function rolesFor(paths: Paths, slot: number, owner: string, outer: Roles): Roles {
+  const { slots, roles } = paths;
+  const bindings = slots[slot]?.start.bindings ?? [];
+  return (role) => {
+    const name = bindings.find((b) => b.field.text === role)?.value.text;
+    if (name === undefined) return outer(role);
+    const step = slots.slice(0, slot).findIndex((s) => s.start.alias?.text === name);
+    if (step >= 0)
+      return {
+        key: owner + "/" + step,
+        selected: slots[step],
+        known: true,
+        roles: rolesFor(paths, step, owner, outer),
+      };
+    const from = outer(name);
+    return {
+      ...from,
+      selected: from.selected ?? roles.find((r) => r.alias.text === name),
+    };
+  };
+}
+
+const touches = (route: Route, slot: number) =>
+  route.source === slot || route.send?.slot === slot || route.limit?.refill?.source === slot;
+
+// The program `with` chose has its own declaration. Its events must fit what the script reads, and its inputs must
+// accept what the script sends.
+function supports(route: Route, slot: number, by: Program.Declaration) {
+  const refill = route.limit?.refill;
+  if (route.source === slot && route.event !== "ended") {
+    const field = get(by.events, route.event);
+    if (!field || isFinal(field) !== isFinal(route.schema) || !fits(field, route.schema))
+      return false;
+  }
+  if (refill?.source === slot && refill.event !== "ended") {
+    const field = get(by.events, refill.event);
+    if (!field || isFinal(field) !== refill.final) return false;
+  }
+  if (route.send?.slot === slot) {
+    const field = get(by.inputs, route.send.input);
+    if (!field || !fits(route.send.schema, field)) return false;
+  }
+  return true;
+}
 
 type Saved = Map<string, Map<number, number>>;
 
@@ -483,11 +553,16 @@ function savedCounts(connections: readonly Connection[]) {
     for (const { path, line, remaining } of connection.counts ?? []) {
       let paths: Paths | undefined = connection.paths;
       let owner = root(index);
+      let roles = rolesOf(connection, index);
       for (const slot of path) {
         if (!paths) break;
         const role: Paths["roles"][number] | undefined = paths.roles[slot - paths.slots.length];
-        owner = role ? borrowed(connection, index, role.alias.text) : owner + "/" + slot;
-        paths = (role ?? paths.slots[slot])?.paths;
+        const from: Role = role
+          ? roles(role.alias.text)
+          : { key: owner + "/" + slot, known: true, roles: rolesFor(paths, slot, owner, roles) };
+        paths = (from.selected ?? role ?? paths.slots[slot])?.paths;
+        owner = from.key;
+        roles = from.roles;
       }
       const route = paths?.routes.find((r) => r.limit && r.line === line);
       if (!route) continue;
@@ -672,7 +747,7 @@ function expand(
   const { canAnswer } = connection;
   let clash: ReturnType<typeof invalid> | undefined;
   const delegated = connection.paths.questions.filter((q) => canAnswer?.(q));
-  const visit = (paths: Paths, path: Path, key: string, parent?: string) => {
+  const visit = (paths: Paths, path: Path, key: string, roles: Roles, parent?: string) => {
     // A borrowed script owns one set of counters across all listeners.
     // Each owned start already has a distinct key under its parent.
     if (emissions.has(key)) return;
@@ -688,14 +763,14 @@ function expand(
           q.otherwise === route.otherwise &&
           q.path.join("/") === path.join("/"),
       );
-    const add = (child: Selection, id: string, range: Range, owner?: string) => {
+    const add = (child: Selection, id: string, range: Range, roles: Roles, owner?: string) => {
       ids.push(id);
       if (!emissions.has(id)) {
         triggers.push({ producer: id, event: "ended", final: true });
         for (const [event, schema] of child.paths ? [] : Object.entries(child.declaration.events))
           triggers.push({ producer: id, event, final: isFinal(schema) });
       }
-      if (child.paths) visit(child.paths, [...path, ids.length - 1], id, owner);
+      if (child.paths) visit(child.paths, [...path, ids.length - 1], id, roles, owner);
       else
         for (const name of Object.keys(child.declaration.inputs)) {
           for (const [out, schema] of Object.entries(child.declaration.events)) {
@@ -711,18 +786,30 @@ function expand(
         }
     };
     for (const [i, child] of paths.slots.entries())
-      add(child, key + "/" + i, child.start.range, key);
+      add(child, key + "/" + i, child.start.range, rolesFor(paths, i, key, roles), key);
     for (const child of paths.roles) {
-      const role = child.alias.text;
-      const key = borrowed(connection, index, role);
+      const from = roles(child.alias.text);
+      const { selected } = from;
       const slot = ids.length;
-      if (
-        paths.routes.some(
-          (r) => r.source === slot || r.send?.slot === slot || r.limit?.refill?.source === slot,
-        )
-      )
-        add(child, key, child.alias.range);
-      else ids.push(key);
+      const touching = paths.routes.filter((r) => touches(r, slot));
+      if (!touching[0]) {
+        ids.push(from.key);
+        continue;
+      }
+      if (connection.bindings && !from.known)
+        clash ??= Result.fail(
+          fault(
+            "binding",
+            `This start does not say which process "@${child.alias.text}" is, and this line needs it.`,
+            touching[0].range,
+          ),
+        );
+      const wrong =
+        selected &&
+        selected.declaration !== child.declaration &&
+        touching.find((r) => !supports(r, slot, selected.declaration));
+      if (wrong) clash ??= invalid(wrong.range);
+      add(selected ?? child, from.key, child.alias.range, from.roles);
     }
     for (const [name, send] of paths.inputs)
       hops.push({
@@ -865,7 +952,7 @@ function expand(
     for (const name of Object.keys(paths.declaration.events))
       emitted.set(name, summarize(key, last, contributions.get(name) ?? []));
   };
-  visit(connection.paths, [], root(index));
+  visit(connection.paths, [], root(index), rolesOf(connection, index));
   return clash ?? Result.void;
 }
 
