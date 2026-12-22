@@ -1,8 +1,8 @@
-// F1 to F3, the laws of the class `LedgerObject` gives (ticket 3221): the class an app extends, exports and binds as a SQLite Durable Object. Each law makes
+// F1 to F4, the laws of the class `LedgerObject` gives (ticket 3221): the class an app extends, exports and binds as a SQLite Durable Object. Each law makes
 // the class with `LedgerObject(...)`, as an app does, and constructs it over the stand-in storage, as the platform does, with the stand-in's `ctx`. Node has
 // no `cloudflare:workers`, so the package's vitest.config.ts aliases it to `workers.test-support.ts`. They run in Node on every pull request; real workerd
 // runs the same class in `Laws.integration.test.ts` (C10).
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import {
   Arbitrary,
   Array as Arr,
@@ -245,6 +245,12 @@ it.effect(
 /** What a constructor threw, as text: the message of an Error, or the value. */
 const thrownText = (thrown: unknown): string =>
   thrown instanceof Error ? thrown.message : String(thrown);
+
+/** Every cause under a thrown value, the nearest first. */
+const causes = (thrown: unknown): ReadonlyArray<unknown> =>
+  thrown instanceof Error && thrown.cause !== undefined
+    ? [thrown.cause, ...causes(thrown.cause)]
+    : [];
 
 /** Whether the stand-in holds the ledger's table. */
 const hasTable = (standIn: StandIn): boolean => Result.isSuccess(Result.try(() => standIn.rows()));
@@ -498,4 +504,44 @@ it.effect.prop(
       }),
     ),
   draw({ fast: 5, full: 100 }, 120_000),
+);
+
+// ---- F4: where the platform's module does not load
+
+// F4 (ticket 4077). Alchemy loads a Worker in Node before it plans, where `cloudflare:workers` never loads. Plant: a stand-in class whose constructor does
+// nothing, as Alchemy's own.
+it.effect(
+  "F4 scenario: where `cloudflare:workers` does not load, the entry point loads and an app's class of LedgerObject is defined, and making an object throws an error whose cause is the load's failure, before the Waker is asked for",
+  () =>
+    // scenario: there is one module that fails to load; a drawn input says nothing more.
+    Effect.scoped(
+      Effect.gen(function* () {
+        const refused = new Error("no such module here");
+
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            vi.resetModules();
+            vi.doMock("cloudflare:workers", () => {
+              throw refused;
+            });
+          }),
+          () =>
+            Effect.sync(() => {
+              vi.doUnmock("cloudflare:workers");
+              vi.resetModules();
+            }),
+        );
+
+        const entry = yield* Effect.promise(() => import("./index.ts"));
+        const asked = vi.fn(() => readers().waker);
+        const Class = class extends entry.LedgerObject(defaults, { waker: asked }) {};
+        const standIn = yield* standInScoped();
+        const made = Result.try(() => new Class(standIn.state, {}));
+        const thrown = Result.isFailure(made) ? made.failure : undefined;
+
+        expect(thrown, "making an object throws").toBeInstanceOf(Error);
+        expect(causes(thrown), "the load's failure is under its cause").toContain(refused);
+        expect(asked).not.toHaveBeenCalled();
+      }),
+    ),
 );
