@@ -90,6 +90,7 @@ export * as Read from "./Read.ts";
  * @category models
  */
 export * as RefRule from "./RefRule.ts";
+export * as RefRuleSettings from "./RefRuleSettings.ts";
 
 /**
  * The name a host knows a repository by.

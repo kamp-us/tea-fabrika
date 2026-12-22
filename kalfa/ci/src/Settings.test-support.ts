@@ -13,6 +13,7 @@ import {
 } from "effect";
 
 import { DIGITS, JOB_FIRST, LOWER, between, pick, text } from "./BuildHost.test-support.ts";
+import { commands } from "./local/index.ts";
 import * as Settings from "./Settings.ts";
 
 /** The characters a priority class holds after its first, which is a lowercase letter. */
@@ -379,6 +380,62 @@ export const started = (toml: string) =>
     ),
     Effect.exit,
   );
+
+const REPO = "/work/.demo/demo.toml";
+const USER = "/people/one/.demo/demo.toml";
+const withCommands = SettingGroup.make("demo", ...Settings.all, commands);
+
+/** The group with the local host's commands, started on the project's file, a person's own file and variables, all held in memory. */
+export const startedWith = (given: {
+  readonly repo: string;
+  readonly user?: string;
+  readonly env?: Readonly<Record<string, string>>;
+}) => {
+  const files = new Map([
+    [REPO, given.repo],
+    ...(given.user === undefined ? [] : [[USER, given.user] as const]),
+  ]);
+
+  return withCommands.pipe(
+    Effect.provide(
+      SettingGroup.layer(withCommands, { version: "1.0.0", repo: "/work" }).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            Layer.succeed(FileSystem.FileSystem)(
+              FileSystem.makeNoop({
+                exists: (path) => Effect.succeed(files.has(path)),
+                readFileString: (path) =>
+                  Effect.suspend(() => {
+                    const text = files.get(path);
+                    return text === undefined
+                      ? Effect.die(`no file at ${path}`)
+                      : Effect.succeed(text);
+                  }),
+              }),
+            ),
+            Path.layer,
+          ),
+        ),
+        Layer.provideMerge(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: { ...(given.user === undefined ? {} : { HOME: "/people/one" }), ...given.env },
+            }),
+          ),
+        ),
+      ),
+    ),
+    Effect.exit,
+  );
+};
+
+/** `[ci.local.commands]` as a file writes it, one line for each job. */
+export const commandsToml = (table: Readonly<Record<string, ReadonlyArray<string>>>): string =>
+  [
+    "[ci.local.commands]",
+    ...Object.entries(table).map(([name, each]) => `${quote(name)} = ${inline(each)}`),
+    "",
+  ].join("\n");
 
 /** The values the settings give for settings the schema takes: a start that fails here is a bug of the generator, so it is a defect. */
 export const startedValues = (raw: RawSettings): Effect.Effect<Settings.Values> =>

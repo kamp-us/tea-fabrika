@@ -408,6 +408,10 @@ how many approvals a change request needs. A ref rule names who may do what, so 
 `RefRule` says two of these today: the checks, and the reviews a change needs by the paths it touches.
 _Avoid_: rule, ruleset, branch protection, protection, bypass
 
+**Qualified account**:
+A host account whose review a change to CI needs. A project names its own for each target branch, by the host's id.
+_Avoid_: admin, owner, approver, maintainer
+
 **Unrecognized limit**:
 A limit in a host's rule that these words cannot say. It is shown with its ref rule and never changed.
 _Avoid_: unknown rule, extra, other
