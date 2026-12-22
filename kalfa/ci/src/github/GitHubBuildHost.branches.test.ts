@@ -17,6 +17,7 @@ import {
   refusal,
   stands,
 } from "./GitHubBuildHost.project.test-support.ts";
+import type { Trouble } from "./GitHubBuildHost.reply.test-support.ts";
 import {
   buildAt,
   ciBranch,
@@ -29,6 +30,7 @@ import * as Routes from "./Routes.ts";
 const names = { pool: text(HEX, 40, 40), word: text(LOWER, 1, 12) };
 /** The read that first says which branches hold a commit. */
 const BRANCHES = "GET /repos/{owner}/{repo}/commits/{commit_sha}/branches-where-head";
+const NOT_FOUND: Trouble = { kind: "status", status: 404 };
 const HERE = "kamp-us/tea-fabrika";
 
 /** Where a commit is, and whether a branch or a candidate ref of this repository is known to hold it. */
@@ -147,13 +149,17 @@ it.effect.prop(
       yield* said;
       const sent = (yield* standIn.sent).slice(counted);
       // Each read in turn fails, every page too: the answer never becomes a refusal or a yes it was not.
-      for (const [index, { route }] of sent.entries()) {
+      for (const [index, { route, params }] of sent.entries()) {
         const earlier = sent.slice(0, index).filter((each) => each.route === route).length;
-        yield* standIn.fail(route, { kind: "none" }, earlier);
-        yield* standIn.fail(route, drawn.trouble);
-        const now = yield* said;
-        yield* standIn.mend;
-        expect(now, `${drawn.place}: ${route} fails after ${earlier}`).toBe("HostError");
+        // A 404 says that the commit is not known, or that a pull request's branch is gone. Of any other read it says nothing.
+        const absence = index === 0 || params["basehead"]?.startsWith("refs/heads/");
+        for (const trouble of [drawn.trouble, ...(absence ? [] : [NOT_FOUND])]) {
+          yield* standIn.fail(route, { kind: "none" }, earlier);
+          yield* standIn.fail(route, trouble);
+          const now = yield* said;
+          yield* standIn.mend;
+          expect(now, `${drawn.place}: ${route} fails after ${earlier}`).toBe("HostError");
+        }
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 150, full: 500 }) }, timeout: 60_000 },

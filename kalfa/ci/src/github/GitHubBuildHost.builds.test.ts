@@ -1,4 +1,4 @@
-// GL7 and GL9, and the repository's own runs: what the GitHub host proves of a build, by the build's own run, commit and jobs, over the stand-in GitHub.
+// GL7, GL9, GL13 and GL18, and the repository's own runs: what the GitHub host proves of a build, by the build's own run, commit and jobs, over the stand-in GitHub.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, DateTime, Effect, Option } from "effect";
@@ -197,6 +197,44 @@ it.effect.prop(
           outcomes: {},
           state: { _tag: "HostWaiting", build: never.build },
         },
+      );
+    }).pipe(Effect.scoped),
+  RUNS,
+);
+
+it.effect.prop(
+  "GL18 a job that passed in a run GitHub ended without a verdict proves the run's own word and never a pass, and one that did not pass keeps its own",
+  {
+    ...names,
+    run: pick(["timed_out", "startup_failure", "action_required", "neutral", "stale"]),
+    jobs: Arbitrary.all({
+      "ci-required": pick(["success", "failure", "cancelled", "not listed"]),
+      extra: pick(["success", "failure", "cancelled", "not listed"]),
+    }),
+  },
+  (drawn) =>
+    Effect.gen(function* () {
+      const commit = commitAt(drawn.pool, 1);
+      const { standIn, host, builds } = yield* scene({ held: [commit] });
+      const work = seatOf(buildAt(drawn.word, 1), commit);
+      yield* host.start(work.build, work.commit, work.jobs);
+      const said = Object.entries(drawn.jobs);
+      yield* standIn.move(ciBranch(work.build), "completed", {
+        conclusion: drawn.run,
+        jobs: said.flatMap(([name, conclusion]) =>
+          conclusion === "not listed" ? [] : [{ name, conclusion }],
+        ),
+      });
+      expect(Option.getOrThrow(yield* builds.read(work)).outcomes).toEqual(
+        Object.fromEntries(
+          said.map(([name, own]) => [
+            name,
+            {
+              _tag: "Concluded",
+              conclusion: own === "success" || own === "not listed" ? drawn.run : own,
+            },
+          ]),
+        ),
       );
     }).pipe(Effect.scoped),
   RUNS,
