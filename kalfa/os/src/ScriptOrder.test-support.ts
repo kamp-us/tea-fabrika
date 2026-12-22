@@ -177,6 +177,27 @@ export const saves = (rows: readonly Entry[]) =>
 export const stream = ({ name, id }: { name: string; id: string }) => "journal/" + name + "#" + id;
 export const message = (_tag: string, head: string, count = 1) => ({ _tag, data: { head, count } });
 
+/**
+ * Look until something is there, and answer it. A look may wait for a signature or a hash. Those take real time, which neither a yield nor the
+ * test clock gives, so this waits in real time and never counts looks. `turn` runs between two looks, such as a step of the test clock.
+ * It keeps looking, so it does not notice a wake that comes late. W1 in `Watcher.test.ts` holds that.
+ */
+export const comes = <A, E, R, E2 = never, R2 = never>(
+  what: string,
+  look: Effect.Effect<Option.Option<A>, E, R>,
+  turn: Effect.Effect<void, E2, R2> = Effect.void as Effect.Effect<void, E2, R2>,
+) =>
+  Effect.gen(function* () {
+    const limit = performance.now() + 40_000;
+    for (;;) {
+      const found = yield* look;
+      if (Option.isSome(found)) return found.value;
+      if (performance.now() > limit)
+        return yield* Effect.die(new Error(`waited 40 seconds for ${what}`));
+      yield* turn;
+      yield* Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
+    }
+  });
 export const observeOn =
   (ledger: Ledger["Service"]) =>
   <A, E, R>(name: string, read: Effect.Effect<A, E, R>, done: (value: A) => boolean) =>

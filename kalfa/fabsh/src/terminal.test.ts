@@ -400,6 +400,24 @@ it.effect.prop(
   depth,
 );
 
+// Plant: color the name or the rest too; take the color off behind a step's name.
+it.effect.prop(
+  "W12 the color of a result stays on its one word, also behind the name of a nested step",
+  { name: identifier, whole: Schema.Boolean },
+  ({ name, whole }) =>
+    Effect.gen(function* () {
+      const s = yield* open(undefined, { canPrompt: true, canColor: true });
+      const row = { ...notice("a", (whole ? "failed " : "") + "tests"), _tag: "step" } as const;
+      yield* s.show({ ...row, result: "failed", step: name }, notice("finish"));
+      yield* s.until("finish");
+      const line = s.output.join("").split(/\r?\n/u)[0]!;
+      const [front, word, rest] = line.split(/\p{Cc}\[38;2;255;149;146m|\p{Cc}\[0m(?= tests)/u);
+      expect(front!.endsWith("!  " + name + ": ")).toBe(true);
+      expect([word, rest]).toEqual(["failed", " tests"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "T9 end, write failure and interruption release every reader and discard drafts",
   { name: identifier },
@@ -609,6 +627,24 @@ const copies = (output: readonly string[]) =>
     .split("\x1b]52;c;")
     .slice(1)
     .map((frame) => Schema.decodeUnknownSync(Schema.StringFromBase64)(frame.split("\x07")[0]));
+
+// Plant: copy the text as the program gave it.
+it.effect.prop(
+  "W12 a step's line copied from look-back is the line that was printed: whose it is, its result once, then the rest",
+  { name: identifier, whole: Schema.Boolean },
+  ({ name, whole }) =>
+    Effect.gen(function* () {
+      const s = yield* open();
+      const row = { ...notice("a", (whole ? "failed " : "") + "tests"), _tag: "step" } as const;
+      yield* s.show({ ...row, result: "failed", step: name });
+      yield* s.until("tests");
+      const line = name + ": failed tests";
+      yield* s.send(back, ...Array.from(line, () => shift("right")), type("c"), escape, eof);
+      yield* Fiber.join(s.fiber);
+      expect(copies(s.output)).toEqual([line]);
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 it.effect.prop(
   "Copy selects only original graphemes and reuse waits for Enter",

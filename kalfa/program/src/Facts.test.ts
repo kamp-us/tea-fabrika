@@ -22,12 +22,16 @@ import {
 } from "./Facts.test-support.ts";
 import { Journal, Process } from "./index.ts";
 import {
+  advance,
+  accepts,
   type Ended,
   decode,
+  empty,
   EndedFact,
   Exited,
   Fact,
   fateOf,
+  isHeld,
   Owed,
   Started,
   whereisFrom,
@@ -539,4 +543,102 @@ it.effect.prop(
         expect(Option.isNone(decode(invalid))).toBe(true);
     }),
   check(25),
+);
+
+const approvals = Arbitrary.array(
+  Arbitrary.all({
+    failed: pick(["p6", "p7"] as const),
+    next: pick(["p6", "p7", "p8", "p9"] as const),
+    request: pick(["a", "b"] as const),
+    mine: pick([true, true, true, false]),
+  }),
+  { minLength: 1, maxLength: 4 },
+);
+
+// Plants: take a `next` that lived before; take an approval after a stop; read the `ended` of a kept local job as its last word.
+it.effect.prop(
+  "F17 one approval gives a held job one life, under a pid that never lived, and never after a stop",
+  {
+    kind: pick(["service", "flow", "hosted", "room", "step"] as const),
+    approvals,
+    /** The stop is saved before this approval. */
+    stop: between(0, 6),
+    ended: pick([true, true, false]),
+  },
+  ({ kind, approvals, stop, ended }) =>
+    Effect.sync(() => {
+      const [id, owner] = [crypto.randomUUID(), crypto.randomUUID()];
+      const process = kind === "flow" ? "rooms/a" : "job";
+      const parent = { process: "parent", id: owner, pid: "parent" };
+      const life = {
+        process,
+        id,
+        program: "p",
+        place: "here",
+        journal: process + "#" + id,
+        parent,
+      };
+      const start = {
+        service: { role: "root", version: "v", waits: [] },
+        flow: { role: "flow" },
+        hosted: { restart: { waits: [], exhaustion: "hold" } },
+        room: { restart: { waits: [], exhaustion: "room" } },
+        step: {},
+      }[kind];
+      const reason = { _tag: "defect", class: "Bad" };
+      const decision =
+        kind === "service"
+          ? { local: { _tag: "stop", id, version: "v", restarts: 0, at: 1 } }
+          : kind === "hosted" || kind === "room"
+            ? { decision: { _tag: "stop", delivery: "q", restarts: 0, at: 1 } }
+            : {};
+      let now = empty;
+      const add = (fact: object) => {
+        const read = Option.getOrThrow(decode(fact));
+        expect(accepts(now, read, process), JSON.stringify(fact)).toBe(true);
+        now = advance(now, read);
+      };
+      const request = JSON.stringify([owner, "start"]);
+      add({ _tag: "starting", ...life, ...start, shutdown: 1, request });
+      // An earlier life, which a local runner lost without a word. A hosted job has no such life.
+      const lost = kind !== "hosted" && kind !== "room";
+      if (lost) add({ _tag: "started", ...life, pid: "p6" });
+      add({ _tag: "started", ...life, pid: "p7" });
+      add({ _tag: "exited", pid: "p7", down: true, reason, ...decision });
+      if (ended) add({ _tag: "ended", pid: "p7" });
+      const kept = kind !== "step";
+      expect(isHeld(now)).toBe(kept && ended);
+      // What the rule says, from the drawn list alone: the first good approval, unless a stop came before it.
+      const good = approvals.findIndex(
+        ({ failed, next, mine }) =>
+          mine && failed === "p7" && next !== "p7" && !(lost && next === "p6"),
+      );
+      const wins =
+        ended && kept && kind !== "room" && good >= 0 && good < stop ? approvals[good] : undefined;
+      for (const [index, { failed, next, request, mine }] of approvals.entries()) {
+        if (index === stop) add({ _tag: "stopping", process, id, operation: "stop" });
+        const approval = { id: mine ? id : crypto.randomUUID(), request, next };
+        add({ _tag: "owed", pid: failed, approval });
+      }
+      expect(now.approval?.next).toBe(wins?.next);
+      if (!wins) return;
+      for (const pid of ["p7", "p8", "p9"]) {
+        const fact = Option.getOrThrow(decode({ _tag: "started", ...life, pid }));
+        expect(accepts(now, fact, process), pid).toBe(pid === wins.next);
+      }
+      add({ _tag: "started", ...life, pid: wins.next });
+      expect(isHeld(now)).toBe(false);
+      // A stop that came after the approval still stands. The runner's one door reads it.
+      expect(now.stopping).toBe(stop < approvals.length ? "stop" : undefined);
+      if (now.stopping) return;
+      // The new life fails too. Its approval is spent, and so are the request and every pid that lived.
+      add({ _tag: "exited", pid: wins.next, down: true, reason, ...decision });
+      add({ _tag: "ended", pid: wins.next });
+      expect(isHeld(now)).toBe(true);
+      for (const used of ["p7", wins.next])
+        add({ _tag: "owed", pid: wins.next, approval: { id, request: "new", next: used } });
+      add({ _tag: "owed", pid: wins.next, approval: { id, request: wins.request, next: "p10" } });
+      expect(now.approval).toBeUndefined();
+    }),
+  check(300),
 );

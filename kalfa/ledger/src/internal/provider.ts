@@ -23,6 +23,7 @@ import {
   type Head,
   Ledger,
   type Page,
+  type Prefix,
   type ReadOptions,
   RemoteLedger,
   type Step,
@@ -465,7 +466,7 @@ const handle = (
   settings: Settings,
   keep: Keep,
   closed: string,
-): { readonly tx: Transaction; readonly close: () => void } => {
+): { readonly tx: Transaction; readonly prefix: Prefix; readonly close: () => void } => {
   let open = true;
   const size = Pages.pageSize(settings);
 
@@ -541,6 +542,11 @@ const handle = (
 
   return {
     tx,
+    prefix: (stream) => {
+      guard("prefix");
+
+      return draft.prefix(stream);
+    },
     close: () => {
       open = false;
     },
@@ -588,7 +594,6 @@ const enter = (
 
     return {
       ...handle(draft, settings, plain, "its admission's admit returned"),
-      prefix: draft.prefix,
       called: () => gate.calls() > before,
     };
   });
@@ -614,7 +619,7 @@ const run = <A>(
 ): Result.Result<Ran<A>, Refused | Died | AdmissionRefused | Admissions.Broke> => {
   // What an admission did to one of the step's appends: once set, the transaction fails with it, whatever the step then does.
   let marked: AdmissionRefused | Admissions.Broke | undefined = undefined;
-  let opened: { readonly tx: Transaction; readonly close: () => void } | undefined = undefined;
+  let opened: ReturnType<typeof handle> | undefined = undefined;
 
   // A step's append, with the admissions: a refusal is thrown out of `tx.append` as the refusal itself, and a broken admission as its defect.
   const admitting: Keep = (checked) => {
@@ -651,7 +656,7 @@ const run = <A>(
   );
 
   const before = draft.kept();
-  const ran = Result.try(() => step(opened.tx));
+  const ran = Result.try(() => step(opened.tx, opened.prefix));
 
   opened.close();
 

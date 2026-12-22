@@ -1,6 +1,4 @@
 // Z7, Z11, Z15 and Z16: the size limit on a real project file.
-import dns from "node:dns";
-import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
@@ -8,7 +6,6 @@ import { expect, it } from "@effect/vitest";
 import { Door } from "@kalfa/kernel";
 import { Process, Program } from "@kalfa/program";
 import { Arbitrary, ConfigProvider, Effect, FileSystem, Queue, Schema } from "effect";
-import { vi } from "vitest";
 
 import { SendDoor } from "./index.ts";
 import { dispatch, host, receiver } from "./MiniReceiver.ts";
@@ -19,6 +16,8 @@ import {
   fileOf,
   installation,
   isolated,
+  loopback,
+  scratch,
   seed,
   started,
   target,
@@ -143,23 +142,6 @@ it.live.prop(
   depth,
 );
 
-const scratch = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* fs.makeTempDirectoryScoped();
-  return yield* Effect.promise(() => realpath(path));
-});
-
-/** Sends `mini.local` to this machine. */
-const loopback = Effect.acquireRelease(
-  Effect.sync(() => {
-    const original = dns.lookup;
-    return vi.spyOn(dns, "lookup").mockImplementation((host, ...args) => {
-      if (host !== "mini.local" && host !== "127.0.0.1") throw new Error("unexpected network");
-      Reflect.apply(original, dns, ["127.0.0.1", ...args]);
-    });
-  }),
-  (spy) => Effect.sync(() => spy.mockRestore()),
-);
 /** Runs a law with a settings folder of its own. The default provider keeps the environment it first saw. */
 const withSettings = <A, E, R>(law: (home: string) => Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {

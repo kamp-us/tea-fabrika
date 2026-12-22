@@ -48,6 +48,10 @@ export interface Hooks {
     readonly save: (pid: Pid, reason: Defect, decision: LocalDecision) => Effect.Effect<void>;
     readonly resume: (pending: Extract<LocalDecision, { _tag: "restart" }>) => Effect.Effect<void>;
   };
+  /** The first life's pid, when a saved approval already names it. */
+  readonly next?: Pid;
+  /** The first life has no restart left until it gets past the step it runs again. */
+  readonly spent?: boolean;
   readonly name: string;
   /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
   readonly journal: string;

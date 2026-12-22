@@ -31,6 +31,7 @@ import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { JobQuery } from "./RoutingLedger.ts";
 import type { scriptStart } from "./Script.ts";
 import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
@@ -50,7 +51,7 @@ type Contract = Described & { readonly version: string };
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "followJobs" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -133,6 +134,27 @@ const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
 });
+/** A project process that a script needs and cannot count on: the start file has no line for it, or another process has its name. */
+export const Lacking = Schema.Struct({
+  name: Process.Name,
+  why: Schema.Literals(["no-line", "name-taken"]),
+});
+/** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
+export const lacks = ({ name, why }: typeof Lacking.Type, range: Range): Reply => ({
+  _tag: "refused",
+  fault: {
+    ...faultOf(
+      why,
+      range,
+      why === "no-line"
+        ? `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`
+        : `A different process holds @${name}.`,
+    ),
+    expected: name,
+  },
+});
+export const lackingOf = ({ code, expected }: Fault) =>
+  Schema.decodeUnknownOption(Lacking)({ name: expected, why: code });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
@@ -315,7 +337,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       const privateView = options.remote?.questions?.(pin.room);
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
-      const { membership, change, page } = posts;
+      const { membership, change, page, followJobs } = posts;
       const unread = posts.unread?.(pin);
       return {
         pin,
@@ -324,6 +346,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ? {
               inspect: (job?: string) =>
                 inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
+        ...(followJobs
+          ? {
+              followJobs: (query: Omit<JobQuery, "read">) =>
+                check(followJobs({ ...query, read: pin })),
             }
           : {}),
         ...(privateView
@@ -623,6 +651,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                 }
                 return undefined;
               };
+            }
+            // A role nobody fills is the project's process of that name, so the start file must have a line for it.
+            const roles = (script?.contract.uses ?? []).flatMap((use) =>
+              use.choice._tag !== "outstanding" ||
+              "need" in use ||
+              lent.some(({ role }) => role === use.role)
+                ? []
+                : [Process.Name.make(use.role)],
+            );
+            const lacking = roles.length ? yield* admission.rooms!.unsupplied(roles) : undefined;
+            if (lacking) {
+              yield* tree.check(read.room, "use");
+              return lacks(lacking, node.range);
             }
             message = {
               ...call,
