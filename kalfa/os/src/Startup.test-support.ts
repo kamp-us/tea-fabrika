@@ -14,7 +14,11 @@ import { ScriptHost } from "./Send.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { Tree } from "./Tree.ts";
+import type { ProgramVersion } from "./version.ts";
+import { installation as installed } from "./Versions.ts";
 import { rules } from "./Writers.ts";
+
+type Entry = NonNullable<StartupHost["Service"]["replacements"]>[number];
 
 export const contract = {
   role: "provider",
@@ -60,6 +64,8 @@ export const lab = Effect.fnUntraced(function* (
   retries = 0,
   mode = "",
   reverse = false,
+  /** Later builds of a service, installed beside the first, and the build the project names for the script's role. */
+  later: { readonly builds?: readonly Entry[]; readonly named?: typeof ProgramVersion.Type } = {},
 ) {
   const project = ProjectId.make("p" + n);
   const root = id();
@@ -198,17 +204,29 @@ export const lab = Effect.fnUntraced(function* (
         new Map(
           mode === "unmapped"
             ? []
-            : [
-                [
-                  "provider",
-                  {
-                    registration: provider.name,
-                    version: provider.version,
-                    room: selected.room,
-                    declaration: provider.declaration,
-                  },
+            : later.named
+              ? [
+                  [
+                    "provider",
+                    {
+                      registration: "/etc/config",
+                      version: later.named,
+                      room: "etc",
+                      declaration: config.declaration,
+                    },
+                  ],
+                ]
+              : [
+                  [
+                    "provider",
+                    {
+                      registration: provider.name,
+                      version: provider.version,
+                      room: selected.room,
+                      declaration: provider.declaration,
+                    },
+                  ],
                 ],
-              ],
         ),
       ).pipe(Effect.provideService(Tree, tree));
     const plan = yield* prepare(mode === "relay" ? "relay" : "sync_tickets");
@@ -255,7 +273,15 @@ export const lab = Effect.fnUntraced(function* (
         }
       : {}),
   });
-  const admission = rules([...installation.programs, flow]);
+  const builds = later.builds ?? [];
+  const all = [...installation.programs, ...builds.map((b) => b.program), flow];
+  const known = new Map([
+    ...installation.versions,
+    ...builds.map((b) => [b.program, b.version] as const),
+  ]);
+  const admission = builds.length
+    ? rules(all, undefined, installed(all, known).resolve)
+    : rules(all);
   const raw = yield* Layer.build(
     Memory.layer(defaults, admission.list).pipe(Layer.provide(admission.layer)),
   );
@@ -274,6 +300,7 @@ export const lab = Effect.fnUntraced(function* (
       [Other.key, other],
     ]),
     other: new Map([[flow, undefined]]),
+    replacements: builds,
     registry: Effect.fnUntraced(function* ({ runner, services, programs, versions, installation }) {
       state.opens++;
       const provided = yield* Layer.build(
