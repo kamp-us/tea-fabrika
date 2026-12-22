@@ -109,18 +109,20 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     for (const text of [...offer.details, offer.line])
       output.append(id, render({ project, room, id, at, senders, _tag: "question", text }), true);
   };
-  let selected: Offer | undefined;
+  // The binding belongs to the draft, including an undo of that draft.
+  // Its display and authority always come from the current offers.
+  const bind = (offer: Offer | undefined) => offer && { id: offer.id, line: offer.line };
+  let selected: ReturnType<typeof bind>;
   let cycling = false;
   let painted: Offer | undefined;
-  let withdrawn: string | undefined;
   const answer = () => {
     if (!offers.size) return;
     const line = answerLine(read(edit.text, "prompt"));
-    if (selected?.line === line) return selected;
+    if (selected?.line === line) return offers.get(selected.id);
     return [...offers.values()].find((offer) => offer.line === line);
   };
   const remove = Effect.fnUntraced(function* (offer: Offer) {
-    if (before?.question === offer.id) {
+    if (before?.binding?.id === offer.id) {
       before = undefined;
       list = false;
       openedAt = undefined;
@@ -135,12 +137,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       before = undefined;
       list = false;
       openedAt = undefined;
-      withdrawn = undefined;
       edit = (yield* change({ _tag: "clear" })).edit;
-    } else if (selected?.id === offer.id) {
-      // Keep the draft, but completing a partial edit cannot turn it into a fresh yes.
-      selected = undefined;
-      withdrawn = offer.line;
     }
   });
   const fits = (offer: Offer, rows: number) =>
@@ -153,7 +150,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const held = (menu: string) => {
     const rows = edit.rows - (menu && place !== "inline" ? 1 : 0);
     painted = undefined;
-    const offer = selected ?? offers.values().next().value;
+    const offer = selected ? offers.get(selected.id) : offers.values().next().value;
     if (!checked || !offer || rows < 2 || (menu && place === "over")) return [];
     if (!fits(offer, rows)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
     painted = offer;
@@ -190,7 +187,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const history = new Map<string, Spoken>();
   const speakers = new Map<string, Pick<Spoken, "senders" | "at">>();
   const { guess = "room", place = "below", open = "tab" } = options.preferences ?? {};
-  const snapshot = () => ({ edit, question: selected?.id });
+  const snapshot = () => ({ edit, binding: selected });
   let before: ReturnType<typeof snapshot> | undefined;
   let openedAt: number | undefined;
   let list = false;
@@ -216,7 +213,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     }
     if (Change.guards.escape(event) && before) {
       const old = before.edit;
-      selected = before.question ? offers.get(before.question) : undefined;
+      selected = before.binding;
       dismissed = true;
       before = undefined;
       openedAt = undefined;
@@ -302,7 +299,6 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       const source = sourceOf.get(id);
       if (source && !Equal.equals(offers.get(id), offer)) displayQuestion(source, offer);
       offers.set(id, offer);
-      if (selected?.id === id) selected = offer;
     }
   });
   const requests = yield* Queue.unbounded<{ version: number; direct: Map<string, Entry> }>();
@@ -566,7 +562,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               // Restore an answer only with its original, still authorized question.
               const original = event.entry.question;
               if (!original || offers.has(original)) {
-                selected = original ? offers.get(original) : undefined;
+                selected = original ? bind(offers.get(original)) : undefined;
                 edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
               }
             }
@@ -620,11 +616,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             !("offset" in edit.focus) &&
             (!edit.text || (cycling && selected))
           ) {
-            withdrawn = undefined;
             cycling = true;
             const items = [...offers.values()];
-            const index = selected ? items.indexOf(selected) : event.back ? items.length : -1;
-            selected = items[index + (event.back ? -1 : 1)];
+            const index = selected
+              ? items.findIndex((offer) => offer.id === selected?.id)
+              : event.back
+                ? items.length
+                : -1;
+            selected = bind(items[index + (event.back ? -1 : 1)]);
             input = { _tag: "restore", revision: edit.revision, text: selected?.line ?? "" };
             // Tab only fills an already visible line. Its optional follow-up
             // read must not keep the editor from processing the next key.
@@ -635,13 +634,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             selected = undefined;
             input = { _tag: "clear" };
           } else if (
-            event._tag === "enter" &&
-            withdrawn &&
-            withdrawn === answerLine(read(edit.text, "prompt"))
+            confirming &&
+            selected &&
+            !offers.has(selected.id) &&
+            selected.line === answerLine(read(edit.text, "prompt"))
           ) {
             input = { _tag: "clear" };
           } else if (event._tag === "enter" && offered && !Equal.equals(painted, offered)) {
-            selected = offered;
+            selected = bind(offered);
             before = undefined;
             openedAt = undefined;
             list = false;
@@ -657,13 +657,12 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           edit = frame.edit;
           if (!edit.text) {
             selected = undefined;
-            withdrawn = undefined;
           } else if (
             input._tag === "insert" ||
             input._tag === "backspace" ||
             input._tag === "replace"
           ) {
-            selected = answer() ?? selected;
+            selected = bind(answer()) ?? selected;
           }
           if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
