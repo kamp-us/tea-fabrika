@@ -81,6 +81,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     Object.keys(Program.Program).toSorted(),
     "Program has its declaration, callable, delivery and time names",
   ).toEqual([
+    "AskWait",
     "Clock",
     "DateTime",
     "DeliveryId",
@@ -92,9 +93,11 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "Metadata",
     "NonBlankString",
     "PositiveInt",
+    "Refused",
     "Schema",
     "Service",
     "Step",
+    "ask",
     "bind",
     "binding",
     "deliver",
@@ -108,6 +111,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "inspect",
     "make",
     "outputs",
+    "refusal",
     "retryWhile",
     "supervise",
   ]);

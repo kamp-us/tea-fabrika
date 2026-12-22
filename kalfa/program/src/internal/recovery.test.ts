@@ -1,14 +1,14 @@
-import type { FencedJournal } from "@demlik/tea/persistence";
 // The laws of what the engine writes around a step, each on a stand-in text journal in memory, so they run on every pull request. J7: a kept
 // answer is kept once. A step's answer and its confirmation are two writes of the engine under the run, so a life cut between them leaves an
 // answered step unconfirmed, and the next life runs its body again; the first answer stands, and the second run's writes are not folded on top
 // of it. J9: a typed error is reported at least once, even when the life stops right after the engine confirmed its step. U14: a step whose
 // answer was kept and whose confirmation was lost gets its tools' saved answers when it runs again.
+import type { FencedJournal } from "@demlik/tea/persistence";
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Deferred, Effect, Exit, Option, Schema, Stream } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Schema, Stream } from "effect";
 
 import { Process, Program } from "../index.ts";
-import { Ask, Add, book, desk, stopped } from "../laws/deferred.test-support.ts";
+import { Ask, Add, book, confirms, desk, losing, stopped } from "../laws/deferred.test-support.ts";
 import {
   after,
   before,
@@ -41,46 +41,6 @@ import {
 import { memoryText } from "./journal.ts";
 import { labelled } from "./Labelled.test-support.ts";
 import { logged } from "./machine.ts";
-
-/** The part of a line of the log this law reads: whether it confirms a delivery. */
-const Line = Schema.fromJsonString(
-  Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }),
-);
-
-const confirms = (text: string): boolean =>
-  Option.exists(Schema.decodeUnknownOption(Line)(text), (line) => line.record._tag === "confirmed");
-
-/** A text journal in memory that refuses, once, the append that carries the `nth` confirmation, and nothing else. */
-const losing = (nth: number): FencedJournal => {
-  const memory = memoryText();
-  let seen = 0;
-  let refused = false;
-
-  return {
-    read: (stream, after) => memory.read(stream, after),
-    fenced: true,
-    append: (stream, records) => memory.append(stream, records),
-    appendFenced: (stream, records, expected) => {
-      const counted = records.filter(confirms).length;
-
-      if (!refused && counted > 0 && seen + counted >= nth) {
-        refused = true;
-
-        return Promise.resolve({
-          _tag: "journal_io",
-          operation: "append",
-          message: "lost",
-          uncertain: false,
-        });
-      }
-
-      seen += counted;
-
-      return memory.appendFenced(stream, records, expected);
-    },
-    close: () => memory.close(),
-  };
-};
 
 // J7. Plant: admit the second life's answer under a fresh id, and (j) is red, step k's writes land twice. The engine owns the two writes, so
 // this law also shows an engine bump that changes them.

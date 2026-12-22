@@ -12,6 +12,7 @@ import {
   Deferred,
   Effect,
   Option,
+  Result,
   Schedule,
   Schema,
 } from "effect";
@@ -124,6 +125,30 @@ const Input = Schema.Struct({
 });
 export const secret = "body-sentinel";
 const target = nameOf("worker");
+/** A program that answers once, as the ticket programs do. It is told how its step ends. */
+export const asker = nameOf("asker");
+const Told = Schema.Struct({
+  how: Schema.Literals(["answer", "denied", "invalid", "unavailable", "other"]),
+  waited: Schema.optionalKey(Schema.Int),
+});
+const asks = Program.make("pack/look_up", {
+  args: {},
+  outputs: {},
+  startup: { actions: [] },
+  needs: [],
+  inputs: { ask: Told.annotate({ actions: [] }) },
+  events: { found: Schema.Struct({}).annotate({ final: true }) },
+});
+const askerProgram = Program.implement(asks, {
+  inputs: {
+    ask: ({ how, waited }) =>
+      Effect.gen(function* () {
+        if (how === "answer") return yield* Program.emit(asks, "found", {});
+        if (how === "other") return yield* Effect.fail(secret);
+        return yield* new Program.Refused({ reason: how, ...(waited ? { waited } : {}) });
+      }),
+  },
+});
 
 export const rig = Effect.fnUntraced(function* (
   draw: Draw,
@@ -150,7 +175,11 @@ export const rig = Effect.fnUntraced(function* (
   const relay = Program.make("relay").pipe(
     Program.inputs(Schema.String, (note) => Process.send(target, { act: "ok", note })),
   );
-  const f = yield* lab(draw, [worker, relay]);
+  const lookUp = Result.getOrThrow(
+    Program.bind({ declaration: asks, implementation: askerProgram }),
+  );
+  const programs = [worker, relay, lookUp];
+  const f = yield* lab(draw, programs);
   yield* f.add("public", f.room, f.name, "own");
   yield* f.setup(f.room);
   for (const relation of ["reader", "writer", "user"]) yield* f.grant(f.room, relation);
@@ -193,7 +222,7 @@ export const rig = Effect.fnUntraced(function* (
       runner,
       home,
       chain,
-      [worker, relay],
+      programs,
       id(),
       undefined,
       undefined,
@@ -212,18 +241,27 @@ export const rig = Effect.fnUntraced(function* (
       const all = yield* prompt.notices(yield* posts.open(f.path));
       return all.map(({ text }) => text).filter((text) => text.startsWith("Your input"));
     }).pipe(run);
-    return { posts, run, files, jobs, results, notices };
+    /** Every notice this reader gets, in full. */
+    const told = Effect.gen(function* () {
+      return yield* prompt.notices(yield* posts.open(f.path));
+    }).pipe(run);
+    return { posts, run, files, jobs, results, notices, told };
   });
   /** A send as another issuer. It can repeat a label that the main prompt already used. */
   const sender = Effect.fnUntraced(function* (chain: Chain, issuer = id()) {
     const { runner } = yield* f.connect(chain);
     const { sendDoor } = yield* f.bind(chain);
-    const p = commands(runner, home, chain, [worker, relay], issuer);
+    const p = commands(runner, home, chain, programs, issuer);
     return {
       issuer,
-      send: Effect.fnUntraced(function* (to: To, key: string, act = "ok") {
+      send: Effect.fnUntraced(function* (
+        to: To,
+        key: string,
+        act = "ok",
+        input: Schema.Json = { act, note: secret },
+      ) {
         const answer = yield* p
-          .submit(to, delivery(key), { act, note: secret })
+          .submit(to, delivery(key), input)
           .pipe(Effect.provideService(SendDoor, sendDoor));
         if (answer._tag !== "accepted") return yield* Effect.die(key + " was " + answer._tag);
         return answer;
@@ -252,7 +290,7 @@ export const rig = Effect.fnUntraced(function* (
     name = target,
     role: "flow" | "root" = "flow",
   ) {
-    const program = name === target ? worker : relay;
+    const program = name === target ? worker : name === asker ? lookUp : relay;
     const caller = { name: "root", pid: Process.Pid.make("root") };
     const { id: job } = started(
       yield* registry.start({ program, name, room, role }, { id: id(), caller, root: f.root }),

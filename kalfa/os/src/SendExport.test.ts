@@ -17,6 +17,7 @@ import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import {
   answer,
+  asker,
   type Chain,
   check,
   formats,
@@ -719,6 +720,54 @@ it.effect.prop(
         yield* Effect.flip(reader.files());
       }
       expect(step.text).toBe("Your input one was answered.");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: show the reason to every reader; leave the program's folder in its name; say that a refused step was answered.
+it.effect.prop(
+  "E29 only the sender reads why a step that answers once was refused, at the prompt and in their own export",
+  { ...draws, waited: Schema.Literals([0, 1_000, 60_000, 90_000, 120_000]) },
+  ({ waited, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const time = {
+        0: "",
+        1000: " for 1 second",
+        60000: " for 1 minute",
+        90000: " for 90 seconds",
+      };
+      const words = {
+        answer: "Your input answer was answered.",
+        other: refused("other"),
+        denied: "look_up was refused: you may not do this here.",
+        invalid: "look_up was refused: the project could not use the values it was given.",
+        unavailable:
+          "look_up gave up: the project's record could not be reached" +
+          ({ ...time, 120000: " for 2 minutes" } as const)[waited] +
+          ". Start it again later.",
+      };
+      const mine = yield* f.sender([f.guest]);
+      const reader = yield* f.reader([f.guest]);
+      const other = yield* f.reader([f.host]);
+      const expected: Item[] = [];
+      const others: unknown[] = [];
+      for (const [how, text] of Object.entries(words)) {
+        const to = yield* f.begin(f.room, asker);
+        const sent = yield* mine.send(to, how, "", {
+          _tag: "ask",
+          data: { how, ...(waited ? { waited } : {}) },
+        });
+        const row = yield* answer(f.ledger, to, "step_ok", sent.entry);
+        expected.push(f.place(text, sent, row));
+        yield* f.end(to, "normal");
+        others.push({ files: yield* other.files(), told: yield* other.told });
+      }
+      check(yield* reader.files(), expected);
+      const told = (yield* reader.told).map(({ text }) => text);
+      expect(told.filter((text) => /look_up|Your input/u.test(text))).toEqual(Object.values(words));
+      expect(JSON.stringify(others)).not.toMatch(/look_up|reached|refused/u);
+      expect(JSON.stringify(yield* reader.told)).not.toContain(secret);
     }).pipe(Effect.scoped),
   depth,
 );

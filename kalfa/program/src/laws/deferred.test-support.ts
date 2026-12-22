@@ -1,8 +1,9 @@
+import type { FencedJournal } from "@demlik/tea/persistence";
 import { expect, it } from "@effect/vitest";
-import { Cause, Exit, type Scope, Context, Deferred, Effect, Schema, Stream } from "effect";
+import { Cause, Exit, type Scope, Context, Deferred, Effect, Option, Schema, Stream } from "effect";
 
 import { Process, Program, State, Tool } from "../index.ts";
-import { logOf } from "../internal/journal.ts";
+import { logOf, memoryText } from "../internal/journal.ts";
 import { partsOf } from "../internal/parts.ts";
 import { bootLife } from "../internal/process.ts";
 import type { Opened } from "../Journal.ts";
@@ -211,6 +212,46 @@ export const stopped = (opened: Opened, tag: string, after: boolean) => {
       throw new Error("cut");
     },
   });
+};
+
+/** The part of a line of the log these laws read: whether it confirms a delivery. */
+const Line = Schema.fromJsonString(
+  Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }),
+);
+
+export const confirms = (text: string): boolean =>
+  Option.exists(Schema.decodeUnknownOption(Line)(text), (line) => line.record._tag === "confirmed");
+
+/** A text journal in memory that refuses, once, the append that carries the `nth` confirmation, and nothing else. */
+export const losing = (nth: number): FencedJournal => {
+  const memory = memoryText();
+  let seen = 0;
+  let refused = false;
+
+  return {
+    read: (stream, after) => memory.read(stream, after),
+    fenced: true,
+    append: (stream, records) => memory.append(stream, records),
+    appendFenced: (stream, records, expected) => {
+      const counted = records.filter(confirms).length;
+
+      if (!refused && counted > 0 && seen + counted >= nth) {
+        refused = true;
+
+        return Promise.resolve({
+          _tag: "journal_io",
+          operation: "append",
+          message: "lost",
+          uncertain: false,
+        });
+      }
+
+      seen += counted;
+
+      return memory.appendFenced(stream, records, expected);
+    },
+    close: () => memory.close(),
+  };
 };
 
 /** Run the same restart and cut laws on each journal. */
