@@ -12,7 +12,7 @@ import { version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
 import { laptop } from "./Project.test-support.ts";
 import { lab, line } from "./PromptBinding.test-support.ts";
-import { decisions, facts, setupOwner } from "./RoomFlow.test-support.ts";
+import { decisions, setupOwner } from "./RoomFlow.test-support.ts";
 import { roomHost } from "./RoomFlow.ts";
 import { wire } from "./Routing.test-support.ts";
 import { fingerprint } from "./RoutingLedger.ts";
@@ -91,16 +91,18 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
     return yield* host.admit(local, { ...request, message });
   });
 });
-const mail = Effect.fnUntraced(function* (f: Lab) {
+/** What the room holds: its mail and its answers. */
+const held = Effect.fnUntraced(function* (f: Lab) {
   const [first] = yield* f.run(f.p.find());
-  return first ? (yield* read(f.ledger, InboxLedger.streamOf(first.to.name))).length : 0;
+  const mail = yield* read(f.ledger, InboxLedger.streamOf(first!.to.name));
+  return [mail.length, (yield* read(f.ledger, "os/steps")).length];
 });
 const results = (f: Lab, n: number) =>
   Effect.map(decisions(f.ledger, n), (rows) =>
     rows.map((row) => (row as { result: { _tag: string; reason?: string } }).result),
   );
 
-// Plants: leave out the look for the program, its name, the reading of a choice, or the reading of every choice.
+// Plants: leave out the check, the look at the name or the choices of other programs, or take the first choice.
 it.effect.prop(
   "AD1 property: a start that the project cannot make is refused with nothing saved in the room, and the lines around it run, also after another open",
   drawn,
@@ -111,14 +113,18 @@ it.effect.prop(
       expect(yield* send()).toMatchObject({ _tag: "accepted" });
       expect(yield* results(f, 1)).toMatchObject([{ _tag: "started" }]);
       for (const [name, fault] of Object.entries(faults)) {
-        const before = [yield* mail(f), (yield* facts(f.ledger)).length];
+        const before = yield* held(f);
         expect(yield* send((start) => fault(start, { n, text })), name).toMatchObject({
           _tag: "refused",
           fault: { code: "invalid" },
         });
-        expect([yield* mail(f), (yield* facts(f.ledger)).length], name).toEqual(before);
+        expect(yield* held(f), name).toEqual(before);
       }
-      expect(yield* send()).toMatchObject({ _tag: "accepted" });
+      // A line may choose more programs than the one it starts.
+      const more = { registration: "/bin/" + text, room: "bin" };
+      expect(
+        yield* send((start) => ({ ...start, selections: [more, ...start.selections] })),
+      ).toMatchObject({ _tag: "accepted" });
       expect(yield* results(f, 2)).toMatchObject([{ _tag: "started" }, { _tag: "started" }]);
       yield* f.reopen();
       expect(yield* send()).toMatchObject({ _tag: "accepted" });
@@ -195,7 +201,8 @@ it.effect.prop(
       const [late, good] = [yield* ask(f.first, "late"), yield* ask(f.second, "good")];
       const after = yield* (yield* open(updated)).link();
       expect(yield* after.exchange(commit(late))).toEqual({ _tag: "refused", reason: "invalid" });
-      expect(yield* facts(f.ledger)).toEqual([]);
+      const room = InboxLedger.streamOf(late.to.name);
+      expect(yield* read(f.ledger, room)).toEqual([]);
       expect(yield* link.exchange(commit(good))).toMatchObject({ _tag: "accepted" });
       expect(yield* decisions(f.ledger, 1)).toMatchObject([{ result: { _tag: "started" } }]);
       expect(f.starts).toEqual([draw.id + 1]);
