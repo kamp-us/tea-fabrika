@@ -167,6 +167,21 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
   };
   return {
     read: (id: BuildId) => sql(() => Option.fromUndefinedOr(find(id)?.data)),
+    // A build's row and its history each say which commit it is of. One that cannot say may be of any.
+    ofCommit: (commit: CommitId) =>
+      sql(() =>
+        run(
+          `SELECT DISTINCT id FROM (SELECT id, evidence FROM builds UNION ALL SELECT id, evidence FROM changes)
+           WHERE CASE
+             WHEN NOT json_valid(evidence) THEN 1
+             WHEN json_extract(evidence, '$.request.build') IS NOT id THEN 1
+             WHEN json_type(evidence, '$.request.commit') IS NOT 'text' THEN 1
+             ELSE json_extract(evidence, '$.request.commit') = ? OR json_extract(evidence, '$.actual') IS ?
+           END
+           ORDER BY id`,
+          [commit, commit],
+        ).map((row) => readId(row["id"])),
+      ),
     start: (input: Request) =>
       write((at) => {
         const request = parseRequest(input);

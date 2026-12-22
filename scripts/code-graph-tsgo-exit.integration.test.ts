@@ -25,7 +25,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { tsgo_exports } from "@demlik/code-graph/dist/chunk-3EVT6XKY.js";
 import { isGone, TsgoServerExited } from "@demlik/code-graph/dist/tsgo-exit.js";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import fc from "fast-check";
 import { expect, it, onTestFinished } from "vitest";
 

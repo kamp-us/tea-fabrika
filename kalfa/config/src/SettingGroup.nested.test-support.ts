@@ -7,7 +7,7 @@
  * the group, and every value is made from where it sits, so the oracle names the file a value must have come from without
  * asking the code under test.
  */
-import { Recorder } from "@kampus/vitest";
+import { Recorder } from "@kalfa/quality/vitest";
 import {
   ConfigProvider,
   Effect,

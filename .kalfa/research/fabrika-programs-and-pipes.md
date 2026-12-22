@@ -5,7 +5,7 @@ summary: Every program a person can open in a Fabrika tile today, what each read
 # Fabrika's real programs and real pipes
 
 Read-only inventory, repo at `3b6b97bea` (main). Every claim cites a repo-relative path. "Today" means the frozen
-version (`programs/`, `packages/`, `apps/`); "next" means `next/` (see `AGENTS.md`, "Two versions").
+version (`programs/`, `packages/`, `apps/`); "next" means `next/` at that revision.
 
 **Headline:** every program a person can open in a tile and every pipe that runs is in **today's** version. `next/` has
 six programs, no shell (`fabsh` is not built), and no pipes: its programs declare `outputs: {}` except checklist's

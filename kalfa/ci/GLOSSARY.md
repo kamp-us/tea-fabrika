@@ -136,6 +136,11 @@ What runs builds for one repository: it finds or starts a build by its build id,
 repositories never share one.
 _Avoid_: runner, provider, backend, CI vendor
 
+**Unrecorded build**:
+A host build of a commit that no fact on CI's record names. CI never says a commit is unchecked while the host holds
+one.
+_Avoid_: orphan, stray (a build whose asker is gone), lost build, foreign build
+
 **CI's branch**:
 The branch the GitHub host makes at a build's commit so GitHub starts the build, named from the build id and deleted
 after the build ends.

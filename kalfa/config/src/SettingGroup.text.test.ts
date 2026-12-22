@@ -14,7 +14,7 @@
 // The version pattern cannot say Effect's last rule, a number no larger than the largest safe integer: X1b pins that
 // one gap.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { ConfigProvider, Effect, Layer, Match, Option, Schema } from "effect";
 
 import {

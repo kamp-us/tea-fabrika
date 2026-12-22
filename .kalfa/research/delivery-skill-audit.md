@@ -165,7 +165,7 @@ judgment. Those pieces alone cannot demonstrate a working end-to-end plan.
 
 I searched tracked files outside Markdown for `merge-ready`, `send plan`, `send build`, `ask owner`, `Plant:`,
 `Product lines expected`, `## Generators` and `Departures: none`. I found test comments and
-[the older version's distinct verdict syntax](../../frozen/packages/pipeline/src/verdict.test.ts), no current
+[the older version's distinct verdict syntax](https://github.com/kamp-us/tea-fabrika/blob/996c7f9449aeda07c080b0a077be8238ee0c3867/frozen/packages/pipeline/src/verdict.test.ts), no current
 automatic decision reading those literal formats. The [tracker](../issue-tracker.md#plans-and-reviews) still names
 `answer: send plan` and the reviewer reads commit bodies. Retain those handoffs. Shorten repeated templates before
 removing any information a reader uses.
