@@ -1,10 +1,8 @@
 import { Cause, Effect, Exit, Option, Schema, SchemaAST, Tracer } from "effect";
 
-import { Guard } from "./guard.ts";
 import type { Requested } from "./machine.ts";
 import type { Parts } from "./parts.ts";
 import type { Key } from "./tool.ts";
-import { isUnavailable, retryDelay } from "./waiting.ts";
 
 export const TokenId = Schema.String.check(Schema.isUUID(4)).pipe(
   Schema.brand("@kalfa/program/TokenId"),
@@ -137,33 +135,14 @@ export const prepare = Effect.fnUntraced(function* (
   return attempt(program, tool, request, params);
 });
 
-/** Before each new ask a host's guard waits out a pause, then says whether the sender may still use the job. */
-const mayRetry = (guard: Guard, source: Requested["source"]) =>
-  source === undefined ? Effect.succeed(false) : guard.retry(source);
-
-/**
- * A returned hand-off either leaves work outstanding or supplies a listed failure in its wire form. While its provider is away
- * no hand-off was made, so it asks again with the same key and token, unless the tool lists that failure as an answer.
- */
+/** A returned hand-off either leaves work outstanding or supplies a listed failure in its wire form. */
 const attempt = Effect.fnUntraced(function* (
   program: string,
   tool: Definition,
   request: Requested,
   params: unknown,
 ) {
-  const listed = Schema.is(tool.error);
-  const guard = yield* Guard;
-  let first = true;
-  const ask = Effect.suspend(() => {
-    const check = first || !guard ? Effect.succeed(true) : mayRetry(guard, request.source);
-    first = false;
-    // A sender who lost access gets no more calls. The hand-off stays outstanding, as one a later life may not send again.
-    return Effect.flatMap(check, (allowed) =>
-      allowed ? tool.execute(params, request.key, request.token) : Effect.void,
-    );
-  });
-  const exit = yield* ask.pipe(
-    Effect.retry({ while: (e) => isUnavailable(e) && !listed(e), schedule: retryDelay }),
+  const exit = yield* Effect.suspend(() => tool.execute(params, request.key, request.token)).pipe(
     Effect.withSpan(tool.name, {
       ...(request.link === undefined ? {} : { parent: Tracer.externalSpan(request.link) }),
       attributes: {
@@ -180,7 +159,7 @@ const attempt = Effect.fnUntraced(function* (
     return yield* Effect.orDie(Effect.failCause(exit.cause));
   }
   const error = Cause.findErrorOption(exit.cause);
-  if (Option.isNone(error) || !listed(error.value)) return undefined;
+  if (Option.isNone(error) || !Schema.is(tool.error)(error.value)) return undefined;
   return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(tool.error))(error.value).pipe(
     Effect.orDie,
   );

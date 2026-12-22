@@ -22,6 +22,7 @@ import { TestClock } from "effect/testing";
 import { inputs, slots, world } from "./Bindings.test-support.ts";
 import { BindingSettings, type Borrowed, childName, resolve, sliceFor } from "./Bindings.ts";
 import { Script } from "./index.ts";
+import { version } from "./Pack.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { ProgramVersion } from "./version.ts";
@@ -119,7 +120,7 @@ it.effect.prop(
         yield* f.child(name);
         const read = yield* f.ledger.transaction((tx) => ProcessLedger.registration(tx, name));
         const args = Result.getOrThrow(read).holder?.args as { borrowed: unknown };
-        expect(args.borrowed).toEqual([{ _tag: "process", role: "changes", to: svc }]);
+        expect(args.borrowed).toEqual([{ ...svc, role: "changes" }]);
       }
     }).pipe(Effect.scoped),
   depth,
@@ -311,7 +312,7 @@ it.effect.prop(
         ProcessLedger.registration(tx, job.step(slots[leaf])),
       );
       const args = Result.getOrThrow(read).holder?.args as { borrowed: unknown };
-      expect(args.borrowed).toEqual([{ _tag: "process", role: "changes", to: svc }]);
+      expect(args.borrowed).toEqual([{ ...svc, role: "changes" }]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -512,17 +513,41 @@ it.effect.prop(
 
 // O34. Plant: read a launch's borrowed list only in the shape this build writes, and the job never opens.
 it.effect.prop(
-  "O34 property: a launch saved before roles had their own entries opens again, and its one entry is the process its role chose, named by its role or by its own name",
+  "O34 property: a launch saved before a step could be an entry opens again, and its entry is the process its role chose",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* world(draw);
       const svc = yield* f.start(draw.order ? "svc" : "changes");
-      const job = yield* f.launchSaved([draw.order ? { ...svc, role: "changes" } : svc]);
+      const job = yield* f.launchSaved([{ ...svc, role: "changes" }]);
       yield* job.submit({ _tag: inputs.i1, data: { n: draw.word } });
       expect(yield* Effect.raceFirst(f.called(1), f.released(f.job))).toEqual([
         { to: svc.name, id: svc.id, n: draw.word },
       ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// O37. Plant: take the saved process as ready when nothing says what its version serves, and the call goes out.
+it.effect.prop(
+  "O37 property: a saved process whose version the host does not know is not taken as ready: the job waits and calls once the host knows that it serves",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const recheck = Duration.minutes(1);
+      const f = yield* world(draw, { recheck });
+      const svc = yield* f.start("svc");
+      const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+      yield* settled(f, job);
+      f.unknown.add(version(7));
+      yield* job.submit({ _tag: inputs[draw.order ? "i1" : "i2"], data: { n: 1 } });
+      expect(yield* Effect.raceFirst(Effect.as(f.blocked(job.to, 1), "waits"), f.called(1))).toBe(
+        "waits",
+      );
+      expect(f.calls).toEqual([]);
+      f.unknown.clear();
+      yield* TestClock.adjust(recheck);
+      expect(yield* f.called(1)).toEqual([{ to: "svc", id: svc.id, n: 1 }]);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -262,8 +262,12 @@ export const world = Effect.fnUntraced(function* (
   const shapes = new Map<string, Shape>(
     scriptsIn(plan).map((item) => [item.registration, item.shape]),
   );
+  /** The versions this host knows nothing about. */
+  const unknown = new Set<string>();
   const declarations = (program: string, at: string) =>
-    known.find(([name, , version]) => name === program && version === at)?.[1];
+    unknown.has(at)
+      ? undefined
+      : known.find(([name, , version]) => name === program && version === at)?.[1];
   /** How many times a leaf's call looked for its provider. */
   let looks = 0;
   const services = capabilities(
@@ -538,6 +542,7 @@ export const world = Effect.fnUntraced(function* (
     ...f,
     plan,
     declarations,
+    unknown,
     calls,
     called,
     looks: () => looks,

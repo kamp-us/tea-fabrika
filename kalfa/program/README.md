@@ -82,11 +82,6 @@ the same request safely. Keep the original delivery id. The interruptible wait u
 backoff with jitter. It ends when the provider returns a definitive answer. Pending replies use
 none of the supervisor's restarts. A stopped process recovers its unfinished step from the Journal.
 
-A provider's `call` can also fail with `BindingUnavailable` when its host finds no provider for the role now. No call was
-made then, so `retryWhile` waits and asks again, on the same schedule. The wait has no limit of its own, and the process
-reads no other message during it. A deferred tool waits the same way before it hands its work off, with the same key and
-token, unless its `error` schema lists that failure. Then the program gets it as the answer at once.
-
 ## Install
 
 ```sh
