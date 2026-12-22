@@ -11,7 +11,7 @@ import * as Author from "./Author.ts";
 import * as Check from "./Check.ts";
 import { accountId, between, SEED } from "./CodeHost.test-support.ts";
 import { HostAccount } from "./HostAccount.ts";
-import { type Facts, type Missing, missing, Need, type RefRule } from "./RefRule.ts";
+import { type Facts, type Missing, missing, Need, type RefRule, Terms } from "./RefRule.ts";
 import * as Review from "./Review.ts";
 
 const RUNS = { arbitrary: { runs: 200, seed: SEED } };
@@ -545,12 +545,18 @@ const NEVER = [
 ];
 
 const starts = pick([".github", "docs", "**", "*", "{docs,.github}", "src/**", "C:"]);
-const decodes = (pattern: string) =>
-  Result.isSuccess(Schema.decodeUnknownResult(Need)({ ...fromAda(), paths: [pattern] }));
+const decodes = {
+  "a need": (pattern: string) =>
+    Result.isSuccess(Schema.decodeUnknownResult(Need)({ ...fromAda(), paths: [pattern] })),
+  "a CI list": (pattern: string) =>
+    Result.isSuccess(
+      Schema.decodeUnknownResult(Terms)({ rule: { checks: [], needs: [] }, ci: [...CI, pattern] }),
+    ),
+};
 
-// R5. Plant: accept every text that is not empty; refuse a leading `/` or `!`.
+// R5. Plant: accept every text that is not empty; refuse a leading `/` or `!`; take any text on the CI list of an ask's terms.
 it.prop(
-  "R5 a need whose pattern can match no path is refused as it is decoded: one that ends in `/` or `/.`, or steps up with `..`; one that can match some path is taken and matches it",
+  "R5 a pattern that ends in `/` or `/.`, is `.`, or has a `..` part and no braces matches no path, and is refused as it is decoded, in a need and on the CI list of an ask's terms; one that can match some path is taken in both and matches it",
   { start: starts, segments: Arbitrary.array(segment, { minLength: 1, maxLength: 3 }) },
   ({ start, segments }) => {
     const name = segments.map((each) => each.name).join("/");
@@ -562,13 +568,18 @@ it.prop(
         }),
       ).length > 0;
 
-    expect(decodes(start), start).toBe(true);
+    const isTaken = (pattern: string, taken: boolean) => {
+      for (const [place, decode] of Object.entries(decodes)) {
+        expect(decode(pattern), `${pattern} in ${place}`).toBe(taken);
+      }
+    };
+    isTaken(start, true);
 
     for (const never of NEVER) {
       const pattern = never(start);
       // A brace may hold the step up in one of its parts alone, so only the endings are refused there.
       const isRefused = !(start.includes("{") && pattern.includes(".."));
-      expect(decodes(pattern), pattern).toBe(!isRefused);
+      isTaken(pattern, !isRefused);
 
       for (const path of [name, `docs/${name}`, `.github/${name}`, "docs", "a.md", "docs/a.md"]) {
         expect(isTouched(pattern, path), `${pattern} matches no ${path}`).toBe(false);
@@ -583,7 +594,7 @@ it.prop(
       ["docs/..a", "docs/..a"],
       ["docs/a.", "docs/a."],
     ] as const) {
-      expect(decodes(pattern), pattern).toBe(true);
+      isTaken(pattern, true);
       expect(isTouched(pattern, path), `${pattern} matches ${path}`).toBe(true);
     }
   },
