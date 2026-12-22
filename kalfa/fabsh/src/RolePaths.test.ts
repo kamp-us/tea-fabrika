@@ -489,3 +489,60 @@ sink as s
   expect(total(host("chosen as c\nreader with { a: @c } as r"))).toEqual(known(5));
   expect(total(host("chosen as c\nreader with { a: @x } as r", "use @x\n"))).toEqual(known(10));
 });
+it("joint a fix is followed through the process `with` chose, and shown only if that one can answer in time", () => {
+  const both = Program.make("both", {
+    ...blank,
+    events: {
+      ...blank.events,
+      closed: Schema.Struct({ commit: Schema.String }).annotate({ final: true }),
+    },
+  });
+  const actors = (...names: string[]) => new Map(names.map((name) => [name, pick(both)]));
+  // The reply passes this script's own step, then waits at whichever process `b` is.
+  const child = nested({
+    ...script(
+      "child",
+      `from . use worker
+use @a
+use @b
+inputs go w.edit
+outputs done { commit }
+worker as w
+@w: edited -> @b.edit { notes: commit }
+@a: edited -> x
+@b: edited -> told
+@b: closed -> told
+@b: closed -> done!`,
+      [pick(worker)],
+    ),
+    actors: actors("a", "b"),
+  });
+  // `told` gets through once the cap is spent, and `x` fills it again. One process that is both `a` and `b` says `x` first
+  // whenever it is edited, so only its close gets through, and that ends the child the fix came by.
+  const call = (steps: string, a: string, b: string) => `from . use child, both, sink
+${steps}
+child with { a: @${a}, b: @${b} } as c
+sink as s
+@c: done -> seen
+@c: x -> @s.edit { notes: commit }
+@c: told -> @s.edit { notes: commit } max 1 per @c: x then -> pushed
+${["x", "y"].map((step) => `@${step}: edited -> seen\n@${step}: closed -> seen`).join("\n")}`;
+  const choices = [child, pick(both), pick(sink)];
+  const notShown = "The check could not show that this fix reaches its promised result.";
+  const owned = (b: string) =>
+    inspectScript(script("start", call("inputs fix c.go\nboth as x\nboth as y", "x", b), choices));
+  success(owned("y"));
+  expect(refusal(owned("x"))).toMatchObject({ code: "fix", explanation: notShown });
+  // The same two processes, named only when it starts.
+  const open = success(
+    inspectScript({
+      ...script("start", call("use @x\nuse @y\ninputs fix c.go", "x", "y"), choices),
+      actors: actors("x", "y"),
+    }),
+  );
+  success(checkPaths(open.paths, { bindings: pair(false) }));
+  expect(refusal(checkPaths(open.paths, { bindings: pair(true) }))).toMatchObject({
+    code: "fix",
+    explanation: notShown,
+  });
+});
