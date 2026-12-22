@@ -114,8 +114,8 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* lab(draw);
       for (const action of actions) {
+        const f = yield* lab(draw);
         const { to, fact } = yield* f.fake(nameOf("dead" + action));
         const stream = "processes/" + to.name;
         const pid = Schema.decodeUnknownSync(Schema.Struct({ pid: Process.Pid }))(
@@ -146,6 +146,7 @@ it.effect.prop(
         expect(end.at(-1)?.type).toBe("released");
         expect((yield* Effect.result(retry()))._tag).toBe("Failure");
         expect((yield* Effect.result(owed))._tag).toBe("Failure");
+        expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ended");
         yield* f.fake(to.name);
         expect((yield* Effect.result(retry()))._tag).toBe("Failure");
         expect((yield* Effect.result(owed))._tag).toBe("Failure");
