@@ -164,7 +164,7 @@ it.effect.prop(
       // The names come from the code, so the law first shows that it found the ones it is about.
       expect(streams).toEqual(expect.arrayContaining(["os/connections", "os/sends", "os/steps"]));
       expect([...named]).toEqual(expect.arrayContaining(open));
-      const rule = "@kalfa/program/view/InboxAdmission";
+      const rule = "@kalfa/program/view/WriterAdmission";
       for (const name of [...streams, "os/new" + draw.id])
         for (const stream of [name, `${name}/a${draw.name}`]) {
           const key = EntryId.make(stream.replaceAll("/", ":"));
