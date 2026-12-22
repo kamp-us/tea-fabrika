@@ -796,6 +796,9 @@ export function commands(
   });
   // A deferred use can wake without a Step. Recover the original receipt by
   // registration and inbox entry, never by the current command caller or name.
+  // `invalid`: the message is not the stored one, or the saved sender, place or project
+  // does not match. Trying it again cannot help. `unavailable`: the Ledger failed, or its
+  // entries are missing, malformed or do not match the receipt.
   const bind = Effect.fnUntraced(
     function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
       const recipient = yield* ProcessLedger.Recipient;
@@ -824,7 +827,9 @@ export function commands(
         { id, metadata: source.metadata },
         input,
         computer,
-      ).pipe(Effect.mapError(unavailable));
+      ).pipe(
+        Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
+      );
       const door = SendDoor.bound(project, home, chain);
       const { to } = source.route;
       yield* ledger
