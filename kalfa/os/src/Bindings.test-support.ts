@@ -38,7 +38,7 @@ import { command, request } from "./Pause.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 
-const blank = {
+export const blank = {
   args: {},
   inputs: {},
   outputs: {},
@@ -55,6 +55,8 @@ const watch = {
   answer: Schema.Int,
   events: {},
 } as const;
+/** The operation `changes` needs, for a test's own provider. */
+export const served = [watch];
 class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "bindings-test/watch",
 ) {}
@@ -96,12 +98,12 @@ interface Options {
   readonly retry?: Duration.Duration;
   /**
    * Scripts to install in place of `outer` and `inner`, and the one to launch. `actors` names the program behind each role a
-   * script uses itself: the pack's own listener, or the project's.
+   * script uses itself: the pack's own listener, the project's, an older version of it, or one of the extra programs by its place.
    */
   readonly scripts?: {
     readonly root: string;
     readonly files: Readonly<Record<string, string>>;
-    readonly actors?: Readonly<Record<string, "step" | "project">>;
+    readonly actors?: Readonly<Record<string, "step" | "project" | "older" | number>>;
   };
   /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
   readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
@@ -114,6 +116,8 @@ interface Options {
   /** More programs to install, and the services they need. */
   readonly extra?: {
     readonly programs: ReadonlyArray<Program.Any>;
+    /** Their names and declarations, for the ones a role or a replacement check reads. */
+    readonly declared?: ReadonlyArray<readonly [string, Program.Declaration]>;
     readonly services: Context.Context<never>;
   };
 }
@@ -225,17 +229,25 @@ export const world = Effect.fnUntraced(function* (
   const providers = {
     step: { registration: step.name, version: step.version, room, declaration: step.declaration },
     project: { registration: "svc-listener", version: version(7), room, declaration: serving },
+    older: { registration: "svc-listener", version: version(6), room, declaration: serving },
   };
   const actors: ScriptFile["actors"] = new Map(
-    Object.entries(named).map(([role, kind]) => [role, providers[kind]]),
+    Object.entries(named).map(([role, kind]) => {
+      if (typeof kind === "string") return [role, providers[kind]];
+      const [registration, declaration] = options.extra!.declared![kind]!;
+      return [role, { registration, version: version(9 + kind), room, declaration }];
+    }),
   );
   const plan = yield* Script.prepare(pack, root, top, actors).pipe(
     Effect.provideService(Tree, tree),
   );
-  const known = new Map<string, readonly [Program.Declaration, string]>([
-    ["svc-listener", [serving, version(7)]],
-    ["svc-other", [idle, version(8)]],
-  ]);
+  const known: ReadonlyArray<readonly [string, Program.Declaration, string]> = [
+    ["svc-listener", serving, version(7)],
+    ["svc-other", idle, version(8)],
+    ...(options.extra?.declared ?? []).map(
+      ([name, declaration], i) => [name, declaration, version(9 + i)] as const,
+    ),
+  ];
   const extra = options.extra?.programs ?? [];
   const programs = [...plan.programs, servingProgram, idleProgram, ...extra];
   const versions = new Map([
@@ -262,10 +274,8 @@ export const world = Effect.fnUntraced(function* (
   const shapes = new Map<string, Shape>(
     scriptsIn(plan).map((item) => [item.registration, item.shape]),
   );
-  const declarations = (program: string, at: string) => {
-    const found = known.get(program);
-    return found && found[1] === at ? found[0] : undefined;
-  };
+  const declarations = (program: string, at: string) =>
+    known.find(([name, , version]) => name === program && version === at)?.[1];
   const services = capabilities(
     {
       ledger,
@@ -362,13 +372,18 @@ export const world = Effect.fnUntraced(function* (
     registry = yield* open.pipe(Scope.provide(scope));
   });
   let count = 0;
-  /** Start a project process under a name, serving `changes` or not. */
-  const start = Effect.fnUntraced(function* (name: string, serves = true, at = room) {
+  /** Start a project process under a name: serving `changes`, not serving it, or an extra program. */
+  const start = Effect.fnUntraced(function* (
+    name: string,
+    serves: boolean | Program.Any = true,
+    at = room,
+  ) {
+    const program = typeof serves !== "boolean" ? serves : serves ? servingProgram : idleProgram;
     const child = {
       name: Process.Name.make(name),
       room: at,
-      program: serves ? servingProgram : idleProgram,
-      version: serves ? version(7) : version(8),
+      program,
+      version: versions.get(program)!,
     };
     const answer = started(
       yield* registry.start(child, { ...installed.call, id: name + "-" + count++ }),

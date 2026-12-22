@@ -500,24 +500,32 @@ it.prop(
   ({ draws, clash }) => {
     const { script, expected } = build(cursor(draws), 1, "job");
     const inspected = success(inspectScript(script));
-    const open = expected.filter((u) => u.choice._tag === "outstanding");
+    const left = expected.filter((u) => u.choice._tag === "outstanding");
     expect(new Set(inspected.declaration.needs.map((n) => n.contract.role))).toEqual(
       new Set(
-        open.flatMap((u) => (u.requirement._tag === "operation" ? [u.requirement.role] : [])),
+        left.flatMap((u) => (u.requirement._tag === "operation" ? [u.requirement.role] : [])),
       ),
     );
     expect(new Set(inspected.actors.keys())).toEqual(
-      new Set(open.flatMap((u) => (u.requirement._tag === "actor" ? [u.role] : []))),
+      new Set(left.flatMap((u) => (u.requirement._tag === "actor" ? [u.role] : []))),
     );
-    // A child script's own actor, renamed to this script's role that names another program.
-    const child = file("child", "use @changes", new Map(), host(clash ? "other" : "listener"));
-    const caller = file(
-      "caller",
-      "from . use child\nuse @alt\nchild with { changes: @alt } as job",
-      new Map([["child", nested(child)]]),
+    // A child script's own actor that names another program than this script's role of the same name.
+    const child = (role: string) =>
+      new Map([
+        [
+          "child",
+          nested(file("child", "use @" + role, new Map(), host(clash ? "other" : "listener"))),
+        ],
+      ]);
+    const open = inspectScript(
+      file("caller", "from . use child\nuse @alt\nchild as job", child("alt")),
     );
-    if (clash) refusal(inspectScript(caller));
-    else expect(success(inspectScript(caller)).actors.has("alt")).toBe(true);
+    if (clash) refusal(open);
+    else expect(success(open).actors.has("alt")).toBe(true);
+    // An explicit binding decides: the role is this script's own, whatever program the child's project named.
+    const bound = "from . use child\nuse @alt\nchild with { changes: @alt } as job";
+    const chosen = success(inspectScript(file("caller", bound, child("changes"))));
+    expect(chosen.actors.get("alt")!.registration).toBe(folder + "/listener");
   },
   checks,
 );
@@ -569,6 +577,173 @@ it.prop(
       new Map([["changes", select("listener", leaves.listener, String(version))]]),
     ])
       expect(Result.isFailure(caller(actors))).toBe(true);
+  },
+  checks,
+);
+
+/** A program that serves `changes` from a caller's own step, and one that serves nothing. */
+const sandbox = select("local_listener", Program.make("local_listener", leaves.other), "9");
+const request = { args: { request: Schema.Int } };
+/** The decision's `watch_request`: a TypeScript program with the need, or a script that also says `use @changes`. */
+const requests = {
+  native: select(
+    "watch_request",
+    Program.make("watch_request", { ...blank, ...request, needs: leaves.push.needs }),
+  ),
+  script: nested(
+    file(
+      "watch_request",
+      "use @changes\nfrom . use watch\nargs --request\nwatch --request $request as w",
+      new Map([
+        [
+          "watch",
+          select(
+            "watch",
+            Program.make("watch", { ...blank, ...request, needs: leaves.push.needs }),
+          ),
+        ],
+      ]),
+    ),
+  ),
+};
+const Callee = Arbitrary.schema(Schema.Literals(["native", "script"]));
+const chosenOf = (script: ScriptFile, step: string) =>
+  rows(script).filter((u) => u.path[0]?.step === step);
+
+// W10. Plant: compare the step with the program the project's `changes` names, and the script half is red.
+it.prop(
+  "W10 the decision's example: a step of another program supplies @changes to one call of a script or a TypeScript program, and the other call keeps the project's",
+  { callee: Callee },
+  ({ callee }) => {
+    const source = `from . use local_listener, watch_request
+local_listener as sandbox
+watch_request --request 41 with { changes: @sandbox } as trial
+watch_request --request 42 as normal`;
+    const programs = new Map([
+      ["local_listener", sandbox],
+      ["watch_request", requests[callee]],
+    ]);
+    const script = file("caller", source, programs);
+    const trial = chosenOf(script, "trial");
+    expect(trial).toHaveLength(callee === "script" ? 2 : 1);
+    for (const use of trial) {
+      expect(use.choice).toEqual({ _tag: "step", at: [], step: "sandbox" });
+      if (use.requirement._tag === "actor")
+        expect(use.requirement).toEqual({
+          _tag: "actor",
+          role: "changes",
+          program: sandbox.registration,
+          version: "9",
+        });
+    }
+    for (const use of chosenOf(script, "normal")) {
+      expect({ role: use.role, choice: use.choice._tag }).toEqual({
+        role: "changes",
+        choice: "outstanding",
+      });
+      if (use.requirement._tag === "actor")
+        expect(use.requirement.program).toBe(folder + "/listener");
+    }
+  },
+  checks,
+);
+
+const Github = Arbitrary.schema(Schema.Literals(["same", "newer", "other"]));
+
+// W11. Plant: keep the callee's own program when a role is bound to the caller's, and it cannot name two programs.
+it.prop(
+  "W11 the decision's example: a project's @github supplies @changes to one call through the caller's own use, whatever program and version it is",
+  { callee: Callee, github: Github },
+  ({ callee, github }) => {
+    const supplied = {
+      same: leaf("listener"),
+      newer: select("listener", leaves.listener, "2"),
+      other: leaf("other"),
+    }[github];
+    const source = `from . use watch_request
+use @github
+watch_request --request 41 with { changes: @github } as trial
+watch_request --request 42 as normal`;
+    const script = file(
+      "caller",
+      source,
+      new Map([["watch_request", requests[callee]]]),
+      new Map([...host(), ["github", supplied]]),
+    );
+    for (const use of chosenOf(script, "trial")) {
+      expect({ role: use.role, choice: use.choice }).toEqual({
+        role: "github",
+        choice: { _tag: "outstanding" },
+      });
+      if (use.requirement._tag === "actor")
+        expect(use.requirement).toEqual({
+          _tag: "actor",
+          role: "changes",
+          program: supplied.registration,
+          version: supplied.version,
+        });
+    }
+    expect(success(inspectScript(script)).actors.get("github")).toEqual(supplied);
+  },
+  checks,
+);
+
+it.prop(
+  "W12 sibling calls bound to two different programs keep one each",
+  { callee: Callee },
+  ({ callee }) => {
+    const source = `from . use local_listener, listener, watch_request
+local_listener as near
+listener as far
+watch_request --request 1 with { changes: @near } as one
+watch_request --request 2 with { changes: @far } as two`;
+    const script = file(
+      "caller",
+      source,
+      new Map([
+        ["local_listener", sandbox],
+        ["listener", leaf("listener")],
+        ["watch_request", requests[callee]],
+      ]),
+    );
+    for (const [step, chosen] of [
+      ["one", "near"],
+      ["two", "far"],
+    ] as const)
+      for (const use of chosenOf(script, step))
+        expect(use.choice).toEqual({ _tag: "step", at: [], step: chosen });
+  },
+  checks,
+);
+
+// W13. Plant: skip the operation uses of a role whose program the binding decided, and a wrong provider passes.
+it.prop(
+  "W13 a chosen program that does not serve an operation under the role is refused, from a step or from the caller's own use, though the project's program would serve it",
+  { callee: Callee, draw: Broken, from: Arbitrary.schema(Schema.Literals(["step", "use"])) },
+  ({ callee, draw, from }) => {
+    const broken = select("broken", offBy(draw.off));
+    const source =
+      from === "step"
+        ? "from . use watch_request, broken\nbroken as bad\nwatch_request --request 1 with { changes: @bad }"
+        : "from . use watch_request\nuse @bad\nwatch_request --request 1 with { changes: @bad }";
+    const fault = refusal(
+      inspectScript(
+        file(
+          "caller",
+          source,
+          new Map([
+            ["watch_request", requests[callee]],
+            ["broken", broken],
+          ]),
+          new Map([...host(), ["bad", broken]]),
+        ),
+      ),
+    );
+    expect({ code: fault.code, expected: fault.expected }).toEqual({
+      code: "binding",
+      expected: draw.off,
+    });
+    expect(at(source, fault.range)).toBe("bad");
   },
   checks,
 );
