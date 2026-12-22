@@ -21,6 +21,8 @@ export const Row = Schema.TaggedUnion({
   },
   refusal: { ...fields, reader: name },
   mention: { ...fields, reader: name },
+  /** Where the reader's own waiting launch stands. */
+  request: { ...fields, reader: name },
   pending: { ...scope, reader: name },
   removed: scope,
 });

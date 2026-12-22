@@ -69,6 +69,7 @@ export const writer = (
       stream,
     ) &&
     stream !== "os/pauses" &&
+    stream !== "os/waiting" &&
     stream !== "os/refusals" &&
     stream !== "os/handoffs" &&
     stream !== "os/branch-writes" &&
