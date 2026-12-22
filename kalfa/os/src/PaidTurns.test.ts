@@ -606,7 +606,7 @@ it.effect.prop(
 );
 
 // After a lost connection the computer may say null first and the amount a moment later. A null can also be the last word,
-// so nothing holds for it. Plants: count only the first report of a turn; read the spend once and keep it.
+// so nothing holds for it. Plant: count only the first report of a turn.
 it.effect.prop(
   "B8 an amount that comes after a missing one spends the budget at once, so at most one more turn starts before it",
   { ...draws, cents, asked: Schema.Boolean, over: Schema.Boolean },
