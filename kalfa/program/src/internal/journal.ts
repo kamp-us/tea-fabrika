@@ -164,7 +164,7 @@ export const lastAppliedStep = (opened: Opened) =>
       if (!message.success) continue;
       const { data } = message;
       if ((data._tag === "step_ok" || data._tag === "step_err") && data.cmd._tag === "step")
-        return { id: data.cmd.id, model, refusal: model.replayed?.refusal };
+        return { id: data.cmd.id, model, refusal: model.refused ?? model.replayed?.refusal };
     }
   });
 

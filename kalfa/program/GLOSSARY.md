@@ -95,6 +95,11 @@ A typed failure of a step. What the step wrote is dropped, the failure is report
 keeps going.
 _Avoid_: Exception
 
+**Answers once**:
+A declared program whose events are all final, at least one of them. It can ask a provider with `Program.ask`,
+and a refusal ends it. Any other **error** leaves it open.
+_Avoid_: one-shot, single-use
+
 **Defect**:
 A failure no type expects, a step that interrupts itself among them. It stops the process. A typed error beside a defect is a defect too.
 _Avoid_: Crash, panic
@@ -295,6 +300,8 @@ name, the pid and the exit reason; or at once, with `noproc` and no pid, when th
 process. A program gets it by listing `Process.Down` among its inputs.
 When a registered supervisor records a defect, `owed` says whether it granted that pid a restart.
 An absent `owed` leaves the decision unknown.
+Under a host's guard, the step that handles it acts for the person its process was working for when it made the
+monitor. An **exit message** from a **link** follows the same rule.
 OTP's `'DOWN'` message, and the only meaning "down" has.
 _Avoid_: Exit notice, death message
 

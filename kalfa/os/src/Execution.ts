@@ -32,6 +32,7 @@ import {
   Schema,
 } from "effect";
 
+import { signalId, writer } from "./ControlAdmission.ts";
 import { endings, pending } from "./Ending.ts";
 import { indexChild } from "./Job.ts";
 import { pauses, registration, waiting } from "./Pause.ts";
@@ -60,8 +61,29 @@ const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedg
 /** The longest wait between two runs of a step whose result cannot be saved. */
 const longest = Duration.hours(1);
 const handoffs = "os/handoffs";
+const isRunner = Schema.is(Schema.Struct({ writer: Schema.TaggedStruct("runner", {}) }));
+const isApp = Schema.is(Schema.TaggedStruct("app", {}));
+const isEntryId = Schema.is(EntryId);
+const isMetadata = Schema.is(Program.Metadata);
 const lives = "os/lives";
 const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+
+/**
+ * Whom the end of another process, or a stop, is handled for: whoever asked for the saved operation behind it. Only the runner's own rows
+ * count, and a row that names nobody stands for nobody.
+ */
+const askerOf = (tx: Transaction, metadata: Program.Metadata): Program.Metadata | undefined => {
+  const { operation } = metadata;
+  if (!isRunner(metadata) || !isEntryId(operation)) return;
+  const row = Option.getOrUndefined(tx.get(ProcessLedger.SIGNALS, operation));
+  if (!row || !isRunner(row.metadata)) return;
+  const { initiator, identity, signal } = row.metadata;
+  if (isMetadata(initiator)) return initiator;
+  // A person's own command writes a stop itself, under that person's stamp.
+  return isApp(signal) && identity !== undefined
+    ? { identity, writer: { _tag: "runner" } }
+    : undefined;
+};
 
 // An unreadable entry must keep its place. Never advance the cursor on a failed proof.
 const checked = <A, E>(read: Effect.Effect<A, E>) =>
@@ -111,6 +133,9 @@ export function standaloneDoors() {
   };
 }
 
+/** Whether the project's start file started this process. */
+export type Starts = (tx: Transaction, job: Job) => boolean;
+
 /**
  * The wait happens after the transaction. Only the retry decides whether the job can proceed. `starts` says whether a process is one its
  * project's start file started: nobody stands behind such a process, so the saved start line is what lets it work.
@@ -122,7 +147,7 @@ export function guardFor(
   installed?: SendDoor["Service"],
   doors = standaloneDoors(),
   operations: ReadonlyMap<string, "stop" | "kill"> = new Map(),
-  starts?: (tx: Transaction, job: Job) => boolean,
+  starts?: Starts,
 ): ProcessLedger.InstallationGuard {
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>
@@ -130,6 +155,8 @@ export function guardFor(
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
+    // Nobody sends a signal. The operation behind it names whom its step acts for.
+    if ("signal" in metadata) return false;
     // The stamp alone proves no start line. A host that cannot read the start file leaves the work for one that can.
     if (byProject(metadata))
       return starts ? starts(tx, job) : { wake: wake(ledger, tx.head(pauses).revision) };
@@ -271,6 +298,11 @@ export function guardFor(
           yield* Effect.raceFirst(wait(after), ledger.wait(stream, page.revision).pipe(checked));
         });
       const check = (attempt: (tx: Transaction) => boolean | Wait) => loop(attempt, receive);
+      // The stop of a job whose end is decided has no inbox row. It names its saved exit, and no pause holds it back.
+      if (inbox === undefined && "signal" in metadata) {
+        const asker = yield* ledger.transaction((tx) => askerOf(tx, metadata)).pipe(checked);
+        return !!asker && (yield* loop((tx) => allowed(tx, job, asker))) && { metadata: asker };
+      }
       // Only a timer has no inbox row, and it carries no authority. For a sender who lost access the host still ends a wait
       // when the program it runs here is an installed script runner and that runner's saved wait is over: only on this wait's own timer.
       if (inbox === undefined && !reply) {
@@ -283,6 +315,14 @@ export function guardFor(
       const mail = yield* ledger
         .transaction((tx) => Option.getOrThrow(tx.get(stream, key)))
         .pipe(checked);
+      if ("signal" in mail.metadata) {
+        const asker = yield* ledger.transaction((tx) => askerOf(tx, mail.metadata)).pipe(checked);
+        if (!asker) return false;
+        const answer = yield* check(
+          (tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, asker),
+        );
+        return answer === true ? { metadata: asker } : answer;
+      }
       if (mail.type !== "addressed")
         return yield* check((tx) => {
           if (tx.head(STREAM).revision === 0 && metadata.delegated !== true) return false;
@@ -489,6 +529,7 @@ export function guardFor(
         start: chosen(tx, choice.target),
         operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
         action: choice.claim.request.action,
+        exit: signalId(choice.claim),
       });
       // One transaction reads them all. A row that cannot be read spoils that whole transaction, so
       // then each ending is read alone, and only the ones that fail are left out and reported.
@@ -526,11 +567,15 @@ export function guardFor(
         );
       return yield* Effect.gen(function* () {
         const { work, revision } = yield* readEndings;
-        for (const { start, operation, action } of work) {
+        for (const { start, operation, action, exit } of work) {
           yield* FiberMap.run(
             running,
             operation,
-            finish(start, operation, action).pipe(
+            finish(start, operation, action, {
+              signal: { stream: ProcessLedger.SIGNALS, id: exit },
+              writer,
+              operation: exit,
+            }).pipe(
               Effect.catch((error) => recover(error, error.reason)),
               Effect.catchDefect(retry),
             ),

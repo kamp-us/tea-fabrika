@@ -15,7 +15,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { type Borrowed, KnownPrograms } from "./Bindings.ts";
 import { reopened } from "./Ending.ts";
-import { guardFor, standaloneDoors } from "./Execution.ts";
+import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
@@ -23,6 +23,7 @@ import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
+import { LineClaim } from "./Start.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -423,11 +424,37 @@ export function roomHost<P extends readonly Program.Any[]>(
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
+    startup?: {
+      readonly runner: Ledger["Service"];
+      readonly starts: Starts;
+      /** `installed` again, read already, with what each program is given. */
+      readonly installation: NonNullable<
+        Parameters<typeof ProcessLedger.recoverOn>[1]["installation"]
+      >;
+    },
   ) {
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
-    yield* installed.load(ledger);
+    if (!startup) yield* installed.load(ledger);
+    const guarded = (writer: Ledger["Service"]) =>
+      protectedLedger(writer, options.mentions, options.computer, installed, root);
+    const own = guarded(ledger);
+    // Nobody stands behind a start file's line, so its claim, and no other row, is the project's.
+    const file = startup && guarded(startup.runner);
     const registry = yield* ProcessLedger.recoverOn(
-      protectedLedger(ledger, options.mentions, options.computer, installed, root),
+      file
+        ? {
+            ...own,
+            append: (stream, id, entry, options) =>
+              Effect.flatMap(LineClaim, (claimed) =>
+                (entry.type === "starting" && claimed === stream ? file : own).append(
+                  stream,
+                  id,
+                  entry,
+                  options,
+                ),
+              ),
+          }
+        : own,
       {
         place,
         programs,
@@ -440,9 +467,10 @@ export function roomHost<P extends readonly Program.Any[]>(
           Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
           doors,
           saved,
+          startup?.starts,
         ),
         sendFrom,
-        installation: installed,
+        installation: startup?.installation ?? installed,
         holdOnExhaustion: ProcessLedger.isShared,
       },
     ).pipe(
@@ -521,6 +549,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     recover,
     availability,
     executable: installed.executable,
+    installed,
     candidates: installed.candidates,
     resolveChild: installed.resolveChild,
   };

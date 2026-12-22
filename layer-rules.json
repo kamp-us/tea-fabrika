@@ -3,7 +3,7 @@
     {
       "name": "kalfa-os",
       "layer": 6,
-      "paths": ["kalfa/os/src/*.ts"],
+      "paths": ["kalfa/os/src/*.ts", "kalfa/os/src/fixtures/**"],
       "imports": [
         "kalfa-codehost",
         "kalfa-config",
@@ -254,6 +254,12 @@
       "imports": []
     },
     {
+      "name": "kalfa-container",
+      "layer": 0,
+      "paths": ["kalfa/container/src"],
+      "imports": []
+    },
+    {
       "name": "kalfa-markdown",
       "layer": 0,
       "paths": ["kalfa/markdown/src"],
@@ -271,6 +277,7 @@
     "kalfa/cli/src",
     "kalfa/codehost/src",
     "kalfa/config/src",
+    "kalfa/container/src",
     "kalfa/diagnostics/src",
     "kalfa/git/src",
     "kalfa/github/src",

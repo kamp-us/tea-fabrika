@@ -73,7 +73,7 @@ export const brief = Schema.Struct({
 
 const args = { ticket: Positive };
 /** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
-const reasons = new Map([["No local ticket", "this project has no such ticket"]]);
+const reasons = new Map([["No local ticket", "no such ticket, or this person cannot read it"]]);
 const failure = ({ why }: { readonly why: string }) =>
   ({
     _tag: "step",
@@ -92,9 +92,6 @@ const events = {
 };
 const results = { found: events.found.fields, missing: events.missing.fields };
 const Result = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
 export const read = {
   role: "tracker",
   path: [],
@@ -106,7 +103,7 @@ export const read = {
     id: Program.DeliveryId,
     metadata: Program.Metadata,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed: { reason: TicketFailure.fields.reason } }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class ReadTicket extends Program.Service<ReadTicket, Program.Provider<typeof read>>()(
   "@kalfa/fabrika/tickets/ReadTicket",
@@ -129,9 +126,8 @@ export const implementation = Program.implement(declaration, {
     "@wake": (_, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* ReadTicket).call({ args, id, metadata });
-        if (read.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* ReadTicket;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
         yield* latest.set(result);
         yield* Result.match(result, {
           found: ({ brief }) => Program.emit(declaration, "found", { brief }),
