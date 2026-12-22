@@ -474,6 +474,7 @@ export const deliver = (
 export {
   childOrigin,
   deliveryResult,
+  deliveryResults,
   hostedPublications,
   observation,
   publications,
