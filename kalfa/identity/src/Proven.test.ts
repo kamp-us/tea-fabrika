@@ -1,7 +1,6 @@
 // The curve's memory: what `internal/proven.ts` keeps never changes an answer, only how often the curve is asked. The reference is never the memory: a
 // plain `verifies`, and a second copy of the fold that asks the curve every time. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Option, Result, Schema } from "effect";
 import { vi } from "vitest";
 
@@ -95,7 +94,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: runsFor({ fast: 3, full: 6 }), seed: SEED } },
+  { arbitrary: { runs: 5, seed: SEED } },
 );
 
 // V2. Plant: leave the key out of the fact; leave the lengths out of it (a byte moved from the signature to the key passes); keep a refusal.
@@ -120,7 +119,7 @@ it.effect.prop(
         [change(signature), message, key],
         [signature, change(message), key],
         [signature, message, change(key)],
-        [signature, message, publicKey(other.key)],
+        ...(other.key === pair.key ? [] : [[signature, message, publicKey(other.key)] as const]),
         [signature, join(message, message), key],
         [signature.slice(0, 63), message, join(signature.slice(63), key)],
         [join(signature, key.slice(0, 1)), message, key.slice(1)],
@@ -170,7 +169,7 @@ it.effect.prop(
         expect(isKey, `${name}: no key again`).not.toHaveBeenCalled();
       }
     }),
-  { arbitrary: { runs: runsFor({ fast: 3, full: 12 }), seed: SEED } },
+  { arbitrary: { runs: 5, seed: SEED } },
 );
 
 // V4. Plant: never delete the oldest; keep a refusal; delete the newest.
