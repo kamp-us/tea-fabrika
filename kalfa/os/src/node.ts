@@ -61,7 +61,7 @@ interface Installation<P extends Programs> {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer"
+  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer" | "inspect"
 > {
   readonly posts: ReturnType<typeof projectPosts>["client"] | undefined;
   readonly availability: ReturnType<typeof roomHost>["availability"];

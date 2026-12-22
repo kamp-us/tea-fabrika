@@ -1,0 +1,457 @@
+import type { Sender } from "@kalfa/identity";
+import { EntryId, Position, Revision, type Ledger, type Transaction } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { type Array as Arrays, Effect, Equal, Option, Result, Schema, Stream } from "effect";
+
+import { readersOf } from "./Access.ts";
+import { capture, frozen, Revoked, type Source } from "./FollowLedger.ts";
+import { project } from "./FollowSteps.ts";
+import { publicName, registration, waiting } from "./Pause.ts";
+import { Input } from "./programs/Flow.ts";
+import { access, proof, Read } from "./Read.ts";
+import { roomStarter, stepDecision, type Rooms } from "./RoomFlow.ts";
+import type { Call } from "./RoutingLedger.ts";
+import { scriptStart } from "./Script.ts";
+import { Saved } from "./ScriptDecision.ts";
+import {
+  authenticate,
+  evidence,
+  failure,
+  keyOf,
+  permitted,
+  SendFailed,
+  stamp,
+  verify,
+} from "./Send.ts";
+import { SendDoor } from "./Tree.ts";
+import { rows, strict } from "./TreeLedger.ts";
+
+export const Query = Schema.Struct({ read: Read, job: Schema.optionalKey(Schema.NonEmptyString) });
+export type Query = typeof Query.Type;
+const { send, to } = ProcessLedger.Addressed.fields;
+const Item = Schema.Struct({
+  send,
+  source: Schema.optionalKey(Schema.String),
+  job: Schema.optionalKey(Process.Id),
+  name: Schema.String,
+  operation: Schema.String,
+  receipt: Schema.TaggedUnion({
+    uncertain: {},
+    placed: { stream: Schema.String, entry: EntryId, position: Position, revision: Revision },
+    refused: { reason: Schema.String },
+  }),
+  work: Schema.TaggedUnion({
+    unknown: {},
+    taken: { entry: EntryId },
+    started: { to },
+    refused: { reason: Schema.String },
+  }),
+  outcome: Schema.optionalKey(ProcessLedger.Event),
+});
+type Item = typeof Item.Type;
+const child = Schema.Struct({
+  name: Schema.String,
+  id: Process.Id,
+  program: Schema.String,
+  version: Schema.String,
+  state: Schema.String,
+});
+const Job = Schema.Struct({
+  ...child.fields,
+  starter: Schema.optionalKey(Schema.String),
+  args: Schema.optionalKey(Schema.Json),
+  pid: Schema.optionalKey(Process.Pid),
+  last: Schema.optionalKey(Process.Pid),
+  restart: Schema.optionalKey(Schema.Natural),
+  next: Schema.String,
+  pending: Schema.Natural,
+  children: Schema.Array(child),
+  remaining: Schema.Array(Schema.Natural),
+  waits: Schema.Array(Schema.String),
+});
+type Job = typeof Job.Type;
+export const Snapshot = Schema.Struct({
+  local: Schema.Array(Item),
+  team: Schema.Array(Item),
+  jobs: Schema.Array(Job),
+  available: Schema.Boolean,
+});
+export type Snapshot = typeof Snapshot.Type;
+type Computer = Parameters<typeof authenticate>[2];
+type Chain = Arrays.NonEmptyReadonlyArray<Sender>;
+type Id = typeof Process.Id.Type;
+type Record = ReturnType<typeof evidence>;
+const matches = (job: string | undefined, name: string, id?: Id) =>
+  !job || name === job || id === job;
+const flowStart = Schema.decodeUnknownOption(Input.cases.start);
+const op = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.NonEmptyString }));
+
+export function localItem({ read, job }: Query, call: Call, source?: string): Item[] {
+  const { to, send, message, checked } = call;
+  if (
+    to.room !== read.room ||
+    to.computer !== read.computer ||
+    (checked && !Equal.equals(checked.room, read))
+  )
+    return [];
+  const start = Option.getOrUndefined(flowStart(message));
+  const name = start?.alias ?? start?.start.program.name ?? to.name;
+  if (!matches(job, name, to.id)) return [];
+  return [
+    {
+      send,
+      name,
+      operation: start?.start.program.name ?? "input",
+      ...(source !== undefined ? { source } : {}),
+      receipt: { _tag: "uncertain" },
+      work: { _tag: "unknown" },
+    },
+  ];
+}
+
+type Target = { sources: Source[]; paused: boolean; starter?: string };
+const unavailable = (cause: unknown) =>
+  Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
+
+// Check every join against the original inbox, even if this device was registered later.
+function collect(
+  tx: Transaction,
+  computer: Computer,
+  chain: Chain,
+  door: SendDoor["Service"],
+  read: Read,
+  executable: Rooms["executable"] | undefined,
+  names: readonly string[],
+) {
+  const { project, place } = computer;
+  const auth = authenticate(tx, door, computer, chain);
+  if (Result.isFailure(auth)) throw auth.failure;
+  const gate = auth.success;
+  const readers = readersOf(chain);
+  const state = Result.getOrThrow(access(tx, project, chain));
+  const allowed = (room: string) =>
+    state.view.route(room).length > 0 &&
+    state.view
+      .route(room)
+      .every(
+        (id) =>
+          Result.isSuccess(gate.check(id, "read")) &&
+          Result.isSuccess(state.gate.check(id, "read")),
+      );
+  const valid = proof(state, read.room, project, place, readers);
+  if (!allowed(read.room) || Result.isFailure(valid) || !Equal.equals(valid.success, read))
+    throw failure("denied");
+  const steps = new Map(
+    Result.getOrThrow(rows(tx, "os/steps")).map((row) => [
+      row.id,
+      { row, step: stepDecision(row) },
+    ]),
+  );
+  const targets = new Map<Id, Target>();
+  const records: {
+    record: Record;
+    result?: ReturnType<typeof stepDecision>["result"];
+    visible: boolean;
+  }[] = [];
+  const hidden = new Set<Id>();
+  const add = (job: typeof to.Type, room?: typeof to.Type) => {
+    if (targets.has(job.id) || hidden.has(job.id)) return;
+    const { original, holder } = registration(tx, job);
+    if (!original || original.room !== read.room || original.place !== place)
+      throw failure("unavailable");
+    if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
+      throw failure("unavailable");
+    if (!original.version || !executable?.(original)) return;
+    try {
+      const { sources } = capture(
+        tx,
+        gate,
+        chain,
+        { project, place, readers },
+        job.name,
+        job.id,
+        executable,
+      );
+      const starter = room
+        ? readersOf([Result.getOrThrow(roomStarter(tx, room, job))])[0].id
+        : undefined;
+      const paused =
+        holder?.id === job.id && typeof waiting(tx, job, { project, computer: place }) === "number";
+      targets.set(job.id, { sources, paused, ...(starter ? { starter } : {}) });
+    } catch (cause) {
+      if (!(cause instanceof Revoked)) throw cause;
+      hidden.add(job.id);
+    }
+  };
+  for (const row of Result.getOrThrow(rows(tx, "os/sends"))) {
+    const record = evidence(tx, row);
+    const { saved, message } = record;
+    const { to: destination, decision, send } = saved;
+    if (saved.project !== project || saved.home !== place || destination.room !== read.room)
+      continue;
+    const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
+    if (!Equal.equals(readersOf(original), saved.senders)) throw failure("unavailable");
+    const found = steps.get(row.id);
+    const mine = permitted(saved, readers[0]);
+    if (decision._tag === "refused") {
+      if (found || saved.source !== undefined) throw failure("unavailable");
+      if (mine) records.push({ record, visible: true });
+      continue;
+    }
+    const mail = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+    if (!Equal.equals(mail.metadata.identity, row.metadata.identity)) throw failure("unavailable");
+    const target = Schema.decodeUnknownSync(to, strict)(destination);
+    if (target.computer !== place) throw failure("unavailable");
+    const start = target.name.startsWith("rooms/")
+      ? Option.getOrUndefined(flowStart(message))
+      : undefined;
+    const visible =
+      !start ||
+      (allowed(start.start.program.source.room) &&
+        start.selections.every((s) => typeof s.room === "string" && allowed(s.room)));
+    if (found) {
+      const { step } = found;
+      if (
+        !start ||
+        found.row.position <= row.position ||
+        !Equal.equals(step.to, target) ||
+        step.entry !== decision.entry ||
+        !Equal.equals(step.send, send) ||
+        !Equal.equals(step.senders, original)
+      )
+        throw failure("unavailable");
+      if (step.result._tag === "started") {
+        const job = step.result.to;
+        if (job.room !== read.room || job.computer !== place) throw failure("unavailable");
+        const { original } = registration(tx, job);
+        if (
+          original?.version !== start.start.program.version ||
+          original.program !== start.start.program.source.registration
+        )
+          throw failure("unavailable");
+        if (visible) add(job, target);
+        else hidden.add(job.id);
+      }
+    } else if (!target.name.startsWith("rooms/")) {
+      const { original } = registration(tx, target);
+      if (original?.parent?.id && target.name.startsWith("flow/" + original.parent.id + "/"))
+        continue;
+      if (mine) add(target);
+    }
+    if (mine || found)
+      records.push({
+        record,
+        visible: mine && visible,
+        ...(found ? { result: found.step.result } : {}),
+      });
+  }
+  for (const { step } of steps.values()) {
+    if (
+      step.to.room === read.room &&
+      !records.some(({ record }) => Equal.equals(record.saved.send, step.send))
+    )
+      throw failure("unavailable");
+  }
+  // Other readers may see a live job, never its starter's private submission.
+  for (const stream of names) {
+    const name = Process.Name.make(stream.slice("processes/".length));
+    if (/^(?:steps|rooms|unnamed)\//u.test(name)) continue;
+    const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+    if (
+      !holder ||
+      holder.room !== read.room ||
+      holder.place !== place ||
+      !publicName(name, holder.parent?.id, holder.id)
+    )
+      continue;
+    add({ name, id: holder.id, room: read.room, computer: place });
+  }
+  return { records, targets, hidden };
+}
+
+type Picture = Effect.Success<ReturnType<typeof project>>;
+function details({ sources, paused, starter }: Target, picture: Picture): Job {
+  const source = sources[0]!;
+  const { start, facts } = source;
+  const { id, process: name, program, version } = start;
+  const first = picture.steps[0]!;
+  const { life, released } = Result.getOrThrow(ProcessLedger.registration(frozen(facts), name, id));
+  const live = life.started?.id === id && !released;
+  const last = facts.findLast((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);
+  const pid = last && Schema.decodeUnknownSync(ProcessLedger.Started)(last.body).pid;
+  const restart = live ? (life.decision ?? life.local) : undefined;
+  const state =
+    released || first.activity === "ended"
+      ? "ended"
+      : live && life.closing
+        ? "stopping"
+        : live && ["down", "owed"].includes(life.fate._tag)
+          ? "restarting"
+          : paused
+            ? "paused"
+            : first.activity;
+  const children = picture.steps.slice(1).map(({ name, id, program, version, activity }) => ({
+    name,
+    id,
+    program,
+    version,
+    state: activity,
+  }));
+  const remaining: number[] = [];
+  const waits: string[] = [];
+  let pending = 0;
+  for (const [owner, { source, view, taken }] of picture.all) {
+    const script = scriptStart(source.program);
+    if (!view.exited)
+      pending +=
+        Array.from(source.inbox.keys()).filter(
+          (key) =>
+            !taken.has(key) &&
+            !view.inputs.some((input) => input.input.id === String(source.inbox.get(key)!.row.id)),
+        ).length + view.busy.size;
+    if (!script) continue;
+    const saved = view.turns.findLast((t) => t.answer.value.writes.script)?.answer.value.writes
+      .script;
+    if (!saved) continue;
+    const value = Schema.decodeUnknownSync(Saved, strict)(saved);
+    const visible = (id: Id) => picture.all.get(id)?.source.point.owner === owner;
+    if (value.waiting && visible(value.waiting.source)) waits.push(value.waiting.reason);
+    for (const action of [...value.actions, ...value.reviews.map((r) => r.action)]) {
+      if (
+        visible(action.to.id) &&
+        !picture.all
+          .get(action.to.id)
+          ?.source.inbox.has(keyOf({ issuer: owner, local: action.local }))
+      )
+        pending++;
+    }
+    for (const count of value.counts) {
+      const routes = script.contract.routes.filter((route) => route.line === count.line);
+      if (
+        routes.length &&
+        routes.every(
+          (r) =>
+            visible(value.children[r.source]!.id) &&
+            (!r.send || visible(value.children[r.send.slot]!.id)) &&
+            (!r.limit?.refill || visible(value.children[r.limit.refill.source]!.id)),
+        )
+      )
+        remaining.push(count.remaining);
+    }
+  }
+  const next =
+    state === "paused"
+      ? "resume"
+      : state === "ended"
+        ? "none"
+        : state === "idle" && !pending && !waits.length
+          ? "send input"
+          : "wait";
+  return {
+    id,
+    name: source.label,
+    program,
+    version: version!,
+    state,
+    next,
+    pending,
+    children,
+    remaining,
+    waits,
+    ...(starter ? { starter } : {}),
+    ...(pid
+      ? state !== "ended" && live && life.fate._tag === "live"
+        ? { pid }
+        : { last: pid }
+      : {}),
+    ...(restart?._tag === "restart" ? { restart: restart.due } : {}),
+    ...(!scriptStart(source.program) && start.args !== undefined ? { args: start.args } : {}),
+  };
+}
+
+export function inspection(
+  ledger: Ledger["Service"],
+  computer: Computer,
+  chain: Chain,
+  executable: Rooms["executable"] | undefined,
+) {
+  return Effect.fnUntraced(
+    function* (query: Query): Effect.fn.Return<Snapshot, SendFailed, SendDoor> {
+      const { read, job } = yield* Schema.decodeUnknownEffect(
+        Query,
+        strict,
+      )(query).pipe(Effect.mapError((cause) => failure("invalid", cause)));
+      const door = yield* SendDoor;
+      const names = yield* Stream.runCollect(ledger.streams("processes/")).pipe(
+        Effect.mapError(unavailable),
+      );
+      const lookup = ledger
+        .transaction((tx) =>
+          Result.try({
+            try: () => collect(tx, computer, chain, door, read, executable, names),
+            catch: unavailable,
+          }),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+      const snapshot = yield* lookup;
+      const jobs: Job[] = [];
+      const pictures = new Map<Id, Picture>();
+      const team: Item[] = [];
+      for (const [id, target] of snapshot.targets) {
+        const picture = yield* project(target.sources, computer);
+        pictures.set(id, picture);
+        const detail = details(target, picture);
+        if (
+          matches(job, detail.name, id) &&
+          (detail.state !== "ended" ||
+            snapshot.records.some(
+              ({ record, visible, result }) =>
+                visible &&
+                (record.saved.to.id === id || (result?._tag === "started" && result.to.id === id)),
+            ))
+        )
+          jobs.push(detail);
+      }
+      for (const { record, visible, result } of snapshot.records) {
+        const { send, to, decision, source } = yield* verify(record);
+        if (!visible) continue;
+        const shared = to.name.startsWith("rooms/");
+        const start = shared ? Option.getOrUndefined(flowStart(record.message)) : undefined;
+        const id = result?._tag === "started" ? result.to.id : shared ? undefined : to.id;
+        if (id && snapshot.hidden.has(id)) continue;
+        const picture = id && pictures.get(id);
+        const step = picture?.steps[0];
+        const name = step?.name ?? start?.alias ?? start?.start.program.name ?? to.name;
+        if (!matches(job, name, id)) continue;
+        const taken = id && picture?.all.get(id)?.taken.get(keyOf(send));
+        const outcome =
+          result?._tag === "started"
+            ? step?.ending
+            : taken
+              ? picture?.all.get(id!)?.view.events.find((e) => e.turn === taken.input.id)?.event
+              : undefined;
+        const operation =
+          start?.start.program.name ?? Option.getOrUndefined(op(record.message))?._tag ?? "input";
+        team.push({
+          send,
+          name,
+          operation,
+          ...(id ? { job: id } : {}),
+          ...(source !== undefined ? { source } : {}),
+          receipt: decision._tag === "accepted" ? { ...decision, _tag: "placed" } : decision,
+          work:
+            result ??
+            (taken && decision._tag === "accepted"
+              ? { _tag: "taken", entry: decision.entry }
+              : { _tag: "unknown" }),
+          ...(outcome ? { outcome } : {}),
+        });
+      }
+      const check = yield* lookup;
+      if (!Equal.equals(snapshot, check)) return yield* failure("denied");
+      return { local: [], team, jobs, available: true };
+    },
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+  );
+}

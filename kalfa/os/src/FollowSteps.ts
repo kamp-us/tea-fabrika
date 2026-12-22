@@ -55,7 +55,10 @@ const see = Effect.fnUntraced(function* (source: Source) {
 
 // Join the decision, exact inbox entry and original sender before considering a
 // delivery taken. A colliding local id can land under a different entry id.
-const receipts = Effect.fnUntraced(function* (details: Details, boundary: Boundary) {
+const receipts = Effect.fnUntraced(function* (
+  details: Details,
+  boundary: Pick<Boundary, "project" | "place">,
+) {
   const { source, view, taken } = details;
   const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
@@ -229,7 +232,7 @@ const routes = Effect.fnUntraced(function* (
 
 export const project = Effect.fnUntraced(function* (
   sources: readonly Source[],
-  boundary: Boundary,
+  boundary: Pick<Boundary, "project" | "place">,
   previous?: Boundary,
 ) {
   const trace: Trace[] = [];
@@ -292,5 +295,5 @@ export const project = Effect.fnUntraced(function* (
   }
   for (const one of all.values()) yield* routes(one, all, trace, previous);
   const changes = trace.sort((a, b) => a.position - b.position).map((t) => t.change);
-  return { steps, changes, finished };
+  return { steps, changes, finished, all };
 });

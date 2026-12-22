@@ -595,9 +595,11 @@ const shift = (direction: string) => {
   return { ...input, key: { ...input.key, shift: true } };
 };
 const copies = (output: readonly string[]) =>
-  Array.from(output.join("").matchAll(/\x1b\]52;c;([^\x07]*)\x07/gu), (m) =>
-    Schema.decodeUnknownSync(Schema.StringFromBase64)(m[1]),
-  );
+  output
+    .join("")
+    .split("\x1b]52;c;")
+    .slice(1)
+    .map((frame) => Schema.decodeUnknownSync(Schema.StringFromBase64)(frame.split("\x07")[0]));
 
 it.effect.prop(
   "Copy selects only original graphemes and reuse waits for Enter",

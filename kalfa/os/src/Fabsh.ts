@@ -14,6 +14,7 @@ import { SecureRandom } from "effect/crypto";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
+import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
@@ -30,6 +31,7 @@ type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 export interface Fabsh {
   readonly remote?: {
     readonly posts: PostClient<never>;
+    readonly inspect: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -69,6 +71,7 @@ const Work = Schema.Struct({
 export type Work = typeof Work.Type;
 export const Request = Schema.Struct({
   ...Work.fields,
+  source: Schema.optionalKey(Schema.String),
   to: To,
   shared: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -158,6 +161,7 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
+  readonly inspect: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
     issuer: typeof Process.Id.Type,
@@ -190,6 +194,10 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       return {
         pin,
         read,
+        inspect: (job?: string) =>
+          (options.remote ?? admission)
+            .inspect({ read: pin, ...(job ? { job } : {}) })
+            .pipe(Effect.provideContext(proof)),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),
@@ -388,7 +396,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           waiting.delete(line.id);
         }
         if (!to) return refuse("no-receiver", node.range);
-        const request = Request.make({ ...work, to, ...(shared ? { shared: true as const } : {}) });
+        const request = Request.make({
+          ...work,
+          source: line.source,
+          to,
+          ...(shared ? { shared: true as const } : {}),
+        });
         if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
           return { _tag: "confirmationRequired" } as const;
         return { _tag: "dispatch", request } as const;

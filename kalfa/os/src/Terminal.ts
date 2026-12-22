@@ -2,11 +2,12 @@ import { NodeTerminal } from "@effect/platform-node";
 import { run, type Row } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
-import { Effect, Equal, Queue, Stream, Terminal } from "effect";
+import { Effect, Equal, Match, Queue, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
 import type { Read } from "./Read.ts";
+import type { Snapshot } from "./Requests.ts";
 import { PostRow } from "./RoutingLedger.ts";
 import { keyOf } from "./Send.ts";
 
@@ -80,13 +81,100 @@ function occurrences(pin: Read, update: Update): Row[] {
   return rows;
 }
 
+function requests({ local, team, jobs, available }: Snapshot) {
+  const entry = (where: string) => (item: Snapshot["team"][number]) => {
+    const { send, source, receipt, work, outcome, job, name, operation } = item;
+    const placed = Match.valueTags(receipt, {
+      uncertain: () => "delivery uncertain",
+      placed: () => "inbox received",
+      refused: ({ reason }) => "private refusal " + reason,
+    });
+    const progress = Match.valueTags(work, {
+      unknown: () => "work unknown",
+      taken: () => "input taken",
+      started: () => "started",
+      refused: ({ reason }) => "work refused " + reason,
+    });
+    const result = outcome
+      ? outcome._tag === "ended"
+        ? "ended " + outcome.reason._tag
+        : outcome.name + " " + JSON.stringify(outcome.data)
+      : "result unknown";
+    const current = jobs.find((j) => j.name === name && j.state !== "ended");
+    const changed = job && current && current.id !== job;
+    return {
+      id: where + keyOf(send),
+      text: source ?? operation + " " + name,
+      detail: [
+        where + " · " + placed + " · " + progress,
+        result,
+        ...(job ? ["id " + job] : []),
+        ...(changed ? ["Name changed to " + current.id] : []),
+      ],
+      ...(source !== undefined ? { source } : {}),
+      ...(changed ? { warning: "name changed" } : {}),
+    };
+  };
+  const detail = jobs.map(
+    ({
+      name,
+      id,
+      state,
+      pid,
+      last,
+      starter,
+      program,
+      version,
+      args,
+      next,
+      pending,
+      children,
+      remaining,
+      waits,
+      restart,
+    }) => ({
+      id: "job:" + id,
+      text: (state === "ended" ? "Past job " : "Current job ") + "@" + name + " · " + state,
+      detail: [
+        "Next " + next + " · " + pending + " outstanding",
+        "id " + id,
+        pid ? "pid " + pid : "last life " + (last ?? "unknown"),
+        "Started by " + (starter ?? "unknown"),
+        program + " version " + version,
+        "Arguments " + (args === undefined ? "unknown" : JSON.stringify(args)),
+        ...(restart !== undefined ? ["Restart due " + restart] : []),
+        ...waits.map((reason) => "Waiting for " + reason),
+        ...remaining.map((n) => (n === 0 ? "Route exhausted" : n + " left on route")),
+        ...children.map(
+          (c) => c.name + " " + c.state + " " + c.program + " " + c.version + " id " + c.id,
+        ),
+      ],
+    }),
+  );
+  return [
+    ...local.map(entry("Local pending")),
+    ...team.map(entry("Team")),
+    ...(!team.length
+      ? [
+          {
+            id: "empty",
+            text: available
+              ? "No team record · delivery uncertain"
+              : "Team unavailable · delivery uncertain",
+          },
+        ]
+      : []),
+    ...detail,
+  ];
+}
+
 export const inTerminal = Effect.fnUntraced(function* (
   shell: Shell,
   path: string,
   updates: Stream.Stream<Update>,
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, answered, issuer } = yield* prompt.display;
+  const { pin, read, answered, issuer, inspect } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const wakes = Stream.succeed<Update>(undefined).pipe(
     Stream.concat(Stream.merge(updates, Stream.fromQueue(refresh))),
@@ -126,6 +214,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       room: pin.room,
       label: path.split("/").at(-1) || "/",
       reader: identity(pin),
+      inspect: (job) => Effect.map(inspect(job), requests),
       finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
       submit: (source, id) =>

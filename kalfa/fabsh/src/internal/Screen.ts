@@ -1,6 +1,7 @@
 import { CliOutput } from "effect/cli";
 
 import { type Edit, graphemes } from "./Editor.ts";
+import { lookBack, type Selection } from "./LookBack.ts";
 import { safe, stuck, style } from "./Rows.ts";
 
 const width = CliOutput.displayWidth;
@@ -54,17 +55,24 @@ function erase({ caret, under }: typeof blank, columns: number) {
 const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
 export function screen(label: string, interactive: boolean, color: boolean) {
-  const log: { id: string; text: string }[] = [];
+  const log: { display: string; selection?: Selection }[] = [];
+  const look = lookBack(log);
   let shown = 0;
   let last = blank;
   let columns = 0;
   let history = false;
   let started = false;
-  function paint(edit: Edit, failed: boolean, pending: boolean, closing: boolean) {
+  function paint(
+    edit: Edit,
+    failed: boolean,
+    pending: boolean,
+    closing: boolean,
+    warning?: string,
+  ) {
     if (!interactive) {
       const out = log
         .splice(0)
-        .map((r) => r.text + "\n")
+        .map((r) => r.display + "\n")
         .join("");
       return out;
     }
@@ -73,32 +81,33 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     let bytes = started ? "" : "\x1b[?2004h";
     started = true;
     if ("offset" in edit.focus) {
-      const from = Math.max(0, shown - 1 - edit.focus.offset);
-      const lines = log
-        .slice(0, Math.min(shown, from + 1))
-        .filter((r) => r.text)
-        .slice(-edit.rows);
+      if (!history) look.open(shown);
       bytes += history ? "" : enter;
       history = true;
-      return bytes + "\x1b[H\x1b[J" + lines.map((r) => r.text).join("\r\n");
+      return bytes + "\x1b[H\x1b[J" + look.view(edit);
     }
     if (history) bytes += leave;
     history = false;
     bytes += erase(last, columns);
-    for (const row of log.slice(shown)) if (row.text) bytes += row.text + "\r\n";
+    for (const row of log.slice(shown)) if (row.display) bytes += row.display + "\r\n";
     shown = log.length;
     if (closing) {
       started = false;
       return bytes + "\x1b[?2004l";
     }
-    last = prompt(label, edit, color && failed, pending);
+    last = prompt(warning ? warning + " " + label : label, edit, color && failed, pending);
     return bytes + last.text + last.move;
   }
   return {
     paint,
-    append: (id: string, text: string) => log.push({ id, text }),
+    look,
+    append: (selection: Selection, display: string) => log.push({ selection, display }),
     remove: (id: string) => {
-      for (const row of log) if (row.id === id) row.text = "";
+      for (const row of log)
+        if (row.selection?.id === id) {
+          row.display = "";
+          delete row.selection;
+        }
     },
     close: () => (started ? (history ? leave : "") + erase(last, columns) + "\x1b[?2004l" : ""),
   };

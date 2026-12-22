@@ -1,8 +1,9 @@
 import type { Program } from "@kalfa/program";
-import { Clock, Effect, Match, Queue, Stream, Terminal } from "effect";
+import { Clock, Effect, Match, Queue, Schema, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
 import { Action, type Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
+import type { Selection } from "./internal/LookBack.ts";
 import { format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
@@ -18,6 +19,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
   readonly reader: string;
   readonly submit: Submit;
+  readonly inspect?: (job?: string) => Effect.Effect<readonly Selection[], E, R>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
 }
@@ -31,6 +33,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
   const { canPrompt, canColor } = yield* TerminalCapabilities.TerminalCapabilities;
   const { label, reader, room, project, senders, submit } = options;
   const output = screen(label, canPrompt, canColor);
+  const { look } = output;
   const render = format(canPrompt && canColor);
   const display = (bytes: string) => (bytes ? terminal.display(bytes) : Effect.void);
   const change = yield* openEditor;
@@ -66,6 +69,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
   const answered = new Set<string>();
   let edit = initial;
   let failed = false;
+  let warning: string | undefined;
   let latest: Program.DeliveryId | undefined;
   const show = (row: Row) => {
     if (row.room !== room || row.project !== project || ("reader" in row && row.reader !== reader))
@@ -81,7 +85,19 @@ export const run = Effect.fnUntraced(function* <E, R>(
     } else {
       pending.delete(row.id);
       seen.add(row.id);
-      output.append(row.id, render(row));
+      const text = Row.guards.talk(row) ? "#" + row.text : row.text;
+      output.append(
+        {
+          id: row.id,
+          text,
+          ...(Row.guards.talk(row)
+            ? { source: text, post: true }
+            : Row.guards.line(row)
+              ? { source: text }
+              : {}),
+        },
+        render(row),
+      );
       if (Row.guards.refusal(row)) failed = true;
       if ("offset" in edit.focus) return false;
     }
@@ -117,14 +133,66 @@ export const run = Effect.fnUntraced(function* <E, R>(
           }
           if (why) {
             const fields = { room, project, id, at };
-            output.append(id, render({ ...fields, _tag: "line", senders, text: source }));
-            output.append(id, render({ ...fields, _tag: "refusal", text: why, reader }));
+            output.append(
+              { id, text: source, source },
+              render({ ...fields, _tag: "line", senders, text: source }),
+            );
+            output.append(
+              { id, text: why },
+              render({ ...fields, _tag: "refusal", text: why, reader }),
+            );
             failed = latest === id;
             if (!ended && "fault" in reply && reply.fault.code === "offline")
               edit = (yield* change({ _tag: "restore", revision, text: source })).edit;
           }
         } else {
           if (ended) return true;
+          if (
+            canPrompt &&
+            "offset" in edit.focus &&
+            !["escape", "resize", "close", "clear", "eof"].includes(event._tag)
+          ) {
+            const action = look.move(event);
+            if (action === "inspect" && options.inspect)
+              look.show(yield* options.inspect(look.job()));
+            else if (action === "copy" || action === "reuse") {
+              let item = look.selected();
+              if (look.inspecting() && options.inspect)
+                item = look.show(yield* options.inspect(look.job()), true);
+              else if (options.inspect) {
+                const fresh = yield* options.inspect();
+                if (!fresh.length) item = undefined;
+                if (item?.post && options.finalRead) {
+                  const id = item.id;
+                  const posts = yield* options.finalRead;
+                  if (
+                    !posts.some(
+                      (row) =>
+                        Row.guards.talk(row) && row.id === id && "#" + row.text === item?.text,
+                    )
+                  ) {
+                    output.remove(id);
+                    item = undefined;
+                  }
+                }
+              }
+              if (item && action === "copy" && look.copy())
+                yield* display(
+                  "\x1b]52;c;" + Schema.encodeSync(Schema.StringFromBase64)(look.copy()) + "\x07",
+                );
+              if (item?.source !== undefined && action === "reuse") {
+                edit = (yield* change({
+                  _tag: "reuse",
+                  revision: edit.revision,
+                  text: item.source,
+                })).edit;
+                warning = item.warning;
+              }
+            }
+            yield* display(output.paint(edit, failed, pending.size > 0, false, warning));
+            return true;
+          }
+          if (event._tag === "clear" || event._tag === "enter") warning = undefined;
           const frame = yield* change(event);
           edit = frame.edit;
           if (Action.guards.closed(frame.action)) ended = true;
@@ -142,7 +210,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
         const drained = ended && waiting === 0;
         if (ended && !drained) return true;
         if (drained && options.finalRead) for (const row of yield* options.finalRead) show(row);
-        yield* display(output.paint(edit, failed, pending.size > 0, drained));
+        yield* display(output.paint(edit, failed, pending.size > 0, drained, warning));
         return !drained;
       }),
     ),

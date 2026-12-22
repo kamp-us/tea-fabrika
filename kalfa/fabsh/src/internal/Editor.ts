@@ -14,8 +14,8 @@ const Edit = Schema.Struct({
 export type Edit = typeof Edit.Type;
 export const Change = Schema.TaggedUnion({
   insert: { text: Schema.String },
-  left: {},
-  right: {},
+  left: { shift: Schema.optionalKey(Schema.Boolean) },
+  right: { shift: Schema.optionalKey(Schema.Boolean) },
   backspace: {},
   clear: {},
   escape: {},
@@ -26,6 +26,7 @@ export const Change = Schema.TaggedUnion({
   close: {},
   enter: {},
   resize: size,
+  reuse: { revision: Schema.Natural, text: Schema.String },
   restore: { revision: Schema.Natural, text: Schema.String },
 });
 export type Change = typeof Change.Type;
@@ -84,6 +85,15 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
     eof: () => (text ? paint() : close()),
     close,
     resize: ({ columns, rows }) => paint({ columns, rows }),
+    reuse: (old) =>
+      looking && old.revision === revision
+        ? paint({
+            focus: line,
+            text: old.text,
+            cursor: graphemes(old.text).length,
+            revision: revision + 1,
+          })
+        : paint(),
     restore: (old) =>
       old.revision === revision
         ? paint({ text: old.text, cursor: graphemes(old.text).length, revision: revision + 1 })
@@ -149,6 +159,7 @@ export function keyboard() {
       case "down":
       case "left":
       case "right":
+        return { _tag: name, shift: key.shift };
       case "backspace":
       case "escape":
         return { _tag: name };

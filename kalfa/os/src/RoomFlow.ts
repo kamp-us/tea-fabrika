@@ -47,6 +47,17 @@ const Decision = Schema.Struct({
   }),
 });
 const decode = Schema.decodeUnknownSync(Decision, strict);
+export function stepDecision(row: import("@kalfa/ledger").Entry) {
+  const decision = decode(row.body);
+  if (
+    row.stream !== stream ||
+    row.type !== "decision" ||
+    row.id !== keyOf(decision.send) ||
+    !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: decision.senders })
+  )
+    throw new Error("invalid step outcome");
+  return decision;
+}
 /** The first sender of the single stamped start for this room child. */
 export const roomStarter = (
   tx: Pick<Transaction, "read" | "head">,
@@ -315,13 +326,8 @@ export function roomHost<P extends readonly Program.Any[]>(
       .transaction((tx) => {
         const row = Option.getOrUndefined(tx.get(stream, keyOf(send)));
         if (!row) return;
-        const decision = decode(row.body);
-        if (
-          row.type !== "decision" ||
-          !Equal.equals(decision.send, send) ||
-          !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: decision.senders })
-        )
-          throw new Error("invalid step outcome");
+        const decision = stepDecision(row);
+        if (!Equal.equals(decision.send, send)) throw new Error("invalid step outcome");
         return decision;
       })
       .pipe(
