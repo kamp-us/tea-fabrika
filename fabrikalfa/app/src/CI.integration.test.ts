@@ -3020,7 +3020,7 @@ it.effect(
     ),
 );
 
-// AC1 to AC10: an observe waits for every accepted check that can still bring a build, and for no other.
+// AC1 to AC11: an observe waits for every accepted check that can still bring a build, and for no other.
 /** Holds each check just before the installer hears of it, until the law lets them through or its project closes. */
 const handover = () => {
   const reached = Deferred.makeUnsafe<void>();
@@ -3608,3 +3608,76 @@ for (const stage of ["not handed over", "not saved", "started"] as const)
       ),
     whole,
   );
+
+it.effect.prop(
+  "AC11 a check let in while an observe asks who can still ask is waited for",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const hand = handover();
+        const work = holding("selected");
+        const listed = yield* Deferred.make<void>();
+        const go = yield* Deferred.make<void>();
+        const app = yield* f.openProject(
+          false,
+          false,
+          false,
+          (host) => {
+            const inner = work.wrap(host);
+            return {
+              ...inner,
+              ledger: {
+                ...inner.ledger,
+                // After the first read of the accepted checks, before anyone is asked for.
+                transaction: (step) =>
+                  Effect.suspend(() => {
+                    let hit = false;
+                    return inner.ledger
+                      .transaction((tx) =>
+                        step({
+                          ...tx,
+                          read: (stream, ...rest) => {
+                            if (stream === "os/sends") hit = true;
+                            return tx.read(stream, ...rest);
+                          },
+                        }),
+                      )
+                      .pipe(
+                        Effect.tap(() =>
+                          hit
+                            ? Effect.andThen(
+                                Deferred.succeed(listed, undefined),
+                                Deferred.await(go),
+                              )
+                            : Effect.void,
+                        ),
+                      );
+                  }),
+              },
+            };
+          },
+          undefined,
+          undefined,
+          hand.wrap,
+        );
+        const asker = yield* app.begin();
+        yield* ask(f, app, asker, "check", commit);
+        yield* hand.reached;
+        const watcher = yield* app.begin("watcher");
+        yield* ask(f, app, watcher, "observe", commit);
+        yield* Deferred.await(listed);
+        yield* hand.release;
+        yield* work.held;
+        yield* endLife(f, app, asker, "released");
+        yield* Deferred.succeed(go, undefined);
+        yield* settled;
+        expect(yield* app.events(watcher.target), "no answer yet").toEqual([]);
+        expect(log.whys("observe")).toEqual([coming([asker, "at work"])]);
+        yield* work.fail;
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+      }),
+    ),
+  whole,
+);

@@ -1201,8 +1201,9 @@ export interface Accepted {
 
 /**
  * Lists the accepted messages that fit, of each process of this program, whose step can still use a tool: it has not run, or it
- * ended well. Left out are those of a process that is gone, one the process refused to take in, and one whose step failed: no
- * later look finds those again. It says nothing of access or life, which `askers` reads.
+ * ended well. Left out are those of a process that is gone, one the process refused to take in, and one whose step failed. A step
+ * that hands a deferred use over and then fails is left out too, though that use goes on: a program that can do so needs its own
+ * record of it. It says nothing of access or life, which `askers` reads.
  */
 export const acceptedOn = (
   ledger: Ledger["Service"],
