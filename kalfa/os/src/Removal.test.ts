@@ -1,5 +1,14 @@
 import { expect, it } from "@effect/vitest";
-import { AgentId, AgentName, Change, HumanId, ProjectId, Sender, Signed } from "@kalfa/identity";
+import {
+  AgentId,
+  AgentName,
+  Change,
+  HumanId,
+  ProjectId,
+  Sender,
+  Signed,
+  SignIn,
+} from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger } from "@kalfa/ledger";
 import { Context, Effect, Option, Result } from "effect";
@@ -36,6 +45,12 @@ const drawn = <A>(draw: Draw, items: readonly A[]) => items[(draw.id + draw.word
 const address = () => ({ room: receiver.room, name: receiver.name, computer: place, id: id() });
 const personal = ({ binding }: Computer) => ({ _tag: "personal", ...binding }) as const;
 const agent = (name: string) => ({ id: AgentId.make("agent:" + name), name: AgentName.make(name) });
+const summon = (w: World, name: string, { device }: Computer) =>
+  w.submit(Change.Joined.make({ project: w.project, agent: agent(name) }), device);
+/** The computer ends its own access, as `revoke-self` and `apply remove.json` do. */
+const leave = Effect.fnUntraced(function* (w: World, { prepared, device }: Computer) {
+  yield* removal(w.members, prepared, yield* w.revoke(prepared.key, device));
+});
 const works = Effect.fnUntraced(function* (w: World, computer: Computer, on = w.host) {
   const link = yield* w.enter(on, computer);
   expect((yield* link.exchange({ _tag: "receive" }))._tag).toBe("deliver");
@@ -657,6 +672,7 @@ it.effect.prop(
         connected,
         here: c === a,
         owner: c.human === "a",
+        left: true,
       });
       expect(yield* rows).toEqual(w.computers.map((c) => row(c, c === a)));
       yield* Effect.scoped(
@@ -683,7 +699,7 @@ it.effect.prop(
       expect(next.number).toBe(w.computers.length + 1);
       const now = [
         ...w.computers.map((c) =>
-          c === b1 ? { ...row(c, false), removed: day * 20_001 } : row(c, c === a),
+          c === b1 ? { ...row(c, false), removed: day * 20_001, left: false } : row(c, c === a),
         ),
         { ...row(next, false), added: day * 20_002 },
       ];
@@ -696,6 +712,229 @@ it.effect.prop(
       expect(told.map((r) => r.removal?.key)).toEqual(
         [...w.computers, next].map((c) => (c === next ? device.key : undefined)),
       );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R11 a removal takes out whatever of that computer is still in the project, once, and only for who may",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(day * 20_000);
+      const w = yield* world(draw, { a: 1, b: 2, c: 1 });
+      const [a] = w.of("a") as [Computer];
+      const [b1, b2] = w.of("b") as [Computer, Computer];
+      const [c] = w.of("c") as [Computer];
+      yield* summon(w, "scout", b1);
+      yield* summon(w, "other", b2);
+      yield* summon(w, "forge", b1);
+      yield* leave(w, b1);
+      yield* TestClock.adjust(day);
+      const row = Effect.fnUntraced(function* (by: Computer) {
+        const rows = yield* list(yield* w.enter(w.host, by));
+        const { removed, left, removal } = rows.find((r) => r.number === b1.number)!;
+        return { removed, left, removal };
+      });
+      const first = { removed: day * 20_000, left: true };
+      const leaves = { key: b1.device.key, agents: ["scout", "forge"] };
+      for (const by of [a, b2]) expect(yield* row(by)).toEqual({ ...first, removal: leaves });
+      expect(yield* row(c)).toEqual({ ...first, removal: undefined });
+
+      const before = yield* all(w.ledger);
+      const [by, other] = draw.order ? [a, b2] : [b2, a];
+      const link = yield* w.enter(w.host, by);
+      const line = yield* w.revoke(b1.device.key, by.device);
+      for (const [from, revoked] of [
+        [c, yield* w.revoke(b1.device.key, c.device)],
+        [by, yield* w.revoke(b1.device.key, other.device)],
+        [by, yield* w.revoke(b1.prepared.key, by.device)],
+        [by, yield* w.revoke(b1.prepared.key, b1.device)],
+        [by, "unsigned"],
+      ] as const)
+        expect(yield* remove(yield* w.enter(w.host, from), b1.number, revoked)).toBe("refused");
+      expect(yield* all(w.ledger)).toEqual(before);
+
+      // Two at once, with the second at every place among the first one's steps.
+      yield* everyPlace((at) =>
+        Effect.gen(function* () {
+          const ledger = yield* copy(w.ledger);
+          const second = yield* w.enter(yield* w.open(ledger), other);
+          const replies: string[] = [];
+          const point = interposed(
+            ledger,
+            at,
+            Effect.gen(function* () {
+              const revoked = yield* w.revoke(b1.device.key, other.device);
+              replies.push(yield* remove(second, b1.number, revoked));
+            }),
+          );
+          const first = yield* w.enter(yield* w.open(point.ledger), by);
+          point.arm();
+          replies.push(yield* remove(first, b1.number, line));
+          const done = point.past();
+          yield* point.finish;
+          expect(replies.toSorted(), "at " + at).toEqual(["already", "removed"]);
+          expect(yield* all(ledger)).toHaveLength(before.length + 1);
+          return done;
+        }).pipe(Effect.scoped),
+      );
+
+      expect(yield* removes(w, link, by, b1.number)).toBe("removed");
+      expect(yield* w.isIn(b1.device.key)).toBe(false);
+      expect((yield* w.view).agentsFor(b1.human).map((each) => each.name)).toEqual(["other"]);
+      for (const each of [a, b2, c])
+        expect(yield* row(each)).toEqual({ ...first, left: false, removal: undefined });
+      expect(yield* remove(link, b1.number, line)).toBe("already");
+      expect(yield* all(w.ledger)).toHaveLength(before.length + 1);
+      for (const each of [a, b2, c]) yield* works(w, each);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R11 nothing is left to take while the device's other computer or the project's own key is still in",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw, { a: 2, b: 1 });
+      const [first] = w.of("b") as [Computer];
+      const second = yield* w.add(first.human, first.device);
+      const [gone, stays] = draw.order ? [first, second] : [second, first];
+      yield* summon(w, "scout", first);
+      const granted = (yield* w.view).keys.find((k) => k.id === w.command.key)!;
+      const creator = w
+        .of("a")
+        .find(
+          (c) => granted.origin._tag === "granted" && c.device.key === granted.origin.grantedBy,
+        )!;
+      const by = w.of("a").find((c) => c !== creator)!;
+      yield* leave(w, gone);
+      yield* leave(w, creator);
+      const link = yield* w.enter(w.host, by);
+      const before = yield* all(w.ledger);
+      for (const each of [gone, creator]) {
+        const row = (yield* list(link)).find((r) => r.number === each.number)!;
+        expect([row.left, row.removal]).toEqual([false, undefined]);
+        for (const named of [each.device.key, each.prepared.key])
+          expect(yield* remove(link, each.number, yield* w.revoke(named, by.device))).toBe(
+            "already",
+          );
+      }
+      expect(yield* all(w.ledger)).toEqual(before);
+      expect(yield* w.isIn(w.command.key)).toBe(true);
+      yield* works(w, stays);
+
+      // Once the other one ended its own access too, one removal takes what is left of both.
+      yield* leave(w, stays);
+      expect(yield* removes(w, link, by, gone.number)).toBe("removed");
+      expect(yield* w.isIn(first.device.key)).toBe(false);
+      expect((yield* w.view).agentsFor(first.human)).toHaveLength(0);
+      expect((yield* list(link)).filter((r) => r.left).map((r) => r.number)).toEqual([by.number]);
+      expect(yield* remove(link, stays.number, yield* w.revoke(first.device.key, by.device))).toBe(
+        "already",
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R12 after a removal, the device key and the agents it let in can neither read nor sign",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw, { a: 1, b: 2 });
+      const [a] = w.of("a") as [Computer];
+      const [b1, b2] = w.of("b") as [Computer, Computer];
+      yield* summon(w, "scout", b1);
+      yield* summon(w, "other", b2);
+      const old = yield* w.enter(w.host, b1);
+      const link = yield* w.enter(w.host, b2);
+      const as = (name: string) => Sender.cases.agent.make({ ...agent(name), actsFor: b1.human });
+      const acts = Effect.fnUntraced(function* (name: string) {
+        const read = yield* link.exchange({ _tag: "openRoom", path: "/public", agent: as(name) });
+        const sent = yield* link.exchange({
+          _tag: "route",
+          owner: personal(a),
+          request: {
+            to: address(),
+            local: delivery(name + (yield* all(w.ledger)).length),
+            message: draw.word,
+            agent: as(name),
+          },
+        });
+        return [read._tag, sent._tag];
+      });
+      const good = ["openedRoom", "pending"];
+      expect([yield* acts("scout"), yield* acts("other")]).toEqual([good, good]);
+      yield* leave(w, b1);
+      const by = draw.order ? a : b2;
+      const asked = by === b2 ? link : yield* w.enter(w.host, by);
+      expect(yield* removes(w, asked, by, b1.number)).toBe("removed");
+      const host = yield* w.open();
+      const before = yield* all(w.ledger);
+      expect(yield* acts("scout")).toEqual(["failed", "failed"]);
+      for (const op of [
+        { _tag: "computers" },
+        { _tag: "receive" },
+        { _tag: "openRoom", path: "/public" },
+        { _tag: "openRoom", path: "/public", agent: as("scout") },
+      ] as const)
+        expect((yield* old.exchange(op))._tag).toBe("failed");
+      yield* Effect.flip(w.enter(host, b1));
+      // The device key signs in as nobody and changes nothing, on any connection or on none.
+      const proven = SignIn.fromBytes(new Uint8Array(32));
+      yield* Effect.flip(
+        host.authenticate(yield* SignIn.prove(w.project, proven, b1.device), proven),
+      );
+      for (const change of [
+        Change.Granted.make({ project: w.project, key: (yield* key).key, kind: "computer" }),
+        Change.Joined.make({ project: w.project, agent: agent("late") }),
+        Change.Revoked.make({ project: w.project, key: b2.device.key }),
+      ])
+        yield* Effect.flip(w.submit(change, b1.device));
+      for (const target of [a, b2])
+        for (const on of [link, asked])
+          expect(
+            yield* remove(on, target.number, yield* w.revoke(target.device.key, b1.device)),
+          ).toBe("refused");
+      yield* Effect.flip(host.register(b1.prepared));
+      expect(yield* all(w.ledger)).toEqual(before);
+      expect(yield* acts("other")).toEqual(good);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R12 whoever asks, a removal never leaves the owner without a device key that is in",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw, { a: 2, b: 2 });
+      const [a1, a2] = w.of("a") as [Computer, Computer];
+      const shared = yield* w.add(a1.human, a1.device);
+      const everyone = [...w.computers, shared];
+      const kept = Effect.map(w.view, (now) =>
+        now.keys.some((k) => k.kind === "human" && k.human === "a" && k.state._tag === "in"),
+      );
+      // One of the owner's computers may have ended its own access first.
+      if (draw.word % 2) yield* leave(w, drawn(draw, [a1, a2, shared]));
+      const turn = (draw.id + draw.word) % everyone.length;
+      for (const by of [...everyone.slice(turn), ...everyone.slice(0, turn)]) {
+        const link = yield* Effect.result(w.enter(w.host, by));
+        if (Result.isFailure(link)) continue;
+        for (const target of everyone)
+          for (const named of [target.device.key, target.prepared.key, w.command.key])
+            for (const signer of [by.device, a1.device, a2.device]) {
+              yield* remove(link.success, target.number, yield* w.revoke(named, signer));
+              expect(yield* kept).toBe(true);
+            }
+      }
+      expect(yield* w.isIn(w.command.key)).toBe(true);
+      // The rest of the project is gone by now, so the owner's last computer is the one that stays.
+      const stays = everyone.filter((c) => c.human === "a");
+      const works = yield* Effect.forEach(stays, (c) => Effect.result(w.enter(w.host, c)));
+      expect(works.some(Result.isSuccess)).toBe(true);
     }).pipe(Effect.scoped),
   depth,
 );

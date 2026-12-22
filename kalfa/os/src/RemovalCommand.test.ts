@@ -3,6 +3,7 @@ import { AgentId, AgentName, Change } from "@kalfa/identity";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 
+import { removal } from "./MiniMember.ts";
 import { failed } from "./ProjectFile.ts";
 import { type Computer, world, type World } from "./Removal.test-support.ts";
 import { removing } from "./RemovalCommand.ts";
@@ -136,6 +137,45 @@ it.effect.prop(
         "removed 2",
       ])
         expect(yield* ask(line)).toBeUndefined();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "format: a computer that ended its own access is removed with the same lines, and then was already",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 22, 12));
+      const w = yield* world({ ...draw, order: true }, { a: 1, b: 1, c: 1 });
+      const [a] = w.of("a") as [Computer];
+      const [b] = w.of("b") as [Computer];
+      const [c] = w.of("c") as [Computer];
+      yield* w.submit(
+        Change.Joined.make({
+          project: w.project,
+          agent: { id: AgentId.make("agent:scout"), name: AgentName.make("scout") },
+        }),
+        b.device,
+      );
+      yield* removal(w.members, b.prepared, yield* w.revoke(b.prepared.key, b.device));
+      const ask = terminal(yield* w.enter(w.host, a), a);
+      const other = terminal(yield* w.enter(w.host, c), c);
+      const row = "2 · b · added 22 December 2026 · removed 22 December 2026";
+      expect((yield* ask("computers"))?.say[1]).toBe(row);
+      for (const line of ["remove 2", "remove 2 yes"])
+        expect((yield* other(line))?.say).toEqual([
+          "Only b or the project's owner can remove computer 2.",
+        ]);
+      expect((yield* ask("remove 2"))?.say).toEqual([
+        "Remove computer 2, b's? It can't connect again. 1 agent leaves with it: scout.",
+        "Type remove 2 yes to do it.",
+      ]);
+      expect((yield* ask("remove 2 yes"))?.say).toEqual(["Computer 2 is removed."]);
+      for (const each of [ask, other])
+        for (const line of ["remove 2", "remove 2 yes"])
+          expect((yield* each(line))?.say).toEqual(["Computer 2 was already removed."]);
+      expect((yield* ask("computers"))?.say[1]).toBe(row);
     }).pipe(Effect.scoped),
   depth,
 );
