@@ -751,7 +751,13 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           if (why) {
             const fields = { room, project, id, at };
             output.append(
-              { id, text: source, source, local: true },
+              {
+                id,
+                text: source,
+                source,
+                local: true,
+                ...(event.entry.question ? { question: event.entry.question } : {}),
+              },
               render({ ...fields, _tag: "line", senders, text: source }),
             );
             output.append(
@@ -847,6 +853,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                   "\x1b]52;c;" + Schema.encodeSync(Schema.StringFromBase64)(look.copy()) + "\x07",
                 );
               if (item?.source !== undefined && action === "reuse") {
+                // Only an explicit new line may use the fresh --yes shortcut.
+                // A recalled answer needs its original, still visible offer.
+                const reading = read(item.source, "prompt");
+                const node = reading.nodes[0];
+                const offer = checked && item.question ? offers.get(item.question) : undefined;
+                if (
+                  node &&
+                  Line.guards.control(node) &&
+                  node.yes &&
+                  offer?.line !== answerLine(reading)
+                )
+                  return true;
+                selected = bind(offer);
                 edit = (yield* change({
                   _tag: "reuse",
                   revision: edit.revision,
