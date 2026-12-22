@@ -123,6 +123,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     guess?: { suffix: string; label: string },
     joined?: boolean,
     retain = false,
+    detail?: string | undefined,
   ) {
     adopted = undefined;
     if (!interactive) {
@@ -136,6 +137,11 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     columns = edit.columns;
     let bytes = started ? "" : "\x1b[?2004h";
     started = true;
+    if (detail && !closing) {
+      bytes += history ? "" : enter;
+      history = true;
+      return bytes + "\x1b[H\x1b[J" + detail;
+    }
     if ("offset" in edit.focus) {
       const from = Math.max(0, shown - 1 - edit.focus.offset);
       const controls = header(edit, joined);

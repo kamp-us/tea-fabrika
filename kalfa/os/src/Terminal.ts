@@ -48,7 +48,12 @@ type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
 type Display = Effect.Success<Prompt["display"]>;
 // Legacy hosts supply an explicit snapshot and an ordinary line caller.
 type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
-  Partial<Pick<Display, "notices" | "questions" | "refresh" | "membership" | "change" | "page">>;
+  Partial<
+    Pick<
+      Display,
+      "notices" | "questions" | "confirmations" | "refresh" | "membership" | "change" | "page"
+    >
+  >;
 type Bound = Pick<Prompt, "line" | "postId"> &
   Partial<Pick<Prompt, "submit">> & {
     readonly display: Effect.Effect<View, SendFailed>;
@@ -152,19 +157,21 @@ export const inTerminal = Effect.fnUntraced(function* (
   const prompt = yield* shell.prompt(path);
   const {
     pin,
+    questions,
     membership,
     change,
     page,
     read,
     notices = Effect.succeed([]),
-    questions = Effect.succeed([]),
+    confirmations = Effect.succeed([]),
     answered,
     issuer,
     refresh: project,
   } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<boolean>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
-  const wakes = Stream.merge(
+  const questionChanges = yield* Queue.sliding<void>(1);
+  const signals = Stream.merge(
     Stream.merge(updates, retry).pipe(Stream.map((update) => ({ update, recheck: true }))),
     Stream.fromQueue(refresh).pipe(Stream.map((recheck) => ({ update: undefined, recheck }))),
   );
@@ -181,6 +188,9 @@ export const inTerminal = Effect.fnUntraced(function* (
       text,
     }));
   });
+  const wakes = questions
+    ? signals.pipe(Stream.tap(() => Queue.offer(questionChanges, undefined)))
+    : signals;
   const actors = new Set<string>();
   // A visible start gives us a name to recheck, never proof it is still bound.
   const aliases = new Set<string>();
@@ -209,6 +219,9 @@ export const inTerminal = Effect.fnUntraced(function* (
     }),
   );
   const options = {
+    ...(questions
+      ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
+      : {}),
     preferences,
     project: pin.project,
     room: pin.room,
@@ -221,7 +234,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
     ),
-    recovered: questions.pipe(
+    recovered: confirmations.pipe(
       Effect.catchTag("SendFailed", (cause) =>
         cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
@@ -502,8 +515,9 @@ export const terminal = Effect.fnUntraced(function* (
   const { preferences } = yield* settings.pipe(
     Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
   );
-  const service = yield* NodeTerminal.make(() => false);
+  const service = yield* Effect.serviceOption(Terminal.Terminal);
+  const current = service._tag === "Some" ? service.value : yield* NodeTerminal.make(() => false);
   yield* inTerminal(shell, path, updates, preferences).pipe(
-    Effect.provideService(Terminal.Terminal, service),
+    Effect.provideService(Terminal.Terminal, current),
   );
 }, Effect.scoped);

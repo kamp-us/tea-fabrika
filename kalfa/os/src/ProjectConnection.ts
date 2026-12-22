@@ -6,6 +6,7 @@ import { ConnectWait } from "@kalfa/transport";
 import { Console, Effect } from "effect";
 
 import type { Link } from "./Connection.ts";
+import type { installFiles } from "./Files.ts";
 import { settings } from "./HostSettings.ts";
 import { localHome, openPersonal } from "./Personal.ts";
 import type { Personal } from "./Preparation.ts";
@@ -75,14 +76,28 @@ export function up(args: readonly string[]) {
   NodeRuntime.runMain(program, { disableErrorReporting: true });
 }
 
-export function connection(local: Personal, calls: ReturnType<typeof routing>) {
+export function connection(
+  local: Personal,
+  calls: ReturnType<typeof routing>,
+  shares: (link: Link) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["shares"]>,
+  questions: (
+    link: Link,
+    room: string,
+  ) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["questions"]>,
+) {
   const connect = Effect.fnUntraced(function* (input?: string) {
     const config = yield* settings;
     const link = yield* once(local, input, dial(config.connectWait)).pipe(
       Effect.provide(ConnectWait.layer(config.connectWait)),
     );
     // Only the worker can pull mail or acknowledge a saved call.
-    return { ...connected(calls, link), file: link.file };
+    const client = connected(calls, link);
+    return {
+      ...client,
+      file: link.file,
+      shares: shares(link),
+      remote: { ...client.remote, questions: (room: string) => questions(link, room) },
+    };
   });
   const serve = Effect.fnUntraced(function* (
     input: string | undefined,

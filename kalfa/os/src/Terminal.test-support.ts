@@ -63,7 +63,7 @@ export const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
-    resize: (columns: number) => Queue.offer(sizes, { columns, rows }),
+    resize: (columns: number, height = rows) => Queue.offer(sizes, { columns, rows: height }),
     latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
     see,

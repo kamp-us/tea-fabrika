@@ -434,7 +434,7 @@ export function routing(settings: Settings) {
     const uncertain = new Set<Program.DeliveryId>();
     return {
       posts: posts(link),
-      questions: (pin) =>
+      confirmations: (pin) =>
         recovered(pin, true).pipe(
           Effect.map((items) =>
             items.flatMap(({ reply }) =>

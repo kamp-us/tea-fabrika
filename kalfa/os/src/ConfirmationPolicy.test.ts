@@ -409,7 +409,7 @@ for (const action of actions)
             const client = connected(n.make(n.a.ledger, n.left, [n.one.to]), trace.link);
             yield* client.sync;
             yield* client.sync;
-            expect(yield* client.remote.questions!(query.pin)).toEqual([]);
+            expect(yield* client.remote.confirmations!(query.pin)).toEqual([]);
             yield* client.remote.notices!(query.pin);
             expect(trace.sent.filter(Operation.isAnyOf(["readControl", "decideControl"]))).toEqual(
               [],
@@ -452,10 +452,10 @@ it.effect.prop(
       expect(yield* read(n.f.ledger, signals)).toEqual([]);
       if (draw.order) expect(JSON.stringify(notices)).toContain("No such job");
       else {
-        const questions = yield* reopened.remote.questions!(query.pin);
+        const questions = yield* reopened.remote.confirmations!(query.pin);
         expect(questions).toMatchObject([{ id: expect.any(String), line: source + " --yes" }]);
         expect(
-          yield* reopened.remote.questions!({
+          yield* reopened.remote.confirmations!({
             ...query.pin,
             since: Position.make(query.pin.since + 1),
           }),
@@ -525,7 +525,7 @@ it.effect.prop(
         const trace = interrupt(yield* n.open(n.b), "complete", false);
         const other = connected(n.make(n.a.ledger, n.right, []), trace.link);
         yield* other.sync;
-        expect(yield* other.remote.questions!(query.pin)).toEqual([]);
+        expect(yield* other.remote.confirmations!(query.pin)).toEqual([]);
         expect(trace.sent.filter(Operation.isAnyOf(["readControl", "decideControl"]))).toEqual([]);
         const reject = Effect.fnUntraced(function* (row: Entry, patch: Partial<Entry>) {
           const ledger = wrap(n.a.ledger, (tx) => ({
@@ -544,7 +544,7 @@ it.effect.prop(
             _tag: "Failure",
             failure: { reason: "storage" },
           });
-          expect((yield* Effect.flip(client.remote.questions!(query.pin))).reason).toBe(
+          expect((yield* Effect.flip(client.remote.confirmations!(query.pin))).reason).toBe(
             "unavailable",
           );
         });
@@ -602,7 +602,7 @@ it.effect.prop(
             : trace.link.exchange(op),
       });
       yield* reopened.sync;
-      const questions = yield* reopened.remote.questions!(query.pin);
+      const questions = yield* reopened.remote.confirmations!(query.pin);
       const yes = source + " --yes ";
       expect(questions).toMatchObject([{ id: expect.any(String), line: yes.trim() }]);
       const shell = n.f.p.fabsh({ remote: reopened.remote });
@@ -636,7 +636,7 @@ it.effect.prop(
       yield* n.f.fact({ _tag: "released", process: n.f.name, id: registration });
       yield* register(n);
       yield* reopened.sync;
-      expect(yield* reopened.remote.questions!(query.pin)).toEqual([]);
+      expect(yield* reopened.remote.confirmations!(query.pin)).toEqual([]);
       yield* partial.wake();
       yield* partial.see("> " + answer.slice(0, -1));
       expect(yield* partial.latest).not.toContain("? Tab");
@@ -750,7 +750,7 @@ const privateQuestion = Effect.fnUntraced(function* (
     const reopened = connected(A, yield* n.open(n.a));
     yield* reopened.sync;
     remote = reopened.remote;
-    expect(yield* remote.questions!(query.pin)).toHaveLength(1);
+    expect(yield* remote.confirmations!(query.pin)).toHaveLength(1);
   }
   return { ...job, remote };
 });
@@ -833,7 +833,7 @@ for (const recovered of [false, true])
           remote: recovered
             ? {
                 ...remote,
-                questions: (pin) => remote.questions!(pin).pipe(Effect.tap(() => pause)),
+                confirmations: (pin) => remote.confirmations!(pin).pipe(Effect.tap(() => pause)),
               }
             : A.remote({
                 ...link,

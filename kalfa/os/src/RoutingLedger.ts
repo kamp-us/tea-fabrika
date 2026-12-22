@@ -11,6 +11,7 @@ import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { canonical, Decision, failure, keyOf, receipt } from "./Send.ts";
 import { Notice, SendResult } from "./SendResult.ts";
+import { operations, Reply as ShareReply } from "./Share.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 export const Binding = Schema.Struct({
@@ -196,6 +197,7 @@ export const Operation = Schema.TaggedUnion({
   readControl: { reference: EntryId, agent },
   readResult: { send: Send, agent },
   readNotices: { pin: Read, agent },
+  ...operations,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -221,6 +223,7 @@ export const Operation = Schema.TaggedUnion({
 });
 export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
+  ShareReply,
   RoomOutcome,
   Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
   Schema.TaggedStruct("controlReply", { reply: ControlOutcome }),
