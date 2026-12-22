@@ -133,9 +133,11 @@ function lineOf(
 ) {
   const { person } = asked;
   const raiser = asked.budget.person;
-  const silent = missing
-    ? ` ${missing === 1 ? "1 more turn" : missing + " more turns"} reported no cost in dollars.`
-    : "";
+  // The turn of two currencies may itself be one of the missing, so only a spent budget says "more".
+  const silent = (more: string) =>
+    missing
+      ? ` ${missing}${more} turn${missing === 1 ? "" : "s"} reported no cost in dollars.`
+      : "";
   const looks = raiser ? raiser + " looks and confirms the budget, or " : "";
   const others = [...new Set(asked.senders.map((s) => s.actsFor))].filter((id) => id !== person);
   switch (why) {
@@ -152,11 +154,11 @@ function lineOf(
         return "It is not known how an earlier job's turn on this work went. It may still run and cost money, so this one waits. Look at that turn on its computer.";
       return "It is not known how an earlier turn went. It may still run and cost money, so this one waits. Look at that turn on its computer, or stop the job.";
     case "currency":
-      return `A turn reported its cost in two currencies.${silent} No further turn starts until ${looks}someone stops the job.`;
+      return `A turn reported its cost in two currencies.${silent("")} No further turn starts until ${looks}someone stops the job.`;
     case "unset":
       return "The budget is $0, so no paid turn starts. Raise turns.budget in .kalfa/kalfa.toml.";
     case "spent":
-      return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${silent} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
+      return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${silent(" more")} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
     case "missing":
       return `${missing} turns reported no cost in dollars${since < missing ? `, ${since} of them since ${raiser} last looked` : ""}, and ${dollars(known)} of ${dollars(amount ?? 0)} is known to be spent. No further turn starts until ${looks}someone stops the job.`;
   }
