@@ -1,0 +1,483 @@
+import { expect, it } from "@effect/vitest";
+import { checkPaths } from "@kalfa/fabsh";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Effect, Result } from "effect";
+
+import {
+  declarationOf,
+  draw,
+  type Draft,
+  inspect,
+  mostRounds,
+  play,
+  randomFrom,
+  read,
+  resultsOf,
+  savedOf,
+  stepsOf,
+  textOf,
+} from "./ScriptRounds.test-support.ts";
+import { runOf } from "./ScriptRun.test-support.ts";
+import { draws } from "./Tree.test-support.ts";
+
+const slow = 120_000;
+const times = runsFor({ fast: 3, full: 18 });
+
+function* cases(seed: number, count: number, levels: number, questions: boolean) {
+  for (let i = 0; i < count; i++) {
+    const random = randomFrom(seed * 1_000_003 + i * 7919);
+    yield { random, draft: draw(random, levels, questions) };
+  }
+}
+// Every script of a job, so a failure can be read and run again as it stands.
+const show = (draft: Draft) =>
+  stepsOf(draft)
+    .map((step) => ("lines" in step ? "# " + step.name + "\n" + textOf(step) : "# " + step.name))
+    .join("\n");
+
+/**
+ * Bounds of the draw: one to three levels, one or two calls a script (a second may be the same child again), one to seven
+ * lines, caps of 1 to 3, own and foreign refills, notices beside endings in any line order, and saved counts from none to all.
+ * The truth is the most sends over every order of native events, taken through the runner's own `select`. A job with more
+ * than `states` states is skipped and counted. `unknown` is the most jobs in a thousand with a finite truth that may print
+ * no number. Measured at full depth: see the numbers beside each row.
+ */
+it.each([
+  { levels: 1, questions: false, count: 500, states: 8000, unknown: 5 },
+  { levels: 1, questions: true, count: 500, states: 8000, unknown: 60 },
+  { levels: 2, questions: false, count: 350, states: 3000, unknown: 30 },
+  { levels: 3, questions: false, count: 200, states: 2000, unknown: 60 },
+])(
+  "F6 a printed total is the most sends the runner's own choices record ($levels levels, questions $questions)",
+  ({ levels, questions, count, states, unknown }) => {
+    const wrong: unknown[] = [];
+    let finite = 0;
+    let unproved = 0;
+    let skipped = 0;
+    for (const { random, draft } of cases(levels, count * times, levels, questions)) {
+      const step = inspect(draft);
+      if (Result.isFailure(step)) continue;
+      const { contract } = step.success;
+      const counts = random() < 0.5 ? savedOf(draft, random) : [];
+      const checked = counts.length
+        ? checkPaths(contract.paths, { counts })
+        : Result.succeed(contract);
+      if (Result.isFailure(checked)) continue;
+      const { worstCase } = checked.success;
+      const truth = mostRounds(step.success, counts, states);
+      if (truth === undefined) {
+        skipped++;
+        continue;
+      }
+      if (truth !== Infinity) finite++;
+      if (worstCase._tag === "known" ? worstCase.rounds !== truth : false)
+        wrong.push({ script: show(draft), counts, printed: worstCase, truth });
+      if (worstCase._tag === "unknown" && truth !== Infinity) unproved++;
+    }
+    expect(wrong.length, JSON.stringify(wrong[0], null, 1)).toBe(0);
+    expect(finite).toBeGreaterThan((count * times) / 4);
+    expect(skipped).toBeLessThan((count * times) / 10);
+    expect((1000 * unproved) / finite).toBeLessThanOrEqual(unknown);
+  },
+  slow,
+);
+
+/** The same draw with one public input named `fix`. Its fault must agree with every order the runner allows. */
+it.each([
+  { levels: 1, count: 350, states: 4000 },
+  { levels: 2, count: 400, states: 2500 },
+  { levels: 3, count: 200, states: 1500 },
+])(
+  "F1 a fix is accepted exactly when some order of events reaches its promise ($levels levels)",
+  ({ levels, count, states }) => {
+    const wrong: unknown[] = [];
+    let accepted = 0;
+    let refused = 0;
+    for (const { draft } of cases(levels + 10, count * times, levels, false)) {
+      const step = inspect(draft);
+      if (Result.isFailure(step)) continue;
+      const { events, outputs } = step.success.declaration;
+      for (const input of draft.inputs.keys()) {
+        const results = resultsOf(step.success, input, states);
+        if (!results) continue;
+        const inputs = new Map(
+          [...draft.inputs].map(([name, to]) => [name === input ? "fix" : name, to]),
+        );
+        const named = inspect({ ...draft, inputs });
+        const outs = Object.keys(outputs);
+        const builder = Object.hasOwn(events, "pushed") || !outs.length;
+        const reached = builder
+          ? results.live.has("pushed") && !outs.includes("pushed")
+          : outs.some((out) => results.reached.has(out));
+        if (Result.isSuccess(named)) accepted++;
+        else {
+          expect(named.failure.code).toBe("fix");
+          refused++;
+        }
+        if (Result.isSuccess(named) !== reached)
+          wrong.push({ script: show({ ...draft, inputs }), reached });
+      }
+    }
+    expect(wrong.length, JSON.stringify(wrong[0], null, 1)).toBe(0);
+    expect(accepted).toBeGreaterThan(count / 7);
+    expect(refused).toBeGreaterThan(count / 7);
+  },
+  slow,
+);
+
+/**
+ * The laws above count with the runner's own `select`, over a small model of who hears what and when. This one runs drawn jobs
+ * whole on the memory runner and holds the model to it: every choice, count, send, notice and ending, in order.
+ */
+it.effect.prop(
+  "F6 the memory runner saves the same turns, counts, sends and endings as the traces above",
+  draws,
+  (draw_) =>
+    Effect.gen(function* () {
+      let taken = 0;
+      for (const { random, draft } of cases(draw_.id, 100, 3, false)) {
+        const step = inspect(draft);
+        if (Result.isFailure(step)) continue;
+        const { said, rounds } = play(step.success, random, 5);
+        if (said.reduce((n, { turns }) => n + turns.length, 0) < 4) continue;
+        const run = yield* runOf(draw_, draft, said);
+        expect(run.turns, show(draft)).toEqual(
+          said.flatMap(({ turns }) =>
+            turns.map(({ path, turn: { item, counts, rounds, published, sends } }) => ({
+              path,
+              turn: { item, counts, rounds, published, sends: sends.length },
+            })),
+          ),
+        );
+        expect(run.rounds, show(draft)).toBe(rounds);
+        const { worstCase } = step.success.contract;
+        if (worstCase._tag === "known") expect(rounds).toBeLessThanOrEqual(worstCase.rounds);
+        if (++taken === 2) return;
+      }
+      return yield* Effect.die("too few drawn jobs took a turn");
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 3, full: 10 }) }, timeout: slow },
+);
+
+const natives = new Map(
+  [
+    { name: "editor", events: [["edited", false]] as const },
+    {
+      name: "author",
+      events: [
+        ["edited", false],
+        ["stuck", false],
+      ] as const,
+    },
+    {
+      name: "rival",
+      events: [
+        ["sent", true],
+        ["closed", true],
+      ] as const,
+    },
+    {
+      name: "native",
+      events: [
+        ["step", false],
+        ["fin", true],
+      ] as const,
+    },
+    { name: "sink", events: [] },
+  ].map((step) => [step.name, { declaration: declarationOf(step), steps: [] }] as const),
+);
+const record = "@s.go { notes: commit }";
+/** Read short scripts in order, each one able to use those before it. The last is the job. */
+function job(...sources: readonly (readonly [name: string, source: string])[]) {
+  const library = new Map<string, Parameters<typeof mostRounds>[0]>(natives);
+  let last: ReturnType<typeof read> | undefined;
+  for (const [name, source] of sources) {
+    last = read(name, source, library);
+    if (Result.isSuccess(last)) library.set(name, last.success);
+  }
+  return last!;
+}
+type Known = {
+  readonly name: string;
+  readonly rounds: number;
+  readonly job: ReturnType<typeof read>;
+  readonly saved?: readonly number[];
+};
+const parent = (use: string, lines: string, more = "") => `from . use ${use}, sink
+inputs go c.go
+${more}${use} as c
+sink as s
+${lines}`;
+const child = (native: string, outputs: string, lines: string) => `from . use ${native}, sink
+inputs go a.go
+${outputs ? "outputs " + outputs + " { commit }\n" : ""}${native} as a
+sink as s
+${lines}`;
+const capped = (event: string, count = 1) => `@c: ${event} -> ${record} max ${count} then -> seen`;
+const wrap = child("kid", "closed", "@a: notice -> notice\n@a: closed -> closed!");
+const beside = child("editor", "closed", "@a: edited -> notice\n@a: edited -> closed!");
+const below = child("editor", "closed", "@a: edited -> closed!\n@a: edited -> notice");
+const both = [capped("notice"), capped("closed")].join("\n");
+
+const exact: readonly Known[] = [
+  {
+    name: "a notice and the ending of one turn",
+    rounds: 2,
+    job: job(["kid", beside], ["top", parent("kid", both)]),
+  },
+  {
+    name: "the same with the ending written first",
+    rounds: 2,
+    job: job(["kid", below], ["top", parent("kid", both)]),
+  },
+  {
+    name: "the same through one wrapper",
+    rounds: 2,
+    job: job(["kid", beside], ["wrap", wrap], ["top", parent("wrap", both)]),
+  },
+  {
+    name: "three lines on each event of one turn",
+    rounds: 6,
+    job: job(["kid", beside], ["top", parent("kid", [both, both, both].join("\n"))]),
+  },
+  {
+    name: "a child's own send beside the notice its caller counts",
+    rounds: 2,
+    job: job(
+      [
+        "kid",
+        child(
+          "editor",
+          "closed",
+          `@a: edited -> notice\n@a: edited -> closed!\n@a: edited -> ${record} max 1 then -> x`,
+        ),
+      ],
+      ["top", parent("kid", [capped("notice"), "@c: closed -> seen", "@c: x -> seen"].join("\n"))],
+    ),
+  },
+  {
+    name: "rival answers told as a notice and an ending",
+    rounds: 1,
+    job: job(
+      ["kid", child("rival", "closed", "@a: sent -> notice\n@a: closed -> closed!")],
+      ["top", parent("kid", both)],
+    ),
+  },
+  {
+    name: "rival answers of one shared child",
+    rounds: 1,
+    job: job(["top", parent("rival", [capped("sent"), capped("closed")].join("\n"))]),
+  },
+  {
+    name: "the same answers of two separate children",
+    rounds: 2,
+    job: job([
+      "top",
+      `from . use rival, sink
+inputs go c.go
+       other d.go
+rival as c
+rival as d
+sink as s
+${capped("sent")}
+@c: closed -> seen
+@d: closed -> ${record} max 1 then -> seen
+@d: sent -> seen`,
+    ]),
+  },
+  ...(
+    [
+      [0, 0, 1],
+      [0, 1, 2],
+      [1, 0, 2],
+      [1, 1, 3],
+    ] as const
+  ).flatMap(([a, b, rounds]) => {
+    const refills = (use: string) =>
+      `from . use ${use}, editor, sink
+inputs go c.go
+       edit e.go
+${use} as c
+editor as e
+sink as s
+@e: edited -> ${record} max 1 per @c: sent then -> seen
+@e: edited -> ${record} max 1 per @c: closed then -> seen
+@c: sent -> seen
+@c: closed -> seen`;
+    const relay = child("rival", "", "@a: sent -> sent\n@a: closed -> closed");
+    const name = `one rival answer refills one of two caps saved at ${a} and ${b}`;
+    return [
+      { name, rounds, saved: [a, b], job: job(["top", refills("rival")]) },
+      {
+        name: name + ", wrapped",
+        rounds,
+        saved: [a, b],
+        job: job(["relay", relay], ["top", refills("relay")]),
+      },
+    ];
+  }),
+  ...([12, 13] as const).map((rounds) => ({
+    name: `a landing flow of ${rounds} rounds`,
+    rounds,
+    job: job([
+      "land",
+      `from . use author, native
+inputs fix writer.go
+       check ci.go
+       review checks.go
+       merge queue.go
+outputs done { commit }
+author as writer
+author as ci
+author as checks
+native as queue
+@writer: edited -> @ci.go { notes: commit }
+@writer: stuck -> ${rounds === 13 ? "@writer.go { notes: commit } max 1 then -> " : ""}? -> @writer.go
+@ci: edited -> @checks.go { notes: commit }
+@ci: stuck -> @writer.go { notes: commit } max 3 per @checks: stuck then -> ? -> @writer.go
+@checks: edited -> @queue.go { notes: commit }
+@checks: stuck -> @writer.go { notes: commit } max 2 then -> ? -> @writer.go
+@queue: step -> @writer.go { notes: commit } max 1 then -> ? -> @writer.go
+@queue: fin -> done!`,
+    ]),
+  })),
+];
+
+it("F6 every exact example prints its number, and it is the runner's own", () => {
+  for (const { name, rounds, job, saved } of exact) {
+    const step = Result.getOrThrowWith(
+      job,
+      (fault) => new Error(name + ": " + JSON.stringify(fault)),
+    );
+    const counts = saved?.map((remaining, line) => ({ path: [], line, remaining })) ?? [];
+    const { worstCase } = Result.getOrThrow(checkPaths(step.contract.paths, { counts }));
+    expect.soft(mostRounds(step, counts), name).toBe(rounds);
+    expect.soft(worstCase, name).toEqual({ _tag: "known", rounds });
+  }
+});
+
+/** One child for each capped line, and each line refilled by the next child. The truth is a polynomial in the counts. */
+function nested(counts: readonly number[], refill: (i: number) => number | undefined) {
+  const uses = counts.map((_, i) => `editor as e${i}`);
+  const source = counts.map((count, i) => {
+    const per = refill(i);
+    const again = per === undefined ? "" : ` per @e${per}: edited`;
+    return `@e${i}: edited -> ${record} max ${count}${again} then -> z!`;
+  });
+  return job([
+    "top",
+    ["from . use editor, sink", "outputs z { commit }", ...uses, "sink as s", ...source].join("\n"),
+  ]);
+}
+it("F6 huge, coprime and nested counts answer at once, or stay unknown past the safe limit", () => {
+  // No count here divides another, so no stretch of one line ends together with a stretch of another.
+  const [a, b, c, d] = [94_906_249, 94_906_207, 7919, 104_729];
+  const largest = Number.MAX_SAFE_INTEGER;
+  const rows = [
+    // One line on its own, then two that share no refill.
+    { counts: [largest], per: [], rounds: largest },
+    { counts: [largest - a, a], per: [], rounds: largest },
+    { counts: [largest, a], per: [], rounds: undefined },
+    // The second child refills the first line on each of its own sends, and once more as it ends the job.
+    { counts: [a, c], per: [1], rounds: a + c + a * c },
+    { counts: [c, a], per: [1], rounds: a + c + a * c },
+    // A refill of a refill, beside a line of its own.
+    { counts: [c, d, 97], per: [1, 2], rounds: 97 + (d + 97 * d) * (1 + c) + c },
+    { counts: [c, d, 97, a], per: [1, 2], rounds: 97 + (d + 97 * d) * (1 + c) + c + a },
+    { counts: [a, b], per: [1], rounds: a + b + a * b },
+    { counts: [2 * a, b], per: [1], rounds: undefined },
+  ];
+  for (const { counts, per, rounds } of rows) {
+    const started = performance.now();
+    const step = Result.getOrThrow(nested(counts, (i) => per[i]));
+    const took = performance.now() - started;
+    const small = nested(
+      counts.map((_, i) => 2 + i),
+      (i) => per[i],
+    );
+    const step2 = Result.getOrThrow(small);
+    expect.soft(step2.contract.worstCase).toEqual({ _tag: "known", rounds: mostRounds(step2) });
+    const total = rounds === undefined ? { _tag: "unknown" } : { _tag: "known", rounds };
+    expect.soft(step.contract.worstCase, JSON.stringify(counts)).toEqual(total);
+    // Measured: under 20 ms each. A walk of single turns would take years.
+    expect.soft(took, JSON.stringify(counts)).toBeLessThan(2000);
+  }
+});
+
+const higher: readonly Known[] = [
+  {
+    name: "a capped send beside a question on one event",
+    rounds: 1,
+    job: job([
+      "top",
+      `from . use editor, sink
+inputs go a.go
+editor as a
+sink as s
+@a: edited -> ${record} max 3 then -> x
+@a: edited -> ? -> @a.go`,
+    ]),
+  },
+  {
+    name: "a refill by a child that has already ended",
+    rounds: 2,
+    job: job([
+      "top",
+      parent(
+        "native",
+        `@c: step -> x max 1 per @c: fin then -> z!
+@c: step -> ${record} max 1 per @c: step then -> x
+@c: fin -> x`,
+        "outputs z { commit }\n",
+      ),
+    ]),
+  },
+  {
+    name: "a notice that ends the caller before the counted one",
+    rounds: 1,
+    job: job(
+      ["kid", child("editor", "", `@a: edited -> ${record} max 1 then -> x\n@a: edited -> y`)],
+      ["top", parent("kid", `@c: y -> z!\n${capped("x")}`, "outputs z { commit }\n")],
+    ),
+  },
+];
+it("F6 a total nobody can prove is unknown, never above what runs", () => {
+  for (const { name, rounds, job } of higher) {
+    const step = Result.getOrThrowWith(
+      job,
+      (fault) => new Error(name + ": " + JSON.stringify(fault)),
+    );
+    expect.soft(mostRounds(step), name).toBe(rounds);
+    const { worstCase } = step.contract;
+    if (worstCase._tag === "known") expect.soft(worstCase.rounds, name).toBe(rounds);
+  }
+});
+
+it("F1 a fix whose push always follows an ending of its caller is refused", () => {
+  const land = `from . use kid
+inputs fix b.fix
+outputs done { commit }
+        stopped {}
+kid as b
+@b: notice -> stopped!
+@b: pushed -> done!
+@b: stuck -> stopped!`;
+  const builder = (...lines: readonly string[]) =>
+    ["from . use author\ninputs fix a.go\nauthor as a", ...lines, "@a: stuck -> stuck"].join("\n");
+  const once = "@a: edited -> notice max 1 then -> pushed";
+  const late = "@a: edited -> notice\n@a: edited -> pushed";
+  const early = "@a: edited -> pushed\n@a: edited -> notice";
+  for (const [lines, reached] of [
+    [once, false],
+    [late, false],
+    [early, true],
+  ] as const) {
+    const kid = ["kid", builder(lines)] as const;
+    const result = job(kid, ["land", land]);
+    if (reached) expect(Result.isSuccess(result), lines).toBe(true);
+    else expect(Result.isFailure(result) && result.failure.code, lines).toBe("fix");
+    // The same flow under another input name has no promise to keep. The runner's own turns say what it reaches.
+    const open = Result.getOrThrow(job(kid, ["land", land.replace("inputs fix", "inputs go")]));
+    expect(resultsOf(open, "go")!.reached.has("done"), lines).toBe(reached);
+  }
+});

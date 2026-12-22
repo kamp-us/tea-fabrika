@@ -86,6 +86,27 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "F9 the printed total is what the job sends when one turn is heard twice",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* startsHost(draw);
+      const name = "a" + draw.id;
+      const tab = yield* screen(f, f.p.fabsh(f.options));
+      yield* submit(tab, f.use, "told as " + name);
+      yield* f.decided(1);
+      yield* f.job(name);
+      yield* submit(tab, `@${name} fail`);
+      yield* f.retried(2);
+      yield* tab.wake();
+      yield* close(tab);
+      expect(f.calls).toEqual(["retry", "retry"]);
+      expect(startLines(tab.log)).toEqual([known(name, f.calls.length)]);
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+it.effect.prop(
   "F10 only the saved start of this exact send prints its line",
   draws,
   (draw) =>

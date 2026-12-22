@@ -158,7 +158,7 @@ export const forward = Effect.fnUntraced(function* (
   yield* save(next, next.reviews.length > state.reviews.length ? "again" : "keep");
 });
 
-function select(
+export function select(
   contract: Inspected,
   state: Saved,
   slot: number,

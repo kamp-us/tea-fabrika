@@ -83,7 +83,30 @@ export const startsPack = Effect.fnUntraced(function* (
     ...nested("a", `@b.fail max ${own} then -> failed`),
     ...nested("b", "failed"),
   ].join("\n");
-  const names = "once, task, repeat, unlimited, plain";
+  // One failure is heard twice by the job that starts this: once as a notice, once as the ending beside it.
+  const teller = [
+    "from /packs/sample/private use worker",
+    "inputs fail left.fail",
+    "outputs closed {}",
+    "worker as left",
+    "@left: failed -> notice",
+    "@left: failed -> closed!",
+    "@left: fresh -> fresh",
+    "@left: done -> fresh",
+  ].join("\n");
+  const told = [
+    "from . use teller",
+    "from /packs/sample/private use worker",
+    "inputs fail child.fail",
+    "teller as child",
+    "worker as other",
+    "@child: notice -> @other.retry max 1 then -> fresh",
+    "@child: closed -> @other.retry max 1 then -> fresh",
+    ...["child: fresh", "other: failed", "other: fresh", "other: done"].map(
+      (event) => `@${event} -> fresh`,
+    ),
+  ].join("\n");
+  const names = "once, task, repeat, unlimited, plain, told";
   const pack = yield* runtime
     .assemble("sample", [
       native("private/worker", { declaration, implementation }),
@@ -92,6 +115,8 @@ export const startsPack = Effect.fnUntraced(function* (
       script("repeat", repeat),
       script("unlimited", task(count, " per @right: fresh")),
       script("plain", task()),
+      script("teller", teller),
+      script("told", told),
       script("catalog", "from . use " + names),
     ])
     .pipe(Effect.provide(Digest.layerWebCrypto));
