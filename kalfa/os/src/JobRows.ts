@@ -112,7 +112,8 @@ export function jobRows(
         Result.try({
           try: () => {
             allowed = false;
-            const start = Result.getOrThrow(ProcessLedger.registration(tx, name, id)).original;
+            const history = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
+            const start = history.original && history.effective(history.original);
             if (!start) throw failure("unavailable");
             if (executable?.(start)) return;
             const gate = Result.getOrThrow(authenticate(tx, door, computer, senders));
