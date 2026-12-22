@@ -1,5 +1,6 @@
 import { expect } from "@effect/vitest";
 import { type Sender } from "@kalfa/identity";
+import * as Identity from "@kalfa/identity/ledger";
 import type { PauseRequest } from "@kalfa/kernel";
 import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -7,7 +8,7 @@ import { type Array, Context, Deferred, Effect, Option, Schedule, Schema } from 
 import { TestClock } from "effect/testing";
 
 import { job, line } from "./Confirmation.test-support.ts";
-import { SendDoor } from "./index.ts";
+import { SendDoor, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
@@ -147,9 +148,18 @@ export const rig = Effect.fnUntraced(function* (draw: Draw) {
   const reader = Effect.fnUntraced(function* (chain: Chain = [f.guest], source = f.ledger) {
     const { runner } = yield* stamped(Context.make(Ledger, source), chain);
     const { sendDoor } = yield* f.bind(chain, source);
+    // The real door replays every signed member and grant. Its answer for one saved prefix of both
+    // cannot change, so each prefix is replayed once. The export's own check still replays them all.
+    const answers = new Map<string, ReturnType<typeof sendDoor>>();
+    const kept = SendDoor.of((tx) => {
+      const key = [Identity.STREAM, Tree.stream].map((name) => tx.head(name).revision).join();
+      const answer = answers.get(key) ?? sendDoor(tx);
+      answers.set(key, answer);
+      return answer;
+    });
     const posts = projectPosts(runner, f.computer, origin, chain, content).client;
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      Effect.provideService(effect, SendDoor, sendDoor);
+      Effect.provideService(effect, SendDoor, kept);
     type Formats = readonly (typeof formats)[number][];
     // Each check of a grant replays signed history, so one opened room serves many files.
     const pins = new Map<string, Effect.Success<ReturnType<typeof posts.open>>>();

@@ -99,9 +99,9 @@ const post = Effect.fnUntraced(function* (f: Rig, key: string, words: string, ch
 
 const ends = ["normal", "stop", "kill"] as const;
 
-for (const how of ends)
+for (const [how, format] of ends.flatMap((how) => formats.map((format) => [how, format] as const)))
   it.effect.prop(
-    "F10 E2 every cut of a job that ends by " + how + " exports exactly the results saved by then",
+    "F10 E2 every cut of a job that ends by " + how + " exports its results so far as " + format,
     draws,
     (draw) =>
       Effect.gen(function* () {
@@ -135,11 +135,11 @@ for (const how of ends)
           // A cut inside one post has saved its words but not its decision yet.
           if (posts.some((p) => p.position === cut)) continue;
           check(
-            yield* reader.files(),
+            yield* reader.files(f.path, true, [format]),
             items.filter((i) => i.position <= cut),
           );
           check(
-            yield* reader.files(f.path, false, [draw.order ? "text" : "jsonl"]),
+            yield* reader.files(f.path, false, [format]),
             posts.filter((i) => i.position <= cut),
           );
         }
