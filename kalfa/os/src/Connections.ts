@@ -157,8 +157,12 @@ export function endOf(
   return {
     to: { ...flow, name, id },
     start: original,
-    // A step between two lives is not gone. One that no life follows is.
-    gone: holder?.id !== id || !!life.closing || (!!life.started && life.fate._tag === "gone"),
+    // A step between two lives is not gone. One that is being stopped, or that no life follows, is.
+    gone:
+      holder?.id !== id ||
+      !!life.closing ||
+      !!life.stopping ||
+      (!!life.started && life.fate._tag === "gone"),
     ...(program && declaration && original.version
       ? { found: { program, declaration, version: original.version } }
       : {}),
@@ -409,7 +413,11 @@ export const connect = Effect.fnUntraced(function* (
             since,
           )
         : Effect.succeedNone;
-      return { ...seen, events };
+      const stop = tx.get(
+        ProcessLedger.streamOf(stepName(flow.id, edge.from.actor)),
+        EntryId.make("stopping:" + edge.from.id),
+      );
+      return { ...seen, events, stopped: Option.exists(stop, (row) => row.position < since) };
     });
     if (!view) return;
     const last = look >= LOOKS;
@@ -419,9 +427,11 @@ export const connect = Effect.fnUntraced(function* (
       yield* settled(room, view.journals);
       continue;
     }
-    const over = Option.exists(events, (seen) =>
-      seen.events.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
-    );
+    const over =
+      view.stopped ||
+      Option.exists(events, (seen) =>
+        seen.events.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
+      );
     const saved = yield* writer.transaction((tx) => {
       if (Option.isSome(tx.get(stream, key))) return true;
       if (moved(tx, view.heads) || (!last && moved(tx, view.journals))) return false;
