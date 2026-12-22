@@ -244,7 +244,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
             sync = value?.pipe(
               Effect.tapError(({ reason }) =>
                 Effect.sync(() => {
-                  if (reason === "access" || reason === "trust") blocked = true;
+                  if (reason === "access") blocked = true;
                 }),
               ),
             );
