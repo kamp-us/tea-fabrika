@@ -11,6 +11,7 @@ export interface Selection {
   readonly detail?: readonly string[];
   readonly warning?: string;
   readonly binding?: string;
+  readonly question?: string;
   readonly post?: boolean;
   readonly local?: boolean;
   readonly occurrences?: readonly string[];

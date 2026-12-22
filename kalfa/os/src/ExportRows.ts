@@ -1,6 +1,6 @@
 import { Sender } from "@kalfa/identity";
 import type { RoomDoor } from "@kalfa/kernel";
-import type { Transaction } from "@kalfa/ledger";
+import type { Entry, Transaction } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema, Struct } from "effect";
@@ -60,7 +60,8 @@ const Row = Schema.TaggedUnion({
   gap: { ...words, ...job },
 });
 type Row = typeof Row.Type;
-type Occurrence = { position: number; index: number; row: Row };
+// Results that share an ending follow its events, in the order their sends were accepted.
+type Occurrence = { position: number; index: number; row: Row; accepted?: number };
 const author = (s: Sender) =>
   Sender.guards.agent(s) ? s.name + " (" + s.id + ", for " + s.actsFor + ")" : s.actsFor;
 const opaque = (id: Schema.Json) => fingerprint(["room occurrence", id]);
@@ -257,6 +258,18 @@ export const gapRow = Effect.fnUntraced(function* (gap: Gap, starter: Sender, re
   return { position, index: 0, row };
 });
 
+export const sendRow = (
+  { issuer, local }: PostAttempt["send"],
+  { position, arrivedAt: at }: Pick<Entry, "position" | "arrivedAt">,
+  text: string,
+  accepted: number,
+): Occurrence => ({
+  position,
+  index: 0,
+  accepted,
+  row: { _tag: "reply", at, text, occurrence: opaque(["send outcome", issuer, local]) },
+});
+
 const safe = (text: string) =>
   JSON.stringify(text)
     .slice(1, -1)
@@ -286,7 +299,9 @@ export function formatHistory(
   rows: Occurrence[],
 ): typeof ExportFile.Type {
   const unique = new Map<string, Row>();
-  for (const { row } of rows.sort((a, b) => a.position - b.position || a.index - b.index)) {
+  const order = (a: Occurrence, b: Occurrence) =>
+    a.position - b.position || (a.accepted ?? 0) - (b.accepted ?? 0) || a.index - b.index;
+  for (const { row } of rows.sort(order)) {
     const prior = unique.get(row.occurrence);
     if (prior && !Equal.equals(prior, row)) throw unavailable();
     unique.set(row.occurrence, row);

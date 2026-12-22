@@ -76,7 +76,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "T9 private updates never reach steps or spans and each turn has its own prompt parent",
+  "T9 private updates never reach steps, the project or spans and each turn has its own prompt parent",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -105,6 +105,11 @@ it.effect.prop(
         yield* settle;
         const before = yield* f.history;
         a.notify({ sessionUpdate: "session_info_update", title: marker });
+        a.notify({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "answer-" + draw.n },
+        });
+        a.notify({ sessionUpdate: "tool_call", toolCallId: "id-1", title: "tool-title-" + draw.n });
         yield* settle;
         expect(yield* f.history).toEqual(before);
         expect(f.replies).toHaveLength(0);
@@ -112,10 +117,14 @@ it.effect.prop(
         yield* until(() => f.calls.filter((c) => c._tag === "consume").length === 2);
         yield* f.send();
         yield* until(() => f.errors.length > 0);
+        yield* until(() => f.heard.length === 3);
         yield* settle;
         return f;
       }).pipe(Effect.provide(services), Effect.provideService(Tracer.Tracer, tracer));
-      const shared = inspect([spans, yield* all(f.book)], {
+      const { asks, reports: told } = f.paid;
+      expect(asks).toHaveLength(3);
+      expect(told.length).toBeGreaterThanOrEqual(3);
+      const shared = inspect([spans, yield* all(f.book), asks, told, f.heard], {
         depth: null,
         maxArrayLength: null,
         maxStringLength: null,
@@ -125,6 +134,8 @@ it.effect.prop(
       expect(JSON.stringify(local)).toContain(marker);
       for (const secret of [
         marker,
+        "answer-" + draw.n,
+        "tool-title-" + draw.n,
         "prompt-" + draw.n,
         p.remote,
         "failure-" + draw.n,
@@ -143,7 +154,7 @@ it.effect.prop(
       );
       expect(turns[0]?.attributes.has("gen_ai.usage.input_tokens")).toBe(false);
       expect(turns[1]?.attributes.get("gen_ai.usage.input_tokens")).toBe(0);
-      expect(f.replies).toHaveLength(2);
+      expect(f.replies.map((r) => r.outcome)).toEqual(["ended", "ended", "stuck"]);
     }),
   runs,
 );

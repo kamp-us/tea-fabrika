@@ -1,9 +1,7 @@
 // JR6 and JR7: how the host answers a joint read, over a host in memory: the message with each watch's end, how large it gets and how long it
 // waits. Who may be answered together is LJ15, LJ18 and LJ19, and the message on a real project host is LJ9, LJ14, LJ16 and LJ17, in
 // Listener.integration.test.ts.
-import { setTimeout } from "node:timers/promises";
-
-import { expect, it } from "@effect/vitest";
+import { beforeAll, expect, it, vi } from "@effect/vitest";
 import { Check, CodeHost, Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
@@ -257,11 +255,26 @@ it.effect(
 );
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 30 });
-/** Lets the platform finish the hashes, which it works out beside the test clock. */
-const hashed = Effect.andThen(
-  Effect.promise(() => setTimeout(10)),
-  settled,
-);
+/** The hashes the platform is working out now, beside the test clock. */
+const hashing = new Set<Promise<unknown>>();
+beforeAll(() => {
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const spy = vi.spyOn(crypto.subtle, "digest").mockImplementation((...given) => {
+    const hash = digest(...given);
+    hashing.add(hash);
+    void hash.finally(() => hashing.delete(hash));
+    return hash;
+  });
+  return () => spy.mockRestore();
+});
+/** Waits for the hashes themselves, however long the platform takes, and for what each lets go on, which may be one more hash. */
+const hashed = Effect.gen(function* () {
+  yield* settled;
+  while (hashing.size > 0) {
+    yield* Effect.promise(() => Promise.allSettled(hashing));
+    yield* settled;
+  }
+});
 
 // JR7. Plants: wait for every read, and one that hangs holds the others; or time the read itself and not the wait for it, and one that cannot be
 // interrupted holds them.
