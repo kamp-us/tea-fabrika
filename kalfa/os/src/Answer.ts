@@ -182,6 +182,8 @@ function reach(on: Machines, start: Place, asked: string) {
   return { steps, caps: caps.map((cap) => ({ ...cap, unknown: refilled(cap.level, cap.route) })) };
 }
 
+const absent = (step: string, line: string) =>
+  `The version of ${step} this job uses is not installed, so ${line} cannot be answered.`;
 const money = ({ payer, amount, budget }: Cost) =>
   payer +
   " pays · " +
@@ -225,7 +227,8 @@ function effects(on: Here, way: readonly Place[], question: Question) {
     const { actions } = Result.getOrThrow(Program.inspect(declaration)).inputs[input]!;
     const says = SchemaAST.resolveAt<string>("description")(declaration.inputs[input]!.ast);
     const alias = aliasAt({ level, slot });
-    if (!holder || !on.executable(holder) || scriptStart(program) || (actions.length && !says))
+    if (!holder || !on.executable(holder)) missing ??= absent(alias, line);
+    else if (scriptStart(program) || (actions.length && !says))
       missing ??= `${alias} does not say what ${input} does. This cannot be answered yet.`;
     if (actions.length) texts.push(`${alias} may ${lower(says ?? "")}`);
     if (!actions.includes("turn")) continue;
@@ -381,6 +384,7 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
           : `${line} waits for an answer. Nothing was sent.`,
       );
     }
+    if (!on.executable(life.holder)) return refused(absent(name, line));
     if (life.fate._tag !== "live" || !top)
       return refused(`@${name} is restarting. Nothing was sent.`);
     const answer = want && won(want);
