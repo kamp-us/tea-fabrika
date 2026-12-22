@@ -143,6 +143,7 @@ export const lab = Effect.fnUntraced(function* (
     /** The same commands on a host whose prompt does not check a start, as one that saved it before this check existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
+      unsupplied: () => Effect.succeed(undefined),
       matches: (...of) => {
         const found = rooms.matches(...of);
         return found?.script

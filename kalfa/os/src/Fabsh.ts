@@ -131,6 +131,27 @@ const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
 });
+/** A project process that a script needs and cannot count on: the start file has no line for it, or another process has its name. */
+export const Lacking = Schema.Struct({
+  name: Process.Name,
+  why: Schema.Literals(["no-line", "name-taken"]),
+});
+/** The refusal a person reads, the same on the project and on a connected computer. `lackingOf` reads it back. */
+export const lacks = ({ name, why }: typeof Lacking.Type, range: Range): Reply => ({
+  _tag: "refused",
+  fault: {
+    ...faultOf(
+      why,
+      range,
+      why === "no-line"
+        ? `Add a summon line for @${name} in /etc/start.fab or supply it with a binding.`
+        : `A different process holds @${name}.`,
+    ),
+    expected: name,
+  },
+});
+export const lackingOf = ({ code, expected }: Fault) =>
+  Schema.decodeUnknownOption(Lacking)({ name: expected, why: code });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
@@ -595,6 +616,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
             const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
             if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
+            // A role nobody fills is the project's process of that name, so the start file must have a line for it.
+            const roles = (script?.contract.uses ?? []).flatMap((use) =>
+              use.choice._tag !== "outstanding" ||
+              "need" in use ||
+              lent.some(({ role }) => role === use.role)
+                ? []
+                : [Process.Name.make(use.role)],
+            );
+            const lacking = roles.length ? yield* admission.rooms!.unsupplied(roles) : undefined;
+            if (lacking) {
+              yield* tree.check(read.room, "use");
+              return lacks(lacking, node.range);
+            }
             message = {
               ...call,
               start: bindings ? Object.assign({}, started, { bindings }) : started,
