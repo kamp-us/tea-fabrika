@@ -24,6 +24,7 @@ type Details = {
   taken: Map<string, View["inputs"][number]>;
 };
 const unavailable = () => failure("unavailable");
+const Writer = Schema.Struct({ registration: Schema.String, version: Schema.String });
 const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
   digest(["event", source, turn, index]);
 const StepState = Schema.Struct({ children: Saved.fields.children, choice: Saved.fields.choice });
@@ -60,6 +61,11 @@ const receipts = Effect.fnUntraced(function* (details: Details, boundary: Bounda
   const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
   const declaration = Program.binding(program).declaration;
+  const changes = source.facts.flatMap(({ body, position }) =>
+    Schema.is(ProcessLedger.Selected)(body) && body.id === start.id
+      ? [{ fact: body, position }]
+      : [],
+  );
   for (const [key, { row, mail, decision }] of inbox) {
     const record = evidence(
       {
@@ -72,6 +78,8 @@ const receipts = Effect.fnUntraced(function* (details: Details, boundary: Bounda
     const chain = Option.getOrUndefined(stamp(row.metadata.identity))?.senders;
     if (
       !chain ||
+      saved.decision._tag !== "accepted" ||
+      keyOf(saved.send) !== key ||
       !Equal.equals(saved.to, to) ||
       saved.project !== boundary.project ||
       saved.home !== boundary.place ||
@@ -88,6 +96,27 @@ const receipts = Effect.fnUntraced(function* (details: Details, boundary: Bounda
       !Equal.equals(row.metadata, input.input.metadata)
     )
       return yield* unavailable();
+    // The inbox was checked on send and decoded again before the journal
+    // recorded this input. A later selection closes that writer's prefix.
+    // The new executable cannot validate a message the old one already took.
+    const next = changes.find((change) => change.position > input.position);
+    if (next) {
+      const { fact } = next;
+      const entry = source.journal[input.revision - 1];
+      const build = entry?.metadata.build;
+      if (
+        input.input.inbox !== row.revision ||
+        row.revision > fact.inboxRevision ||
+        input.revision > fact.journalRevision ||
+        entry?.position !== input.position ||
+        !Schema.is(Writer)(build) ||
+        build.registration !== start.program ||
+        build.version !== fact.from
+      )
+        return yield* unavailable();
+      taken.set(key, input);
+      continue;
+    }
     const body = mail.message;
     if (
       declaration &&
