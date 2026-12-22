@@ -778,6 +778,24 @@ for (const [at, how] of [
     depth,
   );
 
+// A step run again at boot can hand its use over before the new life is saved as started.
+it.effect.prop(
+  "A5 a process that is still starting has not ended, so its publish goes once",
+  { first: chain, job: Arbitrary.schema(word) },
+  ({ first, job }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const app = yield* f.open("caller");
+      app.starting();
+      yield* (yield* proposeOne(f, app, job, first)).pushed;
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
 it.effect.prop(
   "A5 the installer refuses a pack whose program is not the reviewed one",
   { part: Arbitrary.schema(Schema.Literals(["declaration", "implementation"])) },

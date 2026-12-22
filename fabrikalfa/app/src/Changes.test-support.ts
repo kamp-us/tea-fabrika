@@ -157,7 +157,7 @@ export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner:
 export interface Handed {
   readonly input: Parameters<Context.Service.Shape<typeof changerequest.Publish>["call"]>[0];
   readonly recipient: string;
-  readonly bound: Effect.Success<ReturnType<Node.ProjectHost["bind"]>>;
+  readonly bound: Effect.Success<ReturnType<Node.PublishingHost["bind"]>>;
 }
 
 type Resolved = Effect.Success<ReturnType<Pack["resolve"]>>;
@@ -224,12 +224,15 @@ export const prepare = Effect.fnUntraced(function* (
     const sender = people[who];
     const senders = [sender] as const;
     const door = SendDoor.bound(project, place, senders);
-    let trusted: Node.ProjectHost | undefined;
+    let trusted: Node.PublishingHost | undefined;
     let looks = 0;
     let broken: Broken | undefined;
+    let early = false;
     /** The installer's Ledger, with each of its reads counted, and one of them out of order while a law says so. */
     const watched = (ledger: Ledger["Service"]): Ledger["Service"] => ({
       ...ledger,
+      read: (...args) =>
+        ledger.read(...args).pipe(Stream.filter(({ type }) => !early || type !== "started")),
       streams: (...args) => {
         looks++;
         if (broken?.at !== "streams") return ledger.streams(...args);
@@ -374,6 +377,10 @@ export const prepare = Effect.fnUntraced(function* (
       close,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
+      /** The installer reads its processes as they were before their life was saved as started. */
+      starting: () => {
+        early = true;
+      },
       /** The installer's Ledger answers no call of this kind until told otherwise. */
       upset: (how: Broken | undefined) => {
         broken = how;
