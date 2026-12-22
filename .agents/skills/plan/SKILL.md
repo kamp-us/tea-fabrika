@@ -3,73 +3,58 @@ name: plan
 description: Write the plan for one pull request, read-only, as the pipeline's plan step. Use when a brief says "use the plan skill for ticket N", or when you are the plan writer for a hand-run ticket.
 ---
 
-# The plan step
+# Plan one change
 
-You write one pull request's plan, and only the plan. A good plan lets one agent write the laws and the build
-without asking anything: it starts from the code as built, follows what is already decided, and names a law, with
-the break that turns it red, for every class of input the code must handle. The lead reads it, answers what it can
-and sends a new design call to the owner. The plan carries no approval line.
+Show what has to hold, where it could break and how the builder and reviewer will know. Write only the plan.
+Read `AGENTS.md`. In a new worktree run `pnpm install --frozen-lockfile` before looking up records.
+Keep the checkout read-only after that. No commits or subagents.
 
-## Look first
+## Start with the caller
 
-1. In a fresh worktree, run `pnpm install --frozen-lockfile` once: `pnpm kalfa records` needs `node_modules`, and an
-   install from the lockfile changes no tracked file.
-2. Read `AGENTS.md`, then `fabrika/AGENTS.md` for `fabrika/` work, then the ticket and its comments, then its parent if
-   it has one (often the spec it was cut from), following [Conventions](../../../.kalfa/issue-tracker.md#conventions), then [designing](../../../.kalfa/guidelines/practice/designing.md).
-3. Find the decision that governs the change, its original example, and the callers on main. Read the code the plan
-   changes, and its neighbors, on main. Check every API against the version in `pnpm-lock.yaml`. Before you change a
-   package (tea, demlik, Manti, Effect, Alchemy), read its decisions and source, and name what you found.
-4. Lead with the known way: how the makers do it (Elm and Erlang/OTP first, then Effect and the industry). Cite what
-   you read. Before a new helper, look for one in the repo, its installed packages and npm.
+Read the [ticket, comments and parent](../../../.kalfa/issue-tracker.md#conventions) and
+[designing](../../../.kalfa/guidelines/practice/designing.md). Find the governing decision and original example.
+Check the code on main, its neighbors and the installed versions. Cite the relevant approach from the makers and industry.
+Check the repo, installed packages and npm for existing tools before proposing a helper.
 
-## What the plan holds
+Trace one value from the real public call through to its result. Show what the caller can supply today, including
+separately typed inputs. What would disprove the central claim? Name the input, the place in the code and the
+observable wrong answer. A search for in-tree uses can miss a valid consumer.
 
-- How others do it, with sources.
-- The shape: types in code blocks, Effect Schema, `_tag` unions, names from settled notes. Mark a sketch as a sketch.
-- One value traced through, step by step, from the original caller.
-- The governing decision and the original caller, linked, with each [departure](#departures) from them, or
-  `Departures: none`.
-- A laws table. Each law is lint, type or test, uses generated inputs or says why not, and names its plant: the wrong
-  rule in product code that turns it red.
-- A `## Generators` list when a law must reach several classes of input, each with a letter id such as `(k)`, and
-  each id named in some law's plant. Each check that guards data (a scope, an equality, a schema) gets a class that
-  passes every earlier check and reaches it.
-- A host-only law (launchd, real Electron, a real process or signal) is a `*.integration.test.ts` file that runs in
-  CI, never on the laptop. Prove the behavior on a stand-in first, and say why no stand-in will do.
-- A files table with a "Product lines expected" column, and under `## Size` the slices as numbered items, each one
-  that lands whole.
-- Each new domain word, for `<context>/GLOSSARY.md`, with its `_Avoid_` words.
-- `## Findings` last: anything wrong outside the ticket, with proof, never a fix.
+## What the builder needs
+
+- Link the decision and original caller. State each [departure](#departures) with evidence or `Departures: none`.
+  Distinguish settled behavior from an implementation sketch. Show changed types and calls before and after.
+  Name new domain words with their glossary and `_Avoid_` words.
+- For every class of input choose lint, type or test. Give the expected result independently of the implementation
+  and the **plant**, a deliberate fault that the law must catch. Show how generators reach each class, including
+  each guard after all earlier checks pass. Explain any fixed case.
+- For host-only behavior, say what a stand-in can prove and which gap needs a `*.integration.test.ts` run in CI.
+  Identify any human or hardware step up front.
+- Size the change in files, product lines and agent hours. Show what lands whole. Give the lead evidence of
+  unrelated faults separately.
 
 ## Departures
 
-A **departure** changes behavior or an API that a decision settled, or breaks callers of a public call when the ticket
-does not ask for it. A choice the decision leaves open is yours, even when an earlier example made it another way: name
-the line that leaves it open. A later ruling that changes the same choice, with the authority point 4 asks for, is the
-governing decision, and following it is no departure. A departure stands only with all four:
+A departure changes behavior or an API a decision settled, or breaks a public caller outside the ticket's scope.
+A later authorized ruling on the same choice governs. A departure needs all four kinds of evidence.
 
-1. **Failure.** The settled way failing on a concrete input, run or shown in the code.
-2. **Smaller ways.** Each smaller compatible change, and the input it fails on.
-3. **Cost.** What it costs, for existing callers too.
-4. **Authority.** A link to a ruling that changes this choice, by the owner or whoever made the first. A possible need,
-   an open question, a confidence figure, a plan, or an edit to the decision in the same pull request is none.
+1. **Failure.** Show the settled way failing on a concrete input in a run or in code.
+2. **Smaller ways.** Show the smaller compatible fixes you tried. Show where each fails.
+3. **Cost.** Include the cost to existing callers.
+4. **Authority.** Link a ruling changing this choice by the owner or whoever made it. A plan or decision edit
+   in the same change cannot authorize itself. Confidence grants no authority.
 
-Unless the first three hold, keep the settled way: that corrects a mistake and needs no owner. With only the authority
-missing, ask whoever can give it: the chief for an agent's own call, the owner for the rest.
+If any of the first three is missing, restore the settled behavior. With only authority missing, refer the call
+to the chief for an agent's own choice, the owner for the rest.
 
 ## Open questions
 
-A question that only picks how the code does what a note already says is yours: decide it in one line and name the note.
-Before you ask, check: could the owner say no without contradicting a decision already made? If not, it is not a
-question. When the owner is away, take your best lean on an open choice and write it as a call with how sure you are;
-under 80%, put the doubt at the top. A departure missing only the owner's authority, anything a person sees, a run on
-the owner's Mac, or a paid account still waits.
+Resolve settled questions yourself. When the owner is away, take your best lean on an open choice and report
+how sure you are. Under 80%, put the doubt at the top. Use approvals already given within their scope. A new design call, visible change, use of the owner's
+machine, spending or release still needs its required permission, even when the owner is away.
 
-## Rules
+## Publish
 
-- Write only the plan. Draft and post it to the ticket following [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews).
-- No code, no test, no commit, no subagents. Reading is the job. The one install is the frozen one above; never add or
-  change a package.
-- Public repo: no secrets, no absolute paths from anyone's machine, no personal names.
-- Report the answer first: the plan comment's link (each part's, in order), the scope in up to five bullets, each call with how sure you are, and
-  each question only the owner can answer. End with `answer: done <why>` or `answer: ask owner <the question>`.
+Follow [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews). Report the links in order, scope,
+calls, evidence, how sure you are and any decision still needed. End with `answer: done <why>` or
+`answer: ask owner <the question>`.
