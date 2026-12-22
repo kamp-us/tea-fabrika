@@ -137,19 +137,19 @@ interface Waiting {
 
 /** The services the pack's `ci` needs, for one installed copy of the program in one project. */
 export const ciServices = ({
-  program,
   name,
   version,
+  program,
+  project,
+  computer,
   repository,
   values,
   poll,
   why,
-  ...local
 }: {
-  /** The pack's own copy. In a built kalfa the app's import of the same file is another one. */
-  readonly program: Program.Any;
   readonly name: string;
   readonly version: ProgramVersion;
+  readonly program: Program.Any;
   readonly project: ProjectId;
   readonly computer: typeof Process.Place.Type;
   readonly repository: Build.Repository;
@@ -170,11 +170,7 @@ export const ciServices = ({
     const results = "ci-results/" + repository;
     const facts = "ci/" + repository;
     const accepted = acceptedOn(ledger, { name, version, program });
-    const askerOf = askers(
-      ledger,
-      { project: local.project, place: local.computer },
-      { name, version },
-    );
+    const askerOf = askers(ledger, { project, place: computer }, { name, version });
     const entryOf = (recipient: typeof Process.Id.Type, id: Program.DeliveryId) =>
       child(EntryName.make(recipient), EntryId.make(id));
     /** The accepted checks of this commit whose process can bring a build, now or once it is back. */
@@ -368,7 +364,7 @@ export const ciServices = ({
         const held = yield* builds.read(work);
         if (Option.isNone(held)) {
           const paused = yield* ledger.transaction((tx) =>
-            waitingOnPause(tx, { id: recipient, name: stored.process }, local),
+            waitingOnPause(tx, { id: recipient, name: stored.process }, { project, computer }),
           );
           if (paused === false) return Wait.Closing();
           if (paused !== undefined) return Wait.Paused();
@@ -484,9 +480,9 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
   const services = ciServices({
-    program,
     name,
     version,
+    program,
     project,
     computer,
     repository,

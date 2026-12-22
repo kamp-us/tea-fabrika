@@ -131,8 +131,6 @@ lint = { counts = true }
 
 A project keeps its repository for good. The start file may change: stop `kalfa`, run step 1 again, and the next `serve` starts each new name once. A refused line shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts.
 
-How long a program that dies waits before each new start is the setting `project.restart-after`.
-
 ## Remove a lost laptop
 
 Do this from another laptop that is connected. The lost one can be off. Each reply is still one JSON line. Its `say` holds the lines for the person.

@@ -2,8 +2,9 @@
 // Each generator counts the cases it reached, so a guard behind another guard is tested too.
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Option, Schema } from "effect";
+import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { lines } from "./ProjectLines.ts";
@@ -502,5 +503,80 @@ it.effect.prop(
           expect(f.seen.inits.slice(before), why).toEqual(change === "both" ? ["ci"] : []);
         }).pipe(Effect.scoped);
   }),
+  depth,
+);
+
+it.effect.prop(
+  "L22 property: a process a start line ever started never gets the project's service, also once it is stopped or its line is gone",
+  {
+    ...draws,
+    second: Arbitrary.schema(Schema.Boolean),
+    end: Arbitrary.schema(Schema.Literals(["stopped", "gone", "again"])),
+  },
+  Effect.fnUntraced(function* ({ second, end, ...draw }) {
+    const f = yield* lab(draw, {
+      names: ["ci", "good"],
+      needs: second ? needs : [needs[0]],
+      supplied: ["ci", "board"],
+      serving: ["good"],
+    });
+    const p = yield* f.open([f.host]);
+    const good = "summon good as good";
+    const chosen = "summon ci with { ci: @good } as ";
+    const reports = yield* p.deploy(f.file("one", [good, chosen + "ci"]));
+    const [provider, ci] = reports.map((report) => report.actual!);
+    /** The service of the first role, asked in the name of this process. */
+    const ask = (id: string) =>
+      Effect.exit(
+        Context.getUnsafe(p.given(), needs[0].service)
+          .call(7)
+          .pipe(Effect.provideService(ProcessLedger.Recipient, Process.Id.make(id))),
+      );
+    const answered = () => f.seen.calls.splice(0).map((call) => call.by);
+    expect((yield* ask(ci!.id))._tag).toBe("Success");
+    expect(answered()).toEqual([provider!.id]);
+    if (end !== "gone") yield* p.stop(ci!);
+    if (end === "gone") yield* p.deploy(f.file("two", [good]));
+    if (end === "again") yield* p.deploy(f.file("two", [good, chosen + "again"]));
+    yield* ask(ci!.id);
+    // While it lives, its own provider may answer. The project never does.
+    expect(answered().filter((by) => by !== provider!.id)).toEqual([]);
+    // The project does answer a room's copy, so a yes was there to get.
+    const copy = yield* p.job("ci", "copy");
+    expect((yield* ask(copy.id))._tag).toBe("Success");
+    expect(answered()).toEqual(["project"]);
+  }, Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L23 property: outside the start book and the code records, only the claims of the start lines carry the project's stamp",
+  { ...draws, ...kinds, act: oneOf(acts), by: oneOf(["init", "timer"]) },
+  Effect.fnUntraced(function* ({ shift, more, act, by, ...draw }) {
+    const { names, places, lines } = placesOf(shift, more);
+    const f = yield* lab(draw, {
+      names,
+      own: { what: act, by, peer: nameOf("peer"), child: nameOf("leaf-child") },
+    });
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const p = yield* f.open([f.guest]);
+        for (const [i, name] of names.entries())
+          if (places[i] !== "file") yield* p.job(name, "job" + i);
+        const reports = yield* p.deploy(f.file("first", lines));
+        yield* TestClock.adjust(recheck);
+        yield* p.stop(reports[0]!.actual!);
+      }),
+    );
+    const mine = lines.map((line) => ProcessLedger.streamOf(nameOf(line.split(" ").at(-1)!)));
+    const stamped = (yield* f.history(f.ledger)).filter(
+      (row) =>
+        !/^os\/(?:startup|code)(?:\/|$)/u.test(row.stream) &&
+        JSON.stringify(row.metadata).includes('"_tag":"project"'),
+    );
+    expect(stamped.map((row) => row.stream + " " + row.type).toSorted()).toEqual(
+      mine.map((stream) => stream + " starting").toSorted(),
+    );
+  }, Effect.scoped),
   depth,
 );

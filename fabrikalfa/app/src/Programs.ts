@@ -55,14 +55,6 @@ const refuse = (reason: string) => () => new ProjectRefused({ reason });
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
   install: Effect.fnUntraced(function* (place, host) {
-    const {
-      lookEvery,
-      whyBytes: why,
-      ...values
-    } = yield* group.pipe(
-      Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
-      Effect.mapError(settingsRefused),
-    );
     const file = packs
       .find(({ name }) => name === "fabrika")
       ?.files.find(({ path }) => path === "ci.fab.ts");
@@ -70,11 +62,13 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       return yield* refuse(
         "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
       )();
-    const name = "/packs/fabrika/ci";
-    // The project loaded this file before it opens its hosts, so its two exports are checked by now.
-    const program = yield* file.load.pipe(
-      Effect.flatMap((module) => Effect.fromResult(Program.bind(module as typeof ci, { name }))),
-      Effect.mapError(refuse("The programs in this kalfa do not load. Install this kalfa again.")),
+    const {
+      lookEvery,
+      whyBytes: why,
+      ...values
+    } = yield* group.pipe(
+      Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
+      Effect.mapError(settingsRefused),
     );
     const database = yield* Effect.acquireRelease(
       // The build host, a process of its own, writes to this file too.
@@ -98,9 +92,15 @@ export const programs: ProjectPrograms<ProjectPlace> = {
         ),
       ),
     );
+    const name = "/packs/fabrika/ci";
+    // The pack's own program, to read what its processes have saved. In a built kalfa an import here is another copy, which does not bind.
+    const program = yield* file.load.pipe(
+      Effect.flatMap((module) => Effect.fromResult(Program.bind(module as typeof ci, { name }))),
+      Effect.mapError(refuse("The programs in this kalfa do not load. Install this kalfa again.")),
+    );
     return yield* ciServices({
-      program,
       name,
+      program,
       version: file.version,
       project: place.project,
       computer: place.computer,
