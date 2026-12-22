@@ -195,11 +195,6 @@ export function jobRows(
           catch: unavailable,
         }),
       );
-      // Only another person's live rows wait for a join.
-      const joined =
-        history || started.every((step) => step.mine)
-          ? undefined
-          : yield* joinedAt(read, (yield* room.membership(read)).state);
       // New jobs first, since there is an end to them. Then the jobs that had to wait for the last reply, so a busy
       // job never holds back the others.
       const places = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
@@ -211,7 +206,7 @@ export function jobRows(
       let through = query.after?.through ?? Position.make(0);
       let told = 0;
       let asked = 0;
-      const found: JobRow[] = [];
+      const found: { row: JobRow; mine: boolean }[] = [];
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
       const waiting: typeof jobs = [];
       for (const target of turns) {
@@ -229,8 +224,10 @@ export function jobRows(
         const { starter, mine } = step;
         const show = (label: string, lines: readonly Line[]) => {
           for (const line of lines)
-            if (history || mine || (joined !== undefined && line.position >= joined))
-              found.push({ ...line, job: { id: target, name: label, starter: starter.id } });
+            found.push({
+              row: { ...line, job: { id: target, name: label, starter: starter.id } },
+              mine,
+            });
         };
         // Asked only when the job's own records settle nothing, so it never overrules a refusal. A saved place is
         // proof enough: the follow checks that the access behind it still holds.
@@ -290,8 +287,16 @@ export function jobRows(
         }
         show(label, lines);
       }
+      // Only another person's live rows wait for a join. It is read after them, so no line said since a join is lost.
+      const joined =
+        history || found.every(({ mine }) => mine)
+          ? undefined
+          : yield* joinedAt(read, (yield* room.membership(read)).state);
+      const shown = found.flatMap(({ row, mine }) =>
+        history || mine || (joined !== undefined && row.position >= joined) ? [row] : [],
+      );
       return {
-        rows: found.sort((a, b) => a.position - b.position),
+        rows: shown.sort((a, b) => a.position - b.position),
         after: { through, jobs: [...waiting, ...jobs] },
         // Only shown jobs count. What is left could be hidden.
         more: told === jobsPerReply,

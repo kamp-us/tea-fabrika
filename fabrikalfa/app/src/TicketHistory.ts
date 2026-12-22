@@ -278,7 +278,8 @@ function historyOf(
   return Result.succeed({ tickets, receipts, revisions });
 }
 
-export function entriesOf(tx: Transaction, name: string) {
+export type View = Pick<Transaction, "head" | "read">;
+export function entriesOf(tx: View, name: string) {
   const head = tx.head(name);
   const entries: Entry[] = [];
   let after = Revision.make(0);
@@ -304,7 +305,7 @@ export function entriesOf(tx: Transaction, name: string) {
   if (head.revision !== after || head.position !== position) return Result.fail(unavailable());
   return Result.succeed(entries);
 }
-export function history(tx: Transaction, bound: Pick<Checked, "project" | "computer">) {
+export function history(tx: View, bound: Pick<Checked, "project" | "computer">) {
   return Result.flatMap(entriesOf(tx, stream(bound.project)), (entries) =>
     historyOf(bound.project, bound.computer, entries),
   );

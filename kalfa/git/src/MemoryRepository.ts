@@ -852,7 +852,7 @@ const merged = (
  *
  * **Details**
  *
- * Each call reads the store as it is then. The calls answer as git does and fail as the shared laws say. A write is one step on the store, so two writes never interleave. A merge works file by file: a path changed on both sides to different things is a conflict, even where git would merge the lines. It needs a `Digest`, which gives a written commit its id. A fetch reads another store named by `remotes`, as it is at that fetch, and copies what this store lacks; it has no tags and no transport.
+ * Each call reads the store as it is then. The calls answer as git does and fail as the shared laws say. A write is one step on the store, so two writes never interleave. A merge works file by file: a path changed on both sides to different things is a conflict, even where git would merge the lines. It needs a `Digest`, which gives a written commit its id. A fetch reads another store named by `remotes`, as it is at that fetch, and copies what this store lacks; it has no tags and no transport. A store holds only parsed commits, trees and files, so it has no malformed object, and a strict fetch answers as one that is not strict.
  *
  * @category layers
  */

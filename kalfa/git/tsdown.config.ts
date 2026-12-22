@@ -21,6 +21,7 @@ export default defineConfig({
     MergeCommit: "src/MergeCommit.ts",
     CommitEdit: "src/CommitEdit.ts",
     Remote: "src/Remote.ts",
+    Bundle: "src/Bundle.ts",
     Credentials: "src/Credentials.ts",
     memory: "src/MemoryRepository.ts",
     process: "src/ProcessRepository.ts",
