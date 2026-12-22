@@ -483,7 +483,12 @@ it.effect.prop(
           yield* until(() => f.replies.length === 1);
           const before = yield* f.session;
           f.cut[cut] = true;
-          const second = yield* f.send({ ...f.prompt, text: "later-" + draw.text });
+          // A prompt is dispatched and attached in one write. Only a settings change can lose that.
+          const second = yield* f.send(
+            cut === "attached"
+              ? { _tag: "config", effort: "later-" + draw.n }
+              : { ...f.prompt, text: "later-" + draw.text },
+          );
           yield* until(() => f.errors.length > 0);
           const saved = yield* all(f.local);
           expect(saved.filter((row) => row.type === "dispatch")).toHaveLength(2);
