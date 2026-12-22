@@ -13,6 +13,8 @@ const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedg
 const settle = Effect.repeat(Effect.yieldNow, { times: 200 });
 const round = Effect.andThen(TestClock.adjust(recheck), settle);
 const source = "test/news";
+/** A stream that is watched too, and never brings news. */
+const noise = "test/noise";
 const away = { cause: Redacted.make("away") };
 
 /** A job that handles each event as soon as it is told, watched through hooks at each read. */
@@ -26,6 +28,10 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   let saved = 0;
   const save = Effect.suspend(() =>
     f.runner.append(source, EntryId.make("event-" + ++saved), { type: "event", body: {} }),
+  );
+  let stirred = 0;
+  const stir = Effect.suspend(() =>
+    f.runner.append(noise, EntryId.make("noise-" + ++stirred), { type: "noise", body: {} }),
   );
   const strike = (at: "streams" | "heads" | "look" | "tell") =>
     Effect.suspend(() => {
@@ -41,7 +47,7 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
     }),
   );
   const wait: Wait = {
-    streams: Effect.as(strike("streams"), [source]),
+    streams: Effect.as(strike("streams"), [source, noise]),
     look: Effect.gen(function* (): Effect.fn.Return<Look, StorageFailed | Unreachable> {
       looks++;
       yield* strike("look");
@@ -59,7 +65,7 @@ const watched = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
         "told",
       ),
   };
-  return { ...f, to, faults, during, told, save, watches, wait, looks: () => looks };
+  return { ...f, to, faults, during, told, save, stir, watches, wait, looks: () => looks };
 });
 const names = (count: number) => Array.from({ length: count }, (_, i) => "event-" + (i + 1));
 
@@ -69,7 +75,7 @@ it.effect.prop(
   {
     ...draws,
     when: Arbitrary.schema(
-      Schema.Array(Schema.Literals(["before", "during", "after", "none"])).check(
+      Schema.Array(Schema.Literals(["before", "beside", "during", "after", "none"])).check(
         Schema.isMaxLength(6),
       ),
     ),
@@ -80,10 +86,15 @@ it.effect.prop(
       yield* f.watches.set(f.to, f.wait);
       yield* settle;
       let count = 0;
-      for (const at of [...when, "during", "before", "after"]) {
-        // A look comes only when something grew, so one event starts the look that the other one meets.
+      for (const at of [...when, "beside", "during", "before", "after"]) {
         if (at !== "none") count++;
+        // A look comes only when something grew. This one finds nothing, and the event is saved before it is over.
         if (at === "during") {
+          f.during.push(f.save);
+          yield* f.stir;
+        }
+        // And this one finds one event while the next is saved.
+        if (at === "beside") {
           f.during.push(f.save);
           count++;
           yield* f.save;

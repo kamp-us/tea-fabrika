@@ -331,6 +331,11 @@ it.effect.prop(
       yield* rounds(15);
       expect(yield* sizes(f.ledger)).toEqual(before);
       yield* f.service();
+      yield* settle;
+      // Its own check finds the service, not a look of its host.
+      const back = yield* sizes(f.ledger);
+      yield* rounds(3);
+      expect(yield* sizes(f.ledger)).toEqual(back);
       yield* TestClock.adjust(check);
       yield* rounds(3);
       expect(f.kept).toEqual(["first", "late"]);
