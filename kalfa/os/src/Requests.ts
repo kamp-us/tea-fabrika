@@ -1,5 +1,12 @@
 import type { Sender } from "@kalfa/identity";
-import { EntryId, Position, Revision, type Ledger, type Transaction } from "@kalfa/ledger";
+import {
+  type Entry,
+  EntryId,
+  type Ledger,
+  Position,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array as Arrays, Effect, Equal, Option, Result, Schema, Stream } from "effect";
@@ -87,7 +94,7 @@ type Id = typeof Process.Id.Type;
 type Record = ReturnType<typeof evidence>;
 const matches = (job: string | undefined, name: string, id?: Id) =>
   !job || name === job || id === job;
-const flowStart = Schema.decodeUnknownOption(Input.cases.start);
+export const flowStart = Schema.decodeUnknownOption(Input.cases.start);
 const op = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.NonEmptyString }));
 
 export function localItem({ read, job }: Query, call: Call, source?: string): Item[] {
@@ -114,18 +121,16 @@ export function localItem({ read, job }: Query, call: Call, source?: string): It
 }
 
 type Target = { sources: Source[]; paused: boolean; starter?: string; args?: Schema.Json };
-const unavailable = (cause: unknown) =>
+export const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
-// Check every join against the original inbox, even if this device was registered later.
-function collect(
+/** Check the caller and the original room read. Every later join uses this access. */
+export function enter(
   tx: Transaction,
   computer: Computer,
   chain: Chain,
   door: SendDoor["Service"],
   read: Read,
-  executable: Rooms["executable"] | undefined,
-  names: readonly string[],
 ) {
   const { project, place } = computer;
   const auth = authenticate(tx, door, computer, chain);
@@ -145,6 +150,105 @@ function collect(
   const valid = proof(state, read.room, project, place, readers);
   if (!allowed(read.room) || Result.isFailure(valid) || !Equal.equals(valid.success, read))
     throw failure("denied");
+  const readable = ({ start, selections }: typeof Input.cases.start.Type) =>
+    allowed(start.program.source.room) &&
+    selections.every((s) => typeof s.room === "string" && allowed(s.room));
+  return { gate, readers, allowed, readable };
+}
+
+type Found = { readonly row: Entry; readonly step: ReturnType<typeof stepDecision> };
+type Joined = {
+  readonly record: Record;
+  readonly senders: Chain;
+  readonly denied: boolean;
+  /** The process or room that holds the input. A receipt refused before the inbox has none. */
+  readonly target?: typeof to.Type;
+  readonly start?: typeof Input.cases.start.Type | undefined;
+  readonly original?: ReturnType<typeof registration>["original"];
+};
+/** Join one receipt to its original inbox entry, refusal, room decision and registration. */
+export function join(
+  tx: Transaction,
+  row: Entry,
+  { project, place }: Computer,
+  room: string,
+  found?: Found,
+): Joined | undefined {
+  const record = evidence(tx, row);
+  const { saved, message } = record;
+  const { to: destination, decision, send } = saved;
+  if (saved.project !== project || saved.home !== place || destination.room !== room) return;
+  const { senders } = Option.getOrThrow(stamp(row.metadata.identity));
+  if (!Equal.equals(readersOf(senders), saved.senders)) throw failure("unavailable");
+  if (decision._tag === "refused") {
+    if (found || saved.source !== undefined) throw failure("unavailable");
+    return { record, senders, denied: false };
+  }
+  const mail = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+  if (!Equal.equals(mail.metadata.identity, row.metadata.identity)) throw failure("unavailable");
+  const target = Schema.decodeUnknownSync(to, strict)(destination);
+  if (target.computer !== place) throw failure("unavailable");
+  const refused = Option.getOrUndefined(tx.get("os/refusals", row.id));
+  if (refused) {
+    const { entry, revision } = decision;
+    if (
+      found ||
+      refused.type !== "refused" ||
+      refused.stream !== "os/refusals" ||
+      refused.id !== row.id ||
+      refused.position <= row.position ||
+      !Equal.equals(refused.metadata.writer, { _tag: "runner" }) ||
+      !Equal.equals(refused.body, { send, to: target, entry, revision, reason: "denied" })
+    )
+      throw failure("unavailable");
+  }
+  const start = target.name.startsWith("rooms/")
+    ? Option.getOrUndefined(flowStart(message))
+    : undefined;
+  const joined = { record, senders, denied: !!refused, target, start };
+  if (!found) return joined;
+  const { step } = found;
+  if (
+    !start ||
+    found.row.position <= row.position ||
+    !Equal.equals(step.to, target) ||
+    step.entry !== decision.entry ||
+    !Equal.equals(step.send, send) ||
+    !Equal.equals(step.senders, senders)
+  )
+    throw failure("unavailable");
+  if (step.result._tag !== "started") return joined;
+  const job = step.result.to;
+  if (job.room !== room || job.computer !== place) throw failure("unavailable");
+  const { original } = registration(tx, job);
+  const launch = Option.getOrThrow(
+    tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id)),
+  );
+  if (
+    launch.type !== "starting" ||
+    launch.position <= row.position ||
+    launch.position >= found.row.position ||
+    !Equal.equals(launch.body, original) ||
+    !Equal.equals(launch.metadata.initiator, mail.metadata) ||
+    original?.version !== start.start.program.version ||
+    original.program !== start.start.program.source.registration
+  )
+    throw failure("unavailable");
+  return { ...joined, original };
+}
+
+// Check every join against the original inbox, even if this device was registered later.
+function collect(
+  tx: Transaction,
+  computer: Computer,
+  chain: Chain,
+  door: SendDoor["Service"],
+  read: Read,
+  executable: Rooms["executable"] | undefined,
+  names: readonly string[],
+) {
+  const { project, place } = computer;
+  const { gate, readers, allowed, readable } = enter(tx, computer, chain, door, read);
   const steps = new Map(
     Result.getOrThrow(rows(tx, "os/steps")).map((row) => [
       row.id,
@@ -203,76 +307,22 @@ function collect(
     }
   };
   for (const row of Result.getOrThrow(rows(tx, "os/sends"))) {
-    const record = evidence(tx, row);
-    const { saved, message } = record;
-    const { to: destination, decision, send } = saved;
-    if (saved.project !== project || saved.home !== place || destination.room !== read.room)
-      continue;
-    const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
-    if (!Equal.equals(readersOf(original), saved.senders)) throw failure("unavailable");
     const found = steps.get(row.id);
+    const joined = join(tx, row, computer, read.room, found);
+    if (!joined) continue;
+    const { record, target, start } = joined;
     const mine = permitted(tx, record, readers[0]);
-    if (decision._tag === "refused") {
-      if (found || saved.source !== undefined) throw failure("unavailable");
+    if (!target) {
       if (mine) records.push({ record, visible: true });
       continue;
     }
-    const mail = Option.getOrThrow(tx.get(decision.stream, decision.entry));
-    if (!Equal.equals(mail.metadata.identity, row.metadata.identity)) throw failure("unavailable");
-    const target = Schema.decodeUnknownSync(to, strict)(destination);
-    if (target.computer !== place) throw failure("unavailable");
-    const refused = Option.getOrUndefined(tx.get("os/refusals", row.id));
-    if (refused) {
-      const { entry, revision } = decision;
-      if (
-        found ||
-        refused.type !== "refused" ||
-        refused.stream !== "os/refusals" ||
-        refused.id !== row.id ||
-        refused.position <= row.position ||
-        !Equal.equals(refused.metadata.writer, { _tag: "runner" }) ||
-        !Equal.equals(refused.body, { send, to: target, entry, revision, reason: "denied" })
-      )
-        throw failure("unavailable");
-      denied.add(row.id);
-    }
-    const start = target.name.startsWith("rooms/")
-      ? Option.getOrUndefined(flowStart(message))
-      : undefined;
-    const visible =
-      !start ||
-      (allowed(start.start.program.source.room) &&
-        start.selections.every((s) => typeof s.room === "string" && allowed(s.room)));
+    if (joined.denied) denied.add(row.id);
+    const visible = !start || readable(start);
     if (found) {
-      const { step } = found;
-      if (
-        !start ||
-        found.row.position <= row.position ||
-        !Equal.equals(step.to, target) ||
-        step.entry !== decision.entry ||
-        !Equal.equals(step.send, send) ||
-        !Equal.equals(step.senders, original)
-      )
-        throw failure("unavailable");
-      if (step.result._tag === "started") {
-        const job = step.result.to;
-        if (job.room !== read.room || job.computer !== place) throw failure("unavailable");
-        const { original } = registration(tx, job);
-        const launch = Option.getOrThrow(
-          tx.get(ProcessLedger.streamOf(job.name), EntryId.make("starting:" + job.id)),
-        );
-        if (
-          launch.type !== "starting" ||
-          launch.position <= row.position ||
-          launch.position >= found.row.position ||
-          !Equal.equals(launch.body, original) ||
-          !Equal.equals(launch.metadata.initiator, mail.metadata) ||
-          original?.version !== start.start.program.version ||
-          original.program !== start.start.program.source.registration
-        )
-          throw failure("unavailable");
-        if (visible) add(job, target);
-        else hidden.add(job.id);
+      const { result } = found.step;
+      if (result._tag === "started") {
+        if (visible) add(result.to, target);
+        else hidden.add(result.to.id);
       }
     } else if (!target.name.startsWith("rooms/")) {
       const { original } = registration(tx, target);

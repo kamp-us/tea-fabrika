@@ -24,6 +24,7 @@ import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
@@ -52,6 +53,7 @@ export interface Fabsh {
     >;
     readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
+    readonly starts?: ReadStarts;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -100,6 +102,9 @@ export const Request = Schema.Struct({
   shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
+const Routed = Schema.Struct({
+  call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
+});
 const refuse = (code: string, range: Range): Reply => ({
   _tag: "refused",
   fault: { code, range, related: [], explanation: "The computer cannot accept this line." },
@@ -108,6 +113,8 @@ const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
 ): Reply => (cause.reason === "unavailable" ? { _tag: "pending" } : refuse(cause.reason, range));
+// A pending reply may have lost the receipt for a start the project already accepted.
+const dispatched = ({ _tag }: Reply) => _tag === "accepted" || _tag === "pending";
 const encode = Effect.fnUntraced(function* (
   schema: Schema.Codec<unknown, unknown>,
   value: unknown,
@@ -189,6 +196,7 @@ interface Admission {
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
+  readonly starts?: ReadStarts<SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
     issuer: typeof Process.Id.Type,
@@ -213,6 +221,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       );
     let pinned = pin ? yield* pin : undefined;
     const replies = new Set<Program.DeliveryId>();
+    const starts = promptStarts();
     const actorAt = Effect.fnUntraced(function* (read: Read, name: string) {
       if (admission.rooms) {
         const saved = yield* admission.rooms.local(read.room, name);
@@ -297,6 +306,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               TreeRefused: () => Effect.succeed(undefined),
             }),
           ),
+        ...(options.remote?.starts || admission.starts
+          ? {
+              starts: {
+                read: (closing: boolean) =>
+                  starts.read(pin, closing).pipe(Effect.provideContext(proof)),
+                shown: starts.shown,
+              },
+            }
+          : {}),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),
@@ -549,7 +567,16 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       post,
       admit: (id, raw) => {
         if (options.remote && Schema.is(Schema.Struct({ routed: Schema.Json }))(raw))
-          return options.remote.admit(id, raw.routed);
+          return options.remote.admit(id, raw.routed).pipe(
+            Effect.tap((reply) =>
+              Effect.sync(() => {
+                const routed = Schema.decodeUnknownOption(Routed)(raw.routed);
+                if (!dispatched(reply) || routed._tag === "None") return;
+                const { send, checked } = routed.value.call;
+                starts.remember(options.remote?.starts, send, checked);
+              }),
+            ),
+          );
         if (Schema.is(Control)(raw)) {
           const { ask, source, entry, range } = raw;
           if (!admission.control || ask.local !== id)
@@ -571,13 +598,17 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         )(raw).pipe(
           Effect.orDie,
           Effect.flatMap((request) =>
-            admission
-              .send(issuer, id, request)
-              .pipe(
-                Effect.catchTag("SendFailed", (cause) =>
-                  Effect.succeed(trouble(cause, request.range)),
-                ),
+            admission.send(issuer, id, request).pipe(
+              Effect.catchTag("SendFailed", (cause) =>
+                Effect.succeed(trouble(cause, request.range)),
               ),
+              Effect.tap((reply) =>
+                Effect.sync(() => {
+                  if (dispatched(reply))
+                    starts.remember(admission.starts, { issuer, local: id }, request);
+                }),
+              ),
+            ),
           ),
           Effect.provideContext(proof),
         );

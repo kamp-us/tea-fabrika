@@ -295,6 +295,13 @@ export const projectHost = Effect.fnUntraced(function* (
           .pipe(Effect.provideService(SendDoor, door));
         return { _tag: "requests", snapshot };
       }
+      if (op._tag === "starts") {
+        const { read, keys } = op;
+        const reports = yield* command(root)
+          .starts(read, keys)
+          .pipe(Effect.provideService(SendDoor, door));
+        return { _tag: "starts", read, reports };
+      }
       if (op._tag === "prepare") {
         if (!installed) return yield* failure("denied");
         const { line, path, prompt } = op;
