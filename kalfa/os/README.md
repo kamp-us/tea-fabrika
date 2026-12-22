@@ -70,7 +70,7 @@ An accepted receipt proves admission. Zero actions means the journal has yet to 
 3. In the same terminals run `kalfa project serve` on the project computer and then `kalfa up` on each laptop. Verify both original issuers and targets. On A repeat `send r42 remote` and `status r42`. Expect the original receipt. On B repeat `inspect a r42` and `inspect b r42`. Verify each original receipt, one admission and one action.
 4. On B enter `send r44 reverse` then `sync`. On A enter `sync` then `inspect r44`. On B enter `sync` then `status r44`. Compare the new receipt with A's inspection. An exact retry keeps it. A changed message with the same id is refused.
 5. On A enter `revoke-self`. Give `remove.json` to the project computer. With both laptops still connected enter `apply remove.json` on the project computer. Expect `revoked`.
-6. On A enter `send r43 refused`. Expect `refused`. On the project computer `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop A and try `kalfa up` again. Expect refusal. Stop B and the project computer. Revocation ends this disposable exercise.
+6. On A enter `send r43 refused`. Expect `refused`. On the project computer `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop the project computer and run `kalfa project serve` again. Expect `ready`. On B repeat `sync` until it reports `synced`. Stop A and try `kalfa up` again. Expect refusal. Stop B and the project computer. Revocation ends this disposable exercise.
 
 ## Start a project's programs
 
