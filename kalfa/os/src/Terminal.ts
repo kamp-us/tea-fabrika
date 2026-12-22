@@ -4,7 +4,7 @@ import { run, type Row, type Preferences } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Queue, Schema, Stream, Terminal } from "effect";
+import { Effect, Equal, Queue, Schema, type Scope, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
@@ -12,7 +12,8 @@ import { settings } from "./HostSettings.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import { PostRow } from "./RoutingLedger.ts";
-import { keyOf } from "./Send.ts";
+import { keyOf, SendFailed } from "./Send.ts";
+import type { SendDoor } from "./Tree.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
@@ -25,7 +26,18 @@ type Description = Pick<Step, "senders" | "at" | "text"> &
     | { readonly kind?: "notice"; readonly result?: never }
     | { readonly kind?: "step"; readonly result: Step["result"] }
   );
-type Shell = Pick<ReturnType<typeof fabsh>, "prompt">;
+type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
+type Display = Effect.Success<Prompt["display"]>;
+// The runner supplies refresh. Existing bound prompts can still display and submit without it.
+type Bound = Omit<Prompt, "display"> & {
+  readonly display: Effect.Effect<
+    Omit<Display, "refresh"> & Partial<Pick<Display, "refresh">>,
+    SendFailed
+  >;
+};
+interface Shell {
+  readonly prompt: (path: string) => Effect.Effect<Bound, never, Scope.Scope | SendDoor>;
+}
 
 /** The authorized observer supplies attribution and meaning for each occurrence it can show. */
 export type Update = void | {
@@ -135,6 +147,7 @@ export const inTerminal = Effect.fnUntraced(function* (
           Stream.fromEffect(
             refreshRows(update).pipe(
               Effect.map((rows) => {
+                if (!project) return rows;
                 if (update && Equal.equals(update.read, pin) && update.actorNames) {
                   actors.clear();
                   for (const name of update.actorNames) actors.add(name);
@@ -175,7 +188,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         prompt.line(source, id).pipe(
           Effect.map((reply) => {
             const local = prompt.postId(id);
-            if (!local && reply._tag === "accepted") observeStart(source);
+            if (project && !local && reply._tag === "accepted") observeStart(source);
             return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
           }),
           Effect.tap(() => Queue.offer(refresh, undefined)),
@@ -190,8 +203,11 @@ export const terminal = Effect.fnUntraced(function* (
   path: string,
   updates: Stream.Stream<Update>,
 ) {
+  const { preferences } = yield* settings.pipe(
+    Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
+  );
   const service = yield* NodeTerminal.make(() => false);
-  yield* inTerminal(shell, path, updates, (yield* settings).preferences).pipe(
+  yield* inTerminal(shell, path, updates, preferences).pipe(
     Effect.provideService(Terminal.Terminal, service),
   );
 }, Effect.scoped);
