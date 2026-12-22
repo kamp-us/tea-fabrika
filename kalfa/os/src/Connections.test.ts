@@ -471,8 +471,8 @@ it.effect.prop(
       expect(yield* f.watched()).toBe("blocked");
       expect(yield* f.peek()).toMatchObject({ blocked: "owed " + first[0].id });
       expect(yield* f.sends).toEqual([]);
+      yield* f.back(first[0]);
       if (draw.word % 2) yield* f.reopen;
-      if (draw.word % 2 === 0) yield* f.back(first[0]);
       // Nothing else happens. The watcher asks again, and the send goes out.
       expect(yield* f.watched()).toBe("nothing");
       expect(yield* receives(first[0], ["c0"])).toEqual(["c0"]);
@@ -511,6 +511,17 @@ it.effect.prop(
       const refused = (yield* f.sends).filter(({ decision }) => decision._tag === "refused");
       expect(refused.map(({ to }) => to.id)).toEqual([second[0].id]);
       expect(yield* receives(first[0], ["", "", "", ""])).toHaveLength(4);
+      const late = yield* f.type("noor", `@a: said -> @${second[1]}.note { why: commit }`);
+      expect(late._tag).toBe("refused");
+      const slipped = yield* f.post({
+        _tag: "edge",
+        from: { actor: "a", id: a[0].id, event: "failed" },
+        to: { _tag: "send", actor: second[1], id: second[0].id, input: "check" },
+      });
+      expect((yield* f.answered(slipped.send)).result).toEqual({
+        _tag: "refused",
+        reason: "NoProcess",
+      });
       expect(got(second[0])).toEqual(["c1", "c2"]);
       cases.hit("gone");
       cases.all();
