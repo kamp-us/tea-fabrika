@@ -8,10 +8,12 @@ import { copy, delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
+import type { Installation } from "./StartFile.ts";
 import { file, joined, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
+import type { ProgramVersion } from "./version.ts";
 import { stamped } from "./Writers.ts";
 
 type Host = StartupHost["Service"];
@@ -98,7 +100,9 @@ const quick = Tool.make("quick", {
   execute: () => Effect.succeed(1),
 });
 const kid = Program.make("kid").pipe(Program.inputs(Schema.Int, () => Effect.void));
-export const actor = "/etc/actor";
+export const actor = "/etc/tools/actor";
+/** The room of that path, by its id. */
+export const room = "tools";
 /** What the program can do in one step, named as a message or an argument asks for it. */
 export const Act = Schema.Literals([
   "nothing",
@@ -223,28 +227,35 @@ export const lab = Effect.fnUntraced(function* (
     hold: Effect.void,
   };
   const program = acting(log, state);
-  const installation = yield* prepareStartup({
-    packs: [],
-    restart: ProcessLedger.restartAfter(restarts),
-    changes: [
-      { _tag: "added", parent: "etc", entry: { kind: "program", name: "actor", id: version(1) } },
-    ],
-    direct: [
-      {
-        room: "etc",
-        path: actor,
-        version: version(1),
-        load: Effect.succeed({
-          declaration: program.declaration,
-          implementation: program.implementation,
-          version: version(1),
-        }),
-      },
-    ],
-  });
+  /** What a host has installed: the program at one version, in one room of that path, or no program at all. */
+  const prepare = (at?: { readonly version: ProgramVersion; readonly room: string }) =>
+    prepareStartup({
+      packs: [],
+      restart: ProcessLedger.restartAfter(restarts),
+      changes: at
+        ? [
+            {
+              _tag: "added",
+              parent: "etc",
+              entry: { kind: "room", name: "tools", id: at.room },
+              access: "inherited",
+            },
+            {
+              _tag: "added",
+              parent: at.room,
+              entry: { kind: "program", name: "actor", id: at.version },
+            },
+          ]
+        : [],
+      direct: at
+        ? [{ ...at, path: actor, load: Effect.succeed({ ...program, version: at.version }) }]
+        : [],
+    });
+  const installation = yield* prepare({ version: version(1), room });
   const extra = new Map<Program.Any, string>([[kid, version(2)]]);
   const f = yield* fixture(draw);
   yield* f.setup("etc");
+  yield* f.add("etc", room, "tools");
   yield* f.grant("etc", "user", f.me);
   yield* f.grant("etc", "user", f.them);
   const root = id();
@@ -256,36 +267,39 @@ export const lab = Effect.fnUntraced(function* (
   const guest = yield* member({ computer, root }, raw, f.guest, programs);
   const owner = yield* member({ computer, root }, raw, f.host, programs);
   state.person = guest;
-  const open = opened(
-    {
-      computer,
-      root,
-      installation,
-      ledger: Ledger.of({
-        ...ledger,
-        append: (stream, entry, value, options) =>
-          state.cut === "starting" && value.type === state.cut
-            ? Effect.die(new Error("host cut"))
-            : ledger.append(stream, entry, value, options),
-        transaction: (step) =>
-          ledger.transaction((tx) =>
-            step({
-              ...tx,
-              append: (stream, entry, value) => {
-                if (state.cut === "confirmed" && value.type === state.cut)
-                  throw new Error("host cut");
-                return tx.append(stream, entry, value);
-              },
-            }),
-          ),
-      }),
-      contracts: new Map(),
-      supply: () => undefined,
-      grants: (_tx, _project, path) => !denied.has(path),
-    },
-    guest,
-    extra,
-  );
+  /** Opens the project on this installation, with programs of an earlier one beside it. */
+  const openOn = (installed: Installation, kept: ReadonlyMap<Program.Any, string> = new Map()) =>
+    opened(
+      {
+        computer,
+        root,
+        installation: installed,
+        ledger: Ledger.of({
+          ...ledger,
+          append: (stream, entry, value, options) =>
+            state.cut === "starting" && value.type === state.cut
+              ? Effect.die(new Error("host cut"))
+              : ledger.append(stream, entry, value, options),
+          transaction: (step) =>
+            ledger.transaction((tx) =>
+              step({
+                ...tx,
+                append: (stream, entry, value) => {
+                  if (state.cut === "confirmed" && value.type === state.cut)
+                    throw new Error("host cut");
+                  return tx.append(stream, entry, value);
+                },
+              }),
+            ),
+        }),
+        contracts: new Map(),
+        supply: () => undefined,
+        grants: (_tx, _project, path) => !denied.has(path),
+      },
+      guest,
+      new Map([...extra, ...kept]),
+    );
+  const open = openOn(installation);
   /** Starts the lines through a deploy, and says which one never started. */
   const deploy = Effect.fnUntraced(function* (
     p: Effect.Success<typeof open>,
@@ -296,7 +310,7 @@ export const lab = Effect.fnUntraced(function* (
       ([alias, act]) => `summon actor --act ${act} as ${alias}`,
     );
     const reports = yield* settled(
-      p.deploy(file(request, ["from . use actor", ...source].join("\n"))),
+      p.deploy(file(request, ["from ./tools use actor", ...source].join("\n"))),
     );
     if (Option.isNone(reports)) return yield* Effect.die(new Error("a start never answered"));
     return new Map(reports.value.map((r) => [r.name, r.actual] as const));
@@ -316,6 +330,8 @@ export const lab = Effect.fnUntraced(function* (
     computer,
     root,
     open,
+    openOn,
+    prepare,
     deploy,
     rows,
     logged,

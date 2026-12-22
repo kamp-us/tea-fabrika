@@ -8,7 +8,16 @@ import { TestClock } from "effect/testing";
 import { guardFor } from "./Execution.ts";
 import { version } from "./Pack.test-support.ts";
 import { id } from "./Send.test-support.ts";
-import { type Act, actor, type Job, lab, quiet, settled, until } from "./StartActs.test-support.ts";
+import {
+  type Act,
+  actor,
+  type Job,
+  lab,
+  quiet,
+  room,
+  settled,
+  until,
+} from "./StartActs.test-support.ts";
 import { key, name, stamp, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -192,7 +201,7 @@ const plant = Effect.fnUntraced(function* (f: Lab, p: Open, as: Job["name"]) {
   const child: ProcessLedger.ChildSpec<Program.Any> = {
     name: as,
     program: f.installation.programs[0]!,
-    room: "etc",
+    room,
     version: version(1),
     role: "root",
   };
@@ -206,6 +215,15 @@ const plant = Effect.fnUntraced(function* (f: Lab, p: Open, as: Job["name"]) {
   const started = Option.getOrThrow(answer);
   if (started._tag !== "started" || !started.id) return yield* Effect.die(new Error("not planted"));
   return { name: as, id: started.id };
+});
+
+/** Starts one line on a host that stops before it saves the start as confirmed. The process itself runs. */
+const unconfirmed = Effect.fnUntraced(function* (f: Lab, p: Open, act: Act) {
+  f.state.cut = "confirmed";
+  expect(Exit.isFailure(yield* Effect.exit(f.deploy(p, "first", { job: act })))).toBe(true);
+  delete f.state.cut;
+  expect((yield* f.rows("os/startup")).map((e) => e.type)).toEqual(["activated", "requested"]);
+  return { name: job, id: Option.getOrThrow(yield* p.registry.whereis(job)).id! };
 });
 
 // Each case takes one part of the proof away, and names the exact process that is left to ask for.
@@ -249,6 +267,20 @@ const missing: ReadonlyArray<{
       const first = (yield* f.deploy(p, "first", { job: "nothing" })).get(job)!;
       yield* stop(p, f.root, first);
       return first;
+    }),
+  },
+  {
+    part: "it took the name after the line's process was stopped",
+    take: Effect.fnUntraced(function* (f, p) {
+      yield* stop(p, f.root, (yield* f.deploy(p, "first", { job: "nothing" })).get(job)!);
+      return yield* plant(f, p, job);
+    }),
+  },
+  {
+    part: "it took the name after the line's process was stopped before its start was confirmed",
+    take: Effect.fnUntraced(function* (f, p) {
+      yield* stop(p, f.root, yield* unconfirmed(f, p, "nothing"));
+      return yield* plant(f, p, job);
     }),
   },
   {
@@ -370,28 +402,76 @@ it.effect(
 );
 
 it.effect.prop(
-  "S-G a start-file program that loses a grant its start needs gets no more timers or tool calls",
-  {
-    ...draws,
-    lost: Arbitrary.schema(Schema.Literals(["root", actor])),
-    fired: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
-  },
-  ({ lost, fired, ...draw }) =>
+  "S-P a process that keeps its older version or room goes on after a deploy installs another, and stops only when no version is left",
+  { ...draws, moved: Arbitrary.schema(Schema.Literals(["version", "room", "both"])) },
+  ({ moved, ...draw }) =>
     Effect.gen(function* () {
       const f = yield* lab(draw);
-      const p = yield* f.open;
-      const start = (yield* f.deploy(p, "first", { job: "timer" })).get(job)!;
-      for (let n = 1; n <= fired; n++) {
-        yield* TestClock.adjust("1 second");
-        yield* f.logged(n);
+      const kept = f.installation.versions;
+      const start = (yield* Effect.scoped(
+        Effect.flatMap(f.open, (p) => f.deploy(p, "first", { job: "timer" })),
+      )).get(job)!;
+      const next = yield* f.prepare({
+        version: version(moved === "room" ? 1 : 3),
+        room: moved === "version" ? start.room : "moved",
+      });
+      // The registry takes one program for each name and version.
+      const beside = moved === "room" ? new Map() : kept;
+      for (const life of [1, 2]) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* f.openOn(next, beside);
+            const report = yield* f.deploy(p, "life" + life, { job: "timer" });
+            expect(report.get(job)).toEqual(start);
+            for (const n of [1, 2]) {
+              yield* TestClock.adjust("1 second");
+              yield* f.logged((life - 1) * 2 + n);
+            }
+            expect(f.log).toEqual(Array(life * 2).fill("timer timer: done"));
+            for (const what of asks)
+              expect(passed(yield* ask(f, p.guard, start, stamp(f.project), what)), what).toBe(
+                what !== "child",
+              );
+          }),
+        );
       }
-      expect(f.log).toEqual(Array(fired).fill("timer timer: done"));
-      f.denied.add(lost);
-      yield* TestClock.adjust("3 seconds");
+      const p = yield* f.openOn(yield* f.prepare(), kept);
+      yield* TestClock.adjust("2 seconds");
       yield* quiet;
-      expect(f.log).toHaveLength(fired);
+      expect(f.log).toHaveLength(4);
       for (const what of asks)
         expect(passed(yield* ask(f, p.guard, start, stamp(f.project), what)), what).toBe(false);
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const confirmed of [true, false])
+  it.effect.prop(
+    "S-G a start-file program that loses a grant its start needs gets no more timers or tool calls, " +
+      (confirmed ? "once its start is confirmed" : "also before its start is confirmed"),
+    {
+      ...draws,
+      lost: Arbitrary.schema(Schema.Literals(["root", actor])),
+      fired: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
+    },
+    ({ lost, fired, ...draw }) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw);
+        const p = yield* f.open;
+        const start = confirmed
+          ? (yield* f.deploy(p, "first", { job: "timer" })).get(job)!
+          : yield* unconfirmed(f, p, "timer");
+        for (let n = 1; n <= fired; n++) {
+          yield* TestClock.adjust("1 second");
+          yield* f.logged(n);
+        }
+        expect(f.log).toEqual(Array(fired).fill("timer timer: done"));
+        f.denied.add(lost);
+        yield* TestClock.adjust("3 seconds");
+        yield* quiet;
+        expect(f.log).toHaveLength(fired);
+        for (const what of asks)
+          expect(passed(yield* ask(f, p.guard, start, stamp(f.project), what)), what).toBe(false);
+      }).pipe(Effect.scoped),
+    depth,
+  );
