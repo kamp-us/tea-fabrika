@@ -1061,13 +1061,15 @@ it.effect.prop(
       const same = (rows: readonly string[]) => [rows, rows];
       const posts = ["first", "second", "third"];
       const without = [same(posts), same(posts)];
-      const whole = [
-        same(["first", "second", "running", "failed job-words", "third"]),
+      const told = ["first", "second", "running", "failed job-words", "third"];
+      const wholeOf = (state: string) => [
+        same(state === "finished" ? [...told, "ended (normal)"] : told),
         same(["first", lost, ...posts.slice(1)]),
       ];
       const kept: string[] = [];
       const allowed: string[] = [];
       for (const state of ["running", "finished"]) {
+        const whole = wholeOf(state);
         for (const format of formats) allowed.push([state, "vault2", format].join(" "));
         if (state === "finished") {
           expect((yield* member.exec("@after finish"))._tag).toBe("accepted");
@@ -1084,10 +1086,7 @@ it.effect.prop(
           yield* drop(room);
         }
         for (const room of ["vault", "vault2"]) yield* f.grant(room, "reader");
-        const ended = state === "finished" ? [same(["ended (normal)"]), same([])] : [];
-        expect(yield* files(), state + ", both").toEqual(
-          whole.map((pair, i) => pair.map((rows, k) => [...rows, ...(ended[i]?.[k] ?? [])])),
-        );
+        expect(yield* files(), state + ", both").toEqual(whole);
         for (const [i] of formats.entries())
           for (const room of ["vault", "vault2"]) {
             let checks = 0;
