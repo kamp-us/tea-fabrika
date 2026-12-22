@@ -173,7 +173,16 @@ it.effect.prop(
       expect(yield* position(to.name, to.id, step, true)).toEqual(Option.none());
       for (const change of [{ id: "different" }, { metadata: {} }, { message: { _tag: "other" } }])
         expect(yield* position(to.name, to.id, step, false, change)).toEqual(Option.none());
-      const timer = saves(history).at(-1)!.state.timer!;
+      // One event sets the job's own timer for the next turn, and that turn spends it.
+      yield* f.publish(1, "spend", "value", 1, "reset");
+      yield* f.submit("spent");
+      const spent = yield* Effect.repeat(f.rows, {
+        until: (rows) => {
+          const all = saves(rows);
+          return all.some(({ state }) => state.timer) && !all.at(-1)!.state.timer;
+        },
+      });
+      const timer = saves(spent).findLast(({ state }) => state.timer)!.state.timer!;
       yield* f.publish(0, "new", "value");
       for (const ref of [timer, Process.Ref.make(crypto.randomUUID())]) {
         yield* f.submit("fake" + ref, { _tag: "timeout", ref, at: "1970-01-01T00:00:00.000Z" });
@@ -182,7 +191,7 @@ it.effect.prop(
       yield* f.ready("named");
       yield* f.received(1);
       expect(f.ordinary).toEqual(["real"]);
-      expect(saves(yield* f.rows).at(-1)?.state.timer).toBe(timer);
+      expect(saves(yield* f.rows).at(-1)?.state.timer).toBeUndefined();
       yield* f.submit("route");
       yield* f.submit("idle");
       yield* f.ready("idle");
@@ -342,21 +351,29 @@ for (const mode of ["before", "after", "notice", "forward", "early"] as const)
 
 for (const read of ["owner", "activation", "source"])
   it.effect.prop(
-    "O7 a failed " + read + " read saves a wait and retries without a wake",
+    "O7 a failed " +
+      read +
+      " read saves nothing in a look and a wait in a turn, and both retry without a wake",
     draws,
     (draw) =>
       Effect.gen(function* () {
         const f = yield* setup(draw, [send]);
         const value = "c" + draw.word;
         yield* f.publish(0, "left", value);
+        const skip = read === "source" ? 1 : 0;
         f.controls.outage.owner = f.to.id;
         f.controls.outage.read = read === "owner" ? "owner" : "authority";
-        f.controls.outage.skip = read === "source" ? 1 : 0;
+        const before = yield* f.rows;
+        f.controls.outage.skip = skip;
         yield* tick;
+        yield* Effect.repeat(Effect.yieldNow, { until: () => f.controls.outage.skip === -1 });
+        expect(yield* f.rows).toEqual(before);
+        f.controls.outage.skip = skip;
+        yield* f.submit("turn");
+        yield* f.ready("turn");
         expect(f.controls.outage.skip).toBe(-1);
         const latest = saves(yield* f.rows).at(-1)!.state;
         expect(latest.waiting).toMatchObject({ reason: "unavailable" });
-        expect(latest.timer).toBeDefined();
         expect(yield* f.inbox(2)).toHaveLength(0);
         yield* tick;
         yield* f.received(1);
@@ -380,6 +397,8 @@ it.effect.prop(
       yield* f.received(1);
       expect(f.ordinary).toEqual(["c" + draw.word]);
       expect(yield* f.inbox(2)).toHaveLength(0);
+      yield* f.submit("turn");
+      yield* f.ready("turn");
       expect(saves(yield* f.rows).at(-1)?.state.waiting).toMatchObject({
         source: f.children[1]!.id,
       });
