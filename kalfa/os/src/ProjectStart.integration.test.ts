@@ -179,3 +179,98 @@ it.live.prop(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
+
+// No pack's `.fab` program starts from a start file yet, so this law sends as such a script would: with the script service its
+// process is given, as the sender of a message it got. It asks for that service in the start file's own process.
+it.live.prop(
+  "L15 property: beside a start file, a script's send whose sender lost access is set aside on record, by the host's own writer, and the next one is delivered",
+  { ...draws, more: Arbitrary.schema(Schema.Literals([1, 2])) },
+  ({ more, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, { names: ["ci", "board"] });
+      for (const person of [f.them, f.me]) yield* f.grant("packs", "user", person);
+      const file = yield* fileOf;
+      let ledger: Ledger["Service"];
+      const open = (sender: typeof f.guest) =>
+        openWith(
+          {
+            file,
+            computer: { _tag: "project", project: f.project, place: f.computer },
+            senders: [sender],
+            programs: [],
+            startup: { installation: f.installation, grants: () => true },
+          },
+          (host) => {
+            ledger = host.ledger;
+            return Effect.succeed(Context.empty());
+          },
+        );
+      yield* Effect.scoped(open(f.host));
+      yield* seed(file, f.members);
+      const source = f.file("open", ["summon ci as ci"]).source;
+      /** Opens the project, and has the start file's process take one message from this sender. */
+      const asked = Effect.fnUntraced(function* (sender: typeof f.guest, n: number) {
+        const p = yield* open(sender);
+        const [ci] = (yield* p.startup!.deploySource(source)).map((r) => r.actual!);
+        const { sendDoor } = yield* f.bind([sender]);
+        const before = f.seen.work.length;
+        const { name, id, room } = ci!;
+        const sent = yield* p
+          .submit({ name, id, room, computer: f.computer }, delivery("ask" + n), {
+            _tag: "work",
+            data: { n },
+          })
+          .pipe(Effect.provideService(SendDoor, sendDoor));
+        expect(sent).toMatchObject({ _tag: "accepted" });
+        yield* Effect.repeat(Effect.sleep(5), { until: () => f.seen.work.length > before });
+        return { p, sendDoor, metadata: f.seen.work.at(-1)!.metadata };
+      });
+      // A script may send only to a step of its own. The room's own flow and the job it started stand in for the two.
+      const { lost, to, flow } = yield* Effect.gen(function* () {
+        const { p, sendDoor, metadata } = yield* asked(f.guest, 1);
+        const to = yield* Effect.gen(function* () {
+          const prompt = yield* p.fabsh({ packs: f.packs }).prompt("/public");
+          status(yield* prompt.line("from /packs/sample use board"), "local");
+          status(yield* prompt.line("board as job", delivery("job")), "accepted");
+          const sent = (yield* p.find()).at(-1)!;
+          const step = yield* Effect.repeat(p.step(sent.send), { until: (value) => !!value });
+          return step?.result._tag === "started" ? step.result.to : yield* Effect.die(step);
+        }).pipe(Effect.provideService(SendDoor, sendDoor));
+        const claim = (yield* read(ledger, ProcessLedger.streamOf(to.name)))[0]!.body as {
+          readonly parent: { readonly id: typeof Process.Id.Type };
+        };
+        return { lost: metadata, to, flow: claim.parent.id };
+      }).pipe(Effect.scoped);
+      yield* f.revoke;
+      yield* seed(file, f.members);
+      yield* Effect.gen(function* () {
+        const { metadata } = yield* asked(f.host, 2);
+        const forward = (key: string, n: number, from: typeof metadata) =>
+          f.seen.scripts!.dispatch(flow, {
+            to: { ...to, computer: f.computer },
+            local: delivery(key),
+            message: { _tag: "work", data: { n } },
+            metadata: from,
+          });
+        for (let i = 0; i < more; i++) yield* forward("lost" + i, 90 + i, lost);
+        // Offered again, as at the next open, it stays refused.
+        yield* forward("lost0", 90, lost);
+        yield* forward("kept", 3, metadata);
+        const got = () => f.seen.work.filter((w) => w.process === to.id).map((w) => w.n);
+        yield* Effect.repeat(Effect.sleep(5), { until: () => got().length > 0 });
+        expect(got()).toEqual([3]);
+        const refused = (yield* read(ledger, "os/sends")).filter((row) =>
+          JSON.stringify(row.body).includes('"refused"'),
+        );
+        expect(refused.map((row) => row.body)).toMatchObject(
+          Array.from({ length: more }, () => ({ decision: { _tag: "refused", reason: "denied" } })),
+        );
+        // The person who opened the project stands behind the row, never the start file's own writer.
+        for (const row of refused) {
+          expect(row.metadata.writer).toMatchObject({ _tag: "runner" });
+          expect(row.metadata.identity).toMatchObject({ _tag: "stamped", senders: [f.host] });
+        }
+      }).pipe(Effect.scoped);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);

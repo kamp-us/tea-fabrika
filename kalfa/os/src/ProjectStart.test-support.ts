@@ -100,6 +100,8 @@ interface Seen {
   readonly calls: Array<{ by: string; role: string; process: Id | undefined; n: number }>;
   readonly work: Array<{ process: Id | undefined; n: number; metadata: Program.Metadata }>;
   readonly own: string[];
+  /** What a script would send with, had this process been one: its host's own service. */
+  scripts?: ScriptHost["Service"];
   /** Which process did each of those acts. */
   readonly by: Array<Id | undefined>;
 }
@@ -170,6 +172,8 @@ const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [],
         work: ({ n }: typeof Work.Type) =>
           Effect.gen(function* () {
             const process = yield* ProcessLedger.Recipient;
+            const scripts = Option.getOrUndefined(yield* Effect.serviceOption(ScriptHost));
+            if (scripts) seen.scripts = scripts;
             seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
             if (index === 0) for (const need of mine) yield* (yield* need.service).call(n);
           }),
@@ -402,6 +406,8 @@ export const lab = Effect.fnUntraced(function* (
   });
   return {
     ...f,
+    /** Where the fixture writes who may do what. `ledger` is a copy of it as the lab was made. */
+    members: f.ledger,
     ledger,
     history,
     cut,
