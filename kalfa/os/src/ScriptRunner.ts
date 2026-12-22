@@ -1,5 +1,6 @@
 import "#source-snapshot";
 import { type checkGiven, type OperationUse, tooRare, type Traced } from "@kalfa/fabsh";
+import * as Identity from "@kalfa/identity/ledger";
 import { TreeRefused } from "@kalfa/kernel";
 import {
   EntryId,
@@ -11,6 +12,7 @@ import {
   StorageFailed,
   Unreachable,
 } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -23,6 +25,7 @@ import {
   Predicate,
   Result,
   Schema,
+  type Scope,
 } from "effect";
 
 import {
@@ -51,6 +54,7 @@ import {
   Current,
   forward,
   local,
+  oldestUnhandled,
   save,
   type Inspected,
   type Occurrence,
@@ -58,7 +62,9 @@ import {
   ScriptAction,
 } from "./ScriptDecision.ts";
 import type { Tree } from "./Tree.ts";
+import { stream as tree } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
+import type { Wait as Watched } from "./Watcher.ts";
 
 type Id = typeof Process.Id.Type;
 type GuardedInput = Parameters<ReturnType<ProcessLedger.InstallationGuard["forJob"]>["input"]>[0];
@@ -209,6 +215,17 @@ export class ScriptHost extends Context.Service<
     /** Put on record that a job set this message aside because its sender may not use it, and read that record. */
     readonly setAside: (job: Job, id: Program.DeliveryId) => Effect.Effect<void>;
     readonly wasSetAside: (tx: Transaction, job: Job, id: Program.DeliveryId) => boolean;
+    /**
+     * Watch the sources of a job that waits, in place of its last watch, or with no `wait` stop. The news comes as a start message, sent as the
+     * person behind `metadata`.
+     */
+    readonly watch: (
+      job: To,
+      metadata: Program.Metadata,
+      wait?: Omit<Watched, "tell">,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /** This job has ended, and so does its watch. */
+    readonly unwatch: (id: Id) => Effect.Effect<void>;
     readonly dispatch: (
       issuer: typeof Process.Id.Type,
       action: typeof ScriptAction.Type,
@@ -216,7 +233,7 @@ export class ScriptHost extends Context.Service<
   }
 >()("@kalfa/os/ScriptHost") {}
 
-const wake = { _tag: "@wake" } as const;
+export const wake = { _tag: "@wake" } as const;
 /**
  * What whoever starts a program sends it first, as the person behind the start: a script always gets it, a program only when it
  * declares the input. The send's id comes from the start's, so a start tried again sends nothing twice.
@@ -241,15 +258,6 @@ const checkedInput = (contract: Inspected) =>
       );
     }),
   );
-const committed = Effect.gen(function* () {
-  const state = yield* Current;
-  if (!state?.actions.length) return;
-  const id = yield* ProcessLedger.Recipient;
-  if (!id) return yield* Effect.die(new Error("unregistered flow"));
-  const host = yield* ScriptHost;
-  for (const action of state.actions) yield* host.dispatch(id, action);
-});
-
 /** Who answers a role's defaults: the process that holds the role, and the program and version its script was checked with. */
 type Answerer = Pick<Asked, "to" | "program" | "version">;
 interface Served {
@@ -330,6 +338,13 @@ const check = Effect.fnUntraced(function* (
   ) satisfies Verdict;
 });
 
+type Services = (
+  launch: typeof Launch.Type,
+  metadata: Program.Metadata,
+  nested: boolean,
+  started: boolean,
+) => Effect.Effect<Verdict, Failure | Refusal, ScriptHost | Process>;
+
 /** How old an answer a step takes at most: fixed, or what its argument was given. None when it says nothing, or waits for a default. */
 const ageOf = ({ need, path }: OperationUse, values: Checked["values"]) => {
   const { age } = need.contract;
@@ -387,6 +402,8 @@ const activate = Effect.fnUntraced(function* (
     return yield* Process.finish;
   }
   const children = started.value.map((c) => ({ ...c, room: launch.room, computer: host.place }));
+  // The sender can lose access while the steps start. Then none of them may stay.
+  if (!(yield* host.verify(metadata, launch.room))) return yield* new InputRefused();
   const delivery = yield* Program.Step;
   const actions = children.flatMap((to, index) => {
     const { nested, declaration } = steps[index]!;
@@ -412,24 +429,24 @@ function continuing(prior: Saved): Saved {
   return { ...kept, actions: [] };
 }
 
-const hear = Effect.fnUntraced(function* (
-  id: Id,
-  process: typeof Process.Name.Type,
+/** What a job has to act on now: the oldest event it has not handled, else its next review, or what keeps it from knowing. Only reads. */
+const search = Effect.fnUntraced(function* (
+  host: ScriptHost["Service"],
+  { name, id }: Job,
   state: Saved,
   contract: Inspected,
   steps: readonly Child[],
 ) {
-  const host = yield* ScriptHost;
-  const wait = (source: Id, reason: NonNullable<Saved["waiting"]>["reason"]) =>
-    save({ ...state, waiting: { source, reason } }, "idle");
+  const waiting = (source: Id, reason: NonNullable<Saved["waiting"]>["reason"]) =>
+    ({ _tag: "waiting", source, reason }) as const;
   const [request, ...later] = state.reviews;
   let before: Position | undefined;
   if (request) {
     const snapshot = yield* host.ledger.transaction((tx) => ({
-      read: ProcessLedger.readStepPosition(tx, process, id, request.step),
+      read: ProcessLedger.readStepPosition(tx, name, id, request.step),
     }));
     const found = yield* snapshot.read;
-    if (Option.isNone(found)) return yield* wait(id, "request");
+    if (Option.isNone(found)) return waiting(id, "request");
     before = found.value;
   }
   const reads = yield* host.ledger.transaction((tx) =>
@@ -442,38 +459,45 @@ const hear = Effect.fnUntraced(function* (
       );
     }),
   );
-  let next: Occurrence | undefined;
+  const events: Occurrence[] = [];
   for (const [i, read] of reads.entries()) {
-    const source = state.children[i]!.id;
     const result = yield* read;
-    if (Option.isNone(result)) return yield* wait(source, "unverified");
-    const prior = state.progress.find((p) => p.source === source);
-    for (const current of result.value.events) {
-      if (
-        prior &&
-        (prior.position > current.position ||
-          (prior.position === current.position && prior.index >= current.index))
-      )
-        continue;
-      if (
-        !next ||
-        current.position < next.position ||
-        (current.position === next.position && current.index < next.index)
-      )
-        next = current;
-    }
+    if (Option.isNone(result)) return waiting(state.children[i]!.id, "unverified");
+    events.push(...result.value.events);
   }
-  if (next) {
-    const slot = state.children.findIndex((c) => c.id === next.source);
+  const event = oldestUnhandled(events, state.progress);
+  if (event) {
+    const slot = state.children.findIndex((c) => c.id === event.source);
     if (
-      !ProcessLedger.Event.guards.ended(next.event) &&
-      !(yield* host.verify(next.metadata, state.children[slot]!.room))
+      !ProcessLedger.Event.guards.ended(event.event) &&
+      !(yield* host.verify(event.metadata, state.children[slot]!.room))
     )
-      return yield* wait(next.source, "access");
-    return yield* choose(id, state, contract, next, slot);
+      return waiting(event.source, "access");
+    return { _tag: "event", event, slot } as const;
   }
-  if (request) return yield* save({ ...state, actions: [request.action], reviews: later }, "again");
-  yield* save(state, "idle");
+  if (request) return { _tag: "review", action: request.action, later } as const;
+  return { _tag: "nothing" } as const;
+});
+
+const hear = Effect.fnUntraced(function* (
+  job: Job,
+  state: Saved,
+  contract: Inspected,
+  steps: readonly Child[],
+) {
+  const found = yield* search(yield* ScriptHost, job, state, contract, steps);
+  switch (found._tag) {
+    case "event":
+      return yield* choose(job.id, state, contract, found.event, found.slot);
+    case "review":
+      return yield* save({ ...state, actions: [found.action], reviews: found.later }, "again");
+    case "waiting": {
+      const { source, reason } = found;
+      return yield* save({ ...state, waiting: { source, reason } }, "idle");
+    }
+    case "nothing":
+      return yield* save(state, "idle");
+  }
 });
 
 const launchOf = Schema.decodeUnknownOption(Launch);
@@ -531,6 +555,81 @@ const shut = (cause: unknown) =>
   Schema.is(TreeRefused)(cause) &&
   (cause.reason === "denied" || cause.reason === "unauthenticated");
 
+/**
+ * Send what the last turn chose, then watch for what the next one waits for. This runs after each saved turn and again when a host opens the job,
+ * so nothing of the watch is saved.
+ */
+const committed = (
+  contract: Inspected,
+  steps: readonly Child[],
+  validate: Validate,
+  services: Services,
+) =>
+  Effect.fnUntraced(function* (launch: typeof Launch.Type) {
+    const state = yield* Current;
+    if (!state) return;
+    const id = yield* ProcessLedger.Recipient;
+    if (!id) return yield* Effect.die(new Error("unregistered flow"));
+    const host = yield* ScriptHost;
+    for (const action of state.actions) yield* host.dispatch(id, action);
+    if (state.answer) return yield* host.unwatch(id);
+    const { name, room } = launch;
+    const to = { name, id, room, computer: host.place };
+    const { activation, timer } = state;
+    // The wait for a service has checks of its own.
+    const blocked = yield* Wait;
+    if (blocked?.waiting) return yield* host.watch(to, activation);
+    // The guard skips a timer whose sender lost access, and it never comes again. So a job is watched beside its timer too.
+    const turn = state.turn ?? Program.DeliveryId.make("timer:" + (timer ?? id));
+    const streams = [
+      ...state.children.flatMap((c) => [
+        ProcessLedger.streamOf(c.name),
+        "journal/" + c.name + "#" + c.id,
+      ]),
+      ...launch.borrowed.map((b) =>
+        ProcessLedger.streamOf(b._tag === "process" ? b.to.name : b.name),
+      ),
+      tree,
+      Identity.STREAM,
+      Permissions.STREAM,
+    ];
+    // The checks of a turn, in its order. Only a turn can act on what they find.
+    const taken = filled(launch, state.defaults ?? []);
+    const look = Effect.gen(function* () {
+      if (!(yield* host.verify(activation, room))) return { blocked: "access " + id };
+      const valid = yield* Effect.result(validate(taken, activation));
+      if (Result.isFailure(valid)) {
+        if (passing(valid.failure)) return { blocked: "unavailable " + id };
+        // `ended` is also what a host hears that another person opened. Only the job's own next turn may end it.
+        const ended = Schema.is(TreeRefused)(valid.failure) && valid.failure.reason === "ended";
+        if (ended || shut(valid.failure)) return { blocked: "access " + id };
+        return { id: local("news-over", turn) };
+      }
+      const nested = yield* host.ledger.transaction((tx) => {
+        const { original } = Result.getOrThrow(ProcessLedger.registration(tx, name, id));
+        return !!original && rootOf(tx, original) !== undefined;
+      });
+      const verdict = yield* services(taken, activation, nested, true);
+      if (verdict._tag === "refused" && verdict.cause === "access")
+        return { blocked: "access " + verdict.role };
+      if (verdict._tag !== "ready") return { id: local("news-service", turn) };
+      // A turn that could not read left an input held back.
+      if (blocked?.held.length) return { id: local("news-held", turn) };
+      const found = yield* search(host, to, continuing(state), contract, steps);
+      if (found._tag === "nothing") return "nothing" as const;
+      if (found._tag === "waiting") return { blocked: found.reason + " " + found.source };
+      if (found._tag === "review") return { id: local("news-review", turn) };
+      const { source, position, index } = found.event;
+      return { id: local("news-" + source + "-" + position + "-" + index, turn) };
+    });
+    // A look runs beside the job's turns, so it takes along what they read.
+    const context = yield* Effect.context<Tree | ScriptHost | Process>();
+    yield* host.watch(to, activation, {
+      streams: Effect.succeed(streams),
+      look: Effect.provideContext(look, context),
+    });
+  });
+
 export function runner(
   registration: string,
   contract: Inspected,
@@ -547,6 +646,18 @@ export function runner(
     );
     return (answer: Schema.Json) => Result.isSuccess(decode(answer));
   };
+  /** What the services this launch borrows are now. A job that has started took its defaults, so it needs no role only they use. */
+  const services: Services = Effect.fnUntraced(function* (launch, metadata, nested, started) {
+    const known = yield* KnownPrograms;
+    return yield* check(
+      launch,
+      started ? contract.uses.filter((use) => !("once" in use)) : contract.uses,
+      metadata,
+      (program, at) => declarations(program, at) ?? known(program, at),
+      nested,
+    );
+  });
+  const send = committed(contract, steps, validate, services);
   return Program.make(registration, { args: Launch }).pipe(
     Program.inputs(
       Schema.Union([Process.Timeout, checkedInput(contract)]),
@@ -667,14 +778,7 @@ export function runner(
             held = blocked?.held ?? [];
             return yield* without();
           });
-          const known = yield* KnownPrograms;
-          const verdict = yield* check(
-            launch,
-            prior ? contract.uses.filter((use) => !("once" in use)) : contract.uses,
-            metadata,
-            (program, at) => declarations(program, at) ?? known(program, at),
-            holder.root !== undefined,
-          );
+          const verdict = yield* services(launch, metadata, holder.root !== undefined, !!prior);
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
             // Access can come back, and other senders may have it. This input is not kept, whether or not the job has started.
@@ -770,7 +874,7 @@ export function runner(
             if (after) yield* save(after, "again");
             return;
           }
-          if (waking) return yield* hear(id, args.name, state, contract, steps);
+          if (waking) return yield* hear({ name: args.name, id }, state, contract, steps);
           return yield* forward(id, state, contract, String(message._tag), message.data!);
         });
         return yield* run.pipe(
@@ -804,6 +908,8 @@ export function runner(
       const answer = (yield* Current)?.answer;
       return answer && ProcessLedger.Event.guards.ending(answer) ? answer.data : {};
     }),
-    Program.flow(contract.declaration, committed),
+    Program.flow(contract.declaration, ({ args }: { readonly args: typeof Launch.Type }) =>
+      send(args),
+    ),
   );
 }
