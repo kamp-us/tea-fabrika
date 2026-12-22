@@ -21,6 +21,8 @@ It ignores `noproc`, `exited` and trapped inbox deliveries. The OS keeps its con
 An exit operation carries the target name, pid, registration id when known, and signal. The original
 entry's `metadata.signal` identifies the sender as `{ _tag: "app" }` or
 `{ _tag: "process", name, pid, id? }`. Only this slot supplies a direct Exit's sender pid.
+Under an installation guard, a `monitor` or `link` operation also carries `metadata.initiator`, the metadata of
+the step that made it, and a Down or trapped Exit carries `metadata.operation`, the id of the operation it answers.
 Identity's actor stamp stays on the original entry. A Down or trapped Exit carries
 `metadata.signal = { stream, id }` pointing to its source operation or exit fact. The inbox keeps the
 delivering place's own stamps.

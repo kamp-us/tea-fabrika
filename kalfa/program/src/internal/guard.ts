@@ -53,7 +53,12 @@ export interface Guard {
       readonly after: number;
       readonly matches: (message: Schema.Json) => boolean;
     },
-  ) => Effect.Effect<boolean | { id: DeliveryId; metadata: Metadata; message: Schema.Json }>;
+  ) => Effect.Effect<
+    | boolean
+    /** Allowed, and the step acts for this metadata instead of the message's own: the message was sent by nobody. */
+    | { metadata: Metadata }
+    | { id: DeliveryId; metadata: Metadata; message: Schema.Json }
+  >;
   readonly retry: (metadata: Metadata) => Effect.Effect<boolean>;
   readonly handoff: (work: Handoff, metadata?: Metadata) => Effect.Effect<boolean>;
   readonly owner: { name: Name; id: Id };

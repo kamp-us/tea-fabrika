@@ -86,11 +86,16 @@ describe("L2: where oxlint's configs sit", () => {
         "node_modules/oxlint/configuration_schema.json",
       );
       const overrides = config.overrides ?? [];
-      const expectedOverrides = file === O6 ? 5 : file === W10 ? 2 : 1;
+      const expectedOverrides = file === O6 ? 6 : file === W10 ? 2 : 1;
       expect(overrides).toHaveLength(expectedOverrides);
       if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
       for (const override of overrides) {
-        expect(Object.keys(override.rules)).toEqual(["no-restricted-imports"]);
+        // Only the part every project host shares also restricts Node's globals.
+        const shared = file === O6 && override.files?.includes("src/Project.ts");
+        expect(Object.keys(override.rules)).toEqual([
+          "no-restricted-imports",
+          ...(shared ? ["no-restricted-globals"] : []),
+        ]);
       }
     });
   }
@@ -279,6 +284,44 @@ describe("L2: where oxlint's configs sit", () => {
         excludeFiles: ["**/*.test.ts", "**/*.test-support.ts"],
         rules: {
           "no-restricted-imports": ["error", { patterns: [buildPattern] }],
+        },
+      },
+      {
+        files: ["src/Project.ts", "src/ProjectStart.ts", "src/Start.ts", "src/StartFile.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: [
+                    "node:*",
+                    "!node:crypto",
+                    "@effect/platform-node*",
+                    "./startup.ts",
+                    "./Installed*.ts",
+                  ],
+                  caseSensitive: true,
+                  message: expect.any(String),
+                },
+              ],
+            },
+          ],
+          "no-restricted-globals": [
+            "error",
+            ...[
+              "Buffer",
+              "process",
+              "global",
+              "require",
+              "module",
+              "exports",
+              "__dirname",
+              "__filename",
+              "setImmediate",
+              "clearImmediate",
+            ].map((name) => ({ name, message: expect.any(String) })),
+          ],
         },
       },
       {

@@ -18,7 +18,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { deliver as wrapped } from "../Step.ts";
+import { deliver as wrapped, type Metadata } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
 import {
   type Answered,
@@ -67,6 +67,8 @@ import { runSupervised, waitsOf } from "./supervise.ts";
 interface Caller {
   readonly name: string;
   readonly pid: Pid;
+  /** Whom the calling step acts for. */
+  readonly source?: Metadata;
 }
 
 /** What every call that changes the table takes: the id whose first answer a repeat gets, and who calls. */
@@ -242,6 +244,8 @@ export interface SignalRecipient {
   readonly name: Name;
   readonly id: Id;
   readonly pid: Pid;
+  /** A guard decides whom this process's steps act for, so its messages say which operation they answer. */
+  readonly guarded: boolean;
   readonly ready: Effect.Effect<void>;
   readonly arrive: (
     arrival: Arrival<Ended>,
@@ -665,6 +669,7 @@ export const makeRegistry = (
                 name: child.name,
                 id,
                 pid,
+                guarded: guardFor !== undefined,
                 ready: Deferred.await(admitted),
                 arrive: (arrival, from, trap) =>
                   locked(
@@ -1288,7 +1293,8 @@ export const makeRegistry = (
         ),
       );
 
-    const ask = (entry: Entry, from: Pid | undefined, signal?: "kill") =>
+    /** `source` is the saved operation behind a decided end, so a guard can read whom the last step acts for. */
+    const ask = (entry: Entry, from: Pid | undefined, signal?: "kill", source: Metadata = {}) =>
       Effect.gen(function* () {
         if (entry.released) return;
         if (entry.final && entry.lost !== undefined) {
@@ -1320,7 +1326,9 @@ export const makeRegistry = (
         entry.closed = true;
         entry.asked = true;
         if (entry.life._tag === "live" && entry.traps) {
-          yield* deliver(entry, { _tag: "exit", signal: "shutdown" }, from);
+          yield* deliver(entry, { _tag: "exit", signal: "shutdown" }, from, (message) =>
+            Effect.asVoid(Queue.offer(entry.mailbox, wrapped(message, { metadata: source }))),
+          );
         }
         yield* Queue.end(entry.mailbox);
         const waiting =
@@ -1640,6 +1648,7 @@ export const makeRegistry = (
       start: Starting,
       check: Effect.Effect<boolean, E>,
       action: "stop" | "kill",
+      source?: Metadata,
     ) =>
       Effect.gen(function* () {
         const wait = yield* locked(
@@ -1657,7 +1666,7 @@ export const makeRegistry = (
             entry.final = true;
             if (!entry.asked || entry.resume || entry.lost)
               yield* Effect.uninterruptible(
-                ask(entry, undefined, action === "kill" ? "kill" : undefined),
+                ask(entry, undefined, action === "kill" ? "kill" : undefined, source),
               );
             return Deferred.await(entry.ended);
           }),

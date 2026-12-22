@@ -44,6 +44,7 @@ export const scan = Effect.fnUntraced(function* (
     id,
     name: row.process,
     pid: row.pid,
+    guarded: false,
     ready: Effect.void,
     arrive: (arrival, from, trap) => {
       const action = land(arrival, trapping);
