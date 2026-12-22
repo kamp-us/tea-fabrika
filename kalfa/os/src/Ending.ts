@@ -225,7 +225,9 @@ export function validate(tx: Transaction, row: Entry) {
       return !released;
     },
   );
-  if (remaining.length && remaining[0]?.id !== to.id) throw new Error("parent released early");
+  const held = new Set(remaining.map(({ id }) => id));
+  if (remaining.some(({ id, parent }) => id !== to.id && !held.has(parent)))
+    throw new Error("parent released early");
   return {
     choice,
     remaining,

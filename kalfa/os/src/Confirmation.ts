@@ -152,7 +152,12 @@ type Id = typeof Process.Id.Type;
 type State = Result.Result.Success<ReturnType<typeof access>>;
 function outstanding(tx: Transaction, host: Host, choice: Choice, state: State) {
   const current = risks(tx, [choice.target, ...choice.owned], host);
-  const visible = (room: string) => canShow(choice, state, room);
+  const readers = readersOf(host.senders);
+  const visible = (room: string) =>
+    Equal.equals(readers, choice.readers)
+      ? canShow(choice, state, room)
+      : Result.isSuccess(state.gate.check(room, "read")) &&
+        Result.isSuccess(proof(state, room, host.project, host.computer, readers));
   return describe(current, visible, choice.claim.request.action);
 }
 function projectEnding(
@@ -228,7 +233,7 @@ function decide(
       return projectEnding(tx, host, state, valid.choice, valid.decision);
     }
     const question = active.get(kept.decision.id);
-    if (!question) return missing;
+    if (valid || !question) return missing;
     const read = proof(state, to.room, project, host.computer, readersOf(host.senders));
     if (Result.isFailure(read) || !Equal.equals(read.success, question.read)) return denied;
     return {

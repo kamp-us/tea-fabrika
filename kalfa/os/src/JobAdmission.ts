@@ -9,6 +9,8 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Equal, Layer, Option, Result, Schema } from "effect";
 
+import { descendants, member } from "./Job.ts";
+
 type Reads = Pick<Transaction, "get" | "read" | "head">;
 type Check = (tx: Reads) => boolean;
 
@@ -45,6 +47,14 @@ export function jobRules(prior: ProcessLedger.MayStop) {
           );
           const read = ProcessLedger.registration(tx, name, start?.id);
           if (Result.isFailure(read) || read.success.life.stopping || read.success.released)
+            return Result.fail("denied");
+        }
+        if (entry.stream.startsWith("processes/") && entry.type === "released") {
+          const name = Process.Name.make(entry.stream.slice("processes/".length));
+          const read = ProcessLedger.registration(tx, name);
+          if (Result.isFailure(read)) return Result.fail("denied");
+          const { life, holder, claimed } = read.success;
+          if (life.stopping && (!holder || descendants(tx, member(holder, claimed)).owned.length))
             return Result.fail("denied");
         }
         if (

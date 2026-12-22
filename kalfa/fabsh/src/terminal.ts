@@ -1,5 +1,5 @@
 import type { Program } from "@kalfa/program";
-import { Clock, Effect, Match, Queue, Stream, Terminal } from "effect";
+import { Clock, Effect, Equal, Match, Queue, Stream, Terminal } from "effect";
 import { CliOutput, TerminalCapabilities } from "effect/cli";
 
 import { Action, type Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
@@ -74,6 +74,11 @@ export const run = Effect.fnUntraced(function* <E, R>(
   type Offer = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
   const offers = new Map<string, Offer>();
   const sourceOf = new Map<string, Entry>();
+  const displayQuestion = ({ id, at }: Entry, offer: Offer) => {
+    output.remove(id);
+    for (const text of [...offer.details, offer.line])
+      output.append(id, render({ project, room, id, at, senders, _tag: "question", text }));
+  };
   let selected: Offer | undefined;
   const visible = (offer: Offer) =>
     canPrompt &&
@@ -144,6 +149,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
             if (!source) continue;
             const fresh = yield* options.refresh(source.source, source.id);
             if (fresh._tag === "confirmationRequired" && fresh.question?.id === key) {
+              if (!Equal.equals(fresh.question, offer)) displayQuestion(source, fresh.question);
               offers.set(key, fresh.question);
               if (selected?.id === key) selected = fresh.question;
               continue;
@@ -175,13 +181,11 @@ export const run = Effect.fnUntraced(function* <E, R>(
             },
             confirmationRequired: ({ question }) => {
               if (!question) return "Please confirm this command.";
+              const old = sourceOf.get(question.id);
+              if (old) output.remove(old.id);
               offers.set(question.id, question);
               sourceOf.set(question.id, event.entry);
-              for (const text of [...question.details, question.line])
-                output.append(
-                  id,
-                  render({ project, room, id, at, senders, _tag: "question", text }),
-                );
+              displayQuestion(event.entry, question);
               return undefined;
             },
             ending: ({ name }) => {
@@ -249,6 +253,8 @@ export const run = Effect.fnUntraced(function* <E, R>(
           if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
             if (offered) {
+              const old = sourceOf.get(offered.id);
+              if (old) output.remove(old.id);
               offers.delete(offered.id);
               sourceOf.delete(offered.id);
             }

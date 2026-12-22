@@ -321,7 +321,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       answer: yield* setting("answer", defaults.answer),
     };
     const claims = registrations(ledger, journalDefaults.conflicts, options.guard?.claim);
-    const { saved, installed, finishMissing } = yield* recoverable(
+    const { saved, installed, finishMissing, joinChildren } = yield* recoverable(
       ledger,
       claims,
       options.place,
@@ -352,6 +352,9 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.installation,
       options.guard?.forJob,
       localRestarts(ledger),
+      options.installation?.waiting.size
+        ? (owner, join) => Effect.orDie(joinChildren(owner, join))
+        : undefined,
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =

@@ -14,7 +14,7 @@ import {
 } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
+import { Deferred, Effect, Equal, FiberMap, Option, Result, Schedule, Schema } from "effect";
 
 import { endings, pending } from "./Ending.ts";
 import { indexChild } from "./Job.ts";
@@ -359,8 +359,15 @@ export function guardFor(
       })
       .pipe(Effect.flatMap(Effect.fromResult));
   const consume: NonNullable<ProcessLedger.InstallationGuard["consume"]> = (finish) =>
-    Effect.forever(
-      Effect.gen(function* () {
+    Effect.gen(function* () {
+      const running = yield* FiberMap.make<string, void, never>();
+      const recover = (error: { readonly _tag: string }, reason = error) =>
+        reason._tag === "Unreachable" ||
+        reason._tag === "StorageFailed" ||
+        reason._tag === "RevisionConflict"
+          ? Effect.sleep(recheck)
+          : Effect.die(error);
+      const poll = Effect.gen(function* () {
         const { work, revision } = yield* ledger.transaction((tx) => ({
           work: pending(tx).map(({ choice }) => ({
             start: registration(tx, choice.target).original!,
@@ -369,23 +376,26 @@ export function guardFor(
           })),
           revision: tx.head(endings).revision,
         }));
-        yield* Effect.forEach(
-          work,
-          ({ start, operation, action }) => finish(start, operation, action),
-          { concurrency: "unbounded" },
-        );
+        for (const { start, operation, action } of work) {
+          yield* FiberMap.run(
+            running,
+            operation,
+            finish(start, operation, action).pipe(
+              Effect.catch((error) => recover(error, error.reason)),
+            ),
+            { onlyIfMissing: true },
+          );
+        }
         yield* ledger.wait(endings, revision).pipe(Effect.timeoutOption(recheck));
       }).pipe(
-        Effect.catch((error) => {
-          const reason = error._tag === "ProgramUnavailable" ? error.reason : error;
-          return reason._tag === "Unreachable" ||
-            reason._tag === "StorageFailed" ||
-            reason._tag === "RevisionConflict"
-            ? Effect.sleep(recheck)
-            : Effect.die(error);
-        }),
-      ),
-    );
+        Effect.catch((error) => recover(error)),
+        Effect.forever,
+      );
+      return yield* Effect.raceFirst(
+        poll,
+        FiberMap.join(running).pipe(Effect.andThen(Effect.never)),
+      );
+    }).pipe(Effect.scoped);
   return {
     forJob,
     claim,

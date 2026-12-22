@@ -393,6 +393,10 @@ export const makeRegistry = (
   installation?: Installation,
   guardFor?: GuardFor,
   restarts?: LocalRestarts,
+  joinChildren?: (
+    owner: Starting,
+    join: (child: Starting) => Effect.Effect<void>,
+  ) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -800,7 +804,7 @@ export const makeRegistry = (
         const endChildren = (pid: Pid | undefined) =>
           Effect.gen(function* () {
             if (entry.start.role !== "flow" && !entry.final) return;
-            for (const member of entry.children.toReversed()) {
+            const join = Effect.fnUntraced(function* (member: Entry) {
               const wait = yield* locked(
                 Effect.gen(function* () {
                   if (
@@ -815,7 +819,13 @@ export const makeRegistry = (
                 }),
               );
               if (wait) yield* Deferred.await(member.ended);
-            }
+            });
+            if (entry.final && joinChildren)
+              return yield* joinChildren(entry.start, (child) => {
+                const member = entry.children.find((candidate) => candidate.start.id === child.id);
+                return member ? join(member) : Effect.die(new Error("missing registered child"));
+              });
+            for (const member of entry.children.toReversed()) yield* join(member);
           });
 
         /** Why the run ended: the reason someone outside gave, or else the one its end says. */

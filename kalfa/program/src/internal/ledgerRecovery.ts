@@ -228,8 +228,8 @@ export const recoverable = Effect.fnUntraced(function* (
     for (const { holder, life, first, answers } of yield* registrationsOn(ledger)) {
       if (!holder || life.stopping !== receipt) continue;
       const parent = holder.parent?.id && tree.get(holder.parent.id);
-      if (!installation?.waiting.has(holder.id) || (!parent && !Equal.equals(start, holder)))
-        return yield* invalid("changed waiting tree");
+      if (!parent && !Equal.equals(start, holder)) continue;
+      if (!installation?.waiting.has(holder.id)) return yield* invalid("changed waiting tree");
       const member: Closing = {
         start: holder,
         pending: first === undefined && !answers.has(holder.request),
@@ -242,5 +242,21 @@ export const recoverable = Effect.fnUntraced(function* (
     const root = tree.get(start.id);
     if (root) yield* finish(root);
   });
-  return { saved, installed, finishMissing };
+  // A native owner may be installed while one child is still waiting for code.
+  // Walk the committed children together so an absent entry keeps its place.
+  const joinChildren = Effect.fnUntraced(function* (
+    owner: Starting,
+    join: (child: Starting) => Effect.Effect<void>,
+  ) {
+    const all = yield* registrationsOn(ledger);
+    const receipt = all.find(({ holder }) => holder?.id === owner.id)?.life.stopping;
+    if (!receipt) return yield* invalid("missing stopping owner");
+    for (const { holder, life } of all.toReversed()) {
+      if (holder?.parent?.id !== owner.id) continue;
+      if (life.stopping !== receipt) return yield* invalid("changed stopping child");
+      if (installation?.waiting.has(holder.id)) yield* finishMissing(holder, receipt, "stop");
+      else yield* join(holder);
+    }
+  });
+  return { saved, installed, finishMissing, joinChildren };
 });
