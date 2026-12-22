@@ -1,9 +1,10 @@
-// J13 to J16: a life keeps the engine's own view of its log, so a message costs the same however long the log is (3648), and nothing else about
+// J13 to J18: a life keeps the engine's own view of its log, so a message costs the same however long the log is (3648), and nothing else about
 // the life changes. J13 counts records, never time: the records the journal gives the engine to decode, and the reads of the Ledger. J14 runs
 // one drawn script twice, with the view and without it, and compares all a caller can see. J15 pins the one moment a view in memory could be
 // wrong. J16 watches the installed tea, which exports no name for its view.
 import { DatabaseSync } from "node:sqlite";
 
+import { isLoggedStore } from "@demlik/tea";
 import { it, expect } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
@@ -20,6 +21,7 @@ import {
   Count,
   counting,
   cut,
+  defectOf,
   draws,
   kept,
   later,
@@ -142,18 +144,17 @@ it.effect.prop(
 
         expect(exit._tag).toBe("Success");
         expect(seen.length).toBe(count);
-        const costs = seen
-          .slice(1)
-          .map((now, index) => ({
-            handed: now.handed - seen[index]!.handed,
-            reads: now.reads - seen[index]!.reads,
-          }))
-          .slice(1);
+        const costs = seen.slice(1).map((now, index) => ({
+          handed: now.handed - seen[index]!.handed,
+          reads: now.reads - seen[index]!.reads,
+        }));
         expect(new Set(costs.map((cost) => cost.handed)), "records given again").toEqual(
           new Set([0]),
         );
-        expect(new Set(costs.map((cost) => cost.reads)).size, "one cost in reads").toBe(1);
-        expect(costs[0]!.reads, "no more reads than before 3648").toBeLessThanOrEqual(4);
+        // The first step also pays the store's one load, so the reads are compared from the second on.
+        const reads = costs.slice(1).map((cost) => cost.reads);
+        expect(new Set(reads).size, "one cost in reads").toBe(1);
+        expect(reads[0], "no more reads than before 3648").toBeLessThanOrEqual(4);
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 12, seed: SEED } },
@@ -329,6 +330,123 @@ it.effect.prop(
       expect(yield* recordsOf(older), "and wrote nothing more").toEqual(after);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 30, seed: SEED } },
+);
+
+// ---- J17
+
+/** A text journal that gives back the record numbered `at` damaged. */
+const damaged = (text: Text, at: number, how: "cut short" | "unknown tag"): Text => ({
+  ...text,
+  read: async (stream, after, limit) => {
+    const answer = await text.read(stream, after, limit);
+    if (answer._tag !== "read") return answer;
+
+    return {
+      ...answer,
+      entries: answer.entries.map((entry) =>
+        entry.seq === at
+          ? {
+              ...entry,
+              record:
+                how === "cut short"
+                  ? entry.record.slice(0, -5)
+                  : entry.record.replace(/"_tag":"[a-z]+"/u, '"_tag":"unknown"'),
+            }
+          : entry,
+      ),
+    };
+  },
+});
+
+// J17. Plant: drop `whole.readLog()` in `guarded`, and the life starts from the checkpoint and never sees the damage: red.
+it.effect.prop(
+  "J17 property: a boot checks every record, not only those after the newest checkpoint: after 55 to 70 messages, more than a checkpoint takes, one early record comes back cut short or with a tag nobody knows, and the next life ends with a defect, runs no step and shows nothing",
+  {
+    draw: draws,
+    messages: between(55, 70),
+    at: between(2, 60),
+    how: pick(["cut short", "unknown tag"] as const),
+  },
+  ({ draw, messages, at, how }) =>
+    Effect.gen(function* () {
+      const text = memoryText();
+      const open = (journal: Text, id: string) =>
+        openOn(journal, "journal/viewed", "viewed", onceMore("viewed"), id);
+      const world = yield* makeWorld;
+      const program = counting(world)();
+      const moves = Array.from({ length: messages }, (_, id) => subject(draw, id, "ok"));
+      const first = yield* live(program, yield* open(text, "first"), moves);
+      expect(first.exit._tag).toBe("Success");
+      const read = yield* Effect.promise(() => text.read(logKey("journal/viewed"), 0));
+      expect(
+        read._tag === "read" &&
+          read.entries.findIndex(({ record }) => record.includes('"anchor":{')) > at,
+        "a checkpoint sits after the damaged record",
+      ).toBe(true);
+
+      const next = yield* live(program, yield* open(damaged(text, at, how), "next"), [
+        subject(draw, messages, "ok"),
+      ]);
+
+      expect(defectOf(next.exit), "the life ends with a defect").toBeInstanceOf(Error);
+      expect(runsOf(world, "counting", messages), "no step ran").toBe(0);
+      expect(next.outputs, "and it shows nothing").toEqual([]);
+    }),
+  { arbitrary: { runs: 15, seed: SEED } },
+);
+
+// ---- J18
+
+// J18. Plant: call the guard at once in `alone`, with no queue, and a save's own record is taken in twice: red.
+it.effect.prop(
+  "J18 property: a question and a save made together never cross: on one life's store over a journal whose reads take a while, for every run of questions and saves made in one go, each is answered, and the next save and a read of the whole log find each save once",
+  {
+    calls: Arbitrary.array(pick(["ask", "save"] as const), { minLength: 1, maxLength: 6 }),
+    turns: between(1, 20),
+  },
+  ({ calls, turns }) =>
+    Effect.gen(function* () {
+      const text = memoryText();
+      const opened = yield* openOn(text, "journal/viewed", "viewed", onceMore("viewed"), "only");
+      const world = yield* makeWorld;
+      expect((yield* live(counting(world)(), opened, [])).exit._tag).toBe("Success");
+      const slow = asking(opened, {}, (inner) => ({
+        ...inner,
+        read: async (stream, after, limit) => {
+          const answer = await inner.read(stream, after, limit);
+          for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+
+          return answer;
+        },
+      }));
+      const { store } = lifeOn(slow);
+      const owes = viewOn(store)?.view["owes"];
+      if (!isLoggedStore(store) || owes === undefined) throw new Error("no log, or no view");
+      let saves = 0;
+      const save = () => {
+        const id = `s-${saves++}`;
+
+        return store.appendMessage({
+          _tag: "message",
+          id,
+          at: 0,
+          msg: { _tag: "input", message: null, id: DeliveryId.make(id), metadata: {} },
+        });
+      };
+
+      yield* Effect.promise(async () => {
+        await save();
+        await Promise.all(
+          ["ask", ...calls, "save"].map((call) => (call === "ask" ? owes(1) : save())),
+        );
+        await save();
+        const { records } = await store.readLog();
+        expect(
+          records.flatMap(({ record }) => (record._tag === "message" ? [record.id] : [])),
+        ).toEqual(Array.from({ length: saves }, (_, n) => `s-${n}`));
+      });
+    }),
+  { arbitrary: { runs: 40, seed: SEED } },
 );
 
 // ---- J16
