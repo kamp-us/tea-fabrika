@@ -6,6 +6,7 @@ import { Context, DateTime, Effect, Schema, SchemaGetter } from "effect";
 
 import { remember } from "./BuiltProof.ts";
 import { source, version } from "./Pack.test-support.ts";
+import type { Choice } from "./Start.ts";
 import { member, until } from "./StartActs.test-support.ts";
 import { file, flow, joined, key, lab, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
@@ -28,6 +29,7 @@ export const service = Effect.fnUntraced(function* (
     | "system"
     | "events"
     | "provider"
+    | "members"
     | "range"
     | "filter"
     | "transform"
@@ -37,7 +39,7 @@ export const service = Effect.fnUntraced(function* (
   const base = yield* lab(n, 1);
   const room = mode === "system" ? "bin" : "etc";
   const registration = "/" + room + "/counter";
-  const withProvider = mode === "provider";
+  const withProvider = mode === "provider" || mode === "members";
   const config = source("config", "board", base.calls);
   const hostContract = {
     role: "provider",
@@ -48,6 +50,8 @@ export const service = Effect.fnUntraced(function* (
     answer: Schema.Int,
     events: {},
   };
+  /** The optional members this host offers, by the installed build's contracts. Each later build has its own. */
+  const offered = { peek: { ...hostContract, operation: "peek" } };
   const events: unknown[] = [];
   const attempts: Tool.Token<"read", number, never>[] = [];
   const later = Tool.deferred("read", {
@@ -65,6 +69,8 @@ export const service = Effect.fnUntraced(function* (
     timer: false,
     defaults: 0,
     projections: 0,
+    /** The host answers every build with the installed build's members. */
+    foreign: false,
     /** The actions the project may start this service with. */
     granted: new Set<string>(),
   };
@@ -108,7 +114,13 @@ export const service = Effect.fnUntraced(function* (
       },
     });
     const contract = index === 0 ? hostContract : { ...hostContract };
-    class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
+    const members = index === 0 ? offered : { peek: { ...offered.peek } };
+    class Watch extends Context.Service<
+      Watch,
+      Program.Provider<typeof contract> & {
+        readonly peek?: Program.Provider<typeof members.peek>;
+      }
+    >()("test/Watch") {}
     const watch = () => {
       if (mode === "range")
         return Schema.Int.check(Schema.isGreaterThan(kind === "different" ? 1 : 0));
@@ -150,7 +162,7 @@ export const service = Effect.fnUntraced(function* (
           }
         : {},
       startup: { actions: kind === "reader" ? ["read"] : [] },
-      needs: withProvider ? ([{ service: Watch, contract }] as const) : [],
+      needs: withProvider ? ([{ service: Watch, contract, optional: members }] as const) : [],
     });
     const implementation =
       kind === "noTimer"
@@ -193,7 +205,16 @@ export const service = Effect.fnUntraced(function* (
                       answer: n,
                       watch: value,
                     });
-                  if (withProvider) yield* (yield* Watch).call(value);
+                  if (withProvider) {
+                    const { call, peek } = yield* Watch;
+                    yield* call(value);
+                    if (mode === "members")
+                      events.push([
+                        "peek",
+                        kind,
+                        peek?.contract === members.peek && (yield* peek.call(value)),
+                      ]);
+                  }
                   if (hooks.crash) {
                     hooks.crash = false;
                     return yield* Effect.die("restart");
@@ -279,6 +300,28 @@ export const service = Effect.fnUntraced(function* (
         installation: current,
         contracts: new Map([["test/Watch", hostContract]]),
         replacements,
+        ...(mode === "members"
+          ? {
+              optional: new Map([["test/Watch", offered]]),
+              supply: (choice: Choice, need: Program.Operation) => {
+                const provider = base.host.supply(choice, need);
+                const own = [a!.entries.get(registration)!, ...revisions]
+                  .flatMap((entry) => entry.declaration.needs)
+                  .find((n) => n.contract === need);
+                const contract = hooks.foreign ? offered.peek : own?.optional?.["peek"];
+                return (
+                  provider &&
+                  contract && {
+                    ...provider,
+                    peek: {
+                      contract,
+                      call: (value: unknown) => Effect.succeed(Number(value) * 10),
+                    },
+                  }
+                );
+              },
+            }
+          : {}),
         grants: (tx, scope, path, actions) =>
           base.host.grants(
             tx,

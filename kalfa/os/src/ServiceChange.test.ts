@@ -815,3 +815,41 @@ for (const [way, running] of Object.entries(ways))
       ),
     depth,
   );
+
+// SO5. Plants: give a replacement no members, or the installed build's; judge its provider by what the installed build lists.
+it.effect.prop(
+  "SO5 a service gets its host's optional members by the contracts of the version that runs, after a switch, a reopen and a switch back, and cannot switch to a version whose provider has others",
+  draws,
+  ({ id, order, word }) =>
+    Effect.gen(function* () {
+      const f = yield* service(id, order, [], "members");
+      const outer = yield* Effect.scope;
+      let scope = yield* Scope.fork(outer);
+      let p = yield* f.open().pipe(Scope.provide(scope));
+      const { change } = yield* f.start(p);
+      let sent = 0;
+      const peeks = Effect.fnUntraced(function* (kind: string) {
+        const value = word + ++sent;
+        yield* f.send(value, "m" + sent);
+        const seen = () => f.events.filter((e) => Array.isArray(e) && e[0] === "peek");
+        yield* until(Effect.sync(() => seen().length === sent));
+        expect(seen()).toHaveLength(sent);
+        expect(seen().at(-1)).toEqual(["peek", kind, value * 10]);
+      });
+      yield* peeks("a");
+      f.hooks.foreign = true;
+      expect((yield* p.changeService({ ...change, request: key("other") }))._tag).toBe("refused");
+      f.hooks.foreign = false;
+      yield* peeks("a");
+      expect((yield* p.changeService(change))._tag).toBe("selected");
+      yield* peeks("b");
+      yield* Scope.close(scope, Exit.void);
+      scope = yield* Scope.fork(outer);
+      p = yield* f.open().pipe(Scope.provide(scope));
+      yield* peeks("b");
+      const back = { ...change, request: key("back"), from: change.to, to: change.from };
+      expect((yield* p.changeService(back))._tag).toBe("selected");
+      yield* peeks("a");
+    }).pipe(Effect.scoped),
+  depth,
+);

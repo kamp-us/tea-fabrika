@@ -10,6 +10,7 @@ import { Request } from "./Fabsh.ts";
 import { Script } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
+import { stepName } from "./Pause.ts";
 import { Input } from "./programs/Flow.ts";
 import { lab, line } from "./PromptBinding.test-support.ts";
 import { decisions, facts, mailOf } from "./RoomFlow.test-support.ts";
@@ -316,6 +317,99 @@ it.effect.prop(
       yield* f.change(svc, "newer");
       expect(yield* f.asked(job)).toBe("waits");
       expect(yield* f.deadlines(job)).toEqual(before);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** One script that hands each of its two roles on to a script it calls, which gives each to a step of its own. */
+const joined = {
+  source: `from . use inner
+use @a
+use @b
+inputs go p.go
+inner with { x: @a, y: @b } as p`,
+  called: {
+    inner: `from . use pull
+use @x
+use @y
+inputs go q.go
+pull with { changes: @x } as q
+pull with { changes: @y } as r`,
+  },
+  roles: ["a", "b"],
+};
+
+// I5. Plants: start the job without the change that admission saved; hand a called script its entries without theirs.
+it.effect.prop(
+  "I5 property: a service given to one role or to two, and handed on to a called script, stands at the version it ran when the line was accepted, for both scripts and against one deadline",
+  draws,
+  (draw) =>
+    Effect.forEach([false, true], (switched) =>
+      Effect.gen(function* () {
+        const f = yield* lab(draw, joined, { switches: true });
+        let svc = yield* f.serve("svc");
+        const [own, next] = switched
+          ? (["newer", "listener"] as const)
+          : (["listener", "newer"] as const);
+        if (switched) svc = yield* f.change(svc, own);
+        const p = yield* f.prompt({ one: svc, two: yield* f.serve("two") });
+        const b = draw.order ? "one" : "two";
+        status(yield* p.line(`named with { a: @one, b: @${b} } as job`), "accepted");
+        const job = yield* f.job(1);
+        const inner = Script.childName(job.id, 0);
+        yield* f.appended(ProcessLedger.streamOf(inner));
+        const [started] = yield* read(f.ledger, ProcessLedger.streamOf(inner));
+        const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Process.Id }))(started!.body);
+        const called = { ...job, name: inner, id };
+        for (const to of [job, called]) expect(yield* f.asked(to)).toBe("goes on");
+        svc = yield* f.change(svc, next);
+        for (const to of [job, called]) expect(yield* f.asked(to)).toBe("waits");
+        yield* f.reopen();
+        for (const to of [job, called]) expect(yield* f.asked(to)).toBe("waits");
+        const waits = [...(yield* f.deadlines(job)), ...(yield* f.deadlines(called))];
+        expect(new Set(waits).size).toBe(1);
+        yield* f.change(svc, own);
+        for (const to of [job, called]) expect(yield* f.asked(to)).toBe("goes on");
+      }).pipe(Effect.scoped),
+    ),
+  depth,
+);
+
+// I5. Plant: let the room start the job before it asks its own check.
+it.effect.prop(
+  "I5 property: a saved start on a switched service that the room refuses starts no process and saves nothing about the change, and the next line stands at its own version",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const loop = {
+        source: `from . use pull
+use @a
+use @b
+inputs go p.go
+pull with { changes: @a } as p
+@a: told -> @b.go {}`,
+        roles: ["a", "b"],
+      };
+      const f = yield* lab(draw, loop, { role: "own", switches: true });
+      let svc = yield* f.serve("svc");
+      if (draw.order) svc = yield* f.change(svc, "newer");
+      const before = yield* read(f.ledger, ProcessLedger.streamOf(svc.to.name));
+      const old = yield* f.prompt({ one: svc }, f.unchecked);
+      status(yield* old.line("named with { a: @one, b: @one } as bad"), "accepted");
+      const p = yield* f.prompt({ chosen: svc });
+      status(yield* p.line(start(f.role, "job")), "accepted");
+      const [refused, second] = (yield* decisions(f.ledger, 2)) as { result: object }[];
+      expect(refused!.result).toEqual({ _tag: "refused", reason: "invalid" });
+      expect(second!.result).toMatchObject({ _tag: "started" });
+      const room = (yield* f.run(f.p.find()))[0]!.to;
+      const refusedJob = stepName(room.id!, "bad");
+      expect(yield* read(f.ledger, ProcessLedger.streamOf(refusedJob))).toEqual([]);
+      expect(yield* read(f.ledger, ProcessLedger.streamOf(svc.to.name))).toEqual(before);
+      expect(yield* read(f.ledger, "os/binding-deadlines")).toEqual([]);
+      const job = yield* f.job(2);
+      expect(yield* f.asked(job)).toBe("goes on");
+      yield* f.change(svc, draw.order ? "listener" : "newer");
+      expect(yield* f.asked(job)).toBe("waits");
     }).pipe(Effect.scoped),
   depth,
 );
