@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, it } from "@effect/vitest";
 import { inspectScript } from "@kalfa/fabsh";
-import { Answers } from "@kalfa/os/startup";
+import { Answers } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";

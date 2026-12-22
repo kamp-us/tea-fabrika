@@ -150,6 +150,7 @@ export { Listing, Read } from "./Read.ts";
 export { Tree, SendDoor } from "./Tree.ts";
 export { treeAdmissions } from "./TreeAdmission.ts";
 export { TreeChange } from "./TreeLedger.ts";
+export { Answers } from "./Defaults.ts";
 export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
 export { waiting as waitingOnPause } from "./Pause.ts";
