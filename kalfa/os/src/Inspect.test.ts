@@ -2,12 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { rowOf } from "@kalfa/fabsh";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Option, Schema } from "effect";
+import { Arbitrary, Context, Deferred, Effect, Option, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
 import { childName } from "./Bindings.ts";
+import { answer, on, sources, wire } from "./Defaults.test-support.ts";
 import {
   answers,
+  argLines,
   deps,
   help,
   InspectDeps,
@@ -74,6 +76,7 @@ const lab = Effect.fnUntraced(function* (
             },
             programRoom: (registration) =>
               registration === f.plan.registration ? "home" : undefined,
+            defaults: () => [],
           }),
         )
         .pipe(Effect.orDie),
@@ -231,5 +234,104 @@ it.effect.prop(
         { role: "changes", chosen: lent },
       ]);
     }).pipe(Effect.scoped),
+  depth,
+);
+
+// D10. Plants: show the current default for a pending one; show the saved row before the job took it; add the file's line to the source.
+it.effect.prop(
+  "D10 property: help shows whom an omitted argument asks, then the value a job took with its safe source, given ones as given and unread ones as pending, and nothing to a reader without access",
+  {
+    ...draws,
+    minutes: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 }))),
+    source: Arbitrary.schema(Schema.Literals(sources)),
+  },
+  ({ minutes, source, ...draw }) => {
+    const reached = Deferred.makeUnsafe<void>();
+    const taken = Deferred.makeUnsafe<void>();
+    // The row is saved, and the job has not heard of it yet.
+    const atDefault = (phase: "before" | "after") =>
+      phase === "before"
+        ? Effect.void
+        : Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(taken));
+    return on(draw, { atDefault }, (f) =>
+      Effect.gen(function* () {
+        let closed: string | undefined;
+        const { plan } = f;
+        const inspect = answers({
+          read: (_, step) =>
+            f.ledger
+              .transaction((tx) =>
+                step({
+                  tx,
+                  select: ({ name }) =>
+                    name === "land"
+                      ? Option.some({
+                          registration: plan.registration,
+                          version: plan.version,
+                          room,
+                          declaration: plan.declaration,
+                          uses: plan.uses,
+                          named: [f.service.room],
+                          defaults: plan.defaults,
+                        })
+                      : Option.none(),
+                  canRead: (rooms) => !rooms.includes(closed ?? ""),
+                  programRoom: () => "home",
+                  defaults: (program, version) =>
+                    program === plan.registration && version === plan.version ? plan.defaults : [],
+                }),
+              )
+              .pipe(Effect.orDie),
+        });
+        const shown = Effect.fnUntraced(function* (
+          target: { program: ReturnType<typeof chosen> } | { process: string },
+        ) {
+          const seen = yield* inspect.help(target as Parameters<typeof inspect.help>[0], metadata);
+          if (seen._tag === "refused") return seen.reason;
+          for (const hidden of ["kalfa.toml", "activation", "sender", f.guest.key])
+            expect(JSON.stringify(seen.args)).not.toContain(hidden);
+          return argLines(seen.args);
+        });
+        yield* f.activate("one", [answer(minutes * 60, source)]);
+        expect(yield* shown({ program: chosen("land") })).toEqual([
+          "--age   Duration   asks @config.maxAge if omitted",
+        ]);
+        const job = yield* f.register(f.borrowed);
+        // The project has a value. The job has none yet.
+        expect(yield* shown({ process: job.to.name })).toEqual(["--age   pending @config"]);
+        yield* f.lose;
+        yield* job.submit({ _tag: "@wake" }, "guest");
+        yield* f.saved(job.to, 1);
+        expect(yield* shown({ process: job.to.name })).toEqual(["--age   pending @config"]);
+        yield* f.regain;
+        yield* job.submit({ _tag: "@wake" }, "guest");
+        yield* Deferred.await(reached);
+        expect(yield* f.pins).toHaveLength(1);
+        expect(yield* shown({ process: job.to.name })).toEqual(["--age   pending @config"]);
+        yield* Deferred.succeed(taken, undefined);
+        expect(yield* f.settled(job.to)).toBe("started");
+        yield* f.activate("two", [answer(7, "start flag")]);
+        const line = `--age   ${minutes}min   @config · ${source} at launch`;
+        expect(yield* shown({ process: job.to.name })).toEqual([line]);
+        const given = yield* f.launch(f.borrowed, undefined, {
+          name: "given",
+          saved: { age: wire(minutes * 60 + 1) },
+        });
+        expect(yield* f.settled(given.to)).toBe("started");
+        expect(yield* shown({ process: given.to.name })).toEqual([
+          `--age   ${minutes * 60 + 1}sec   given at launch`,
+        ]);
+        // A job that ended with no value is not a running process, so nothing is shown as pending.
+        yield* f.activate("none", []);
+        const over = yield* f.launch(f.borrowed, undefined, { name: "over" });
+        expect(yield* f.settled(over.to)).toBe("ended");
+        expect(yield* shown({ process: over.to.name })).toBe("unknown");
+        // Its lines name `@config`, so a reader who may not read that room gets none of them, as one who may not read the job.
+        for (closed of [room, f.service.room])
+          for (const target of [{ program: chosen("land") }, { process: job.to.name }])
+            expect(yield* shown(target)).toBe("denied");
+      }),
+    );
+  },
   depth,
 );

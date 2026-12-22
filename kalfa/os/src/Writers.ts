@@ -8,10 +8,11 @@ import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { CALLS, DEADLINES } from "./Bindings.ts";
+import { DEFAULTS, startup } from "./Defaults.ts";
 import { JobAdmission, jobRules } from "./JobAdmission.ts";
 
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
-export const startup = "os/startup";
+export { startup };
 const ProjectStamp = Schema.TaggedStruct("project", {
   project: ProjectId,
   program: Schema.Literal("root"),
@@ -44,6 +45,7 @@ export const writer = (
     Option.isSome(projectOf(metadata)) &&
     (internal ||
       stream === "os/code" ||
+      stream === DEFAULTS ||
       /^os\/(?:children|handoffs|lives|refusals|takes)$/u.test(stream) ||
       stream === DEADLINES ||
       stream.startsWith(CALLS) ||
@@ -59,6 +61,7 @@ export const writer = (
   if (
     !inbox &&
     stream !== "os/code" &&
+    stream !== DEFAULTS &&
     stream !== "os/sends" &&
     stream !== "os/files" &&
     stream !== "os/shares" &&

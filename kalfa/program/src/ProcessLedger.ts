@@ -548,6 +548,7 @@ export {
   childOrigin,
   deliveryResult,
   finishing,
+  deliveryResults,
   hostedPublications,
   observation,
   publications,

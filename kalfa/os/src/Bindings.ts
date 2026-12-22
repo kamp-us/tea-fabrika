@@ -127,7 +127,8 @@ export type Declarations = (program: string, version: string) => Program.Declara
  * the role: the operations its steps need are uses of their own, and they decide whether a replacement serves. A sibling is
  * only the owner's own step with the selected version, never a project name. `owner` is the script that made the entry, as
  * `ownerOf` reads it, not the script that passed it on. A saved process that changed version after it was
- * chosen is waited for until it runs that version again, also when the project now names the new one.
+ * chosen is waited for until it runs that version again, also when the project now names the new one. A use that only asks for defaults does
+ * not wait for that: the project answers for the chosen version.
  */
 export function resolve(
   tx: Reads,
@@ -171,8 +172,9 @@ export function resolve(
   if (holder.room !== entry.to.room || holder.place !== entry.to.computer)
     return { _tag: "waiting", role };
   const current = holder.id === entry.to.id ? entry.to : to;
+  // The project answers a default for the version it accepted, whatever runs now. So a use that only asks needs no version back.
   if (!("need" in use))
-    return current === entry.to && holder.version !== choice?.version
+    return current === entry.to && holder.version !== choice?.version && !("once" in use)
       ? { _tag: "waiting", role }
       : { _tag: "ready", to: current };
   const { version, program: registration } = holder;

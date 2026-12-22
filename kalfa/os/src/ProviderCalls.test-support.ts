@@ -180,7 +180,9 @@ export const scene = Effect.fnUntraced(function* (
 
   const place = far ? "far" : "public";
   const svc =
-    kind === "own" ? undefined : yield* f.start("svc", service ?? true, place, service && "root");
+    kind === "own"
+      ? undefined
+      : yield* f.start("svc", service ?? true, place, service !== undefined);
   const launch = f.launch(svc && chosen ? [{ _tag: "process", role: "changes", to: svc }] : []);
   const started = Effect.gen(function* () {
     job = yield* launch;
