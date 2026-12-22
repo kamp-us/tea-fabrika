@@ -72,6 +72,7 @@ function permanent(
   let kept = false;
   let parked: Position | undefined;
   let life: facts.Started | undefined;
+  let last: facts.Started | undefined;
   let down: facts.Exited | undefined;
   for (const row of entries) {
     const fact = Option.getOrThrow(facts.decode(row.body));
@@ -79,13 +80,14 @@ function permanent(
       active = fact.id === id;
       kept = facts.canBeHeld(fact);
     }
-    if (active && (fact._tag === "closing" || fact._tag === "released")) {
-      if (parked && life && down) return { exit: occurrence(row, id, life, down.reason) };
-    }
+    // A crash can leave out the entry that says the job ended. No life can follow `released`, so
+    // the job is over there at the latest.
+    if (active && last && (fact._tag === "released" || (fact._tag === "closing" && parked)))
+      return { exit: occurrence(row, id, last, down?.reason ?? { _tag: "shutdown" }) };
     if (fact._tag === "released") active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
-      life = fact;
+      life = last = fact;
       down = undefined;
       parked = undefined;
       continue;
