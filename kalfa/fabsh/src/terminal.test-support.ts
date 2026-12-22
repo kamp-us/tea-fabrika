@@ -71,6 +71,7 @@ export const open = Effect.fnUntraced(function* (
   } = {},
   preferences: Parameters<typeof runWithCompletion>[0]["preferences"] = {},
   questions?: import("./terminal.ts").Questions,
+  host: Partial<Parameters<typeof runWithCompletion<never, never>>[0]> = {},
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -110,6 +111,7 @@ export const open = Effect.fnUntraced(function* (
       questions,
       destination,
       ...(destination ? { membership: { joined: false, revision: 0 } } : {}),
+      ...host,
     },
     Stream.fromQueue(rows).pipe(Stream.ensuring(done("rows"))),
   ).pipe(

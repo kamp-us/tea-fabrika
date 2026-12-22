@@ -40,6 +40,7 @@ on success.
 | `codehost.close`      | `kalfa.codehost.repository`, `vcs.change.id`                                                                                                                                    | `vcs.change.id`, `vcs.change.state` (`closed`)             |
 | `codehost.closeNote`  | `kalfa.codehost.repository`, `vcs.change.id`                                                                                                                                    | `kalfa.codehost.comment.id`, `kalfa.codehost.comment.link` |
 | `codehost.postCheck`  | `kalfa.codehost.repository`, `vcs.ref.head.revision` (the commit)                                                                                                               | `kalfa.codehost.check.state`                               |
+| `codehost.queue`      | `kalfa.codehost.repository`, `vcs.change.id`, `vcs.ref.head.revision` (the expected commit)                                                                                     | nothing more                                               |
 | `codehost.openOrFind` | as `codehost.open`                                                                                                                                                              | as `codehost.open`, for the change request found or opened |
 
 ## `codehost.grant`
