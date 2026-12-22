@@ -289,6 +289,8 @@ export function guardFor(
             }),
           );
         if (permit !== false) return permit;
+        // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted".
+        if (Option.isSome(tx.get("os/takes", receipt))) return false;
         Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
         return false;
       });

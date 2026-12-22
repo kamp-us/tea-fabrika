@@ -5,6 +5,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Deferred, Effect, Exit, Layer, Option, Queue, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
+import { job, line, released } from "./Confirmation.test-support.ts";
 import { denied, signals } from "./Control.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { type ControlRules, Script, SendDoor } from "./index.ts";
@@ -348,6 +349,77 @@ it.effect.prop(
         receipt: { _tag: "placed" },
         work: { _tag: "refused", reason: "denied" },
       });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F10 a take saved before a crash never gets a refusal beside it, and the sender keeps one outcome",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const revoked of [false, true]) {
+        const replies = yield* Queue.unbounded<string>();
+        const worker = Program.make("worker").pipe(
+          Program.inputs(Schema.String, (value) => Queue.offer(replies, value).pipe(Effect.asVoid)),
+        );
+        const f = yield* lab(draw, [worker]);
+        yield* f.add("public", f.room, f.name, "own");
+        yield* f.setup(f.room);
+        for (const role of ["reader", "user"]) yield* f.grant(f.room, role);
+        const cut = yield* Deferred.make<void>();
+        // The take is saved and the host is lost before the journal has the input.
+        const source = Ledger.of({
+          ...f.ledger,
+          transaction: (step) =>
+            Effect.gen(function* () {
+              let saved = false;
+              const value = yield* f.ledger.transaction((tx) =>
+                step({
+                  ...tx,
+                  append: (stream, key, row) => {
+                    if (stream === "os/takes") saved = true;
+                    return tx.append(stream, key, row);
+                  },
+                }),
+              );
+              if (!saved) return value;
+              yield* Deferred.succeed(cut, undefined);
+              return yield* Effect.never;
+            }),
+        });
+        const lost = yield* f.connect([f.host], source);
+        const to = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const registry = yield* lost.open;
+            const to = yield* f.start(registry, nameOf("worker"), worker, f.room);
+            yield* f.send(to, "taken", "taken");
+            yield* Deferred.await(cut);
+            return to;
+          }),
+        );
+        const [take] = yield* read(f.ledger, "os/takes");
+        if (revoked) yield* f.grant(f.room, "user", f.them, "Delete");
+        const host = yield* f.connect([f.host]);
+        yield* host.open;
+        yield* host.send(to, "after", "after");
+        // Work that never ran asks for permission again. The saved take is not a run.
+        if (!revoked) expect(yield* Queue.take(replies)).toBe("taken");
+        expect(yield* Queue.take(replies)).toBe("after");
+        const takes = yield* read(f.ledger, "os/takes");
+        expect(takes).toHaveLength(2);
+        expect(takes[0]).toEqual(take);
+        expect(yield* read(f.ledger, "os/refusals")).toEqual([]);
+        const ask = job(to, draw.order ? "stop" : "kill", id());
+        expect((yield* host.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+        yield* released(f.ledger, to.name);
+        const { sendDoor } = yield* f.bind([f.guest]);
+        const home = { project: f.project, place: f.computer };
+        const sender = commands(f.runner, home, [f.guest], [worker], f.root);
+        expect(yield* sender.find().pipe(Effect.provideService(SendDoor, sendDoor))).toMatchObject([
+          { outcome: { _tag: revoked ? "interrupted" : "answered" } },
+        ]);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
