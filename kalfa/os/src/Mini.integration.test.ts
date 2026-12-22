@@ -432,7 +432,15 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await projectHost.ask("forward a r43", "absent");
     await right.ask("sync", "synced");
     await left.stop();
+    // A removed laptop must not keep the project down for the other one.
+    await projectHost.stop();
+    projectHost = run(mini, "project serve");
+    await projectHost.ask("", "ready");
+    await right.until("sync", "synced");
     await step(a, "up", false);
+    await projectHost.ask("forward a r42", "accepted");
+    await projectHost.ask("apply remove.json", "revoked");
+    await right.ask("sync", "synced");
     // A new link has just synced and rests for a second, so B's send hears of the removal first.
     await right.ask("revoke-self", "saved");
     await right.ask("offline", "offline");
