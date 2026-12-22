@@ -8,3 +8,6 @@ place of one `source`. `inspectScript` accepts a default an actor of the project
 it in `defaults`. `checkGiven` checks a start that leaves such an argument out. `checkArgs` and
 `checkScript` still want every argument. `cannotAnswer` says why an actor cannot answer a default, and
 `typeText` and `valueText` write a type and a value as a line would.
+
+An argument in `args` with no default must be given at every start, also when each step that takes it could do
+without it. Before, a start could leave it out, and the script then refused its own steps.

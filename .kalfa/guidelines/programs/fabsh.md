@@ -364,6 +364,8 @@ and the actual listener's minimum interval must fit before any paid work.
 An argument can have a type and a default together: `args --age review.age = @config.reviewMaxAge`. The operation must
 take no input, send no events and answer in the argument's own type.
 
+An argument with no default must be given, also when the script passes it only to one that has a default of its own.
+
 Two called scripts that both leave the argument out ask apart, so they may get different values. A caller that wants
 one value for both passes it.
 

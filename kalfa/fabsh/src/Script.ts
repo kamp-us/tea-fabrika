@@ -110,7 +110,7 @@ function inputsOf(
 /** An argument's own type, without the mark that a called program may do without it. */
 const present = (field: Field): Field =>
   SchemaAST.isOptional(field.ast) && "schema" in field && Schema.isSchema(field.schema)
-    ? (field.schema as Field)
+    ? present(field.schema as Field)
     : field;
 
 /** Every actor given to a step as a value, also to a step that is itself a value. Such a step may use it at any time. */
@@ -230,14 +230,12 @@ function inspectFile(file: ScriptFile, range: Range, work: Work) {
       const candidates = written
         ? [get(programs.get(written.program.text)?.declaration.args, written.field.text)]
         : all;
-      // A step that requires it, or a default, means that every step gets a value, so an optional one takes it as its own type.
-      const required = !!asked || all.some((type) => !SchemaAST.isOptional(type.ast));
-      const kind = required ? present : (type: Field) => type;
+      // The start or the default gives it a value, which every step gets. So a step that could do without it takes it as its own type.
       const kinds = new Map(
-        candidates.flatMap((type) => (type ? [[kind(type).ast, kind(type)]] : [])),
+        candidates.flatMap((type) => (type ? [[present(type).ast, present(type)]] : [])),
       );
       const valid = [...kinds.values()].filter((type) =>
-        all.every((target) => fits(type, kind(target), work)),
+        all.every((target) => fits(type, present(target), work)),
       );
       if (valid.length !== 1 || !valid[0]) return yield* invalid(name.range);
       if (!asked) {
