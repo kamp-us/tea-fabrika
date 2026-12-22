@@ -1070,35 +1070,31 @@ export const askers = (
     function* (id: Program.DeliveryId) {
       const recipient = yield* ProcessLedger.Recipient;
       if (!recipient) return Asker.Gone();
-      const standing = (tx: Transaction, { name }: Pick<typeof To.Type, "name">) => {
-        const saved = resolve(tx, name, recipient);
-        const { holder } = saved;
-        return holder?.program === program.name && holder.version === program.version
-          ? standingOf(saved, recipient)
-          : "gone";
-      };
-      const ended = { gone: Asker.Gone(), held: Asker.Held() };
-      const found = yield* ledger
-        .transaction((tx) => {
-          const mail = acceptedOf(tx, recipient, id);
-          if (!mail) return ended.gone;
-          const life = standing(tx, mail.to);
-          if (life !== "live") return ended[life];
-          const { body, metadata } = Option.getOrThrow(
-            tx.get(mail.decision.stream, mail.decision.entry),
-          );
-          const { to, send, message } = readAddress(body);
-          return { route: { to, send }, message, metadata };
-        })
-        .pipe(Effect.mapError(unavailable));
-      if ("_tag" in found) return found;
+      const found = yield* ledger.transaction((tx) => {
+        const mail = acceptedOf(tx, recipient, id);
+        if (!mail) return;
+        const { decision } = mail;
+        const { body, metadata } = Option.getOrThrow(tx.get(decision.stream, decision.entry));
+        const { to, send, message } = readAddress(body);
+        return { route: { to, send }, message, metadata };
+      });
+      if (!found) return Asker.Gone();
       const { route, message, metadata } = found;
+      const { to } = route;
       const senders = yield* deliveryOf(ledger, route, { id, metadata }, message, computer);
-      // The process may have gone down since. Its life is read again with the access, so that is never taken for lost access.
+      // Life and access are read together. A process that goes down in between would else pass for one without access.
       const asker = yield* ledger.transaction((tx): Result.Result<Asker, SendFailed> => {
-        const life = standing(tx, route.to);
-        if (life !== "live") return Result.succeed(ended[life]);
-        return Result.match(mayUse(tx, computer, route.to.room, senders), {
+        const saved = resolve(tx, to.name);
+        const { holder } = saved;
+        const standing = standingOf(saved, recipient);
+        if (
+          standing === "gone" ||
+          holder?.program !== program.name ||
+          holder.version !== program.version
+        )
+          return Result.succeed(Asker.Gone());
+        if (standing === "held") return Result.succeed(Asker.Held());
+        return Result.match(mayUse(tx, computer, to.room, senders), {
           onFailure: (error) =>
             error.reason === "unavailable"
               ? Result.fail(error)
