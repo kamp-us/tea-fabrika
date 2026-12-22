@@ -55,6 +55,8 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
+import { type Line, prompts } from "./RoomPrompt.ts";
+import { listen } from "./RoomSocket.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
 import { type Decision, keyOf } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
@@ -214,7 +216,7 @@ const laptop = Effect.fnUntraced(function* (initial: boolean, scope: Scope.Scope
 const up = Effect.fnUntraced(function* (initial: boolean) {
   const scope = yield* Scope.fork(yield* Effect.scope);
   const { p, verified, link, other, expected } = yield* laptop(initial, scope);
-  const { ledger, calls, self, peer: prior, owner } = yield* receiver(file, p, verified);
+  const { ledger, calls, self, peer: prior, owner, shell } = yield* receiver(file, p, verified);
   const { binding, to } = self;
   const peerRole = p.human === "a" ? "b" : "a";
   const check = Effect.fnUntraced(function* (record: typeof Setup.cases.recipient.Type) {
@@ -246,6 +248,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   let sync: Effect.Effect<void, ConnectionFailed> | undefined;
   const attached = yield* Deferred.make<"ready" | "offline">();
   let blocked = false;
+  let project: Line = { _tag: "away" };
   const work = (first: boolean) =>
     calls
       .run(undefined, () => Effect.void)
@@ -262,7 +265,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
           waiting: () => {
             Deferred.doneUnsafe(attached, Effect.succeed("offline"));
           },
-          connected: (value) => {
+          connected: (value, live) => {
+            project = live ? { _tag: "live", link: live } : { _tag: "away" };
             // A person's own sync may hear a refusal first. Keep it, even if they leave at once.
             sync = value?.pipe(
               Effect.tapError(({ reason }) =>
@@ -277,9 +281,10 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
             Deferred.doneUnsafe(attached, Effect.succeed("ready"));
           },
         }),
-        Effect.tapError(() =>
+        Effect.tapError((error) =>
           Effect.sync(() => {
             blocked = true;
+            project = { _tag: "ended", error };
           }),
         ),
         Effect.forkScoped,
@@ -288,6 +293,20 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const state = yield* Effect.raceFirst(
     Deferred.await(attached),
     Fiber.join(worker).pipe(Effect.andThen(Effect.fail(access()))),
+  );
+  const name = (yield* history(ledger)).saved?.file.name;
+  if (!name) return yield* storage();
+  yield* listen(
+    folder,
+    prompts({
+      line: () => project,
+      scope: yield* Effect.scope,
+      name,
+      retry: (yield* settings).initial,
+      door: calls.door,
+      remote: calls.join,
+      shell,
+    }),
   );
   yield* say(state, { role: p.human, issuer: p.issuer, target: to.id });
   const authorize = Effect.provideService(SendDoor, calls.door);
