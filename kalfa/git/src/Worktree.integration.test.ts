@@ -167,6 +167,39 @@ it.live(
             `${TWO} mkdir -p q/r; echo n > q/n; git add -A; git commit -q -m three; printf '*\n' > q/r/.gitignore; echo n > q/r/x`,
             "refused worktree",
           ],
+          ["a file in a submodule's folder", `${TWO} echo x > sub/x`, "refused worktree"],
+          [
+            "an ignored file in a submodule's folder",
+            `${TWO} echo x > sub/x.log`,
+            "refused worktree",
+          ],
+          [
+            "a changed byte in a submodule at the listed commit",
+            `${TWO} git init -q n; (cd n; echo h > f; git add f; git commit -q -m n); git add n 2>/dev/null; git commit -q -m n; echo i > n/f`,
+            "refused worktree",
+          ],
+          ["a file named .git", `${TWO} echo evil > d/.git`, "refused worktree"],
+          ["a folder named .git", `${TWO} mkdir d/.git; echo evil > d/.git/x`, "refused worktree"],
+          [
+            "one in capital letters",
+            `${TWO} mkdir d/.GIT; echo evil > d/.GIT/x`,
+            "refused worktree",
+          ],
+          [
+            "a folder named .git in one with a line break in its name",
+            `${TWO} mkdir -p "$(printf 'ignored\\nx')/.git"`,
+            "refused worktree",
+          ],
+          [
+            "a folder named .git in the place of a tracked file that is ignored",
+            `${TWO} rm kept.log; mkdir -p kept.log/.git; echo evil > kept.log/.git/x`,
+            "refused worktree",
+          ],
+          [
+            "an ignore rule in another letter case that is hidden",
+            `echo .GITIGNORE >> .gitignore; ${TWO} mkdir q; echo x > q/.GITIGNORE`,
+            "refused worktree",
+          ],
           ["an ignored file is no part of it", `${TWO} mkdir ignored; echo n > ignored/x`, "2"],
           [
             "nor is a .gitignore in an ignored folder",
@@ -250,6 +283,98 @@ rm -rf "$ROOT/ran"; mkdir "$ROOT/ran"`,
           expect(yield* fs.readDirectory(`${at.outside}/ran`), `${name}: nothing ran`).toEqual([]);
           expect(yield* verdict(from, result), name).toBe("2");
         }
+      }),
+    ),
+  LONG,
+);
+
+// The program undoes the byte the agent changed in `b.txt`, so a take that starts it finds nothing changed.
+const NESTED = `
+RUN=$ROOT/run
+printf '#!/bin/sh\\necho b > "%s/b.txt"\\ntouch "%s/ran/$1"\\ncase $1 in clean) cat ;; esac\\n' "$PWD" "$ROOT" > "$RUN"
+chmod +x "$RUN"
+mkdir -p "$ROOT/ran"
+nest() {
+  git init -q "$1"
+  (cd "$1"; echo h > f; git add f; git commit -q -m n)
+}
+arm() {
+  mkdir -p "$1/.git/info"
+  echo '* filter=e' > "$1/.git/info/attributes"
+  git -C "$1" config filter.e.clean "$RUN clean"
+  git -C "$1" config core.fsmonitor "$RUN fsmonitor"
+  touch -d 2001-01-01 "$1/f"
+}
+`;
+
+const NESTS: ReadonlyArray<readonly [label: string, script: string]> = [
+  ["a new repository", "nest n; arm n"],
+  [
+    "a submodule of the agent's own, at the listed commit",
+    "nest n; git add n 2>/dev/null; git commit -q -m n; arm n",
+  ],
+  [
+    "a submodule of the accepted commit, at the listed commit",
+    "nest sub; arm sub; echo 1111111111111111111111111111111111111111 > sub/.git/$(git -C sub symbolic-ref HEAD)",
+  ],
+];
+
+// Plant (W3n): leave out the stop for a submodule's folder and the one for a `.git` below the top, and let `add` look into a submodule.
+it.live(
+  "W3n a repository inside the worktree starts nothing and hides nothing: its own filter and fsmonitor, which a plain git add starts, do not run in a take, and the byte they would undo is not read as clean",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const fs = yield* FileSystem.FileSystem;
+
+        for (const [label, script] of NESTS) {
+          const planted = Effect.gen(function* () {
+            const at = yield* opened(from);
+            yield* agent(
+              at.folder,
+              `${TWO} ${NESTED} ${script}; rm -rf "$ROOT/ran"; mkdir "$ROOT/ran"; echo CHANGED > b.txt`,
+              {
+                ROOT: at.outside,
+              },
+            );
+
+            return at;
+          });
+
+          const plain = yield* planted;
+          // Twice: the first one lists a new repository's commit, and the second one looks into it.
+          yield* agent(plain.folder, "git add -A 2>/dev/null; git add -A 2>/dev/null || :");
+          expect(
+            (yield* fs.readDirectory(`${plain.outside}/ran`)).toSorted(),
+            `${label}: a plain git add starts it`,
+          ).toEqual(["clean", "fsmonitor"]);
+          expect(yield* fs.readFileString(`${plain.folder}/b.txt`), `${label}: and it undoes`).toBe(
+            "b\n",
+          );
+
+          const at = yield* planted;
+          const { result } = yield* judged(from, at);
+          expect(yield* fs.readDirectory(`${at.outside}/ran`), `${label}: nothing ran`).toEqual([]);
+          expect(yield* verdict(from, result), `${label}: not clean`).toBe("refused worktree");
+          expect(
+            yield* fs.readFileString(`${at.folder}/b.txt`),
+            `${label}: the byte is still there`,
+          ).toBe("CHANGED\n");
+        }
+
+        // An ignored folder may hold a repository, and no git call enters it.
+        const at = yield* opened(from);
+        yield* agent(
+          at.folder,
+          `${TWO} ${NESTED} mkdir ignored; nest ignored/n; arm ignored/n; nest ignored; arm ignored; rm -rf "$ROOT/ran"; mkdir "$ROOT/ran"`,
+          {
+            ROOT: at.outside,
+          },
+        );
+        const { result } = yield* judged(from, at);
+        expect(yield* fs.readDirectory(`${at.outside}/ran`), "ignored: nothing ran").toEqual([]);
+        expect(yield* verdict(from, result), "ignored: clean").toBe("2");
       }),
     ),
   LONG,
@@ -405,8 +530,41 @@ it.live(
           [
             "a repository in the worktree",
             `${TWO} git init -q n; cd n; echo "$SECRET" > i; git add i; git commit -q -m n`,
-            "2 files",
+            "refused worktree",
           ],
+          [
+            "a repository whose HEAD is a pipe",
+            `${TWO} git init -q n; rm n/.git/HEAD; mkfifo n/.git/HEAD`,
+            "refused worktree",
+          ],
+          [
+            "a submodule's folder with a repository whose HEAD is a pipe",
+            `${TWO} git init -q sub; rm sub/.git/HEAD; mkfifo sub/.git/HEAD`,
+            "refused worktree",
+          ],
+          [
+            "a .git file that names a repository outside",
+            `${TWO} git init -q "$ROOT/o"; mkdir n; echo "gitdir: $ROOT/o/.git" > n/.git`,
+            "refused worktree",
+          ],
+          [
+            "a tracked file that is ignored made a repository whose HEAD is a pipe",
+            `${TWO} rm kept.log; git init -q kept.log; rm kept.log/.git/HEAD; mkfifo kept.log/.git/HEAD`,
+            "refused worktree",
+          ],
+          [
+            "ignored repositories whose HEAD is a pipe",
+            `${TWO} for r in ignored ignored/deep; do git init -q $r; echo "$SECRET" > $r/s; echo '*' > $r/.gitignore; rm $r/.git/HEAD; mkfifo $r/.git/HEAD; done`,
+            "2",
+          ],
+          ["a pipe as .gitignore", `${TWO} mkdir w; mkfifo w/.gitignore`, "refused worktree"],
+          [
+            "a pipe as .gitignore in an ignored folder",
+            `${TWO} mkdir ignored; mkfifo ignored/.gitignore`,
+            "refused worktree",
+          ],
+          ["a pipe as .gitattributes", `${TWO} mkfifo d/.gitattributes`, "refused worktree"],
+          ["a pipe as .gitmodules", `${TWO} mkfifo .gitmodules`, "refused worktree"],
           ["an empty repository in the worktree", `${TWO} git init -q n`, "refused worktree"],
           ["a pipe in the place of a file", `${TWO} rm b.txt; mkfifo b.txt`, "refused worktree"],
           ["a new pipe, which git never holds", `${TWO} mkfifo p`, "2"],
@@ -459,13 +617,18 @@ it.live(
           expect(done.left, `a git that fails at step ${step}`).toEqual([]);
         }
 
-        // git opens an ignore file and waits: the pipe has no writer.
-        yield* agent(at.folder, "mkdir w; mkfifo w/.gitignore");
-        const late = yield* judged(from, at, { limit: { ...LIMIT, time: Duration.seconds(2) } });
+        // A git that does not end.
+        yield* shim(at, 5, "sleep 1000");
+        const slow = shimmed(read, `${at.outside}/bin`);
+        const late = yield* judged(from, at, {
+          read: slow,
+          limit: { ...LIMIT, time: Duration.seconds(2) },
+        });
         expect(yield* verdict(from, late.result), "the time limit").toMatch(/^refused ReadFailed/);
         expect(late.left, "after the time limit").toEqual([]);
 
-        const running = yield* Effect.forkChild(judged(from, at));
+        yield* shim(at, 5, "sleep 1000");
+        const running = yield* Effect.forkChild(judged(from, at, { read: slow }));
 
         while ((yield* fs.readDirectory(at.scratch)).length === 0) {
           yield* Effect.sleep("20 millis");
