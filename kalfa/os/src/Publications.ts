@@ -201,7 +201,7 @@ const ourChange = (
   if (Option.isNone(found) || found.value.id.number !== number) return Effect.fail(new Pending({}));
   return Equal.equals(found.value.source, sourceOf(b))
     ? Effect.succeed(found.value)
-    : Effect.fail(refuse("host", head));
+    : Effect.fail(refuse("host", head, { _tag: "OtherBranch" }));
 };
 const isLive = Schema.is(Schema.Union([ChangeRequest.Open, ChangeRequest.Draft]));
 /** The change this propose asks for, when it is open and the only one the branch has. */
@@ -245,7 +245,7 @@ const accept = Effect.fnUntraced(function* (run: Run) {
   } else {
     const change = yield* asking(readChange(b, ask.change));
     if (!isLive(yield* ourChange(b, ask.change, change, start)))
-      return yield* refuse("host", start);
+      return yield* refuse("host", start, { _tag: "EndedChange" });
   }
   const chain = yield* chainOf(ask, head);
   const trees = yield* hosts.trees(b.repository, start, chain).pipe(
@@ -383,7 +383,7 @@ const behind = Effect.fnUntraced(function* (b: Binding, change: Change, head: Co
   const at = yield* headOf(b).pipe(Effect.mapError(wait));
   if (!Option.contains(at, head)) return yield* movedTo(Option.some(head), at, head);
   // A live change catches up, an ended one never will.
-  return yield* isLive(change) ? new Pending({}) : refuse("host", head);
+  return yield* isLive(change) ? new Pending({}) : refuse("host", head, { _tag: "EndedAfterPush" });
 });
 
 /** The change request we asked for, or none while the branch has no change at all. Any other ends the request. */
