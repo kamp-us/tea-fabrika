@@ -1,5 +1,4 @@
 // The design package's CSS rules (kalfa/design), design foundations PR 3. Every CSS rule blocks from day one.
-// `lint:stylelint` leaves out the old copy of the tokens in fabrika/ (4126).
 import { join } from "node:path";
 
 import { Array as Arr } from "effect";

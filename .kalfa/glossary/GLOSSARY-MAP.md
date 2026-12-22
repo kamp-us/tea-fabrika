@@ -42,9 +42,11 @@ words are ours. The client names no operation: each entry point declares the Git
 
 ## Relationships
 
-- **fabrika/ speaks kalfa's words where it shares a name** (decision 3195): a libfabrika folder whose subject a kalfa
-  context has, such as `ledger` or `transport`, keeps no glossary of its own; its old names are "today's name" lines
-  in the kalfa glossary until renamed.
+- **Programs and clients use the glossary of the Kalfa context they share,** such as Ledger or Transport.
+  They keep their own words for their own subject ([3195](../decisions/3195-next-speaks-kalfas-words-where-it-shares-a-name.md)).
+- **Rooms, access and presence.** [Rooms](../../kalfa/kernel/GLOSSARY.md) names the talk and who follows it.
+  [Kalfa OS](../../kalfa/os/GLOSSARY.md) decides who may read and write. [Transport](../../kalfa/transport/GLOSSARY.md)
+  supplies presence. [Conversation](../../kalfa/chat/GLOSSARY.md) reaches channels in outside chat apps.
 - **Shared names** is a shared kernel: small, used by every context, changed in a pull request that
   changes its glossary too.
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
@@ -66,7 +68,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Plans and tickets.** A [plan](../../kalfa/fabrika/GLOSSARY.md) (Pipeline) lives in one or more comments on its ticket (Tracker).
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
   never says patch set or verdict. A merged change request never closes a ticket by itself.
-- **Pin vs ref:** in the [older Packs design](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md), a pin is
+- **Pin vs ref:** in the [later pack loader](../../kalfa/os/packs/GLOSSARY.md), a pin is
   the tag, branch or commit a remote pack's table asks for, written `ref`. A ref (Source control) is a full name such
   as `refs/heads/main`. Pack listing, pinning, locking and caching await the later loader.
 - **Pack vs app:** a [pack](../../kalfa/os/GLOSSARY.md) (kalfa OS) supplies a room of programs;
@@ -344,7 +346,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Stalled vs reconnect:** Transport never opens a stalled connection again. Reconnect is the client opening a new
   connection after one ended, and it is Window's word, as OTP leaves reconnecting to a socket's owner.
 - **Answer** means two things: in Transport, the gateway's reply to a hello; in Program, what one tool use ended
-  with, and what a call waits for. fabrika/'s route `Answer` is a call's answer.
+  with, and what a call waits for. The retired desktop app used the route `Answer` for a call's answer.
 - **Subject** means two things: in Permissions, the side of a relationship that holds the relation; in Code hosting,
   what a listener's watch reads, saved as data. Neither context says it for the other's thing.
 - **Catch-up** means two things: in CI, what CI does when it starts or after it lost the host's changes, to keep each

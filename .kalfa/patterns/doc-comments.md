@@ -1,9 +1,11 @@
 ---
-where: "fabrika/packages"
+where: "Public exports of libraries"
 when: "Adding or changing a public export of a library, or its module file"
 ---
 
 # A public export carries an Effect-shaped doc comment
+
+[The Ledger's public service gives each call a contract and describes its errors and limits](../../kalfa/ledger/src/Ledger.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart TD
@@ -48,7 +50,7 @@ export const make = <A, E = never>(): Effect<Deferred<A, E>> =>
   internalEffect.sync(() => makeUnsafe());
 ````
 
-Every public export in a `fabrika/` library gets this block, in this order. No lint rule asks for it
+Use this order for an Effect-shaped doc comment on a public export. No lint rule asks for it
 today (see "What holds it"). The rules come from
 Effect's own doc skill at the tag (`.agents/skills/jsdocs/declarations.md`, `categories.md`,
 `examples.md` in [Effect-TS/effect at effect@4.1.3](https://github.com/Effect-TS/effect/tree/effect%404.1.3/.agents/skills/jsdocs)),
@@ -75,7 +77,7 @@ and each one is visible in the installed source:
   (`node_modules/effect/src/Deferred.ts:224-229`).
 - **There is no `@stability` tag here.** Effect's own checker tags it, but the Effect language
   service reads `@stability unstable` as a use of an unstable API. No file under `fabrika/packages/`
-  carries one today; no lint rule refuses one.
+  carried one at the time of the audit; no lint rule refuses one.
 - **`@category` is a lowercase plural or gerund** reused from nearby: `constructors`, `models`,
   `guards`, `getters`, `services`, `layers`, `errors`, `error handling`, `combinators`
   (`node_modules/effect/src/Deferred.ts:57`, `:74`, `:175`).
@@ -117,18 +119,14 @@ and each one is visible in the installed source:
 
 ## Where it applies
 
-Every public export of a library under `fabrika/packages/` (today `libfabrika` and `tuval`), and its
-module files. Review holds the shape; no lint rule does (see "What holds it").
+Public library exports and module comments. The original scope covered libfabrika and Tuval. Review holds the shape; no lint rule does (see "What holds it").
 
 It stops at what is not public: `internal/`, tests, test support (`*.test-support.ts`), shared
-suites (`*Test.ts`), fixtures and declaration files. App code in `fabrika/apps/` is not asked either.
+suites (`*Test.ts`), fixtures and declaration files. The original scope left app code outside the pattern.
 `@since` carries the library's own version, `0.0.0` while it is unpublished, so a block leaves the
 tag out until a first release.
 
-No count of how far `fabrika/packages/` is from the shape is current. The counts this doc held were
-made by the gone rule.
-
-Not yet, in `fabrika/packages/libfabrika/src`:
+## Findings in the retired tree
 
 - Doubled blocks: `ledger/internal/ledgerPages.ts:7-8`, `ledger/internal/ledgerTrace.ts:3-4` and
   `processes/internal/processMail.ts:10-15`, each a description block followed by a second

@@ -31,7 +31,7 @@ Use <skill> for <ticket title and URL>, <version>, <worktree>, <branch>.
    Read the posted verdict. A `done` must cover the change and support each departure.
 4. **Land** as below. Only the lead makes the pull request ready and queues it. Agents never approve it.
 
-Product code in either version takes every step. For a mechanical fix command skip planning and laws, then check
+Product code takes every step. For a mechanical fix command skip planning and laws, then check
 lint and tests. Use [adr](../adr/SKILL.md) for decisions in the change they explain. For skill prose or Markdown
 no program reads, run `pnpm lint-prose` locally and use the queue. Other work lands on green CI. Honor all holds.
 

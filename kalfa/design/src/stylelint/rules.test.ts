@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
-const TILE = "fabrika/packages/tuval/src/window/style.css";
+const TILE = "kalfa/design/src/stylelint/fixtures/good/part-token-owner.css";
 
 /** Each rule, and how many times its bad fixture breaks it. */
 const RULES = [
