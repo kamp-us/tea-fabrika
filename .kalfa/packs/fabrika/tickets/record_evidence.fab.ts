@@ -1,8 +1,9 @@
 import { Program, State } from "@kalfa/program";
 
 const { Schema } = Program;
-const Positive = Schema.Int.check(Schema.isGreaterThan(0));
-const Words = Schema.String.check(Schema.isPattern(/\S/u));
+// The shared ones: a script may hand a checked value on only where both programs hold the same check.
+const Positive = Program.PositiveInt;
+const Words = Program.NonBlankString;
 const target = { ticket: Positive, criterion: Positive, opening: Positive };
 const subject = { ...target, project: Words, version: Positive };
 const Evidence = Schema.Struct({

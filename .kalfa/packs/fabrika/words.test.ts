@@ -16,6 +16,7 @@ import * as read from "./tickets/read_ticket.fab.ts";
 import * as evidence from "./tickets/record_evidence.fab.ts";
 import * as reopen from "./tickets/reopen_criterion.fab.ts";
 import * as unassign from "./tickets/unassign_ticket.fab.ts";
+import * as landing from "./tickets/verify_landing.fab.ts";
 import * as plan from "./work/check_plan.fab.ts";
 import * as reserve from "./work/reserve.fab.ts";
 
@@ -52,6 +53,10 @@ const reasons = {
   "No local ticket": "no such ticket, or this person cannot read it",
   "Assignment changed": "someone else changed the assignee",
   "Invalid ticket brief": "the ticket's details do not match its record",
+  "This commit is not a verified merge": "this commit is not a verified merge",
+  "This merge is not from work on this ticket": "this merge is not from work on this ticket",
+  "The criterion changed after this work was pushed. Open a new change for it.":
+    "the criterion changed after this work was pushed. Open a new change for it",
 } as const;
 type Reason = keyof typeof reasons;
 const known = {
@@ -75,6 +80,12 @@ const known = {
   drop_criterion: ["Request changed", "No local ticket", "Ticket or criterion changed"],
   reopen_criterion: ["Request changed", "No local ticket", "Ticket or criterion changed"],
   reserve: ["Request refused"],
+  verify_landing: [
+    "Request refused",
+    "This commit is not a verified merge",
+    "This merge is not from work on this ticket",
+    "The criterion changed after this work was pushed. Open a new change for it.",
+  ],
 } satisfies Record<string, readonly Reason[]>;
 const because = (program: keyof typeof known, why: string) => {
   const reason = known[program].find((each) => each === why);
@@ -178,6 +189,12 @@ const tables: Readonly<Record<string, Table>> = {
       ),
     rejected: ({ why }) =>
       failed("failed to record the evidence: " + because("record_evidence", why)),
+  }),
+  "tickets/verify_landing": table(landing.declaration, {
+    checked: ({ evidence: { ticket } }) =>
+      notice("checked the merge: it is from work on ticket " + ticket),
+    rejected: ({ why }) =>
+      failed("failed to accept the merge as evidence: " + because("verify_landing", why)),
   }),
   "tickets/drop_criterion": table(drop.declaration, {
     closed: ({ close }) =>
@@ -357,6 +374,7 @@ const vectors: readonly (readonly [path: string, name: string, data: Schema.Json
       ["tickets/drop_criterion", "rejected", "drop_criterion", "drop the criterion"],
       ["tickets/reopen_criterion", "rejected", "reopen_criterion", "reopen the criterion"],
       ["work/reserve", "failed", "reserve", "reserve the work"],
+      ["tickets/verify_landing", "rejected", "verify_landing", "accept the merge as evidence"],
     ] as const
   ).flatMap(([path, name, program, act]) => [
     ...known[program].map(
@@ -435,6 +453,7 @@ const kept: Readonly<Record<string, readonly string[]>> = {
   "tickets/assign_ticket": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
   "tickets/unassign_ticket": ["why"],
   "tickets/record_evidence": ["words", "reference", "reason", "person", "why"],
+  "tickets/verify_landing": ["project", "kind", "source", "reference", "why"],
   "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
   "tickets/reopen_criterion": ["why"],
   "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],

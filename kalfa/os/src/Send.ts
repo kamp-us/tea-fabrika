@@ -28,6 +28,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
+import { lend } from "./Bindings.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
@@ -36,6 +37,7 @@ import { Boundary } from "./FollowLedger.ts";
 import { oversize } from "./MessageSize.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
+import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -268,6 +270,18 @@ export const standingOf = (
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
 type Mode = "normal" | "answer" | "step" | "route" | "private";
 
+// A room reads its lines strictly, so a line with anything more is refused here.
+const readLine = Schema.decodeUnknownOption(Input, strict);
+/** The version each process of a line's `with` runs when the line is accepted. The room starts the job with it, however late. */
+const changesIn = (tx: Transaction, line: typeof Input.Type) => {
+  if (!Input.guards.start(line)) return {};
+  const changes = line.start.bindings.flatMap((b) => {
+    const change = "to" in b ? lend(tx, b.role, b.to).change : undefined;
+    return change === undefined ? [] : [[b.role, change] as const];
+  });
+  return changes.length ? { changes: Object.fromEntries(changes) } : {};
+};
+
 function decide(
   tx: Transaction,
   claim: Claim,
@@ -355,6 +369,8 @@ function decide(
   }
   if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
   if (!canUse) return deny();
+  const line = shared ? Option.getOrUndefined(readLine(message)) : undefined;
+  if (shared && !line) return refuse("invalid");
   if (
     send.local.startsWith("timer:") ||
     !ProcessLedger.acceptsInput(
@@ -371,7 +387,11 @@ function decide(
       claim,
       to,
       message,
-      shared ? { flow: { send, to } } : tx.head(STREAM).revision === 0 ? { delegated: true } : {},
+      line
+        ? { flow: { send, to }, ...changesIn(tx, line) }
+        : tx.head(STREAM).revision === 0
+          ? { delegated: true }
+          : {},
     ),
   );
 }
@@ -1144,6 +1164,14 @@ export const deliveryOf = Effect.fnUntraced(function* (
     return yield* failure("invalid");
   return senders;
 });
+
+/** The room a process works in, by its id: where its accepted messages were sent. */
+export const landing = (tx: Transaction, recipient: typeof Process.Id.Type) => {
+  for (const row of Result.getOrThrow(rows(tx, stream))) {
+    const { to, decision } = readSaved(row.body);
+    if (to.id === recipient && Decision.guards.accepted(decision)) return to.room;
+  }
+};
 
 /** Whether these senders may use the room now. */
 const mayUse = (tx: Transaction, computer: Computer, room: string, senders: Chain) =>

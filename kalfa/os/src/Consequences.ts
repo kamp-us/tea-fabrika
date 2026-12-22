@@ -83,7 +83,7 @@ export function inspect(
   const readers = readersOf(host.senders);
   const { gate, view, grants } = state;
   if (Result.isFailure(gate.check(to.room, "read"))) return "denied";
-  const { holder, life, claimed } = registration(tx, to.name, to.id);
+  const { holder, life, claimed, starts, effective } = registration(tx, to.name, to.id);
   if (
     !holder ||
     holder.id !== to.id ||
@@ -145,7 +145,10 @@ export function inspect(
   const row = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(to.name))).find(
     (r) => r.position === claimed,
   );
-  if (!row || !Equal.equals(row.body, holder)) throw new Error("missing start");
+  // A switch chose another version since. The row keeps the first one.
+  const first = starts.find((start) => start.position === claimed)?.start;
+  if (!row || !first || !Equal.equals(row.body, first) || !Equal.equals(effective(first), holder))
+    throw new Error("missing start");
   const starter = named
     ? Result.getOrThrow(
         roomStarter(

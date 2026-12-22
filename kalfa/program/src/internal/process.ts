@@ -41,6 +41,7 @@ import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { refusalIn } from "./refused.ts";
 import { Pid, refusedEnd } from "./schemas.ts";
 import { type Hooks, rawHooks, type Self, SelfKey } from "./self.ts";
+import type { Replacement } from "./serviceChange.ts";
 import {
   bufferContext,
   isTyped,
@@ -96,6 +97,8 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 /** What one life is told: the process it is, what to do once it is ready for its first message, and the span its run span links to. */
 interface LifeOf {
   readonly checkOwner?: boolean;
+  readonly replace?: (next: Replacement) => void;
+  readonly spentRetry?: () => boolean;
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
   /** Only a hosted replacement needs to reconstruct this step's output after confirmation. */
@@ -208,6 +211,7 @@ export const runProcess = (
  * what the Model says of its timers and its inbox. A driver calls one at a time.
  */
 export interface Life {
+  readonly idle: Effect.Effect<Model>;
   /** What a step run again at boot shows, the first time it is read: none when no step ran again. */
   readonly recovered: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   readonly replayed: Model["replayed"];
@@ -783,6 +787,7 @@ export const bootLife = (
     let shownRecovered = recovered === 0;
 
     return {
+      idle: Effect.map(live.idle(), () => live.getState()),
       replayed: live.getState().replayed,
       recovered: Effect.suspend(() => {
         if (shownRecovered) {
@@ -845,12 +850,31 @@ export const runLife = (
         );
 
       const first = then(life.recovered);
+      let replaced = false;
       const taken = Stream.fromEffectRepeat(
-        Effect.suspend(() => (life.finished() === undefined ? feed.take : Cause.done())),
-      ).pipe(
-        Stream.flatMap((event) =>
-          then(event._tag === "message" ? life.handle(event.value) : Effect.succeed([])),
+        Effect.suspend(() =>
+          !replaced && life.finished() === undefined ? feed.take : Cause.done(),
         ),
+      ).pipe(
+        Stream.flatMap((event) => {
+          if (event._tag !== "change")
+            return then(event._tag === "message" ? life.handle(event.value) : Effect.succeed([]));
+          return Stream.fromEffectDrain(
+            Effect.gen(function* () {
+              const next = yield* event.run(
+                lived.self.pid,
+                parts,
+                opened,
+                yield* life.idle,
+                lived.spentRetry?.() ?? false,
+              );
+              if (next && lived.replace) {
+                replaced = true;
+                lived.replace(next);
+              }
+            }),
+          );
+        }),
       );
 
       return Stream.concat(first, taken).pipe(Stream.flattenIterable);
