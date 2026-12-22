@@ -43,6 +43,7 @@ import {
   signed,
   submit,
 } from "./MiniMember.ts";
+import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
 import { attachPersonal } from "./Personal.ts";
 import { access, type ConnectionFailed, failed, storage, strict } from "./ProjectFile.ts";
@@ -64,6 +65,7 @@ const receipt = (answer?: typeof Decision.Type) =>
 const local = Schema.decodeUnknownEffect(Program.DeliveryId);
 const operator = Effect.fnUntraced(function* <E>(
   action: (line: string) => Effect.Effect<void, E, Scope.Scope>,
+  leave: Effect.Effect<void> = Effect.void,
 ) {
   const lines = yield* Effect.acquireRelease(
     Effect.sync(() => createInterface({ input: process.stdin, terminal: false })),
@@ -77,6 +79,7 @@ const operator = Effect.fnUntraced(function* <E>(
     Stream.takeWhile((line) => line !== "stop"),
     Stream.runForEach((line) => action(line).pipe(Effect.catch(() => say("refused")))),
   );
+  yield* leave;
   yield* say("stopped");
 });
 const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
@@ -258,6 +261,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
   yield* say(state, { role: p.human, issuer: p.issuer, target: to.id });
   const authorize = Effect.provideService(SendDoor, calls.door);
+  const passkey = yield* passkeyLines(ledger, p);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "offline" && worker) {
@@ -295,6 +299,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         yield* publish("remove", Setup.cases.remove.make({ project: p.project, revoked }));
         return yield* say("saved");
       }
+      if (yield* passkey.take(line)) return;
       const [op, id, name, ...extra] = line.split(" ");
       if (extra.length) return yield* invalid();
       if (op === "inspect" && name !== undefined) {
@@ -329,6 +334,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
       const result = yield* dispatch(calls, destination, dest.to, request, message).pipe(authorize);
       return yield* receipt(result._tag === "decided" ? result.decision : undefined);
     }),
+    passkey.leave,
   );
 });
 
@@ -341,6 +347,7 @@ export const runMini = (args: readonly string[]) => {
     if (line === "up" || line === "up connection.json") return yield* up(!!action);
     if (line === "mini serve" || line === "mini serve invitation.json answer.json members.json")
       return yield* serve(!!host);
+    if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);
     if (command === "mini" && action === "init" && host && bind && port && args.length === 5)
       yield* init(host, bind, Number(port));
     else if (line === "mini invite project.json candidate.json") yield* prepare("invite");
