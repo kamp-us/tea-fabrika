@@ -1,10 +1,11 @@
-import { expect, it } from "@effect/vitest";
-import { checkPaths } from "@kalfa/fabsh";
+import { afterAll, expect, it } from "@effect/vitest";
+import { checkPaths, type Fault } from "@kalfa/fabsh";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Result } from "effect";
 
 import {
   declarationOf,
+  depthOf,
   draw,
   type Draft,
   inspect,
@@ -20,13 +21,25 @@ import {
 import { runOf } from "./ScriptRun.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
-const slow = 120_000;
+// Only a guard against a test that hangs. At full depth the longest row takes about two minutes.
+const slow = runsFor({ fast: 120_000, full: 360_000 });
 const times = runsFor({ fast: 3, full: 18 });
 
-function* cases(seed: number, count: number, levels: number, questions: boolean) {
-  for (let i = 0; i < count; i++) {
+/** `count` jobs drawn from one to `levels` levels, keeping only those of the real `depths`. */
+function* cases(
+  seed: number,
+  count: number,
+  levels: number,
+  questions: boolean,
+  depths: readonly number[],
+) {
+  let kept = 0;
+  for (let i = 0; kept < count; i++) {
     const random = randomFrom(seed * 1_000_003 + i * 7919);
-    yield { random, draft: draw(random, levels, questions) };
+    const draft = draw(random, levels, questions);
+    if (!depths.includes(depthOf(draft))) continue;
+    kept++;
+    yield { random, draft };
   }
 }
 // Every script of a job, so a failure can be read and run again as it stands.
@@ -36,52 +49,154 @@ const show = (draft: Draft) =>
     .join("\n");
 
 /**
+ * What a law saw, by the real depth of each job, so no depth goes missing in silence. The checker may refuse a drawn job for
+ * a loop, or for two lines that cannot both hold, and it then names the other line. Any other refusal is a fault in the draw
+ * or in the checker, and fails the law.
+ */
+function tallyOf(depths: readonly number[]) {
+  const seen = new Map(depths.map((depth) => [depth, { checked: 0, skipped: 0 }]));
+  const refused: Record<string, number> = {};
+  const kept = <A>(result: Result.Result<A, Fault>, draft: Draft, what = "") => {
+    if (Result.isSuccess(result)) return result.success;
+    const { code, related } = result.failure;
+    const known = related.length > 0 && (code === "cycle" || code === "contract");
+    expect(known, JSON.stringify({ fault: result.failure, script: show(draft) }, null, 1)).toBe(
+      true,
+    );
+    refused[what + code] = (refused[what + code] ?? 0) + 1;
+    return undefined;
+  };
+  const print = (law: string) =>
+    process.stdout.write(
+      law + " " + JSON.stringify({ depths: Object.fromEntries(seen), refused }) + "\n",
+    );
+  return {
+    kept,
+    inspect: (draft: Draft) => kept(inspect(draft), draft),
+    add: (draft: Draft, key: "checked" | "skipped") => seen.get(depthOf(draft))![key]++,
+    print,
+    done: (law: string, floor: number) => {
+      print(law);
+      for (const [depth, { checked }] of seen)
+        expect(checked, "checked at depth " + depth).toBeGreaterThan(floor);
+    },
+  };
+}
+
+/**
  * Bounds of the draw: one to three levels, one or two calls a script (a second may be the same child again), one to seven
  * lines, caps of 1 to 3, own and foreign refills, notices beside endings in any line order, and saved counts from none to all.
  * The truth is the most sends over every order of native events, taken through the runner's own `select`. A job with more
- * than `states` states is skipped and counted. `unknown` is the most jobs in a thousand with a finite truth that may print
- * no number. Measured over six seed sets: 0 to 3, 0 to 3, 7 to 25 and 14 to 47 in a thousand, in the order of the rows.
+ * than `states` states is skipped and counted, at most one in `skips`. `unknown` is the most jobs in a thousand with a finite
+ * truth that may print no number. Measured over six seed sets: 0 to 2, 0 to 2, 8 to 23, 8 to 24 and 81 to 145 in a thousand,
+ * in the order of the rows, and no wrong total.
+ *
+ * The last row is new, because the row before it was called three levels and held none: each three-level job failed to read
+ * and was dropped. Its limit sits just above what twelve seed sets gave, 77 to 145 in a thousand of 208 to 255 finite totals
+ * a set. 88 to 133 of the 600 jobs in a set had too many states.
  */
 it.each([
-  { levels: 1, questions: false, count: 500, states: 8000, unknown: 5 },
-  { levels: 1, questions: true, count: 500, states: 8000, unknown: 10 },
-  { levels: 2, questions: false, count: 350, states: 3000, unknown: 30 },
-  { levels: 3, questions: false, count: 200, states: 2000, unknown: 60 },
+  {
+    jobs: "one level",
+    depths: [1],
+    seed: 1,
+    questions: false,
+    count: 500,
+    states: 8000,
+    unknown: 5,
+  },
+  {
+    jobs: "one level",
+    depths: [1],
+    seed: 1,
+    questions: true,
+    count: 500,
+    states: 8000,
+    unknown: 10,
+  },
+  {
+    jobs: "up to two levels",
+    depths: [1, 2],
+    seed: 2,
+    questions: false,
+    count: 350,
+    states: 3000,
+    unknown: 30,
+  },
+  {
+    jobs: "one or two of a three-level draw",
+    levels: 3,
+    depths: [1, 2],
+    seed: 3,
+    questions: false,
+    count: 200,
+    states: 2000,
+    unknown: 60,
+  },
+  {
+    jobs: "three levels",
+    depths: [3],
+    seed: 4,
+    questions: false,
+    count: 200,
+    states: 2000,
+    unknown: 150,
+    skips: 4,
+  },
 ])(
-  "F6 a printed total is the most sends the runner's own choices record ($levels levels, questions $questions)",
-  ({ levels, questions, count, states, unknown }) => {
+  "F6 a printed total is the most sends the runner's own choices record ($jobs, questions $questions)",
+  ({
+    jobs,
+    depths,
+    levels = Math.max(...depths),
+    seed,
+    questions,
+    count,
+    states,
+    unknown,
+    skips = 10,
+  }) => {
     const wrong: unknown[] = [];
     let finite = 0;
     let unproved = 0;
+    let saved = 0;
+    const tally = tallyOf(depths);
     let skipped = 0;
     let drawn = 0;
     const floor = (count * times) / 4;
     // Many drawn jobs have no finite total. Draw on until enough of them do, so no seed decides how much this law sees.
-    for (const { random, draft } of cases(levels, 4 * count * times, levels, questions)) {
+    for (const { random, draft } of cases(seed, 4 * count * times, levels, questions, depths)) {
       if (drawn >= count * times && finite > floor) break;
       drawn++;
-      const step = inspect(draft);
-      if (Result.isFailure(step)) continue;
-      const { contract } = step.success;
+      const step = tally.inspect(draft);
+      if (!step) continue;
+      const { contract } = step;
       const counts = random() < 0.5 ? savedOf(draft, random) : [];
       const checked = counts.length
-        ? checkPaths(contract.paths, { counts })
-        : Result.succeed(contract);
-      if (Result.isFailure(checked)) continue;
-      const { worstCase } = checked.success;
-      const truth = mostRounds(step.success, counts, states);
+        ? tally.kept(checkPaths(contract.paths, { counts }), draft, "saved counts: ")
+        : contract;
+      if (!checked) continue;
+      const { worstCase } = checked;
+      const truth = mostRounds(step, counts, states);
+      tally.add(draft, truth === undefined ? "skipped" : "checked");
       if (truth === undefined) {
         skipped++;
         continue;
       }
+      if (counts.length) saved++;
       if (truth !== Infinity) finite++;
       if (worstCase._tag === "known" ? worstCase.rounds !== truth : false)
         wrong.push({ script: show(draft), counts, printed: worstCase, truth });
       if (worstCase._tag === "unknown" && truth !== Infinity) unproved++;
     }
+    tally.done(
+      "totals " + JSON.stringify({ jobs, questions, drawn, finite, saved, unproved }),
+      floor,
+    );
     expect(wrong.length, JSON.stringify(wrong[0], null, 1)).toBe(0);
     expect(finite).toBeGreaterThan(floor);
-    expect(skipped).toBeLessThan(drawn / 10);
+    expect(saved).toBeGreaterThan(floor / 2);
+    expect(skipped).toBeLessThan(drawn / skips);
     expect((1000 * unproved) / finite).toBeLessThanOrEqual(unknown);
   },
   slow,
@@ -89,26 +204,37 @@ it.each([
 
 /**
  * The same draw with one public input named `fix`, checked against every order the runner allows. An input whose orders need
- * more than `states` states is left out. The seeds are fixed, so every machine draws the same cases, and full depth only adds
- * more after them. Drawing further, no accepted fix was dead: none of 77,441 at one and two levels, none of 4,726 at three.
- * `ScriptFix.test.ts` holds the shapes that were once accepted dead.
+ * more than `states` states is left out. Job n of a row
+ * is drawn from the row's `seed` * 1,000,003 + n * 7,919. Those seeds are fixed, so every machine draws the same jobs, and
+ * full depth only adds more after them. Drawing further, no accepted fix was dead: none of 77,441 at one and two levels, none
+ * of 4,726 at three. `ScriptFix.test.ts` holds the shapes that were once accepted dead.
  */
 it.each([
-  { levels: 1, count: 350, states: 4000 },
-  { levels: 2, count: 400, states: 2500 },
-  { levels: 3, count: 200, states: 1500 },
+  { jobs: "one level", depths: [1], seed: 11, count: 350, states: 4000 },
+  { jobs: "up to two levels", depths: [1, 2], seed: 12, count: 400, states: 2500 },
+  {
+    jobs: "one or two of a three-level draw",
+    levels: 3,
+    depths: [1, 2],
+    seed: 13,
+    count: 200,
+    states: 1500,
+  },
+  { jobs: "three levels", depths: [3], seed: 14, count: 200, states: 1500 },
 ])(
-  "F1 a fix is accepted exactly when some order of events reaches its promise ($levels levels)",
-  ({ levels, count, states }) => {
+  "F1 a fix is accepted exactly when some order of events reaches its promise ($jobs)",
+  ({ jobs, depths, levels = Math.max(...depths), seed, count, states }) => {
     const wrong: unknown[] = [];
     let accepted = 0;
     let refused = 0;
-    for (const { draft } of cases(levels + 10, count * times, levels, false)) {
-      const step = inspect(draft);
-      if (Result.isFailure(step)) continue;
-      const { events, outputs } = step.success.declaration;
+    const tally = tallyOf(depths);
+    for (const { draft } of cases(seed, count * times, levels, false, depths)) {
+      const step = tally.inspect(draft);
+      if (!step) continue;
+      const { events, outputs } = step.declaration;
       for (const input of draft.inputs.keys()) {
-        const results = resultsOf(step.success, input, states);
+        const results = resultsOf(step, input, states);
+        tally.add(draft, results ? "checked" : "skipped");
         if (!results) continue;
         const inputs = new Map(
           [...draft.inputs].map(([name, to]) => [name === input ? "fix" : name, to]),
@@ -128,6 +254,7 @@ it.each([
           wrong.push({ script: show({ ...draft, inputs }), reached });
       }
     }
+    tally.done("fixes " + JSON.stringify({ jobs, accepted, refused }), (count * times) / 4);
     expect(wrong.length, JSON.stringify(wrong[0], null, 1)).toBe(0);
     expect(accepted).toBeGreaterThan(count / 7);
     expect(refused).toBeGreaterThan(count / 7);
@@ -137,18 +264,22 @@ it.each([
 
 /**
  * The laws above count with the runner's own `select`, over a small model of who hears what and when. This one runs drawn jobs
- * whole on the memory runner and holds the model to it: every choice, count, send, notice and ending, in order.
+ * whole on the memory runner and holds the model to it: every choice, count, send, notice and ending, in order. Each run takes
+ * one job of each depth.
  */
+const runs = tallyOf([1, 2, 3]);
+afterAll(() => runs.print("memory runner"));
 it.effect.prop(
   "F6 the memory runner saves the same turns, counts, sends and endings as the traces above",
   draws,
   (draw_) =>
     Effect.gen(function* () {
-      let taken = 0;
-      for (const { random, draft } of cases(draw_.id, 100, 3, false)) {
-        const step = inspect(draft);
-        if (Result.isFailure(step)) continue;
-        const { said, rounds } = play(step.success, random, 5);
+      const taken = new Set<number>();
+      for (const { random, draft } of cases(draw_.id, 100, 3, false, [1, 2, 3])) {
+        const depth = depthOf(draft);
+        const step = taken.has(depth) ? undefined : runs.inspect(draft);
+        if (!step) continue;
+        const { said, rounds } = play(step, random, 5);
         if (said.reduce((n, { turns }) => n + turns.length, 0) < 4) continue;
         const run = yield* runOf(draw_, draft, said);
         expect(run.turns, show(draft)).toEqual(
@@ -160,9 +291,10 @@ it.effect.prop(
           ),
         );
         expect(run.rounds, show(draft)).toBe(rounds);
-        const { worstCase } = step.success.contract;
+        const { worstCase } = step.contract;
         if (worstCase._tag === "known") expect(rounds).toBeLessThanOrEqual(worstCase.rounds);
-        if (++taken === 2) return;
+        runs.add(draft, "checked");
+        if (taken.add(depth).size === 3) return;
       }
       return yield* Effect.die("too few drawn jobs took a turn");
     }).pipe(Effect.scoped),
@@ -229,7 +361,27 @@ const beside = child("editor", "closed", "@a: edited -> notice\n@a: edited -> cl
 const below = child("editor", "closed", "@a: edited -> closed!\n@a: edited -> notice");
 const both = [capped("notice"), capped("closed")].join("\n");
 
+// One turn of this child fills its caller's line and then spends from it. So no stretch of such turns repeats by itself.
+const refilling = (lines: string) => [
+  ["kid", child("editor", "closed", lines)] as const,
+  [
+    "top",
+    parent(
+      "kid",
+      `@c: x -> ${record} max 2 per @c: y then -> seen\n@c: closed -> seen\n@c: y -> seen`,
+    ),
+  ] as const,
+];
 const exact: readonly Known[] = [
+  {
+    name: "a line spent, filled and spent again in each turn",
+    rounds: 11,
+    job: job(
+      ...refilling(
+        `@a: edited -> ${record} max 3 then -> closed!\n@a: edited -> x\n@a: edited -> y\n@a: edited -> x`,
+      ),
+    ),
+  },
   {
     name: "a notice and the ending of one turn",
     rounds: 2,

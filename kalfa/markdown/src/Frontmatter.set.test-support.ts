@@ -64,7 +64,7 @@ export interface Span {
 }
 
 /** Where each pair's value text is in the frontmatter, by key. */
-export const spansIn = (typed: Typed): ReadonlyMap<string, Span> => {
+const spansIn = (typed: Typed): ReadonlyMap<string, Span> => {
   const spans = new Map<string, Span>();
   let offset = 0;
 

@@ -64,6 +64,11 @@ A host can read the names, types, actions and service contracts with `Program.in
 `{ initial: 7 }` and send `{ _tag: "add", data: { by: 3 } }` to read `{ total: 10 }`.
 Each service's Layer supplies the shared operation contract and a `call` function typed by `Program.Provider`.
 
+A service can have optional members, each a `Program.Provider` of its own operation, for what only some hosts can do.
+List every one beside the need's contract, as in
+`needs: [{ service: Reader, contract: read, optional: { readAll } }]`. `Program.make` does not compile when one is not
+listed. A program looks for a member before it calls it: `reader.readAll?.contract === readAll`.
+
 For two rooms that both offer `counter`, call
 `Program.bind({ declaration, implementation }, { name: "/packs/example/counter" })` with each
 program's full path. Registration uses that name. Inspection still shows the local name `counter`.
@@ -91,8 +96,9 @@ npm install @kalfa/program effect
 The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`, and on `@demlik/tea`, its engine,
 at one exact version. It ships JavaScript, its type files and its source. Any package manager installs it, npm too.
 
-Only `@kalfa/program/cloudflare` needs more. It runs in a Worker and loads `@kalfa/ledger/cloudflare`, so install
-`@kalfa/transport` beside the package, and `@cloudflare/workers-types`, an optional peer, for its types:
+Only `@kalfa/program/cloudflare` needs more. It runs in a Worker and loads `@kalfa/ledger/cloudflare`. It also loads
+outside a Worker, as a deploy tool does in Node, but a runner object can be made only in one. Install `@kalfa/transport`
+beside the package, and `@cloudflare/workers-types`, an optional peer, for its types:
 
 ```sh
 npm install @kalfa/transport

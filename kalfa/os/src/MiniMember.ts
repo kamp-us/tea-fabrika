@@ -14,10 +14,10 @@ import * as Memory from "@kalfa/identity/memory";
 import { EntryId, type Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
-import { Binding, type ProjectHost } from "./Gateway.ts";
+import type { ProjectHost } from "./Gateway.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, failed, storage, strict } from "./ProjectFile.ts";
-import { Call } from "./RoutingLedger.ts";
+import { Binding, Call } from "./RoutingLedger.ts";
 
 const a = HumanId.make("a");
 const b = HumanId.make("b");
@@ -251,13 +251,47 @@ export const submit = Effect.fnUntraced(function* (
     return yield* access();
   return sender.success;
 });
+export const Bindings = Schema.Struct({ a: Binding, b: Binding });
+type Earlier = {
+  readonly members: Membership["Service"];
+  readonly bindings: typeof Bindings.Type;
+};
+// A removed computer can't register again. It keeps the binding saved when it
+// did, which only names its old calls. Sign-in still reads current membership.
+const bound = Effect.fnUntraced(function* (
+  host: Pick<ProjectHost, "register" | "root">,
+  p: Prepared,
+  members: Membership["Service"],
+  saved: Binding,
+) {
+  const view = yield* members.view.pipe(Effect.mapError(storage));
+  const key = Option.flatMap(view, (project) => project.key(p.key));
+  if (Option.isNone(key) || key.value.state._tag === "in") {
+    const now = yield* host.register(p);
+    if (!Equal.equals(now, saved)) return yield* access();
+    return now;
+  }
+  const { project, root, issuer, grant, sender } = saved;
+  if (
+    project !== p.project ||
+    root !== host.root ||
+    issuer !== p.issuer ||
+    grant !== p.grant ||
+    sender.key !== p.key
+  )
+    return yield* access();
+  return saved;
+});
 export const join = Effect.fnUntraced(function* (
-  host: Pick<ProjectHost, "register">,
+  host: Pick<ProjectHost, "register" | "root">,
   first: Prepared,
   second: Prepared,
+  earlier?: Earlier,
 ) {
-  const a = yield* host.register(first);
-  const b = yield* host.register(second);
+  const open = (p: Prepared, side: "a" | "b") =>
+    earlier ? bound(host, p, earlier.members, earlier.bindings[side]) : host.register(p);
+  const a = yield* open(first, "a");
+  const b = yield* open(second, "b");
   if (
     a.sender.actsFor !== first.human ||
     b.sender.actsFor !== second.human ||

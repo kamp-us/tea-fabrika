@@ -8,11 +8,10 @@ How a key a person presses becomes one input sent to one process: bindings, the 
 the key order, the keys no binding can take, the keys file and the keys editor. The words are the
 [Keys glossary](../../../kalfa/keys/GLOSSARY.md)'s. A key never names an input of its own: a binding sends one input of
 one program, written `<program>.<input>`, the same input a palette pick, a fabsh word or an agent's tool call sends
-([3427](../../decisions/3427-people-and-agents-are-equal-callers.md)). Each rule says **Built** when `fabrika/` has it, or
-**Designed** when it is decided with no `fabrika/` code yet.
+([3427](../../decisions/3427-people-and-agents-are-equal-callers.md)). The rules are designed. [The retired implementation](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/packages/tuval) records the earlier behavior.
 
 ```text
-one press traced (fabrika/ as built)
+one press traced (retired app)
 ctrl+b       the window's own prefix key arms this window only; the status bar lists what the next key takes
 %            the key table: tezgah.split_right       the window sends one finished input, with how it was given
              tezgah splits; the press never crossed the wire as a key
@@ -36,13 +35,13 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 
 ### Bindings
 
-- **Built.** A binding is a row: `<program>.<input>` and its keys. A program's key rows are the first bindings; the
+- **Designed.** A binding is a row: `<program>.<input>` and its keys. A program's key rows are the first bindings; the
   window is handed them as a value and loads one key table. No key is wired into a handler.
-- **Built.** Each of the window manager's rows also carries its fabsh word and its palette label.
-- **Built.** A key is written modifiers first, `ctrl+b`; `mod` means the platform's main modifier (Cmd on a Mac, Ctrl
+- **Designed.** Each of the window manager's rows also carries its fabsh word and its palette label.
+- **Designed.** A key is written modifiers first, `ctrl+b`; `mod` means the platform's main modifier (Cmd on a Mac, Ctrl
   elsewhere); a printable key is its own character; a named key is lower case, as `escape` or `f6`. `<prefix>` stands
   for the prefix key.
-- **Built.** Each input the window manager takes records how it was given: a key (with the keys), a click, a word or
+- **Designed.** Each input the window manager takes records how it was given: a key (with the keys), a click, a word or
   the palette.
 - **Designed.** A person's rows lay over the defaults. An empty list unbinds the key, which then reaches the program.
   `ignore` eats a key.
@@ -54,7 +53,7 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 
 ### The prefix key
 
-- **Built.** One prefix key, `ctrl+b`. The window runs it itself, so it arms only the window it was pressed in and
+- **Designed.** One prefix key, `ctrl+b`. The window runs it itself, so it arms only the window it was pressed in and
   needs no round trip. It waits with no timer. The prefix key twice sends it on to the pane.
 - **Designed.** The prefix key is a setting, not a binding: `prefix = "ctrl+a"` at the top of the keys file. Moving
   it moves every `<prefix>` binding at once.
@@ -80,7 +79,7 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 
 ### The key order
 
-- **Built.** The order a press is checked in, first match wins: the platform's keys, then the prefix key and F6, then
+- **Designed.** The order a press is checked in, first match wins: the platform's keys, then the prefix key and F6, then
   the window's bindings, then the focused pane's own content.
 - **Designed.** With modes and global bindings, the full order is: platform keys; the prefix key and F6; bindings of a
   mode that is on; the focused pane's bindings; global bindings; the pane's content. A pane's binding beats a global
@@ -88,9 +87,9 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 
 ### Keys no binding can take
 
-- **Built.** Each platform says which keys it keeps. A browser tab keeps `mod+w`, `mod+t`, `mod+n` and `mod+q`, and
+- **Designed.** Each platform says which keys it keeps. A browser tab keeps `mod+w`, `mod+t`, `mod+n` and `mod+q`, and
   on Windows and Linux Chrome keeps F6. The Mac app keeps `cmd+q` and `cmd+h`.
-- **Built.** A row on a kept key fails the whole table's load.
+- **Designed.** A row on a kept key fails the whole table's load.
 - **Designed.** That binding is off in that window only, and the keys program says so (decided 2026-11-01, replacing the earlier rule that the whole key table fails to load).
 - **Designed.** `cmd+q` always quits, whatever has focus. `ctrl+c` in a pane goes to the pane's program. A file that
   leaves neither `<prefix>` nor F6 is refused, since a pane would keep the keys. Screen reader keys get a warning, not
@@ -128,4 +127,4 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 - No keyboard layout was switched and no screen reader was run. Matching on a non-Latin layout is the least sure rule.
 - Whether people rebind at all, and whether "both lose it" annoys more than a silent win, is unknown.
 - Whether the file and the keys program race when both write is untested.
-- No program in `fabrika/` has a mode yet, so the mode rules are untried there.
+- No program in the retired desktop app had a mode, so the mode rules went untried there.

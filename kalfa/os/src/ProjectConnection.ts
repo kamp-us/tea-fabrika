@@ -29,7 +29,11 @@ const open = Effect.fnUntraced(function* (
   const { binding, submit, serve, file } = link;
   const calls = routing({
     ledger: local.ledger,
-    computer: { project: binding.project, place: Process.Place.make("personal") },
+    computer: {
+      project: binding.project,
+      place: Process.Place.make("personal"),
+      messageBytes: config.messageBytes,
+    },
     root: binding.issuer,
     binding,
     senders: [binding.sender],
@@ -75,6 +79,11 @@ export function connection(
     room: string,
   ) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["questions"]>,
 ) {
+  /** What a joined terminal needs from a link that is already open. */
+  const join = (link: Link) => ({
+    ...calls.remote(link),
+    questions: (room: string) => questions(link, room),
+  });
   const connect = Effect.fnUntraced(function* (input?: string) {
     const config = yield* settings;
     const link = yield* once(local, input, dial(config.connectWait)).pipe(
@@ -82,7 +91,7 @@ export function connection(
     );
     // Only the worker can pull mail or acknowledge a saved call.
     const { binding, submit, file, serve } = link;
-    const remote = calls.remote(link);
+    const remote = join(link);
     return {
       binding,
       submit,
@@ -90,7 +99,7 @@ export function connection(
       serve,
       shares: shares(link),
       sync: calls.sync(link),
-      remote: { ...remote, questions: (room: string) => questions(link, room) },
+      remote,
       posts: remote.posts,
     };
   });
@@ -110,5 +119,5 @@ export function connection(
     ).pipe(Effect.provide(ConnectWait.layer(config.connectWait)));
   });
   const { send, status, mount, door } = calls;
-  return { send, status, mount, door, connect, run: serve };
+  return { send, status, mount, door, join, connect, run: serve };
 }

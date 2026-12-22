@@ -8,9 +8,7 @@ When something on a ticket is a label, and when it must be its own fact: what a 
 how a group allows one label or many, and how a label that grows a job becomes its own concept. The words are the
 [Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s. "Label" and "label group" are not in it yet: they go
 into it in the pull request that builds labels (decided 2026-12-06). Area is the first label group, and its own rules
-are on [areas](./areas.md). Each rule says **Built**
-when `fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet. `fabrika/` has no tracker yet, so every
-rule here is designed.
+are on [areas](./areas.md). Every rule here is designed.
 
 ```text
 one sitting, traced (designed; names and counts made up)

@@ -2,12 +2,13 @@ import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger, type Entry, type Transaction, Position, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Equal, Option, Schema } from "effect";
 
+import { at, ended, endings } from "./Follow.test-support.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { missingReply } from "./Requests.test-support.ts";
-import { decisions, setup } from "./RoomFlow.test-support.ts";
+import { decisions, direct, setup } from "./RoomFlow.test-support.ts";
 import { network } from "./Routing.test-support.ts";
 import { setup as script, send } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
@@ -401,3 +402,92 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const ended of [false, true])
+  it.effect.prop(
+    "Access to " +
+      (ended ? "an ended" : "a live") +
+      " job's program is checked before its version is looked up",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const changed: string[] = [];
+        const f = yield* direct(draw);
+        yield* f.say(f.guest, "check --commit c" + draw.word);
+        if (ended) yield* f.end;
+        const { read: pin } = yield* (yield* f.browser([f.guest])).open(f.path);
+        const searches = [{}, { job: "robot" }, { job: f.to.id }, { job: "nobody" }];
+        const nothing = { local: [], team: [], jobs: [], available: true };
+        const search = Effect.fnUntraced(function* (build: string, job: { job?: string }) {
+          const guest = yield* f.as(f.guest, f.builds[build]!);
+          return yield* guest.inspect({ read: pin, ...job });
+        });
+        for (const build of Object.keys(f.builds))
+          for (const [i, job] of searches.entries())
+            if (!Equal.equals(yield* search(build, job), nothing)) changed.push(build + ", " + i);
+        yield* f.grant("vault", "reader");
+        const line = { source: "@robot check --commit c" + draw.word, job: f.to.id };
+        for (const build of Object.keys(f.builds))
+          for (const [i, job] of searches.entries()) {
+            const found = yield* search(build, job);
+            const present = build === "installed" || build === "room updated";
+            expect(found.jobs.map(({ id }) => id)).toEqual(present && i < 3 ? [f.to.id] : []);
+            expect(found.team).toMatchObject(
+              i < 3 ? [{ ...line, work: { _tag: present ? "taken" : "unknown" } }] : [],
+            );
+          }
+        expect(changed.join("; ")).toBe("");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const [mode, which] of [
+  ...endings.map((mode) => [mode, "the job"] as const),
+  ["ended alone", "an inner flow"] as const,
+])
+  it.effect.prop(
+    "Job detail never offers input to a flow that is ending its steps: " + which + " " + mode,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* script(draw, [send]);
+        const inner = which === "an inner flow";
+        const read = (yield* (yield* f.browser()).open("/public")).read;
+        const { lives, own, cuts } = yield* ended(f, mode, inner ? f.children[3] : f.to);
+        const chosen = installation(f.plan.programs, f.plan.versions);
+        for (const cut of cuts.filter(
+          (cut) => cut >= Math.min(own.closing, own.exited, own.told),
+        )) {
+          const caller = commands(
+            wrap(f.runner, at(cut)),
+            { project: f.project, place: f.computer },
+            [f.guest],
+            f.plan.programs,
+            f.root,
+            undefined,
+            undefined,
+            chosen.executable,
+          );
+          const { jobs } = yield* f.run(caller.inspect({ read }));
+          const job = jobs.find(({ id }) => id === f.to.id)!;
+          const activity = ({ exited, told }: (typeof lives)[number]) =>
+            told <= cut ? "ended" : exited <= cut ? "working" : "idle";
+          const [first, ...steps] = lives;
+          const state = activity(first!);
+          expect({
+            cut,
+            ...(inner ? {} : { state: job.state, next: job.next }),
+            children: job.children.map((child) => [child.id, child.state]),
+          }).toEqual({
+            cut,
+            ...(inner
+              ? {}
+              : state === "ended"
+                ? { state, next: "none" }
+                : { state: mode === "stopped" ? "stopping" : "working", next: "wait" }),
+            children: steps.map((step) => [step.id, activity(step)]),
+          });
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );

@@ -276,6 +276,58 @@ function record(sent: unknown[]): NonNullable<Fabsh["remote"]> {
 }
 
 it.effect.prop(
+  "F8 a private file that several files import is read once in one check, and a change to it still stops the start",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { save, f, open, prompt, runner, run, starts } = yield* personalHost(draw);
+      const name = (level: number, side: string) => "n" + level + side;
+      const last = yield* save(create(bin(name(0, "a")), ""));
+      yield* save(create(bin(name(0, "b")), ""));
+      const calls = (level: number) => {
+        const [a, b] = [name(level, "a"), name(level, "b")];
+        return "from . use " + a + ", " + b + "\n" + a + "\n" + b;
+      };
+      const levels = 5;
+      for (let level = 1; level <= levels; level++)
+        for (const side of ["a", "b"])
+          yield* save(create(bin(name(level, side)), calls(level - 1)));
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      const top = yield* save(create(bin(f.name), calls(0)));
+      let reads = 0;
+      const ledger = {
+        ...runner,
+        transaction: ((step) => {
+          reads++;
+          return runner.transaction(step);
+        }) as typeof runner.transaction,
+      };
+      const p = yield* prompt(yield* open({ ledger }));
+      let current = top;
+      const readsFor = Effect.fnUntraced(function* (level: number) {
+        current = yield* save(edit(current, calls(level) + "\n// " + level));
+        reads = 0;
+        status(yield* p.line(f.name), "local");
+        return reads;
+      });
+      const [two, three, four, five] = [
+        yield* readsFor(2),
+        yield* readsFor(3),
+        yield* readsFor(4),
+        yield* readsFor(5),
+      ];
+      // Each level has two files more, however many ways lead to them.
+      expect(three - two).toBeGreaterThan(0);
+      expect(four - three).toBe(three - two);
+      expect(five - four).toBe(three - two);
+      yield* run(starts.at(-1)!.fresh);
+      yield* save(edit(last, "// changed"));
+      yield* Effect.flip(run(starts.at(-1)!.fresh));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "F8 pending public work cannot switch to a private start",
   inputs,
   (draw) =>

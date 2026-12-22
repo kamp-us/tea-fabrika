@@ -1,4 +1,5 @@
 import dns from "node:dns";
+import { once } from "node:events";
 import fs, { link, lstat, readdir, realpath, unlink } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
@@ -7,17 +8,36 @@ import { connect } from "node:tls";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Stream, Option, Schedule } from "effect";
+import { Change } from "@kalfa/identity";
+import { Revision } from "@kalfa/ledger";
+import { ConnectWait } from "@kalfa/transport";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Queue,
+  Scope,
+  Stream,
+  Option,
+  Schedule,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
+import { WebSocket } from "ws";
 
 import { fileOf, seed } from "./node.test-support.ts";
 import { Computer, open, prepare, connectProject, confirmTrust } from "./node.ts";
 import { authority, room } from "./Project.test-support.ts";
-import { projectService } from "./ProjectTLS.ts";
+import { dial, projectService } from "./ProjectTLS.ts";
+import { network } from "./Routing.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { fixture } from "./Tree.test-support.ts";
+import { run } from "./Up.ts";
 
 // The child sees only the loopback mapping, and never uses the machine's DNS.
 const lookup = `
@@ -160,6 +180,25 @@ it.effect("N2 a running listener renews its leaf without changing the authority 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+// Every name this process looks up is the prepared host, and it is this machine.
+const loopback = Effect.suspend(() => {
+  const original = dns.lookup;
+  return Effect.acquireRelease(
+    Effect.sync(() =>
+      vi.spyOn(dns, "lookup").mockImplementation((name, ...args) => {
+        if (name !== options.hostname && name !== options.bind)
+          throw new Error("unexpected hostname");
+        Reflect.apply(original, dns, [options.bind, ...args]);
+      }),
+    ),
+    (spy) =>
+      Effect.sync(() => {
+        spy.mockRestore();
+        syncBuiltinESMExports();
+      }),
+  );
+});
+
 it.live("N3 failed replacements leave one predecessor for confirmation and reconnect", () =>
   Effect.gen(function* () {
     const { f, host } = yield* room({ id: 28, word: 10, order: true });
@@ -168,21 +207,7 @@ it.live("N3 failed replacements leave one predecessor for confirmation and recon
     const service = projectService(host, f.runner, folder);
     const prepared = yield* prepare(f.project, f.member, f.other, home);
     const binding = yield* service.register(prepared);
-    const original = dns.lookup;
-    yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        vi.spyOn(dns, "lookup").mockImplementation((name, ...args) => {
-          if (name !== options.hostname && name !== options.bind)
-            throw new Error("unexpected hostname");
-          Reflect.apply(original, dns, [options.bind, ...args]);
-        }),
-      ),
-      (spy) =>
-        Effect.sync(() => {
-          spy.mockRestore();
-          syncBuiltinESMExports();
-        }),
-    );
+    yield* loopback;
     const initial = yield* service.setup(options);
     yield* Effect.scoped(connectProject(JSON.stringify(initial), home));
     const occupied = Number(new URL(initial.address).port);
@@ -259,4 +284,165 @@ it.live("N3 failed replacements leave one predecessor for confirmation and recon
     ).toEqual(binding);
     expect((yield* Effect.scoped(connectProject(undefined, home))).binding).toEqual(binding);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+/** Records the code the receiver itself reads when a session ends. */
+const recorded = <E, R>(dialed: Effect.Effect<Socket.Socket, E, R>, codes: number[]) =>
+  Effect.map(dialed, (socket) =>
+    Socket.make({
+      writer: socket.writer,
+      reader: Effect.map(socket.reader, (reader) => ({
+        ...reader,
+        pull: Effect.tapError(reader.pull, ({ reason }) =>
+          Effect.sync(() => {
+            if (reason._tag === "SocketCloseError") codes.push(reason.code);
+          }),
+        ),
+      })),
+    }),
+  );
+it.live(
+  "N4 a receiver returns by itself after normal project stops, idle and mid-call, until its access is withdrawn",
+  () =>
+    Effect.gen(function* () {
+      const { A, a, f, host, left, project, third, send, accepted, mail } = yield* network({
+        id: 29,
+        word: 11,
+        order: true,
+      });
+      yield* loopback;
+      const waiting = yield* Deferred.make<void>();
+      let holding = true;
+      const service = projectService(
+        {
+          ...host,
+          // Save the answer, then keep it until the project stops.
+          exchange: (binding, op) =>
+            host
+              .exchange(binding, op)
+              .pipe(
+                Effect.tap(() =>
+                  holding && op._tag === "route"
+                    ? Effect.andThen(Deferred.succeed(waiting, undefined), Effect.never)
+                    : Effect.void,
+                ),
+              ),
+        },
+        f.runner,
+        yield* temporary,
+      );
+      const open = Effect.fnUntraced(function* (start: typeof service.listen, port: number) {
+        const scope = yield* Scope.fork(yield* Effect.scope);
+        const file = yield* start({ ...options, port }).pipe(Scope.provide(scope));
+        return {
+          file,
+          port: Number(new URL(file.address).port),
+          stop: Scope.close(scope, Exit.void),
+        };
+      });
+      let running = yield* open(service.setup, 0);
+      const { file, port } = running;
+      const refused = new WebSocket(file.address, { ca: file.ca });
+      const refusal = once(refused, "close");
+      yield* Effect.promise(() => once(refused, "message"));
+      refused.send("{");
+      expect((yield* Effect.promise(() => refusal))[0]).toBe(1011);
+      const codes: number[] = [];
+      const lines = yield* Queue.unbounded<string>();
+      let dials = 0;
+      const wait = Duration.seconds(5);
+      const worker = yield* Effect.forkScoped(
+        run(
+          a.home,
+          JSON.stringify(file),
+          (target) =>
+            Effect.suspend(() => {
+              dials++;
+              return recorded(dial(wait)(target), codes);
+            }),
+          (line) => Queue.offer(lines, line).pipe(Effect.asVoid),
+          { initial: Duration.millis(20), maximum: Duration.millis(80) },
+          undefined,
+          A,
+        ).pipe(Effect.provide(ConnectWait.layer(wait))),
+      );
+      const line = Effect.raceFirst(Queue.take(lines), Fiber.join(worker));
+      const ready = `Connected to sample as ${f.member}.`;
+      const hint = "Check the local network and the project computer’s local name.";
+      const past = Effect.repeat(line, { while: (seen) => seen === hint });
+      expect(yield* line).toBe(ready);
+
+      yield* running.stop;
+      expect(yield* line).toBe("Waiting for sample.");
+      yield* send(A, project, third.to);
+      running = yield* open(service.listen, port);
+      expect(yield* past).toBe(ready);
+
+      yield* Deferred.await(waiting);
+      yield* running.stop;
+      holding = false;
+      expect(yield* line).toBe("Waiting for sample.");
+      expect(yield* mail(f.ledger)).toHaveLength(1);
+      running = yield* open(service.listen, port);
+      expect(yield* past).toBe(ready);
+      yield* Stream.runHead(a.ledger.follow("os/answers", Revision.make(0))).pipe(
+        Effect.raceFirst(Fiber.join(worker)),
+      );
+      yield* accepted(A);
+      expect(yield* mail(f.ledger)).toHaveLength(1);
+
+      yield* running.stop;
+      expect(yield* line).toBe("Waiting for sample.");
+      // Installed receivers wait on 1001 and end on a close with no code. A stop
+      // also cuts the socket, so one close frame may not get out (1006).
+      expect(codes).toContain(1001);
+      expect(codes.filter((code) => code !== 1001 && code !== 1006)).toEqual([]);
+      yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
+      yield* open(service.listen, port);
+      expect((yield* Effect.flip(Fiber.join(worker))).reason).toBe("access");
+      expect((yield* Queue.takeAll(lines)).at(-1)).toContain("os.access");
+      const last = dials;
+      yield* Effect.sleep("200 millis");
+      expect(dials).toBe(last);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plant: close with 1001 on a defect, and the receiver dials again.
+it.live(
+  "N5 a defect in a project session closes with 1011 and ends the receiver after one dial",
+  () =>
+    Effect.gen(function* () {
+      const { A, a, f, host } = yield* network({ id: 30, word: 12, order: true });
+      yield* loopback;
+      const service = projectService(
+        { ...host, exchange: () => Effect.die("broken") },
+        f.runner,
+        yield* temporary,
+      );
+      const file = yield* service.setup({ ...options, port: 0 });
+      const codes: number[] = [];
+      const lines: string[] = [];
+      let dials = 0;
+      const wait = Duration.seconds(5);
+      const failure = yield* run(
+        a.home,
+        JSON.stringify(file),
+        (target) =>
+          Effect.suspend(() =>
+            ++dials > 1 ? Effect.die("dialed again") : recorded(dial(wait)(target), codes),
+          ),
+        (line) =>
+          Effect.sync(() => {
+            lines.push(line);
+          }),
+        { initial: Duration.millis(20), maximum: Duration.millis(80) },
+        undefined,
+        A,
+      ).pipe(Effect.provide(ConnectWait.layer(wait)), Effect.flip);
+      expect(failure.reason).toBe("trust");
+      expect(codes).toEqual([1011]);
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toContain("os.trust");
+      expect(dials).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

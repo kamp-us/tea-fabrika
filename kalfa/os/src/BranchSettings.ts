@@ -1,4 +1,4 @@
-import type { RepositoryPath } from "@kalfa/codehost";
+import { RefRule, type RepositoryPath } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as Ref from "@kalfa/git/Ref";
 import { Glob, Schema } from "effect";
@@ -17,11 +17,12 @@ function valid(pattern: string) {
   );
 }
 
-const relationship = (repository: Path) =>
+const subject = Schema.TemplateLiteral(["program:", Schema.String]).check(
+  Schema.isPattern(/^program:[^\s#:/]+(?:\/[^\s#:/]+)+$/u),
+);
+const pusher = (repository: Path) =>
   Schema.Struct({
-    subject: Schema.TemplateLiteral(["program:", Schema.String]).check(
-      Schema.isPattern(/^program:[^\s#:/]+(?:\/[^\s#:/]+)+$/u),
-    ),
+    subject,
     relation: Schema.Literal("pusher"),
     object: Schema.TemplateLiteral(["branches:", Schema.String]).check(
       Schema.makeFilter(
@@ -31,6 +32,19 @@ const relationship = (repository: Path) =>
       ),
     ),
   });
+/** The program may ask this repository's host to queue a change. */
+const queuer = (repository: Path) =>
+  Schema.Struct({
+    subject,
+    relation: Schema.Literal("queuer"),
+    object: Schema.TemplateLiteral(["queue:", Schema.String]).check(
+      Schema.makeFilter((text) => text === queueOf(repository), {
+        title: "the queue of this repository",
+      }),
+    ),
+  });
+export const queueOf = (repository: Path) => `queue:${repository}` as const;
+const relationship = (repository: Path) => Schema.Union([pusher(repository), queuer(repository)]);
 export type Row = ReturnType<typeof relationship>["Type"];
 
 const relationships = (repository: Path) =>
@@ -38,9 +52,22 @@ const relationships = (repository: Path) =>
     Setting.withDefault([]),
     Setting.files(["repo"]),
     Setting.fileOnly,
-    Setting.withDescription("Programs allowed to push branches in this repository."),
+    Setting.withDescription(
+      "Programs allowed to push branches or queue changes in this repository.",
+    ),
   );
-export const BranchSettings = { relationship, relationships };
+/** The paths that always count as CI. No setting and no caller takes one away. */
+const always = [".github/**"] as const;
+export const ciPaths = (added: readonly string[]) => [...always, ...added] as const;
+const ci = Setting.make("delivery.ci", Schema.Array(RefRule.Pattern)).pipe(
+  Setting.withDefault([]),
+  Setting.files(["repo"]),
+  Setting.fileOnly,
+  Setting.withDescription(
+    "Paths that count as CI beside .github/**. A change to one needs a listed person's review.",
+  ),
+);
+export const BranchSettings = { relationship, relationships, ci };
 
 export function matches(repository: Path, object: string, branch: Ref.BranchName) {
   if (!object.startsWith(prefix(repository))) return false;

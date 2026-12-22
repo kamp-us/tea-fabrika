@@ -1,11 +1,14 @@
 // What the listener's laws share: the generators the plan names ((s) subjects, (i) intervals, (a) answers), times as `Utc`, recording
 // ports, which note every timer, read and event `step` asks for and hand out refs of their own, and the real program on one memory journal.
+import { createHash } from "node:crypto";
+
 import { Journal, Process, Program, Tool } from "@kalfa/program";
 import { Arbitrary, DateTime, Duration, Effect, Layer, Result, Schema, Stream } from "effect";
 
 import * as listener from "./listener.fab.ts";
 import type {
   Delivered,
+  Ends,
   Event,
   Heard,
   Limits,
@@ -130,6 +133,13 @@ export const canonical = (value: Schema.Json): string =>
       : one,
   );
 
+/** The hash a host sends beside an answer: the same for equal answers, whatever their key order. The laws' own, not the app's. */
+export const hashOf = (value: Schema.Json): string =>
+  createHash("sha256").update(canonical(value)).digest("hex");
+
+/** How many UTF-8 bytes a value's JSON is. */
+export const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
 /** A drawn answer: any JSON, or an object of a few keys, so reordering it changes its text. */
 export const answers: Arbitrary.Arbitrary<Schema.Json> = Arbitrary.all({
   any: Arbitrary.schema(Schema.Json),
@@ -147,17 +157,32 @@ export type Call =
   | { readonly _tag: "arm"; readonly at: number; readonly ref: Ref }
   | { readonly _tag: "disarm"; readonly ref: Ref }
   | { readonly _tag: "read"; readonly read: ReadId; readonly request: WatchRequest }
-  | { readonly _tag: "emit"; readonly event: Event };
+  | { readonly _tag: "emit"; readonly event: Event }
+  /** One ask to have the host send its failed deliveries again. */
+  | { readonly _tag: "redeliver" };
 
-/** Ports that note each call and hand out refs `r1`, `r2`, ... */
-export const recording = () => {
+/** One request to the host, as it was asked: the step and the watches in it, one or several. */
+export interface Request {
+  readonly step: DeliveryId;
+  readonly joint: boolean;
+  readonly asker?: number;
+  readonly watches: ReadonlyArray<{ readonly watch: WatchId; readonly hash?: string }>;
+}
+type DeliveryId = typeof Program.DeliveryId.Type;
+
+/**
+ * Ports that note each call and hand out refs `r1`, `r2`, ..., or the ones `refOf` names. A joint read is noted as one read for each of its
+ * watches, and `requests` says which reads were asked together.
+ */
+export const recording = (refOf = (n: number) => `r${n}`) => {
   const calls: Array<Call> = [];
+  const requests: Array<Request> = [];
   let next = 0;
   const ports: Ports<never> = {
     arm: (due) =>
       Effect.sync(() => {
         next += 1;
-        const ref = Process.Ref.make(`r${next}`);
+        const ref = Process.Ref.make(refOf(next));
         calls.push({ _tag: "arm", at: DateTime.toEpochMillis(due), ref });
         return ref;
       }),
@@ -168,15 +193,35 @@ export const recording = () => {
     read: (read, request) =>
       Effect.sync(() => {
         calls.push({ _tag: "read", read, request });
+        requests.push({ step: read.step, joint: false, watches: [{ watch: read.watch }] });
+      }),
+    readAll: ({ step, asker, watches }) =>
+      Effect.sync(() => {
+        for (const { watch, request } of watches)
+          calls.push({ _tag: "read", read: { step, watch }, request });
+        requests.push({
+          step,
+          joint: true,
+          ...(asker === undefined ? {} : { asker }),
+          watches: watches.map(({ watch, hash }) => ({
+            watch,
+            ...(hash === undefined ? {} : { hash }),
+          })),
+        });
       }),
     emit: (event) =>
       Effect.sync(() => {
         calls.push({ _tag: "emit", event });
       }),
+    redeliver: Effect.sync(() => {
+      calls.push({ _tag: "redeliver" });
+    }),
   };
   /** The calls since the last `take`, and forgets them. */
   const take = () => calls.splice(0);
-  return { ports, calls, take };
+  /** The requests since the last `asked`, and forgets them. */
+  const asked = () => requests.splice(0);
+  return { ports, calls, take, asked };
 };
 
 /** The calls of one kind. */
@@ -189,9 +234,9 @@ export const only = <T extends Call["_tag"]>(calls: ReadonlyArray<Call>, tag: T)
 export const id = (text: string): WatchId => Program.DeliveryId.make(text);
 
 /** A listener started at the epoch on recording ports, and a way to feed it messages. */
-export const started = (bounds: Limits) =>
+export const started = (bounds: Limits, refOf?: (n: number) => string) =>
   Effect.gen(function* () {
-    const recorder = recording();
+    const recorder = recording(refOf);
     let model: Listening = yield* listener.start(recorder.ports.arm, bounds, listener.empty, at(0));
     const send = (...msgs: ReadonlyArray<Heard>) =>
       Effect.gen(function* () {
@@ -205,17 +250,19 @@ export const started = (bounds: Limits) =>
     return { ...recorder, send, model: () => model, reopen };
   });
 
-/** A watch request, asked at `now`. */
+/** A watch request, asked at `now`, by the asker this number stands for when a law tells askers apart. */
 export const watchMsg = (
   watch: WatchId,
   subject: Subject,
   now: number,
   every?: Duration.Duration,
+  asker?: number,
 ): Msg => ({
   _tag: "Watch",
   id: watch,
   request: requestOf(subject, every),
   now: at(now),
+  ...(asker === undefined ? {} : { asker }),
 });
 
 /** The step a reply to this read arrives in, when a law names none. */
@@ -231,6 +278,7 @@ export const answer = (
   _tag: "Answered",
   read,
   answer: value,
+  hash: hashOf(value),
   step,
   now: at(now),
 });
@@ -242,6 +290,45 @@ export const failure = (
   reason: Reason = "unavailable",
   step = replyStep(read),
 ): Extract<Heard, { _tag: "Failed" }> => ({ _tag: "Failed", read, reason, step, now: at(now) });
+
+/** The reply to a joint read asked in the step `asked`: how each watch's read ended. It arrives at `now` in the step `step`. */
+export const ended = (
+  asked: string,
+  ends: Partial<Omit<Ends, "step">>,
+  now: number,
+  step: string,
+): Heard => ({
+  _tag: "Ended",
+  ends: {
+    step: Program.DeliveryId.make(asked),
+    same: [],
+    changed: [],
+    failed: [],
+    rest: [],
+    ...ends,
+  },
+  step: Program.DeliveryId.make(step),
+  now: at(now),
+});
+
+/**
+ * The short reply to a joint read of these watches asked in the step `asked`, for a project that takes no longer one: each of them is to be read
+ * alone. It has a number for each watch in place of its id, since the same step may have asked other reads.
+ */
+export const alone = (
+  asked: string,
+  watches: ReadonlyArray<WatchId>,
+  now: number,
+  step: string,
+): Heard => ({
+  _tag: "Alone",
+  reads: {
+    step: Program.DeliveryId.make(asked),
+    watches: watches.map(listener.numberOf),
+  },
+  step: Program.DeliveryId.make(step),
+  now: at(now),
+});
 
 /** A webhook delivery, which arrives at `now`. */
 export const deliver = (delivery: string, delivered: Delivered, now = 0): Heard => ({
@@ -258,6 +345,22 @@ export const catchUp = (step: string, now: number): Msg => ({
   now: at(now),
 });
 
+/** The `catch_up` a new life is sent: the reads in flight may be too old, so every watch is read after them. */
+export const newLife = (step: string, now: number): Msg => ({
+  _tag: "CatchUp",
+  again: true,
+  step: Program.DeliveryId.make(step),
+  now: at(now),
+});
+
+/** A cancel, which arrives at `now` in the step `step`. */
+export const cancel = (watch: WatchId, step: string, now: number): Heard => ({
+  _tag: "Cancel",
+  id: watch,
+  step: Program.DeliveryId.make(step),
+  now: at(now),
+});
+
 /** The read a step asked of a watch. */
 export const readOf = (stepId: string, watch: WatchId): ReadId => ({
   step: Program.DeliveryId.make(stepId),
@@ -266,6 +369,31 @@ export const readOf = (stepId: string, watch: WatchId): ReadId => ({
 
 /** The ids of the live watches. */
 export const everyWatchOf = (model: Listening) => Object.keys(model.watches).map(id);
+
+/** What a refused request is told: the reason, the shortest interval and the most watches as values, and the reason in words with its limit. */
+export const refusal = (
+  watch: WatchId,
+  reason: "interval" | "repository" | "full",
+  minimum: Duration.Duration,
+): Event => {
+  const seconds = Duration.toSeconds(minimum);
+  const shortest = [
+    ...(seconds >= 60 ? [`${Math.floor(seconds / 60)}m`] : []),
+    ...(seconds % 60 > 0 ? [`${seconds % 60}s`] : []),
+  ].join(" ");
+  return {
+    _tag: "refused",
+    watch,
+    reason,
+    minimum,
+    most: 30,
+    why: {
+      interval: `The shortest interval this listener allows is ${shortest}.`,
+      repository: `This listener watches ${REPO} only.`,
+      full: "This repository's listener already has 30 watches, the most it keeps. Cancel one you no longer need, and ask again once its last read has ended.",
+    }[reason],
+  };
+};
 
 /** The events among the calls, in order. */
 export const emitted = (calls: ReadonlyArray<Call>) =>
@@ -418,6 +546,12 @@ export const argsOf = (minimum: Duration.Duration, catchUp: Duration.Duration) =
 /** What a host may give of where a delivery came from. */
 export type Origin = NonNullable<listener.Reader["Service"]["origin"]>;
 
+/** What a host may give to have its failed deliveries sent again. */
+export type Redeliver = NonNullable<listener.Reader["Service"]["redeliver"]>;
+
+/** What a host may give to answer a joint read. */
+export type ReadAll = NonNullable<listener.Reader["Service"]["readAll"]>;
+
 /** Says yes to every delivery: the laws about whom a delivery comes from give their own. */
 export const trusting: Origin = {
   contract: listener.origin,
@@ -426,11 +560,13 @@ export const trusting: Origin = {
 
 /**
  * One opened memory journal, a recording Reader, and lives of the program run on both: the next life is the restart. Each life's Reader has
- * the origin `originOf` gives then, or none.
+ * the origin `originOf` gives then, or none, and `redeliver` and `readAll` when there is one.
  */
 export const lab = (
   args: ReturnType<typeof argsOf>,
   originOf: () => Origin | undefined = () => trusting,
+  redeliver?: Redeliver,
+  readAll?: ReadAll,
 ) =>
   Effect.gen(function* () {
     const opened = yield* Journal.use((journal) => journal.open("listener")).pipe(
@@ -446,6 +582,8 @@ export const lab = (
             calls.push(input);
           }),
         ...(origin === undefined ? {} : { origin }),
+        ...(redeliver === undefined ? {} : { redeliver }),
+        ...(readAll === undefined ? {} : { readAll }),
       });
     /** One life: its outputs, after its late timers and its messages. */
     const life = (messages: ReadonlyArray<Input>) =>
@@ -459,9 +597,16 @@ export const lab = (
     return { calls, life };
   });
 
-/** A watch request, delivered under its own id. */
-export const watchOf = (id: string, data: WatchRequest) =>
-  Program.deliver({ _tag: "watch", data } as const, { id: Program.DeliveryId.make(id) });
+/** A watch request, delivered under its own id, with who sent it when a law says so. */
+export const watchOf = (id: string, data: WatchRequest, identity?: Schema.Json) =>
+  Program.deliver({ _tag: "watch", data } as const, {
+    id: Program.DeliveryId.make(id),
+    ...(identity === undefined ? {} : { metadata: { identity } }),
+  });
+
+/** The `catch_up` input, delivered under its own id. */
+export const catchUpOf = (id: string, data: { readonly again?: true } = {}) =>
+  Program.deliver({ _tag: "catch_up", data } as const, { id: Program.DeliveryId.make(id) });
 
 /** What the receiver sends the listener, delivered under its own id. */
 export const deliveredOf = (id: string, data: Delivered) =>
@@ -470,7 +615,7 @@ export const deliveredOf = (id: string, data: Delivered) =>
 /** The host's answer to one read. */
 export const replyOf = (call: Asked, value: Schema.Json) => ({
   _tag: "@read" as const,
-  data: Tool.succeed(call.token, { read: call.read, answer: value }),
+  data: Tool.succeed(call.token, { read: call.read, answer: value, hash: hashOf(value) }),
 });
 
 /** The distinct reads asked, by token: a read sent again after a restart keeps its token. */

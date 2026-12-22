@@ -2,7 +2,17 @@
 import { Setting } from "@kalfa/config";
 import { Schema } from "effect";
 
-export { Builds, type ClientOptions, type HostOptions, layer, serve } from "./LocalBuildHost.ts";
+import { Commands } from "./Store.ts";
+
+export { Builds } from "../Builds.ts";
+export {
+  type ClientOptions,
+  type History,
+  history,
+  type HostOptions,
+  layer,
+  serve,
+} from "./LocalBuildHost.ts";
 export { Evidence } from "./Store.ts";
 
 /** The host and each reader check for new work or changes once per second by default. */
@@ -25,5 +35,14 @@ export const logWait = Setting.make("ci.local.log-wait", Setting.DurationText).p
   Setting.withDefault(Setting.DurationText.make("1 second")),
   Setting.withDescription(
     "How long the local build host waits, once a job exited, for the rest of its output.",
+  ),
+);
+
+/** What each job runs. It has no default, and only the project's own file may set it, since these commands run on the host. */
+export const commands = Setting.make("ci.local.commands", Commands).pipe(
+  Setting.files(["repo"]),
+  Setting.fileOnly,
+  Setting.withDescription(
+    'The program and arguments the local build host runs for each job, as lint = ["pnpm", "lint"].',
   ),
 );

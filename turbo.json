@@ -1,12 +1,13 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
   "futureFlags": { "affectedUsingTaskInputs": true },
-  "globalEnv": ["FABRIKA_TEST_DEPTH", "KALFA_QUALITY_VITEST_DEPTH"],
+  "globalEnv": ["KALFA_QUALITY_VITEST_DEPTH"],
   "globalPassThroughEnv": [
     "CI",
     "PLAYWRIGHT_BROWSERS_PATH",
     "VITEST_MAX_WORKERS",
     "PNPM_CONFIG_CONCURRENCY_GROUPS",
+    "VOLTA_HOME",
     "TURBO_SCM_BASE"
   ],
   "tasks": {
@@ -59,8 +60,7 @@
         "!**/*.yaml",
         "!**/*.toml",
         "!**/*.txt",
-        "!.claude/skills/**",
-        "!frozen/**"
+        "!.claude/skills/**"
       ],
       "outputs": ["unreachable-ledger.json"]
     }

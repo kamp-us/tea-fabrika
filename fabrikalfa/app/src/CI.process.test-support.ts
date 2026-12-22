@@ -6,8 +6,9 @@ import { pathToFileURL } from "node:url";
 
 import { NodeServices } from "@effect/platform-node";
 import { Agents, SessionId } from "@kalfa/agents";
-import { Build, BuildHost } from "@kalfa/ci";
+import { Build, BuildHost, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
+import { CommitId } from "@kalfa/git/CommitId";
 import * as Git from "@kalfa/git/process";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { SendDoor } from "@kalfa/os";
@@ -179,7 +180,11 @@ const project = Effect.gen(function* () {
       )(row.body);
       if (record.operation !== "check") continue;
       if (!requests.length) assert.equal(record.input, saved.send.local);
-      const data = Option.getOrThrow(yield* builds.read(record.build));
+      const data = Option.getOrThrow(
+        yield* builds.read(
+          new Slots.Start({ build: record.build, commit: CommitId.make(commit), jobs }),
+        ),
+      );
       assert.equal(data.actual, commit);
       assert.equal(data.request.commit, commit);
       assert.equal(data.state._tag, "HostEnded");

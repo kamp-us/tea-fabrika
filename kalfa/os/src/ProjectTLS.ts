@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 
 import type { KeyId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
-import { Duration, Effect, Exit, Predicate, Schema, Scope, Stream } from "effect";
+import { Cause, Duration, Effect, Exit, Predicate, Schema, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { generate } from "selfsigned";
 import { WebSocket, WebSocketServer } from "ws";
@@ -42,9 +42,15 @@ for (const [ip, mask] of [
   ["169.254.0.0", 16],
 ] as const)
   privateNetworks.addSubnet(ip, mask);
+// Say why a session ended: 1001 for a stop, which the other side waits out, or
+// 1011 for a refusal or failure, which ends it. A bare close would hide which.
+const closeCode = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause) ? 1001 : 1011;
 const socket = (create: () => WebSocket, wait: Duration.Duration) =>
   Socket.fromWebSocket(
-    Effect.acquireRelease(Effect.sync(create), (ws) => Effect.sync(() => ws.close())),
+    Effect.acquireRelease(Effect.sync(create), (ws, exit) =>
+      Effect.sync(() => ws.close(closeCode(exit))),
+    ),
     { disableReconnects: true, openTimeout: wait },
   );
 export const dial = (wait: Duration.Duration) => (file: ProjectFile) =>
@@ -341,6 +347,7 @@ export function projectService(
     return yield* handoff(host, key, previous, ca.cert);
   });
   return {
+    root: host.root,
     register: host.register,
     setup: (options: Endpoint) => start("setup", options),
     listen: (options: Endpoint) => start("start", options),

@@ -1,4 +1,3 @@
-import type { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
 import type { Database } from "@kalfa/ledger/sqlite";
 import {
@@ -11,16 +10,18 @@ import {
   type FileSystem,
   Layer,
   Option,
+  Record,
   Schema,
   Stream,
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
 import { BuildId, type JobName } from "../Build.ts";
-import { BuildHost } from "../BuildHost.ts";
+import { BuildHost, type HostBuild } from "../BuildHost.ts";
+import { Builds } from "../Builds.ts";
 import type { HostError } from "../Errors.ts";
 import * as Jobs from "./Jobs.ts";
-import { type Evidence, failure, open } from "./Store.ts";
+import { failure, open, type Request } from "./Store.ts";
 
 /** One scoped connection to the host database, outside the checkout. */
 export interface ClientOptions {
@@ -40,18 +41,35 @@ export interface HostOptions extends ClientOptions {
   readonly logWait: Duration.Duration;
 }
 
-/** Read a build by id, even if the host clock is behind the project clock. */
-export class Builds extends Context.Service<
-  Builds,
-  {
-    readonly read: (id: BuildId) => Effect.Effect<Option.Option<typeof Evidence.Type>, HostError>;
-    /** The builds this host holds of a commit, and each one whose commit it cannot tell. */
-    readonly ofCommit: (commit: CommitId) => Effect.Effect<ReadonlyArray<BuildId>, HostError>;
-  }
->()("@kalfa/ci/local/Builds") {}
+/** What another process may read of a build host's file. It starts, cancels and writes nothing. */
+export interface History {
+  /** Every state a build was told in past this position, in order, with the request it is of. */
+  readonly after: (position: number) => Effect.Effect<
+    ReadonlyArray<{
+      readonly position: number;
+      readonly request: Request;
+      readonly state: HostBuild;
+    }>,
+    HostError
+  >;
+  /** What the build host runs, by job, as it said when it last started. None: it never started. */
+  readonly commands: Effect.Effect<Option.Option<HostOptions["commands"]>, HostError>;
+}
 
 const connect = ({ database, poll }: ClientOptions) =>
   Duration.isPositive(poll) && Duration.isFinite(poll) ? open(database) : failure("InvalidPoll");
+
+/** Open a build host's file to read what it did, for a process that acts on finished builds. */
+export const history = ({
+  database,
+}: Pick<ClientOptions, "database">): Effect.Effect<History, HostError> =>
+  Effect.map(open(database), ({ after, commands }) => ({
+    after,
+    commands: Effect.map(
+      commands,
+      Option.map((saved) => new Map(Record.toEntries(saved))),
+    ),
+  }));
 
 /** The project's connection. Closing it never stops the independent host. */
 export const layer = (
@@ -95,7 +113,11 @@ export const layer = (
         ),
       });
       return Context.make(BuildHost, host).pipe(
-        Context.add(Builds, { read: store.read, ofCommit: store.ofCommit }),
+        Context.add(Builds, {
+          // A build whose row is of another request still shows it, so its reader can see the two disagree.
+          read: ({ build }) => store.read(build),
+          ofCommit: store.ofCommit,
+        }),
       );
     }),
   );
@@ -113,6 +135,7 @@ export const serve = (
       return yield* failure("InvalidLogBytes");
     if (!Duration.isFinite(options.logWait)) return yield* failure("InvalidLogWait");
     const store = yield* connect(options);
+    yield* store.saveCommands(Object.fromEntries(options.commands));
     const path = yield* Config.String("PATH").pipe(Effect.catch(() => failure("MissingPath")));
     while (true) {
       for (const raw of yield* store.pending) {

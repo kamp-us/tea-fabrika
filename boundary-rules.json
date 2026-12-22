@@ -1,38 +1,11 @@
 {
   "libraryTypes": {
-    "design": {
-      "imports": [],
-      "pure": false
-    },
-    "fabrika-vitest": {
-      "imports": [],
-      "pure": false
-    },
-    "fabrika-library": {
-      "imports": ["design", "fabrika-vitest", "kalfa-config"],
-      "pure": false
-    },
-    "fabrika-tuval": {
-      "imports": ["fabrika-library", "design", "fabrika-vitest"],
-      "pure": false
-    },
-    "fabrika-program": {
-      "imports": ["fabrika-library", "fabrika-tuval", "design", "fabrika-vitest"],
-      "pure": false
-    },
-    "fabrika-app": {
-      "imports": [
-        "fabrika-library",
-        "fabrika-tuval",
-        "fabrika-program",
-        "design",
-        "fabrika-vitest",
-        "kalfa-config"
-      ],
-      "pure": false
-    },
     "kalfa-config": {
       "imports": ["kalfa-diagnostics", "kalfa-quality"],
+      "pure": false
+    },
+    "kalfa-design": {
+      "imports": ["kalfa-quality"],
       "pure": false
     },
     "kalfa-markdown": {
@@ -96,7 +69,10 @@
       "imports": ["kalfa-ledger", "kalfa-program", "kalfa-diagnostics", "kalfa-github"],
       "pure": false
     },
-    "fabrika-pack": { "imports": ["kalfa-program", "kalfa-quality"], "pure": true },
+    "fabrika-pack": {
+      "imports": ["kalfa-program", "kalfa-quality"],
+      "pure": true
+    },
     "kalfa-fabsh": {
       "imports": ["kalfa-program", "kalfa-quality"],
       "pure": true
@@ -175,18 +151,8 @@
   },
   "libraries": {
     ".kalfa/packs/fabrika": "fabrika-pack",
-    "fabrika/packages/fabrika-design": "design",
-    "fabrika/apps/fabrika": "fabrika-app",
-    "fabrika/packages/libfabrika": "fabrika-library",
-    "fabrika/packages/tuval": "fabrika-tuval",
-    "fabrika/packages/vitest": "fabrika-vitest",
-    "fabrika/programs/checklist": "fabrika-program",
-    "fabrika/programs/inbox": "fabrika-program",
-    "fabrika/programs/chaos": "fabrika-program",
-    "fabrika/programs/counter": "fabrika-program",
-    "fabrika/programs/pipeline": "fabrika-program",
-    "fabrika/programs/tezgah": "fabrika-program",
     "kalfa/config": "kalfa-config",
+    "kalfa/design": "kalfa-design",
     "kalfa/markdown": "kalfa-markdown",
     "kalfa/records": "kalfa-records",
     "kalfa/quality": "kalfa-quality",
@@ -211,7 +177,7 @@
     "kalfa/kernel": "kalfa-kernel",
     "kalfa/os": "kalfa-os"
   },
-  "libraryRoots": ["fabrika", "fabrikalfa", "kalfa", ".kalfa/packs"],
+  "libraryRoots": ["fabrikalfa", "kalfa", ".kalfa/packs"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
   "configFiles": [
     "vitest.config.ts",

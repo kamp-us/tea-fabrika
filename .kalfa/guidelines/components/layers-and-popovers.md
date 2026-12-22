@@ -7,8 +7,7 @@ summary: What a window stacks over its panes, who owns each layer and takes the 
 What a window stacks over its panes, who owns each layer, who takes the keys, and how popovers, menus, sheets,
 floats, peeks and tooltips behave. The words are the [Window glossary](../../../kalfa/window/GLOSSARY.md)'s: a layer is
 one level of what a window stacks, low to high, workspace, sheet, float, popover, palette, tooltip. The palette's own
-rules are on [palette and picker](./palette-and-picker.md). Each rule says **Built** when `fabrika/` has it, or
-**Designed** when it is decided with no `fabrika/` code yet. `fabrika/` has no layer above the workspace yet.
+rules are on [palette and picker](./palette-and-picker.md). The rules are designed. [The retired implementation](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/packages/tuval) records the earlier behavior. The retired window had no layer above the workspace.
 
 ```text
 one sitting, traced (designed)
@@ -63,7 +62,7 @@ Esc           the sheet closes; focus back in t2
 - **Designed.** What opens over the panes uses the sans and the same type scale and colors as a program's view.
   Monospace is only for what a person types: a fabsh line, a path, a hash. A ticket number, a pane id, a key and a
   time use the sans with tabular digits.
-- **Built.** The top bar, the status bar and each pane's title bar stay monospace.
+- **Designed.** The top bar, the status bar and each pane's title bar stay monospace.
 - **Designed.** A popover is a raised box of rows: 8px radius, 4px padding, a 1px edge and a layered shadow. A row is
   32px for one line and 44px for two; the active row is a full-row fill.
 - **Designed.** One row says one thing: an icon for its state (never color alone), a sentence-case title at weight
@@ -78,7 +77,7 @@ Esc           the sheet closes; focus back in t2
 - **Designed.** A popover with no rows shows one calm line and what to expect, never a blank box.
 - **Designed.** A key no row shows sits in the popover's footer, built from the owner's bindings, never typed by hand.
 - **Designed.** A popover is not a mode, and neither is a sheet.
-- **Built.** The close question is not a popover. It stays in the status bar and the pane's title bar.
+- **Designed.** The close question is not a popover. It stays in the status bar and the pane's title bar.
 
 ### Glance and tooltip
 
@@ -95,5 +94,5 @@ Esc           the sheet closes; focus back in t2
 - Whether a sheet in a small pane is cramped, and whether two ways to open a folded pane (a focus move and a peek) confuse,
   is untested.
 - Whether a sheet sits under or over a float: no float has been drawn beside a sheet. The lean is under.
-- Whether the layer lint misfires on other CSS: experiment 240 saw only 4 fires, in today's version, not `fabrika/`.
+- Whether the layer lint misfires on other CSS: experiment 240 saw only 4 fires, in the former daily-use app.
 - Whether a side panel inside a view is a section of that view or another program's pane is not decided.

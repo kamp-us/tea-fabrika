@@ -13,12 +13,14 @@ import { SecureRandom } from "effect/crypto";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
+import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
 import { command } from "./InstalledBindings.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
+import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -31,12 +33,13 @@ import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
-import { ScriptHost } from "./Send.ts";
+import { requestOf, ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
 export { terminal, type Update as TerminalUpdate } from "./Terminal.ts";
 export { Owner } from "./RoutingLedger.ts";
+export { RoomPublication } from "./ExportRows.ts";
 export { prepare } from "./Personal.ts";
 export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
@@ -57,6 +60,8 @@ interface Installation<P extends Programs> extends Local {
   readonly authorityHome?: string;
   readonly deployment?: string;
   readonly computer: typeof Computer.Type;
+  /** The most bytes one message may hold as saved: 200,000 when left out. */
+  readonly messageBytes?: number;
   readonly programs: P;
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly authority?: ControlAuthority;
@@ -97,9 +102,55 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
+type Request = Parameters<ReturnType<typeof commands>["bind"]>;
+/** The process and the senders of one saved request, as a binding names them. */
+const requesterOf = (runner: Ledger["Service"], computer: typeof Computer.Type, request: Request) =>
+  Effect.map(
+    requestOf(runner, computer, ...request),
+    ({ recipient: id, senders, to: { room, name } }) => ({
+      project: computer.project,
+      computer: computer.place,
+      room,
+      senders,
+      name,
+      id,
+    }),
+  );
+type Requester = "project" | "computer" | "room" | "senders" | "name" | "id";
 const publisher =
-  (runner: Ledger["Service"]) => (binding: Parameters<typeof Publications.bind>[0], ask: unknown) =>
-    Publications.bind(binding).publish(ask).pipe(Effect.provideService(Ledger, runner));
+  (runner: Ledger["Service"], computer: typeof Computer.Type) =>
+  (
+    request: Request,
+    binding: Omit<Parameters<typeof Publications.bind>[0], Requester>,
+    ask: unknown,
+  ) =>
+    requesterOf(runner, computer, request).pipe(
+      Effect.flatMap((asker) => Publications.bind({ ...binding, ...asker }).publish(ask)),
+      Effect.provideService(Ledger, runner),
+    );
+const queuer =
+  (runner: Ledger["Service"], computer: typeof Computer.Type, limit: number) =>
+  (
+    request: Request,
+    binding: Omit<
+      Parameters<typeof Deliveries.bind>[0],
+      Requester | "request" | "message" | "most"
+    >,
+    ask: unknown,
+  ) =>
+    requesterOf(runner, computer, request).pipe(
+      Effect.flatMap((asker) =>
+        Deliveries.bind({
+          ...binding,
+          ...asker,
+          request: EntryId.make(request[2]),
+          message: request[3],
+          // The rest of the message that carries a look has room in the other half.
+          most: Math.floor(limit / 2),
+        }).look(ask),
+      ),
+      Effect.provideService(Ledger, runner),
+    );
 
 /** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
@@ -111,6 +162,8 @@ export interface ProjectHost {
   readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
+  /** The most bytes one message may hold as saved. */
+  readonly messageBytes?: number;
 }
 /** The host an installer is given: with the id the project itself sends as. */
 export interface RootedHost extends ProjectHost {
@@ -119,13 +172,23 @@ export interface RootedHost extends ProjectHost {
 /** The same host, which can also publish. */
 export interface PublishingHost extends RootedHost {
   /**
-   * `Publications` on the runner's Ledger, which the installer's own host services run with in their context. The sender
-   * and the request in the binding are believed, so they must come from `bind`.
+   * `Publications` on the runner's Ledger, for one saved request, which the installer's own host services run with in their
+   * context. The request's process and senders are looked up here, and the installer is not told them. Access is checked
+   * before each write and not here, so a request whose sender lost it ends with a saved answer and no write. Only `bind` may
+   * deliver that answer.
    */
   readonly publish: ReturnType<typeof publisher>;
 }
+/** The same host, which can also follow a change into the queue of its host. */
+export interface QueueingHost extends PublishingHost {
+  /**
+   * `Deliveries` on the runner's Ledger, for the delivery that one saved request began. Each later look names that same first
+   * request. As with `publish`, access is checked where a try is saved, and only `bind` may deliver what a look found.
+   */
+  readonly queue: ReturnType<typeof queuer>;
+}
 type Services<P extends Programs, R> = (
-  host: PublishingHost,
+  host: QueueingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
@@ -215,6 +278,11 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     root,
     raw,
   );
+  const limited = {
+    project: computer.project,
+    place: computer.place,
+    messageBytes: options.messageBytes ?? messageBytes,
+  };
   const content = Computer.guards.project(computer)
     ? yield* Effect.try({ try: () => sqliteContent(db), catch: failed("storage") })
     : undefined;
@@ -228,12 +296,13 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           content,
           shell,
           rooms,
+          limited.messageBytes,
         ).client
     : undefined;
   const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
     commands(
       runner,
-      computer,
+      limited,
       senders,
       rooms.programs,
       root,
@@ -248,7 +317,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const host = Computer.guards.project(computer)
     ? yield* projectHost(
         ledger,
-        computer,
+        limited,
         root,
         programs,
         {
@@ -266,7 +335,9 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         root,
         ledger,
         bind,
-        publish: publisher(runner),
+        publish: publisher(runner, computer),
+        queue: queuer(runner, computer, limited.messageBytes),
+        messageBytes: limited.messageBytes,
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
           : {}),
@@ -336,7 +407,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ),
       );
   });
-  const route = { ledger, computer, root, senders, programs, rooms, build };
+  const route = { ledger, computer: limited, root, senders, programs, rooms, build };
   const attach: Runner<P>["attach"] = Effect.fnUntraced(function* (binding, inputs, mounts = []) {
     if (
       !personal ||

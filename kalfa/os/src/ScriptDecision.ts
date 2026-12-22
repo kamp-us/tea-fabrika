@@ -144,8 +144,12 @@ export const forward = Effect.fnUntraced(function* (
   contract: Inspected,
   input: string,
   data: Schema.Json,
+  /** The delivery and sender of an input held back before this answer, when it is not this step's own. */
+  origin?: { readonly turn: Program.DeliveryId; readonly metadata: Program.Metadata },
 ) {
-  const { id: turn, metadata } = yield* Program.Step;
+  const { id: turn, metadata } = origin
+    ? { id: origin.turn, metadata: origin.metadata }
+    : yield* Program.Step;
   const target = contract.inputs.get(input)!;
   const choice = decide(owner, state, contract, turn, { _tag: "input", input, turn });
   choice.send(target, {

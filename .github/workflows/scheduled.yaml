@@ -2,7 +2,8 @@ name: scheduled
 
 # Full depth across every package, including integration and visual tests. A push to main can replay the Git
 # comparison when its inputs match. Daily and manual runs execute every integration file fresh. Pull requests
-# and the merge queue run only the plain tests their change reaches (check.yaml, turbo `--affected`).
+# and the merge queue run only the plain tests their change reaches (check.yaml, turbo `--affected`), except that a
+# pull request that reaches @kalfa/os also runs its integration tests.
 # A red run is the record, and on main it opens one ticket. Its page annotates a failing test by name when the error's
 # stack reaches the test file; a failure from inside an async fast-check property is not annotated yet, and its name is
 # in the failed job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
@@ -44,8 +45,7 @@ jobs:
   # The plain and integration tests, in one matrix of two legs: `test` runs every package's plain tests, `integration`
   # every package's `test:integration`. `fail-fast` is off, so a red leg never cancels the other and one run shows both
   # legs' failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo selects each package's own script
-  # at full depth. Today's version (`frozen/`) is its own workspace and is not installed here, as in
-  # check.yaml. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
+  # at full depth. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
   # test file prints an annotation that names it on the run's page. A failure from inside an async fast-check property
   # prints none yet; its name is in the job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
   tests:
@@ -57,8 +57,6 @@ jobs:
       matrix:
         shard: [test, integration]
     env:
-      # Two names for one depth: fabrika/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (the shared Vitest base).
-      FABRIKA_TEST_DEPTH: full
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
       # Turborepo's remote cache, as check.yaml's plan, tests and checks jobs read it (kalfa/turbo-cache).
@@ -89,7 +87,7 @@ jobs:
           # Only full pushes can reuse a comparison. Hand runs, the daily check and any incomplete
           # observation keep the original fresh graph. Hash host tools outside the frozen install.
           if [[ $TASKS == test:integration && $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
-                $FABRIKA_TEST_DEPTH == full && $KALFA_QUALITY_VITEST_DEPTH == full && -d $RUNNER_TEMP ]] &&
+                $KALFA_QUALITY_VITEST_DEPTH == full && -d $RUNNER_TEMP ]] &&
              kernel=$(uname -srvm) &&
              node_version=$(node --version) &&
              pnpm_version=$(pnpm --version) &&
@@ -132,8 +130,7 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --user 1001 --ipc=host --init
     env:
-      # As the tests job's: the depth under both names, and Turborepo's remote cache.
-      FABRIKA_TEST_DEPTH: full
+      # As the tests job's: full depth, and Turborepo's remote cache.
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev

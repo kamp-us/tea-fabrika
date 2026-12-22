@@ -2755,19 +2755,27 @@ editor as first
       actors: new Map([["second", step]]),
     }),
   );
-  const first = { ...selection(checkedProducer.declaration), paths: checkedProducer.paths };
+  // The parent calls the producer, so the producer's `@second` is the parent's.
+  const first = {
+    ...selection(checkedProducer.declaration),
+    paths: checkedProducer.paths,
+    uses: checkedProducer.uses,
+  };
   const parent = success(
     inspectScript({
       ...file(
-        `from . use sink
-use @first
+        `from . use producer, sink
+use @second
 use @clock
+inputs start first.start
+producer as first
 sink as worker
-@first: progress -> @worker.edit${passNotes} max 1 per @clock: closed then -> ordinary`,
-        [selection(sink)],
+@first: progress -> @worker.edit${passNotes} max 1 per @clock: closed then -> ordinary
+@first: closed -> ending`,
+        [first, selection(sink)],
       ),
       actors: new Map([
-        ["first", first],
+        ["second", step],
         ["clock", step],
       ]),
     }),
@@ -2799,7 +2807,6 @@ sink as worker
   let cases = 0;
   for (const shared of either) {
     const bindings = new Map([
-      ["first", actor(1)],
       ["second", actor(shared ? 2 : 4)],
       ["clock", actor(3)],
     ]);

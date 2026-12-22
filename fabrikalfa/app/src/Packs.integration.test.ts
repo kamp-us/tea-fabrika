@@ -87,6 +87,17 @@ it.effect("P8 R1 scenario: mounted pickup uses read_ticket and reserve", () =>
     expect(writer.declaration).toBe(
       load(fileURLToPath(new URL("changerequest.fab.ts", source))).declaration,
     );
+    const deliver = yield* inspect(root, "deliver");
+    expect(deliver).toMatchObject({
+      _tag: "native",
+      description: { name: "deliver", inputs: { ready: {}, observe: {} } },
+    });
+    const lander = yield* pack.resolve(deliver).pipe(Effect.provideService(Tree, tree));
+    // The one name that may be given the queue.
+    expect(lander.name).toBe(root + "/deliver");
+    expect(lander.declaration).toBe(
+      load(fileURLToPath(new URL("deliver.fab.ts", source))).declaration,
+    );
     const actual = yield* pack.resolve(ci).pipe(Effect.provideService(Tree, tree));
     expect(actual.name).toBe(root + "/ci");
     expect(actual.version).toBe(ci.version);

@@ -5,10 +5,10 @@ import { Result, Schema } from "effect";
 
 import {
   declarationOf,
+  depthOf,
   draw,
   type Draft,
   inspect,
-  isDraft,
   randomFrom,
   read,
   resultsOf,
@@ -328,9 +328,6 @@ it("F1 a fix whose hops can happen but never in one run is refused, as not shown
   }
 });
 
-const levelsOf = (draft: Draft): number =>
-  1 + Math.max(0, ...draft.slots.map((slot) => (isDraft(slot) ? levelsOf(slot) : 0)));
-
 /**
  * Two and three levels, with and without questions. `could not show` must mean that the runner's own
  * turns never get there either. Two runs in the runner can cross in ways the check does not try, so a wrong refusal is
@@ -350,7 +347,7 @@ it.each([
       const draft = draw(randomFrom((levels + 20) * 1_000_003 + i * 7919), levels, questions);
       const open = inspect(draft);
       if (Result.isFailure(open)) continue;
-      valid[levelsOf(draft) - 1]!++;
+      valid[depthOf(draft) - 1]!++;
       for (const input of draft.inputs.keys()) {
         const inputs = new Map(
           [...draft.inputs].map(([name, to]) => [name === input ? "fix" : name, to]),
@@ -476,7 +473,7 @@ const shapes: readonly {
   {
     shape: "three levels",
     levels: 3,
-    make: (draft) => (levelsOf(draft) === 3 ? draft : undefined),
+    make: (draft) => (depthOf(draft) === 3 ? draft : undefined),
   },
   {
     // Each promise is told only once its line has spent a cap, so other words have to come before the reply.
@@ -760,6 +757,7 @@ it("F1 a search that runs out says that it could not show the fix, whatever the 
   // Each step passes the reply on only after `count` words of its own, so every step has to speak alone first. All of these
   // fixes can reach the push. The search shows the short ones and gives up on the long one.
   const chain = (steps: number, count: number, beside: readonly string[] = []) => {
+    const again = beside.length ? " per @beside: x" : "";
     const all = Array.from({ length: steps }, (_, i) => i);
     const next = (i: number) => (i + 1 < steps ? `@p${i + 1}.go { notes: commit }` : "pushed");
     return job(
@@ -767,7 +765,7 @@ it("F1 a search that runs out says that it could not show the fix, whatever the 
         `# top\nfrom . use one${beside.length ? ", l0" : ""}\ninputs fix p0.go`,
         ...all.map((i) => `one as p${i}`),
         ...(beside.length ? ["l0 as beside", "@beside: x -> seen"] : []),
-        ...all.map((i) => `@p${i}: a -> seen max ${count} then -> ${next(i)}`),
+        ...all.map((i) => `@p${i}: a -> seen max ${count}${again} then -> ${next(i)}`),
         ...beside,
       ].join("\n"),
       drawn,
@@ -777,14 +775,16 @@ it("F1 a search that runs out says that it could not show the fix, whatever the 
     [1, 1],
     [4, 2],
     [4, 1_000_000],
+    [14, 2],
   ] as const)
     expect(Result.isSuccess(chain(steps, count)), steps + " steps, max " + count).toBe(true);
   for (const count of [2, 1_000_000]) {
-    const long = chain(14, count);
+    const long = chain(30, count);
     expect(Result.isFailure(long) && long.failure.explanation, String(count)).toBe(notShown);
   }
   // Each level of this one says its notice five times for each that it hears, so one word makes thousands. The limit must count
-  // those, or giving up takes minutes. A long job must not cost more than a wide one.
+  // those, or giving up takes minutes. Each of them fills every cap again, so the search does not put that word off. A long job
+  // must not cost more than a wide one.
   const levels = 5;
   const loud = Array.from({ length: levels + 1 }, (_, i) =>
     [
@@ -795,8 +795,8 @@ it("F1 a search that runs out says that it could not show the fix, whatever the 
     ].join("\n"),
   );
   for (const [name, big] of [
-    ["loud", chain(14, 2, loud)],
-    ["long", chain(200, 2)],
+    ["loud", chain(30, 2, loud)],
+    ["long", chain(100, 2)],
   ] as const)
     expect(Result.isFailure(big) && big.failure.explanation, name).toBe(notShown);
 }, 60_000);

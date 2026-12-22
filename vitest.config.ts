@@ -1,7 +1,6 @@
 // The root's Vitest config. Each workspace package runs its own tests with its own config (its `test` script, turbo's
 // `test` task); the root lists them as projects, so `vitest run <path>` from here runs any test with its package's
-// settings. Today's frozen version has its own workspace and Vitest config (`frozen/`, 3519), and this one never reads
-// it.
+// settings.
 import { configDefaults, defineConfig } from "vitest/config";
 
 import { base } from "./kalfa/quality/src/vitest/index.ts";
@@ -19,11 +18,11 @@ const {
 export default defineConfig({
   test: {
     ...shared,
-    // `fixtures/` holds toy repos whose tests are their subject, not this repo's tests. `frozen/` is its own workspace.
+    // `fixtures/` holds toy repos whose tests are their subject, not this repo's tests.
     // `.claude/skills` links to `.agents/skills`.
-    exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", "frozen/**", ".claude/**"],
+    exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", ".claude/**"],
     projects: [
-      "{kalfa,fabrika/packages,fabrika/programs,fabrika/apps}/*/vitest.config.ts",
+      "kalfa/*/vitest.config.ts",
       "fabrikalfa/*/vitest.config.ts",
       ".kalfa/packs/*/vitest.config.ts",
       "{.github/ci,scripts}/vitest.config.ts",

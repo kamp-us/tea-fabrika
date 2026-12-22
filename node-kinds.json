@@ -1,13 +1,5 @@
 {
   "entryExportConventions": {
-    "alchemy-durable-object-export": {
-      "files": "src/brain.ts",
-      "exports": ["RecordPart", "Connection", "Process", "IsolateTail"]
-    },
-    "alchemy-durable-object-test-entry": {
-      "files": "e2e/chaos-revoke.worker.test-support.ts",
-      "exports": ["Project"]
-    },
     "workerd-binds-ledger-law-objects-by-export-name": {
       "files": "src/cloudflare/ledger-worker.test-support.ts",
       "exports": [
@@ -28,6 +20,10 @@
     "vitest-aliases-cloudflare-workers-to-this-stand-in": {
       "files": "{src/cloudflare/workers,src/workers}.test-support.ts",
       "exports": ["DurableObject"]
+    },
+    "vitest-calls-this-global-setup-by-export-name": {
+      "files": "src/InstalledFolder.test-support.ts",
+      "exports": ["setup"]
     }
   },
   "testSupportFilePatterns": {

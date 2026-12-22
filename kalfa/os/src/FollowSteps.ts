@@ -40,6 +40,7 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
       name: start.process,
       program,
       version: start.version!,
+      held: start.process.startsWith("rooms/"),
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
     undefined,
@@ -53,17 +54,13 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
   } satisfies Details;
 });
 
-// Join the decision, exact inbox entry and original sender before considering a
-// delivery taken. A colliding local id can land under a different entry id.
-const receipts = Effect.fnUntraced(function* (
-  details: Details,
+/** Join each decision, exact inbox entry and original sender. This needs no program. */
+export const deliveries = Effect.fnUntraced(function* (
+  { start, inbox }: Pick<Source, "start" | "inbox">,
   boundary: Pick<Boundary, "project" | "place">,
 ) {
-  const { source, view, taken } = details;
-  const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
-  const declaration = Program.binding(program).declaration;
-  for (const [key, { row, mail, decision }] of inbox) {
+  for (const { row, mail, decision } of inbox.values()) {
     const record = evidence(
       {
         get: (stream, id) =>
@@ -82,6 +79,20 @@ const receipts = Effect.fnUntraced(function* (
       !Equal.equals(record.message, mail.message)
     )
       return yield* unavailable();
+  }
+});
+
+// Consider a delivery taken only after its records agree. A colliding local id
+// can land under a different entry id.
+const receipts = Effect.fnUntraced(function* (
+  details: Details,
+  boundary: Pick<Boundary, "project" | "place">,
+) {
+  const { source, view, taken } = details;
+  const { start, program, inbox } = source;
+  const declaration = Program.binding(program).declaration;
+  yield* deliveries(source, boundary);
+  for (const [key, { row, mail }] of inbox) {
     const input = view.inputs.find((i) => EntryId.make(i.input.id) === row.id);
     if (!input) continue;
     if (
@@ -101,6 +112,16 @@ const receipts = Effect.fnUntraced(function* (
     )
       taken.set(key, input);
   }
+});
+
+export const observations = Effect.fnUntraced(function* (
+  source: Source,
+  boundary: Pick<Boundary, "project" | "place">,
+  mode: true | "history",
+) {
+  const details = yield* see(source, mode);
+  if (details) yield* receipts(details, boundary);
+  return details;
 });
 
 function matched(action: Action, destination: Details, owner: Id) {
@@ -250,14 +271,13 @@ export const project = Effect.fnUntraced(function* (
       version: start.version!,
       ...(point.owner ? { owner: point.owner } : {}),
     };
-    const details = yield* see(source, mode);
+    const details = yield* observations(source, boundary, mode);
     if (!details) {
       steps.push({ ...base, worked: false, activity: "starting", outputs: {} });
       finished = false;
       continue;
     }
     all.set(id, details);
-    yield* receipts(details, boundary);
     const { view } = details;
     const first = Array.from(details.taken.values()).sort((a, b) => a.position - b.position)[0];
     if (first && from && first.revision > from.journal)
@@ -274,7 +294,7 @@ export const project = Effect.fnUntraced(function* (
     const busy =
       view.handoff ||
       Array.from(details.taken.values()).some(({ input }) => view.busy.has(input.id));
-    const activity = ending ? "ended" : busy ? "working" : "idle";
+    const activity = ending ? "ended" : busy || view.exited ? "working" : "idle";
     steps.push({
       ...base,
       outputs: view.outputs,
@@ -283,7 +303,7 @@ export const project = Effect.fnUntraced(function* (
       ...(latest ? { latest } : {}),
       ...(ending ? { ending } : {}),
     });
-    if (!view.exited) finished = false;
+    if (!view.exited || !ending) finished = false;
     if (!from) continue;
     for (const { position, revision, turn, index, event } of view.events) {
       const exit =

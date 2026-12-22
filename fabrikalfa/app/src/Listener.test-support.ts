@@ -1,6 +1,7 @@
 // What the listener provider's laws share: the generators the plan names ((s) subjects, (e) read errors, (b) subjects codehost refuses,
 // (d) defects), a local code host on memory repositories and `node:sqlite` with ways to change what it holds, and a host whose reads a
 // law counts, delays and fails.
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
 import {
@@ -25,17 +26,35 @@ import { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
 import { Path } from "@kalfa/git/Tree";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { Arbitrary, Cause, Context, Effect, Layer, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Cause, Context, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
+
+import { answerBytes } from "./Listener.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 4019;
+
+/** The largest answer a watch gets, in bytes of its JSON, as the setting says it. */
+export const LARGEST = Option.getOrThrow(answerBytes.default);
 
 /** One of the choices. */
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))).pipe(
     Arbitrary.map((n) => choices[n % choices.length]!),
   );
+
+/** A JSON text of a value in which every object's keys come in one order, written out by hand: no function of the app's is asked. */
+export const canonical = (value: Schema.Json): string => {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join() + "]";
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const fields = Object.entries<Schema.Json>(value)
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, one]) => JSON.stringify(key) + ":" + canonical(one));
+  return "{" + fields.join() + "}";
+};
+
+/** The hash of a text, in hex. */
+export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 // ---- (e) read errors, (d) defects, (b) refused subjects
 

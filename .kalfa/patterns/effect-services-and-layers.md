@@ -1,9 +1,11 @@
 ---
-where: "fabrika/"
+where: "Effect services and the hosts that compose them"
 when: "Adding a service or its Layer, deciding which file a Layer or adapter goes in, or giving an object class its runtime"
 ---
 
 # A service file holds its contract; each Layer is a sibling file, composed once at the edge
+
+[GitHub's service contract sits apart from GitHubLive, which hosts choose at composition time](../../kalfa/github/src/GitHub.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart LR
@@ -150,10 +152,10 @@ Rules:
 
 ## Where it applies
 
-Every service and every runtime in `fabrika/`. Stops at tea: a program's state lives in its tea machine;
+Use the service and layer split when a caller chooses between implementations. Stops at tea: a program's state lives in its tea machine;
 a service is what the host gives that machine.
 
-## Services awaiting their slice
+## Services in the retired tree
 
 `Ledger` (ticket 702, slice 1), `Referee` and `LedgerTransaction` (ticket 723, slice 3) are
 converted alongside ClientManager (ticket 731) so far. The rest still carry static members, and

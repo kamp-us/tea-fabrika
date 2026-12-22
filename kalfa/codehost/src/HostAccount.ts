@@ -3,7 +3,8 @@
  *
  * **Details**
  *
- * Two accounts are the same when their ids are. The name is only shown, since a login can be renamed and the id cannot.
+ * Two accounts are the same when their ids are. The name is only shown, since a login can be renamed and the id cannot. An account whose
+ * host did not say whether it is a person or a bot has no `kind`, and nothing guesses one.
  */
 import { Equal, Hash, Schema } from "effect";
 
@@ -19,13 +20,22 @@ export const AccountId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
 export type AccountId = typeof AccountId.Type;
 
 /**
- * A name the host knows. Two are the same when their ids are; `name` is only shown.
+ * Schema for whether the host says an account is a person or a bot.
+ *
+ * @category models
+ */
+export const AccountKind = Schema.Literals(["person", "bot"]);
+
+export type AccountKind = typeof AccountKind.Type;
+
+/**
+ * A name the host knows. Two are the same when their ids are; `name` is only shown. `kind` is absent when the host did not say it.
  *
  * @category models
  */
 export class HostAccount extends Schema.Class<HostAccount, { readonly brand: unique symbol }>(
   "@kalfa/codehost/HostAccount",
-)({ id: AccountId, name: Schema.String }) {
+)({ id: AccountId, name: Schema.String, kind: Schema.optionalKey(AccountKind) }) {
   [Equal.symbol](that: Equal.Equal): boolean {
     return Schema.is(HostAccount)(that) && that.id === this.id;
   }

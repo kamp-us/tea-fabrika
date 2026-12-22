@@ -85,6 +85,14 @@ export * as Issue from "./Issue.ts";
 export * as Read from "./Read.ts";
 
 /**
+ * The host's rule for one target branch, and the one judge of whether a commit may land under it.
+ *
+ * @category models
+ */
+export * as RefRule from "./RefRule.ts";
+export * as RefRuleSettings from "./RefRuleSettings.ts";
+
+/**
  * The name a host knows a repository by.
  *
  * @category models

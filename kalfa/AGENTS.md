@@ -11,7 +11,7 @@ a new context.
 
 - **Depend on a protocol, not a Layer.** A kalfa package imports another's service tags and types,
   never its Layers.
-- **Join Layers at the top.** The `kalfa` command and libfabrika provide the Layers. A package that
+- **Join Layers at the top.** The `kalfa` command and hosts such as `fabrikalfa/app` provide the Layers. A package that
   builds another's Layer inside itself hides the choice from them.
 - **An adapter is an entry point of the package whose interface it implements,** named for what it
   adapts to, such as `@kalfa/ledger/cloudflare` ([1715](../.kalfa/decisions/1715-each-adapter-is-an-entry-point.md)).
@@ -31,6 +31,7 @@ a new context.
   Permissions (`@kalfa/permissions`) imports the Ledger's error classes and nothing else of it ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)), so it ranks above the Ledger;
   its `/memory` entry point imports no kalfa package.
   Program (`@kalfa/program`) imports no kalfa package in this slice and ranks lowest, beside Source control.
+  Design (`@kalfa/design`) imports no other kalfa package.
   Identity (`@kalfa/identity`) imports the Ledger's error classes and nothing else of it ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)), so it ranks above the Ledger, beside Permissions;
   its `/memory` and `/test` entry points import no kalfa package directly, though `/test` reaches the Ledger's error classes through the core,
   and its `/ledger` entry point imports the Ledger's root by name, which ranks it above the Ledger too.

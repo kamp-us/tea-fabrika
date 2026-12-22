@@ -11,6 +11,10 @@
  * up: it reads each seat by id when possible. Otherwise it lists what changed since the oldest running build was seated, starts each running build the host does not have, and keeps each ending it
  * missed. If the changes stream or catch-up fails, it runs the whole pass again on a capped, jittered wait.
  *
+ * A second fiber runs the round CI owes. When a round fails, whoever ran it, its caller has the error, and this fiber runs one more round a second later,
+ * again on that wait until it works, so a waiting build never needs another call to start. However many failed, one round is owed. A refusal owes none.
+ * A save of an ending that got no answer owes one too: the ending may be on record, with its slot free. That round reads the Ledger and sends no ending.
+ *
  * A watch and the endings ride one stream of folds made fresh for each reader: the fold now, then the Ledger's `wait` until the stream grows, a read of
  * only what is new, and the fold moved on by it. Neither retries: a failure ends the stream, and a caller retries with a `Schedule`.
  */
@@ -36,6 +40,7 @@ import {
   Match,
   Option,
   Predicate,
+  Queue,
   Redacted,
   Result,
   Schedule,
@@ -65,6 +70,7 @@ import {
   CiRefused,
   CiUnavailable,
   HostError,
+  NoBranch,
   NoSuchCommit,
   NoSuchBuild,
   NothingCounts,
@@ -83,7 +89,7 @@ import {
 } from "./Fact.ts";
 import { Read } from "./Read.ts";
 import type * as Settings from "./Settings.ts";
-import { isEnding, Slots, type Start } from "./Slots.ts";
+import { isEnding, Slots, Start } from "./Slots.ts";
 
 /**
  * CI for one repository.
@@ -99,7 +105,13 @@ export class CI extends Context.Service<
       id: RequestId,
     ) => Effect.Effect<
       BuildId,
-      UnknownClass | UnknownJob | NothingCounts | NoSuchCommit | CiRefused | CiUnavailable
+      | UnknownClass
+      | UnknownJob
+      | NothingCounts
+      | NoSuchCommit
+      | NoBranch
+      | CiRefused
+      | CiUnavailable
     >;
     /** Answers a read from the facts CI keeps now. */
     readonly get: <A, E>(read: Read<A, E>) => Effect.Effect<A, E | CiUnavailable>;
@@ -228,6 +240,13 @@ export const layer = (
         Effect.andThen(openReads),
       );
 
+      // CI owes at most one round, however many failed.
+      const owed = yield* Queue.sliding<void>(1);
+      const owing = <A, R>(self: Effect.Effect<A, CiRefused | CiUnavailable, R>) =>
+        Effect.tapErrorTag(self, "CiUnavailable", () => Queue.offer(owed, undefined));
+      // The builds whose last save of a seat failed: the Ledger may hold the seat all the same. A build leaves once its seat is seen on record.
+      const unconfirmed = new Set<BuildId>();
+
       const apply = (folded: Folded, fact: Fact, at: number): Result.Result<Folded, unknown> =>
         Result.map(folded.slots.apply(fact), (applied) => ({
           ...folded,
@@ -345,23 +364,50 @@ export const layer = (
           if (Option.exists(build, (each) => Predicate.isTagged(each, "Running"))) {
             if (!host.lookup) return yield* start(work);
             yield* reconcile(work, notification);
-            yield* rounds();
+            // A failed round is owed, or refused and not tried again, so it does not retry this seat.
+            return yield* rounds().pipe(Effect.catch(warnRound));
           }
+
+          // The build is over on record, perhaps by a save whose answer was lost: its slot still waits for a round.
+          yield* Queue.offer(owed, undefined);
         }).pipe(Effect.retry(retrySchedule), Effect.delay("1 second"));
 
       const startSeated = (work: Start) =>
         start(work).pipe(
-          Effect.tapError(() => recoverStart(work).pipe(Effect.forkIn(scope))),
+          // A build that was over before this start sends no change again, so its seat is read once.
+          Effect.andThen(host.lookup ? host.lookup(work) : Effect.succeedNone),
           Effect.mapError(unavailableHost),
+          Effect.flatMap(
+            Option.match({ onNone: () => Effect.void, onSome: (now) => keepSeat(work, now) }),
+          ),
+          Effect.tapError(() => recoverStart(work).pipe(Effect.forkIn(scope))),
         );
 
-      // Seating rounds: read, fold, seat one, start it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row.
-      const rounds = (beforeStart: Effect.Effect<void> = Effect.void) =>
+      // A start beside its round, so one the host never answers holds up no round and ends with no caller. It owes a round in turn, failed or not:
+      // the host may say the build is already over, which frees its slot, and that ending can be on record though its save failed. That round begins only
+      // builds not begun before, so owed rounds come to an end while the host is down.
+      const beginBeside = (work: Start) =>
+        startSeated(work).pipe(
+          Effect.ignore,
+          Effect.andThen(Queue.offer(owed, undefined)),
+          Effect.forkIn(scope),
+        );
+
+      // Seating rounds: read, fold, seat one, begin it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row. A seat
+      // that is on record though its save failed is begun here too, unless its build is over.
+      const seatAll = (begin: (work: Start) => Effect.Effect<unknown, CiRefused | CiUnavailable>) =>
         Effect.gen(function* () {
           let conflicts = 0;
 
           while (true) {
             const folded = yield* fold;
+
+            for (const seated of folded.seats.values()) {
+              if (unconfirmed.delete(seated.work.build) && runningSeats(folded).includes(seated)) {
+                yield* beginBeside(seated.work);
+              }
+            }
+
             const next = folded.slots.seat();
 
             if (Option.isNone(next)) {
@@ -383,18 +429,25 @@ export const layer = (
                 continue;
               }
 
+              if (Predicate.isTagged(error, "CiUnavailable")) {
+                unconfirmed.add(next.value.build);
+              }
+
               return yield* error;
             }
 
             conflicts = 0;
+            unconfirmed.delete(next.value.build);
             const applied = Result.getOrThrow(folded.slots.apply(next.value));
 
             for (const work of applied.work) {
-              yield* beforeStart;
-              yield* startSeated(work);
+              yield* begin(work);
             }
           }
         });
+
+      const rounds = (beforeStart: Effect.Effect<void> = Effect.void) =>
+        seatAll((work) => Effect.andThen(beforeStart, startSeated(work))).pipe(owing);
 
       const resolve = (
         ask: BuildRequest,
@@ -461,11 +514,31 @@ export const layer = (
               Effect.catchTag("NoSuchBuild", Effect.die),
             );
 
-            if (!(yield* holds(ask.commit).pipe(Effect.mapError(unavailableHost)))) {
+            // A host that has this build already accepted it before: only CI's own record of it was lost.
+            const work = new Start({
+              build,
+              commit: ask.commit,
+              jobs: Arr.map(jobs, ({ name }) => name),
+            });
+            const held = yield* holds(ask.commit).pipe(
+              Effect.catchTag("NoBranch", (none) =>
+                Effect.filterOrFail(
+                  host.lookup?.(work) ?? Effect.succeedNone,
+                  Option.isSome,
+                  () => none,
+                ),
+              ),
+              Effect.catchTag("HostError", (error) => Effect.fail(unavailableHost(error))),
+            );
+
+            if (!held) {
               return yield* new NoSuchCommit({ commit: ask.commit });
             }
 
-            yield* append(toEntry(requested)).pipe(Effect.catchTag("RevisionConflict", Effect.die));
+            yield* append(toEntry(requested)).pipe(
+              Effect.catchTag("RevisionConflict", Effect.die),
+              owing,
+            );
             yield* rounds();
             yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
 
@@ -544,9 +617,11 @@ export const layer = (
                   Effect.andThen(send.pipe(Effect.timeoutOption(endingResendDeadline))),
                   Effect.map(Option.isSome),
                   Effect.catch(() => Effect.succeed(false)),
+                  Effect.tap((kept) => (kept ? Effect.void : Queue.offer(owed, undefined))),
                 )
               : Effect.fail(error),
           ),
+          owing,
         );
       };
 
@@ -570,6 +645,17 @@ export const layer = (
           return yield* write(fact);
         });
 
+      // Keeps what the host says of one seat, once it names that seat's build and says it is over.
+      const keepSeat = (
+        work: Start,
+        now: HostBuild,
+      ): Effect.Effect<void, CiUnavailable | CiRefused> =>
+        now.build !== work.build
+          ? Effect.fail(unavailableHost(new HostError()))
+          : isHostEnding(now)
+            ? Effect.asVoid(keep(now, keepEnding))
+            : Effect.void;
+
       // Live notifications are hints. A contradictory or unreadable seat cannot authorize
       // a new start. The retry reads the seat again independently of the stream.
       function reconcile(
@@ -583,9 +669,9 @@ export const layer = (
             return yield* start(work).pipe(Effect.mapError(unavailableHost));
           }
           const change = result.value;
-          if (change.build !== work.build || (notification && !Equal.equals(change, notification)))
+          if (notification && !Equal.equals(change, notification))
             return yield* unavailableHost(new HostError());
-          if (isHostEnding(change)) yield* keep(change, keepEnding);
+          yield* keepSeat(work, change);
         });
       }
       const retrySeat = (work: Start, notification?: HostEnded | HostCanceled) =>
@@ -660,7 +746,7 @@ export const layer = (
                 const seat = runningSeats(folded).find(({ work }) => work.build === change.build);
                 if (seat)
                   yield* reconcile(seat.work, change).pipe(
-                    Effect.andThen(rounds()),
+                    Effect.andThen(rounds().pipe(Effect.catch(warnRound))),
                     Effect.catch(() => retrySeat(seat.work, change)),
                   );
               })
@@ -694,6 +780,20 @@ export const layer = (
           ),
         ),
         Effect.retry(retrySchedule),
+        Effect.forkScoped,
+      );
+
+      // The owed round: a second after a round failed, whoever ran it, and again on the retry's wait until it works or the Ledger refuses.
+      yield* Queue.take(owed).pipe(
+        Effect.andThen(
+          seatAll(beginBeside).pipe(
+            Effect.tapError(warnRound),
+            Effect.retry({ schedule: retrySchedule, while: Predicate.isTagged("CiUnavailable") }),
+            Effect.delay("1 second"),
+            Effect.ignore,
+          ),
+        ),
+        Effect.forever,
         Effect.forkScoped,
       );
       yield* Deferred.await(readsReady);

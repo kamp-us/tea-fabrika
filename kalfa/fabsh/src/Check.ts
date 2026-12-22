@@ -1,4 +1,4 @@
-import { Program } from "@kalfa/program";
+import type { Program } from "@kalfa/program";
 import { Result, Schema, SchemaAST } from "effect";
 
 import {
@@ -12,7 +12,9 @@ import {
   type Field,
 } from "./internal/fields.ts";
 import { fault, locate } from "./internal/location.ts";
+import { argsOf, described, sizeOf } from "./internal/programs.ts";
 import { read, submittedStart } from "./internal/read.ts";
+import { type Purse, spend, uncounted } from "./internal/work.ts";
 import {
   Line,
   ProgramWord,
@@ -27,6 +29,7 @@ import {
   type Text,
   type UnnamedStart,
 } from "./Syntax.ts";
+import type { Traced } from "./Uses.ts";
 
 export interface Selected {
   readonly declaration: Program.Declaration;
@@ -34,6 +37,8 @@ export interface Selected {
   readonly source?: NonNullable<ProgramSelection["source"]>;
   /** A permitted location to include in refusals about this selection. */
   readonly origin?: Range;
+  /** A nested script's uses, filled by its host. A leaf's come from its needs. */
+  readonly uses?: ReadonlyArray<Traced>;
 }
 
 export interface Choices {
@@ -45,6 +50,7 @@ export interface Choices {
 
 const isReference = ProgramWord.isAnyOf(["reference"]);
 const isStep = Value.isAnyOf(["step"]);
+const hasReference = Value.isAnyOf(["reference"]);
 const isWord = Value.isAnyOf(["word"]);
 
 const Checked = Schema.TaggedUnion({
@@ -77,7 +83,7 @@ function select(
         name.range,
       ),
     );
-  const inspected = Program.inspect(selected.declaration);
+  const inspected = described(selected.declaration);
   if (
     Result.isFailure(inspected) ||
     (program && inspected.success.name !== name.text) ||
@@ -127,7 +133,12 @@ interface StartCall extends Call {
   readonly bindings: Step["bindings"];
 }
 
-function startCall(start: UnnamedStart, choices: Choices): Answer<StartCall> {
+// One start takes about as long as reading this many lines.
+const STARTED = 20;
+// Freezing a start's values goes down into each step inside another. So a step costs more the deeper it sits, and a script is
+// refused for its size long before that way down gets too long.
+const NESTED = 20;
+function startCall(start: UnnamedStart, choices: Choices, work: Purse): Answer<StartCall> {
   const { program } = start;
   if (isReference(program)) {
     return Result.fail(
@@ -143,11 +154,13 @@ function startCall(start: UnnamedStart, choices: Choices): Answer<StartCall> {
   const bindings = bindingsOf(start.bindings ?? []);
   if (Result.isFailure(bindings)) return Result.fail(bindings.failure);
   const selected = found.success;
-  const fields = selected.declaration.args;
+  const { fields, schema } = argsOf(selected.declaration);
+  // Checking a start reads each argument of its program, given or not.
+  spend(work, STARTED + 2 * fields.size);
   return Result.succeed({
     args: start.args,
-    fields: new Map(Object.entries(fields)),
-    payload: Schema.Struct(fields),
+    fields,
+    payload: schema,
     subject: program,
     range: start.range,
     selected,
@@ -219,6 +232,7 @@ const step = (call: StartCall, args: Payload): Step => ({
 function argumentsFor(
   root: Call,
   choices: Choices,
+  work: Purse,
   substitutions?: Payload | typeof unresolved,
 ): Answer<Payload> {
   // A child becomes a candidate only after its own declarations and fields pass.
@@ -260,22 +274,23 @@ function argumentsFor(
         ),
       );
     }
+    spend(work, 10 + sizeOf(field) + NESTED * parents.length);
     const shapes = shapesOf(field);
     if (isStep(value)) {
       if (!shapes.has("step")) return Result.fail(withOrigin(badValue(value), call.selected));
-      const child = startCall(value.start, choices);
+      const child = startCall(value.start, choices, work);
       if (Result.isFailure(child)) return Result.fail(child.failure);
       parents.push(current);
       current = frame(child.success, { field, arg: argument, child: child.success });
       continue;
     }
-    if (substitutions === unresolved && Value.guards.reference(value)) {
+    if (substitutions === unresolved && hasReference(value)) {
       values.set(name.text, unresolved);
       continue;
     }
     let candidates =
       substitutions !== unresolved &&
-      Value.guards.reference(value) &&
+      hasReference(value) &&
       substitutions &&
       Object.hasOwn(substitutions, value.text)
         ? [substitutions[value.text]]
@@ -293,9 +308,9 @@ function argumentsFor(
 }
 
 /** Inspect each literal and required field, including in nested calls with unresolved arguments. */
-export function inspectCall(start: UnnamedStart, choices: Choices): Answer<void> {
-  return Result.flatMap(startCall(start, choices), (call) =>
-    Result.map(argumentsFor(call, choices, unresolved), () => undefined),
+export function inspectCall(start: UnnamedStart, choices: Choices, work: Purse): Answer<void> {
+  return Result.flatMap(startCall(start, choices, work), (call) =>
+    Result.map(argumentsFor(call, choices, work, unresolved), () => undefined),
   );
 }
 
@@ -303,9 +318,10 @@ export function checkCall(
   start: UnnamedStart,
   choices: Choices,
   substitutions?: Payload,
+  work: Purse = uncounted(),
 ): Answer<Step> {
-  return Result.flatMap(startCall(start, choices), (call) =>
-    Result.map(argumentsFor(call, choices, substitutions), (args) => step(call, args)),
+  return Result.flatMap(startCall(start, choices, work), (call) =>
+    Result.map(argumentsFor(call, choices, work, substitutions), (args) => step(call, args)),
   );
 }
 
@@ -349,6 +365,7 @@ function checkInput(
         payload,
       },
       choices,
+      uncounted(),
     ),
     (payload): Checked => ({
       _tag: "input",

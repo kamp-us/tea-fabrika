@@ -1,11 +1,13 @@
 import {
   type checkPaths,
+  type Fault,
   isName,
   LineHost,
   openPrompt,
   type Range,
   type Reply,
   Step,
+  usesOf,
 } from "@kalfa/fabsh";
 import {
   PauseRequest,
@@ -19,11 +21,13 @@ import { Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
 import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
+import type { scriptStart } from "./Script.ts";
 import { promptStarts, type ReadStarts } from "./ScriptStarts.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
@@ -41,7 +45,7 @@ type Contract = Described & { readonly version: string };
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -105,9 +109,14 @@ export type Request = typeof Request.Type;
 const Routed = Schema.Struct({
   call: Schema.Struct({ send: ProcessLedger.Addressed.fields.send, checked: Request }),
 });
-const refuse = (code: string, range: Range): Reply => ({
+const faultOf = (
+  code: string,
+  range: Range,
+  explanation = "The computer cannot accept this line.",
+): Fault => ({ code, range, related: [], explanation });
+const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
-  fault: { code, range, related: [], explanation: "The computer cannot accept this line." },
+  fault: faultOf(...fault),
 });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
@@ -122,6 +131,7 @@ const encode = Effect.fnUntraced(function* (
   return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value);
 });
 type Programs = ReturnType<typeof selection>["programs"];
+type StartedScript = NonNullable<ReturnType<typeof scriptStart>>;
 const start = Effect.fnUntraced(function* (
   value: Step,
   programs: Programs,
@@ -135,6 +145,7 @@ const start = Effect.fnUntraced(function* (
   }
   return { ...value, args };
 });
+type Node = NonNullable<Parameters<LineHost["Service"]["prepare"]>[1]>;
 type Edge = Extract<Parameters<LineHost["Service"]["prepare"]>[1], { _tag: "edge" }>;
 type Endpoints = ReadonlyMap<string, Binding>;
 const from = (source: Edge["from"], actors: Endpoints) => ({
@@ -172,6 +183,38 @@ const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json =
     : {}),
 });
 
+/**
+ * The processes a typed `with` names, each by the id that holds the name now, as `endpoints` for admission to check. The roles and
+ * what they need are checked as a script's own `with` is. Only a script's launch keeps the services it was given.
+ */
+const bound = Effect.fnUntraced(function* <E, R>(
+  node: Node,
+  programs: Programs,
+  scripts: ReadonlyMap<string, StartedScript>,
+  endpoints: Map<string, Binding>,
+  lookup: (name: string) => Effect.Effect<Binding | undefined, E, R>,
+) {
+  const line = node._tag === "summon" ? node.start : node;
+  if (!("program" in line) || !line.bindings?.length) return;
+  const no = (code: string, range: Range) => Effect.fail(faultOf(code, range));
+  const { source, ...selected } = programs.get(line.program.text)!;
+  const open = scripts.get(source.registration)?.contract.uses;
+  if (!open) return yield* no("unsupported", line.range);
+  for (const { value } of line.bindings) {
+    const binding = yield* lookup(value.text);
+    if (!binding) return yield* no("unknown-actor", value.range);
+    endpoints.set(value.text, binding);
+  }
+  const { registration } = source;
+  yield* Effect.fromResult(
+    usesOf(endpoints, [{ start: line, selected: { ...selected, registration, uses: open } }]),
+  );
+  return line.bindings.map(({ field, value }) => ({
+    role: field.text,
+    to: endpoints.get(value.text)!.to,
+  }));
+});
+
 const Control = Schema.TaggedStruct("control", {
   ask: PauseRequest,
   source: Schema.String,
@@ -179,6 +222,7 @@ const Control = Schema.TaggedStruct("control", {
   range: Work.fields.range,
 });
 interface Admission {
+  readonly limit: number | undefined;
   readonly personal?:
     | ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"]
     | undefined;
@@ -245,6 +289,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
       const { membership, change, page } = posts;
+      const unread = posts.unread?.(pin);
       return {
         pin,
         read: check(posts.read(pin.room)),
@@ -272,6 +317,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         ...(membership && change && page
           ? {
               membership: (read: Read) => check(membership(read)),
+              ...(unread
+                ? { unread: (...args: Parameters<typeof unread>) => check(unread(...args)) }
+                : {}),
               change: (input: Parameters<typeof change>[0]) => check(change(input)),
               page: (input: Parameters<typeof page>[0]) => check(page(input)),
             }
@@ -350,16 +398,29 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                     related: [],
                   },
                 }
-              : refuse(cause.reason, { start: 0, end: 0 }),
+              : refuse(cause.reason, { start: 0, end: 0 }, cause.explanation),
           ),
         ),
       );
     const personal = admission.personal?.();
     const uncertain = new Set<Program.DeliveryId>();
     const waiting = new Map<Program.DeliveryId, Work>();
+    /** The refusal of a value over the limit. A sender whose use of the room was refused hears that, and not the size. */
+    const heavy = Effect.fnUntraced(function* (value: Schema.Json, range: Range) {
+      const large = oversize(value, admission.limit);
+      if (large === undefined) return;
+      const use = yield* Effect.result(
+        Effect.flatMap(Effect.fromResult(opened), ({ read }) => tree.check(read.room, "use")),
+      );
+      return Result.isFailure(use) && use.failure.reason !== "unavailable"
+        ? trouble(use.failure, range)
+        : refuse("too-large", range, large);
+    });
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
+        const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
+        if (large) return large;
         if (
           personal &&
           node &&
@@ -442,6 +503,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
         const choices = new Map<string, Schema.JsonObject>();
+        const scripts = new Map<string, StartedScript>();
         if (shared) {
           for (const { source, declaration, program } of programs.values()) {
             const found = admission.rooms!.matches(
@@ -454,6 +516,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             if (found.script) {
               yield* found.script.fresh;
               choices.set(source.registration, found.script.choice);
+              scripts.set(source.registration, found.script);
             }
           }
         }
@@ -471,9 +534,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           message = { _tag: call.input, data };
         } else {
           if (call._tag === "start" || call._tag === "summon") {
+            const started = yield* start(call.start, programs);
+            const bindings = yield* bound(node, programs, scripts, endpoints, lookup);
+            // The room asks the same check again before it starts the job. A line it would refuse is answered here.
+            const script = scripts.get(programs.get(call.start.program.name)!.source.registration);
+            const lent = bindings?.map(({ role, to }) => ({ ...to, role })) ?? [];
+            if (script) yield* Effect.fromResult(script.check(call.start.args, lent));
             message = {
               ...call,
-              start: yield* start(call.start, programs),
+              start: bindings ? Object.assign({}, started, { bindings }) : started,
               selections: selections.map(({ source }) => {
                 const choice = choices.get(source.registration);
                 return choice ? { ...source, choice } : source;
@@ -491,6 +560,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (!shared && options.route)
             to = yield* options.route(read.room, node._tag === "summon" ? "root" : "flow");
         }
+        const over = yield* heavy(message, node.range);
+        if (over) return over;
         const work = yield* Schema.decodeUnknownEffect(
           Work,
           strict,
@@ -562,6 +633,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) =>
+      Effect.gen(function* () {
+        if (!posts?.exportRoom || !pinned) return yield* new SendFailed({ reason: "unavailable" });
+        if (pinned._tag === "Failure") return yield* pinned.failure;
+        yield* admission.open;
+        return yield* posts.exportRoom(pinned.success, { format, includeMine });
+      }).pipe(Effect.provideContext(proof));
     const service = LineHost.of({
       prepare,
       post,
@@ -614,12 +692,30 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         );
       },
     });
-    return { ...service, display };
+    return { ...service, display, exportHistory, canExport: !!posts?.exportRoom };
   });
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const service = yield* host(path);
     const prompt = yield* openPrompt(entry).pipe(Effect.provideService(LineHost, service));
-    return { ...prompt, display: service.display };
+    let active = true;
+    let current = 0;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        active = false;
+      }),
+    );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) => {
+      let used = false;
+      return Effect.gen(function* () {
+        if (!active || used) return yield* new SendFailed({ reason: "denied" });
+        used = true;
+        const attempt = ++current;
+        const file = yield* service.exportHistory(format, includeMine);
+        if (!active || attempt !== current) return yield* new SendFailed({ reason: "denied" });
+        return file;
+      });
+    };
+    return { ...prompt, display: service.display, exportHistory, canExport: service.canExport };
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>

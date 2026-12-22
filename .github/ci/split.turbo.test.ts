@@ -1,26 +1,31 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
 import { split } from "./split.ts";
 
-// Today's CI, serving both versions. Covers split.ts on the real repo (ticket 3552, law W1): the plan job's input is
-// turbo's own dry run, which no made-up graph can stand in for. The law runs turbo's dry run, which reads the workspace
-// and starts no task. The files outside this package that decide its result are this package's turbo.json inputs.
+// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2): the plan job's input is turbo's own dry
+// run, which no made-up graph can stand in for. Each law runs turbo's dry run, which reads the workspace and starts no
+// task. The files outside this package that decide their results are this package's turbo.json inputs.
 
 const repo = join(import.meta.dirname, "..", "..");
 
-/** Turbo's dry run as JSON for these arguments, from the repo root. */
+/**
+ * Turbo's dry run as JSON for these arguments, from the repo root, with `env` over this process's own. It asks only the
+ * local cache: no law here reads a task's cache status, and asking the remote one took most of their time.
+ */
 const dry = (
   args: readonly string[],
+  env: Readonly<Record<string, string>> = {},
 ): { tasks: { taskId: string; command: string; hash: string }[] } =>
   JSON.parse(
-    execFileSync("pnpm", ["exec", "turbo", "run", ...args, "--dry=json"], {
+    execFileSync("pnpm", ["exec", "turbo", "run", ...args, "--cache=local:r", "--dry=json"], {
       cwd: repo,
       encoding: "utf8",
       maxBuffer: 1 << 28,
-      env: { ...process.env, TURBO_TELEMETRY_DISABLED: "1" },
+      env: { ...process.env, TURBO_TELEMETRY_DISABLED: "1", ...env },
     }),
   );
 
@@ -41,6 +46,59 @@ it("W1: on the real repo, split over `turbo run test --dry=json` covers every sc
 
     for (const job of result.jobs) {
       expect(job.tasks, `job ${job.job} holds one unit of one task`).toHaveLength(1);
+    }
+  }
+});
+
+it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a pull request alone, and only the fast-times label plans tasks the change does not reach", () => {
+  // Plant: drop $INTEGRATION from either command; or give it to every event; or to `merge_group`; or drop `--affected`
+  // from the unlabeled command; or give it to the labeled one; or add a third planning command that
+  // gives `merge_group` the task by name, as an `elif` of its own or as a line that overwrites dry.json before split.ts.
+  const workflow = readFileSync(join(repo, ".github", "workflows", "check.yaml"), "utf8");
+  const [, labeled = "", other = ""] =
+    /"\$FORCED" = true \]; then\s+pnpm exec turbo run (.+) --dry=json[^]*?\selse\s+pnpm exec turbo run (.+) --dry=json/.exec(
+      workflow,
+    ) ?? [];
+  const [, only, task = ""] =
+    /INTEGRATION: \$\{\{ github\.event_name == '(\w+)' && '(\S+)' \|\| '' \}\}/.exec(workflow) ??
+    [];
+  const plain = dry(["test"])
+    .tasks.filter((each) => each.command !== NONE)
+    .map((each) => each.taskId);
+
+  // The two commands read below are all that plan: the step's script calls turbo twice, however it is spelled, and
+  // split.ts reads two plans.
+  const [, script = ""] = /id: split\n[^]*?run: \|-\n((?: {10}.*\n|\n)*)/.exec(workflow) ?? [];
+
+  expect(script.match(/\bturbo\b/g), "the step's turbo calls").toHaveLength(2);
+  expect(workflow.match(/split\.ts --dry/g), "the plans").toHaveLength(2);
+
+  // The `fast-times` label lists every task; every other run, only those the change reaches.
+  expect(labeled.split(" "), "the labeled command").not.toContain("--affected");
+  expect(other.split(" "), "the unlabeled command").toContain("--affected");
+
+  // The expression above gives every other event, the merge queue and a push included, the empty string.
+  expect(only).toBe("pull_request");
+
+  for (const [integration, wanted] of [
+    [task, [...plain, "@kalfa/os#test:integration"]],
+    ["", plain],
+  ] as const) {
+    for (const plan of [labeled, other]) {
+      // The shell drops an empty word.
+      const args = plan
+        .replace("$INTEGRATION", integration)
+        .split(" ")
+        .filter((word) => word !== "");
+      // Turbo cannot read a change from this base, so `--affected` counts every package as changed, in any checkout.
+      const planned = split(dry(args, { TURBO_SCM_BASE: "0".repeat(40) }), {
+        most: 8,
+        perJob: 4,
+        ignoreCache: true,
+      });
+      const ids = planned._tag === "split" ? planned.jobs.flatMap((job) => [...job.tasks]) : [];
+
+      expect(ids.toSorted(), args.join(" ")).toEqual(wanted.toSorted());
     }
   }
 });

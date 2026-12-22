@@ -145,7 +145,7 @@ export class Host extends Context.Service<
   };
 }
 
-export { Access, TreeRefused } from "@kalfa/kernel";
+export { Access, Door, TreeRefused } from "@kalfa/kernel";
 export { Listing, Read } from "./Read.ts";
 export { Tree, SendDoor } from "./Tree.ts";
 export { treeAdmissions } from "./TreeAdmission.ts";
@@ -154,7 +154,7 @@ export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
 export { waiting as waitingOnPause } from "./Pause.ts";
 export { roomStarter } from "./RoomFlow.ts";
-export { SendFailed } from "./Send.ts";
+export { acceptedOn, Asker, askers, SendFailed } from "./Send.ts";
 export type { Fabsh } from "./Fabsh.ts";
 export type { ControlRules } from "./Access.ts";
 export type { ControlAuthority } from "./ControlAdmission.ts";
@@ -165,8 +165,10 @@ export const Script = {
     ),
   childName,
 };
-export { BranchSettings } from "./BranchSettings.ts";
+export { BranchSettings, ciPaths } from "./BranchSettings.ts";
 export { BranchHosts, CleanupHosts } from "./BranchHosts.ts";
 export { BranchWrites, BranchRefused } from "./BranchWrites.ts";
 export { ChangeHosts } from "./ChangeHosts.ts";
 export { Publications } from "./Publications.ts";
+export { QueueHosts } from "./QueueHosts.ts";
+export { Deliveries, type Look } from "./Deliveries.ts";

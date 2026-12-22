@@ -2,7 +2,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Duration, Effect, Result, Schema, Stream } from "effect";
 
 import { InitRefused, read, Reads, Total, watch, Watches } from "./Declaration.test-support.ts";
-import { Journal, Program, State } from "./index.ts";
+import { Journal, Program, State, Tool } from "./index.ts";
 import type { ChildSpec, RequirementsOf } from "./Process.ts";
 
 class Extra extends Context.Service<Extra, number>()("declaration-test/extra") {}
@@ -195,4 +195,118 @@ it("D7 type: callable overloads and typed child requirements remain available", 
     readonly age: typeof Schema.Duration.Type;
   }>();
   expectTypeOf<RequirementsOf<typeof binding.success>>().toEqualTypeOf<Reads>();
+});
+
+it("D9 type: a provider's call has no failure, so a typed helper and a tool with no listed failure take it as it is", () => {
+  const ask = (
+    service: typeof Reads.Service,
+    ticket: number,
+  ): Effect.Effect<{ readonly count: number }> => service.call({ ticket });
+  expectTypeOf(ask).returns.toEqualTypeOf<Effect.Effect<{ readonly count: number }>>();
+  const tool = Tool.make("ask", {
+    parameters: Schema.Int,
+    success: Schema.Struct({ count: Schema.Int }),
+    execute: (ticket) => Reads.use((service) => service.call({ ticket })),
+  });
+  expectTypeOf<Effect.Error<ReturnType<typeof tool>>>().toEqualTypeOf<never>();
+});
+
+const other = { ...read, operation: "other" } as const;
+class Wide extends Context.Service<
+  Wide,
+  Program.Provider<typeof read> & {
+    readonly more?: Program.Provider<typeof watch>;
+    readonly last?: Program.Provider<typeof other>;
+  }
+>()("declaration-test/wide") {}
+
+it("D11 type: a need lists exactly the optional members of its service, each with its own contract", () => {
+  const blank = { args: {}, inputs: {}, events: {}, outputs: {}, startup: { actions: [] } };
+  const args = { age: Schema.Duration };
+  const wide = { service: Wide, contract: read } as const;
+  const good = Program.make("good", {
+    ...blank,
+    args,
+    needs: [{ ...wide, optional: { more: watch, last: other } }],
+  });
+  expectTypeOf(good.name).toEqualTypeOf<"good">();
+
+  // Needs in one plain array, some with members and some without, are each judged alone.
+  const mixed = [
+    { ...wide, optional: { more: watch, last: other } },
+    { service: Watches, contract: watch },
+  ];
+  expectTypeOf(
+    Program.make("mixed", { ...blank, args, needs: mixed }).name,
+  ).toEqualTypeOf<"mixed">();
+
+  const needs = {
+    none: [wide],
+    some: [{ ...wide, optional: { more: watch } }],
+    swapped: [{ ...wide, optional: { more: other, last: watch } }],
+    extra: [{ ...wide, optional: { more: watch, last: other, none: other } }],
+    plain: [{ service: Reads, contract: read, optional: { more: watch } }],
+  } as const;
+  const negative = () => {
+    // @ts-expect-error A member no need lists would be dropped.
+    Program.make("none", { ...blank, args, needs: needs.none });
+    // @ts-expect-error Every member has to be listed.
+    Program.make("some", { ...blank, args, needs: needs.some });
+    // @ts-expect-error Each member has its own contract.
+    Program.make("swapped", { ...blank, args, needs: needs.swapped });
+    // @ts-expect-error The service has no such member.
+    Program.make("extra", { ...blank, args, needs: needs.extra });
+    // @ts-expect-error A service with no optional member lists none.
+    Program.make("plain", { ...blank, args, needs: needs.plain });
+  };
+  expectTypeOf(negative).toEqualTypeOf<() => void>();
+
+  type More = Program.Provider<typeof watch>;
+  class Maybe extends Context.Service<
+    Maybe,
+    Program.Provider<typeof read> & { readonly more: More | undefined }
+  >()("declaration-test/maybe") {}
+  class Either extends Context.Service<
+    Either,
+    Program.Provider<typeof read> | (Program.Provider<typeof read> & { readonly more: More })
+  >()("declaration-test/either") {}
+  class Sometimes extends Context.Service<
+    Sometimes,
+    Program.Provider<typeof read> & ({ readonly more: More } | { readonly more?: More })
+  >()("declaration-test/sometimes") {}
+  const loose = {
+    sometimes: [{ service: Sometimes, contract: read }],
+    known: [{ service: Sometimes, contract: read, optional: { more: watch } }],
+    maybe: [{ service: Maybe, contract: read }],
+    listed: [{ service: Maybe, contract: read, optional: { more: watch } }],
+    either: [{ service: Either, contract: read }],
+  } as const;
+  expectTypeOf(
+    Program.make("listed", { ...blank, args, needs: loose.listed }).name,
+  ).toEqualTypeOf<"listed">();
+  expectTypeOf(
+    Program.make("known", { ...blank, args, needs: loose.known }).name,
+  ).toEqualTypeOf<"known">();
+  const missed = () => {
+    // @ts-expect-error A member that one shape of a service may leave out is optional.
+    Program.make("sometimes", { ...blank, args, needs: loose.sometimes });
+    // @ts-expect-error A member that may be undefined is as optional as one that may be absent.
+    Program.make("maybe", { ...blank, args, needs: loose.maybe });
+    // @ts-expect-error A member only some of a service's shapes have cannot be listed, so it is refused.
+    Program.make("either", { ...blank, args, needs: loose.either });
+  };
+  expectTypeOf(missed).toEqualTypeOf<() => void>();
+
+  class Required extends Context.Service<
+    Required,
+    Program.Provider<typeof read> & { readonly more: Program.Provider<typeof watch> }
+  >()("declaration-test/required") {}
+  // A member every host has is no optional one. Startup refuses a provider it cannot pass on.
+  const kept = [{ service: Required, contract: read }] as const;
+  expectTypeOf(Program.make("kept", { ...blank, args, needs: kept }).name).toEqualTypeOf<"kept">();
+  const counted = [{ service: Required, contract: read, optional: { more: watch } }] as const;
+  const required = () =>
+    // @ts-expect-error A host may leave out every member but `call`, so a program cannot count on one.
+    Program.make("required", { ...blank, args, needs: counted });
+  expectTypeOf(required).toBeFunction();
 });

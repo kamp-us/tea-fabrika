@@ -1,5 +1,6 @@
 import { Target } from "../Syntax.ts";
 import type { Route } from "./routes.ts";
+import { type Purse, spend } from "./work.ts";
 
 /** One script as its runner sees it: whom it hears, its lines in order, and what each may still spend. */
 export interface Flow {
@@ -43,21 +44,20 @@ type Said = (producer: string, event: string, ended: ReadonlySet<string>) => voi
 /**
  * The turns of a job. A run takes native events one at a time, through the choices the runner makes: each line restores its
  * counter, selects one branch and spends, then the notices follow in line order and an ending last. With `stops`, a turn that
- * opens a question is the last one. Without it the others go on while the question waits. Each line a turn reads and each
- * count it copies comes off `work`. A turn stops halfway when none is left, and then says nothing about the runner.
+ * opens a question is the last one. Without it the others go on while the question waits.
  */
-function turnsOf(
-  flows: readonly Flow[],
-  events: readonly Trigger[],
-  stops: boolean,
-  work = { left: Infinity },
-) {
+function turnsOf(work: Purse, flows: readonly Flow[], events: readonly Trigger[], stops: boolean) {
   const listeners = new Map<string, Flow[]>();
   const heard = new Set<string>();
   for (const flow of flows) {
-    for (const id of new Set(flow.ids)) listeners.set(id, [...(listeners.get(id) ?? []), flow]);
+    spend(work, flow.ids.length + 3 * flow.routes.length);
+    for (const id of new Set(flow.ids)) {
+      listeners.set(id, listeners.get(id) ?? []);
+      listeners.get(id)!.push(flow);
+    }
     for (const { source, event } of flow.routes) heard.add(flow.ids[source] + "/" + event);
   }
+  spend(work, 3 * events.length);
   // Two aliases can name one native. A crash matters only where a line waits for it.
   const triggers = [
     ...new Map(events.map((t) => [t.producer + "/" + t.event, t])).entries(),
@@ -71,7 +71,7 @@ function turnsOf(
   // An event heard once spends once, so a refill of its line never loses a send.
   const once = new Set(triggers.flatMap((t) => (t.final ? [t.producer + "/" + t.event] : [])));
   const take = (world: World, trigger: Trigger, said?: Said): Turn => {
-    work.left -= world.counts.size + 1;
+    spend(work, 1 + world.counts.size + world.ended.size);
     const counts = new Map(world.counts);
     const ended = new Set(world.ended);
     const refilled = new Set<string>();
@@ -83,9 +83,9 @@ function turnsOf(
     const publish = (producer: string, event: string) => {
       said?.(producer, event, ended);
       for (const flow of listeners.get(producer) ?? []) {
-        if (asked || work.left <= 0 || ended.has(flow.key)) continue;
+        if (asked || ended.has(flow.key)) continue;
         const { ids, routes, key } = flow;
-        work.left -= routes.length + 1;
+        spend(work, 1 + routes.length);
         const names: string[] = [];
         let answer: string | undefined;
         let heard = false;
@@ -139,11 +139,15 @@ function turnsOf(
     return { trigger, counts, ended, rounds, refilled, rearmed, waste, asked, sent };
   };
 
-  const possible = (world: World) =>
-    triggers.flatMap((t) => (world.ended.has(t.producer) ? [] : [take(world, t)]));
+  const possible = (world: World) => {
+    spend(work, triggers.length);
+    return triggers.flatMap((t) => (world.ended.has(t.producer) ? [] : [take(world, t)]));
+  };
   const safe = (world: World, turn: Turn) => !turn.asked && turn.ended.size === world.ended.size;
-  const keyOf = ({ counts, ended }: World) =>
-    [...counts.values()].join() + "/" + [...ended].sort().join();
+  const keyOf = ({ counts, ended }: World) => {
+    spend(work, 1 + counts.size + ended.size);
+    return [...counts.values()].join() + "/" + [...ended].sort().join();
+  };
 
   // Take a stretch of turns again and again in one step, for as long as every line keeps choosing as it did. A line that
   // came back to the count it started from chooses the same way. One that only went down does so until it runs short.
@@ -151,6 +155,7 @@ function turnsOf(
     const last = turns.at(-1)!;
     const refilled = new Set(turns.flatMap((turn) => [...turn.refilled]));
     let times = Infinity;
+    spend(work, turns.length + 2 * from.counts.size);
     for (const [line, before] of from.counts) {
       const after = last.counts.get(line)!;
       if (after === before) continue;
@@ -170,11 +175,16 @@ function turnsOf(
 
 /**
  * Whether one possible run records exactly `rounds` automatic sends and none tried here records more. A total that no such
- * run attains is not proved, whatever arithmetic produced it.
+ * run attains is not proved, whatever arithmetic produced it. A search that empties its purse proves nothing either.
  */
-export function attains(flows: readonly Flow[], events: readonly Trigger[], rounds: number) {
+export function attains(
+  work: Purse,
+  flows: readonly Flow[],
+  events: readonly Trigger[],
+  rounds: number,
+) {
   if (!rounds) return true;
-  const { triggers, start, possible, safe, keyOf, repeat } = turnsOf(flows, events, true);
+  const { triggers, start, possible, safe, keyOf, repeat } = turnsOf(work, flows, events, true);
   // The time this takes follows the lines and steps, never their counts. Each ending retires a script or a native for good, so
   // there are at most as many endings as those. Between two endings a run may take this many stretches, however many turns
   // each one covers. A stretch reads a line once for each notice of the event that reaches it. A run that needs more stretches
@@ -188,6 +198,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     let stretches = 0;
     const step = (turn: Turn) => {
       if (safe(world, turn)) {
+        spend(work, past.length);
         const once = repeat(world, [turn]);
         const i = past.findLastIndex((p) => p.trigger === turn.trigger);
         const since = [...past.slice(i + 1), once];
@@ -275,65 +286,119 @@ export interface Owed {
   readonly alive: ReadonlySet<string>;
 }
 
-// The most lines read and counts copied. It takes about a second to use up, however long, wide or deep the job is. The landing
-// script needs about 21,000. It counts work and not time, and is no setting: a script must pass or fail alike on every computer.
-const most = 10_000_000;
-// Keeping a count takes memory too, so it costs more than reading one.
-const keeping = 4;
-// How many replies one word of anyone else costs. At 1, the shortest runs go first and a landing script uses up all of `most`.
+/**
+ * For a native, every native event that spends or refills a count its next turn reads. A capped line that hears the turn reads
+ * its own count. What spends that count, or fills it again, can be a script's event, and then the lines that say it matter too.
+ */
+function decidersOf(work: Purse, flows: readonly Flow[], triggers: readonly Trigger[]) {
+  const heard = new Map<string, (readonly [Flow, Route])[]>();
+  const causes = new Map<string, string[]>();
+  const add = <A>(map: Map<string, A[]>, key: string, value: A) => {
+    if (!map.get(key)?.push(value)) map.set(key, [value]);
+  };
+  const changes = ({ ids }: Flow, { source, event, limit }: Route) => {
+    const refill = limit?.refill;
+    return [
+      ids[source] + "/" + event,
+      ...(refill ? [ids[refill.source] + "/" + refill.event] : []),
+    ];
+  };
+  for (const flow of flows) {
+    spend(work, 1 + 3 * flow.routes.length);
+    for (const route of flow.routes) {
+      const [source, ...refill] = changes(flow, route);
+      add(heard, source!, [flow, route]);
+      if (!("event" in route.target)) continue;
+      const said = flow.key + "/" + route.target.event.text;
+      for (const key of [source!, ...refill]) add(causes, said, key);
+    }
+  }
+  const known = new Map<string, ReadonlySet<string>>();
+  return (at: string) => {
+    const before = known.get(at);
+    if (before) return before;
+    spend(work, triggers.length);
+    // Both sets grow while they are read.
+    const said = new Set(triggers.flatMap((t) => (t.producer === at ? [at + "/" + t.event] : [])));
+    const deciders = new Set<string>();
+    for (const key of said) {
+      const lines = heard.get(key) ?? [];
+      spend(work, 1 + lines.length);
+      for (const [flow, route] of lines) {
+        if (route.limit) for (const change of changes(flow, route)) deciders.add(change);
+        if ("event" in route.target) said.add(flow.key + "/" + route.target.event.text);
+      }
+    }
+    for (const key of deciders) {
+      const from = causes.get(key) ?? [];
+      spend(work, 1 + from.length);
+      for (const cause of from) deciders.add(cause);
+    }
+    known.set(at, deciders);
+    return deciders;
+  };
+}
+
+// How many replies one word of anyone else costs. At 1, the shortest runs go first and a landing script uses up all its work.
 const patience = 7;
+// The same for a word that changes nothing the next reply reads. It can still matter further on, so it is tried late, not never.
+const idle = 70;
 
 /**
  * Whether one possible run leads from a public input to an event it owes. The input waits at one native, the last of
  * `first`. Any native may speak before it answers. When it does answer, the reply is in everything that turn says and
  * sends, and each send is a next place it can wait. `stepsTo` names every step an input passes, the native last.
  *
- * A turn that moves the reply on costs 1, any other turn costs `patience`, and the cheapest runs go first. Any other turn is
+ * A turn that moves the reply on costs 1, any other turn costs `patience` or `idle`, and the cheapest runs go first. Any other turn is
  * also taken many times in one step, for as long as every line keeps choosing the same. A no means only that no run was found
- * within `most`. This tries no run where one native speaks in the middle of another one's turn.
+ * before `work` ran out. This tries no run where one native speaks in the middle of another one's turn.
  */
 export function reaches(
+  work: Purse,
   flows: readonly Flow[],
   events: readonly Trigger[],
   first: ReadonlySet<string>,
   stepsTo: (id: string, input: string) => ReadonlySet<string>,
   owed: Owed,
 ) {
-  const work = { left: most };
-  const { triggers, start, take, safe, keyOf, repeat } = turnsOf(flows, events, false, work);
-  const live = (ids: ReadonlySet<string>, ended: ReadonlySet<string>) =>
-    [...ids].every((id) => !ended.has(id));
+  const { triggers, start, take, safe, keyOf, repeat } = turnsOf(work, flows, events, false);
+  const live = (ids: ReadonlySet<string>, ended: ReadonlySet<string>) => {
+    spend(work, ids.size);
+    return [...ids].every((id) => !ended.has(id));
+  };
+  const decidersAt = decidersOf(work, flows, triggers);
   const runs: { readonly world: World; readonly at: string }[][] = [];
   const seen = new Set<string>();
   const wait = (world: World, steps: ReadonlySet<string>, cost: number) => {
     const at = [...steps].at(-1);
-    work.left -= world.counts.size + 1;
     // A native whose caller has ended is never heard, so waiting there is only wasted work.
     if (at === undefined || !live(steps, world.ended) || !live(owed.alive, world.ended)) return;
     const key = at + "|" + keyOf(world);
     if (seen.has(key)) return;
     seen.add(key);
-    work.left -= keeping * (world.counts.size + world.ended.size + 10);
     (runs[cost] ??= []).push({ world, at });
   };
   wait(start, first, 0);
   for (let cost = 0; cost < runs.length; cost++) {
     for (const { world, at } of runs[cost] ?? []) {
       const here = new Set([at]);
+      const deciders = decidersAt(at);
+      spend(work, triggers.length);
       for (const trigger of triggers) {
         if (world.ended.has(trigger.producer)) continue;
         let kept = false;
         const turn = take(world, trigger, (id, event, ended) => {
           kept ||= id === owed.owner && owed.events.includes(event) && live(owed.alive, ended);
         });
-        if (work.left <= 0) return false;
         // A crash answers nothing.
         if (trigger.producer === at && trigger.event !== "ended") {
           if (kept) return true;
           for (const [id, input] of turn.sent) wait(turn, stepsTo(id, input), cost + 1);
         }
-        wait(turn, here, cost + patience);
-        if (safe(world, turn)) wait(repeat(world, [turn]), here, cost + patience);
+        const decides = deciders.has(trigger.producer + "/" + trigger.event);
+        const later = cost + (decides ? patience : idle);
+        wait(turn, here, later);
+        if (safe(world, turn)) wait(repeat(world, [turn]), here, later);
       }
     }
     // Finished runs are not needed again.
