@@ -42,6 +42,7 @@ import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
+import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { isMention, stamped } from "./Writers.ts";
@@ -917,6 +918,7 @@ export function commands(
     return output;
   });
   const inspect = inspection(ledger, computer, senders, executable);
+  const starts = startReader(ledger, computer, senders, executable);
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
@@ -930,6 +932,7 @@ export function commands(
             )
         : undefined,
       inspect,
+      starts,
       control: rooms
         ? (issuer, line, mode, ask) =>
             Effect.flatMap(
@@ -1093,6 +1096,7 @@ export function commands(
     find,
     result,
     inspect,
+    starts,
     lookup,
     step,
     follow,

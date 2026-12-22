@@ -1447,7 +1447,7 @@ it.effect(
 );
 
 it.effect.prop(
-  "C6 the previous three-argument terminal accepts a display without a projection",
+  "C6 F12 the previous three-argument terminal accepts a display without a projection or starts",
   inputs,
   (draw) =>
     Effect.gen(function* () {

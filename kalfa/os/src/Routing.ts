@@ -525,6 +525,30 @@ export function routing(settings: Settings) {
           }
           return items;
         }),
+      starts: Effect.fnUntraced(function* (read, keys) {
+        if (!verify(link)) return yield* failure("unauthenticated");
+        const reply = yield* link.exchange({ _tag: "starts", read, keys, ...agent }).pipe(
+          Effect.mapError(
+            (connection) =>
+              new SendFailed({
+                reason: connection.reason === "temporary" ? "unavailable" : "unauthenticated",
+                connection,
+              }),
+          ),
+        );
+        if (reply._tag === "failed") return yield* failure(reply.reason);
+        // The reply must answer this read and these sends, in this order.
+        if (
+          reply._tag !== "starts" ||
+          !Equal.equals(reply.read, read) ||
+          !Equal.equals(
+            reply.reports.map(({ send }) => send),
+            keys,
+          )
+        )
+          return yield* failure("invalid");
+        return reply.reports;
+      }),
       prepare: (prompt, path, line, pin) =>
         Effect.gen(function* () {
           if (!verify(link)) return fault;

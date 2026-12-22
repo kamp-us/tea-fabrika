@@ -17,6 +17,7 @@ export const screen = Effect.fnUntraced(function* (
   interactive = true,
   display: number | Parameters<typeof inTerminal>[3] = 6,
   pause: (bytes: string) => Effect.Effect<void> = () => Effect.void,
+  run: typeof inTerminal = inTerminal,
 ) {
   const rows = typeof display === "number" ? display : 6;
   const preferences = typeof display === "number" ? {} : display;
@@ -43,7 +44,7 @@ export const screen = Effect.fnUntraced(function* (
         yield* pause(frame);
       }),
   });
-  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates), preferences)).pipe(
+  const fiber = yield* f.run(run(shell, path, Stream.fromQueue(updates), preferences)).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
     Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
       canPrompt: interactive,
