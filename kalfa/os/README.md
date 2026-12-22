@@ -59,6 +59,8 @@ Type one line at a time on the named computer. Each line gets a JSON reply. Wait
 | B                | `online`, `sync`, `inspect a r42`              | A's issuer, B's target, one admission and one action.                                                                                     |
 | A                | `sync`, `status r42`                           | Once accepted, compare the receipt's stream, entry, position and revision with B's inspection and the project computer's `forward a r42`. |
 
+A `send` with no working connection is saved and answers `waiting`. It goes out once when the connection returns. If the connection ended for good, `send` answers `refused`. Enter `offline` then `online`. Once the project accepts the new connection, `send` works again. Until then `status` also says `refused` for a call that is saved but has no receipt. That call still goes out after the return, so never send it again under a new id.
+
 An accepted receipt proves admission. Zero actions means the journal has yet to confirm one successful step. Continue inspecting while it catches up. B has two records for `r42`. On B use `inspect b r42` for B's edit and `inspect a r42` for A's call. Compare the two distinct receipts. The short form `inspect r42` is refused when both match.
 
 ## Restart and revoke
@@ -90,4 +92,4 @@ You remove your own computers from another of your own. The person who created t
 - `connected now` is kept in memory. A laptop that fell asleep can still show it until its connection ends.
 - An owner whose only laptop is lost can't use this. See [4216](https://github.com/kamp-us/tea-fabrika/issues/4216).
 
-[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. Then, in a second project, it removes a laptop that is off and restarts the project computer. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
+[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. It also breaks, silences and slows A's link to check that `send` returns after a real reconnect and stays refused after removal. Then, in a second project, it removes a laptop that is off and restarts the project computer. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
