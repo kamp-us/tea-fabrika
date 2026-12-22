@@ -1,14 +1,7 @@
 /** What one question about a room costs, however long the room is, and that a kept history always answers as a whole read does. */
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
-import {
-  BadEntry,
-  EntryId,
-  type Ledger,
-  type Prefix,
-  Revision,
-  type Transaction,
-} from "@kalfa/ledger";
+import { BadEntry, EntryId, type Ledger, Revision, type Transaction } from "@kalfa/ledger";
 import { Arbitrary, Effect, Exit, Result, Schema, Stream } from "effect";
 
 import { delivery } from "./node.test-support.ts";
