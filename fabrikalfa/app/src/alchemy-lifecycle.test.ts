@@ -1,4 +1,4 @@
-// P12, fabrika/. Run Alchemy's Runtime and Workerd; only the OS spawn is replaced.
+// P12. Run Alchemy's Runtime and Workerd; only the OS spawn is replaced.
 import childProcess from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Array as Arr, Effect, Layer, pipe } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
