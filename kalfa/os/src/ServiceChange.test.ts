@@ -8,7 +8,7 @@ import { frozen } from "./FollowLedger.ts";
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id as fresh, read } from "./Send.test-support.ts";
-import { service } from "./ServiceChange.test-support.ts";
+import { arrived, service } from "./ServiceChange.test-support.ts";
 import { quiet, until } from "./StartActs.test-support.ts";
 import { file, key, name, stop } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -145,7 +145,7 @@ it.effect.prop(
       yield* f.addressed(change.id, 2, "second");
       yield* Deferred.succeed(release, undefined);
       expect((yield* Fiber.join(result))._tag).toBe("selected");
-      yield* waitFor(() => f.events.length === 5);
+      yield* arrived(() => f.events.length === 5);
       expect(f.events).toEqual([
         ["init", "a", id],
         ["a", word, id, id, "first", change.id],
@@ -198,7 +198,7 @@ it.effect.prop(
       else yield* f.send(-1);
       yield* Deferred.succeed(release, undefined);
       expect((yield* Fiber.join(next))._tag).toBe("refused");
-      yield* waitFor(() => f.events.length === 1 + 2 * (count + 2));
+      yield* arrived(() => f.events.length === 1 + 2 * (count + 2));
       expect(f.events.at(-2)).toMatchObject(["a", -1, expect.any(Number), id, "m-1", change.id]);
       expect((yield* p.changeService({ ...change, to, request: key("again") }))._tag).toBe(
         "selected",

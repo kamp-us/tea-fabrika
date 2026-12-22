@@ -4,10 +4,10 @@ import { Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Schema, Scope } from "effect";
 
-import { copy, delivery, waitFor } from "./node.test-support.ts";
+import { copy, delivery } from "./node.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { askers, commands } from "./Send.ts";
-import { service } from "./ServiceChange.test-support.ts";
+import { arrived, service } from "./ServiceChange.test-support.ts";
 import { key } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
@@ -42,7 +42,7 @@ for (const held of [false, true])
           .submit({ id, name, room, computer: place }, delivery("original"), message)
           .pipe(Effect.provideService(SendDoor, SendDoor.bound(project, place, chain)));
         if (receipt._tag !== "accepted") return yield* Effect.die(receipt);
-        yield* waitFor(() => f.attempts.length === 1 && f.events.length === 3);
+        yield* arrived(() => f.attempts.length === 1 && f.events.length === 3);
         const original = delivery(receipt.entry);
         const ask = askers(
           ledger,
@@ -103,7 +103,7 @@ for (const held of [false, true])
         yield* pending("back", "Live");
         const after = yield* bind;
         expect(yield* after.answer(token.id, kept)).toBe(true);
-        yield* waitFor(() => f.events.some((e) => Array.isArray(e) && e[0] === "reply"));
+        yield* arrived(() => f.events.some((e) => Array.isArray(e) && e[0] === "reply"));
         yield* reopen();
         expect((yield* p.changeService({ ...change, request: key("after") }))._tag).toBe(
           "selected",

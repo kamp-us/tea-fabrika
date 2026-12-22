@@ -7,11 +7,11 @@ import { Context, Deferred, Effect, Exit, Result, Schema } from "effect";
 import { frozen, type Source } from "./FollowLedger.ts";
 import { project } from "./FollowSteps.ts";
 import { SendDoor } from "./index.ts";
-import { delivery, waitFor } from "./node.test-support.ts";
+import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id as fresh, read } from "./Send.test-support.ts";
 import { commands, keyOf } from "./Send.ts";
-import { service } from "./ServiceChange.test-support.ts";
+import { arrived, service } from "./ServiceChange.test-support.ts";
 import { key } from "./Startup.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
@@ -73,7 +73,7 @@ const receipt = Effect.fnUntraced(function* (id: number, order: boolean, value: 
   const show = (s: Source) =>
     project([s], { project: scope, place }).pipe(Effect.map((picture) => picture.steps[0]!));
   expect((yield* send(first, "checked", value))._tag).toBe("accepted");
-  yield* waitFor(() => f.events.length === 3);
+  yield* arrived(() => f.events.length === 3);
   const original = yield* source(first);
   expect((yield* p.changeService(change))._tag).toBe("selected");
   const compatible = yield* source(next);
@@ -119,7 +119,7 @@ it.effect.prop(
       const queued = yield* source(narrow.program, "pending");
       expect((yield* show(queued)).worked).toBe(false);
       yield* Deferred.succeed(resume, undefined);
-      yield* waitFor(() => f.events.some((e) => Array.isArray(e) && e[4] === "pending"));
+      yield* arrived(() => f.events.some((e) => Array.isArray(e) && e[4] === "pending"));
       expect((yield* show(yield* source(narrow.program, "pending"))).worked).toBe(true);
     }),
   depth,

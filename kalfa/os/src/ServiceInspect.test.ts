@@ -4,12 +4,12 @@ import type { Program } from "@kalfa/program";
 import { Context, Effect, Result } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { copy, delivery, waitFor } from "./node.test-support.ts";
+import { copy, delivery } from "./node.test-support.ts";
 import { access, proof } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import { wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
-import { service } from "./ServiceChange.test-support.ts";
+import { arrived, service } from "./ServiceChange.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { installation } from "./Versions.ts";
@@ -48,7 +48,7 @@ it.effect.prop(
             })
             .pipe(Effect.provideService(SendDoor, door));
           expect(sent._tag).toBe("accepted");
-          yield* waitFor(() => f.events.length === 3);
+          yield* arrived(() => f.events.length === 3);
           expect((yield* p.changeService(started.change))._tag).toBe("selected");
           return started.change;
         }),

@@ -1,3 +1,4 @@
+import { expect } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -5,11 +6,17 @@ import { Context, DateTime, Effect, Schema, SchemaGetter } from "effect";
 
 import { remember } from "./BuiltProof.ts";
 import { source, version } from "./Pack.test-support.ts";
-import { member } from "./StartActs.test-support.ts";
+import { member, until } from "./StartActs.test-support.ts";
 import { file, flow, joined, key, lab, name } from "./Startup.test-support.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { installation } from "./Versions.ts";
 import { rules } from "./Writers.ts";
+
+/** Waits in real time for what a command's message brings about: the guard checks such a message with real crypto. */
+export const arrived = Effect.fnUntraced(function* (done: () => boolean) {
+  yield* until(Effect.sync(done));
+  expect(done()).toBe(true);
+});
 
 export const service = Effect.fnUntraced(function* (
   n: number,
