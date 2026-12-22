@@ -349,3 +349,46 @@ it.live.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plants: start a script that was not registered yet with the steps of this version, or say that the script itself has another version.
+it.effect.prop(
+  "SL7 property: a script whose step has another version waits and says so, wherever its start was cut, never runs the other step, and goes on in the build it was accepted for",
+  { ...draws, cut: oneOf(["requested", "starting", "whole"]) },
+  Effect.fnUntraced(function* ({ cut, ...draw }) {
+    const f = yield* lab(draw, { names: ["ci", "board"], script: "check" });
+    const by = yield* f.another(["ci", "board"], ["ci"]);
+    const lines = ["summon check as main", "summon board as last"];
+    yield* Effect.scoped(Effect.flatMap(f.open(), (p) => p.deploy(f.file("one", lines))));
+    const all = yield* f.history(f.ledger);
+    const at = cut === "requested" ? "os/startup" : "processes/main";
+    const last = all.find((row) => row.stream === at && row.type === cut) ?? all.at(-1)!;
+    let ledger = yield* f.cut(f.ledger, last.position);
+    const before = yield* f.rowsOf("main", ledger);
+    const reason =
+      "main is not running: this kalfa has another version of a program it runs. " + back + renamed;
+    for (const n of [0, 1]) {
+      ledger = yield* f.cut(ledger, undefined, by.admitted);
+      const reports = yield* Effect.scoped(
+        Effect.flatMap(f.open([f.guest], ledger, false, by.installation), (p) =>
+          p.deploy(f.file("new" + n, lines)),
+        ),
+      );
+      const said = statuses(reports);
+      expect(said.get(nameOf("main"))).toMatchObject({ status: "waiting", reason });
+      expect(said.get(nameOf("last"))!.status).toMatch(/^(?:started|running)$/u);
+      expect((yield* f.rowsOf("main", ledger)).map((r) => r.type)).toEqual(
+        before.map((r) => r.type),
+      );
+    }
+    ledger = yield* f.cut(ledger);
+    const reports = yield* Effect.scoped(
+      Effect.flatMap(f.open([f.guest], ledger), (p) => p.deploy(f.file("back", lines))),
+    );
+    const main = statuses(reports).get(nameOf("main"))!;
+    expect(main.status).toMatch(/^(?:started|running)$/u);
+    expect(main).not.toHaveProperty("reason");
+    const rows = yield* f.rowsOf("main", ledger);
+    expect(rows.filter((row) => row.type === "starting")).toHaveLength(1);
+  }, Effect.scoped),
+  depth,
+);

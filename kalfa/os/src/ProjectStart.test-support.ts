@@ -19,15 +19,16 @@ import {
   Stream,
 } from "effect";
 
-import { SendDoor } from "./index.ts";
+import { Script, SendDoor } from "./index.ts";
 import { copy, delivery } from "./node.test-support.ts";
-import { build, native, version } from "./Pack.test-support.ts";
+import { build, native, script, version } from "./Pack.test-support.ts";
 import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { type Installation, prepareStartup } from "./StartFile.ts";
 import { fixture } from "./Tree.test-support.ts";
+import { Tree } from "./Tree.ts";
 import { rules, stamped } from "./Writers.ts";
 
 export const depth = { arbitrary: { runs: runsFor({ fast: 6, full: 30 }) } };
@@ -231,18 +232,35 @@ export const lab = Effect.fnUntraced(function* (
     readonly apart?: boolean;
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
+    /** A script of this name beside them. Its one step runs the first program. */
+    readonly script?: string;
   },
 ) {
   const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
   const mine = options.needs ?? [];
   const made = files(seen, options.names, mine, options.own, options.apart);
-  const pack = yield* build(made.files);
-  const installation = yield* prepareStartup({
-    packs: [pack],
-    changes: [],
-    direct: [],
-    restart: ProcessLedger.restartAfter([0, 0]),
+  /** One build of this kalfa: its pack, and what it installs. */
+  const built = Effect.fnUntraced(function* (made: ReturnType<typeof native>[]) {
+    const text = "from . use " + options.names[0] + "\n" + options.names[0] + " as step";
+    const pack = yield* build([...made, ...(options.script ? [script(options.script, text)] : [])]);
+    const plan = Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      for (const change of pack.changes) yield* f.change(change);
+      const tree = yield* f.browser();
+      return yield* Script.prepare(pack, "/packs/sample", options.script!, new Map()).pipe(
+        Effect.provideService(Tree, tree),
+      );
+    });
+    const installation: Installation = yield* prepareStartup({
+      packs: [pack],
+      changes: [],
+      direct: [],
+      restart: ProcessLedger.restartAfter([0, 0]),
+      ...(options.script && { script: () => Effect.orDie(Effect.scoped(plan)) }),
+    });
+    return { pack, installation };
   });
+  const { pack, installation } = yield* built(made.files);
   made.installed.leaf = installation.entries.get(packed + "leaf")!.program;
   const packs = new Map([["sample", installation.packs[0]!]]);
   const all = [...installation.programs, shared.program];
@@ -292,12 +310,7 @@ export const lab = Effect.fnUntraced(function* (
     changed: readonly string[],
   ) {
     const { files: made } = files(seen, names, mine, options.own, options.apart, changed);
-    const installation: Installation = yield* prepareStartup({
-      packs: [yield* build(made)],
-      changes: [],
-      direct: [],
-      restart: ProcessLedger.restartAfter([0, 0]),
-    });
+    const { installation } = yield* built(made);
     return { installation, admitted: rules([...installation.programs, shared.program]) };
   });
   const open = Effect.fnUntraced(function* (
@@ -439,9 +452,11 @@ export const lab = Effect.fnUntraced(function* (
   const file = (request: string, lines: readonly string[]) => ({
     request: EntryId.make(request),
     deploy: request,
-    source: ["from /packs/sample use " + [...options.names, "leaf"].join(", "), ...lines].join(
-      "\n",
-    ),
+    source: [
+      "from /packs/sample use " +
+        [...options.names, "leaf", ...(options.script ? [options.script] : [])].join(", "),
+      ...lines,
+    ].join("\n"),
   });
   const rowsOf = (name: string, source = ledger) =>
     read(source, ProcessLedger.streamOf(nameOf(name)));
