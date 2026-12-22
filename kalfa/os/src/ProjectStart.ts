@@ -283,7 +283,8 @@ function choose(
     if (read.holder || read.life.fate._tag !== "gone")
       return refused(name, "A different process holds this name.");
     const local = child(EntryName.make(operation + def.number), request);
-    if (saved.declined.has(local)) return refused(name, "Initialization failed.");
+    const declined = saved.declined.get(local);
+    if (declined) return refused(name, denial(tx, host, declined, "Initialization failed."));
     visiting.add(name);
     const { needs, ...fields } = def;
     const bindings = [];
@@ -410,9 +411,19 @@ export const openStartup = Effect.fnUntraced(function* (build: {
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
   yield* run((tx) => {
     const saved = recover(tx, host);
-    // A provider that no longer fits stops only its own line, which says so when it is asked for again.
-    for (const { choice } of saved.pending.values())
+    // A provider that no longer fits stops only its own line, which says so when it is asked for again. A start that was in its init is
+    // closed here, before the registry could run it: a close saved before the first ready life ends the request.
+    for (const { choice, position } of saved.pending.values()) {
       if (!permits(tx, host, choice)) throw fail("invalid")();
+      const { holder, life } = registration(tx, choice.name);
+      if (!holder || life.closing || !unfit(host, choice)) continue;
+      if (evidence(tx, host, choice, position) !== "starting") continue;
+      const { process, id } = holder;
+      const row = { type: "closing", body: { _tag: "closing", process, id } };
+      Result.getOrThrow(
+        tx.append(ProcessLedger.streamOf(process), EntryId.make("closing:" + id), row),
+      );
+    }
   });
   const registry = yield* host
     .registry({
