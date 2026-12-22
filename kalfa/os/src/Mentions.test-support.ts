@@ -7,6 +7,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import { commands } from "./Fabsh.test-support.ts";
+import { none } from "./Given.test-support.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { delivery, started } from "./node.test-support.ts";
@@ -73,7 +74,7 @@ export const setup = Effect.fnUntraced(function* (
   );
   const registry = yield* Effect.cached(
     rooms
-      .recover(operator.p.sendFrom, operator.p.scripts)
+      .recover(operator.p.sendFrom, operator.p.scripts, none)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, operator.runner),

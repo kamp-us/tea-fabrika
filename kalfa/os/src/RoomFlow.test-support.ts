@@ -6,6 +6,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { type Array, Context, Effect, Layer, Queue, Result, Schema, Stream } from "effect";
 
 import { RoomPublication } from "./ExportRows.ts";
+import { none } from "./Given.test-support.ts";
 import { type Fabsh, SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -227,7 +228,7 @@ const install = Effect.fnUntraced(function* <
     });
     const caller = yield* connect(chain);
     const registry = yield* rooms
-      .recover(caller.p.sendFrom, caller.p.scripts)
+      .recover(caller.p.sendFrom, caller.p.scripts, none)
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),

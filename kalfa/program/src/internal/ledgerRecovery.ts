@@ -1,10 +1,11 @@
 import { type RemoteLedger, Revision } from "@kalfa/ledger";
-import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
+import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import type { Any } from "../Program.ts";
 import { argumentsOf } from "./arguments.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
+import { runtimeOf, startsFrom } from "./given.ts";
 import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
 import { remaining } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
@@ -89,6 +90,7 @@ export const recoverable = Effect.fnUntraced(function* (
     catalog.set(identity, program);
     installed.set(program, versions?.get(program));
   }
+  const runtime = runtimeOf(yield* Effect.context());
   const histories = yield* registrationsOn(ledger);
   const foreign = foreignStarts(histories, { place, root });
   const saved: Saved[] = [];
@@ -156,7 +158,7 @@ export const recoverable = Effect.fnUntraced(function* (
     )
       return yield* invalid("missing program or version");
     const args = yield* argumentsOf(start, program).pipe(
-      Effect.provideContext(installation?.providers?.get(program) ?? Context.empty()),
+      Effect.updateContext(startsFrom(installation, runtime, program)),
     );
     const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
     const local = start.role === "root" && start.version && waitsOf(runnableOf(program).policy);

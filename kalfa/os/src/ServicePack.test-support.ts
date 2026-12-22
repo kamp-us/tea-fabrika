@@ -15,6 +15,8 @@ import { Digest } from "effect/crypto";
 import { buildPack, assemble } from "./build-api.ts";
 import { lookup } from "./BuiltProof.ts";
 import { acquire } from "./Computer.ts";
+import { none } from "./Given.test-support.ts";
+import { contextOf } from "./Given.ts";
 import { installed, Pack } from "./Pack.ts";
 import { openStartup } from "./ProjectStart.ts";
 import { prepareStartup, StartupHost } from "./startup.ts";
@@ -175,21 +177,18 @@ const test = Effect.gen(function* () {
           programs,
           versions,
           installation,
-          services,
-        }) {
+          checked,
+        }: Parameters<StartupHost["Service"]["registry"]>[0]) {
           const provided = yield* Layer.build(
             Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
               Layer.provide(Layer.succeed(RemoteLedger, runner)),
             ),
           );
-          const all = Context.merge(
-            Context.add(provided, Scope.Scope, yield* Effect.scope),
-            services,
-          );
+          const all = Context.add(provided, Scope.Scope, yield* Effect.scope);
           return yield* ProcessLedger.recoverOn(runner, {
             programs,
             versions,
-            installation,
+            installation: { ...installation, contextOf: contextOf(none, Context.empty(), checked) },
             root,
             place: computer.place,
           }).pipe(Effect.provideContext(all));

@@ -18,6 +18,7 @@ import {
 
 import { job, line } from "./Confirmation.test-support.ts";
 import { controls } from "./Control.ts";
+import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, source, version } from "./Pack.test-support.ts";
@@ -173,10 +174,11 @@ const environment = Effect.fnUntraced(function* (draw: Draw) {
           : p.scripts.dispatch(issuer, action),
     });
     const registry = yield* rooms
-      .recover(p.sendFrom, scripts)
+      .recover(p.sendFrom, scripts, {
+        ...none,
+        installer: Context.make(Tree, options.tree ?? a.tree),
+      })
       .pipe(
-        Effect.provideService(Tree, options.tree ?? a.tree),
-        Effect.provideService(ScriptHost, scripts),
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
       );

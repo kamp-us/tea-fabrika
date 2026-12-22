@@ -4,6 +4,7 @@ import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 
+import { none } from "./Given.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
@@ -152,13 +153,15 @@ export const lab = Effect.fnUntraced(function* (
       },
     });
     const registry = yield* rooms
-      .recover(p.sendFrom, p.scripts)
+      .recover(p.sendFrom, p.scripts, {
+        ...none,
+        installer: Context.make(Tree, sources).pipe(
+          Context.add(Watch, { contract: watch, call: Effect.succeed }),
+        ),
+      })
       .pipe(
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
-        Effect.provideService(Tree, sources),
-        Effect.provideService(ScriptHost, p.scripts),
-        Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
     return { p, unchecked, registry, rooms, scope };

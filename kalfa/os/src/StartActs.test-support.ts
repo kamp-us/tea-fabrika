@@ -60,10 +60,7 @@ export const opened = Effect.fnUntraced(function* (
               Layer.provide(Layer.succeed(RemoteLedger, given.runner)),
             ),
           );
-          const runtime = Context.merge(
-            Context.add(saved, Scope.Scope, yield* Effect.scope),
-            given.services,
-          );
+          const runtime = Context.add(saved, Scope.Scope, yield* Effect.scope);
           return yield* ProcessLedger.recoverOn(given.runner, {
             programs: [...given.programs, ...extra.keys()],
             versions: new Map([...given.versions, ...extra]),

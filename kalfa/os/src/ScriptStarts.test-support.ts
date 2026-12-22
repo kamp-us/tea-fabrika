@@ -9,6 +9,7 @@ import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { assemble } from "./build-pack.ts";
+import { none } from "./Given.test-support.ts";
 import { type Fabsh, Script, Tree } from "./index.ts";
 import { native, root, script, version } from "./Pack.test-support.ts";
 import { projectPosts } from "./Posts.ts";
@@ -240,10 +241,8 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
       ).client,
   );
   const open = rooms
-    .recover(p.sendFrom, p.scripts)
+    .recover(p.sendFrom, p.scripts, { ...none, installer: Context.make(Tree, yield* f.browser()) })
     .pipe(
-      Effect.provideService(ScriptHost, p.scripts),
-      Effect.provideService(Tree, yield* f.browser()),
       Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
       Effect.provideService(RemoteLedger, f.runner),
     );

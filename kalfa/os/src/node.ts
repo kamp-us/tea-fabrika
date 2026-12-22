@@ -279,7 +279,7 @@ export interface PayingHost extends QueueingHost {
 }
 type Services<P extends Programs, R> = (
   host: PayingHost,
-) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
+) => Effect.Effect<Context.Context<Needs<P>>, OpenFailed, Scope.Scope | R>;
 /** The one command key a project is opened with. Any other caller changes no room and no right. */
 const installerOf = ([first, ...more]: Array.NonEmptyReadonlyArray<Sender>) =>
   more.length === 0 && Sender.guards.command(first) ? first.key : undefined;
@@ -518,39 +518,45 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         content,
       )
     : undefined;
-  const services = Context.merge(
-    Context.merge(
-      Context.make(Scope.Scope, yield* Effect.scope),
-      yield* provide({
-        root,
-        ledger,
-        bind,
-        publish: publisher(runner, computer),
-        queue: queuer(runner, computer, limited.messageBytes),
-        turns: payments(runner, computer, root),
-        messageBytes: limited.messageBytes,
-        ...(applied
-          ? { access: { repository: applied.repository, relationships: applied.relationships } }
-          : {}),
-        ...(host
-          ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
-          : {}),
-        ...(personal ? { contribution: personal.contribution } : {}),
-      }).pipe(
-        Effect.provideService(ScriptHost, scripts),
-        Effect.provideService(Program.Follow, observer),
-      ),
-    ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
-    Context.merge(
-      provided,
+  const installer = yield* provide({
+    root,
+    ledger,
+    bind,
+    publish: publisher(runner, computer),
+    queue: queuer(runner, computer, limited.messageBytes),
+    turns: payments(runner, computer, root),
+    messageBytes: limited.messageBytes,
+    ...(applied
+      ? { access: { repository: applied.repository, relationships: applied.relationships } }
+      : {}),
+    ...(host
+      ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
+      : {}),
+    ...(personal ? { contribution: personal.contribution } : {}),
+  }).pipe(
+    Effect.provideService(ScriptHost, scripts),
+    Effect.provideService(Program.Follow, observer),
+  );
+  const supplies = {
+    installer,
+    host: Context.add(
       inspector(
         inspectHost({ ledger: runner, project: computer.project, candidates: rooms.candidates }),
       ),
+      Program.Follow,
+      observer,
     ),
+  };
+  // The registry's own needs. The clock, the log and the waits of its processes are those around it when it opens.
+  const services = Context.mergeAll(
+    Context.make(Scope.Scope, yield* Effect.scope),
+    installer,
+    supplies.host,
+    provided,
   );
   const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
-    rooms.recover(sendFrom, scripts, joined).pipe(
-      Effect.provideContext(joined ? Context.merge(services, joined.services) : services),
+    rooms.recover(sendFrom, scripts, supplies, joined).pipe(
+      Effect.provideContext(services),
       Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
     );
   const started =
@@ -709,4 +715,7 @@ export const openWith = <const P extends Programs, R>(
 export const open = <const P extends Programs>(
   options: Installation<P>,
 ): Effect.Effect<Runner<P>, OpenFailed, Scope.Scope | Needs<P>> =>
-  openWith<P, Required<P>>(options, () => Effect.context<Required<P>>());
+  // Read before the host is there, so the answer holds what is around this call and nothing of the host.
+  Effect.flatMap(Effect.context<Needs<P>>(), (around) =>
+    openWith<P, never>(options, () => Effect.succeed(around)),
+  );

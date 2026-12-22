@@ -29,6 +29,7 @@ import {
   type Starting,
 } from "./facts.ts";
 import type { Feed } from "./feed.ts";
+import { goesOnWith, runtimeOf, startsFrom } from "./given.ts";
 import { Guard, type GuardFor } from "./guard.ts";
 import type { LocalRestarts, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
@@ -60,7 +61,6 @@ import {
 import { type Hooks, Recipient, Writer } from "./self.ts";
 import { type Change, turn } from "./serviceChange.ts";
 import { type Arrival, land, traps } from "./signal.ts";
-import { withoutStep } from "./step.ts";
 import { runSupervised, waitsOf } from "./supervise.ts";
 
 /** Who calls: a process, by its name and its pid at the call, or the app when left out. */
@@ -367,8 +367,11 @@ export const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
 
 /** Hooks for a host that keeps several checked executables under a name. */
 export interface Installation {
-  /** A separately built executable can bind its own contracts under shared service keys. */
-  readonly providers?: ReadonlyMap<object, Context.Context<never>>;
+  /**
+   * Every service a process of this program holds beside the runtime's own parts. With it, a process inherits nothing from the call that
+   * started it: its first start, each restart, a reopen, another version of it and its arguments all use this one answer.
+   */
+  readonly contextOf?: (program: object) => Context.Context<never>;
   readonly resolve: (start: Starting) => object | undefined;
   readonly waiting: ReadonlySet<Id>;
   readonly accepts: (start: Starting, program: object) => boolean;
@@ -391,8 +394,8 @@ export const buildOf = (
 
 /**
  * The memory place: one table of names, changed under one lock, so a check and the start it leads to are one move. Each child runs in the
- * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
- * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. A
+ * layer's scope, with the services of the call that started it but none of its step's, or with what its installation answers for its program,
+ * and reads its mailbox. A start answers once the child is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. A
  * send hands a message to a live name's mailbox, or a name owed a restart, wrapped as a delivery with no id, so the receiver mints its own.
  * Each life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does, for every
  * pid whose `started` was sent, kept or not.
@@ -415,6 +418,7 @@ export const makeRegistry = (
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
+    const runtime = runtimeOf(yield* Effect.context());
     const workers = exclusive ? yield* Scope.make() : undefined;
     const scope = workers ?? (yield* Effect.scope);
     let detaching = false;
@@ -1109,7 +1113,6 @@ export const makeRegistry = (
         }
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
-          Effect.provideContext(installation?.providers?.get(child.program) ?? Context.empty()),
           Effect.provideService(Recipient, id),
           Effect.provideService(
             Guard,
@@ -1121,9 +1124,8 @@ export const makeRegistry = (
           ),
           Effect.onExit((exit) => settle(exit).pipe(Effect.provideService(Writer, entry.build))),
           Effect.provideService(Writer, entry.build),
-          // The fork takes the caller's context, set whole without its step's keys and its span, not merged onto it, so none of them
-          // reaches the child.
-          Effect.updateContext((caller: Context.Context<never>) => withoutStep(caller)),
+          // The fork takes this context whole, not merged onto the caller's, so none of the caller's step reaches the child.
+          Effect.updateContext(startsFrom(installation, runtime, child.program)),
           Effect.forkIn(scope),
         );
       });
@@ -1162,7 +1164,7 @@ export const makeRegistry = (
               const parts = runnableOf(child.program).parts;
               const saved = yield* Effect.exit(
                 snapshot(parts, child).pipe(
-                  Effect.updateContext((ctx: Context.Context<never>) => withoutStep(ctx)),
+                  Effect.updateContext(startsFrom(installation, runtime, child.program)),
                 ),
               );
               const id = Id.make(SecureRandom.uuidV4Unsafe());
@@ -1736,7 +1738,7 @@ export const makeRegistry = (
             waits,
             spentRetry,
             build,
-            installation?.providers?.get(request.program) ?? Context.empty(),
+            goesOnWith(installation, runtime, request.program),
             current,
             pid,
             parts,

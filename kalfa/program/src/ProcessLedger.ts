@@ -357,6 +357,14 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.guard?.endedBy,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
+    const contextOf = options.installation?.contextOf;
+    const installation: Installation | undefined = options.installation && {
+      ...options.installation,
+      // The registry below makes the service, and only its processes ask for this.
+      ...(contextOf
+        ? { contextOf: (program) => Context.add(contextOf(program), Process, service) }
+        : {}),
+    };
     const registry = yield* makeRegistry(
       options.place,
       {
@@ -373,7 +381,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       ),
       installed,
       options.holdOnExhaustion,
-      options.installation,
+      installation,
       options.guard?.forJob,
       localRestarts(ledger),
       options.installation?.waiting.size
@@ -401,7 +409,7 @@ export const recoverOn = <const P extends readonly Any[]>(
             Name.make(caller.name),
           );
         });
-    const service = sendFrom
+    const service: Process["Service"] = sendFrom
       ? serviceOver({ ...registry, verify: checked(true) }, registry.whereis, checked(false))
       : serviceOver(registry, registry.whereis, sendOn(ledger, settings));
     yield* registry.restore(saved).pipe(

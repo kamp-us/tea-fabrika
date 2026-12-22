@@ -13,6 +13,7 @@ import { delivery, fileOf, seed } from "./node.test-support.ts";
 import { bin, openWith } from "./node.ts";
 import { depth, kinds, lab, placesOf } from "./ProjectStart.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { ScriptHost } from "./Send.ts";
 import { draws } from "./Tree.test-support.ts";
 
 const opens = Arbitrary.schema(Schema.Literals([1, 2, 3]));
@@ -192,6 +193,8 @@ it.live.prop(
       for (const person of [f.them, f.me]) yield* f.grant("packs", "user", person);
       const file = yield* fileOf;
       let ledger: Ledger["Service"];
+      // What a script sends with, as its host has it.
+      let scripts: ScriptHost["Service"];
       const open = (sender: typeof f.guest) =>
         openWith(
           {
@@ -203,7 +206,10 @@ it.live.prop(
           },
           (host) => {
             ledger = host.ledger;
-            return Effect.succeed(Context.empty());
+            return Effect.map(ScriptHost, (own) => {
+              scripts = own;
+              return Context.empty();
+            });
           },
         );
       yield* Effect.scoped(open(f.host));
@@ -247,7 +253,7 @@ it.live.prop(
       yield* Effect.gen(function* () {
         const { metadata } = yield* asked(f.host, 2);
         const forward = (key: string, n: number, from: typeof metadata) =>
-          f.seen.scripts!.dispatch(flow, {
+          scripts.dispatch(flow, {
             to: { ...to, computer: f.computer },
             local: delivery(key),
             message: { _tag: "work", data: { n } },

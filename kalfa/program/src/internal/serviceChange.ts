@@ -18,7 +18,7 @@ import { withoutWords } from "./words.ts";
 
 export interface Replacement {
   readonly policy: Policy;
-  readonly providers: Context.Context<never>;
+  readonly goesOnWith: (life: Context.Context<never>) => Context.Context<never>;
   readonly parts: Parts;
   readonly args: unknown;
   readonly build: Schema.Json;
@@ -162,7 +162,7 @@ export const turn = Effect.fnUntraced(function* (
   waits: readonly number[],
   spentRetry: boolean,
   build: Schema.Json,
-  providers: Context.Context<never>,
+  goesOnWith: Replacement["goesOnWith"],
   current: () => boolean,
   pid: Pid,
   parts: Parts,
@@ -170,8 +170,8 @@ export const turn = Effect.fnUntraced(function* (
   model: Model,
 ) {
   const { parts: next, policy } = runnableOf(change.program);
-  const restore = argumentsOf(start, change.program).pipe(Effect.provideContext(providers));
-  const runtime = yield* Effect.context<unknown>();
+  const restore = argumentsOf(start, change.program).pipe(Effect.updateContext(goesOnWith));
+  const runtime = goesOnWith(yield* Effect.context()) as Context.Context<unknown>;
   let replacement: Replacement | undefined;
   const check = Effect.fnUntraced(function* (
     entries: readonly InboxEntry[],
@@ -183,7 +183,7 @@ export const turn = Effect.fnUntraced(function* (
         if (!policy || spentRetry) return;
         const args = yield* restore;
         if (!(yield* fits(parts, next, opened, model, entries, first, start.id, lookup))) return;
-        return { args, parts: { ...next, init: undefined }, policy, build, restore, providers };
+        return { args, parts: { ...next, init: undefined }, policy, build, restore, goesOnWith };
       }).pipe(Effect.provideContext(runtime)),
     );
     if (Exit.isFailure(checked)) return false;
