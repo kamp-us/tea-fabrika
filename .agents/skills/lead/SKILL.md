@@ -62,7 +62,8 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 
 ## How a change lands
 
-- **Product code,** `fabrika/` or today's, takes every step above. No build starts before step 2 is done.
+- **Product code,** `fabrika/` or today's, takes every step above. No build starts before step 2 is done and every open
+  question is answered, the owner's included.
 - **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
 - **A decision** is written with [the adr skill](../adr/SKILL.md) in the pull request of the work it belongs to.
 - **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally; it lands through the merge queue.

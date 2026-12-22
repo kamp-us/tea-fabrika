@@ -44,25 +44,26 @@ and sends a new design call to the owner. The plan carries no approval line.
 ## Departures
 
 A **departure** changes behavior or an API that a decision settled, or breaks callers of a public call when the ticket
-does not ask for it. A choice the decision leaves open is yours, even when an earlier example made it another way:
-name the line that leaves it open. A departure stands only with all four:
+does not ask for it. A choice the decision leaves open is yours, even when an earlier example made it another way: name
+the line that leaves it open. A later ruling that names the same choice is the governing decision, and following it is
+no departure. A departure stands only with all four:
 
 1. **Failure.** The settled way failing on a concrete input, run or shown in the code.
 2. **Smaller ways.** Each smaller compatible change, and the input it fails on.
 3. **Cost.** What it costs, for existing callers too.
-4. **Authority.** A link to a later ruling that changes this choice, by the owner or whoever made the first. A possible
-   need, an open question, a confidence figure, a plan, or an edit to the decision in the same pull request is none.
+4. **Authority.** A link to a ruling that changes this choice, by the owner or whoever made the first. A possible need,
+   an open question, a confidence figure, a plan, or an edit to the decision in the same pull request is none.
 
 Unless the first three hold, keep the settled way: that corrects a mistake and needs no owner. With only the authority
-missing, it is a question for the owner.
+missing, ask whoever can give it: the chief for an agent's own call, the owner for the rest.
 
 ## Open questions
 
 A question that only picks how the code does what a note already says is yours: decide it in one line and name the note.
 Before you ask, check: could the owner say no without contradicting a decision already made? If not, it is not a
 question. When the owner is away, take your best lean on an open choice and write it as a call with how sure you are;
-under 80%, put the doubt at the top. A departure missing only its authority, anything a person sees, a run on the
-owner's Mac, or a paid account still waits.
+under 80%, put the doubt at the top. A departure missing only the owner's authority, anything a person sees, a run on
+the owner's Mac, or a paid account still waits.
 
 ## Rules
 
