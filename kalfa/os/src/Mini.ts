@@ -52,7 +52,7 @@ import {
 } from "./MiniMember.ts";
 import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
-import { setUp } from "./node.ts";
+import { bin, setUp } from "./node.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
 import { up as connect } from "./ProjectConnection.ts";
@@ -132,7 +132,8 @@ const prepared = Effect.fnUntraced(function* (
   const loaded = yield* prepareProject(programs, {
     restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
   });
-  const installed = loaded.changes;
+  // A prompt lists `help` and `deps` only when the project tree has them.
+  const installed = [...loaded.changes, ...bin.changes];
   const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
     Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
   );
