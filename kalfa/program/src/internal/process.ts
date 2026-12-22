@@ -570,7 +570,13 @@ export const bootLife = (
 
     // Settle already owed answers without advancing past the held row. When the
     // reader later reaches each answer in order, the token is gone and it is ignored.
-    const check = Effect.fnUntraced(function* (message: Parameters<Guard["input"]>[0]) {
+    const check = Effect.fnUntraced(function* (
+      message: Parameters<Guard["input"]>[0],
+    ): Effect.fn.Return<
+      { allowed: boolean; shown: readonly Labelled[]; metadata?: Metadata },
+      unknown,
+      unknown
+    > {
       const shown: Labelled[] = [];
       if (!guard) return { allowed: true, shown };
       const matches = (value: Schema.Json) => {
@@ -583,6 +589,7 @@ export const bootLife = (
           waiting.size ? { after: cursorOf(live.getState()), matches } : undefined,
         );
         if (typeof result === "boolean") return { allowed: result, shown };
+        if (!("id" in result)) return { allowed: true, shown, metadata: result.metadata };
         const reply = yield* arrival(parts.name, result.message, result.id, result.metadata);
         shown.push(...(yield* admit(reply)));
         if (live.getState().finished !== undefined) return { allowed: false, shown };
@@ -611,19 +618,22 @@ export const bootLife = (
         ).pipe(Effect.orDie);
       }
       if (matching && !localFailure && guard?.reply && !(yield* guard.reply(message))) return [];
-      const prior =
-        !matching && guard && message.inbox !== undefined ? yield* check(message) : undefined;
-      if (prior && !prior.allowed && message.inbox !== undefined) {
-        if (live.getState().finished !== undefined) return prior.shown;
+      // A decided stop reaches the mailbox with no inbox row. Its own mark sends it past the guard too.
+      const checks = message.inbox !== undefined || "signal" in message.metadata;
+      const prior = !matching && guard && checks ? yield* check(message) : undefined;
+      if (prior && !prior.allowed) {
+        if (live.getState().finished !== undefined || message.inbox === undefined)
+          return prior.shown;
         yield* live
           .dispatch(Ignored.make({ inbox: message.inbox }))
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
         return prior.shown;
       }
-      handed.set(message.id, message.metadata);
+      const input = prior?.metadata ? { ...message, metadata: prior.metadata } : message;
+      handed.set(input.id, input.metadata);
       const sent =
         matching === undefined
-          ? live.dispatch(message)
+          ? live.dispatch(input)
           : live.dispatch(Handoff.ok(matching.cmd, message, yield* Clock.currentTimeMillis), {
               answerTo: matching.answerTo,
             });

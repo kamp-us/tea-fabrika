@@ -792,3 +792,41 @@ it.effect.prop(
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "S7 with no guard, an operation and the message that answers it name only their own source",
+  { base: goodNames, by: pick(["monitor", "link"] as const) },
+  ({ base, by }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const a = yield* at(ledger);
+      const { watch, target } = names(base);
+      const t = yield* listen(a, target, "target");
+      const heard: string[] = [];
+      const watcher = Program.make("watcher").pipe(
+        Program.inputs(Schema.Union([Poke, Process.Down, Process.Exit]), function* (message) {
+          if (message._tag === "poke") {
+            if (by === "link") yield* Process.link(target);
+            else yield* Process.monitor(target);
+          }
+          heard.push(message._tag);
+        }),
+      );
+      ready(
+        yield* a
+          .startChild({ name: watch, program: watcher }, { id: "watch" })
+          .pipe(Effect.provideService(Process, a)),
+      );
+      yield* say(a, watch, "go");
+      yield* until(() => heard.length === 1, "the watch");
+      yield* a.exit(t.caller.pid, "kill", { id: "kill" });
+      yield* settle();
+      expect(heard).toEqual(["poke", by === "link" ? "exit" : "down"]);
+      const [operation] = yield* entriesOf(ledger, signals);
+      expect(operation?.type).toBe(by);
+      expect(Object.keys(operation!.metadata)).toEqual(["signal"]);
+      const told = (yield* inboxOf(ledger, watch)).filter((e) => /^(?:down|exit):/u.test(e.type));
+      expect(told.map((e) => Object.keys(e.metadata))).toEqual([["signal"]]);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
