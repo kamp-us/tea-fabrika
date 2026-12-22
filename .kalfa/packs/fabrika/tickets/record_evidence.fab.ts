@@ -1,8 +1,9 @@
 import { Program, State } from "@kalfa/program";
 
 const { Schema } = Program;
-const Positive = Schema.Int.check(Schema.isGreaterThan(0));
-const Words = Schema.String.check(Schema.isPattern(/\S/u));
+// The shared ones: a script may hand a checked value on only where both programs hold the same check.
+const Positive = Program.PositiveInt;
+const Words = Program.NonBlankString;
 const target = { ticket: Positive, criterion: Positive, opening: Positive };
 const subject = { ...target, project: Words, version: Positive };
 const Evidence = Schema.Struct({
@@ -31,6 +32,7 @@ const Remaining = Schema.Struct({
 /** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
 const reasons = new Map([
   ["Request changed", "the request changed after it was sent"],
+  ["No local ticket", "no such ticket, or this person cannot read it"],
   ["Ticket or criterion changed", "the ticket or its criterion changed"],
   ["Evidence does not fit this criterion", "the evidence does not fit this criterion"],
 ]);
@@ -62,10 +64,6 @@ const results = {
   rejected: rejected.fields,
 };
 const Answer = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
-const failed = { reason: TicketFailure.fields.reason };
 export const record = {
   role: "tracker",
   path: [],
@@ -78,7 +76,7 @@ export const record = {
     metadata: Program.Metadata,
     evidence: Evidence,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class RecordEvidence extends Program.Service<
   RecordEvidence,
@@ -102,9 +100,8 @@ export const implementation = Program.implement(declaration, {
     record: ({ evidence }, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* RecordEvidence).call({ args, id, metadata, evidence });
-        if (record.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* RecordEvidence;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata, evidence }));
         yield* latest.set(result);
         yield* Answer.match(result, {
           closed: ({ close }) => Program.emit(declaration, "closed", { close }),

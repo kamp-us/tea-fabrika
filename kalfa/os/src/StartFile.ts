@@ -6,7 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import { installed, type mount, type PackRefused } from "./Pack.ts";
+import { installed, mount, type PackRefused } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -14,12 +14,14 @@ import { ProgramVersion } from "./version.ts";
 type Direct = Parameters<typeof native>[2] & { readonly room: string };
 type Script = Omit<Direct, "load"> & { readonly reading: Reading };
 type Plan = Effect.Success<ReturnType<ReturnType<typeof prepareWithInterpreter>>>;
-type Entry = Selected & {
+export type Entry = Selected & {
   readonly plan?: Plan;
   readonly program: Program.Any;
   readonly version: ProgramVersion;
   readonly source: { room: string; registration: string };
 };
+const prepared = new WeakSet<Entry>();
+export const isNative = (entry: Entry) => prepared.has(entry);
 export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options: {
   readonly changes: ReadonlyArray<typeof TreeChange.cases.added.Type>;
   readonly direct: readonly Direct[];
@@ -85,12 +87,14 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     natives.set(path, loaded.program);
     const program = loaded.supervise({ restart });
     versions.set(program, version);
-    entries.set(path, {
+    const executable = Object.freeze({
       program,
       version,
       declaration: loaded.declaration,
-      source: { room, registration: path },
+      source: Object.freeze({ room, registration: path }),
     });
+    prepared.add(executable);
+    entries.set(path, executable);
   }
   // Each prepared root has a private runner for every imported script. Link from
   // the leaves up so the registry, startup and nested launches all use one runner.
@@ -134,7 +138,35 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     return linked;
   };
   for (const path of scripts.keys()) link(path);
-  return { entries, versions, programs: Array.from(versions.keys()), tree };
+  // A room selects from these packs, so it runs the very program the registry holds.
+  const registered = options.packs.map((pack, index) =>
+    mount(
+      pack.changes,
+      new Map(
+        Array.from(packs[index] ?? [], ([room, files]) => [
+          room,
+          new Map(
+            Array.from(files, ([name, file]) => {
+              const program = entries.get(file.path)?.program;
+              return [
+                name,
+                file.load && program
+                  ? { ...file, load: Effect.map(file.load, (loaded) => ({ ...loaded, program })) }
+                  : file,
+              ];
+            }),
+          ),
+        ]),
+      ),
+    ),
+  );
+  return {
+    entries,
+    versions,
+    programs: Array.from(versions.keys()),
+    tree,
+    packs: registered,
+  };
 });
 export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;
 export const File = Schema.Struct({

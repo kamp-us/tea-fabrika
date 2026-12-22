@@ -63,7 +63,7 @@ export interface TurnHosts {
     },
     unknown
   >;
-  /** The dollars a new budget in this room starts with, or nothing, or zero, when nobody chose. */
+  /** The dollars a new budget in this room starts with, or nothing, or zero, when no paid turn may start. */
   readonly budget: (
     tx: Transaction,
     project: ProjectId,
@@ -147,7 +147,7 @@ function lineOf(
     case "currency":
       return `A turn reported its cost in two currencies. No further turn starts until ${raiser ? raiser + " looks and confirms the budget, or " : ""}someone stops the job.`;
     case "unset":
-      return "No budget is set, so no paid turn starts. Add turns.budget to .kalfa/kalfa.toml.";
+      return "The budget is $0, so no paid turn starts. Raise turns.budget in .kalfa/kalfa.toml.";
     case "spent":
       return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${missing ? ` ${missing === 1 ? "1 more turn" : missing + " more turns"} reported no cost in dollars.` : ""} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
   }

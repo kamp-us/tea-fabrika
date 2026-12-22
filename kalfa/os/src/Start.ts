@@ -5,8 +5,26 @@ import { Process, type Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Effect, Redacted, Schema, type Scope } from "effect";
 
+import type { Starts } from "./Execution.ts";
 import { Launch } from "./ScriptRunner.ts";
-import { Definition, type Installation } from "./StartFile.ts";
+import { Definition, type Entry, type Installation } from "./StartFile.ts";
+import { ProgramVersion } from "./version.ts";
+import type { installation } from "./Versions.ts";
+
+export const Change = Schema.Struct({
+  request: EntryId,
+  name: Process.Name,
+  id: Process.Id,
+  registration: Schema.NonEmptyString,
+  from: ProgramVersion,
+  to: ProgramVersion,
+});
+export type Change = typeof Change.Type;
+export const ChangeResult = Schema.TaggedUnion({
+  selected: Change.fields,
+  refused: { ...Change.fields, reason: Schema.NonEmptyString },
+});
+export type ChangeResult = typeof ChangeResult.Type;
 
 export class StartupFailed extends Schema.TaggedError<StartupFailed>()("StartupFailed", {
   reason: Schema.Literals(["invalid", "conflict", "history", "unavailable"]),
@@ -55,20 +73,33 @@ export class StartupHost extends Context.Service<
     readonly root: typeof Process.Id.Type;
     readonly ledger: Ledger["Service"];
     readonly installation: Installation;
-    /** Add startup to the project host's one recovery, with its other programs and services. */
+    /** What the project itself supplies to every program it runs. A line's `with` still chooses a process instead. */
+    readonly services?: Context.Context<never>;
+    /** Other native versions prepared by the same trusted installer. */
+    readonly replacements?: readonly Entry[];
+    /** Programs that share this host's recovery without a line in the file. */
+    readonly other?: ReadonlyMap<Program.Any, string | undefined>;
+    /** The host's own installation, when its rooms already have one. It holds every program here, so the project has one. */
+    readonly catalog?: ReturnType<typeof installation>;
+    /** Add startup to the project host's one recovery, with its other programs and services. `runner` writes as the project. */
     readonly registry: (input: {
+      readonly installation: ReturnType<typeof installation>;
       readonly runner: Ledger["Service"];
       readonly programs: readonly Program.Any[];
       readonly versions: ReadonlyMap<Program.Any, string>;
       readonly services: Context.Context<never>;
       /** What each process may do. Only startup knows which processes the start file started. */
-      readonly guard: ProcessLedger.InstallationGuard;
+      readonly guard: Effect.Effect<ProcessLedger.InstallationGuard, StartupFailed>;
+      /** The check inside `guard`, for a host whose one guard also covers other processes. */
+      readonly starts: Starts;
     }) => Effect.Effect<Registry, unknown, Scope.Scope>;
     /** The original operation object is shared by declarations using the same service key. */
     readonly contracts: ReadonlyMap<string, Program.Operation>;
     /**
      * The optional members this host has of each service, by the service's key, with the contracts the programs list. Every provider it
-     * supplies for that service has exactly these. Processes share one service value, so what a program finds there is settled at the open.
+     * supplies for that service has exactly these. For a service not named here they are the listed ones the project's own service has.
+     * Processes share one service value, so what a program finds there is settled at the open.
+     * A replacement lists its own build's contracts, and is supplied with members of those.
      */
     readonly optional?: ReadonlyMap<string, Readonly<Record<string, Program.Operation>>>;
     readonly available: (tx: Reads) => boolean;
@@ -85,3 +116,10 @@ export class StartupHost extends Context.Service<
     ) => Program.Provider<Program.Operation> | undefined;
   }
 >()("@kalfa/os/StartupHost") {}
+/**
+ * The one process stream that a start file's line is claiming now. Only that claim is the project's own write. A child
+ * inherits the reference, never the stream.
+ */
+export const LineClaim = Context.Reference<string | undefined>("@kalfa/os/LineClaim", {
+  defaultValue: () => undefined,
+});

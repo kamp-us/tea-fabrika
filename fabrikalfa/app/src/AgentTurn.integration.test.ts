@@ -55,6 +55,7 @@ const authority: ControlAuthority = {
   outside: PaidTurns.outside,
 };
 const Row = Schema.Struct({ _tag: Schema.String, reference: Schema.optional(Schema.String) });
+const Saved = Schema.Struct({ cost: Schema.Struct({ amount: Schema.Literal(0.5) }) });
 const Told = Schema.Struct({
   _tag: Schema.Literal("told"),
   report: Schema.Struct({
@@ -358,7 +359,7 @@ const world = Effect.fnUntraced(function* (names: readonly string[], dollars: nu
         alternate,
         device,
       });
-      return { runner, ledger: host!.ledger, own: ledger, hands, turns: turns(hosts) };
+      return { runner, ledger: host!.ledger, own: ledger, book, hands, turns: turns(hosts) };
     });
     const now = yield* opened.pipe(Scope.provide(scope));
     return { ...now, crash: Scope.close(scope, Exit.void) };
@@ -518,13 +519,19 @@ it.live(
         yield* w.over(at, first);
         expect(yield* w.costOf(at, first)).toBe(1.25);
         expect(yield* w.answers(at, first)).toBe(1);
-        // The next one is cut while it runs. Nobody can say what it cost, and that is not nothing.
+        // The next one is cut while it runs. What its harness said until then is still a cost: the session's total grew by 0.5.
         const second = yield* w.ask(at, job);
         w.spend(yield* w.prompted(), 1.75);
+        yield* w.soon(
+          "the amount on the paying computer",
+          Effect.map(read(at.book, "agents/spending"), (rows) =>
+            rows.find(({ body }) => Schema.is(Saved)(body)),
+          ),
+        );
         yield* at.crash;
         at = yield* w.life;
         yield* w.over(at, second, "stuck");
-        expect(yield* w.costOf(at, second)).toBe(-1);
+        expect(yield* w.costOf(at, second)).toBe(0.5);
         expect(yield* w.answers(at, second)).toBe(1);
         // The room closes while the last one runs. What it cost is still a fact.
         const third = yield* w.ask(at, job, 1);
@@ -541,7 +548,7 @@ it.live(
           { reference: first, evidence: { spend: { known: 0, missing: 0 } } },
           { reference: first, evidence: { spend: { known: 0, missing: 0 } } },
           { reference: second, evidence: { spend: { known: 1.25, missing: 0 } } },
-          { reference: third, evidence: { spend: { known: 1.25, missing: 1 } } },
+          { reference: third, evidence: { spend: { known: 1.75, missing: 0 } } },
         ]);
         expect(w.refused).toEqual([]);
       }),

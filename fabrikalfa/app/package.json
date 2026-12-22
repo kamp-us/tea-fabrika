@@ -15,6 +15,7 @@
     "./turns": "./src/AgentTurns.ts"
   },
   "scripts": {
+    "build:command": "node ../../kalfa/os/src/build-mini.ts dist/kalfa --entry src/command.ts --pack ../../.kalfa/packs/fabrika",
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
     "test": "vitest run --exclude '**/*.visual.test.*'",
     "test:integration": "vitest run --config vitest.integration.config.ts",
@@ -22,6 +23,7 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@kalfa/ci": "workspace:*",
     "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
@@ -39,7 +41,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/agents": "workspace:*",
     "@kalfa/cli": "workspace:*",

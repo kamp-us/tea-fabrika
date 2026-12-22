@@ -26,7 +26,7 @@ export interface ProjectRows {
   readonly commands: Commands;
   /** The rule of each target branch. */
   readonly rules: ReadonlyMap<Ref.BranchName, RefRule.RefRule>;
-  /** The dollars one job may spend on paid turns before its person is asked. Zero: nobody chose, so no paid turn starts. */
+  /** The dollars one job may spend on paid turns before its person is asked. At zero no paid turn starts. */
   readonly budget: number;
 }
 

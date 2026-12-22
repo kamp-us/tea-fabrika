@@ -132,6 +132,38 @@ The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own a
 5. On A enter `revoke-self`. Give `remove.json` to the project computer. With both laptops still connected enter `apply remove.json` on the project computer. Expect `revoked`.
 6. On A enter `send r43 refused`. Expect `refused`. On the project computer `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop the project computer and run `kalfa project serve` again. Expect `ready`. On B repeat `sync` until it reports `synced`. Stop A and try `kalfa up` again. Expect refusal. Stop B and the project computer. Revocation ends this disposable exercise.
 
+## Start a project's programs
+
+The build above holds no programs. An app builds its own `kalfa` with a pack in it. This project's app does
+
+```sh
+pnpm --dir fabrikalfa/app run build:command
+(cd fabrikalfa/app/dist/kalfa && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
+```
+
+Copy `fabrikalfa/app/dist/kalfa` and check its digest as above. It needs no checkout, and one copy serves any number of projects. The project computer also needs Git 2.38 or newer.
+
+Prepare the members first, with this same copy. Then put two files in the project computer's home folder, mode 600: `start.fab`, with the lines to start, and `kalfa.toml`, with the repository and the settings the programs need. For the pack's `ci`:
+
+```text
+from /packs/fabrika use ci
+summon ci as ci
+```
+
+```toml
+[access]
+repository = "OWNER/NAME"
+
+[ci.jobs]
+lint = { counts = true }
+```
+
+1. Run `kalfa project configure start.fab kalfa.toml`. Expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. A setup that was cut short is finished by running it again.
+2. Run `kalfa project serve`. It prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
+3. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`.
+
+A project keeps its repository for good. The start file may change: stop `kalfa`, run step 1 again, and the next `serve` starts each new name once. A refused line shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts.
+
 ## Remove a lost laptop
 
 Do this from another laptop that is connected. The lost one can be off. Each reply is still one JSON line. Its `say` holds the lines for the person.

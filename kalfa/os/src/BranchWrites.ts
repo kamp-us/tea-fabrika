@@ -299,7 +299,8 @@ function authorize(tx: Transaction, b: Binding, ask: Ask, cleanup: Host): Decisi
 }
 
 const Dispatch = Schema.Struct({ ...CleanupHosts.Owned.fields, project: ProjectId });
-const Outcome = Schema.TaggedUnion({
+/** What became of one try to delete a branch. */
+export const Outcome = Schema.TaggedUnion({
   Deleted: {},
   RefMoved: { at: Schema.NullOr(CommitId) },
   Refused: { reason: Schema.String },

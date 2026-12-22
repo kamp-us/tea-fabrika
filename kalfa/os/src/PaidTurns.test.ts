@@ -86,7 +86,13 @@ const facts: readonly (readonly [object, (f: Lab) => Effect.Effect<unknown, unkn
   [wait("restarting"), (f) => f.step.fall],
   [wait("paused"), (f) => f.pause],
   [wait("unset"), (f) => Effect.sync(() => (f.work.budget = undefined))],
-  [wait("unset"), (f) => Effect.sync(() => (f.work.budget = 0))],
+  [
+    {
+      ...wait("unset"),
+      line: "The budget is $0, so no paid turn starts. Raise turns.budget in .kalfa/kalfa.toml.",
+    },
+    (f) => Effect.sync(() => (f.work.budget = 0)),
+  ],
   [yes, () => Effect.void],
 ];
 it.effect.prop(
@@ -595,6 +601,39 @@ it.effect.prop(
       expect((yield* g.rows).at(-1)?.body).toMatchObject({
         evidence: { spend: { known: 8, missing: 0 } },
       });
+    }),
+  depth,
+);
+
+// After a lost connection the computer may say null first and the amount a moment later. A null can also be the last word,
+// so nothing holds for it. Plants: count only the first report of a turn; read the spend once and keep it.
+it.effect.prop(
+  "B8 an amount that comes after a missing one spends the budget at once, so at most one more turn starts before it",
+  { ...draws, cents, asked: Schema.Boolean, over: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      f.work.budget = draw.cents / 100;
+      const amount = draw.cents / 100 + (draw.over ? 1 : 0);
+      const first = yield* f.run(null);
+      const between = yield* f.ask();
+      expect(yield* f.admit(between)).toEqual(yes);
+      expect((yield* f.rows).at(-1)?.body).toMatchObject({
+        evidence: { spend: { known: 0, missing: 1 } },
+      });
+      const after = yield* f.ask();
+      if (draw.asked) expect(yield* f.admit(after)).toMatchObject(wait("running"));
+      yield* f.cost(first, amount, 1);
+      // The one let through goes on under its yes. It costs something nobody knows.
+      expect(yield* f.admit(between)).toEqual(yes);
+      yield* f.end(between);
+      yield* f.cost(between, null);
+      expect(yield* f.admit(after)).toMatchObject(wait("spent"));
+      expect(yield* f.on(f.turns.facts(f.job.id))).toMatchObject({ known: amount, missing: 1 });
+      const started = (yield* f.rows).filter(({ type }) => type === "yes");
+      expect(started).toHaveLength(2);
+      yield* f.raise(amount + 1, (yield* f.amounts)[0]!.id);
+      expect(yield* f.admit(after)).toEqual(yes);
     }),
   depth,
 );

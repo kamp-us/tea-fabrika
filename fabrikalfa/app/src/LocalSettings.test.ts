@@ -125,14 +125,14 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) } },
 );
 
-// Plants: give the budget a made-up amount when the file has none; read another group's key.
+// Plants: start with another default, or with none; take the default for a zero; read another group's key.
 it.effect.prop(
-  "F2: the turn budget is the file's own amount, and none when nobody chose one",
+  "F2: the turn budget is the file's own amount, also zero, and 30 dollars when nobody chose one",
   { dollars: between(0, 90), chosen: Schema.Boolean },
   ({ dollars, chosen }) =>
     Effect.gen(function* () {
       const more = chosen ? ["[turns]", `budget = ${dollars}`] : [];
-      expect((yield* read(textOf({ more }))).budget).toBe(chosen ? dollars : 0);
+      expect((yield* read(textOf({ more }))).budget).toBe(chosen ? dollars : 30);
     }),
   { arbitrary: { runs: runsFor({ fast: 20, full: 100 }) } },
 );

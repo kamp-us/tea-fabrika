@@ -75,7 +75,8 @@ same as zero.
 _Avoid_: cost, spend, billing, metrics
 
 **Cancel**:
-Ending the turn that runs now. The session stays, and the turn ends with the stop reason `cancelled`.
+Ending one turn. A turn that runs ends with the stop reason `cancelled`. A turn that still waits is refused and never
+starts. The session stays.
 _Avoid_: stop, abort, kill, interrupt
 
 **Permission request**:

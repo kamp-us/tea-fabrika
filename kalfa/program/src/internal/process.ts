@@ -17,6 +17,7 @@ import { SecureRandom } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit } from "../Program.ts";
 import { DeliveryId, type Metadata, Step } from "../Step.ts";
+import { answersOnce } from "./declaration.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
@@ -31,13 +32,16 @@ import {
   arrival,
   cursorOf,
   dropped,
+  type Ended,
   Fired,
   logged,
   machine,
 } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
-import { Pid } from "./schemas.ts";
+import { refusalIn } from "./refused.ts";
+import { Pid, refusedEnd } from "./schemas.ts";
 import { type Hooks, rawHooks, type Self, SelfKey } from "./self.ts";
+import type { Replacement } from "./serviceChange.ts";
 import {
   bufferContext,
   isTyped,
@@ -93,6 +97,8 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 /** What one life is told: the process it is, what to do once it is ready for its first message, and the span its run span links to. */
 interface LifeOf {
   readonly checkOwner?: boolean;
+  readonly replace?: (next: Replacement) => void;
+  readonly spentRetry?: () => boolean;
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
   /** Only a hosted replacement needs to reconstruct this step's output after confirmation. */
@@ -205,6 +211,7 @@ export const runProcess = (
  * what the Model says of its timers and its inbox. A driver calls one at a time.
  */
 export interface Life {
+  readonly idle: Effect.Effect<Model>;
   /** What a step run again at boot shows, the first time it is read: none when no step ran again. */
   readonly recovered: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   readonly replayed: Model["replayed"];
@@ -215,6 +222,8 @@ export interface Life {
   readonly pending: Stream.Stream<ReadonlyArray<Labelled>, unknown, unknown>;
   /** The final delivery id from the committed answer, even after a replay. */
   readonly finished: () => DeliveryId | undefined;
+  /** What the `refused` entry of that final step names, when the step was refused. */
+  readonly refused: () => string | undefined;
   /** The earliest timer's point, in epoch millis, if any. */
   readonly earliest: () => Option.Option<number>;
   /** The last inbox revision the Model took: 0 when it took none. */
@@ -379,26 +388,46 @@ export const bootLife = (
             { span: "program.step", recovered: again, link: cmd.link, request: cmd.request },
           ),
         ),
-        Effect.flatMap((exit) => {
-          if (Exit.isSuccess(exit)) {
-            ended ??= { _tag: "ok", delivery };
+        Effect.flatMap(
+          (exit): Effect.Effect<Ended, typeof dropped & { readonly refusal?: string }> => {
+            if (Exit.isSuccess(exit)) {
+              ended ??= { _tag: "ok", delivery };
 
-            return Effect.succeed(replay ? { ...exit.value, replayed: true as const } : exit.value);
-          }
+              return Effect.succeed(
+                replay ? { ...exit.value, replayed: true as const } : exit.value,
+              );
+            }
 
-          if (isTyped(exit.cause)) {
-            ended ??= { _tag: "refused", delivery, cause: exit.cause };
+            if (isTyped(exit.cause)) {
+              ended ??= { _tag: "refused", delivery, cause: exit.cause };
 
-            const tag = replay?.tag ?? lived.refusal;
-            return ErrorReporter.report(exit.cause).pipe(
-              Effect.provideService(Step, delivery),
-              Effect.andThen(Effect.fail(tag ? { ...dropped, refusal: tag(exit.cause) } : dropped)),
-            );
-          }
+              const heard = ErrorReporter.report(exit.cause).pipe(
+                Effect.provideService(Step, delivery),
+              );
+              // `Program.ask` asks for this ending, in a program that has one answer to give. The end and the reason are one record, and none
+              // of the step's writes, timers or events is in it. Any other typed error leaves the process open.
+              const refusal = refusalIn(exit.cause);
+              if (Option.isSome(refusal) && !names.flow && answersOnce(parts.declaration))
+                return Effect.as(heard, {
+                  writes: {},
+                  finish: true as const,
+                  events: [refusedEnd],
+                  refused: refusal.value,
+                  ...(replay ? { replayed: true as const } : {}),
+                });
 
-          lived.died?.(delivery.id, exit.cause);
-          return Effect.die(new StepFailed({ cause: exit.cause }));
-        }),
+              const tag = replay?.tag ?? lived.refusal;
+              return heard.pipe(
+                Effect.andThen(
+                  Effect.fail(tag ? { ...dropped, refusal: tag(exit.cause) } : dropped),
+                ),
+              );
+            }
+
+            lived.died?.(delivery.id, exit.cause);
+            return Effect.die(new StepFailed({ cause: exit.cause }));
+          },
+        ),
       );
     };
 
@@ -534,7 +563,11 @@ export const bootLife = (
           return Effect.andThen(committed, outputs(last.delivery.id));
         case "refused":
           // A lost confirmation can replay a successful last step. Its saved answer still owns the output.
-          if (live.getState().finished === last.delivery.id) return outputs(last.delivery.id);
+          if (
+            live.getState().finished === last.delivery.id &&
+            live.getState().refused === undefined
+          )
+            return outputs(last.delivery.id);
           return Effect.succeed([
             { _tag: "refused", answers: last.delivery.id, cause: last.cause } as const,
           ]);
@@ -564,7 +597,13 @@ export const bootLife = (
 
     // Settle already owed answers without advancing past the held row. When the
     // reader later reaches each answer in order, the token is gone and it is ignored.
-    const check = Effect.fnUntraced(function* (message: Parameters<Guard["input"]>[0]) {
+    const check = Effect.fnUntraced(function* (
+      message: Parameters<Guard["input"]>[0],
+    ): Effect.fn.Return<
+      { allowed: boolean; shown: readonly Labelled[]; metadata?: Metadata },
+      unknown,
+      unknown
+    > {
       const shown: Labelled[] = [];
       if (!guard) return { allowed: true, shown };
       const matches = (value: Schema.Json) => {
@@ -577,6 +616,7 @@ export const bootLife = (
           waiting.size ? { after: cursorOf(live.getState()), matches } : undefined,
         );
         if (typeof result === "boolean") return { allowed: result, shown };
+        if (!("id" in result)) return { allowed: true, shown, metadata: result.metadata };
         const reply = yield* arrival(parts.name, result.message, result.id, result.metadata);
         shown.push(...(yield* admit(reply)));
         if (live.getState().finished !== undefined) return { allowed: false, shown };
@@ -605,19 +645,22 @@ export const bootLife = (
         ).pipe(Effect.orDie);
       }
       if (matching && !localFailure && guard?.reply && !(yield* guard.reply(message))) return [];
-      const prior =
-        !matching && guard && message.inbox !== undefined ? yield* check(message) : undefined;
-      if (prior && !prior.allowed && message.inbox !== undefined) {
-        if (live.getState().finished !== undefined) return prior.shown;
+      // A decided stop reaches the mailbox with no inbox row. Its own mark sends it past the guard too.
+      const checks = message.inbox !== undefined || "signal" in message.metadata;
+      const prior = !matching && guard && checks ? yield* check(message) : undefined;
+      if (prior && !prior.allowed) {
+        if (live.getState().finished !== undefined || message.inbox === undefined)
+          return prior.shown;
         yield* live
           .dispatch(Ignored.make({ inbox: message.inbox }))
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
         return prior.shown;
       }
-      handed.set(message.id, message.metadata);
+      const input = prior?.metadata ? { ...message, metadata: prior.metadata } : message;
+      handed.set(input.id, input.metadata);
       const sent =
         matching === undefined
-          ? live.dispatch(message)
+          ? live.dispatch(input)
           : live.dispatch(Handoff.ok(matching.cmd, message, yield* Clock.currentTimeMillis), {
               answerTo: matching.answerTo,
             });
@@ -754,6 +797,7 @@ export const bootLife = (
     let shownRecovered = recovered === 0;
 
     return {
+      idle: Effect.map(live.idle(), () => live.getState()),
       replayed: live.getState().replayed,
       recovered: Effect.suspend(() => {
         if (shownRecovered) {
@@ -768,6 +812,7 @@ export const bootLife = (
       waiting: () => waiting.size > 0,
       pending,
       finished,
+      refused: () => live.getState().refused,
       earliest: () =>
         finished() === undefined ? earliest(live.getState().timers ?? []) : Option.none(),
       cursor: () => cursorOf(live.getState()),
@@ -815,12 +860,31 @@ export const runLife = (
         );
 
       const first = then(life.recovered);
+      let replaced = false;
       const taken = Stream.fromEffectRepeat(
-        Effect.suspend(() => (life.finished() === undefined ? feed.take : Cause.done())),
-      ).pipe(
-        Stream.flatMap((event) =>
-          then(event._tag === "message" ? life.handle(event.value) : Effect.succeed([])),
+        Effect.suspend(() =>
+          !replaced && life.finished() === undefined ? feed.take : Cause.done(),
         ),
+      ).pipe(
+        Stream.flatMap((event) => {
+          if (event._tag !== "change")
+            return then(event._tag === "message" ? life.handle(event.value) : Effect.succeed([]));
+          return Stream.fromEffectDrain(
+            Effect.gen(function* () {
+              const next = yield* event.run(
+                lived.self.pid,
+                parts,
+                opened,
+                yield* life.idle,
+                lived.spentRetry?.() ?? false,
+              );
+              if (next && lived.replace) {
+                replaced = true;
+                lived.replace(next);
+              }
+            }),
+          );
+        }),
       );
 
       return Stream.concat(first, taken).pipe(Stream.flattenIterable);

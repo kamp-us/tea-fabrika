@@ -7,7 +7,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { connectCriteria, first, proof, verified } from "./Criteria.test-support.ts";
-import { agent, request, wrap } from "./Tracker.test-support.ts";
+import { agent, key, request, runWithJournal, wrap } from "./Tracker.test-support.ts";
 import { tracker } from "./Tracker.ts";
 import { empty, member, operations, setup, startJob } from "./Work.test-support.ts";
 
@@ -68,8 +68,9 @@ it.effect.prop(
       expect(yield* env.read()).toEqual({ ...planned, revision: 5, assignmentVersion: 4 });
       const missing = { ...assign, ticket: 2 };
       const absent = yield* edit("missing", missing);
-      expect(absent).toMatchObject({ _tag: "rejected" });
+      expect(absent).toEqual({ _tag: "rejected", why: "No local ticket" });
       const rows = yield* env.api.rows;
+      expect(rows.some((row) => row.id === key(request("missing")))).toBe(false);
       expect(
         rows.flatMap((row) => {
           const body = Schema.decodeUnknownSync(Schema.JsonObject)(row.body);
@@ -80,13 +81,22 @@ it.effect.prop(
         _tag: "filed",
         ticket: 2,
       });
+      // Nothing was saved for a ticket that was not there, so the same request works now, and then its answer stands.
+      const later = { _tag: "assigned", ticket: 2, revision: 2, assignee: first };
+      expect(yield* edit("missing", missing)).toEqual(later);
       const fresh = operations(env, { ...env.db, host: tracker() });
-      expect(yield* fresh.edit("missing", missing)).toEqual(absent);
-      expect(yield* edit("missing", missing)).toEqual(absent);
+      expect(yield* fresh.edit("missing", missing)).toEqual(later);
       expect(yield* edit("missing", { ...missing, assignee: last })).toMatchObject({
         _tag: "rejected",
       });
-      expect(yield* env.read(2)).toEqual({ ...env.before, ticket: 2 });
+      expect(yield* env.read(2)).toEqual({
+        ...env.before,
+        ticket: 2,
+        revision: 2,
+        assignmentVersion: 2,
+        status: "in_progress",
+        assignee: first,
+      });
     }),
   depth,
 );
@@ -259,7 +269,19 @@ it.effect.prop(
         { _tag: "if_empty", brief: before },
         job,
       );
-      const failed = { _tag: "landing", answer: { _tag: "failed" } };
+      // The room's record of a refusal is the bare end: no output, and nothing that says why.
+      const failed = { _tag: "failed", reason: "denied" };
+      const refused = Effect.fnUntraced(function* (
+        op: ReturnType<typeof operations>,
+        value: typeof before,
+      ) {
+        const { outputs, events } = yield* runWithJournal(
+          "assign_ticket",
+          op.deliver("go", job, value),
+        );
+        expect(outputs).toEqual([]);
+        expect(events).toEqual([{ _tag: "ended", reason: { _tag: "defect", class: "Refused" } }]);
+      });
       for (const patch of [
         { id: Program.DeliveryId.make("wrong") },
         { metadata: {} },
@@ -272,7 +294,7 @@ it.effect.prop(
         { change: { ...input.change, holder: text } },
         { change: { _tag: "if_empty" as const, brief: { ...before, body: "wrong" + text } } },
       ]) {
-        expect(yield* assigning.call({ ...input, ...patch })).toMatchObject(failed);
+        expect(yield* assigning.call({ ...input, ...patch })).toEqual(failed);
       }
       for (const patch of [
         { computer: Process.Place.make("elsewhere") },
@@ -281,7 +303,7 @@ it.effect.prop(
       ]) {
         const bad = operations(env, db, origin, env.door({ ...origin, ...patch }));
         expect(yield* bad.take("take", job, before)).toMatchObject({ _tag: "failed" });
-        expect(yield* bad.land("go", job, before)).toMatchObject([{ answer: failed.answer }]);
+        yield* refused(bad, before);
       }
       const { live } = env.connect(db, origin);
       for (const patch of [
@@ -293,12 +315,17 @@ it.effect.prop(
         const bound = yield* db.host
           .bind({ ...activation, job: { ...activation.job!, ...patch } })
           .pipe(Effect.provide(live));
-        expect(yield* bound.assigning.call(input)).toMatchObject(failed);
+        expect(yield* bound.assigning.call(input)).toEqual(failed);
       }
       for (const room of [origin.room, env.origin.room]) {
         for (const action of ["use", "read", "write"] as const) {
           deny(action, origin.senders[0], room);
-          expect(yield* op.land("go", job, before)).toMatchObject([{ answer: failed.answer }]);
+          // Without use or read of the ticket's own room, the ticket is not there for this asker.
+          if (room === env.origin.room && action !== "write")
+            expect(yield* op.land("go", job, before)).toEqual([
+              { answer: { _tag: "failed", why: "No local ticket" } },
+            ]);
+          else yield* refused(op, before);
           expect(yield* op.take("take", job, before)).toMatchObject({ _tag: "failed" });
           clear();
         }
@@ -343,10 +370,101 @@ it.effect.prop(
       expect(yield* op.land("go", job, before)).toMatchObject([{ answer: { _tag: "assigned" } }]);
       const now = yield* env.read();
       expect(yield* op.take("take", job, now)).toMatchObject({ _tag: "failed" });
-      expect(yield* op.land("go", job, now)).toMatchObject([{ answer: failed.answer }]);
+      expect(yield* op.land("go", job, now)).toMatchObject([{ answer: { _tag: "failed" } }]);
       deny("read", origin.senders[0], env.origin.room);
       expect(yield* op.take("take", job, before)).toMatchObject({ _tag: "failed" });
-      expect(yield* op.land("go", job, before)).toMatchObject([{ answer: failed.answer }]);
+      yield* refused(op, before);
+    }),
+  depth,
+);
+
+// A6. Plants: read the whole history in one operation instead of what the asker may see, and that operation's answer differs. Save a row for
+// a ticket that is not there, and the rows differ.
+it.effect.prop(
+  "R5 a ticket the asker may not read and one that is not there give the same answer, rows and reads",
+  { ...draws, action: Schema.Literals(["use", "read"]), extra: Schema.Boolean },
+  ({ order, text, action, extra }) =>
+    Effect.gen(function* () {
+      const lookAt = (hidden: boolean) =>
+        Effect.gen(function* () {
+          const env = yield* setup(order);
+          const { origin, db, before } = env;
+          const elsewhere = { ...origin, room: "elsewhere" };
+          // A second room the asker may read, so its tickets are found in both projects.
+          if (extra)
+            yield* env.connect(db, { ...origin, room: "open" }).fileTicket(request("open"));
+          const ticket = extra ? 3 : 2;
+          const job = yield* startJob(db, origin, 20);
+          const own = yield* env.api.rows;
+          if (hidden) yield* env.connect(db, elsewhere).fileTicket(request("hidden"));
+          env.deny(action, origin.senders[0], "elsewhere");
+          const reads: string[] = [];
+          const store = {
+            ...db,
+            ledger: wrap(db.ledger, (tx) => ({
+              ...tx,
+              read: (name, ...args) => {
+                // One entry for each stream read. How many pages it takes follows from its length, whoever wrote it.
+                if (args[0] === 0) reads.push(name);
+                return tx.read(name, ...args);
+              },
+            })),
+          };
+          const target = { ...first, ticket };
+          const evidence = proof(target);
+          const each = Effect.fnUntraced(function* (host = store.host) {
+            const db = { ...store, host };
+            const op = operations(env, db);
+            const line = connectCriteria(env, db);
+            const read = yield* env.connect(db).readTicket(ticket);
+            const dropped = yield* line.drop("drop", target, "why" + text);
+            const reopened = yield* line.reopen("reopen", target);
+            const met = yield* line.meet("meet", target, evidence, verified(evidence, "one"));
+            const assigned = yield* op.edit("assign", {
+              _tag: "assign",
+              ticket,
+              expected: empty,
+              assignee: member,
+            });
+            const cleared = yield* op.edit("clear", {
+              _tag: "unassign",
+              ticket,
+              expected: { assignmentVersion: 1, assignee: member },
+            });
+            const landed = yield* op.land("land", job, { ...before, ticket });
+            // What the job leaves in the room's record, which every member of the room can read.
+            const room = yield* runWithJournal(
+              "assign_ticket",
+              op.deliver("room", job, { ...before, ticket }),
+            );
+            return { read, dropped, reopened, met, assigned, cleared, landed, room };
+          });
+          const once = yield* each();
+          const again = yield* each();
+          // The project starts again: a new installation over the same record.
+          const later = yield* each(tracker());
+          const rows = (yield* env.api.rows).map(({ id }) => id);
+          return { once, again, later, reads, own: own.length, rows: rows.length };
+        });
+      const [absent, hidden] = [yield* lookAt(false), yield* lookAt(true)];
+      const why = "No local ticket";
+      const rejected = { _tag: "rejected", why };
+      expect(absent.once).toEqual({
+        read: { _tag: "missing", why },
+        dropped: rejected,
+        reopened: rejected,
+        met: rejected,
+        assigned: rejected,
+        cleared: rejected,
+        landed: [{ answer: { _tag: "failed", why } }],
+        room: {
+          outputs: [{ answer: { _tag: "failed", why } }],
+          events: [{ _tag: "ending", name: "failed", data: { why } }],
+        },
+      });
+      expect(absent.rows).toBe(absent.own);
+      expect(hidden.rows).toBe(hidden.own + 1);
+      expect({ ...hidden, own: 0, rows: 0 }).toEqual({ ...absent, own: 0, rows: 0 });
     }),
   depth,
 );
