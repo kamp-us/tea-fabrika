@@ -64,7 +64,7 @@ const group = SettingGroup.make(
   ),
   Setting.make("project.recover-after", Schema.Array(Setting.DurationText)).pipe(
     Setting.withDefault([...recoverAfter]),
-    Setting.withDescription("How long a room that stopped waits before each new life."),
+    Setting.withDescription("How long a stopped room waits before it starts again."),
     Setting.files(["user"]),
   ),
   Setting.make("approval.address", Schema.String).pipe(

@@ -155,7 +155,7 @@ export const restart = {
     title: `Restart ${offer.name} once?`,
     lines: [
       which(project, offer),
-      "Its own restarts ran out. It runs the work that failed once more, with its own permissions.",
+      "Its own restarts ran out. It runs the failed work one more time, with its own permissions.",
     ],
   }),
   approved: (name: string, pid: string): Told => {
