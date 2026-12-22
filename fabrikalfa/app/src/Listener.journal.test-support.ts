@@ -104,27 +104,32 @@ export const appliedIn = (rows: ReadonlyArray<Frame>) => {
 };
 
 /** The parts of an entry that have a size of their own. */
-type Part = "state" | "message" | "event" | "request" | "return" | "timer";
+type Part = "state" | "message" | "event" | "request" | "joint" | "return" | "timer";
 
 const partOf = (value: Schema.JsonObject): Part | undefined => {
   if ("watches" in value && "ended" in value && "catchUp" in value) return "state";
   if (value["_tag"] === "tool_answer") return "message";
   if (value["name"] === "answered" && "data" in value) return "event";
-  if (value["_tag"] === "requested") return "request";
+  // (a joint read's request holds one for each watch, so it has a size of its own)
+  if (value["_tag"] === "requested")
+    return JSON.stringify(value).includes('"listener.readAll"') ? "joint" : "request";
   if (value["_tag"] === "returned") return "return";
   return typeof value["ref"] === "string" && typeof value["at"] === "number" ? "timer" : undefined;
 };
 
-type Parts = Readonly<Record<Part, { readonly count: number; readonly bytes: number }>>;
+type Parts = Readonly<
+  Record<Part, { readonly count: number; readonly bytes: number; readonly total: number }>
+>;
 
-/** How often each part is in a value, and the most bytes one of them has. A part is not looked into, so what it holds is counted once. */
+/** How often each part is in a value, the most bytes one of them has, and the bytes of them all. A part is not looked into, so what it holds is counted once. */
 export const partsIn = (value: unknown): Parts => {
-  const none = () => ({ count: 0, bytes: 0 });
+  const none = () => ({ count: 0, bytes: 0, total: 0 });
   const parts = {
     state: none(),
     message: none(),
     event: none(),
     request: none(),
+    joint: none(),
     return: none(),
     timer: none(),
   };
@@ -135,7 +140,9 @@ export const partsIn = (value: unknown): Parts => {
       const part = partOf(one as Schema.JsonObject);
       if (part !== undefined) {
         parts[part].count += 1;
-        parts[part].bytes = Math.max(parts[part].bytes, Buffer.byteLength(JSON.stringify(one)));
+        const size = Buffer.byteLength(JSON.stringify(one));
+        parts[part].bytes = Math.max(parts[part].bytes, size);
+        parts[part].total += size;
         return;
       }
     }

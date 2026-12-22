@@ -11,10 +11,12 @@ name: check
 # (decision 3714). The release job checks for a release note and makes each pull request's test release of the published
 # kalfa packages (ticket 3198).
 on:
-  # A push runs only on main, for what lands there without a pull request.
+  # A push runs on main, for what lands there without a pull request, and on the branch CI makes at a commit it was asked
+  # to build (`ci.github.branch-prefix`, ticket 3871). A CI branch runs every test, since it has no base to compare with.
   push:
     branches:
       - main
+      - "kalfa-ci/**"
   # Every pull request runs, whatever it changes: a required check from a workflow a path filter skips stays pending
   # and blocks the merge.
   pull_request:
@@ -24,9 +26,9 @@ on:
     types: [checks_requested]
 
 # A newer run of the same pull request (a push or a label) stops the run it replaces. Main's runs all finish, one per
-# commit.
+# commit. A CI branch is its own group, or a second build of one commit would replace the first while it waits.
 concurrency:
-  group: check-${{ github.event.pull_request.number || github.sha }}
+  group: check-${{ github.event.pull_request.number || github.sha }}${{ startsWith(github.ref, 'refs/heads/kalfa-ci/') && github.ref || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The checkout's read by default. The freeze and release jobs add their own reads.
@@ -43,6 +45,8 @@ jobs:
   # labels of the pull request its branch names (gh-readonly-queue/main/pr-<number>-<sha>). A push to main is never
   # frozen. No checkout: the step needs no file.
   freeze:
+    # Deleting a CI branch is a push too, with nothing to build.
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     # The step's one `gh` call answers in seconds.
     timeout-minutes: 5
@@ -88,7 +92,7 @@ jobs:
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
       TURBO_TEAM: tea-fabrika
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      TURBO_SCM_BASE: ${{ startsWith(github.ref, 'refs/heads/kalfa-ci/') && '6e9a51046c1a4570309886a9eb90925104fbefb7' || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
       # Every commit and tree, and only the head's files, so turbo can diff the base. The token stays out of
       # .git/config, so no test or install script can read it (ticket 990).
@@ -145,7 +149,7 @@ jobs:
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
       TURBO_TEAM: tea-fabrika
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      TURBO_SCM_BASE: ${{ startsWith(github.ref, 'refs/heads/kalfa-ci/') && '6e9a51046c1a4570309886a9eb90925104fbefb7' || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -189,7 +193,7 @@ jobs:
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
       TURBO_TEAM: tea-fabrika
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      TURBO_SCM_BASE: ${{ startsWith(github.ref, 'refs/heads/kalfa-ci/') && '6e9a51046c1a4570309886a9eb90925104fbefb7' || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,7 +206,7 @@ jobs:
         # As the test step's: the affected run's 30 minutes, rounded up.
         timeout-minutes: 30
         run: pnpm exec turbo run typecheck --affected
-      # lychee for `lint:links`, pinned as text-rules.yaml pins gitleaks: one version, written here only. lychee is not on
+      # lychee for `lint:links`, pinned as the gitleaks job is: one version, written here only. lychee is not on
       # npm. Its options are in lychee.toml. The release tarball holds a `lychee-<target>/` folder with the binary. Its
       # sha256 was read from this step's first run, on pull request 3719; a changed download fails the job.
       - name: lychee
@@ -240,6 +244,7 @@ jobs:
   # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
   # zizmor has its own config file, .github/zizmor.yml; actionlint has none. Any finding fails the job.
   workflows:
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -251,6 +256,24 @@ jobs:
           "$(go env GOPATH)/bin/actionlint"
       - name: zizmor
         run: pipx run zizmor==1.33.1 .
+
+  # Decision 2486's two text rules (no em dash, no real home folder path), as gitleaks rules in .gitleaks.toml, over every
+  # file of the checkout. GitHub's ruleset for main requires it by this name. It waits on nothing, so it runs in a freeze
+  # too. The binary is pinned and built as actionlint is: the gitleaks action needs a license key for an organization's
+  # repository. Any finding fails the job.
+  gitleaks:
+    name: ${{ (github.event.deleted || startsWith(github.ref, 'refs/heads/kalfa-ci/')) && 'ci-build-gitleaks' || 'gitleaks' }}
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: gitleaks
+        run: |-
+          go install github.com/zricethezav/gitleaks/v8@v8.30.0
+          "$(go env GOPATH)/bin/gitleaks" dir --no-banner --max-decode-depth 0 --redact -c .gitleaks.toml .
 
   # The release checks (ticket 3198). A pull request or queue group that changes a published kalfa package's shipped
   # files carries a release note (Changesets' own `status --since`, with the patterns in .changeset/config.json). A pull
@@ -316,9 +339,14 @@ jobs:
   # one step fails when any job it needs ended anything but `success`, a skipped job included. The step names
   # `always()`, since GitHub adds `success()` to a step `if:` that names no status function. No checkout: it reads only
   # the results.
+  #
+  # On a CI branch it reports as `ci-build`, and gitleaks as `ci-build-gitleaks` (ticket 3871): GitHub counts a check by its
+  # name on the commit, so only a pull request's own run and the queue's may report a name main requires. required.test.ts
+  # holds this and has the one list of those names.
   ci-required:
+    name: ${{ (github.event.deleted || startsWith(github.ref, 'refs/heads/kalfa-ci/')) && 'ci-build' || 'ci-required' }}
     needs: [freeze, plan, tests, checks, workflows, release]
-    if: always()
+    if: ${{ always() && !github.event.deleted }}
     runs-on: ubuntu-latest
     # It runs one shell line.
     timeout-minutes: 5
