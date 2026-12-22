@@ -131,35 +131,36 @@ const both = Effect.fnUntraced(function* (slots: number) {
   let count = 0;
   const readBuilds = Context.get(file, Local.Builds);
   /** Ends the oldest build that the build host holds as running, as the host saves it. */
-  const end = Effect.fnUntraced(function* (red: boolean, canceled: boolean) {
-    const row = w.builds.run(
-      "SELECT evidence FROM builds WHERE json_extract(evidence,'$.state._tag')='HostRunning' ORDER BY rowid LIMIT 1",
-      [],
-    )[0];
-    if (!row) return;
-    const { request } = Schema.decodeUnknownSync(
-      Schema.fromJsonString(Schema.toCodecJson(Local.Evidence)),
-    )(row["evidence"]);
-    const code = (job: string) => (red && job === "tests" ? 1 : 0);
-    const at = "2026-12-22T00:00:00.000Z";
-    const of = <A>(value: (job: string) => A) =>
-      Object.fromEntries(request.jobs.map((job) => [job, value(job)]));
-    const evidence = JSON.stringify({
-      request,
-      ...(canceled ? {} : { actual: request.commit }),
-      outcomes: canceled ? {} : of((job) => ({ _tag: "Exited", code: code(job) })),
-      state: canceled
-        ? { _tag: "HostCanceled", build: request.build, at }
-        : {
-            _tag: "HostEnded",
-            build: request.build,
-            at,
-            jobs: of((job) => (code(job) === 0 ? "passed" : "failed")),
-          },
+  const end = (red: boolean, canceled: boolean) =>
+    Effect.sync(() => {
+      const row = w.builds.run(
+        "SELECT evidence FROM builds WHERE json_extract(evidence,'$.state._tag')='HostRunning' ORDER BY rowid LIMIT 1",
+        [],
+      )[0];
+      if (!row) return;
+      const { request } = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.toCodecJson(Local.Evidence)),
+      )(row["evidence"]);
+      const code = (job: string) => (red && job === "tests" ? 1 : 0);
+      const at = "2026-12-22T00:00:00.000Z";
+      const of = <A>(value: (job: string) => A) =>
+        Object.fromEntries(request.jobs.map((job) => [job, value(job)]));
+      const evidence = JSON.stringify({
+        request,
+        ...(canceled ? {} : { actual: request.commit }),
+        outcomes: canceled ? {} : of((job) => ({ _tag: "Exited", code: code(job) })),
+        state: canceled
+          ? { _tag: "HostCanceled", build: request.build, at }
+          : {
+              _tag: "HostEnded",
+              build: request.build,
+              at,
+              jobs: of((job) => (code(job) === 0 ? "passed" : "failed")),
+            },
+      });
+      w.builds.run("UPDATE builds SET evidence=?, claimed=1 WHERE id=?", [evidence, request.build]);
+      w.builds.run("INSERT INTO changes(id,evidence) VALUES(?,?)", [request.build, evidence]);
     });
-    w.builds.run("UPDATE builds SET evidence=?, claimed=1 WHERE id=?", [evidence, request.build]);
-    w.builds.run("INSERT INTO changes(id,evidence) VALUES(?,?)", [request.build, evidence]);
-  });
 
   return {
     ...w,
