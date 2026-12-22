@@ -78,7 +78,17 @@ export const scene = Effect.gen(function* () {
       repository: RepositoryPath.RepositoryPath.make("local/beside"),
     });
   };
-  const child = (mode: "builds" | "queue", kill = "never", at = place) =>
+  /**
+   * Makes a file that the processes may read but not write, and gives a way to start one. File modes do not stop root, so under root the
+   * file stays root's, and the process gets an account of its own that owns all the rest.
+   */
+  const readOnly = (path: string) => {
+    const account = process.getuid!() === 0 ? 65_534 : undefined;
+    if (account !== undefined) execFileSync("chown", ["-R", `${account}:${account}`, root]);
+    writeFileSync(path, "", { mode: 0o444 });
+    return (mode: "builds" | "queue") => child(mode, "never", place, account);
+  };
+  const child = (mode: "builds" | "queue", kill = "never", at = place, account?: number) =>
     ChildProcess.make(
       process.execPath,
       [
@@ -86,6 +96,7 @@ export const scene = Effect.gen(function* () {
         mode,
         Schema.encodeSync(Schema.fromJsonString(Place))(at),
         kill,
+        ...(account === undefined ? [] : [String(account)]),
       ],
       { stdin: "ignore" },
     );
@@ -96,7 +107,7 @@ export const scene = Effect.gen(function* () {
     Schedule.max([Schedule.spaced("50 millis"), Schedule.recurs(200)]),
   );
   const bare = (...args: string[]) => git("--git-dir", root + "/repo.git", ...args);
-  return { root, base, push, place, beside, child, project, ready, write, bare, git };
+  return { root, base, push, place, beside, readOnly, child, project, ready, write, bare, git };
 });
 
 export const until = <A, E, R>(

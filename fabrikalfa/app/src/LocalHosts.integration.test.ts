@@ -606,19 +606,23 @@ it.live(
     ),
 );
 
-// Plant: say the line for a second process for every fault.
-it.live.each([
+const LOCKS = [
   { mode: "builds", ending: ".host", owner: "build host", all: "build host" },
   { mode: "queue", ending: ".queue", owner: "queue", all: "queue process" },
-] as const)(
-  "a lock file of the $all that is no SQLite file stops it and says what to do",
-  ({ mode, ending, owner, all }) =>
+] as const;
+const FAULTS = ["is no SQLite file", "this account may not write"] as const;
+// Plants: say the line for a second process for every fault; do not ask whether the file may be written.
+it.live.each(LOCKS.flatMap((lock) => FAULTS.map((fault) => ({ ...lock, fault }))))(
+  "a lock file of the $all that $fault stops it and says what to do",
+  ({ mode, ending, owner, all, fault }) =>
     law(
       Effect.gen(function* () {
-        const { child, place } = yield* scene;
+        const { child, place, readOnly } = yield* scene;
         const path = (mode === "builds" ? place.builds : place.changes) + ending;
-        writeFileSync(path, "no SQLite file".repeat(100));
-        expect(yield* stopped(yield* child(mode))).toEqual({
+        let start: typeof child | ReturnType<typeof readOnly> = child;
+        if (fault === "this account may not write") start = readOnly(path);
+        else writeFileSync(path, "no SQLite file".repeat(100));
+        expect(yield* stopped(yield* start(mode))).toEqual({
           words: `The ${owner}'s lock file cannot be used: ${path}. Stop every ${all}, check that this account may write it, then delete it.\n`,
           code: 3,
         });
