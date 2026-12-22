@@ -4,7 +4,9 @@ import { Context, Duration, Effect, Exit, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { Program, State } from "./index.ts";
+import { Guard } from "./internal/guard.ts";
 import { memoryText } from "./internal/journal.ts";
+import { SelfKey } from "./internal/self.ts";
 import { losing, stopped } from "./laws/deferred.test-support.ts";
 import { between, live, pick, placeIn } from "./laws/support.test-support.ts";
 
@@ -202,6 +204,35 @@ it.effect("RF4 with no wait a provider is asked once, and the limit is one minut
     expect(failed.reason).toBe("unavailable");
     expect(calls).toBe(1);
   }),
+);
+
+// Plants: ask again without the check; keep the last reason, and an asker who lost access reads that the project is unreachable.
+it.effect.prop(
+  "RF6 an asker who loses access between two tries is refused as denied, and the provider hears nothing more",
+  { tries: between(1, 6), known: Schema.Boolean },
+  ({ tries, known }) =>
+    Effect.gen(function* () {
+      let calls = 0;
+      let checks = 0;
+      const asked = yield* Program.ask(() =>
+        Effect.sync((): Asked => (calls++, { _tag: "failed", reason: "unavailable" })),
+      ).pipe(
+        Effect.provideService(Guard, {
+          retry: () => Effect.sync(() => ++checks < tries),
+        } as unknown as Guard),
+        Effect.provideService(SelfKey, {
+          source: known ? { identity: "ada" } : undefined,
+        } as never),
+        Effect.flip,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("50 seconds");
+      expect(asked.pollUnsafe()).toBeDefined();
+      expect({ ...(yield* Fiber.join(asked)) }).toMatchObject({ reason: "denied" });
+      // With nobody to check, the first check already refuses.
+      expect(calls).toBe(known ? tries : 1);
+    }),
+  { arbitrary: { runs: 20 } },
 );
 
 it("RF5 type: a refusal left in the answer does not fit the program's results, and `ask` takes it out", () => {
