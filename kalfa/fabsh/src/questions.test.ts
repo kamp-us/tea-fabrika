@@ -195,12 +195,17 @@ it.effect.prop(
   { waiting: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 })) },
   ({ waiting }) =>
     Effect.gen(function* () {
-      const items = [1,2,3,4].map(question);
-      const t = yield* open(undefined, pane, { waiting }, {
-        changes: Stream.empty,
-        read: Effect.succeed(items),
-        answer: () => Effect.die("unexpected answer"),
-      });
+      const items = [1, 2, 3, 4].map(question);
+      const t = yield* open(
+        undefined,
+        pane,
+        { waiting },
+        {
+          changes: Stream.empty,
+          read: Effect.succeed(items),
+          answer: () => Effect.die("unexpected answer"),
+        },
+      );
       yield* Effect.repeat(Effect.yieldNow, { times: 80 });
       const resting = strip(t.output.at(-1)!);
       expect(resting.split("waiting ")).toHaveLength(waiting + 1);

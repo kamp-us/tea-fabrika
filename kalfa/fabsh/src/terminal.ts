@@ -80,7 +80,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     ),
   );
   const questions = canPrompt ? options.questions : undefined;
-  const choice = privateChoice(canColor);
+  const choice = privateChoice(canColor, options.preferences?.waiting);
   const input = Stream.merge(changes, replies);
   const updates =
     questions &&

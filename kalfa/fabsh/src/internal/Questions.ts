@@ -29,7 +29,7 @@ const help = "↑ ↓ Scroll   ← Cancel   → Share once   Enter Confirm   Esc
 
 // Only the selected offer can be answered. The latest list supplies its
 // contents, never a replacement inferred from a cursor position.
-export function privateChoice(color: boolean) {
+export function privateChoice(color: boolean, limit = 3) {
   let list: readonly Question[] = [];
   let selected: Question | undefined;
   let action: Answer | undefined;
@@ -114,7 +114,7 @@ export function privateChoice(color: boolean) {
       return line;
     };
     const index = q ? list.indexOf(q) : 0;
-    const countRows = Math.min(3, Math.max(0, rows - 1));
+    const countRows = Math.min(limit, Math.max(0, rows - 1));
     const start = Math.max(0, index - countRows + 1);
     const questions = list.slice(start, start + countRows).map((item, i) => {
       const marked = start + i === index;
