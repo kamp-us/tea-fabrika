@@ -53,7 +53,7 @@ import { timerBufferIn } from "./internal/step.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
 import {
-  type ProgramUnavailable,
+  ProgramUnavailable,
   Settings as JournalSettings,
   defaults as journalDefaults,
 } from "./JournalLedger.ts";
@@ -296,7 +296,7 @@ export const acting = Effect.contextWith((context: Context.Context<never>) =>
 export { deny } from "./internal/guard.ts";
 
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
-export type { Starting } from "./internal/facts.ts";
+export { isShared, Starting } from "./internal/facts.ts";
 /** A blocked host action releases the opening registry without releasing this process. */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 
@@ -365,7 +365,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       answer: yield* setting("answer", defaults.answer),
     };
     const claims = registrations(ledger, journalDefaults.conflicts, options.guard?.claim);
-    const { saved, installed } = yield* recoverable(
+    const { saved, installed, finishMissing, joinChildren } = yield* recoverable(
       ledger,
       claims,
       options.place,
@@ -374,6 +374,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.root,
       options.holdOnExhaustion,
       options.installation,
+      options.guard?.endedBy,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(
@@ -395,6 +396,9 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.installation,
       options.guard?.forJob,
       localRestarts(ledger),
+      options.installation?.waiting.size
+        ? (owner, join) => Effect.orDie(joinChildren(owner, join))
+        : undefined,
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =
@@ -424,6 +428,28 @@ export const recoverOn = <const P extends readonly Any[]>(
       Effect.provideService(Process, service),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
+    if (options.guard?.consume) {
+      const consume = options.guard.consume((start, operation, action) =>
+        options.installation?.waiting.has(start.id)
+          ? finishMissing(start, operation, action)
+          : registry
+              .finish(
+                start,
+                readFacts(ledger, start.process).pipe(
+                  Effect.map(
+                    ({ holder, life }) => holder?.id === start.id && life.stopping === operation,
+                  ),
+                ),
+                action,
+              )
+              .pipe(
+                Effect.catchDefect((cause) =>
+                  cause instanceof ProgramUnavailable ? Effect.fail(cause) : Effect.die(cause),
+                ),
+              ),
+      );
+      yield* Effect.forkIn(consume, scope);
+    }
     const runtime = Context.add(yield* Effect.context(), Process, service);
     const start = <A extends P[number]>(child: ChildSpec<A>, call: CallOptions) =>
       registry
@@ -467,6 +493,7 @@ export const deliver = (
   });
 export {
   childOrigin,
+  deliveryResult,
   finishing,
   hostedPublications,
   observation,

@@ -205,7 +205,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "S-W a project's own runner writes hand-offs, refusals, deadlines and provider calls, and no message, send, step or pause",
+  "S-W a project's own runner writes hand-offs, refusals, deadlines, provider calls and what a stop needs to find its jobs again, and no message, send, step, pause or stop",
   { ...draws, down: Arbitrary.schema(Schema.Boolean) },
   (draw) =>
     Effect.gen(function* () {
@@ -221,6 +221,9 @@ it.effect.prop(
       for (const stream of [
         "os/handoffs",
         "os/refusals",
+        "os/children",
+        "os/lives",
+        "os/takes",
         "os/binding-deadlines",
         "os/provider-calls/one",
       ])
@@ -232,6 +235,8 @@ it.effect.prop(
         "os/sends",
         "os/steps",
         "os/pauses",
+        "os/endings",
+        "os/confirmations",
       ].filter((stream) =>
         ["message", "addressed"].every((type) =>
           Result.isFailure(
@@ -239,7 +244,7 @@ it.effect.prop(
           ),
         ),
       );
-      expect(refused).toHaveLength(5);
+      expect(refused).toHaveLength(7);
     }).pipe(Effect.scoped),
   depth,
 );

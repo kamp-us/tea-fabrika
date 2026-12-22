@@ -242,6 +242,92 @@ it.effect.prop(
   check,
 );
 
+// Plants: a new place for each ask; the place of the last row; take an ask for a start; let `ofCommit` give a build that is only asked for.
+it.effect.prop(
+  "A1 an ask keeps its place among all asks, whatever is asked again, started or reopened, and starts nothing by itself",
+  {
+    ...draw,
+    moves: Arbitrary.array(
+      Arbitrary.all({
+        does: pick(["ask", "ask", "again", "start", "reopen"]),
+        at: between(0, 9),
+      }),
+      { minLength: 2, maxLength: 12 },
+    ),
+  },
+  ({ moves, ...input }) =>
+    Effect.gen(function* () {
+      const { commit, other, jobs, db, reopen } = yield* scene(input);
+      const { after } = yield* Local.history({ database: db });
+      const workOf = (n: number) =>
+        new Start({ build: asBuildId(buildText(`${input.id}.${99 - n}`)), commit, jobs });
+      let { host, read, ofCommit } = yield* reopen;
+      const ask = (work: Start) => host.ask?.(work) ?? Effect.die("the local host takes an ask");
+      const places: number[] = [];
+      const started = new Set<number>();
+      for (const { does, at } of moves) {
+        const n = places.length === 0 ? 0 : at % places.length;
+        if (does === "ask" || places.length === 0) {
+          const place = yield* ask(workOf(places.length));
+          expect(place, "a later ask has a later place").toBeGreaterThan(places.at(-1) ?? 0);
+          places.push(place);
+        } else if (does === "start") {
+          yield* host.start(workOf(n).build, commit, jobs);
+          started.add(n);
+        } else if (does === "reopen") ({ host, read, ofCommit } = yield* reopen);
+        else expect(yield* ask(workOf(n)), "a repeat").toBe(places[n]);
+      }
+      for (const [n, place] of places.entries()) {
+        const work = workOf(n);
+        expect(yield* ask(work)).toBe(place);
+        expect(Option.isSome(yield* read(work.build)), "started").toBe(started.has(n));
+        expect(Option.isSome(yield* host.lookup!(work))).toBe(started.has(n));
+        expect(yield* rejected(ask(new Start({ ...work, commit: other })))).toBe("HostError");
+        expect(yield* rejected(host.start(work.build, other, jobs))).toBe("HostError");
+      }
+      const running = places.flatMap((_place, n) => (started.has(n) ? [workOf(n).build] : []));
+      expect(yield* ofCommit(commit)).toEqual(running.toSorted());
+      expect(
+        (yield* host.list(DateTime.makeUnsafe(0))).map(({ build }) => build).toSorted(),
+      ).toEqual(running.toSorted());
+      const rows = yield* after(0);
+      expect(
+        places.map((place) => rows.find(({ position }) => position === place)),
+        "another process reads each ask in its place",
+      ).toMatchObject(
+        places.map((_place, n) => ({
+          request: { build: workOf(n).build, commit, jobs },
+          state: { _tag: "HostWaiting" },
+        })),
+      );
+    }),
+  check,
+);
+
+// Plants: take a waiting row with a result; read a row that cannot be read as an ask.
+it.effect.prop(
+  "A2 a damaged row is an error and never an ask: one that waits and holds a result, or one that is no JSON",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, read, ofCommit } = yield* scene(input);
+      const { after } = yield* Local.history({ database: db });
+      yield* host.ask?.(new Start({ build, commit, jobs })) ?? Effect.void;
+      const [row] = db.run("SELECT evidence FROM changes", []);
+      const asked = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(
+        row?.["evidence"],
+      );
+      const damage = (evidence: string) => db.run("UPDATE changes SET evidence=?", [evidence]);
+      damage(JSON.stringify({ ...asked, actual: commit }));
+      expect(yield* rejected(after(0))).toBe("HostError");
+      damage("no json");
+      expect(yield* rejected(after(0))).toBe("HostError");
+      expect(yield* rejected(read(build))).toBe("HostError");
+      expect(yield* ofCommit(commit)).toEqual([build]);
+    }),
+  check,
+);
+
 it.effect.prop(
   "L2 validate every name and each detached checkout before running a command",
   draw,

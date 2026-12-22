@@ -243,6 +243,14 @@ _Avoid_: name (a room's name is part of its path), title, topic
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
 
+**Confirmation**:
+The caller's choice about one action on an exact job and its observed effects.
+_Avoid_: permission, script answer
+
+**Send outcome**:
+What happened to a previously accepted input.
+_Avoid_: receipt, exit reason
+
 **Recovery deadline**:
 The one time, saved at a job's first blocked use or **provider call**, by which a serving replacement must be back. A
 later block anywhere in the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even

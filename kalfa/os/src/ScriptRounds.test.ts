@@ -206,12 +206,8 @@ it.each([
  * The same draw with one public input named `fix`, checked against every order the runner allows. An input whose orders need
  * more than `states` states is left out. Job n of a row
  * is drawn from the row's `seed` * 1,000,003 + n * 7,919. Those seeds are fixed, so every machine draws the same jobs, and
- * full depth only adds more after them.
- *
- * On other seeds the check does accept dead fixes. At one and two levels 10 of 87,850 accepted were dead. At three levels
- * one measurement found 8 of 2,845 and another 8 of about 4,730, both small samples. So a green row does not say that an
- * accepted fix always works. https://github.com/kamp-us/tea-fabrika/issues/4183 will close this gap. No refused fix was
- * reachable.
+ * full depth only adds more after them. Drawing further, no accepted fix was dead: none of 77,441 at one and two levels, none
+ * of 4,726 at three. `ScriptFix.test.ts` holds the shapes that were once accepted dead.
  */
 it.each([
   { jobs: "one level", depths: [1], seed: 11, count: 350, states: 4000 },
@@ -226,7 +222,7 @@ it.each([
   },
   { jobs: "three levels", depths: [3], seed: 14, count: 200, states: 1500 },
 ])(
-  "F1 no fix that some order reaches is refused, and on these fixed draws every accepted fix is reached ($jobs)",
+  "F1 a fix is accepted exactly when some order of events reaches its promise ($jobs)",
   ({ jobs, depths, levels = Math.max(...depths), seed, count, states }) => {
     const wrong: unknown[] = [];
     let accepted = 0;

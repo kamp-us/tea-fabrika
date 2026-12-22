@@ -26,6 +26,8 @@ const hosting = (
   forJob: (owner, parked) => ({
     owner,
     parked,
+    begin: () => Effect.succeed(true),
+    unsaved: () => Effect.succeed("failed"),
     timer: (origin) =>
       Effect.map(origin, (from) => (from === "init" ? starter : (from ?? { sender: "nobody" }))),
     input: () => Effect.succeed(true),

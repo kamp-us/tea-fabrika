@@ -7,6 +7,8 @@ import { EntryId, Ledger, RemoteLedger, Revision, type Transaction } from "@kalf
 import { Process, Program } from "@kalfa/program";
 import { Context, Effect, Equal, Option, Result, Schedule, Schema, Stream } from "effect";
 
+import { controls } from "./Control.ts";
+import type { ControlAuthority } from "./ControlAdmission.ts";
 import { Request, type Fabsh } from "./Fabsh.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
@@ -17,6 +19,7 @@ import { access, storage, strict } from "./ProjectFile.ts";
 import { projectRemoval } from "./ProjectRemoval.ts";
 import { projectShares } from "./ProjectShares.ts";
 import { access as permissions } from "./Read.ts";
+import { remoteControl } from "./RemoteControl.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   Binding,
@@ -46,7 +49,12 @@ export const projectHost = Effect.fnUntraced(function* (
   computer: { project: ProjectId; place: typeof Process.Place.Type; messageBytes?: number },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
-  installed?: { readonly rooms: Rooms; readonly options: Fabsh; readonly host?: Schema.Json },
+  installed?: {
+    readonly authority?: ControlAuthority;
+    readonly rooms: Rooms;
+    readonly options: Fabsh;
+    readonly host?: Schema.Json;
+  },
   content = memoryContent(),
 ) {
   const members = yield* Membership.make.pipe(
@@ -388,6 +396,42 @@ export const projectHost = Effect.fnUntraced(function* (
           raw,
           installed?.rooms,
         );
+      if (op._tag === "prepareControl" || op._tag === "decideControl" || op._tag === "readControl")
+        return yield* remoteControl(
+          runner,
+          computer,
+          root,
+          issuer,
+          chain,
+          op,
+          installed?.authority,
+        );
+      if (op._tag === "readNotices" || op._tag === "readResult") {
+        const bound = yield* controls(computer, chain, installed?.authority);
+        const privateReads = commands(
+          runner,
+          computer,
+          chain,
+          installed?.rooms.programs ?? programs,
+          issuer,
+          raw,
+          installed?.rooms,
+          installed?.rooms.executable,
+          undefined,
+          bound,
+        );
+        if (op._tag === "readNotices") {
+          const items = yield* privateReads
+            .notices(op.pin)
+            .pipe(Effect.provideService(SendDoor, door));
+          return { _tag: "notices", items };
+        }
+        if (op.send.issuer !== issuer) return yield* failure("denied");
+        const result = yield* privateReads
+          .result(op.send)
+          .pipe(Effect.provideService(SendDoor, door));
+        return { _tag: "sendResult", ...(result ? { result } : {}) };
+      }
       if (op._tag === "inspect") {
         const { read, job } = op;
         const snapshot = yield* command(root)
@@ -427,7 +471,8 @@ export const projectHost = Effect.fnUntraced(function* (
         const result = yield* manager.prepare(line, node);
         if (result._tag === "refused") return yield* failure("invalid");
         if (result._tag !== "dispatch") {
-          if (result._tag === "accepted") return yield* failure("invalid");
+          if (result._tag === "accepted" || result._tag === "ending" || result._tag === "ended")
+            return yield* failure("invalid");
           return result;
         }
         const { source, ...checked } = yield* Schema.decodeUnknownEffect(
