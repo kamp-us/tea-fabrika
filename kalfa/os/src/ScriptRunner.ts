@@ -421,10 +421,10 @@ export function runner(
         const binding = own && (message.ref === blocked?.ends || message.ref === blocked?.recheck);
         if (timer && !binding && (!own || !prior || prior.timer !== message.ref)) return;
         const paused = blocked?.waiting ? blocked : undefined;
-        // The deadline ends a waiting job whatever its sender may read now and whatever storage answers. The wait's own timer reads the
-        // clock without the tool: the installed guard admits that step for a sender who lost access, and no tool with it.
-        const now = message.ref === paused?.ends ? Clock.currentTimeMillis : clock({});
-        if (paused && (yield* now) >= paused.deadline)
+        // The deadline ends a waiting job whatever its sender may read now and whatever storage answers. The wait's own timer reads
+        // no clock: it comes only when the deadline is reached, and the installed guard admits that step, but no tool in it, for a sender
+        // who lost access.
+        if (paused && (message.ref === paused.ends || (yield* clock({})) >= paused.deadline))
           return yield* ProcessLedger.propagate(BindingExpired);
         const waking = timer || message._tag === wake._tag;
         let held = blocked?.held ?? [];

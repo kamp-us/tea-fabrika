@@ -655,7 +655,9 @@ export const bootLife = (
         });
         if (
           live.getState().finished !== undefined ||
-          !live.getState().timers?.some((t) => t.ref === timer.ref)
+          !live.getState().timers?.some((t) => t.ref === timer.ref) ||
+          // The guard may have held it for long, and the clock may have been set back since. A timer comes once, so it stays set.
+          (yield* Clock.currentTimeMillis) < timer.at
         )
           return shown;
         const skip = !allowed;
