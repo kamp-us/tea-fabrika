@@ -174,7 +174,7 @@ export function handsOn({
     /** From now on nobody may use the room, though all stay members. */
     close: change({ _tag: "restricted", room: "team" }),
     /** Every member may use the closed room again. */
-    reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+    reopen: Effect.forEach(["reader", "user", "owner"], (relation) =>
       append(Permissions.STREAM, relation === "owner" ? "First" : "Write", {
         object: "room:team",
         relation,

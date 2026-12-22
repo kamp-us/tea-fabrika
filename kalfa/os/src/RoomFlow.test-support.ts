@@ -33,7 +33,7 @@ export const Told = Schema.Struct({
   text: Schema.String,
 });
 /** The words for one event. The bad ones are past the types, as a program's own mistake would be. */
-const wordsOf = ({ kind, text }: typeof Told.Type): never => {
+export const wordsOf = ({ kind, text }: typeof Told.Type): never => {
   if (kind === "throws") throw new Error(text);
   return {
     "whole line": { _tag: "step", result: "failed", text: "failed to land: " + text },
@@ -52,6 +52,8 @@ export const programFor = Effect.fnUntraced(function* (
   runtime: Pick<typeof import("@kalfa/program"), "Program" | "Process"> = { Program, Process },
   registration = "/bin/ci",
   once = false,
+  /** Only events that end it, as a ticket program has. A refusal then ends it. */
+  answersOnce = false,
 ) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
@@ -62,6 +64,11 @@ export const programFor = Effect.fnUntraced(function* (
     while (inputs.length < count) yield* Queue.take(delivered);
     expect(inputs).toHaveLength(count);
   });
+  const talk = {
+    progress: Schema.Struct({}),
+    published: RoomPublication,
+    told: runtime.Program.say(Told, wordsOf),
+  };
   const declaration = runtime.Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
@@ -70,11 +77,10 @@ export const programFor = Effect.fnUntraced(function* (
       verify: Schema.Struct({}).annotate({ actions: [] }),
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
       crash: Schema.Struct({}).annotate({ actions: [] }),
+      refuse: Schema.Struct({}).annotate({ actions: [] }),
     },
     events: {
-      progress: Schema.Struct({}),
-      published: RoomPublication,
-      told: runtime.Program.say(Told, wordsOf),
+      ...(answersOnce ? ({} as typeof talk) : talk),
       done: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }),
     },
     outputs: { current: Schema.Int },
@@ -100,6 +106,8 @@ export const programFor = Effect.fnUntraced(function* (
         }),
       finish: () => runtime.Process.finish,
       crash: () => Effect.die("crashed"),
+      refuse: () =>
+        runtime.Program.ask(() => Effect.succeed({ _tag: "failed", reason: "denied" } as const)),
       verify: (_, { args }) =>
         Effect.gen(function* () {
           yield* runtime.Program.emit(declaration, "progress", {});
@@ -116,13 +124,21 @@ export const programFor = Effect.fnUntraced(function* (
             child: yield* ProcessLedger.Recipient,
           });
           yield* Queue.offer(delivered, undefined);
-          if (data.commit === "publish")
-            yield* runtime.Program.emit(declaration, "published", {
-              _tag: "step",
-              at: args.ticket,
-              result: "failed",
-              text: "failed job-words",
-            });
+          const at = args.ticket;
+          const spoken: Record<string, typeof RoomPublication.Type> = {
+            publish: { _tag: "step", at, result: "failed", text: "failed job-words" },
+            note: { _tag: "notice", at, text: "noted" },
+            ask: { _tag: "question", at, question: "q1", text: "Proceed?" },
+            empty: { _tag: "step", at, text: "", result: "passed" },
+            answer: { _tag: "answer", at, question: "q1", text: "Yes" },
+            echo: {
+              _tag: "line",
+              at,
+              submission: { send: { issuer: Process.Id.make(id), local: id }, content: "echoed" },
+            },
+          };
+          const words = spoken[data.commit];
+          if (words) yield* runtime.Program.emit(declaration, "published", words);
           if (data.commit === "tell")
             for (const one of telling)
               if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
@@ -241,13 +257,18 @@ export const setup = Effect.fnUntraced(function* (
   flow = shared,
   folder?: string,
   // Let a test stop or kill a job by hand, and let a crash end it at once.
-  { mayStop, once }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean } = {},
+  {
+    mayStop,
+    once,
+    answersOnce,
+  }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean; answersOnce?: boolean } = {},
 ) {
   const testProgram = yield* programFor(
     init,
     undefined,
     folder === undefined ? undefined : "/public/" + folder + "/ci",
     once,
+    answersOnce,
   );
   const f = yield* fixture(draw, [testProgram.program, flow.program], mayStop);
   const agent = yield* f.summon;

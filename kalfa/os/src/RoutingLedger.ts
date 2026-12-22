@@ -8,7 +8,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
 import { operations as approvals, Reply as ApprovalReply } from "./ApprovalWire.ts";
-import { Request } from "./Fabsh.ts";
+import { Lacking, Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { operations as removal, Reply as RemovalReply } from "./Removal.ts";
 import { Query, Snapshot } from "./Requests.ts";
@@ -154,9 +154,51 @@ export const ExportFile = Schema.Struct({
   format: ExportChoice.fields.format,
   body: Schema.String,
 });
+/** One line about a job. The project decides who may see it and writes its text. */
+const JobRow = Schema.Struct({
+  source: Process.Id,
+  occurrence: Schema.NonEmptyString,
+  position: Position,
+  at: Schema.Int,
+  job: Schema.Struct({
+    id: Process.Id,
+    name: Schema.NonEmptyString,
+    starter: Schema.NonEmptyString,
+  }),
+  // Empty when a program says a result with no words, as the export allows.
+  text: Schema.String,
+  // Only a program that declares its own room text can say these.
+  result: Schema.optionalKey(Schema.Literals(["running", "passed", "failed", "canceled"])),
+  // The nested step a result belongs to. Its name goes before the result. Any other row has it in its text.
+  step: Schema.optionalKey(Schema.NonEmptyString),
+  question: Schema.optionalKey(Schema.Literal(true)),
+});
+export type JobRow = typeof JobRow.Type;
+/** How far a prompt has read. It names only jobs this reader was shown, and is checked again on every request. */
+const Place = Schema.Struct({
+  through: Position,
+  jobs: Schema.Array(
+    Schema.Struct({ target: Process.Id, after: Schema.optionalKey(Program.DeliveryId) }),
+  ),
+});
+export const JobQuery = Schema.Struct({
+  read: Read,
+  follow: Program.DeliveryId,
+  after: Schema.optionalKey(Place),
+  history: Schema.optionalKey(Schema.Literal(true)),
+});
+export type JobQuery = typeof JobQuery.Type;
+export const JobReply = Schema.Struct({
+  rows: Schema.Array(JobRow),
+  after: Place,
+  more: Schema.Boolean,
+});
+export type JobReply = typeof JobReply.Type;
+
 const exportAttempt = Schema.String.check(Schema.isUUID(4));
 const roomOperations = {
   exportRoom: { read: Read, choice: ExportChoice, attempt: exportAttempt, agent },
+  followJobs: { ...JobQuery.fields, agent },
   changeMembership: { change: Change, agent },
   membership: { read: Read, agent },
   page: { request: Pull, agent },
@@ -178,6 +220,7 @@ export const RoomOperation = Schema.TaggedUnion(roomOperations);
 export type RoomOperation = typeof RoomOperation.Type;
 export const RoomOutcome = Schema.TaggedUnion({
   exported: { attempt: exportAttempt, file: ExportFile },
+  jobRows: { reply: JobReply },
   changedMembership: { change: Change, result: ChangeResult },
   membership: { read: Read, state: Membership, head: Revision, lastRemoval: Revision },
   roomPage: {
@@ -226,6 +269,8 @@ export const Operation = Schema.TaggedUnion({
   complete: { call: Call, decision: Decision },
   prepare: {
     keep: Schema.optionalKey(Schema.Literal(true)),
+    /** The computer knows `launchRefused`. Any other gets the plain refusal it knows. */
+    reasons: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
     prompt: Process.Id,
     path: Schema.NonEmptyString,
@@ -260,6 +305,7 @@ export const Outcome = Schema.Union([
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
   Schema.TaggedStruct("prepared", { call: Call }),
+  Schema.TaggedStruct("launchRefused", { lacking: Lacking }),
   Schema.TaggedStruct("local", {}),
   Schema.TaggedStruct("confirmationRequired", {}),
 ]);

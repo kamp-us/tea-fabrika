@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
-import { Revision } from "@kalfa/ledger";
+import { Position, Revision } from "@kalfa/ledger";
 import { Deferred, Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -11,7 +11,8 @@ import { setup as setupShell } from "./Fabsh.test-support.ts";
 import { requests, picture } from "./Follow.test-support.ts";
 import { projectHost } from "./Gateway.ts";
 import * as HostSettings from "./HostSettings.ts";
-import { SendDoor, type SendFailed } from "./index.ts";
+import { SendDoor, SendFailed } from "./index.ts";
+import { setup as setupJobs } from "./JobRows.test-support.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { terminal } from "./node.ts";
@@ -23,6 +24,8 @@ import { missingReply } from "./Requests.test-support.ts";
 import { decisions } from "./RoomFlow.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
+import type { JobRow } from "./RoutingLedger.ts";
+import { send as sinkRoute } from "./ScriptOrder.test-support.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import type { inTerminal } from "./Terminal.ts";
@@ -2281,3 +2284,361 @@ for (const held of ["page", "membership", "preparePost", "post"] as const)
     // Each run walks a whole joined session, and the draw only changes its words.
     { arbitrary: { runs: 2 } },
   );
+
+for (const loses of [false, true])
+  it.effect.prop(
+    loses
+      ? "F4 job rows whose reply is lost print later, once and in their own order, and posts do not wait"
+      : "F8 job rows print among posts in order and once, with the draft kept, and again after a reopen",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setupJobs(draw, [sinkRoute]);
+        const reader = yield* f.reader();
+        const author = yield* f.install([f.host]);
+        const post = (text: string) => author.run(author.p.fabsh({}).exec("/public", "#" + text));
+        const prompt = yield* reader.run(reader.shell.prompt("/public"));
+        const view = yield* reader.run(prompt.display);
+        const { followJobs } = view;
+        if (!followJobs) return yield* Effect.die("missing jobs");
+        let asked = 0;
+        // The first reply is lost after the project has answered, and then every second one.
+        const lossy = Effect.succeed({
+          ...view,
+          followJobs: (query: Parameters<typeof followJobs>[0]) =>
+            followJobs(query).pipe(
+              Effect.tap(() =>
+                asked++ % 2 === 0 && loses
+                  ? Effect.fail(new SendFailed({ reason: "unavailable" }))
+                  : Effect.void,
+              ),
+            ),
+        });
+        const shell = { prompt: () => Effect.succeed({ ...prompt, display: lossy }) };
+        yield* post("before");
+        // Another person's job. What it said before the join is history, and is owed until it arrives.
+        yield* f.save(f.to, [f.host]);
+        yield* f.publish(0, "one", "a");
+        yield* TestClock.adjust("10 seconds");
+        yield* f.received(1);
+        yield* post("middle");
+        const first = yield* screen(reader, shell);
+        // Lost replies change which comes first, so wait for each in any order. The limit counts what the prompt asks,
+        // not the clock, since a busy machine can answer after many steps of it.
+        const logged = Effect.fnUntraced(function* (tab: Screen, ...words: string[]) {
+          const from = asked;
+          while (!words.every((word) => tab.log.some((line) => line.includes(word)))) {
+            expect(asked - from).toBeLessThanOrEqual(5);
+            yield* TestClock.adjust("11 seconds");
+            yield* tab.latest;
+          }
+        });
+        yield* logged(first, "middle", "left: passed", "sink: running");
+        yield* first.latest;
+        const opening = [...first.log];
+        yield* joinRoom(first);
+        // The look-back screen draws the same rows again. Only the log is read here.
+        first.log.length = 0;
+        const draft = "# draft" + draw.word;
+        yield* first.send(type(draft));
+        yield* first.see(draft);
+        yield* post("after");
+        yield* f.publish(1, "two", "b");
+        yield* TestClock.adjust("10 seconds");
+        yield* f.received(2);
+        yield* post("end");
+        yield* TestClock.adjust("11 seconds");
+        expect(yield* first.see("end")).toContain(draft);
+        yield* logged(first, "end", "right: passed");
+        yield* first.send(key("c", undefined, true));
+        const printed = [...opening, ...first.log];
+        // Reading the history again finds every row again, and prints none of them twice.
+        yield* first.send(key("pageup"));
+        yield* first.see("Joined for updates");
+        yield* first.send(key("h", "h"));
+        yield* first.latest;
+        first.log.length = 0;
+        yield* first.send(key("escape"));
+        yield* first.see("> ");
+        yield* TestClock.adjust("22 seconds");
+        yield* first.latest;
+        const reread = [...first.log];
+        yield* first.end;
+        yield* Fiber.join(first.fiber);
+        // Missed while the prompt is closed.
+        yield* f.publish(1, "three", "c");
+        const again = yield* screen(reader, shell);
+        yield* logged(again, "end", "left: passed", "sink: running");
+        yield* again.end;
+        yield* Fiber.join(again.fiber);
+        const words = ["before", "middle", "after", "end", "left: running", "left: passed"];
+        words.push("right: running", "right: passed", "sink: running");
+        const shown = (log: readonly string[]) =>
+          log.flatMap((line) => words.filter((word) => line.includes(word)));
+        const { rows } = yield* reader.all();
+        const posts = (yield* history(f.ledger))
+          .filter((row) => row.type === "posted")
+          .map((row, i) => ({ position: row.position, text: words[i]! }));
+        const saved = [...rows, ...posts]
+          .toSorted((a, b) => a.position - b.position)
+          .map((row) => row.text);
+        const jobs = new Set(rows.map((row) => row.text));
+        // Posts never wait for a lost reply. Its rows print later, still once and in their own order.
+        const parts = (texts: readonly string[]) =>
+          loses
+            ? [texts.filter((text) => jobs.has(text)), texts.filter((text) => !jobs.has(text))]
+            : [texts];
+        expect(parts(shown(again.log))).toEqual(parts(saved));
+        expect(shown(reread)).toEqual([]);
+        expect(parts(shown(printed))).toEqual(parts(saved.slice(0, -1)));
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const leaves of [false, true])
+  it.effect.prop(
+    leaves
+      ? "F8 another person's job row held behind a choice is dropped by a leave"
+      : "F8 another person's job row held behind a choice prints after it, once",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setupJobs(draw, [sinkRoute]);
+        yield* f.save(f.to, [f.host]);
+        const reader = yield* f.reader();
+        const prompt = yield* reader.run(reader.shell.prompt("/public"));
+        const view = yield* reader.run(prompt.display);
+        let active = false;
+        const question = {
+          offer: "offer" + draw.id,
+          reference: "reference" + draw.word,
+          requester: "me",
+          agent: "scout",
+          path: "~/bin/land.fab",
+          revision: "v1",
+          session: "pending",
+          text: "private-body",
+        };
+        const display = Effect.succeed({
+          ...view,
+          questions: {
+            read: Effect.sync(() => (active ? [question] : [])),
+            answer: () => Effect.die("unexpected answer"),
+          },
+        });
+        const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+        yield* tab.resize(100, 24);
+        yield* joinRoom(tab);
+        yield* tab.send(type("draft"));
+        yield* tab.see("> draft");
+        active = true;
+        yield* tab.wake();
+        yield* tab.see("<tab>");
+        yield* tab.send(key("c", undefined, true), key("tab"));
+        yield* tab.see("private-body");
+        yield* f.publish(0, "one", "a");
+        yield* tab.wake();
+        yield* tab.latest;
+        const row = "left: passed";
+        expect(tab.log.join("")).not.toContain(row);
+        if (leaves) yield* reader.leave;
+        active = false;
+        yield* tab.wake();
+        yield* tab.see("> ");
+        yield* TestClock.adjust("11 seconds");
+        if (!leaves) yield* tab.see(row);
+        yield* tab.latest;
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+        expect(tab.log.filter((line) => line.includes(row))).toHaveLength(leaves ? 0 : 1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "F9 a room with more jobs than one reply opens prints them all before the posts that came later",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupJobs(draw, [sinkRoute]);
+      const more = yield* Effect.forEach(
+        Array.from({ length: 8 + (draw.id % 2) }, (_, i) => "j" + i),
+        f.launch,
+      );
+      for (const job of [f, ...more]) {
+        yield* f.save(job.to, [f.host]);
+        yield* job.publish(0, "say" + job.to.name, "a");
+      }
+      const author = yield* f.install([f.host]);
+      yield* author.run(author.p.fabsh({}).exec("/public", "#after"));
+      const reader = yield* f.reader();
+      const tab = yield* screen(reader, reader.shell);
+      yield* tab.see("after");
+      const said = tab.log.filter((line) => line.includes("left: passed"));
+      expect(said).toHaveLength(1 + more.length);
+      expect(tab.log.at(-1)).toContain("after");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F2 a job's question and its result keep their signs on the screen",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupJobs(draw, [sinkRoute]);
+      const reader = yield* f.reader();
+      const prompt = yield* reader.run(reader.shell.prompt("/public"));
+      const view = yield* reader.run(prompt.display);
+      const base = { source: f.to.id, at: 0, job: { id: f.to.id, name: "t7", starter: "ada" } };
+      const rows = [
+        { ...base, text: "plain" },
+        { ...base, text: "Proceed?", question: true },
+        { ...base, text: "broke", result: "failed" },
+      ] as const;
+      const after = { through: Position.make(1), jobs: [] };
+      const display = Effect.succeed({
+        ...view,
+        followJobs: () =>
+          Effect.succeed({
+            rows: rows.map((row, i) => ({
+              ...row,
+              occurrence: "row" + i,
+              position: Position.make(i + 1),
+            })),
+            after,
+            more: false,
+          }),
+      });
+      const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+      yield* tab.see("broke");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      const lines = rows.map(({ text }) => tab.log.find((line) => line.includes(text))!.trim());
+      // A result says its word too, for a reader without color.
+      expect(lines.map((line) => line.split("t7")[1]!.trim().split(/ +/u))).toEqual([
+        ["·", "plain"],
+        ["?", "Proceed?"],
+        ["!", "failed", "broke"],
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** A prompt whose project answers with these rows of one job. */
+const told = Effect.fnUntraced(function* (
+  draw: Parameters<typeof setupJobs>[0],
+  job: string,
+  lines: readonly Partial<JobRow>[],
+) {
+  const f = yield* setupJobs(draw, [sinkRoute]);
+  const reader = yield* f.reader();
+  const prompt = yield* reader.run(reader.shell.prompt("/public"));
+  const view = yield* reader.run(prompt.display);
+  const rows = lines.map((line, i) => ({
+    text: "",
+    ...line,
+    source: f.to.id,
+    at: 0,
+    job: { id: f.to.id, name: job, starter: "ada" },
+    occurrence: "row" + i,
+    position: Position.make(i + 1),
+  }));
+  const after = { through: Position.make(1), jobs: [] };
+  const display = Effect.succeed({
+    ...view,
+    followJobs: () => Effect.succeed({ rows, after, more: false }),
+  });
+  return yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+});
+
+// Plants: put the step's name after the result; say the result again before a text that starts with it; take the result off a longer
+// word that begins like it; leave a space after a result with no text.
+it.effect.prop(
+  "W12 a job's line says whose step it is, then its result once, then the rest",
+  { ...inputs, result: Schema.Literals(["running", "passed", "failed", "canceled"]) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { result } = draw;
+      const step = "ci";
+      const lines = [
+        [{ step, result, text: result + " tests" }, "ci: " + result + " tests"],
+        [{ step, result, text: "tests" }, "ci: " + result + " tests"],
+        [{ step, result, text: "" }, "ci: " + result],
+        [{ step, result, text: " " }, "ci: " + result],
+        [{ result, text: result + " to land" }, result + " to land"],
+        [{ result, text: result + ". Nobody knows why." }, result + ". Nobody knows why."],
+        [{ result, text: result + "through ok" }, result + " " + result + "through ok"],
+        [{ text: "ci: told" }, "ci: told"],
+        [{ text: "ci: Proceed?", question: true }, "ci: Proceed?"],
+      ] as const;
+      const tab = yield* told(
+        draw,
+        "t7",
+        lines.map(([row]) => row),
+      );
+      yield* tab.see("Proceed?");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      const shown = tab.log.flatMap((line) => /t7 +[·+!?] {2}(.*)$/u.exec(line)?.[1] ?? []);
+      expect(shown).toEqual(lines.map(([, line]) => line));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const unsafe = {
+  "\u001b[2J": "\\u001b[2J",
+  "\u009b2K": "\\u009b2K",
+  "\u0007": "\\u0007",
+  "\r": "\\u000d",
+  "\n": "\\u000a",
+  "\u202e": "\\u202e",
+  "\u2066": "\\u2066",
+  "\u200f": "\\u200f",
+  "\u2028": "\\u2028",
+};
+// A line can hold a name from outside, such as an account or a commit of a code host. It must not redraw the screen or turn its text around.
+// Plant: print the text, the step's name or the job's name as it came.
+it.effect.prop(
+  "W13 a job's line shows control characters and direction marks as text, in the log and in look-back",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const marks = Object.keys(unsafe);
+      for (const [i, mark] of marks.entries()) {
+        const other = marks[(i + 1 + (draw.word % (marks.length - 1))) % marks.length]!;
+        // Each has its own edges, so that what stands between them can be read back from the screen.
+        const outside = (edge: string) => "<" + edge + mark + "x" + other + edge + ">";
+        const tab = yield* told(draw, outside("J"), [
+          { result: "canceled", text: "canceled by " + outside("A") },
+          { step: outside("S"), result: "failed", text: outside("B") },
+          { text: outside("N") },
+          { text: outside("Q"), question: true },
+        ]);
+        yield* tab.see("Q>");
+        const printed = tab.output.join("");
+        tab.output.length = 0;
+        yield* tab.send(key("pageup"));
+        yield* tab.resize(100, 24);
+        yield* tab.see("Join for updates");
+        yield* tab.latest;
+        const back = tab.output.join("");
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+        const safe = [mark, other].map((one) => unsafe[one as keyof typeof unsafe]).join("x");
+        for (const [screen, edges] of [
+          [printed, "JASBNQ"],
+          [back, "JASBNQ"],
+        ] as const)
+          for (const edge of edges) {
+            const found = [
+              ...screen.matchAll(new RegExp("<" + edge + "(.*?)" + edge + ">", "gsu")),
+            ];
+            expect(new Set(found.map((match) => match[1])), edge).toEqual(new Set([safe]));
+          }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
