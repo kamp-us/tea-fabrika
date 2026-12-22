@@ -177,25 +177,18 @@ export type Msg =
   | { readonly _tag: "CatchUp"; readonly step: DeliveryId; readonly now: Utc }
   /** One of the listener's own timers fired: the catch-up timer, a watch's deadline, or one no longer saved. */
   | { readonly _tag: "Timeout"; readonly ref: Ref; readonly step: DeliveryId; readonly now: Utc }
-  /** A webhook delivery the receiver sent. */
+  | { readonly _tag: "Answered"; readonly read: ReadId; readonly answer: Json }
+  | { readonly _tag: "Failed"; readonly read: ReadId; readonly reason: Reason; readonly now: Utc };
+
+/** What the real program tells `step`: a read's end with the step it came in, which one more read may need, and a webhook delivery. */
+export type Heard =
+  | Exclude<Msg, { _tag: "Answered" | "Failed" }>
+  | (Extract<Msg, { _tag: "Answered" }> & { readonly step?: DeliveryId; readonly now?: Utc })
+  | (Extract<Msg, { _tag: "Failed" }> & { readonly step?: DeliveryId })
   | {
       readonly _tag: "Delivered";
       readonly id: DeliveryId;
       readonly delivered: Delivered;
-      readonly now: Utc;
-    }
-  | {
-      readonly _tag: "Answered";
-      readonly read: ReadId;
-      readonly answer: Json;
-      readonly step: DeliveryId;
-      readonly now: Utc;
-    }
-  | {
-      readonly _tag: "Failed";
-      readonly read: ReadId;
-      readonly reason: Reason;
-      readonly step: DeliveryId;
       readonly now: Utc;
     };
 
@@ -316,7 +309,7 @@ const everyWatch = (model: Listening) => Object.keys(model.watches) as Array<Wat
 const answered = <R>(
   ports: Ports<R>,
   model: Listening,
-  { read, answer, step, now }: Extract<Msg, { _tag: "Answered" }>,
+  { read, answer, step, now }: Extract<Heard, { _tag: "Answered" }>,
 ) =>
   Program.gen(function* () {
     const found = replied(model, read);
@@ -335,13 +328,15 @@ const answered = <R>(
       seen: { _tag: "seen", answer, checked: asked },
       read: { _tag: "idle" },
     });
-    return again ? yield* readIdle(ports, next, [read.watch], step, now) : next;
+    return again && step !== undefined && now !== undefined
+      ? yield* readIdle(ports, next, [read.watch], step, now)
+      : next;
   });
 
 const failed = <R>(
   ports: Ports<R>,
   model: Listening,
-  { read, step, now }: Extract<Msg, { _tag: "Failed" }>,
+  { read, step, now }: Extract<Heard, { _tag: "Failed" }>,
 ) =>
   Program.gen(function* () {
     const found = replied(model, read);
@@ -351,7 +346,9 @@ const failed = <R>(
       pace: yield* rearm(ports, found.watch.pace, now),
       read: { _tag: "idle" },
     });
-    return found.again ? yield* readIdle(ports, next, [read.watch], step, now) : next;
+    return found.again && step !== undefined
+      ? yield* readIdle(ports, next, [read.watch], step, now)
+      : next;
   });
 
 /**
@@ -372,7 +369,7 @@ const delivery = <R>(
   ports: Ports<R>,
   limits: Limits,
   model: Listening,
-  { id, delivered, now }: Extract<Msg, { _tag: "Delivered" }>,
+  { id, delivered, now }: Extract<Heard, { _tag: "Delivered" }>,
 ) =>
   Program.gen(function* () {
     const { touches } = delivered;
@@ -429,7 +426,7 @@ export const step = <R>(
   ports: Ports<R>,
   limits: Limits,
   model: Listening,
-  msg: Msg,
+  msg: Heard,
 ): Program.Effect<Listening, never, R> => {
   switch (msg._tag) {
     case "Watch":
@@ -531,9 +528,6 @@ export const read = {
   answer: Schema.Void,
   events: {},
 } as const;
-export class Reader extends Program.Service<Reader, Program.Provider<typeof read>>()(
-  "@kalfa/fabrika/listener/Reader",
-) {}
 
 /** Whether the running step's own `delivered` was sent by the project's webhook receiver. The message itself cannot prove it. */
 export const origin = {
@@ -545,16 +539,22 @@ export const origin = {
   answer: Schema.Boolean,
   events: {},
 } as const;
-export class Origin extends Program.Service<Origin, Program.Provider<typeof origin>>()(
-  "@kalfa/fabrika/listener/Origin",
-) {}
+
+export class Reader extends Program.Service<
+  Reader,
+  Program.Provider<typeof read> & {
+    /** A host that takes webhook deliveries gives this. Without it, or with one of another contract, no `delivered` counts. */
+    readonly origin?: Program.Provider<typeof origin>;
+  }
+>()("@kalfa/fabrika/listener/Reader") {}
 
 const fromReceiver = Tool.make("listener.fromReceiver", {
   parameters: Schema.Struct({}),
   success: Schema.Boolean,
   execute: (input) =>
     Program.gen(function* () {
-      return yield* (yield* Origin).call(input);
+      const { origin: given } = yield* Reader;
+      return given?.contract === origin && (yield* given.call(input));
     }),
 });
 
@@ -574,10 +574,7 @@ export const declaration = Program.make("listener", {
   events,
   outputs: { watches: Shown },
   startup: { actions: [] },
-  needs: [
-    { service: Reader, contract: read },
-    { service: Origin, contract: origin },
-  ],
+  needs: [{ service: Reader, contract: read }],
 });
 
 const Saved = State.make("listening", { schema: Listening, defaultValue: () => empty });
@@ -618,7 +615,7 @@ const ports: Ports<Needed> = {
   emit,
 };
 
-const run = (args: Args, msg: Msg) =>
+const run = (args: Args, msg: Heard) =>
   Program.gen(function* () {
     yield* Saved.set(yield* step(ports, limitsOf(args), yield* Saved, msg));
   });

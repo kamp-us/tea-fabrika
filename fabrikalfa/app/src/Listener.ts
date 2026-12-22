@@ -9,7 +9,7 @@ import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import { child, EntryId, EntryName, type Ledger } from "@kalfa/ledger";
 import { Pack, PackRefused, SendDoor } from "@kalfa/os";
-import type { ProjectHost, Runner } from "@kalfa/os/node";
+import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -165,7 +165,7 @@ const RECEIVED = "github:";
 export const fromReceiver = ({
   root,
   ledger,
-}: Pick<ProjectHost, "root" | "ledger">): Program.Provider<typeof listener.origin> => ({
+}: Pick<RootedHost, "root" | "ledger">): Program.Provider<typeof listener.origin> => ({
   contract: listener.origin,
   call: Effect.fnUntraced(function* () {
     const delivery = yield* ProcessLedger.currentDelivery;
@@ -227,8 +227,10 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
   const loaded = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "listener"));
   if (!Pack.matches(loaded, listener)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name: registration } = loaded;
-  const services = Effect.fnUntraced(function* (project: ProjectHost) {
-    const { ledger, bind } = project;
+  const services = Effect.fnUntraced(function* (
+    project: ProjectHost & Partial<Pick<RootedHost, "root">>,
+  ) {
+    const { ledger, bind, root } = project;
     const scope = yield* Effect.scope;
     const host = yield* CodeHost.CodeHost;
     /** The tokens of the reads in work here. The project host sends a waiting read again on each wake. */
@@ -304,7 +306,9 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
             Effect.asVoid,
           );
         }),
-    }).pipe(Context.add(listener.Origin, fromReceiver(project)));
+      // (a host that does not say who it sends as cannot vouch for a delivery, so none counts)
+      ...(root === undefined ? {} : { origin: fromReceiver({ root, ledger }) }),
+    });
   });
   return { program, version, services };
 });

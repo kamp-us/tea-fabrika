@@ -98,12 +98,15 @@ const strict = { onExcessProperty: "error" } as const;
 
 /** Private to the installer. Neither capability enters the runner or a program's context. */
 export interface ProjectHost {
-  readonly root: typeof Process.Id.Type;
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
 }
+/** The host an installer is given: with the id the project itself sends as. */
+export interface RootedHost extends ProjectHost {
+  readonly root: typeof Process.Id.Type;
+}
 type Services<P extends Programs, R> = (
-  host: ProjectHost,
+  host: RootedHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
