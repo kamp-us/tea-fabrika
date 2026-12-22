@@ -41,7 +41,7 @@ import {
   type Tokens,
   TurnId,
 } from "../values.ts";
-import { account, costOf, type Spent } from "./account.ts";
+import { account, type Spent } from "./account.ts";
 import { checkWork, whereis, Work } from "./agent.ts";
 import * as Attempts from "./attempts.ts";
 import { original } from "./receipts.ts";
@@ -127,6 +127,8 @@ interface Live {
 }
 interface Run {
   readonly turn: TurnId;
+  readonly binding: Binding;
+  readonly attempt: string;
   /** Set once the claim is saved. It ends when the ending is saved, or the turn is lost. */
   writer?: Fiber.Fiber<unknown, unknown>;
   cancel: boolean;
@@ -196,7 +198,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   const wake = Effect.sync(() => {
     Queue.offerUnsafe(nudge, undefined);
   });
-  const late = yield* Queue.unbounded<{ session: SessionId; spent: Spent }>();
+  const totals = yield* Queue.unbounded<{ session: SessionId; spent: Spent }>();
   /** Turns this life is still writing down. */
   const running = new Set<string>();
   const retired = new Set<string>();
@@ -568,19 +570,19 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   });
   /** Follow one connection in wire order: the prompt, how it was answered, and every total. */
   const watch = (live: Live, session: SessionId, fresh: boolean) => {
-    const totals = account(fresh);
+    const costs = account(fresh);
     return agents.observe(session, {
       prompted: (turn) => {
         if (live.run?.turn !== turn) return false;
-        live.run.spent = totals.begin(turn);
+        live.run.spent = costs.begin(turn);
         return live.run.cancel;
       },
       answered: (turn, how) => {
         if (live.run?.turn === turn && how !== "ended") live.run.how = how;
       },
       total: (cost) => {
-        const spent = totals.total(cost);
-        if (spent?.saved) Queue.offerUnsafe(late, { session, spent });
+        const spent = costs.total(cost);
+        if (spent) Queue.offerUnsafe(totals, { session, spent });
       },
     });
   };
@@ -712,10 +714,8 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     };
     const finish = (body: Parameters<typeof own.end>[1], paid: boolean) =>
       Effect.gen(function* () {
-        const cost = run.spent ? costOf(run.spent) : null;
-        // From here on a new total is a later cost of this turn.
-        if (run.spent) run.spent.saved = { cost, count: 0 };
-        yield* persist(own.end(id, body, paid ? cost : undefined));
+        const now = () => Attempts.paidOf(run.spent ?? { cost: null });
+        yield* persist(own.end(id, body, paid ? now : undefined));
         run.endedAt = yield* Clock.currentTimeMillis;
       });
     let index = 0;
@@ -809,7 +809,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const { job } = b.work;
-        const run: Run = { turn: b.turn, cancel: false };
+        const run: Run = { turn: b.turn, binding: b, attempt, cancel: false };
         // Hashed up front, so nothing waits between the claim and the prompt.
         const rows = yield* rowsOf(b.turn);
         const name = names(id, b.turn);
@@ -956,7 +956,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const fate = yield* Reports.fateOf(book, session, b.turn);
     // The report loop looks for proof for every turn the project knows of.
     if (fate || attempt || !host.exited || !(yield* host.exited(session))) return fate;
-    yield* persist(own.end(session, { _tag: "over", turn: b.turn, how: "interrupted" }, null));
+    yield* persist(own.end(session, { _tag: "over", turn: b.turn, how: "interrupted" }, "saved"));
     return yield* Reports.fateOf(book, session, b.turn);
   });
   const step = Effect.fnUntraced(function* (
@@ -1182,14 +1182,9 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     }
   });
   const costs = Effect.gen(function* () {
-    const { session, spent } = yield* Queue.take(late);
-    const cost = costOf(spent);
-    const { turn, saved } = spent;
-    if (!saved || (cost?.amount === saved.cost?.amount && cost?.currency === saved.cost?.currency))
-      return;
-    const count = saved.count + 1;
-    spent.saved = { cost, count };
-    yield* persist(own.again({ session, turn, cost, count })).pipe(Effect.catchCause(report));
+    const { session, spent } = yield* Queue.take(totals);
+    const now = () => Attempts.paidOf(spent);
+    yield* persist(own.spend(session, spent.turn, now)).pipe(Effect.catchCause(report));
   }).pipe(Effect.forever);
   const first = yield* own.look.pipe(
     Effect.catchCause((cause) => Effect.as(report(cause), Revision.make(0))),
@@ -1243,19 +1238,28 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return true;
     }
     yield* log.bindControl(reference, delivery);
-    const live = state.workers.get(key(saved));
     if (request._tag === "cancel") {
       // A claim either sees the saved cancel, or is already in this worker's hands.
       const waiting = (yield* log.admissions(saved.start)).find(
         ({ binding }) => binding.turn === request.turn && key(binding) === key(saved),
       );
       yield* own.cancel(saved, request.turn, waiting?.binding.reference);
-      if (live?.turn === request.turn && live.run) live.run.cancel = true;
-      else if (waiting) {
-        yield* sweep(state, saved.start, ["wait", "retry"], waiting.binding.reference);
-        return true;
+      // Read only now: a worker can open and claim the turn while the cancel is saved.
+      const { turn, run } = state.workers.get(key(saved)) ?? {};
+      const mine = turn === request.turn ? run : undefined;
+      if (mine) mine.cancel = true;
+      const binding = mine?.binding ?? waiting?.binding;
+      // Once the prompt is on the wire, the harness has to be told below.
+      if (binding && !mine?.spent) {
+        if (!mine) yield* sweep(state, saved.start, ["wait", "retry"], binding.reference);
+        const claim = yield* log.dispatched(binding.reference);
+        // With no claim by now there never is one. This worker's own claim sends the cancel right
+        // behind the prompt. Another worker's turn is out of reach, unless it is over.
+        if (!claim || (mine && claim.attempt === mine.attempt)) return true;
+        return (yield* outcome(binding, claim.attempt)) !== undefined;
       }
     }
+    const live = state.workers.get(key(saved));
     if (!live?.session || live.closed || !("turn" in request) || request.turn !== live.turn)
       return false;
     const h = yield* history(saved, live.scope);
