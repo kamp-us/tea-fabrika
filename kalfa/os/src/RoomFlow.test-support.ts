@@ -52,6 +52,8 @@ export const programFor = Effect.fnUntraced(function* (
   runtime: Pick<typeof import("@kalfa/program"), "Program" | "Process"> = { Program, Process },
   registration = "/bin/ci",
   once = false,
+  /** Only events that end it, as a ticket program has. A refusal then ends it. */
+  answersOnce = false,
 ) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
@@ -62,6 +64,11 @@ export const programFor = Effect.fnUntraced(function* (
     while (inputs.length < count) yield* Queue.take(delivered);
     expect(inputs).toHaveLength(count);
   });
+  const talk = {
+    progress: Schema.Struct({}),
+    published: RoomPublication,
+    told: runtime.Program.say(Told, wordsOf),
+  };
   const declaration = runtime.Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
@@ -73,9 +80,7 @@ export const programFor = Effect.fnUntraced(function* (
       refuse: Schema.Struct({}).annotate({ actions: [] }),
     },
     events: {
-      progress: Schema.Struct({}),
-      published: RoomPublication,
-      told: runtime.Program.say(Told, wordsOf),
+      ...(answersOnce ? ({} as typeof talk) : talk),
       done: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }),
     },
     outputs: { current: Schema.Int },
@@ -101,7 +106,8 @@ export const programFor = Effect.fnUntraced(function* (
         }),
       finish: () => runtime.Process.finish,
       crash: () => Effect.die("crashed"),
-      refuse: () => Effect.die(Object.assign(new Error("refused-sentinel"), { name: "Refused" })),
+      refuse: () =>
+        runtime.Program.ask(() => Effect.succeed({ _tag: "failed", reason: "denied" } as const)),
       verify: (_, { args }) =>
         Effect.gen(function* () {
           yield* runtime.Program.emit(declaration, "progress", {});
@@ -251,13 +257,18 @@ export const setup = Effect.fnUntraced(function* (
   flow = shared,
   folder?: string,
   // Let a test stop or kill a job by hand, and let a crash end it at once.
-  { mayStop, once }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean } = {},
+  {
+    mayStop,
+    once,
+    answersOnce,
+  }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean; answersOnce?: boolean } = {},
 ) {
   const testProgram = yield* programFor(
     init,
     undefined,
     folder === undefined ? undefined : "/public/" + folder + "/ci",
     once,
+    answersOnce,
   );
   const f = yield* fixture(draw, [testProgram.program, flow.program], mayStop);
   const agent = yield* f.summon;

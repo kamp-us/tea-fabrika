@@ -698,10 +698,15 @@ for (const next of ["read", "submit"] as const)
   );
 
 /** One room with a published job, posts around it, and the files each reader gets. */
-const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
+const withJob = Effect.fnUntraced(function* (
+  draw: Parameters<typeof lab>[0],
+  /** A job of a program that answers once. It has no other event, so it says nothing before it ends. */
+  answersOnce = false,
+) {
   const f = yield* jobs(draw, Effect.void, shared, "vault", {
     mayStop: () => Result.succeed(undefined),
     once: true,
+    answersOnce,
   });
   const memory = yield* f.memory(undefined, undefined, [f.host]);
   const content = memoryContent();
@@ -734,10 +739,11 @@ const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   yield* decisions(f.ledger, 1);
   const job = (yield* memory.rooms.local(f.room, "after"))!.to;
   yield* say("second");
-  expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
+  // A step tells that it runs once it has worked, also when that work says nothing.
+  const [commit, last] = answersOnce ? ["c1", "running"] : ["publish", "failed job-words"];
+  expect((yield* owner.exec("@after check --commit " + commit))._tag).toBe("accepted");
   yield* Effect.repeat(owner.files(), {
-    until: (files) =>
-      files.every((file) => rowsOf(file).some((row) => row.text === "failed job-words")),
+    until: (files) => files.every((file) => rowsOf(file).some((row) => row.text === last)),
   });
   yield* say("third");
   const started = (yield* read(f.ledger, "processes/" + job.name))[0]!;
@@ -818,7 +824,10 @@ for (const [state, [act, end]] of Object.entries(states))
     inputs,
     (draw) =>
       Effect.gen(function* () {
-        const f = yield* withJob(draw);
+        // A refusal ends only a program that answers once, so that job has no words before its end.
+        const refused = state === "refused";
+        const words = refused ? [] : ["failed job-words"];
+        const f = yield* withJob(draw, refused);
         const { job, member, reader } = f;
         yield* f.grant("vault", "reader");
         if (act === "shutdown" || act === "kill") {
@@ -835,7 +844,7 @@ for (const [state, [act, end]] of Object.entries(states))
           "first",
           "second",
           "running",
-          "failed job-words",
+          ...words,
           "third",
           ...(end ? [end] : []),
         ]);
@@ -843,12 +852,12 @@ for (const [state, [act, end]] of Object.entries(states))
         const pin = yield* member.run(member.client().open(f.path));
         const query = { read: pin, follow: delivery("prompt"), history: true } as const;
         const { rows } = yield* member.run(member.client().followJobs(query));
-        expect(rows.map((row) => row.text)).toEqual([
-          "running",
-          "failed job-words",
-          ...(end ? [end] : []),
-        ]);
-        expect(JSON.stringify([whole, rows])).not.toContain("sentinel");
+        expect(rows.map((row) => row.text)).toEqual(["running", ...words, ...(end ? [end] : [])]);
+        // Who asked reads why it was refused, in a line of their own. Nobody else does.
+        const why = "ci was refused: you may not do this here.";
+        for (const file of yield* member.files())
+          expect(rowsOf(file).some((row) => row.text === why)).toBe(refused);
+        expect(JSON.stringify([whole, rows])).not.toMatch(/refused|denied|may not/u);
         yield* f.grant("vault", "reader", f.them, "Delete");
         const hidden = yield* reader.files();
         for (const build of ["updated", "missing"]) {
