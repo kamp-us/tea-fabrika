@@ -30,9 +30,7 @@ type Display = Effect.Success<Prompt["display"]>;
 type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
   Partial<Pick<Display, "notices" | "questions">>;
 type Shell = {
-  readonly prompt: (
-    path: string,
-  ) => Effect.Effect<
+  readonly prompt: (path: string) => Effect.Effect<
     Pick<Prompt, "line" | "submit" | "postId"> & {
       readonly display: Effect.Effect<View, SendFailed>;
     },
