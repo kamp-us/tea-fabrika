@@ -1,12 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
-import { Schema } from "effect";
+import { Arbitrary, Schema } from "effect";
 
 import type { ScriptFile } from "./index.ts";
 import { checkWithin } from "./internal/paths.ts";
 import { allWork } from "./internal/work.ts";
-import { refusal, success } from "./Line.test-support.ts";
-import { inspectWithin } from "./Script.ts";
+import { checks, from, integer, refusal, success } from "./Line.test-support.ts";
+import { checkScript, inspectWithin } from "./Script.ts";
 
 const blank = {
   args: {},
@@ -119,7 +119,7 @@ it("fields renamed at each level make cases that really differ, and those are co
   const many = Program.make("many", { ...blank, events: { told: Schema.Struct(fields) } });
   // A turn and a swap reach every order of ten names.
   const map = (from: readonly string[]) =>
-    `{ ${names.map((name, i) => `${name}: ${from[i]}`).join(" ")} }`;
+    `{ ${names.map((name, i) => `${name}: ${from[i]}`).join(", ")} }`;
   const [first, second, ...rest] = names;
   const turn = map([second!, ...rest, first!]);
   const swap = map([second!, first!, ...rest]);
@@ -156,6 +156,76 @@ it.each([
   expect(refusal(big.result)).toMatchObject(tooLarge(file));
   expect(big.spent).toBeLessThan(all.left + slack);
 });
+
+/** One step for each line. Each line can name the step that fills it again. */
+const flat = (lines: readonly { count: number; per?: number; end: string }[]) =>
+  script(
+    "flat",
+    `outputs z { commit }
+${lines.map((_, i) => `worker as e${i}`).join("\n")}
+sink as s
+${lines
+  .map(({ count, per, end }, i) => {
+    const again = per === undefined ? "" : ` per @e${per}: edited`;
+    return `@e${i}: edited -> @s.edit { notes: commit } max ${count}${again} then -> ${end}`;
+  })
+  .join("\n")}`,
+    [pick(worker), pick(sink)],
+  );
+it("a flat script whose lines fill each other proves no total beyond its share of the work", () => {
+  const each = (n: number, per: (i: number) => number | undefined) =>
+    flat(
+      Array.from({ length: n }, (_, i) => {
+        const next = per(i);
+        return { count: 1 + (i % 3), end: "z!", ...(next === undefined ? {} : { per: next }) };
+      }),
+    );
+  const spentBy = (n: number, ring: boolean) => {
+    const done = inspect(each(n, (i) => (i + 1 < n ? i + 1 : ring ? 0 : undefined)));
+    expect(done.spent).toBeLessThan(all.left + slack);
+    expect(done.proof).toBeLessThanOrEqual(all.proof);
+    return done;
+  };
+  // A chain of twelve is proved within the share, and one of sixteen is not.
+  expect(success(spentBy(12, false).result).worstCase._tag).toBe("known");
+  for (const n of [16, 20, 24, 28, 32]) {
+    const { result, proof } = spentBy(n, false);
+    expect(success(result).worstCase).toEqual({ _tag: "unknown" });
+    expect(proof).toBe(all.proof);
+    expect(success(spentBy(n, true).result).worstCase).toEqual({ _tag: "unknown" });
+  }
+  expect(refusal(spentBy(128, true).result).code).toBe("size");
+});
+
+it.prop(
+  "a drawn flat script of 20 to 24 lines is checked in full, and its total is not lost to the work",
+  [
+    Arbitrary.array(
+      Arbitrary.all([
+        integer(1, 3),
+        integer(-24, 23),
+        from("z!", "x", "@s.edit { notes: commit }"),
+      ]),
+      { minLength: 20, maxLength: 24 },
+    ),
+  ],
+  ([lines]) => {
+    const file = flat([
+      ...lines.map(([count, per, end]) => ({
+        count,
+        end,
+        ...(per < 0 ? {} : { per: per % lines.length }),
+      })),
+      // Every declared ending needs a line that says it.
+      { count: 1, end: "z!" },
+    ]);
+    const { result, spent, proof } = inspect(file);
+    success(result);
+    expect(spent).toBeLessThan(all.left / 10);
+    expect(proof).toBeLessThan(all.proof / 10);
+  },
+  checks,
+);
 
 it("many saved counts draw on the same work", () => {
   const { child } = levels(doubled, 4);
@@ -210,6 +280,24 @@ ${levels(doubled, 2).child.declaration.name} as p0
   }
 });
 
+it("the check of a start with its real roles draws on the work left by the rest", () => {
+  const { spent, proof } = inspect(looped);
+  const bindings = new Map<string, string>();
+  const start = (left: number) => {
+    const work = { left, proof: all.proof };
+    return { result: checkScript(looped, {}, { bindings }, work), work };
+  };
+  const whole = start(all.left);
+  success(whole.result);
+  const took = all.left - whole.work.left;
+  expect(took).toBeGreaterThan(spent);
+  expect(all.proof - whole.work.proof).toBeGreaterThan(proof);
+  // Enough for the script alone, and one step short of enough for its start.
+  for (const left of [spent, took - 1])
+    expect(refusal(start(left).result)).toMatchObject(tooLarge(looped));
+  success(start(took).result);
+});
+
 it("a total whose own proof runs out is unknown, and the rest of the script is still checked", () => {
   const { spent, proof } = inspect(looped);
   const without = success(inspectWithin(looped, { left: spent, proof: 0 }));
@@ -220,43 +308,47 @@ it("a total whose own proof runs out is unknown, and the rest of the script is s
   expect(without.outcomes).toEqual(whole.outcomes);
   expect(without.questions).toEqual(whole.questions);
 
-  // The real share runs out here, long before the work for everything else does.
-  let long: ReturnType<typeof levels> | undefined;
-  for (let n = 2; n < 12 && !long; n++) {
-    const tried = levels(doubled, n);
-    if (tried.proofs.at(-1)! >= all.proof) long = tried;
-  }
-  expect(long?.worstCase).toEqual({ _tag: "unknown" });
-  expect(long!.spent.at(-1)).toBeLessThan(all.left);
-  const { child } = long!;
-  const caller = (body: string) =>
-    script("caller", body.replaceAll("CHILD", child.declaration.name), [
-      child,
-      pick(worker),
-      pick(sink),
-    ]);
-  const parts = `CHILD as p0
-worker as w
-sink as s
-@w: edited -> pushed`;
-  const fine = inspect(caller(`inputs fix w.edit\n       i0 p0.i0\n${parts}\n@p0: x -> x`));
-  expect(success(fine.result).worstCase).toEqual({ _tag: "unknown" });
-  expect(fine.proof).toBeGreaterThanOrEqual(all.proof);
-  const code = (body: string) => refusal(inspect(caller(body)).result).code;
-  // A fix that only reaches a recorder.
-  expect(code(`inputs fix s.edit\n       i0 p0.i0\n${parts}\n@p0: x -> x`)).toBe("fix");
-  // A loop without a limit.
-  expect(code(`inputs fix w.edit\n${parts}\n@p0: x -> @p0.i0 { notes: commit }\n@p0: x -> x`)).toBe(
-    "cycle",
+  // The real share runs out on this chain, long before the work for everything else does.
+  const chain = Array.from(
+    { length: 16 },
+    (_, i) =>
+      `@e${i}: edited -> @s.edit { notes: commit } max ${1 + (i % 3)}${i < 15 ? ` per @e${i + 1}: edited` : ""} then -> z!`,
   );
-  // A question whose answer comes back to a script that another line has ended.
-  expect(
-    code(`inputs fix w.edit
-       i0 p0.i0
-outputs done { commit }
-${parts}
-@p0: x -> ? -> @w.edit
-@p0: x -> done!`),
-  ).toBe("contract");
-  expect(code(`inputs fix w.edit\n${parts}\n@p0: x -> ? -> @p0.i0`)).toBe("question");
+  const closer = Program.make("closer", {
+    ...blank,
+    events: { closed: Schema.Struct({ commit: Schema.String }).annotate({ final: true }) },
+  });
+  const kid = nested(
+    script("kid", "inputs i0 c.edit\ncloser as c\n@c: closed -> told", [pick(closer)]),
+  );
+  const beside = (inputs: string, lines: string) =>
+    inspect(
+      script(
+        "beside",
+        `inputs ${inputs}
+outputs z { commit }
+${chain.map((_, i) => `worker as e${i}`).join("\n")}
+worker as w
+kid as k
+sink as s
+${chain.join("\n")}
+@w: edited -> pushed
+${lines}`,
+        [pick(worker), pick(sink), kid],
+      ),
+    );
+  const told = "@k: told -> told";
+  const fine = beside("fix w.edit", told);
+  expect(success(fine.result).worstCase).toEqual({ _tag: "unknown" });
+  expect(fine.proof).toBe(all.proof);
+  expect(fine.spent).toBeLessThan(all.left / 10);
+  const code = (...text: [string, string]) => refusal(beside(...text).result).code;
+  // A fix that only reaches a recorder.
+  expect(code("fix s.edit", told)).toBe("fix");
+  // A loop without a limit.
+  expect(code("fix w.edit", told + "\n@w: edited -> @w.edit { notes: commit }")).toBe("cycle");
+  // A question that no input can answer.
+  expect(code("fix w.edit", "@k: told -> ? -> @k.i0")).toBe("question");
+  // An answer to a step that has already said its last.
+  expect(code("fix w.edit\n       i0 k.i0", "@k: told -> ? -> @k.i0")).toBe("contract");
 });

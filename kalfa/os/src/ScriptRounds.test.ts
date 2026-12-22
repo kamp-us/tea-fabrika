@@ -55,14 +55,14 @@ const show = (draft: Draft) =>
 function tallyOf(depths: readonly number[]) {
   const seen = new Map(depths.map((depth) => [depth, { checked: 0, skipped: 0 }]));
   const refused: Record<string, number> = {};
-  const kept = <A>(result: Result.Result<A, Fault>, draft: Draft) => {
+  const kept = <A>(result: Result.Result<A, Fault>, draft: Draft, what = "") => {
     if (Result.isSuccess(result)) return result.success;
     const { code, related } = result.failure;
     const known = related.length > 0 && (code === "cycle" || code === "contract");
     expect(known, JSON.stringify({ fault: result.failure, script: show(draft) }, null, 1)).toBe(
       true,
     );
-    refused[code] = (refused[code] ?? 0) + 1;
+    refused[what + code] = (refused[what + code] ?? 0) + 1;
     return undefined;
   };
   const print = (law: string) =>
@@ -158,6 +158,7 @@ it.each([
     const wrong: unknown[] = [];
     let finite = 0;
     let unproved = 0;
+    let saved = 0;
     const tally = tallyOf(depths);
     let skipped = 0;
     let drawn = 0;
@@ -171,7 +172,7 @@ it.each([
       const { contract } = step;
       const counts = random() < 0.5 ? savedOf(draft, random) : [];
       const checked = counts.length
-        ? tally.kept(checkPaths(contract.paths, { counts }), draft)
+        ? tally.kept(checkPaths(contract.paths, { counts }), draft, "saved counts: ")
         : contract;
       if (!checked) continue;
       const { worstCase } = checked;
@@ -181,14 +182,19 @@ it.each([
         skipped++;
         continue;
       }
+      if (counts.length) saved++;
       if (truth !== Infinity) finite++;
       if (worstCase._tag === "known" ? worstCase.rounds !== truth : false)
         wrong.push({ script: show(draft), counts, printed: worstCase, truth });
       if (worstCase._tag === "unknown" && truth !== Infinity) unproved++;
     }
-    tally.done("totals " + JSON.stringify({ jobs, questions, drawn, finite, unproved }), floor);
+    tally.done(
+      "totals " + JSON.stringify({ jobs, questions, drawn, finite, saved, unproved }),
+      floor,
+    );
     expect(wrong.length, JSON.stringify(wrong[0], null, 1)).toBe(0);
     expect(finite).toBeGreaterThan(floor);
+    expect(saved).toBeGreaterThan(floor / 2);
     expect(skipped).toBeLessThan(drawn / skips);
     expect((1000 * unproved) / finite).toBeLessThanOrEqual(unknown);
   },
@@ -197,10 +203,14 @@ it.each([
 
 /**
  * The same draw with one public input named `fix`, checked against every order the runner allows. An input whose orders need
- * more than `states` states is left out. The seeds are fixed, so every machine draws the same cases, and full depth only adds
- * more after them. The check is not exact: drawing further finds dead fixes that it accepts, about 1 in 9,000 accepted at one
- * and two levels, and 1 in 590 at three. https://github.com/kamp-us/tea-fabrika/issues/4183 will close this gap. No refused
- * fix was reachable.
+ * more than `states` states is left out. Job n of a row
+ * is drawn from the row's `seed` * 1,000,003 + n * 7,919. Those seeds are fixed, so every machine draws the same jobs, and
+ * full depth only adds more after them.
+ *
+ * On other seeds the check does accept dead fixes. At one and two levels 10 of 87,850 accepted were dead. At three levels
+ * one measurement found 8 of 2,845 and another 8 of about 4,730, both small samples. So a green row does not say that an
+ * accepted fix always works. https://github.com/kamp-us/tea-fabrika/issues/4183 will close this gap. No refused fix was
+ * reachable.
  */
 it.each([
   { jobs: "one level", depths: [1], seed: 11, count: 350, states: 4000 },
@@ -354,7 +364,27 @@ const beside = child("editor", "closed", "@a: edited -> notice\n@a: edited -> cl
 const below = child("editor", "closed", "@a: edited -> closed!\n@a: edited -> notice");
 const both = [capped("notice"), capped("closed")].join("\n");
 
+// One turn of this child fills its caller's line and then spends from it. So no stretch of such turns repeats by itself.
+const refilling = (lines: string) => [
+  ["kid", child("editor", "closed", lines)] as const,
+  [
+    "top",
+    parent(
+      "kid",
+      `@c: x -> ${record} max 2 per @c: y then -> seen\n@c: closed -> seen\n@c: y -> seen`,
+    ),
+  ] as const,
+];
 const exact: readonly Known[] = [
+  {
+    name: "a line spent, filled and spent again in each turn",
+    rounds: 11,
+    job: job(
+      ...refilling(
+        `@a: edited -> ${record} max 3 then -> closed!\n@a: edited -> x\n@a: edited -> y\n@a: edited -> x`,
+      ),
+    ),
+  },
   {
     name: "a notice and the ending of one turn",
     rounds: 2,
