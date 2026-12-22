@@ -4,7 +4,7 @@ import { Equal, Result, Schema } from "effect";
 import { checkCall, inspectCall, type Selected } from "./Check.ts";
 import { type Field } from "./internal/fields.ts";
 import { locate } from "./internal/location.ts";
-import { inspectPaths, type Paths } from "./internal/paths.ts";
+import { checkWithin, inspectPaths, type Paths } from "./internal/paths.ts";
 import { read } from "./internal/read.ts";
 import {
   connections,
@@ -15,7 +15,7 @@ import {
   unique,
   unsupported,
 } from "./internal/routes.ts";
-import { allWork, type Work } from "./internal/work.ts";
+import { allWork, spend, tooLarge, within, type Work } from "./internal/work.ts";
 import {
   ArgSource,
   Line,
@@ -98,11 +98,19 @@ function inputsOf(
 export const inspectScript = (file: ScriptFile) => inspectWithin(file, allWork());
 
 /** The same, drawing on the work it is given. */
-export function inspectWithin(file: ScriptFile, _work: Work) {
+export function inspectWithin(file: ScriptFile, work: Work) {
+  const range = locate(file.handle)(0, file.source.length);
+  return within(
+    work,
+    () => inspectFile(file, range, work),
+    () => tooLarge(range),
+  );
+}
+
+function inspectFile(file: ScriptFile, range: Range, work: Work) {
   return Result.gen(function* () {
     const reading = read(file.source, "script", file.handle);
     if (reading.faults[0]) return yield* Result.fail(reading.faults[0]);
-    const range = locate(file.handle)(0, file.source.length);
     const { nodes } = reading;
     const imports = nodes.filter(Line.guards.imports);
     yield* unique(imports.flatMap((i) => i.names));
@@ -154,7 +162,9 @@ export function inspectWithin(file: ScriptFile, _work: Work) {
       const candidates = source
         ? [get(programs.get(source.program.text)?.declaration.args, source.field.text)]
         : distinct;
-      const valid = candidates.filter((type) => type && all.every((target) => fits(type, target)));
+      const valid = candidates.filter(
+        (type) => type && all.every((target) => fits(type, target, work)),
+      );
       if (valid.length !== 1 || !valid[0]) return yield* invalid(name.range);
       fields.set(name.text, valid[0]);
     }
@@ -172,6 +182,7 @@ export function inspectWithin(file: ScriptFile, _work: Work) {
       slots,
       nodes.filter(Line.guards.outputs).flatMap((n) => n.items),
       roles,
+      work,
     );
     const other = nodes.find(
       (n) =>
@@ -181,7 +192,9 @@ export function inspectWithin(file: ScriptFile, _work: Work) {
     const found = yield* usesOf(
       new Map(requirements.map(({ actor: { text } }) => [text, actors.get(text)])),
       starts.map((start) => ({ start, selected: programs.get(start.program.text)! })),
+      work,
     );
+    spend(work, found.length);
     const needs = new Map<string, Program.Declaration["needs"][number]>();
     const exposed = new Map(actors);
     for (const use of found) {
@@ -217,13 +230,17 @@ export function inspectWithin(file: ScriptFile, _work: Work) {
     });
     if (Result.isFailure(derived)) return yield* invalid(range);
     const declaration = derived.success;
-    const summary = yield* inspectPaths({
-      declaration,
-      handle: file.handle,
-      roles,
-      ...routes,
-      slots: slots.map(({ start }) => ({ ...programs.get(start.program.text)!, start })),
-    });
+    const summary = yield* inspectPaths(
+      {
+        declaration,
+        handle: file.handle,
+        range,
+        roles,
+        ...routes,
+        slots: slots.map(({ start }) => ({ ...programs.get(start.program.text)!, start })),
+      },
+      work,
+    );
     return {
       declaration,
       reading,
@@ -238,10 +255,19 @@ export function inspectWithin(file: ScriptFile, _work: Work) {
   });
 }
 
-/** Substitute typed values in the checked calls and freeze their wire representations before launch. */
-export function checkScript(file: ScriptFile, args: unknown) {
+/**
+ * Substitute typed values in the checked calls and freeze their wire representations before launch. With `options`, also
+ * check the paths of the real start. The whole check draws on one amount of work.
+ */
+export function checkScript(
+  file: ScriptFile,
+  args: unknown,
+  options?: Parameters<typeof checkWithin>[1],
+  work: Work = allWork(),
+) {
   return Result.gen(function* () {
-    const inspected = yield* inspectScript(file);
+    const inspected = yield* inspectWithin(file, work);
+    if (options) yield* checkWithin(inspected.paths, options, work);
     const schema = Schema.Struct(inspected.declaration.args);
     const supplied = Schema.decodeUnknownResult(Schema.toType(schema), strict)(args);
     if (Result.isFailure(supplied)) return yield* invalid(inspected.range);

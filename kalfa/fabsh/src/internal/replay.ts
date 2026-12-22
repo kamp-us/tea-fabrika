@@ -1,5 +1,6 @@
 import { Target } from "../Syntax.ts";
 import type { Route } from "./routes.ts";
+import { type Purse, spend } from "./work.ts";
 
 /** One script as its runner sees it: whom it hears, its lines in order, and what each may still spend. */
 export interface Flow {
@@ -39,16 +40,26 @@ const lineOf = (flow: Flow, { line }: Route) => flow.key + "#" + line;
  * Whether one possible run records exactly `rounds` automatic sends and none tried here records more. A run takes native
  * events one at a time, through the choices the runner makes: each line restores its counter, selects one branch and spends,
  * then the notices follow in line order and an ending last. A total that no such run attains is not proved, whatever
- * arithmetic produced it.
+ * arithmetic produced it. A search that empties its purse proves nothing either.
  */
-export function attains(flows: readonly Flow[], events: readonly Trigger[], rounds: number) {
+export function attains(
+  work: Purse,
+  flows: readonly Flow[],
+  events: readonly Trigger[],
+  rounds: number,
+) {
   if (!rounds) return true;
   const listeners = new Map<string, Flow[]>();
   const heard = new Set<string>();
   for (const flow of flows) {
-    for (const id of new Set(flow.ids)) listeners.set(id, [...(listeners.get(id) ?? []), flow]);
+    spend(work, flow.ids.length + 3 * flow.routes.length);
+    for (const id of new Set(flow.ids)) {
+      listeners.set(id, listeners.get(id) ?? []);
+      listeners.get(id)!.push(flow);
+    }
     for (const { source, event } of flow.routes) heard.add(flow.ids[source] + "/" + event);
   }
+  spend(work, 3 * events.length);
   // Two aliases can name one native. A crash matters only where a line waits for it.
   const triggers = [
     ...new Map(events.map((t) => [t.producer + "/" + t.event, t])).entries(),
@@ -62,6 +73,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
   // An event heard once spends once, so a refill of its line never loses a send.
   const once = new Set(triggers.flatMap((t) => (t.final ? [t.producer + "/" + t.event] : [])));
   const take = (world: World, trigger: Trigger): Turn => {
+    spend(work, 1 + world.counts.size + world.ended.size);
     const counts = new Map(world.counts);
     const ended = new Set(world.ended);
     const refilled = new Set<string>();
@@ -73,6 +85,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
       for (const flow of listeners.get(producer) ?? []) {
         if (asked || ended.has(flow.key)) continue;
         const { ids, routes, key } = flow;
+        spend(work, 1 + routes.length);
         const names: string[] = [];
         let answer: string | undefined;
         let heard = false;
@@ -121,10 +134,15 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     return { trigger, counts, ended, rounds, refilled, rearmed, waste, asked };
   };
 
-  const possible = (world: World) =>
-    triggers.flatMap((t) => (world.ended.has(t.producer) ? [] : [take(world, t)]));
+  const possible = (world: World) => {
+    spend(work, triggers.length);
+    return triggers.flatMap((t) => (world.ended.has(t.producer) ? [] : [take(world, t)]));
+  };
   const safe = (world: World, turn: Turn) => !turn.asked && turn.ended.size === world.ended.size;
-  const keyOf = ({ counts, ended }: World) => [...counts.values()].join() + "/" + [...ended].join();
+  const keyOf = ({ counts, ended }: World) => {
+    spend(work, 1 + counts.size + ended.size);
+    return [...counts.values()].join() + "/" + [...ended].join();
+  };
 
   // Take a stretch of turns again and again in one step, for as long as every line keeps choosing as it did. A line that
   // came back to the count it started from chooses the same way. One that only went down does so until it runs short.
@@ -132,6 +150,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     const last = turns.at(-1)!;
     const refilled = new Set(turns.flatMap((turn) => [...turn.refilled]));
     let times = Infinity;
+    spend(work, turns.length + 2 * from.counts.size);
     for (const [line, before] of from.counts) {
       const after = last.counts.get(line)!;
       if (after === before) continue;
@@ -159,6 +178,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
     let stretches = 0;
     const step = (turn: Turn) => {
       if (safe(world, turn)) {
+        spend(work, past.length);
         const once = repeat(world, [turn]);
         const i = past.findLastIndex((p) => p.trigger === turn.trigger);
         const since = [...past.slice(i + 1), once];

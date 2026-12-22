@@ -3,6 +3,7 @@ import { Graph, Option, Result } from "effect";
 import type { Range } from "../Syntax.ts";
 import { fault } from "./location.ts";
 import type { Route } from "./routes.ts";
+import { type Purse, spend } from "./work.ts";
 
 interface Occurrences {
   readonly live: number;
@@ -66,12 +67,13 @@ export interface Hop {
 
 // Count primary sends up to the next question or ending. A refill resets
 // the counter before dispatch, even if that occurrence itself opens a question.
-function finiteAllowances(caps: readonly Allowance[], edges: readonly Hop[]) {
+function finiteAllowances(work: Purse, caps: readonly Allowance[], edges: readonly Hop[]) {
   const totals = new Map<Allowance, number>();
   const bounds = new Map<string, number>();
   for (;;) {
     let changed = false;
     for (const cap of caps) {
+      spend(work, cap.stops ? 1 + edges.length : 1);
       const times =
         cap.refill === undefined
           ? 0
@@ -104,7 +106,10 @@ function finiteAllowances(caps: readonly Allowance[], edges: readonly Hop[]) {
   }
 }
 
-function graphOf(edges: readonly Hop[]) {
+// Building the graph of one hop, and walking it to its end, takes about as long as reading this many lines.
+const WALKED = 20;
+function graphOf(work: Purse, edges: readonly Hop[]) {
+  spend(work, WALKED * edges.length);
   const nodes = new Map<string, Graph.NodeIndex>();
   const hops = new Map<Graph.EdgeIndex, Hop>();
   const graph = Graph.directed<string, Hop>((g) => {
@@ -122,7 +127,7 @@ function graphOf(edges: readonly Hop[]) {
 
 // One cyclic group may refill another by a side send. Follow the entire
 // fan-out from all groups before cutting a cap that needs outside help.
-function repeatable(edges: readonly Hop[], graph: ReturnType<typeof graphOf>) {
+function repeatable(work: Purse, edges: readonly Hop[], graph: ReturnType<typeof graphOf>) {
   const cyclic = new Set(
     Graph.stronglyConnectedComponents(graph.graph)
       .filter((c) => c.length > 1)
@@ -131,19 +136,22 @@ function repeatable(edges: readonly Hop[], graph: ReturnType<typeof graphOf>) {
   const live = new Set<string>();
   for (const [name, index] of graph.nodes) if (cyclic.has(index)) live.add(name);
   for (const e of edges) if (e.from === e.to) live.add(e.from);
-  for (const name of live) for (const e of edges) if (e.from === name) live.add(e.to);
+  for (const name of live) {
+    spend(work, edges.length);
+    for (const e of edges) if (e.from === name) live.add(e.to);
+  }
   return live;
 }
 
-export function limits(hops: readonly Hop[], caps: readonly Allowance[]) {
+export function limits(work: Purse, hops: readonly Hop[], caps: readonly Allowance[]) {
   const automatic = hops.filter((h) => !h.question && !h.terminal);
-  const totals = finiteAllowances(caps, automatic);
+  const totals = finiteAllowances(work, caps, automatic);
   let edges = automatic.filter((h) => !h.finite && (!h.allowance || !totals.has(h.allowance)));
   for (;;) {
-    const graph = graphOf(edges);
+    const graph = graphOf(work, edges);
     const cycle = Graph.findCycle(graph.graph);
     if (Option.isNone(cycle)) break;
-    const live = repeatable(edges, graph);
+    const live = repeatable(work, edges, graph);
     const kept = edges.filter((e) => !e.allowance || live.has(e.allowance.refill!));
     if (kept.length === edges.length) {
       const [range, ...related] = cycle.value.edges.map((i) => graph.hops.get(i)!.range);
@@ -153,7 +161,7 @@ export function limits(hops: readonly Hop[], caps: readonly Allowance[]) {
     }
     edges = kept;
   }
-  const rounds = roundCount(caps, totals);
+  const rounds = roundCount(work, caps, totals);
   return Result.succeed(
     Number.isSafeInteger(rounds)
       ? { _tag: "known" as const, rounds }
@@ -189,16 +197,20 @@ function addSends(sends: Sends, event: string, live: number, last: number) {
 
 // Take one turn per producer that answers once, and one last occurrence for the owner. A producer whose
 // ordinary event was that last occurrence had not answered yet, so only what its own steps sent still counts.
-function ownerRounds({ live, last, finals, producers }: Owner) {
+function ownerRounds(work: Purse, { live, last, finals, producers }: Owner) {
   const events = new Set<string | undefined>([undefined, ...last.keys()]);
   for (const turns of finals.values())
-    for (const turn of turns.values()) for (const event of turn.last.keys()) events.add(event);
+    for (const turn of turns.values()) {
+      spend(work, 1 + turn.last.size);
+      for (const event of turn.last.keys()) events.add(event);
+    }
   let most = 0n;
   for (const event of events) {
     const sends = (s: Sends) => s.live + (event === undefined ? 0n : (s.last.get(event) ?? 0n));
     let score = sends({ live, last });
     for (const [producer, turns] of finals) {
       const heard = [...turns.values()];
+      spend(work, 1 + 2 * heard.length);
       const unheard =
         event !== undefined &&
         producers.get(event) === producer &&
@@ -239,13 +251,18 @@ interface Need {
 // - One script has one last turn, so only the best occurrence for it counts.
 // - Answers that wait for each other in a ring (`missedInRings`).
 // Where a turn cannot be named, because several could cause the event, its sends are counted in full.
-function roundCount(caps: readonly Allowance[], totals: ReadonlyMap<Allowance, number>) {
+function roundCount(
+  work: Purse,
+  caps: readonly Allowance[],
+  totals: ReadonlyMap<Allowance, number>,
+) {
   const owners = new Map<string, Owner>();
   const hears = new Set<string>();
   const needs: Need[] = [];
   for (const { owner, automatic, answer, clock } of caps)
     if (automatic) for (const a of [answer, clock]) if (a) hears.add(owner + " " + a.producer);
   for (const cap of caps) {
+    spend(work, 1 + (cap.answer?.turns.size ?? 0) + (cap.clock?.turns.size ?? 0));
     if (!cap.automatic) continue;
     const total = totals.get(cap) ?? Infinity;
     if (!Number.isSafeInteger(total)) return Infinity;
@@ -288,22 +305,24 @@ function roundCount(caps: readonly Allowance[], totals: ReadonlyMap<Allowance, n
       }
     } else addSends(owner, source, total - last, last);
   }
-  let rounds = -missedInRings(needs);
-  for (const owner of owners.values()) rounds += ownerRounds(owner);
+  let rounds = -missedInRings(work, needs);
+  for (const owner of owners.values()) rounds += ownerRounds(work, owner);
   return Number(rounds);
 }
 
 // Final answers can need each other's refills in a ring. The sends of its cheapest link are then out of reach.
-function missedInRings(needs: readonly Need[]) {
+function missedInRings(work: Purse, needs: readonly Need[]) {
   let missed = 0n;
   for (const owner of new Set(needs.map((n) => n.owner))) {
     const certain = ({ producer, turns }: Answer) => {
       const heard = owner.finals.get(producer);
+      spend(work, 1 + turns.size + 2 * (heard?.size ?? 0));
       const [, ...rivals] = new Set([...turns.keys(), ...(heard?.keys() ?? [])]);
       return !rivals.length && ![...(heard?.values() ?? [])].some((turn) => turn.last.size);
     };
     const links = new Map<string, Map<string, number>>();
     for (const { owner: o, clock, refill, answer, source, sends } of needs) {
+      spend(work);
       if (o !== owner || !certain(clock) || !certain(answer)) continue;
       const link = getOrAdd(links, refill, () => new Map<string, number>());
       link.set(source, (link.get(source) ?? 0) + sends);

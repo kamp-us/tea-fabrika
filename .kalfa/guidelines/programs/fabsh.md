@@ -465,8 +465,10 @@ depends on what each computer has saved. Closing the prompt leaves the request o
   ([Tracker protocol](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863361030),
   [3580](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)).
   The checker refuses a script when it finds no route from its `fix` input to the promised result. A route
-  whose steps can each happen, but not all in one run, can still pass. That is more likely in a script that calls
-  scripts that call scripts. It lasts until [4183](https://github.com/kamp-us/tea-fabrika/issues/4183) lands.
+  whose steps can each happen, but not all in one run, can still pass. So an
+  accepted fix does not always work. In drawn scripts of one and two levels, 10 of 87,850 accepted fixes were dead.
+  At three levels it was 8 of 2,845, a small sample. [4183](https://github.com/kamp-us/tea-fabrika/issues/4183) closes
+  this gap.
 - Landing names a planner, builder and reviewer. Review requires an independent reviewer identity and refuses
   an agent that builds in that room for that person ([3629](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536)).
 

@@ -4,6 +4,7 @@ import { Result, Schema } from "effect";
 import type { Selected } from "./Check.ts";
 import { fault } from "./internal/location.ts";
 import { fits } from "./internal/routes.ts";
+import { type Purse, spend, uncounted } from "./internal/work.ts";
 import type { Fault, Range, Start } from "./Syntax.ts";
 
 /** One start on the way from the inspected program down to a leaf. */
@@ -100,7 +101,11 @@ export interface Provider {
 }
 
 /** Whether the provider serves the requirement, with the first failed aspect. */
-export function serves(use: Traced, provider: Provider): Result.Result<void, Aspect> {
+export function serves(
+  use: Traced,
+  provider: Provider,
+  work: Purse = uncounted(),
+): Result.Result<void, Aspect> {
   if (!("need" in use)) {
     const { program, version } = use.requirement;
     if (program === undefined) return Result.void;
@@ -114,10 +119,10 @@ export function serves(use: Traced, provider: Provider): Result.Result<void, Asp
   if (named.length === 0) return Result.fail("operation");
   const offer = named.find((o) => o.version === need.version);
   if (offer === undefined) return Result.fail("version");
-  if (!fits(need.input, offer.input)) return Result.fail("input");
-  if (!fits(offer.answer, need.answer)) return Result.fail("answer");
+  if (!fits(need.input, offer.input, work)) return Result.fail("input");
+  if (!fits(offer.answer, need.answer, work)) return Result.fail("answer");
   const events = Object.entries(need.events).every(
-    ([name, field]) => Object.hasOwn(offer.events, name) && fits(offer.events[name]!, field),
+    ([name, field]) => Object.hasOwn(offer.events, name) && fits(offer.events[name]!, field, work),
   );
   return events ? Result.void : Result.fail("events");
 }
@@ -169,6 +174,7 @@ const decidedBy = (use: Traced, provider?: Provider): Traced =>
 export function usesOf(
   actors: ReadonlyMap<string, Provider | undefined>,
   calls: ReadonlyArray<Call>,
+  work: Purse,
 ): Result.Result<ReadonlyArray<Traced>, Fault> {
   const uses: Traced[] = [...actors].map(([role, provider]) => ({
     path: [],
@@ -183,9 +189,12 @@ export function usesOf(
       program: selected.registration,
       version: selected.version,
     };
-    const inner = (selected.uses ?? needsOf(selected.declaration)).map(within(step));
+    const given = selected.uses ?? needsOf(selected.declaration);
+    for (const { path } of given) spend(work, 2 + path.length);
+    const inner = given.map(within(step));
     const decided = new Map<string, (use: Traced) => Traced>();
     for (const { field, value } of start.bindings ?? []) {
+      spend(work, inner.length + slot);
       const open = inner.filter((u) => u.choice._tag === "outstanding" && u.role === field.text);
       if (open.length === 0)
         return refuse(field.range, "The program leaves no use of this role to its caller.");
@@ -198,7 +207,7 @@ export function usesOf(
         );
       for (const use of open) {
         if (!provider || !("need" in use)) continue;
-        const served = serves(use, provider);
+        const served = serves(use, provider, work);
         if (Result.isFailure(served))
           return refuse(value.range, unserved(use, value.text, served.failure), served.failure);
       }

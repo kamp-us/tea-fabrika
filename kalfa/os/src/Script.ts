@@ -1,5 +1,5 @@
 import {
-  checkPaths,
+  type checkPaths,
   checkScript,
   importPath,
   inspectScript,
@@ -220,9 +220,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Schema.toCodecJson(Schema.Struct(contract.declaration.args)),
         { onExcessProperty: "error" },
       )(launch.args);
-      const checked = yield* Effect.fromResult(checkScript(file, args));
-      yield* Effect.fromResult(
-        checkPaths(checked.paths, { bindings: bindingsOf(launch.borrowed) }),
+      const checked = yield* Effect.fromResult(
+        checkScript(file, args, { bindings: bindingsOf(launch.borrowed) }),
       );
       // Borrowed publications need their own delivery path. Never poll them
       // as owned children or silently ignore an installed connection.
@@ -269,8 +268,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         throw new Error("invalid supervised script binding");
       const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
         Result.gen(function* () {
-          const checked = yield* checkScript(file, args);
-          yield* checkPaths(checked.paths, { bindings: bindingsOf(borrowed) });
+          const checked = yield* checkScript(file, args, { bindings: bindingsOf(borrowed) });
           return {
             name,
             room,
