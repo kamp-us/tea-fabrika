@@ -5,6 +5,7 @@ import { Person, brief, read, ReadTicket } from "@kalfa/fabrika/tickets/read_tic
 import { record, RecordEvidence } from "@kalfa/fabrika/tickets/record_evidence";
 import { reopen, ReopenCriterion } from "@kalfa/fabrika/tickets/reopen_criterion";
 import { unassign, UnassignTicket } from "@kalfa/fabrika/tickets/unassign_ticket";
+import { verify, VerifyLanding } from "@kalfa/fabrika/tickets/verify_landing";
 import { check, CheckPlan } from "@kalfa/fabrika/work/check_plan";
 import { reserve, Reserve } from "@kalfa/fabrika/work/reserve";
 import { Sender } from "@kalfa/identity";
@@ -52,6 +53,24 @@ export class EvidenceSource extends Context.Service<
   >
 >()("@kampus/fabrikalfa/EvidenceSource") {}
 
+type Verdict = Exclude<typeof verify.answer.Type, { readonly _tag: "unavailable" }>;
+/** Says whether a commit is the verified merge of a ticket's own work, for one opening of one of its criteria. */
+export class MergeCheck extends Context.Service<
+  MergeCheck,
+  (
+    view: Pick<Transaction, "head" | "read">,
+    project: Checked["project"],
+    at: {
+      readonly ticket: number;
+      /** The criterion as it stands now. */
+      readonly line: (typeof brief.Type.criteria)[number];
+      /** The opening the caller asks about. */
+      readonly opening: number;
+      readonly commit: string;
+    },
+  ) => Result.Result<Verdict, TicketFailure>
+>()("@kampus/fabrikalfa/MergeCheck") {}
+
 const Binding = Schema.Struct({ ...Scope.fields, senders: Schema.NonEmptyArray(Sender) });
 const Checking = Schema.TaggedStruct("check_plan", { ...Binding.fields, brief });
 const Edit = Schema.TaggedUnion(edits);
@@ -59,6 +78,11 @@ const Recording = Schema.TaggedStruct("record_evidence", {
   ...Binding.fields,
   args: record.input.fields.args,
   evidence: Evidence,
+});
+const Verifying = Schema.TaggedStruct("verify_landing", {
+  ...Binding.fields,
+  args: verify.input.fields.args,
+  commit: verify.input.fields.commit,
 });
 const Assignment = Schema.TaggedUnion({
   assign: { ...field, assignee: Person },
@@ -356,6 +380,46 @@ export function tracker() {
     });
   });
 
+  /** Answers for one commit and one opening. It writes nothing, and `bindEvidence` works the same out again. */
+  const bindLanding = Effect.fn("Tracker.bindLanding")(function* (origin: typeof Verifying.Type) {
+    const { _tag, args, commit, ...bound } = yield* Schema.decodeUnknownEffect(
+      Verifying,
+      strict,
+    )(origin).pipe(Effect.mapError(invalid));
+    const run = yield* session;
+    const merge = yield* MergeCheck;
+    const expected = { ...delivery(bound, _tag), args, commit };
+    // The same for no access and for no such ticket, so it does not tell one from the other.
+    const refusal = reject("Request refused");
+    return VerifyLanding.of({
+      contract: verify,
+      call: (input) => {
+        if (!Equal.equals(expected, input)) return Effect.succeed(refusal);
+        return run(bound, (tx, { allow }) =>
+          Result.gen(function* () {
+            const { ticket, criterion, opening } = args;
+            const found = (yield* history(tx, bound)).tickets.get(ticket);
+            yield* allow("read", found?.room);
+            const line = found?.brief.criteria.find(({ id }) => id === criterion);
+            if (!line) return refusal;
+            return yield* merge({ read: tx.read, head: tx.head }, bound.project, {
+              ticket,
+              line,
+              opening,
+              commit,
+            });
+          }),
+        ).pipe(
+          Effect.catchTag("TicketFailure", (error) =>
+            Effect.succeed(
+              error.reason === "unavailable" ? ({ _tag: "unavailable" } as const) : refusal,
+            ),
+          ),
+        );
+      },
+    });
+  });
+
   /** Called only by the host with the admitted start, never with a command's own authority. */
   const bind = Effect.fn("Tracker.bind")(function* (origin: typeof Activation.Type) {
     const activation = yield* Schema.decodeUnknownEffect(
@@ -496,5 +560,15 @@ export function tracker() {
     });
     return { filing, reading, dropping, reopening, assigning, unassigning, reserving };
   });
-  return { admission, bind, bindEvidence, bindPlan, recordPlan, editCriterion, current, release };
+  return {
+    admission,
+    bind,
+    bindEvidence,
+    bindLanding,
+    bindPlan,
+    recordPlan,
+    editCriterion,
+    current,
+    release,
+  };
 }

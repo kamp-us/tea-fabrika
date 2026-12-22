@@ -118,6 +118,7 @@ export const project = (allowed = () => true) => {
     return {
       ends: [...new Set(ends.map((r) => (r._tag === "ended" ? r.reason : r._tag)))],
       cost: costs[0]?.cost,
+      seen: costs[0]?.seen,
       counts: costs.map((r) => r.count),
     };
   };
