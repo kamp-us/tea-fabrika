@@ -75,7 +75,7 @@ const DefaultRead = Schema.Struct({
   /** The activation whose answer this is. */
   activation: EntryId,
 });
-export type DefaultRead = typeof DefaultRead.Type;
+type DefaultRead = typeof DefaultRead.Type;
 const readDefault = Schema.decodeUnknownOption(DefaultRead, strict);
 const saveDefault = Schema.encodeSync(Schema.toCodecJson(DefaultRead));
 

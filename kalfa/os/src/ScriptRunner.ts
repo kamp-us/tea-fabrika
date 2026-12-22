@@ -43,14 +43,7 @@ import {
   type Shape,
   sliceFor,
 } from "./Bindings.ts";
-import {
-  type Asked,
-  DefaultRefused,
-  type Pinned,
-  readDefaults,
-  type Unanswered,
-  unanswered,
-} from "./Defaults.ts";
+import { type Asked, DefaultRefused, type Pinned, readDefaults, unanswered } from "./Defaults.ts";
 import {
   choose,
   Current,

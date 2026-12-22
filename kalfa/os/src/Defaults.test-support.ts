@@ -12,7 +12,7 @@ import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 type World = Effect.Success<ReturnType<typeof world>>;
 type Draw = Parameters<typeof world>[0];
 type Options = NonNullable<Parameters<typeof world>[1]>;
-export const wait = Duration.seconds(30);
+const wait = Duration.seconds(30);
 export const recheck = Duration.seconds(8);
 export const wake = { _tag: "@wake" } as const;
 
@@ -67,7 +67,7 @@ from . use land
 args --age = @config.maxAge
 land --age $age as one`,
 };
-export type Script = keyof typeof files;
+type Script = keyof typeof files;
 
 /** A project with `/etc/config` in a room of its own, which the guest may use until their grant goes. */
 const bed = Effect.fnUntraced(function* (
