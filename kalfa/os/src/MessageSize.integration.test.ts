@@ -1,9 +1,9 @@
-// Z7: the size limit on a real project file.
+// Z7 and Z11: the size limit on a real project file.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Door } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Effect, Queue, Schema } from "effect";
 
 import { SendDoor } from "./index.ts";
 import {
@@ -66,6 +66,52 @@ it.live.prop(
       yield* Effect.scoped(
         Effect.flatMap(open(lower), (p) => p.send(to, delivery("after"), large.slice(1))),
       );
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(Door, allowed),
+      Effect.provideService(SendDoor, isolated),
+      Effect.provide(NodeServices.layer),
+    ),
+  depth,
+);
+
+// Plant: check the size when a receipt is read, and it is red.
+it.live.prop(
+  "Z11 a message saved before the limit was lowered still reaches its program when the file opens again, whole, and its receipt still reads",
+  {
+    size: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 9_000 }))),
+  },
+  ({ size }) =>
+    Effect.gen(function* () {
+      const file = yield* fileOf;
+      const taken = yield* Queue.unbounded<string>();
+      let cut = true;
+      const program = Program.make("checks").pipe(
+        Program.inputs(Schema.String, function* (message) {
+          yield* Queue.offer(taken, message);
+          if (cut) yield* Effect.never;
+        }),
+      );
+      const options = { ...installation(file, () => Effect.void), programs: [program] };
+      const large = "x".repeat(size);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open(options);
+          const { id } = started(yield* p.start(target, { name: target.name, program }));
+          yield* p.send({ name: target.name, id }, delivery("before"), large);
+          expect(yield* Queue.take(taken)).toBe(large);
+        }),
+      );
+      cut = false;
+      // The first open replays the step that was cut, and the second replays its saved end.
+      for (const again of [true, false])
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* open({ ...options, messageBytes: 100 });
+            if (again) expect(yield* Queue.take(taken)).toBe(large);
+            expect(yield* p.find()).toMatchObject([{ decision: { _tag: "accepted" } }]);
+          }),
+        );
     }).pipe(
       Effect.scoped,
       Effect.provideService(Door, allowed),

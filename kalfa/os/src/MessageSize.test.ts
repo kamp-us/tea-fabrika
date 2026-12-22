@@ -1,4 +1,4 @@
-// Z1 to Z5: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
+// Z1 to Z10: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
 // anything is saved. Work its sender already saved is answered once, with a small refusal that carries none of the message.
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
@@ -7,8 +7,10 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { Arbitrary, Context, Effect, Layer, Queue, Result, Schema } from "effect";
 
 import { setup } from "./Fabsh.test-support.ts";
+import { bytesOf, oversize } from "./MessageSize.ts";
 import { delivery } from "./node.test-support.ts";
 import { history } from "./Posts.test-support.ts";
+import { projectPosts } from "./Posts.ts";
 import { issue, network } from "./Routing.test-support.ts";
 import { mail } from "./RoutingLedger.ts";
 import { id, lab, read } from "./Send.test-support.ts";
@@ -305,6 +307,62 @@ it.effect.prop(
       expect(yield* link.submit(large)).toEqual({ _tag: "failed", reason: "invalid" });
       expect(yield* history(f.ledger), "leaves no row").toEqual(before);
       expect(yield* link.submit(input(third.to))).toMatchObject({ _tag: "accepted" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: round the size down or to the nearest, and it is red on the sentence; refuse at the limit, and it is red on the first line.
+it.effect.prop(
+  "Z9 a message of exactly the limit passes and one byte more is refused, and the size a sender reads is always more than the limit beside it",
+  {
+    text: inputs.text,
+    limit: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: LIMIT }))),
+    over: inputs.over,
+  },
+  ({ text, limit, over }) =>
+    Effect.sync(() => {
+      const message = (size: number) => sized(plain, size, text);
+      expect(oversize(message(LIMIT))).toBeUndefined();
+      expect(oversize(message(LIMIT + 1))).toBe(
+        "This message is too large: 201 KB. The limit is 200 KB. Nothing was sent.",
+      );
+      expect(oversize(message(limit), limit)).toBeUndefined();
+      for (const size of [limit + 1, limit + over]) {
+        const [said, most] = [...oversize(message(size), limit)!.matchAll(/([\d.]+) KB/gu)].map(
+          (found) => Number(found[1]),
+        );
+        expect(said).toBeGreaterThan(most!);
+      }
+    }),
+  depth,
+);
+
+// Plant: check the size when a post is read or sent again, and it is red.
+it.effect.prop(
+  "Z10 a post saved before the limit was lowered still reads, and sending it again finds its receipt",
+  inputs,
+  ({ text, over, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const words = text.repeat(over);
+      const client = (limit?: number) =>
+        projectPosts(
+          f.runner,
+          f.computer,
+          { _tag: "project", project: f.project, root: f.root },
+          [f.guest],
+          f.postContent,
+          {},
+          undefined,
+          limit,
+        ).client;
+      const read = yield* f.run(client().open("/public"));
+      const first = yield* f.run(client(LIMIT * 6).submit(read, f.local, words));
+      expect(first).toMatchObject({ _tag: "posted" });
+      const lower = client(bytesOf(words) - 1);
+      expect(yield* f.run(lower.submit(read, f.local, words))).toEqual(first);
+      expect(yield* f.run(lower.read("public"))).toMatchObject([{ _tag: "posted", words }]);
+      expect(yield* reasonOf(f.run(lower.submit(read, delivery("new"), words)))).toBe("too-large");
     }).pipe(Effect.scoped),
   depth,
 );
