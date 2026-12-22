@@ -52,11 +52,12 @@ export type Use = typeof Use.Type;
 type Need = Program.Declaration["needs"][number];
 
 /** A use with the need it came from. Only an operation use has one, and only it is checked by its types. */
+export type OperationUse = Use & {
+  readonly requirement: Extract<Use["requirement"], { readonly _tag: "operation" }>;
+  readonly need: Need;
+};
 export type Traced =
-  | (Use & {
-      readonly requirement: Extract<Use["requirement"], { readonly _tag: "operation" }>;
-      readonly need: Need;
-    })
+  | OperationUse
   | (Use & { readonly requirement: Extract<Use["requirement"], { readonly _tag: "actor" }> });
 
 export const outstanding = { _tag: "outstanding" } as const;
@@ -119,6 +120,16 @@ export function serves(use: Traced, provider: Provider): Result.Result<void, Asp
   return events ? Result.void : Result.fail("events");
 }
 
+/** The steps down to the program that has the need, by the names a script gives them. */
+const stepsOf = ({ path }: Traced) =>
+  path.map((s) => s.step ?? s.program.slice(s.program.lastIndexOf("/") + 1)).join(" > ");
+
+/** Why `by` cannot take a use's role: the role, the operation, the step that needs it and the aspect that did not fit. */
+export function unserved(use: OperationUse, by: string, aspect: Aspect): string {
+  const { operation, version } = use.need.contract;
+  return `Step ${stepsOf(use)} needs operation "${operation}" version ${version} from role "${use.role}", and @${by} does not serve it. What differs: ${aspect}.`;
+}
+
 const refuse = (at: Range, explanation: string, expected?: Aspect) =>
   Result.fail(fault("binding", explanation, at, expected === undefined ? {} : { expected }));
 
@@ -171,15 +182,16 @@ export function usesOf(
         return refuse(field.range, "The program leaves no use of this role to its caller.");
       const earlier = calls.slice(0, slot).find((c) => c.start.alias?.text === value.text);
       const provider = earlier?.selected ?? actors.get(value.text);
-      if (!provider) return refuse(value.range, "Name an earlier step or a role this script uses.");
+      if (!provider)
+        return refuse(
+          value.range,
+          `Name an earlier step, or add "use @${value.text}" to this script.`,
+        );
       for (const use of open) {
-        const served = "need" in use ? serves(use, provider) : Result.void;
+        if (!("need" in use)) continue;
+        const served = serves(use, provider);
         if (Result.isFailure(served))
-          return refuse(
-            value.range,
-            earlier ? "This step does not serve the role." : "This actor does not serve the role.",
-            served.failure,
-          );
+          return refuse(value.range, unserved(use, value.text, served.failure), served.failure);
       }
       const step = { choice: { _tag: "step", at: [], step: value.text } } as const;
       const chosen = earlier ? step : { role: value.text };

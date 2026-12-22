@@ -1,4 +1,4 @@
-import { serves } from "@kalfa/fabsh";
+import { serves, unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -201,21 +201,28 @@ function choose(
       // The first dispatch may be a grandchild of this provider.
       const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
       const actor = plan?.actors.get(need.role);
-      if (
+      const differs =
         actor &&
-        (actor.registration !== target.program ||
-          actor.room !== target.room ||
-          actor.version !== target.version)
-      )
-        return refused(name, "Incompatible borrowed service.");
+        (actor.registration !== target.program
+          ? "program"
+          : actor.room !== target.room
+            ? "room"
+            : actor.version !== target.version && "version");
+      if (differs)
+        return refused(
+          name,
+          `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
+        );
       // Every operation a nested step needs of this role, before anything starts.
       const { program: registration, version } = target;
       const declaration = host.installation.entries.get(registration)?.declaration;
-      const uses = plan?.uses.filter(
-        (u) => "need" in u && u.role === need.role && u.choice._tag === "outstanding",
-      );
-      if (uses?.some((u) => Result.isFailure(serves(u, { declaration, registration, version }))))
-        return refused(name, "Incompatible borrowed service.");
+      for (const use of plan?.uses ?? []) {
+        if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
+          continue;
+        const served = serves(use, { declaration, registration, version });
+        if (Result.isFailure(served))
+          return refused(name, unserved(use, need.name, served.failure));
+      }
       if ("dispatch" in provider) {
         first ??= provider.dispatch;
         continue;

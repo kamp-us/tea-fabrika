@@ -14,4 +14,5 @@ export {
   type Aspect,
   type Provider,
   type Traced,
+  unserved,
 } from "./Uses.ts";

@@ -291,7 +291,8 @@ watch_request --request 42 as normal
 - A script's `with { changes: @x }` names an earlier step of the same script, or a role the script declares with
   `use @x`. It decides which program the call's `@changes` means: the step's, or the script's own `@x`, also when that is
   another program or version than the project's `@changes`. That program must serve every operation the call needs under
-  the role, or the checker refuses at `@x` and names the first aspect that failed. A role the script uses keeps the uses
+  the role, or the checker refuses at `@x` and names the step that needs the operation, the operation and the first
+  aspect that does not fit. If the script has no step `x` and no `use @x`, the refusal says to add that line. A role the script uses keeps the uses
   outstanding under its own name.
   Any other name, a later step, the call's own name or a role the call leaves no use of refuses at that binding. A use
   a nested script already chose keeps its choice.
@@ -301,7 +302,7 @@ watch_request --request 42 as normal
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642). A project with only
   `@alternate` would need an explicit `with { changes: @alternate }` on that call. If a required project line is missing,
   or its program does not offer an operation the script's steps need, the checker refuses the script before any step
-  starts. The root reuses a running process or, after a deliberate
+  starts, and names the role, the operation and what does not fit. The root reuses a running process or, after a deliberate
   stop, starts a fresh one from the current line with nobody behind it.
 - Fabsh derives requirements from scripts. A TypeScript program declares the operations it needs, and Effect checks
   its handlers against that list. A missing declaration cannot count as an empty list.
@@ -313,7 +314,8 @@ watch_request --request 42 as normal
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
 - If a running script finds a role that can never be served (its process never held the name, was started as another
-  program than the one chosen, or is in a room the sender may not use), it ends with `BindingRefused`. The log names the role and the cause.
+  program than the one chosen, or is in a room the sender may not use), it ends with `BindingRefused`. The log names the
+  role and the cause. The room sees only that the job ended ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)).
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
