@@ -3,7 +3,7 @@ import { Change } from "@kalfa/identity";
 import { StorageFailed } from "@kalfa/ledger";
 import { Format } from "@kalfa/transport";
 import * as Memory from "@kalfa/transport/memory";
-import { Duration, Effect, Fiber, Option, Redacted, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Option, Redacted, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
@@ -258,3 +258,29 @@ for (const part of ["wait", "read"] as const)
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "W11 a request that waits when the receiver closes its connection is told at once",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { a, host } = yield* laptops(draw);
+      const asked = yield* Deferred.make<void>();
+      const silent: ProjectHost = {
+        ...host,
+        exchange: () => Effect.andThen(Deferred.succeed(asked, undefined), Effect.never),
+      };
+      const [client, server] = yield* Memory.pair;
+      yield* Effect.forkScoped(Effect.scoped(gateway(silent, server, ping)).pipe(Effect.ignore));
+      const p = yield* a.home.saved;
+      const scope = yield* Scope.make();
+      const link = yield* connect(client, p, yield* a.home.signer(p)).pipe(Scope.provide(scope));
+      const waiting = yield* Effect.forkScoped(Effect.flip(link.exchange({ _tag: "receive" })));
+      yield* Deferred.await(asked);
+      yield* Scope.close(scope, Exit.void);
+      // No time passes here, so the request's own limit cannot be what ends it.
+      yield* settled;
+      expect(waiting.pollUnsafe()).toMatchObject({ value: { reason: "temporary" } });
+    }).pipe(Effect.scoped),
+  depth,
+);

@@ -211,6 +211,8 @@ export const connect = Effect.fnUntraced(
       Effect.mapError(classify),
       Effect.raceFirst(Deferred.await(cut)),
       Effect.tapError((error) => Queue.fail(replies, error)),
+      // The receiver closed it. Whoever waits for a reply hears that now, not at their own limit.
+      Effect.onInterrupt(() => Queue.fail(replies, temporary())),
     );
     const running = yield* Effect.forkScoped(pump);
     const permit = yield* Semaphore.make(1);
