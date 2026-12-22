@@ -139,10 +139,14 @@ it.effect.prop(
         yield* f.put(files);
         yield* Effect.promise(() => bad("[ci.jobs]\nlint = { counts = true }"));
         yield* refused(
-          "access.repository is required, and nothing sets it. Set it in .kalfa/kalfa.toml.",
+          lines.settings(
+            "access.repository is required, and nothing sets it. Set it in kalfa.toml.",
+          ),
         );
         yield* Effect.promise(() => bad('[access]\nrepository = "' + files.name + '"'));
-        yield* refused(".kalfa/kalfa.toml, line 2: access.repository is not a repository path.");
+        yield* refused(
+          lines.settings("kalfa.toml, line 2: access.repository is not a repository path."),
+        );
         yield* f.put(files);
         expect(yield* f.set).toBe(first.owner + "/" + first.name);
         current = files;
@@ -269,6 +273,7 @@ it("the words a person types and reads about a setup", () => {
   expect({
     ...lines,
     noFile: lines.noFile("start.fab"),
+    settings: lines.settings(".kalfa/kalfa.toml, line 2: this is not valid TOML."),
     otherRepository: lines.otherRepository("a/b", "a/c"),
   }).toEqual({
     usage: "Use: kalfa project configure start.fab kalfa.toml",
@@ -277,6 +282,8 @@ it("the words a person types and reads about a setup", () => {
       "The project's history could not be opened. Run this in your home folder, with no other kalfa running.",
     noFile:
       "start.fab is missing or is not private. Put it in your home folder and run: chmod 600 start.fab",
+    settings:
+      "kalfa.toml, line 2: this is not valid TOML. Fix the file and run: kalfa project configure start.fab kalfa.toml",
     otherRepository: "This project uses a/b. It cannot change to a/c.",
     noGit:
       "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",

@@ -228,7 +228,7 @@ it("L9 a missing ci.jobs stops serve before anything starts, and every other ref
   await refused(configure, lines.noFile("start.fab"));
   await give(home, { "start.fab": start("one"), "kalfa.toml": settings("sample/one", "") });
   await run(home, ...configure).all(0);
-  const missing = "ci.jobs is required, and nothing sets it. Set it in .kalfa/kalfa.toml.";
+  const missing = lines.settings("ci.jobs is required, and nothing sets it. Set it in kalfa.toml.");
   await refused(serve, missing);
   await refused(serve, missing);
   expect(await work(home)).toBe("none");
