@@ -187,8 +187,7 @@ export const connect = Effect.fnUntraced(
     });
     const scope = yield* Effect.scope;
     let ended = false;
-    // A reply still owed to a canceled read would answer the next one.
-    // End the connection instead, so that its owner makes a fresh one.
+    // If a sent export was canceled and never answered, make its owner reconnect.
     const end = Effect.suspend(() => {
       ended = true;
       return writer.write(new Socket.CloseEvent(1000)).pipe(Effect.ignore);
@@ -204,7 +203,8 @@ export const connect = Effect.fnUntraced(
         const frame = yield* encode(format, "call", { ref, op }).pipe(Effect.mapError(access));
         const attempt = Effect.gen(function* () {
           if (owed) yield* receive(owed);
-          if (yield* Deferred.isDone(cut)) return yield* temporary();
+          // An export may have been canceled while waiting for an earlier reply.
+          if ((yield* Deferred.isDone(cut)) || canceled()) return yield* temporary();
           yield* writer.write(frame).pipe(
             Effect.mapError(classify),
             Effect.onInterrupt(() => Deferred.fail(cut, temporary())),
@@ -218,7 +218,10 @@ export const connect = Effect.fnUntraced(
               Effect.timeoutOrElse({
                 duration: timeout,
                 orElse: () =>
-                  Effect.andThen(canceled() ? end : Effect.void, Effect.fail(temporary())),
+                  Effect.andThen(
+                    canceled() && owed?.ref === ref ? end : Effect.void,
+                    Effect.fail(temporary()),
+                  ),
               }),
             );
       },
