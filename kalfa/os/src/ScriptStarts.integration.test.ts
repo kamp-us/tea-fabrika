@@ -94,18 +94,13 @@ it.effect.prop(
       // Node and Vitest each have their own program registry. Bind in the host's graph.
       const { Program }: typeof import("@kalfa/program") = load("@kalfa/program");
       progress.at("assemble the pack");
-      // The cap itself is drawn from two to six in the laws of ScriptStarts.test.ts. Each use of it here reads
-      // the whole saved history again, so two or three show the same: the line has the limit, not what is left.
-      const count = 2 + (draw.word % 2);
       const f = yield* setup(draw);
       const { tree, sendDoor } = yield* f.bind(f.chain);
       const runtime = { prepare: Script.prepare, assemble, Program };
-      const { plan, options, calls, use } = yield* startsPack(
-        draw,
-        runtime,
-        { change: f.change, browser: () => Effect.succeed(tree) },
-        count,
-      );
+      const { plan, options, count, calls, use } = yield* startsPack(draw, runtime, {
+        change: f.change,
+        browser: () => Effect.succeed(tree),
+      });
       const file = yield* fileOf;
       let ledger: Ledger["Service"];
       const host = openWith(
