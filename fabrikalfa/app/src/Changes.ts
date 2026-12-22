@@ -22,6 +22,16 @@ const storedOf = (body: Schema.Json, message: Input["message"]) =>
     Option.filter((sent) => Option.exists(readSent(sent), (read) => isSame(read, message))),
   );
 
+/** A `propose` with nothing left out. It reads the saved request alone, so every try asks the host for the same change. */
+const wholeOf = (
+  data: Extract<Input["message"], { _tag: "propose" }>["data"],
+  { branch }: Input["args"],
+) => {
+  const lines = data.commits[0]?.message.split(/[\r\n]+/u) ?? [];
+  const title = lines.map((line) => line.trim()).find((line) => line !== "") ?? branch;
+  return { title, description: "", ...data };
+};
+
 interface Options {
   /** The one repository whose changes this app publishes. */
   readonly repository: RepositoryPath.RepositoryPath;
@@ -103,7 +113,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       const { target } = args;
       const ask =
         message._tag === "propose"
-          ? { _tag: "propose", target, ...message.data }
+          ? { _tag: "propose", target, ...wholeOf(message.data, args) }
           : { _tag: "push", target, change, ...message.data };
       return yield* host.publish(binding, ask).pipe(
         Effect.provideContext(hosts),
@@ -118,7 +128,14 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       const { id, token } = input;
       const saved = yield* savedOf(input);
       if (!saved) return true;
-      const original = yield* host.bind(name, version, id, saved.message);
+      const original = yield* host.bind(name, version, id, saved.message).pipe(
+        // The saved request does not fit its own sender, place or project. No later look can change that.
+        Effect.catchIf(
+          (error) => error.reason === "invalid",
+          () => Effect.logWarning("a publish stops, its saved request does not hold"),
+        ),
+      );
+      if (!original) return true;
       const answer = yield* publish(input, saved, original);
       const reply = { _tag: "@published", data: Tool.succeed(token, { request: id, answer }) };
       return yield* original.answer(

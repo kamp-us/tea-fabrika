@@ -36,8 +36,10 @@ const from = { job: Words, turn: Words };
 const Propose = Schema.Struct({
   ...from,
   base: Commit,
-  title: Words,
-  description: Schema.String,
+  /** Left out, it is the first line with words of the first commit's message, or the branch's name when there are no commits. */
+  title: Schema.optionalKey(Words),
+  /** Left out, it is empty. */
+  description: Schema.optionalKey(Schema.String),
   commits: Schema.Array(NewCommit),
 });
 
@@ -45,7 +47,8 @@ const Propose = Schema.Struct({
 const Push = Schema.Struct({
   ...from,
   parent: Commit,
-  commits: Schema.NonEmptyArray(NewCommit),
+  /** Never empty. Its type is any list, so a caller may hand over one it made first. */
+  commits: Schema.Array(NewCommit).check(Schema.isMinLength(1)),
 });
 
 /** The request a publish carries, in the shape it was sent in. */
