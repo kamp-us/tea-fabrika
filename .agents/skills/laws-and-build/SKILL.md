@@ -26,9 +26,10 @@ Extend an existing law when it already covers the class.
 
 ## Make it pass
 
-Meet the plan's guarantees. Where the plan leaves a choice, take your lean at 80% sure or more and report
-the percentage. Under that, build the plan's reading and name the doubt.
-Report stale names or locations with the source. Return an impossible plan or an unsupported
+Meet the plan's guarantees. For [open choices](../plan/SKILL.md#open-questions) use a simpler approach when
+the original caller or source supports it. If no check settles a routine choice, keep the plan's reading where it
+offers one. Otherwise choose a simple compatible approach. Name the doubt. Report stale names or locations
+with the source. Return an impossible plan or an unsupported
 [departure](../plan/SKILL.md#departures) to the lead.
 
 Fix failures in code. Never bypass checks, raise timeouts or silence lint. Correct a wrong law in a separate

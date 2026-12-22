@@ -49,8 +49,9 @@ to the chief for an agent's own choice, the owner for the rest.
 
 ## Open questions
 
-Resolve settled questions yourself. When the owner is away, take your best lean on an open choice and report
-how sure you are. Under 80%, put the doubt at the top. Use approvals already given within their scope. A new design call, visible change, use of the owner's
+When the requirement leaves the method open, choose the simplest compatible approach you can support from a
+real caller or source. Say what you checked and flag any remaining doubt up front. Resolve settled questions
+yourself. Use approvals already given within their scope. A new design call, visible change, use of the owner's
 machine, spending or release still needs its required permission, even when the owner is away.
 
 ## Publish
