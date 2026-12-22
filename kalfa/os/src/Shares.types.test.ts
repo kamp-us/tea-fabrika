@@ -1,7 +1,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
 
-import type { Runner } from "./node.ts";
+import type { ProjectHost, Runner } from "./node.ts";
 import type { SendDoor } from "./Tree.ts";
 
 it("S1 type: attached shares require the file door and take only the offer and answer", () => {
@@ -49,7 +49,10 @@ it("S8 existing terminal shells require no worker, private operations or new fai
   type Display = Effect.Success<Prompt["display"]>;
   expectTypeOf<Omit<Display, "questions">>().toExtend<Display>();
   expectTypeOf<Parameters<typeof import("./node.ts").terminal>["length"]>().toEqualTypeOf<3>();
-  expectTypeOf<Extract<"installShares" | "take" | "bindShares", keyof Runner<[]>>>().toBeNever();
+  expectTypeOf<Pick<ProjectHost, "ledger" | "bind">>().toExtend<ProjectHost>();
+  expectTypeOf<
+    Extract<"agentLedger" | "installShares" | "take" | "bindShares" | "contribution", keyof Runner<[]>>
+  >().toBeNever();
   expectTypeOf<Effect.Error<ReturnType<typeof import("./node.ts").terminal>>>().toEqualTypeOf<
     import("./Send.ts").SendFailed | import("effect").PlatformError.PlatformError
   >();
