@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { Setting, SettingGroup } from "@kalfa/config";
 import { Preferences } from "@kalfa/fabsh/terminal";
+import { Presence } from "@kalfa/identity";
 import * as Transport from "@kalfa/transport/Settings";
 import { Duration, Effect, Schema, Layer } from "effect";
 
@@ -55,6 +56,29 @@ const group = SettingGroup.make(
     Setting.withDescription("How long to wait between later reconnects."),
     Setting.files(["user"]),
   ),
+  Setting.make("approval.address", Schema.String).pipe(
+    Setting.withDefault(""),
+    Setting.withDescription("The https address of this project's approval page. Empty: no page."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("approval.wait", Setting.DurationText).pipe(
+    Setting.withDefault("5 minutes"),
+    Setting.withDescription("How long an approval page waits for an answer."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("approval.grace", Setting.DurationText).pipe(
+    Setting.withDefault("15 seconds"),
+    Setting.withDescription("How long a closed approval page may take to come back."),
+    Setting.files(["user"]),
+  ),
+  Setting.make(
+    "approval.body-bytes",
+    Schema.Int.check(Schema.isBetween({ minimum: 4_096, maximum: 1_048_576 })),
+  ).pipe(
+    Setting.withDefault(65_536),
+    Setting.withDescription("How many bytes an approval page may post: 4,096 to 1,048,576."),
+    Setting.files(["user"]),
+  ),
   // The least still holds the small answers that programs and providers send.
   Setting.make(
     "project.message-bytes",
@@ -65,6 +89,17 @@ const group = SettingGroup.make(
     Setting.files(["user"]),
   ),
 );
+/**
+ * The page's address, or nothing for a host with no page. A browser signs an address in one spelling, so it is written
+ * here in that one. A passkey belongs to a name, so an address of numbers can't have a page.
+ */
+export const policyOf = (address: string): Presence.Policy | undefined => {
+  if (address === "") return undefined;
+  const { origin, hostname, href } = new URL(address);
+  if (!origin.startsWith("https://") || href !== origin + "/" || /^[\d.]+$|^\[/u.test(hostname))
+    throw new TypeError("a page's address is https, a name and a port");
+  return Schema.decodeUnknownSync(Presence.Policy)({ origin, rpId: hostname });
+};
 const read = Schema.decodeSync(Schema.DurationFromString);
 export const settings = Effect.gen(function* () {
   const values = yield* group;
@@ -73,6 +108,9 @@ export const settings = Effect.gen(function* () {
   const authority = Duration.toMillis(read(values.authorityLife));
   const leaf = Duration.toMillis(read(values.certificateLife));
   const renew = Duration.toMillis(read(values.renewBefore));
+  const wait = read(values.wait);
+  const grace = read(values.grace);
+  const policy = yield* Effect.try({ try: () => policyOf(values.address), catch: storage });
   const { ping, connectWait } = Transport.durations(values);
   if (
     renew < 1000 ||
@@ -81,7 +119,9 @@ export const settings = Effect.gen(function* () {
     Duration.isLessThan(maximum, initial) ||
     Duration.toMillis(initial) < 1 ||
     Duration.toMillis(ping) < 1 ||
-    Duration.toMillis(connectWait) < 1
+    Duration.toMillis(connectWait) < 1 ||
+    Duration.toMillis(wait) < 1 ||
+    Duration.toMillis(grace) < 1
   )
     return yield* storage();
   const { guess, place, open, waiting } = values;
@@ -95,6 +135,8 @@ export const settings = Effect.gen(function* () {
     ping,
     connectWait,
     messageBytes: values.messageBytes,
+    /** Nothing without an address: then no page is served and nothing offers an approval. */
+    page: policy ? { policy, wait, grace, bytes: values.bodyBytes } : undefined,
   };
 }).pipe(
   Effect.provide(
