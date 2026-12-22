@@ -108,43 +108,67 @@ const published = (tx: Transaction) =>
 type View = Pick<Transaction, "read" | "head">;
 const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
 
-/**
- * Each publish of a change that ended as pushed, in the order the requests were sent: the job its request names, the process that sent that
- * request, and the commit the change had then. `job` is only the sender's word. `issuer` is the project's own record.
- */
+/** Who asked for a publish: the job its request names, which is only the sender's word, and the process that sent it, which the project saved. */
+interface From {
+  readonly job: string;
+  readonly issuer: typeof Process.Id.Type;
+  /** Where the request was sent. */
+  readonly sent: Position;
+}
+
+/** Every saved row of one repository with who asked for it, in order. A row whose request is not in its writer's inbox is left out. */
+const requested = (view: View, at: Pick<Place, "project" | "repository">) =>
+  Result.gen(function* () {
+    const jobs = new Map<string, string>();
+    const all: { readonly row: Exclude<Row, { _tag: "claimed" }>; readonly from: From }[] = [];
+    for (const { type, body } of yield* rows(view, stream)) {
+      if (!isTag(type)) continue;
+      const row = yield* decode(body);
+      if (Row.guards.claimed(row)) continue;
+      if (row.project !== at.project || row.repository !== at.repository) continue;
+      const key = JSON.stringify([row.name, row.id, row.request]);
+      if (Row.guards.asked(row)) jobs.set(key, row.job);
+      const job = jobs.get(key);
+      const inbox = yield* rows(view, InboxLedger.streamOf(row.name));
+      const request = inbox.find(({ id }) => id === row.request);
+      if (job === undefined || !request) continue;
+      const { to, send } = yield* readMail(request.body);
+      if (to.id === row.id)
+        all.push({ row, from: { job, issuer: send.issuer, sent: request.position } });
+    }
+    return all;
+  });
+
+/** Each publish of a change that ended as pushed, with the commit the change had then, and where the first request that opened or published it was sent. */
 export const pushedTo = (
   view: View,
   at: Pick<Place, "project" | "repository"> & {
     readonly change: typeof ChangeRequest.ChangeNumber.Type;
   },
 ) =>
-  Result.gen(function* () {
-    const asked = new Map<string, Asked>();
-    const pushed: {
-      job: string;
-      issuer: typeof Process.Id.Type;
-      commit: CommitId;
-      sent: Position;
-    }[] = [];
-    for (const { type, body } of yield* rows(view, stream)) {
-      if (type !== "asked" && type !== "answered") continue;
-      const row = yield* decode(body);
-      if (row.project !== at.project || row.repository !== at.repository) continue;
-      const key = JSON.stringify([row.name, row.id, "request" in row ? row.request : ""]);
-      if (Row.guards.asked(row)) asked.set(key, row);
-      if (!Row.guards.answered(row) || !Answer.guards.pushed(row.answer)) continue;
-      const from = asked.get(key);
-      if (row.answer.change !== at.change || !from) continue;
-      const inbox = yield* rows(view, InboxLedger.streamOf(row.name));
-      const request = inbox.find(({ id }) => id === row.request);
-      if (!request) continue;
-      const { to, send } = yield* readMail(request.body);
-      if (to.id !== row.id) continue;
-      const { commit } = row.answer;
-      pushed.push({ job: from.job, issuer: send.issuer, commit, sent: request.position });
+  Result.map(requested(view, at), (all) => {
+    const pushes: (From & { readonly commit: CommitId })[] = [];
+    let first = Infinity;
+    for (const { row, from } of all) {
+      const pushed = Row.guards.answered(row) && Answer.guards.pushed(row.answer) && row.answer;
+      const change = pushed ? pushed.change : Row.guards.opened(row) && row.change;
+      if (change !== at.change) continue;
+      first = Math.min(first, from.sent);
+      if (pushed) pushes.push({ ...from, commit: pushed.commit });
     }
-    return pushed.toSorted((a, b) => a.sent - b.sent);
+    return { pushes, first };
   });
+
+/** The requests that made this commit, which is on a branch only because of one. A commit that a request only found has none. */
+export const makersOf = (
+  view: View,
+  at: Pick<Place, "project" | "repository"> & { readonly commit: CommitId },
+) =>
+  Result.map(requested(view, at), (all) =>
+    all.flatMap(({ row, from }) =>
+      Row.guards.settled(row) && row.commit === at.commit ? [from] : [],
+    ),
+  );
 
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */
 function standing(found: readonly Row[], at: Place) {

@@ -29,8 +29,8 @@ const inPublication = Match.typeTags<PublicationLedger.Row, Named>()({
   answered: ({ answer }) =>
     Match.valueTags(answer, {
       pushed: ({ commit }) => asked(commit),
-      refused: ({ head }) => found(head),
-      moved: ({ expected, found: at, head }) => found(expected, at, head),
+      refused: ({ head }) => asked(head),
+      moved: ({ expected, found: at, head }) => ({ asked: [expected, head], found: [at] }),
     }),
 });
 const inDelivery = Match.typeTags<DeliveryLedger.Row, Named>()({
