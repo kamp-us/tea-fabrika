@@ -217,3 +217,64 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 3 } },
 );
+
+it.effect.prop(
+  "S10 F15 Tab reaches both waiting questions and Enter answers only the displayed one",
+  { n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })), kill: Schema.Boolean },
+  ({ n, kill }) =>
+    Effect.gen(function* () {
+      const file = question(n);
+      const job = {
+        id: "job-" + n,
+        line: (kill ? "kill" : "stop") + " @job" + n + " --yes",
+        details: ["Ends this job"],
+      } as const;
+      const answers: string[] = [];
+      const t = yield* open(
+        (text, _id, ref) =>
+          Effect.sync(() => {
+            expect(text).toBe(job.line);
+            answers.push("job " + ref);
+            return { _tag: "local" } as const;
+          }),
+        pane,
+        {},
+        {
+          changes: Stream.empty,
+          read: Effect.succeed([file]),
+          answer: (offer, action) =>
+            Effect.sync(() => {
+              answers.push(action + " " + offer);
+              return "Closed" as const;
+            }),
+        },
+        Effect.succeed([job]),
+      );
+      const latest = Effect.repeat(Effect.yieldNow, { times: 100 }).pipe(
+        Effect.map(() => strip(t.output.at(-1)!)),
+      );
+      expect(yield* latest).toContain(job.line);
+      expect(yield* latest).toContain(file.agent);
+      yield* t.send(forward);
+      expect(yield* latest).toContain("> " + job.line);
+      yield* t.send(forward);
+      expect(yield* latest).toContain(file.text);
+      yield* t.send(key("right"), backward);
+      expect(yield* latest).toContain("> " + job.line);
+      yield* t.send(backward);
+      expect(yield* latest).not.toContain(file.text);
+      yield* t.send(backward);
+      expect(yield* latest).toContain(file.text);
+      yield* t.send(enter);
+      expect(yield* latest).toContain("Choose with left or right");
+      expect(answers).toEqual([]);
+      yield* t.send(key("left"), enter);
+      expect(yield* latest).toContain("Closed");
+      expect(answers).toEqual(["cancel " + file.offer]);
+      yield* t.send(forward, enter);
+      yield* t.end;
+      yield* Fiber.join(t.fiber);
+      expect(answers).toEqual(["cancel " + file.offer, "job " + job.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 3 } },
+);
