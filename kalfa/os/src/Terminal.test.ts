@@ -726,3 +726,67 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "C4 Right rechecks room and accepted own aliases on every binding change",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupShell(draw);
+      const { pin } = yield* f.run((yield* f.prompt()).display);
+      let occupied = true;
+      const own = "own" + draw.id;
+      const s = yield* screen(
+        f,
+        f.shell({
+          local: (room, name) =>
+            occupied && room === "public" && (name === "after" || name === own)
+              ? f.binding
+              : undefined,
+        }),
+      );
+      const source = "child --ticket 7 as after";
+      const summon = "summon " + f.name + " as " + own;
+      yield* s.wake({
+        read: pin,
+        reply: {
+          _tag: "updated",
+          id: f.local,
+          through: f.local,
+          target: f.actor.to.id,
+          steps: [],
+          changes: [
+            {
+              _tag: "event",
+              source: f.actor.to.id,
+              occurrence: "job",
+              event: { _tag: "event", name: "passed", data: "job" },
+            },
+          ],
+        },
+        describe: () => ({
+          kind: "line",
+          at: 0,
+          senders: [{ name: "user", id: "other" }],
+          text: source,
+        }),
+      });
+      yield* s.see(">  " + source);
+      const clear = key("c", undefined, true);
+      yield* s.send(type(summon), enter, type("sum"));
+      yield* s.see("mon " + f.name);
+      yield* s.latest;
+      expect(yield* f.mail("root")).toHaveLength(1);
+      for (const taken of [true, false, true]) {
+        occupied = taken;
+        yield* s.wake();
+        yield* s.latest;
+        for (const word of [source, summon]) {
+          yield* s.send(clear, type(word.slice(0, 3)), key("right"));
+          const result = taken ? word.slice(0, word.lastIndexOf(" ")) : word;
+          expect((yield* s.latest).split("> ").at(-1)).toBe(result);
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);

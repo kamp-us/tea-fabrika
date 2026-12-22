@@ -420,3 +420,99 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "C1 insert missing words before a close or flag and skip later fields of this call",
+  { name: identifier, gap },
+  ({ name, gap }) =>
+    Effect.gen(function* () {
+      const s = yield* session(visible([name]));
+      const examples = [
+        ["schedule --step (land --by" + gap, ")", "@" + name],
+        ["land --by" + gap, "--note hello", "@" + name + " "],
+        ["schedule --job" + gap, "--note hello", ""],
+        ["land --t", gap + "--ticket 7", ""],
+        ["land --", gap + "--ticket 7 --by @" + name, "note"],
+        ["schedule --step (land --t", gap + "--ticket 7)", ""],
+        ["schedule --step (land --t", ") --ticket 7", "icket"],
+      ] as const;
+      for (const [before, after] of examples)
+        yield* s.press(type(before + after), ...Array.from(after, () => left), tab, enter);
+      expect(s.sent).toEqual(
+        examples.map(([before, after, inserted]) => before + inserted + after),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C2 event punctuation, literal commands and typed values give precise advice",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const s = yield* session(visible([name]));
+      const actor = "@" + name;
+      const frames = [];
+      for (const word of [
+        actor + ":",
+        "ps",
+        "stop " + actor + " --yes",
+        "land --note raw",
+        "land --by @bad",
+        "schedule --job missing",
+      ])
+        frames.push((yield* s.press(clear, type(word), tab)).trim());
+      expect(frames).toEqual([
+        "land-7> " + actor + ":failed",
+        "land-7> ps",
+        "land-7> stop " + actor + " --yes",
+        "land-7> land --note raw",
+        "land-7> land --by @bad\r\nNo matching actor.",
+        "land-7> schedule --job missing\r\nNo matching program.",
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C1 a recent talk ranks a speaker without offering the talk as a command",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const s = yield* session(visible([name + "out", name + "our"]));
+      yield* s.show({
+        ...line("talk", "land --ticket 7"),
+        _tag: "talk",
+        senders: [{ ...other, name: name + "out" }],
+      });
+      yield* s.latest;
+      expect(yield* s.press(type("stop @" + name), tab, tab)).toContain(
+        "@" + name + "out  @" + name + "our  (2)",
+      );
+      yield* s.press(clear, type("la"), right, enter);
+      expect(s.sent).toEqual(["la"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C7 Escape dismisses automatic lists and only over defers a waiting question",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      for (const place of ["above", "over"] as const) {
+        const s = yield* session(visible(["scout", "scour"]), { place, open: "at" });
+        expect(yield* s.press(type("stop @s"), type("co"))).toContain("(2)");
+        yield* s.show({ ...line("ask", "waiting " + name), _tag: "question" });
+        const opened = yield* s.latest;
+        expect(opened.includes("waiting " + name)).toBe(place === "above");
+        const closed = yield* s.press(escape);
+        expect(closed.includes("waiting " + name)).toBe(place === "over");
+        expect(closed).not.toContain("(2)");
+        expect(closed.trim().endsWith("stop @s")).toBe(true);
+        yield* s.press(enter);
+        expect(s.sent).toEqual(["stop @s"]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
