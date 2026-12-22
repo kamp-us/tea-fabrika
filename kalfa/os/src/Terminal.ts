@@ -336,9 +336,13 @@ export const inTerminal = Effect.fnUntraced(function* (
   const refresh = yield* Queue.unbounded<boolean>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const questionChanges = yield* Queue.sliding<void>(1);
+  // Each merge can hold one more update back, so the updates pass only one.
   const signals = Stream.merge(
-    Stream.merge(updates, retry).pipe(Stream.map((update) => ({ update, recheck: true }))),
-    Stream.fromQueue(refresh).pipe(Stream.map((recheck) => ({ update: undefined, recheck }))),
+    Stream.map(updates, (update) => ({ update, recheck: true })),
+    Stream.merge(
+      Stream.map(retry, () => ({ update: undefined, recheck: true })),
+      Stream.fromQueue(refresh).pipe(Stream.map((recheck) => ({ update: undefined, recheck }))),
+    ),
   );
   const privateRows = Effect.gen(function* () {
     const at = yield* Clock.currentTimeMillis;
