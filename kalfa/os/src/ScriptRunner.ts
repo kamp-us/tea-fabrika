@@ -193,6 +193,15 @@ export class ScriptHost extends Context.Service<
 >()("@kalfa/os/ScriptHost") {}
 
 const wake = { _tag: "@wake" } as const;
+/**
+ * What whoever starts a program sends it first, as the person behind the start: a script always gets it, a program only when it
+ * declares the input. The send's id comes from the start's, so a start tried again sends nothing twice.
+ */
+export const startMessage = (script: boolean, { inputs }: Program.Declaration) =>
+  script ? wake : Object.hasOwn(inputs, wake._tag) ? { ...wake, data: {} } : undefined;
+/** Whether the start message is all a program takes. With nobody behind its start, it could never do anything. */
+export const onlyStarts = ({ inputs }: Program.Declaration) =>
+  Object.keys(inputs).join() === wake._tag;
 const strict = { onExcessProperty: "error" } as const;
 const checkedInput = (contract: Inspected) =>
   Schema.JsonObject.check(
@@ -294,11 +303,11 @@ const activate = Effect.fnUntraced(function* (
   if (Option.isNone(started)) return yield* Process.finish;
   const children = started.value.map((c) => ({ ...c, room: launch.room, computer: host.place }));
   const delivery = yield* Program.Step;
-  const actions = children.flatMap((to, index) =>
-    steps[index]!.nested
-      ? [{ to, metadata, message: wake, local: local("start-" + index, delivery.id) }]
-      : [],
-  );
+  const actions = children.flatMap((to, index) => {
+    const { nested, declaration } = steps[index]!;
+    const message = startMessage(!!nested, declaration);
+    return message ? [{ to, metadata, message, local: local("start-" + index, delivery.id) }] : [];
+  });
   const counts = checked.routes.flatMap(({ limit, line, otherwise }) =>
     limit && !otherwise ? [{ line, remaining: limit.count }] : [],
   );

@@ -881,3 +881,48 @@ it.effect.prop(
     ),
   depth,
 );
+
+// Nobody stands behind a line of the start file, so there is nobody to send a start message as.
+it.effect.prop(
+  "ST4 a start line for a program that only works for its starter is refused, and the others start with no message",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, calls, ledger } = yield* lab(id, 0, "message", order);
+      const summons = ["summon once as alone", "summon both as mixed", "summon config as board"];
+      const deployed = file(
+        "message",
+        [
+          "from /packs/fabrika use once, both",
+          "from . use config",
+          ...(order ? summons.toReversed() : summons),
+        ].join("\n"),
+      );
+      for (let life = 0; life < 2; life++)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* open;
+            const reports = yield* p.deploy(deployed);
+            expect(reports).toHaveLength(3);
+            for (const [alias, said] of [
+              ["alone", { status: "refused", reason: expect.stringContaining("person") }],
+              ["mixed", { status: "started" }],
+              ["board", { status: "started" }],
+            ] as const)
+              expect(
+                reports.find((r) => r.name === alias),
+                alias,
+              ).toMatchObject(said);
+            expect(yield* p.registry.whereis(name("alone"))).toEqual(Option.none());
+          }),
+        );
+      const inits = calls.filter((c) => JSON.stringify(c).includes("init"));
+      expect(new Set(inits.map((c) => JSON.stringify(c)))).toEqual(
+        new Set(['["init","both"]', '["init","config"]']),
+      );
+      expect(calls.filter((c) => JSON.stringify(c).includes("@wake"))).toEqual([]);
+      for (const alias of ["alone", "mixed", "board"])
+        expect(yield* read(ledger, "inbox/" + alias)).toEqual([]);
+    }),
+  depth,
+);

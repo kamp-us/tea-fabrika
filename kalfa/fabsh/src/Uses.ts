@@ -174,7 +174,7 @@ const decidedBy = (use: Traced, provider?: Provider): Traced =>
 export function usesOf(
   actors: ReadonlyMap<string, Provider | undefined>,
   calls: ReadonlyArray<Call>,
-  work: Purse,
+  work: Purse = uncounted(),
 ): Result.Result<ReadonlyArray<Traced>, Fault> {
   const uses: Traced[] = [...actors].map(([role, provider]) => ({
     path: [],
