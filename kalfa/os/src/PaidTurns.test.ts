@@ -885,13 +885,23 @@ it.effect.prop(
       const held = yield* f.admit(next);
       expect(held).toMatchObject(wait("currency"));
       expect(lineOf(held)).toBe(
-        `A turn reported its cost in two currencies. 9 more turns reported no cost in dollars. No further turn starts until ${f.guest.actsFor} looks and confirms the budget, or someone stops the job.`,
+        `A turn reported its cost in two currencies. 9 turns reported no cost in dollars. No further turn starts until ${f.guest.actsFor} looks and confirms the budget, or someone stops the job.`,
       );
       yield* f.raise(20, yield* last(f));
       expect(yield* f.admit(next)).toEqual(yes);
       yield* f.end(next);
       yield* f.cost(next, null);
       expect(yield* f.facts()).toMatchObject({ missing: 10, unpriced: { count: 1 } });
+      // The turn of two currencies can be the missing one itself, and is still one turn.
+      const g = yield* lab(draw);
+      const only = yield* g.ask();
+      expect(yield* g.admit(only)).toEqual(yes);
+      yield* g.end(only);
+      yield* g.cost(only, null, 0, "USD", { otherCurrency: { amount: 3, currency: "EUR" } });
+      const one = yield* g.admit(yield* g.ask());
+      expect(lineOf(one)).toMatch(
+        /^A turn reported its cost in two currencies\. 1 turn reported no cost in dollars\. No/u,
+      );
     }),
   depth,
 );
