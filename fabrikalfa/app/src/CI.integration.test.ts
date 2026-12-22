@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -13,9 +14,11 @@ import { Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import {
   AdmissionRefused,
+  child,
   defaults,
   EntryId,
-  type Ledger,
+  EntryName,
+  Ledger,
   LedgerMiddleware,
   Revision,
   StorageFailed,
@@ -40,6 +43,7 @@ import {
   Predicate,
   Queue,
   Redacted,
+  Result,
   Schedule,
   Schema,
   Scope,
@@ -174,6 +178,8 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+/** How the project host hands a check to the installer. */
+type Handing = (typeof ci.Check)["Service"]["call"];
 const scene = Effect.fnUntraced(function* (
   commit: CommitId,
   poll = Trial.poll,
@@ -197,12 +203,14 @@ const scene = Effect.fnUntraced(function* (
     wrap?: (host: ProjectHost) => ProjectHost,
     asked?: (builds: Local.Builds["Service"]) => Local.Builds["Service"],
     messageBytes?: number,
+    handing?: (call: Handing) => Handing,
+    restarts?: readonly number[],
   ) {
     const install = uncounted ? yield* prepare(file, pack, false, poll, uncounted) : installation;
     const ctx = yield* Layer.build(host);
     const local = Context.get(ctx, BuildHost.BuildHost);
     const builds = Context.get(ctx, Local.Builds);
-    const app = yield* install.open(different, hold, wrap, messageBytes).pipe(
+    const app = yield* install.open(different, hold, wrap, messageBytes, handing, restarts).pipe(
       Effect.provideContext(
         ctx.pipe(
           Context.add(Local.Builds, asked ? asked(builds) : builds),
@@ -1042,12 +1050,14 @@ const door = () => {
 
 type SceneApp = Effect.Success<ReturnType<Effect.Success<ReturnType<typeof scene>>["openProject"]>>;
 type Asker = Effect.Success<ReturnType<SceneApp["begin"]>>;
+/** A process that can be asked: a job a person started, or a service of the project. */
+type Job = Effect.Success<ReturnType<SceneApp["serve"]>>;
 
 /** Sends one message as it is, and gives its inbox id. */
 const submit = (
   f: Effect.Success<ReturnType<typeof scene>>,
   app: SceneApp,
-  asker: Asker,
+  asker: Job,
   id: string,
   message: Schema.Json,
 ) =>
@@ -1070,7 +1080,7 @@ const Answer = Schema.Struct({
 /** Every event an asker got: once there are `count`, or none more can come, and time for one too many has passed. */
 const answersOf = (
   app: SceneApp,
-  { target }: Asker,
+  { target }: Job,
   count: number,
   stuck: Effect.Effect<void> = Effect.never,
 ) =>
@@ -1378,7 +1388,7 @@ for (const mismatch of [
 const fact = Effect.fnUntraced(function* (
   f: Effect.Success<ReturnType<typeof scene>>,
   app: SceneApp,
-  { target: { name } }: Asker,
+  { target: { name } }: Job,
   body: Schema.Json & { readonly _tag: string },
 ) {
   const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
@@ -1396,7 +1406,7 @@ const fact = Effect.fnUntraced(function* (
 const endLife = Effect.fnUntraced(function* (
   f: Effect.Success<ReturnType<typeof scene>>,
   app: SceneApp,
-  asker: Asker,
+  asker: Job,
   end: "closing" | "released" | "exited",
 ) {
   const { name, id } = asker.target;
@@ -1570,7 +1580,7 @@ const holding = (type: "selected" | "Requested" | "Seated") => {
   };
 };
 
-const ask = (f: Scene, app: SceneApp, asker: Asker, operation: Operation, commit: CommitId) =>
+const ask = (f: Scene, app: SceneApp, asker: Job, operation: Operation, commit: CommitId) =>
   submit(f, app, asker, operation + "-" + asker.target.id, { _tag: operation, data: { commit } });
 
 /** The one answer an asker of this commit gets. */
@@ -1584,8 +1594,9 @@ const waits = Effect.fnUntraced(function* (
   app: SceneApp,
   watch: ReturnType<typeof looks>,
   commit: CommitId,
+  begin: Effect.Effect<Job, unknown, Scope.Scope> = app.begin("watcher"),
 ) {
-  const watcher = yield* app.begin("watcher");
+  const watcher = yield* Effect.orDie(begin);
   const id = yield* ask(f, app, watcher, "observe", commit);
   yield* Effect.raceFirst(watch.once(id), app.published(watcher.target, 1));
   yield* settled;
@@ -1734,53 +1745,81 @@ for (const gone of ["first", "last"] as const)
     whole,
   );
 
+/** The line of an observe that waits for these checks, in the order they were sent. */
+const coming = (...checks: readonly (readonly [Job, "live" | "held" | "at work"])[]) => ({
+  _tag: "Coming",
+  checks: checks.map(([{ target }, state]) => ({ process: target.name, id: target.id, state })),
+});
+
 const times = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }));
 
 for (const how of ["fails", "dies"] as const)
   it.effect.prop(
-    "GG6 an observe answers only once it can read whether the saved check's process is gone (the read " +
+    "GG6 an observe answers only once it can read which checks were accepted, and says so in one line (the read " +
       how +
       ")",
     { commit: CommitId, times },
     ({ commit, times }) =>
-      Effect.gen(function* () {
-        const f = yield* scene(commit, quick);
-        const request = holding("Requested");
-        const watch = looks("observe");
-        let failing = false;
-        let faults = 0;
-        const fault = Effect.suspend(() => {
-          faults++;
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const request = holding("Requested");
+          const watch = looks("observe");
+          let down = false;
+          let faults = 0;
           const cause = Redacted.make(new Error("planned"));
-          return how === "fails" ? Effect.fail(new StorageFailed({ cause })) : Effect.die(cause);
-        });
-        const faulty = (host: ProjectHost): ProjectHost => ({
-          ...host,
-          ledger: {
-            ...host.ledger,
-            streams: (prefix) => (failing ? Stream.fromEffect(fault) : host.ledger.streams(prefix)),
-          },
-        });
-        const app = yield* f.openProject(false, false, false, (host) =>
-          faulty(watch.wrap(request.wrap(host))),
-        );
-        const asker = yield* app.begin();
-        yield* ask(f, app, asker, "check", commit);
-        yield* request.held;
-        yield* endLife(f, app, asker, "released");
-        const watcher = yield* waits(f, app, watch, commit);
-        failing = true;
-        yield* request.fail;
-        yield* Effect.sleep(quick).pipe(
-          Effect.repeat({ until: () => faults >= times }),
-          Effect.timeoutOption("5 seconds"),
-        );
-        yield* settled;
-        expect(faults, "it looks again").toBeGreaterThanOrEqual(times);
-        expect(yield* app.events(watcher.target), "no answer yet").toEqual([]);
-        failing = false;
-        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+          // Only the installer's own reads fail: `bind` reads through the host.
+          const faulty = (host: ProjectHost): ProjectHost => ({
+            ...host,
+            ledger: {
+              ...host.ledger,
+              transaction: (step) =>
+                Effect.suspend(() => {
+                  let hit = false;
+                  return host.ledger
+                    .transaction((tx) =>
+                      step({
+                        ...tx,
+                        read: (stream, ...rest) => {
+                          if (!down || stream !== "os/sends") return tx.read(stream, ...rest);
+                          hit = true;
+                          faults++;
+                          throw new Error("planned");
+                        },
+                      }),
+                    )
+                    .pipe(
+                      Effect.catchCause((met) =>
+                        hit && how === "fails"
+                          ? Effect.fail(new StorageFailed({ cause }))
+                          : Effect.failCause(met),
+                      ),
+                    );
+                }),
+            },
+          });
+          const app = yield* f.openProject(false, false, false, (host) =>
+            faulty(watch.wrap(request.wrap(host))),
+          );
+          const asker = yield* app.begin();
+          yield* ask(f, app, asker, "check", commit);
+          yield* request.held;
+          yield* endLife(f, app, asker, "released");
+          const watcher = yield* waits(f, app, watch, commit);
+          down = true;
+          yield* request.fail;
+          yield* until(() => faults >= times);
+          yield* settled;
+          expect(faults, "it looks again").toBeGreaterThanOrEqual(times);
+          expect(yield* app.events(watcher.target), "no answer yet").toEqual([]);
+          down = false;
+          expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+          expect(log.whys("observe")).toEqual([
+            coming([asker, "at work"]),
+            failing("SendFailed: unavailable"),
+          ]);
+        }),
+      ),
     whole,
   );
 
@@ -2003,7 +2042,7 @@ const WaitLine = Schema.Struct({
 for (const [name, law, tags] of [
   ["a late request", (commit) => lateRequest(commit, "released"), ["Coming"]],
   ["an exited process", exitedOnly, ["Coming"]],
-  ["a check on its way", onItsWay, ["Unsaved", "Coming"]],
+  ["a check on its way", onItsWay, ["Coming"]],
   ["a build off the record", (commit) => offTheRecord(commit, "running"), ["Unrecorded"]],
 ] satisfies readonly (readonly [
   string,
@@ -2079,6 +2118,8 @@ for (const stop of ["its seat is held", "its build is started"] as const)
 const told = () => {
   const waited: { readonly operation: Operation; readonly why: Schema.Json }[] = [];
   const stopped: string[] = [];
+  const answered: { readonly commit: string; readonly build: string }[] = [];
+  const Answered = Schema.Struct({ commit: Schema.String, build: Schema.String });
   const Stop = Schema.Struct({ commit: Schema.String, why: Schema.NonEmptyString });
   const logger = Logger.make(({ message }) => {
     if (!Array.isArray(message)) return;
@@ -2086,11 +2127,13 @@ const told = () => {
     for (const operation of OPERATIONS)
       if (title === "CI " + operation + " waits")
         waited.push({ operation, why: Schema.decodeUnknownSync(WaitLine)(line).why });
+    if (title === "CI observe answered") answered.push(Schema.decodeUnknownSync(Answered)(line));
     if (title === "CI request stops") stopped.push(Schema.decodeUnknownSync(Stop)(line).why);
   });
   return {
     layer: Logger.layer([logger]),
     stopped,
+    answered,
     whys: (operation: Operation) =>
       waited.filter((line) => line.operation === operation).map((line) => line.why),
   };
@@ -2468,6 +2511,35 @@ const change = Effect.fnUntraced(function* (
     .pipe(Effect.orDie);
 });
 
+/** A room of its own, whose use a law can take from the caller and give back. */
+const team = (f: Scene, ledger: Ledgered) => {
+  const { actsFor } = Schema.decodeUnknownSync(Schema.Struct({ actsFor: Schema.String }))(f.caller);
+  return {
+    add: change(f, ledger, Tree.stream, "changed", {
+      _tag: "added",
+      parent: "public",
+      entry: { name: "team", kind: "room", id: "team" },
+      access: "inherited",
+    }),
+    begin: (app: SceneApp, alias?: string) =>
+      start(
+        {
+          ...app,
+          prompt: app.runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt("/public/team"),
+        },
+        alias,
+      ).pipe(Effect.provideService(SendDoor, f.door)),
+    close: change(f, ledger, Tree.stream, "changed", { _tag: "restricted", room: "team" }),
+    reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+      change(f, ledger, Permissions.STREAM, relation === "owner" ? "First" : "Write", {
+        object: "room:team",
+        relation,
+        subject: "human:" + actsFor,
+      }),
+    ),
+  };
+};
+
 for (const operation of OPERATIONS)
   it.effect.prop(
     "CA6 an answer refused because its sender lost the room is one line, and is given once the room is back (" +
@@ -2487,44 +2559,20 @@ for (const operation of OPERATIONS)
                 ...original,
                 answer: (token, message) =>
                   Effect.suspend(() =>
-                    answers++ === 0
-                      ? change(f, host.ledger, Tree.stream, "changed", {
-                          _tag: "restricted",
-                          room: "team",
-                        })
-                      : Effect.void,
+                    answers++ === 0 ? team(f, host.ledger).close : Effect.void,
                   ).pipe(Effect.andThen(original.answer(token, message))),
               })),
           }));
-          yield* change(f, app.ledger, Tree.stream, "changed", {
-            _tag: "added",
-            parent: "public",
-            entry: { name: "team", kind: "room", id: "team" },
-            access: "inherited",
-          });
+          const room = team(f, app.ledger);
+          yield* room.add;
           yield* passing.serve(f.db, jobs);
-          const prompt = app.runner
-            .fabsh({ packs: new Map([["fabrika", pack]]) })
-            .prompt("/public/team");
-          const asker = yield* start({ ...app, prompt }).pipe(
-            Effect.provideService(SendDoor, f.door),
-          );
+          const asker = yield* room.begin(app);
           yield* ask(f, app, asker, operation, commit);
           yield* until(() => answers > 0);
           yield* settled;
           expect(answers, "the answer was tried").toBe(1);
           expect(yield* app.events(asker.target), "no answer yet").toEqual([]);
-          const { actsFor } = Schema.decodeUnknownSync(Schema.Struct({ actsFor: Schema.String }))(
-            f.caller,
-          );
-          for (const relation of ["owner", "reader", "user"])
-            yield* change(
-              f,
-              app.ledger,
-              Permissions.STREAM,
-              relation === "owner" ? "First" : "Write",
-              { object: "room:team", relation, subject: "human:" + actsFor },
-            );
+          yield* room.reopen;
           expect(yield* answersOf(app, asker, 1)).toEqual([
             { ...verdictOf(commit, operation), senders: [f.caller] },
           ]);
@@ -2971,3 +3019,592 @@ it.effect(
       }),
     ),
 );
+
+// AC1 to AC10: an observe waits for every accepted check that can still bring a build, and for no other.
+/** Holds each check just before the installer hears of it, until the law lets them through or its project closes. */
+const handover = () => {
+  const reached = Deferred.makeUnsafe<void>();
+  const gate = Deferred.makeUnsafe<boolean>();
+  const wrap =
+    (call: Handing): Handing =>
+    (input) =>
+      Deferred.succeed(reached, undefined).pipe(
+        Effect.andThen(Deferred.await(gate)),
+        Effect.andThen((through) => (through ? call(input) : Effect.void)),
+      );
+  return {
+    wrap,
+    reached: Deferred.await(reached),
+    release: Deferred.succeed(gate, true),
+    /** A project does not close while a check is being handed over, so a law that closes one asks for this once it is open. */
+    dropAtClose: Effect.addFinalizer(() => Deferred.succeed(gate, false)),
+  };
+};
+
+it.effect.prop(
+  "AC1 a check accepted before a restart is waited for until it is handed over, and its build answers",
+  { commit: CommitId, opens: Schema.Literals([1, 2]) },
+  ({ commit, opens }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const asker = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const choice = holding("selected");
+            const app = yield* f.openProject(false, false, false, choice.wrap);
+            const asker = yield* app.begin();
+            yield* ask(f, app, asker, "check", commit);
+            yield* choice.held;
+            return asker;
+          }),
+        );
+        const open = Effect.fnUntraced(function* (nth: number) {
+          const hand = handover();
+          const watch = looks("observe");
+          const app = yield* f.openProject(
+            false,
+            false,
+            false,
+            watch.wrap,
+            undefined,
+            undefined,
+            hand.wrap,
+          );
+          yield* hand.dropAtClose;
+          const watcher = yield* waits(f, app, watch, commit, app.begin("watcher" + nth));
+          return { app, hand, watcher };
+        });
+        if (opens === 2) yield* Effect.scoped(open(1));
+        const { app, hand, watcher } = yield* open(opens);
+        const whys = log.whys("observe");
+        expect(whys, "a line for each open of each observe").toHaveLength(opens === 1 ? 1 : 3);
+        expect(whys).toEqual(whys.map(() => coming([asker, "live"])));
+        expect(f.starts, "no build yet").toEqual([]);
+        yield* hand.release;
+        yield* passing.serve(f.db, jobs);
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "passed", commit));
+        expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit));
+        expect(f.starts).toHaveLength(1);
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "AC2 a check whose service used up its restarts is waited for, also after another open, and a new check answers",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        let handed = 0;
+        const dies = (): Handing => () =>
+          Effect.suspend(() => {
+            handed++;
+            return Effect.die(new Error("planned"));
+          });
+        const open = Effect.fnUntraced(function* (alias: string, handing?: typeof dies) {
+          const watch = looks("observe");
+          const app = yield* f.openProject(
+            false,
+            false,
+            false,
+            watch.wrap,
+            undefined,
+            undefined,
+            handing,
+            [1],
+          );
+          return { app, look: waits(f, app, watch, commit, app.serve(alias)) };
+        });
+        const keeper = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { app, look } = yield* open("first", dies);
+            const keeper = yield* app.serve("keeper");
+            yield* ask(f, app, keeper, "check", commit);
+            const life = Stream.runCollect(
+              app.ledger.read(ProcessLedger.streamOf(keeper.target.name), Revision.make(0)),
+            ).pipe(Effect.map((rows) => rows.map((row) => row.type)));
+            yield* Effect.repeat(life, {
+              until: (types) => types.includes("ended"),
+              schedule: Schedule.spaced(quick),
+            }).pipe(Effect.timeoutOption("10 seconds"));
+            expect(yield* life, "its restarts ran out, and it keeps its name").toEqual([
+              "starting",
+              "started",
+              "exited",
+              "owed",
+              "started",
+              "exited",
+              "ended",
+            ]);
+            expect(handed).toBe(2);
+            yield* look;
+            expect(log.whys("observe")).toEqual([coming([keeper, "held"])]);
+            return keeper;
+          }),
+        );
+        const { app, look } = yield* open("second");
+        const watcher = yield* look;
+        const whys = log.whys("observe");
+        expect(whys).toEqual(whys.map(() => coming([keeper, "held"])));
+        expect(f.starts, "nothing was built").toEqual([]);
+        yield* passing.serve(f.db, jobs);
+        const later = yield* app.serve("later");
+        yield* ask(f, app, later, "check", commit);
+        expect(yield* answersOf(app, later, 1)).toEqual(only(f, "passed", commit));
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "passed", commit));
+        expect(f.starts, "the new check's build alone").toHaveLength(1);
+      }),
+    ),
+  whole,
+);
+
+for (const end of ["its process is stopped", "its sender loses access"] as const)
+  for (const stage of ["never handed over", "at work", "saved"] as const)
+    it.effect.prop(
+      "AC3 a check stops holding an observe once it can bring no build (" +
+        stage +
+        ", " +
+        end +
+        ")",
+      { commit: CommitId },
+      ({ commit }) =>
+        hosted((log) =>
+          Effect.gen(function* () {
+            const f = yield* scene(commit, quick);
+            const early = stage === "never handed over";
+            const hand = handover();
+            const work = holding(stage === "saved" ? "Requested" : "selected");
+            const watch = looks("observe");
+            const app = yield* f.openProject(
+              false,
+              false,
+              false,
+              (host) => watch.wrap(work.wrap(host)),
+              undefined,
+              undefined,
+              early ? hand.wrap : undefined,
+            );
+            const room = team(f, app.ledger);
+            yield* room.add;
+            const asker = yield* room.begin(app);
+            yield* ask(f, app, asker, "check", commit);
+            yield* early ? hand.reached : work.held;
+            yield* end === "its process is stopped"
+              ? endLife(f, app, asker, "closing")
+              : room.close;
+            let watcher: Job;
+            if (early) {
+              watcher = yield* app.begin("watcher");
+              yield* ask(f, app, watcher, "observe", commit);
+            } else {
+              // It is past the project's door, so its build can still come.
+              watcher = yield* waits(f, app, watch, commit);
+              yield* work.fail;
+            }
+            expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+            expect(log.whys("observe")).toEqual(early ? [] : [coming([asker, "at work"])]);
+            yield* hand.release;
+            yield* settled;
+            expect(yield* typesOf(app), "nothing is asked").toEqual([]);
+          }),
+        ),
+      whole,
+    );
+
+it.effect.prop(
+  "AC4 once its sender has access again, a check is waited for by the next observe, and builds",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const hand = handover();
+        const watch = looks("observe");
+        const app = yield* f.openProject(
+          false,
+          false,
+          false,
+          watch.wrap,
+          undefined,
+          undefined,
+          hand.wrap,
+        );
+        const room = team(f, app.ledger);
+        yield* room.add;
+        const asker = yield* room.begin(app);
+        yield* ask(f, app, asker, "check", commit);
+        yield* hand.reached;
+        yield* room.close;
+        const early = yield* app.begin("early");
+        yield* ask(f, app, early, "observe", commit);
+        expect(yield* answersOf(app, early, 1)).toEqual(only(f, "unchecked", commit));
+        yield* room.reopen;
+        const watcher = yield* waits(f, app, watch, commit);
+        expect(log.whys("observe")).toEqual([coming([asker, "live"])]);
+        yield* hand.release;
+        yield* passing.serve(f.db, jobs);
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "passed", commit));
+        expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit));
+        expect(f.starts).toHaveLength(1);
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "AC4 a check its job set aside is waited for by no observe, also with access back",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const app = yield* f.openProject();
+        const asker = yield* app.begin();
+        yield* pause(f, asker);
+        const id = yield* ask(f, app, asker, "check", commit);
+        const inbox = InboxLedger.streamOf(asker.target.name);
+        const mail = yield* app.ledger
+          .transaction((tx) => ({ row: tx.get(inbox, EntryId.make(id)) }))
+          .pipe(Effect.map(({ row }) => Option.getOrThrow(row)));
+        const { send, to } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(mail.body);
+        // The row a job writes when it takes a message in and its sender has no access. The resume below shows the job honors it.
+        yield* app.ledger.append(
+          "os/refusals",
+          child(EntryName.make(send.issuer), EntryId.make(send.local)),
+          {
+            type: "refused",
+            body: { send, to, entry: id, revision: mail.revision, reason: "denied" },
+            metadata: { ...mail.metadata, writer: { _tag: "runner" } },
+          },
+        );
+        const watcher = yield* app.begin("watcher");
+        yield* ask(f, app, watcher, "observe", commit);
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+        expect(log.whys("observe")).toEqual([]);
+        yield* asker.prompt.line("resume @after").pipe(Effect.provideService(SendDoor, f.door));
+        yield* settled;
+        expect(app.asked, "the check is never handed over").toEqual([]);
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "AC5 a check of a paused job is waited for, and builds once after the job goes on",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const watch = looks("observe");
+        const app = yield* f.openProject(false, false, false, watch.wrap);
+        yield* passing.serve(f.db, jobs);
+        const asker = yield* app.begin();
+        yield* pause(f, asker);
+        yield* ask(f, app, asker, "check", commit);
+        const watcher = yield* waits(f, app, watch, commit);
+        expect(app.asked, "the check is not handed over").toEqual([]);
+        expect(log.whys("observe")).toEqual([coming([asker, "live"])]);
+        const resumed = yield* asker.prompt
+          .line("resume @after")
+          .pipe(Effect.provideService(SendDoor, f.door));
+        expect(resumed._tag).toBe("accepted");
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "passed", commit));
+        expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit));
+        expect(f.starts).toHaveLength(1);
+      }),
+    ),
+  whole,
+);
+
+const STATES = ["live", "held", "out"] as const;
+const orders = STATES.flatMap((a) =>
+  STATES.flatMap((b) => STATES.map((c) => [a, b, c] as const)),
+).filter((order) => new Set(order).size === 3);
+it.effect.prop(
+  "AC6 an observe waits while any of three checks can build, and its line names exactly those",
+  {
+    commit: CommitId,
+    order: Schema.Literals([0, 1, 2, 3, 4, 5]),
+    out: Schema.Literals(["lost", "stopped"]),
+  },
+  ({ commit, order, out }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const hand = handover();
+        const watch = looks("observe");
+        const app = yield* f.openProject(
+          false,
+          false,
+          false,
+          watch.wrap,
+          undefined,
+          undefined,
+          hand.wrap,
+        );
+        const room = team(f, app.ledger);
+        yield* room.add;
+        const able: (readonly [Asker, "live" | "held"])[] = [];
+        const ends: Effect.Effect<unknown, unknown>[] = [];
+        for (const [i, state] of orders[order]!.entries()) {
+          const alias = "check" + i;
+          const asker = yield* state === "out" && out === "lost"
+            ? room.begin(app, alias)
+            : app.begin(alias);
+          yield* ask(f, app, asker, "check", commit);
+          if (state !== "out") able.push([asker, state]);
+          if (state === "held") ends.push(endLife(f, app, asker, "exited"));
+          if (state === "out")
+            ends.push(out === "lost" ? room.close : endLife(f, app, asker, "closing"));
+        }
+        yield* Effect.forEach(ends, Effect.orDie);
+        const watcher = yield* waits(f, app, watch, commit);
+        yield* endLife(f, app, able[0]![0], "closing");
+        yield* settled;
+        expect(yield* app.events(watcher.target), "one can still build").toEqual([]);
+        yield* endLife(f, app, able[1]![0], "closing");
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+        expect(log.whys("observe")).toEqual([coming(...able), coming(able[1]!)]);
+        expect(f.starts).toEqual([]);
+      }),
+    ),
+  whole,
+);
+
+/** The digest a receipt keeps of its request and message: over JSON whose keys are sorted at each level. */
+const digestOf = (value: Schema.Json) => {
+  const sorted = JSON.stringify(value, (_key, part: Schema.Json) =>
+    Schema.is(Schema.JsonObject)(part)
+      ? Object.fromEntries(Object.entries(part).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+      : part,
+  );
+  return createHash("sha256").update(sorted).digest("hex");
+};
+
+it.effect.prop(
+  "AC7 a check of another commit, or saved with a short commit id, holds no observe",
+  { commit: CommitId, length: Schema.Int.check(Schema.isBetween({ minimum: 7, maximum: 39 })) },
+  ({ commit: drawn, length }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const [commit, other] = commitsFrom(drawn, 2);
+        const f = yield* scene(commit!, quick, [other!]);
+        const open = Effect.fnUntraced(function* () {
+          const hand = handover();
+          const app = yield* f.openProject(
+            false,
+            false,
+            false,
+            undefined,
+            undefined,
+            undefined,
+            hand.wrap,
+          );
+          yield* hand.dropAtClose;
+          return { hand, app };
+        });
+        const { inbox, id } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { app, hand } = yield* open();
+            const asker = yield* app.begin();
+            const id = yield* ask(f, app, asker, "check", other!);
+            yield* hand.reached;
+            return { inbox: InboxLedger.streamOf(asker.target.name), id };
+          }),
+        );
+        // Today no short id can be sent. An older Ledger may hold one, so its rows are copied from the accepted check's.
+        const placed = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const db = fromNodeSqlite(yield* database(f.file));
+            const ledger = Context.get(yield* Layer.build(Sqlite.layer(db)), Ledger);
+            return yield* ledger.transaction((tx) => {
+              const mail = Option.getOrThrow(tx.get(inbox, EntryId.make(id)));
+              const { send } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(mail.body);
+              const receipt = (local: string) =>
+                child(EntryName.make(send.issuer), EntryId.make(local));
+              const saved = Option.getOrThrow(tx.get("os/sends", receipt(send.local)));
+              const entry = EntryId.make("short");
+              const copy = (row: typeof mail, changed: Schema.JsonObject) => ({
+                type: row.type,
+                metadata: row.metadata,
+                body: {
+                  ...Schema.decodeUnknownSync(Schema.JsonObject)(row.body),
+                  send: { issuer: send.issuer, local: "short" },
+                  ...changed,
+                },
+              });
+              const message = { _tag: "check", data: { commit: commit!.slice(0, length) } };
+              const { revision, position } = Result.getOrThrow(
+                tx.append(inbox, entry, copy(mail, { message })),
+              );
+              const decision = { _tag: "accepted", stream: inbox, entry, revision, position };
+              const row = copy(saved, { decision });
+              // The digest is over the request alone: not what was decided, and not the digest itself.
+              const request = Object.entries(row.body).filter(
+                ([key]) => key !== "decision" && key !== "fingerprint",
+              );
+              const fingerprint = digestOf({ ...Object.fromEntries(request), message });
+              return tx.append("os/sends", receipt("short"), {
+                ...row,
+                body: { ...row.body, fingerprint },
+              });
+            });
+          }),
+        );
+        expect(placed._tag, "both rows are saved").toBe("Success");
+        const { app } = yield* open();
+        const watcher = yield* app.begin("watcher");
+        yield* ask(f, app, watcher, "observe", commit!);
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit!));
+        expect(log.whys("observe"), "it never waited").toEqual([]);
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "AC7 a check that has its result holds no observe, also when CI's record lost its build",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject();
+            yield* passing.serve(f.db, jobs);
+            const asker = yield* app.begin();
+            yield* ask(f, app, asker, "check", commit);
+            expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit));
+          }),
+        );
+        const watch = looks("observe");
+        const app = yield* f.openProject(false, false, false, (host) =>
+          watch.wrap({
+            ...host,
+            ledger: {
+              ...host.ledger,
+              read: (stream, ...rest) =>
+                stream === "ci/sample" ? Stream.empty : host.ledger.read(stream, ...rest),
+            },
+          }),
+        );
+        yield* waits(f, app, watch, commit);
+        // The build host still holds the build, and that is the one reason to wait.
+        expect(log.whys("observe")).toEqual([{ _tag: "Unrecorded", builds: [f.starts[0]] }]);
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "AC9 a check whose process ends while the project lets it in is waited for until that try is over",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const reached = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const watch = looks("observe");
+        const app = yield* f.openProject(false, false, false, (host) =>
+          watch.wrap({
+            ...host,
+            // The host has let it in, and its answer is on the way back.
+            bind: (...args) =>
+              Predicate.isTagged(args[3], "check")
+                ? Effect.tap(host.bind(...args), () =>
+                    Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(release)),
+                  )
+                : host.bind(...args),
+          }),
+        );
+        const asker = yield* app.begin();
+        yield* ask(f, app, asker, "check", commit);
+        yield* Deferred.await(reached);
+        yield* endLife(f, app, asker, "released");
+        const watcher = yield* waits(f, app, watch, commit);
+        expect(log.whys("observe")).toEqual([coming([asker, "at work"])]);
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+        expect(f.starts, "it came too late to build").toEqual([]);
+      }),
+    ),
+  whole,
+);
+
+const Verdict = Schema.Struct({
+  operation: Schema.Literals(OPERATIONS),
+  build: Build.BuildId,
+  outcome: Schema.StructWithRest(Schema.Struct({ _tag: Schema.String }), [
+    Schema.Record(Schema.String, Schema.Json),
+  ]),
+});
+for (const stage of ["not handed over", "not saved", "started"] as const)
+  it.effect.prop(
+    "AC10 an observe beside a second check of a built commit saves and logs the build whose verdict it gives (" +
+      stage +
+      ")",
+    { commit: CommitId, code: Schema.Literals([0, 1]) },
+    ({ commit, code }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const ending = (exit: number) =>
+            Trial.platform({
+              host: { poll: quick },
+              job: () => ({ status: Effect.succeed(Trial.exited(exit)) }),
+            }).serve(f.db, jobs);
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const app = yield* f.openProject();
+              yield* ending(code);
+              const first = yield* app.begin("first");
+              yield* ask(f, app, first, "check", commit);
+              yield* answersOf(app, first, 1);
+              yield* f.nextStart;
+            }),
+          );
+          const hand = handover();
+          const choice = holding("selected");
+          const app = yield* f.openProject(
+            false,
+            false,
+            false,
+            stage === "not saved" ? choice.wrap : undefined,
+            undefined,
+            undefined,
+            stage === "not handed over" ? hand.wrap : undefined,
+          );
+          const second = yield* app.begin("second");
+          yield* ask(f, app, second, "check", commit);
+          if (stage === "not saved") yield* choice.held;
+          if (stage === "started") yield* f.nextStart;
+          const watcher = yield* app.begin("watcher");
+          yield* ask(f, app, watcher, "observe", commit);
+          yield* settled;
+          yield* hand.release;
+          yield* choice.release;
+          yield* ending(1 - code);
+          for (const asker of [second, watcher])
+            expect(yield* answersOf(app, asker, 1)).toHaveLength(1);
+          const rows = (yield* app.results).map((row) =>
+            Schema.decodeUnknownSync(Verdict)(row.body),
+          );
+          const checks = rows.filter((row) => row.operation === "check");
+          expect(new Set(checks.map((row) => row.outcome._tag)), "the builds differ").toEqual(
+            new Set(["passed", "failed"]),
+          );
+          const [observed, ...more] = rows.filter((row) => row.operation === "observe");
+          expect(more).toEqual([]);
+          expect(checks.find((row) => row.build === observed!.build)?.outcome).toEqual(
+            observed!.outcome,
+          );
+          expect(log.answered).toEqual([{ commit, build: observed!.build }]);
+        }),
+      ),
+    whole,
+  );
