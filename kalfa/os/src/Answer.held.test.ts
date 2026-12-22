@@ -169,6 +169,37 @@ for (const [at, name] of names.entries())
       }).pipe(Effect.scoped),
     { ...depth, timeout: 120_000 },
   );
+it.effect.prop(
+  "Q3 each answer closes the question it was saved for, whichever of two comes first",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      yield* f.report(to, 1, "failed", "c5");
+      const line = '@t7 fix --notes "same"';
+      const both = ((yield* ada.ask(line)) as Several).questions!;
+      const order = draw.order ? both : both.toReversed();
+      const commits = draw.order ? ["c4", "c5"] : ["c5", "c4"];
+      // Both answers wait in the inbox, from one prompt, when the job opens again.
+      yield* f.close;
+      const prompt = yield* ada.prompt;
+      for (const { id } of order)
+        expect((yield* prompt.submit({ source: line, question: id }))._tag).toBe("accepted");
+      yield* f.reopen;
+      yield* f.quiet;
+      const open = (yield* f.states(to)).map(({ state }) =>
+        (state.questions ?? []).map((q) => (q.trigger as Asked).event.data.commit),
+      );
+      expect(f.calls).toEqual(["same", "same"]);
+      // Between the two, the second one is still open.
+      expect(open.at(-1)).toEqual([]);
+      expect(open.findLast((all) => all.length)).toEqual([commits[1]]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+type Asked = { readonly event: { readonly data: { readonly commit: string } } };
 type Several = { readonly questions?: readonly { readonly id: string }[] };
 
 it.effect.prop(

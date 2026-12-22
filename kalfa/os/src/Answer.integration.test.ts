@@ -43,6 +43,9 @@ it.effect.prop(
         }).pipe(Effect.scoped);
       const asked = yield* beside((ada, rows) =>
         Effect.gen(function* () {
+          // This message comes before the answer, and nobody saved it as one.
+          const early = { _tag: "fix", data: { notes: "early" } };
+          expect((yield* ada.submit(to, "early", early))._tag).toBe("accepted");
           const asked = yield* ada.question(fix);
           expect(asked.details).toContain("Then builder also gets 1 held message: checks changes.");
           expect((yield* ada.answer(fix, asked.id))._tag).toBe("accepted");

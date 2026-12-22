@@ -18,9 +18,9 @@ const between = (minimum: number, maximum: number) =>
 
 it.effect.prop(
   "Q2 whoever answers at the same moment, one answer is saved and sent, on the facts its person read",
-  { ...draws, people: between(2, 4), change: between(0, 2) },
-  (draw) =>
-    Effect.gen(function* () {
+  { ...draws, people: between(2, 4) },
+  Effect.fnUntraced(function* (draw) {
+    for (const change of [false, true]) {
       const book = costs({ payer: "ada", amount: 20 });
       const f = yield* answers(draw, { work: paid, authority: book.authority });
       const { ada, noor, to } = f;
@@ -31,13 +31,13 @@ it.effect.prop(
       );
       const read = yield* Effect.forEach(people, (p) => p.question(fix));
       for (const q of read) expect(q.details).toContain("ada pays · $20");
-      if (draw.change === 1) book.set({ payer: "ada", amount: 40 });
+      if (change) book.set({ payer: "ada", amount: 40 });
       const send = (who: number, id: string) =>
         people[who]!.answer(`@t7 fix --notes "from ${who}"`, id);
       let replies = yield* Effect.forEach(people, (_, i) => send(i, read[i]!.id), {
         concurrency: "unbounded",
       });
-      if (draw.change === 1) {
+      if (change) {
         // Nobody had read the new amount, so nobody's answer stands.
         expect(yield* f.rows).toEqual([]);
         for (const reply of replies)
@@ -67,7 +67,8 @@ it.effect.prop(
         type: "input",
         body: { owner: { id: to.id }, input: "fix", senders: [{ id: who }] },
       });
-    }).pipe(Effect.scoped),
+    }
+  }, Effect.scoped),
   depth,
 );
 
@@ -226,7 +227,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "Q5 land's question shows the tries that are left, and says so when it cannot know",
+  "Q5 land's question says what its answer does, and what waits behind it",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -267,6 +268,75 @@ it.effect.prop(
         { line: 2, remaining: 0 },
       ]);
     }).pipe(Effect.scoped),
+  depth,
+);
+
+/** A step that a push goes on to, and that can send the builder back to work. */
+const probe = Program.make("probe", {
+  ...blank,
+  inputs: {
+    look: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
+    report: Schema.Struct({
+      event: Schema.Literals(["red", "fine"]),
+      commit: Schema.String,
+      notes: Schema.String,
+    }).annotate({ actions: [] }),
+  },
+  events: {
+    red: Schema.Struct({ notes: Schema.String }),
+    fine: Schema.Struct({ commit: Schema.String }),
+  },
+});
+it.effect.prop(
+  "Q5 the question shows how many tries its answer has left, and says so when nobody can know",
+  { ...draws, spent: between(0, 3) },
+  Effect.fnUntraced(function* (draw) {
+    const implementation = Program.implement(probe, {
+      inputs: {
+        look: () => Effect.void,
+        report: ({ event, commit, notes }) =>
+          event === "red"
+            ? Program.emit(probe, "red", { notes })
+            : Program.emit(probe, "fine", { commit }),
+      },
+    });
+    const extra = [native("probe", { declaration: probe, implementation }, version(8))];
+    for (const refill of ["@checks: changes", "@probe: fine"]) {
+      const land = `from . use build, verify, probe
+inputs fix builder.fix
+       report checks.report
+       told probe.report
+outputs done { commit }
+build as builder
+verify as checks
+probe as probe
+@checks: failed -> ? -> @builder.fix
+@checks: changes -> changed
+@checks: landed -> seen
+@builder: pushed -> @probe.look
+@probe: red -> @builder.fix { notes: notes } max 3 per ${refill} then -> stuck
+@probe: fine -> done!`;
+      const f = yield* answers(draw, { extra, files: { land } });
+      const { ada, to } = f;
+      for (let i = 0; i < draw.spent; i++) yield* f.report(to, 2, "red", "c" + i);
+      yield* f.report(to, 1, "failed", "c4");
+      const left = 3 - draw.spent;
+      const says = (n: number) =>
+        refill === "@probe: fine"
+          ? "After probe red: how many more tries is not known."
+          : `After probe red: up to ${n} more ${n === 1 ? "try" : "tries"} without asking.`;
+      const first = yield* ada.question(fix);
+      expect(first.details.slice(3)).toEqual(["builder may push a commit.", says(left)]);
+      if (refill === "@probe: fine") continue;
+      // The tries fill again under the person who read, so their Enter shows the new number and sends nothing.
+      if (!draw.spent) continue;
+      yield* f.report(to, 1, "changes", "c5");
+      expect(yield* ada.answer(fix, first.id)).toMatchObject({
+        question: { details: expect.arrayContaining([says(3)]) },
+      });
+      expect(yield* f.rows).toEqual([]);
+    }
+  }, Effect.scoped),
   depth,
 );
 
@@ -472,6 +542,8 @@ it.effect.prop(
       const replies: unknown[] = [];
       for (const step of [builder, checks, deliver])
         for (const secret of [version(8), version(9)]) {
+          // Whether anybody can say who pays is a hidden fact too.
+          book.set(secret === version(8) ? { payer: "ada", amount: 20 } : undefined);
           const blind = yield* hidden(step.name, secret);
           const shown = yield* blind.question(line);
           replies.push(shown);

@@ -144,10 +144,10 @@ it.effect.prop(
       const opens = (line: string) => {
         questions.push({ n: ++serial, line, version: 1, payer: true, held: 0 });
       };
-      const saved: { id: string; frames: readonly string[] }[] = [];
-      const ordinary: { source: string; read: boolean }[] = [];
-      // Whether a question was read with the draft that is still in the prompt.
-      let read = false;
+      const saved: { id: string; frames: readonly string[]; about: string | undefined }[] = [];
+      const ordinary: { source: string; about: string | undefined }[] = [];
+      // The first question that was read with the draft that is still in the prompt.
+      let about: string | undefined;
       const gate = {
         read: undefined as Deferred.Deferred<void> | undefined,
         send: undefined as Deferred.Deferred<void> | undefined,
@@ -160,7 +160,7 @@ it.effect.prop(
       let drawn = 0;
       // What stood on the screen at each Enter, however long the terminal and the project took to get to it.
       let pressed: string[] = [];
-      let wasRead = false;
+      let was: string | undefined;
       let s: Effect.Success<ReturnType<typeof open>>;
       const seen = () => {
         for (const bytes of s.output.slice(drawn)) screen.write(bytes);
@@ -188,7 +188,7 @@ it.effect.prop(
             };
           if (found[0]) return { _tag: "confirmationRequired", question: shape(found[0]) };
           if (look) return no("nothing waits");
-          ordinary.push({ source, read: wasRead });
+          ordinary.push({ source, about: was });
           return { _tag: "local" };
         }
         const n = Number(/^q(\d+)/u.exec(question)?.[1]);
@@ -219,12 +219,12 @@ it.effect.prop(
           if (answered && reply._tag === "accepted") {
             tally("accepted");
             expect(questions).toHaveLength(before - 1);
-            saved.push({ id: answered, frames: pressed });
+            saved.push({ id: answered, frames: pressed, about: was });
             pressed = pressed.slice(-1);
           }
           if (question && !answered && reply._tag === "local") {
             tally("stopped");
-            saved.push({ id: question, frames: pressed });
+            saved.push({ id: question, frames: pressed, about: undefined });
             pressed = pressed.slice(-1);
           }
           yield* wait("reply");
@@ -273,7 +273,7 @@ it.effect.prop(
         const before = { text: edited(seen()), saved: saved.length, ordinary: ordinary.length };
         if (name === "enter") {
           pressed = [...pressed, seen()];
-          wasRead = read;
+          was = about;
           if (/Enlarge/u.test(seen())) tally("small");
           if (/answered\./u.test(seen())) tally("retried");
           yield* s.send(enter);
@@ -295,7 +295,7 @@ it.effect.prop(
           // The facts change, or somebody else wins, after the last look and before the project reads the answer.
           const gone = (gate.send ??= yield* Deferred.make<void>());
           pressed = [...pressed, seen()];
-          wasRead = read;
+          was = about;
           yield* s.send(enter);
           yield* quiet;
           if (move % 2) q.version++;
@@ -315,7 +315,7 @@ it.effect.prop(
           yield* s.show({ invalidate: true });
           yield* quiet;
           yield* s.send(clear, tab);
-          read = false;
+          about = undefined;
         } else if (name === "stale") {
           stops = [];
           yield* s.show({ invalidate: true });
@@ -350,19 +350,20 @@ it.effect.prop(
           );
         }
         yield* quiet;
-        if (["paste", "erase", "escape", "tab", "back", "close"].includes(name)) read = false;
+        if (["paste", "erase", "escape", "tab", "back", "close"].includes(name)) about = undefined;
         const draftNow = /^@\w+ \w+/u.exec(edited(seen()))?.[0];
-        if (!draftNow || saved.length > before.saved) read = false;
+        const shows = /Answer (\S+ \S+) · c(\d+)q/u.exec(seen());
+        if (!draftNow || saved.length > before.saved) about = undefined;
         // While a read is held the frame can be an old one, so it says nothing about a draft that began since. The frame after the
         // read says that the question is over, and an Enter there is an ordinary line.
-        else if (!gate.read && seen().includes(`Answer ${draftNow} ·`)) read = true;
+        else if (!gate.read && shows?.[1] === draftNow) about ??= "q" + shows[2];
         const held = gate.read ?? gate.send ?? gate.reply;
         // Whatever the project said, an answer that did not go through leaves the words where they were.
         if (
           name === "enter" &&
           !held &&
           !drop &&
-          wasRead &&
+          was &&
           /^@[^"]*(?:"[^"]*"[^"]*)*$/u.test(before.text) &&
           saved.length === before.saved &&
           ordinary.length === before.ordinary
@@ -374,7 +375,9 @@ it.effect.prop(
         }
       }
       yield* quiet;
-      for (const { id, frames } of saved) {
+      for (const { id, frames, about } of saved) {
+        // Words that a person wrote under one question never answer another one.
+        expect([undefined, id.split(".")[0]]).toContain(about);
         const details = shown.get(id);
         expect(details, id).toBeDefined();
         const whole = frames.filter((frame) => details!.every((fact) => frame.includes(fact)));
@@ -382,7 +385,7 @@ it.effect.prop(
       }
       expect(new Set(saved.map(({ id }) => id.split(".")[0])).size).toBe(saved.length);
       // A line that a person read a question for is never sent as an ordinary one.
-      expect(ordinary.filter(({ read }) => read)).toEqual([]);
+      expect(ordinary.filter(({ about }) => about)).toEqual([]);
       yield* Fiber.interrupt(s.fiber);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) }, timeout: 60_000 },
