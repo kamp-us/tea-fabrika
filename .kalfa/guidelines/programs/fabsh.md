@@ -288,12 +288,25 @@ watch_request --request 42 as normal
 - `trial` needs no project listener. Its step uses `@changes` and cannot look up the caller's private `@sandbox`.
   The binding adds no public forwarding input. Ending `trial` ends only the steps it owns. The borrowed listener
   keeps running.
+- A script's `with { changes: @x }` names an earlier step of the same script, or a role the script declares with
+  `use @x`. It decides which program the call's `@changes` means: the step's, or the script's own `@x`, also when that is
+  another program or version than the project's `@changes`. That program must serve every operation the call needs under
+  the role, or the checker refuses at `@x` and names the step that needs the operation, the operation and the first
+  aspect that does not fit. If the script has no step `x` and no `use @x`, the refusal says to add that line. A role the script uses keeps the uses
+  outstanding under its own name.
+  Any other name, a later step, the call's own name or a role the call leaves no use of refuses at that binding. A use
+  a nested script already chose keeps its choice.
+- A `use @changes` that the project names no program for stays open: a caller's `with`, or one further out, supplies it. It
+  refuses only when nobody does. A start file's `with` follows the same rule: it chooses the program, and the
+  operations the script needs are checked. A start line with no `with` takes the project's `@changes`, exactly the
+  program and version the script was checked with.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
   [start file](https://github.com/kamp-us/tea-fabrika/issues/3725#issuecomment-7833320642). A project with only
   `@alternate` would need an explicit `with { changes: @alternate }` on that call. If a required project line is missing,
-  the checker refuses the script before any step starts. The root reuses a running process or, after a deliberate
+  or its program does not offer an operation the script's steps need, the checker refuses the script before any step
+  starts, and names the role, the operation and what does not fit. The root reuses a running process or, after a deliberate
   stop, starts a fresh one from the current line with nobody behind it.
 - Fabsh derives requirements from scripts. A TypeScript program declares the operations it needs, and Effect checks
   its handlers against that list. A missing declaration cannot count as an empty list.
@@ -304,6 +317,17 @@ watch_request --request 42 as normal
   If a required project service has run out of restarts, [the steps wait](#when-a-launch-waits). Once the static
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
+- If a running script finds a role that can never be served (its process never held the name, was started as another
+  program than the one chosen, or, at the script's first start, is in a room its sender may not use), it ends with
+  `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
+  ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)). Once the script runs, an input whose sender may not use
+  that room is dropped alone, and the script goes on for everyone else.
+- If a service a running script uses goes away, or has not finished opening after a restart, the script waits with its
+  inputs held. It looks again every 5 seconds until its limit, 15 minutes from the start of the wait, and once more
+  100 ms before that limit. A service that is open at one of those looks is used, and the script answers its inputs in
+  order, each once. One that opens after the last of them may be missed. At the limit the script ends with
+  `BindingExpired` and does not look again, after a pause or a restart too. These times are fixed until a host reads
+  its settings for them ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)).
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.
@@ -345,6 +369,10 @@ including `help` and `deps`, as well as the scripts it inspects.
   request uses [the same branch writer](https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149).
   Each run keeps its own maximum age for review observations. `deps --program try_once` shows the same need
   through the same builder. An edge can pass the typed result to another step.
+  `deps` ends with `listed` and `help` with `described`. Either ends with `refused` and the reason: `invalid`,
+  `unknown` or `denied`.
+  Each row is one path: the slots and steps from the inspected program down to the step that needs the role, the
+  role its caller sees, what that step requires and the step that serves it, or that the caller must supply it.
 
 Both programs check read access. For `--program`, they use the checker's declarations for the version the caller
 selected. Neither starts that program, reads live settings or checks whether a listener is ready.

@@ -7,6 +7,7 @@ import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
+import { oversize } from "./MessageSize.ts";
 import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
 import { localItem, Query, type Snapshot } from "./Requests.ts";
@@ -21,7 +22,7 @@ import {
   validDecision,
   type Submission,
 } from "./RoutingLedger.ts";
-import { commands, Decision, failure, keyOf, SendFailed } from "./Send.ts";
+import { commands, Decision, failure, keyOf, SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { changes, layout, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -37,7 +38,11 @@ type To = Call["to"];
 interface Settings {
   readonly build?: Schema.Json;
   readonly ledger: Ledger["Service"];
-  readonly computer: { project: Binding["project"]; place: To["computer"] };
+  readonly computer: {
+    project: Binding["project"];
+    place: To["computer"];
+    messageBytes?: number;
+  };
   readonly root: Binding["root"];
   readonly programs: readonly Program.Any[];
   readonly rooms?: Rooms;
@@ -162,6 +167,9 @@ export function routing(settings: Settings) {
       structuredClone({ origin: self, owner, send: { issuer: root, local }, senders, to, message }),
     ).pipe(Effect.mapError((cause) => failure("invalid", cause)));
     if (owner.project !== project || owner.root !== self.root) return yield* failure("invalid");
+    const large = oversize(message, settings.computer.messageBytes);
+    if (large !== undefined && !(yield* saved.pending("outgoing")).has(keyOf(call.send)))
+      return yield* tooLarge(large);
     const out = yield* writer;
     yield* out.put("outgoing", { call });
     const old = yield* get(call.send);
@@ -231,6 +239,7 @@ export function routing(settings: Settings) {
           return result;
         }),
       Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
+      settings.computer.messageBytes,
     );
   const sync = Effect.fnUntraced(
     function* (link: Link) {

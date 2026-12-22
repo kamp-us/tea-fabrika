@@ -14,26 +14,18 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
+import { Change, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, type Ledger, LedgerMiddleware, StorageFailed } from "@kalfa/ledger";
+import { EntryId, type Ledger, LedgerMiddleware, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, type ControlAuthority, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import {
-  Context,
-  type Duration,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { Context, type Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 
 import { installChanges } from "./Changes.ts";
@@ -161,6 +153,12 @@ export interface Handed {
   readonly bound: Effect.Success<ReturnType<Node.PublishingHost["bind"]>>;
 }
 
+const readAnswer = Schema.decodeUnknownOption(
+  Schema.TaggedStruct("@published", {
+    data: Schema.Struct({ result: Schema.Struct({ value: Schema.JsonObject }) }),
+  }),
+);
+
 type Resolved = Effect.Success<ReturnType<Pack["resolve"]>>;
 /** The pack, with some of what it resolves to replaced. */
 export const swapped = (from: Pack, other: Partial<Resolved>): Pack => ({
@@ -169,9 +167,9 @@ export const swapped = (from: Pack, other: Partial<Resolved>): Pack => ({
 });
 
 const down = new StorageFailed({ cause: Redacted.make("private") });
-/** How a read of the installer's Ledger goes wrong. */
+/** How a read of the installer's Ledger goes wrong: each one, or only each second one. */
 interface Broken {
-  readonly at: "streams" | "transaction";
+  readonly at: "every" | "second";
   readonly how: "fails" | "dies";
 }
 
@@ -182,7 +180,7 @@ export const prepare = Effect.fnUntraced(function* (
   initial: boolean,
   poll: Duration.Duration,
 ) {
-  const { caller, alternate } = yield* mounted(file, installed, initial);
+  const { caller, alternate, device } = yield* mounted(file, installed, initial);
   const people = { caller, alternate };
   const tree = Tree.layer({ project, computer: place, senders: [people.caller] });
   /** What the app's installer makes of a pack. */
@@ -230,22 +228,26 @@ export const prepare = Effect.fnUntraced(function* (
     const senders = [sender] as const;
     const door = SendDoor.bound(project, place, senders);
     let trusted: Node.PublishingHost | undefined;
+    let outcome: Context.Service.Shape<typeof changerequest.Outcome> | undefined;
     let looks = 0;
     let broken: Broken | undefined;
     let early = false;
     /** The installer's Ledger, with each of its reads counted, and one of them out of order while a law says so. */
     const watched = (ledger: Ledger["Service"]): Ledger["Service"] => ({
       ...ledger,
-      read: (...args) =>
-        ledger.read(...args).pipe(Stream.filter(({ type }) => !early || type !== "started")),
-      streams: (...args) => {
+      transaction: (step) => {
         looks++;
-        if (broken?.at !== "streams") return ledger.streams(...args);
-        return broken.how === "fails" ? Stream.fail(down) : Stream.die("private");
-      },
-      transaction: (...args) => {
-        looks++;
-        if (broken?.at !== "transaction") return ledger.transaction(...args);
+        if (!broken || (broken.at === "second" && looks % 2 === 1))
+          return ledger.transaction((tx) =>
+            step({
+              ...tx,
+              read: (...args) => {
+                const page = tx.read(...args);
+                if (!early) return page;
+                return { ...page, entries: page.entries.filter(({ type }) => type !== "started") };
+              },
+            }),
+          );
         return broken.how === "fails" ? Effect.fail(down) : Effect.die("private");
       },
     });
@@ -276,6 +278,7 @@ export const prepare = Effect.fnUntraced(function* (
             },
           });
           const real = Context.get(provided, changerequest.Publish);
+          outcome = Context.get(provided, changerequest.Outcome);
           return Context.add(provided, changerequest.Publish, {
             ...real,
             call: Effect.fnUntraced(function* (input) {
@@ -363,18 +366,19 @@ export const prepare = Effect.fnUntraced(function* (
         to,
         local: Program.DeliveryId.make(crypto.randomUUID()),
       });
-    /** Changes the project's rooms, as this runner's sender. */
-    const change = Effect.fnUntraced(function* (body: Schema.Json) {
+    /** Changes the project's rooms or who may use them, as this runner's sender. */
+    const append = Effect.fnUntraced(function* (stream: string, type: string, body: Schema.Json) {
       const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
         Effect.provide(Identity.stamp),
         Effect.provideService(Identity.Senders, Effect.succeed(senders)),
       );
       yield* ledger.append(
-        Tree.stream,
+        stream,
         EntryId.make(crypto.randomUUID()),
-        stamp({ type: "changed", body, metadata: { tree: { project, sentAt: 1 } } }),
+        stamp({ type, body, metadata: { tree: { project, sentAt: 1 } } }),
       );
     });
+    const change = (body: Schema.Json) => append(Tree.stream, "changed", body);
     /** A room whose use a law can take away. Every member may always use `/public` itself. */
     const team = {
       add: change({
@@ -385,11 +389,30 @@ export const prepare = Effect.fnUntraced(function* (
       }),
       /** From now on nobody may use the room, though all stay members. */
       close: change({ _tag: "restricted", room: "team" }),
+      /** Every member may use the closed room again. */
+      reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+        append(Permissions.STREAM, relation === "owner" ? "First" : "Write", {
+          object: "room:team",
+          relation,
+          subject: "human:" + sender.actsFor,
+        }),
+      ),
     };
-    /** Closes a process for good, by the fact the runner itself writes when it stops one. */
-    const close = Effect.fnUntraced(function* (
-      { name, id }: typeof Target.Type,
-      type: "closing" | "released" = "closing",
+    /** Takes the alternate sender's key away for good. The caller stays a member. */
+    const revoke = Effect.gen(function* () {
+      if (!device || !Sender.guards.command(alternate)) return yield* Effect.die("no device");
+      const members = yield* Membership.make.pipe(
+        Effect.provide(Identity.layer),
+        Effect.provideService(RemoteLedger, ledger),
+      );
+      const change = Change.Revoked.make({ project, key: alternate.key });
+      yield* members.submit(yield* Signed.make(change, device));
+    });
+    /** Saves one fact of a process, as the runner itself does. */
+    const state = Effect.fnUntraced(function* (
+      name: typeof Process.Name.Type,
+      key: string,
+      body: Schema.Json & { readonly _tag: string },
     ) {
       const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
         Effect.provide(Identity.stamp),
@@ -397,27 +420,70 @@ export const prepare = Effect.fnUntraced(function* (
       );
       yield* ledger.append(
         ProcessLedger.streamOf(name),
-        EntryId.make(type + ":" + id),
-        stamp({
-          type,
-          body: { _tag: type, process: name, id },
-          metadata: { writer: { _tag: "runner" } },
-        }),
+        EntryId.make(key),
+        stamp({ type: body._tag, body, metadata: { writer: { _tag: "runner" } } }),
       );
+    });
+    /** Closes a process for good, by the fact the runner writes when it stops one. */
+    const close = ({ name, id }: typeof Target.Type, type: "closing" | "released" = "closing") =>
+      state(name, type + ":" + id, { _tag: type, process: name, id });
+    /** The newest start of a process. */
+    const lifeOf = Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
+      const life = (yield* read(ledger, ProcessLedger.streamOf(name)))
+        .map((row) => row.body)
+        .filter(Schema.is(ProcessLedger.Started))
+        .findLast((row) => row.id === id);
+      return life ?? (yield* Effect.die("missing process life"));
+    });
+    /** One of its restarts went wrong and none is left: no pid is live, and it still holds its name. */
+    const fall = Effect.fnUntraced(function* (target: typeof Target.Type) {
+      const { pid } = yield* lifeOf(target);
+      const reason = { _tag: "defect", class: "Stop" };
+      const exited = { _tag: "exited", pid, down: true, reason };
+      yield* state(target.name, "exited:" + pid, exited);
+      yield* state(target.name, "ended:" + pid, { _tag: "ended", pid });
+    });
+    /** The same process under a new pid, as an approved restart starts it. */
+    const rise = Effect.fnUntraced(function* (target: typeof Target.Type) {
+      const life = yield* lifeOf(target);
+      const pid = Process.Pid.make(crypto.randomUUID());
+      yield* state(target.name, "started:" + pid, {
+        ...Schema.decodeUnknownSync(Schema.JsonObject)(life),
+        _tag: "started",
+        pid,
+      });
     });
     return {
       events,
+      fall,
+      rise,
+      /** What the host tells this process about one of its requests. */
+      outcomeOf: ({ id }: typeof Target.Type, request: string) =>
+        outcome!
+          .call({ request: Program.DeliveryId.make(request) })
+          .pipe(Effect.provideService(ProcessLedger.Recipient, id)),
+      /** Each answer its inbox holds, as the host sent it. */
+      answersTo: ({ name }: typeof Target.Type) =>
+        Effect.map(read(ledger, InboxLedger.streamOf(name)), (rows) =>
+          rows.flatMap(({ body }) => {
+            const mail = Schema.decodeUnknownOption(ProcessLedger.Addressed)(body);
+            return Option.toArray(Option.flatMap(mail, ({ message }) => readAnswer(message))).map(
+              ({ data }) => data.result.value,
+            );
+          }),
+        ),
       start,
       submit,
       control,
       ledger,
       close,
       team,
+      revoke,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
-      /** The installer reads its processes as they were before their life was saved as started. */
-      starting: () => {
-        early = true;
+      /** The installer reads its processes as they were before their life was saved as started, until it is told that they are. */
+      starting: (still = true) => {
+        early = still;
       },
       /** The installer's Ledger answers no call of this kind until told otherwise. */
       upset: (how: Broken | undefined) => {

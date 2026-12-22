@@ -108,16 +108,14 @@ is linked; the others have no other home yet.
   ```
 
 - **Decided, and read in their files:** try an existing tool before you hand-write one; a choice that fits as a
-  `fabrika.toml` value is one, and a plan asks "is this a setting?" of each new choice and says why not; no question word is a name; plural service names and test tooling read
+  project setting is one, and a plan asks "is this a setting?" of each new choice and says why not; no question word is a name; plural service names and test tooling read
   through its module; new schemas are
   Effect Schema; every union's tag is `_tag`,
-  and plain fields stay plain words, such as `platform`; a step answers in five verbs, which
-  `outcomesOf` and `nameOf` in `packages/pipeline/src/stages/outcome.ts` write, in today's code that
-  still says stage for a step; build
-  from the six pipeline primitives in `packages/pipeline/src/primitives.ts` and their combos in
-  `combos.ts`; talk to typed services,
-  never straight to a command-line tool, `gh` included
-  ().
+  and plain fields stay plain words, such as `platform`; a step answers in five verbs, illustrated by the retired pipeline's
+  [outcomes](https://github.com/kamp-us/tea-fabrika/blob/996c7f9449aeda07c080b0a077be8238ee0c3867/frozen/packages/pipeline/src/stages/outcome.ts);
+  its six [primitives](https://github.com/kamp-us/tea-fabrika/blob/996c7f9449aeda07c080b0a077be8238ee0c3867/frozen/packages/pipeline/src/primitives.ts) and
+  [combinations](https://github.com/kamp-us/tea-fabrika/blob/996c7f9449aeda07c080b0a077be8238ee0c3867/frozen/packages/pipeline/src/combos.ts) show how the steps were assembled.
+  Use typed services to talk to tools, including GitHub.
 
 ## Checks a plan picks
 

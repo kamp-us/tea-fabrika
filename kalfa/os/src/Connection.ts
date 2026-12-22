@@ -56,14 +56,23 @@ const transient = new Set([
   "EAI_AGAIN",
   "ENOTFOUND",
   "EPIPE",
+  "EHOSTDOWN",
+  "ENETDOWN",
+  "EADDRNOTAVAIL",
+  "ECONNABORTED",
 ]);
+// Close codes that say nothing against the project: a normal close, going away,
+// no code given, no close frame, restarting, try later. A project before 1001
+// gave no code for a stop. Dialing again repeats every check. Any other code
+// ends the connection as trust, so add one here only on purpose.
+const away = new Set([1000, 1001, 1005, 1006, 1012, 1013]);
 function classify(error: unknown): ConnectionFailed {
   if (Schema.is(ConnectionFailed)(error)) return error;
   if (Predicate.isTagged(error, "Stalled")) return temporary(error);
   if (!Socket.isSocketError(error)) return failed("unknown")(error);
   const reason = error.reason;
   if (reason._tag === "SocketCloseError")
-    return [1000, 1001, 1006, 1012, 1013].includes(reason.code) ? temporary(error) : trust(error);
+    return away.has(reason.code) ? temporary(error) : trust(error);
   if (reason._tag === "SocketOpenError" && reason.kind === "Timeout") return temporary(error);
   if (reason._tag === "SocketReadError" && Predicate.isTagged(reason.cause, "Stalled"))
     return temporary(error);

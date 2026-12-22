@@ -1,4 +1,4 @@
-import type { Process, Program } from "@kalfa/program";
+import type { Program } from "@kalfa/program";
 import { Result, Schema, SchemaAST } from "effect";
 
 import { Target, type Range, type SourceHandle, type Start, type Text } from "../Syntax.ts";
@@ -46,7 +46,7 @@ export interface Paths extends Script {
 }
 interface Connection {
   readonly paths: Paths;
-  readonly bindings?: ReadonlyMap<string, typeof Process.Id.Type>;
+  readonly bindings?: ReadonlyMap<string, string>;
   readonly counts?: readonly {
     readonly path: Path;
     readonly line: number;

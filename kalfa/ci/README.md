@@ -53,8 +53,9 @@ same Ledger answers as the old one did.
 4. The `Requested` fact is appended under the request id with no expected revision, since it chooses nothing.
 5. The seating rounds: read, fold, take `slots.seat()`, and append it with the expected revision of the head read. A
    conflict reads again, at most `ci.conflicts` times in a row; past that the call is `CiUnavailable` with the last
-   `RevisionConflict`. The host starts a build only after its `Seated` is kept. The rounds end when nothing is
-   seated.
+   `RevisionConflict`. The host starts a build only after its `Seated` is kept. On a host with
+   `lookup`, CI then reads that seat once and keeps an ending it finds, since a build that was already over sends no
+   change again. The rounds end when nothing is seated.
 
 `get(read)` reads, folds and answers the read.
 

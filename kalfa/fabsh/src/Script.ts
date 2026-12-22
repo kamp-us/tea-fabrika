@@ -25,6 +25,7 @@ import {
   type Text,
   type UnnamedStart,
 } from "./Syntax.ts";
+import { usesOf } from "./Uses.ts";
 
 interface Choice extends Selected {
   readonly paths?: Paths;
@@ -130,7 +131,9 @@ export function inspectScript(file: ScriptFile) {
     );
     for (const { actor } of requirements) {
       const selected = file.actors.get(actor.text);
-      if (!selected || !selected.version || Result.isFailure(Program.inspect(selected.declaration)))
+      // A role the project does not name stays open for the caller.
+      if (!selected) continue;
+      if (!selected.version || Result.isFailure(Program.inspect(selected.declaration)))
         return yield* invalid(actor.range);
       actors.set(actor.text, selected);
     }
@@ -155,7 +158,11 @@ export function inspectScript(file: ScriptFile) {
       start,
       declaration: programs.get(start.program.text)!.declaration,
     }));
-    const roles = requirements.map(({ actor: alias }) => ({ alias, ...actors.get(alias.text)! }));
+    // An edge to a role with no program yet has nothing to check against, so `connections` refuses it.
+    const roles = requirements.flatMap(({ actor: alias }) => {
+      const selected = actors.get(alias.text);
+      return selected ? [{ alias, ...selected }] : [];
+    });
     const routes = yield* connections(
       reading,
       slots,
@@ -167,15 +174,30 @@ export function inspectScript(file: ScriptFile) {
         !Line.isAnyOf(["start", "edge", "requirement", "imports", "args", "inputs", "outputs"])(n),
     );
     if (other) return yield* unsupported(other.range);
-    const bound = starts.find((s) => s.bindings);
-    if (bound) return yield* unsupported(bound.range);
+    const found = yield* usesOf(
+      new Map(requirements.map(({ actor: { text } }) => [text, actors.get(text)])),
+      starts.map((start) => ({ start, selected: programs.get(start.program.text)! })),
+    );
     const needs = new Map<string, Program.Declaration["needs"][number]>();
-    for (const { declaration } of slots)
-      for (const need of declaration.needs) {
-        const prior = needs.get(need.service.key);
-        if (prior && !Equal.equals(prior.contract, need.contract)) return yield* invalid(range);
-        needs.set(need.service.key, need);
+    const exposed = new Map(actors);
+    for (const use of found) {
+      if (use.choice._tag !== "outstanding") continue;
+      if ("need" in use) {
+        const prior = needs.get(use.need.service.key);
+        if (prior && !Equal.equals(prior.contract, use.need.contract)) return yield* invalid(range);
+        needs.set(use.need.service.key, use.need);
+      } else if (use.requirement.program !== undefined && !exposed.has(use.role)) {
+        // A child's actor role keeps its name, so the host's actor map names its program.
+        const selected = file.actors.get(use.role);
+        if (
+          !selected ||
+          selected.registration !== use.requirement.program ||
+          selected.version !== use.requirement.version
+        )
+          return yield* invalid(range);
+        exposed.set(use.role, selected);
       }
+    }
     const outputs = Object.fromEntries(
       nodes
         .filter(Line.guards.outputs)
@@ -198,7 +220,17 @@ export function inspectScript(file: ScriptFile) {
       ...routes,
       slots: slots.map(({ start }) => ({ ...programs.get(start.program.text)!, start })),
     });
-    return { declaration, reading, slots, ...routes, programs, actors, range, ...summary };
+    return {
+      declaration,
+      reading,
+      slots,
+      ...routes,
+      programs,
+      actors: exposed,
+      uses: found,
+      range,
+      ...summary,
+    };
   });
 }
 

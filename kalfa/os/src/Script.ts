@@ -11,17 +11,32 @@ import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Match, Result, Schema } from "effect";
 
+import { type Lent, lentAs, type Shape, sliceFor } from "./Bindings.ts";
 import type { declaration as Launch, implementation as runner } from "./InterpreterBuild.ts";
 import { type Inspection, type mount, mismatch, type PackRefused } from "./Pack.ts";
-import { ScriptHost, borrowedMatch, type Child, type Choice, type Owned } from "./ScriptRunner.ts";
+import {
+  ScriptHost,
+  childName,
+  type Child,
+  type Choice,
+  type Owned,
+  shapeOf,
+} from "./ScriptRunner.ts";
 import { Tree } from "./Tree.ts";
 import type { ProgramVersion } from "./version.ts";
 
 type Mount = ReturnType<typeof mount>;
 type Failure = TreeRefused | PackRefused | Fault;
-type To = (typeof Launch.Type)["borrowed"][number];
-const bindingsOf = (borrowed: readonly To[]) =>
-  new Map(borrowed.map((to) => [to.role ?? to.name, to.id]));
+// A sibling has no saved id yet. Its name is unique to its owner, so it still tells two roles apart.
+const bindingsOf = (borrowed: readonly Lent[]) =>
+  new Map<string, string>(
+    borrowed
+      .map(lentAs)
+      .map((entry) => [
+        entry.role,
+        entry._tag === "process" ? entry.to.id : "sibling:" + entry.name,
+      ]),
+  );
 type Spec = {
   name: typeof Process.Name.Type;
   room: string;
@@ -34,6 +49,8 @@ interface Plan extends Child {
   readonly paths: Parameters<typeof checkPaths>[0];
   readonly summary: Result.Result.Success<ReturnType<typeof checkPaths>>;
   readonly program: ReturnType<typeof runner>;
+  readonly uses: NonNullable<Child["uses"]>;
+  readonly shape: Shape;
   readonly choice: typeof Choice.Type;
   readonly actors: ScriptFile["actors"];
   readonly source: string;
@@ -46,13 +63,15 @@ interface Plan extends Child {
     name: typeof Process.Name.Type,
     room: string,
     args: unknown,
-    borrowed: readonly To[],
+    borrowed: readonly Lent[],
+    /** The roles whose program an explicit `with` chose over the project's. */
+    chosen?: readonly string[],
   ) => Result.Result<Spec, Fault>;
 }
 
 // Only the exact installed runner can turn a public call into its checked launch.
 const launches = new WeakMap<
-  Program.Any,
+  object,
   {
     readonly spec: Plan["spec"];
     readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
@@ -64,7 +83,7 @@ const launches = new WeakMap<
     readonly validate: NonNullable<Child["validate"]>;
   }
 >();
-export const scriptStart = (program: Program.Any) => launches.get(program);
+export const scriptStart = (program: object) => launches.get(program);
 
 const ownedOf = (children: readonly Child[]) =>
   children.flatMap(({ registration, version, choice }, index): (typeof Owned.Type)[] => {
@@ -202,7 +221,6 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         { onExcessProperty: "error" },
       )(launch.args);
       const checked = yield* Effect.fromResult(checkScript(file, args));
-      if (!(yield* borrowedMatch(launch, checked, metadata))) return yield* mismatch();
       if (launch.borrowed.length)
         yield* Effect.fromResult(
           checkPaths(checked.paths, { bindings: bindingsOf(launch.borrowed) }),
@@ -222,12 +240,16 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           range: borrowed.range,
           related: [],
         });
+      const owner = yield* ProcessLedger.Recipient;
+      if (!owner) return yield* mismatch();
+      const shape = shapeOf(contract, children);
       // Check selected descendants before the first sibling can acquire anything.
       for (const [slot, child] of children.entries()) {
-        const values = checked.steps[slot]!.args;
+        const { args: values, bindings } = checked.steps[slot]!;
         if (child.nested && child.validate) {
+          const borrowed = sliceFor(child.uses ?? [], bindings, shape, owner, launch.borrowed);
           const nested = yield* Effect.fromResult(
-            child.nested(launch.name, launch.room, values, launch.borrowed),
+            child.nested(childName(owner, slot), launch.room, values, borrowed),
           );
           yield* child.validate(nested.args, metadata);
         } else if (
@@ -246,7 +268,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     const bind: Plan["bind"] = (children, catalogVersions) => {
       if (!Equal.equals(ownedOf(children), choice.owned))
         throw new Error("invalid supervised script binding");
-      const spec: Plan["spec"] = (name, room, args, borrowed) =>
+      const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
         Result.gen(function* () {
           const checked = yield* checkScript(file, args);
           if (borrowed.length) yield* checkPaths(checked.paths, { bindings: bindingsOf(borrowed) });
@@ -262,7 +284,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
               ...structuredClone(choice),
               args: checked.encoded,
               selections: structuredClone(selections),
-              borrowed: structuredClone(borrowed),
+              borrowed: structuredClone(borrowed.map(lentAs)),
+              ...(chosen.length ? { chosen } : {}),
             },
           };
         });
@@ -270,7 +293,15 @@ const prepare = Effect.fn("os.script.prepare")(function* (
         Effect.flatMap(ScriptHost, ({ resolveChild }) =>
           validate(resolveChild ? children.map(resolveChild) : children, launch, metadata),
         );
-      const program = implementation(registration, contract, children, check);
+      const program = implementation(
+        registration,
+        contract,
+        children,
+        check,
+        (program, at) =>
+          [...actors.values()].find((a) => a.registration === program && a.version === at)
+            ?.declaration,
+      );
       catalogVersions.set(program, version);
       launches.set(program, {
         contract,
@@ -290,6 +321,8 @@ const prepare = Effect.fn("os.script.prepare")(function* (
           caps: contract.caps,
         },
         actors: contract.actors,
+        uses: contract.uses,
+        shape: shapeOf(contract, children),
         source: file.source,
         choice: structuredClone(choice),
         program,

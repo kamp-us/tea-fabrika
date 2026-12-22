@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { ChangeRequest } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Deferred, Effect, Exit, Fiber, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 
 import {
   attempts,
@@ -632,6 +632,107 @@ it.effect.prop(
           expect(w.sends()).toBe(0);
           expect(yield* openings(w, b)).toHaveLength(1);
           if (Exit.isSuccess(first)) expect(answer).toEqual(first.value);
+        }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "P17 a process that goes down before any write leaves its publish unsettled, and it is published once when the process is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const count = chain.commits.length;
+      for (let landed = 0; landed <= count + 1; landed++) {
+        const at = yield* w.site();
+        const b = w.bindingOf(at, w.request());
+        const asked = w.propose(chain.commits);
+        const { fall, rise } = at.process;
+        if (landed === 0) yield* fall;
+        w.meet({
+          after: (name, nth) =>
+            (name === "write" && nth === landed) || (name === "open" && landed === count + 1)
+              ? Effect.orDie(Effect.asVoid(fall))
+              : Effect.void,
+        });
+        const first = yield* Effect.exit(w.publish(b, asked));
+        expect(w.sends()).toBe(landed);
+        // With every write done, only reads are left, and the answer is known at once.
+        expect(pending(first)).toBe(landed <= count);
+        w.meet({});
+        if (landed <= count)
+          for (let again = 0; again < 2; again++)
+            expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+        expect(w.sends()).toBe(0);
+        yield* rise;
+        yield* whole(w, at, chain, yield* w.settle(b, asked));
+        expect(yield* openings(w, b)).toHaveLength(1);
+      }
+      // Down and without access is still down. Access is judged when the process is back.
+      const at = yield* w.site();
+      const b = w.bindingOf(at, w.request());
+      const asked = w.propose(chain.commits);
+      yield* at.process.fall;
+      yield* w.grant(w.room, "user", w.them, "Delete");
+      w.meet({});
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      yield* at.process.rise;
+      expect(yield* w.publish(b, asked)).toEqual(refused("denied"));
+      expect(w.sends()).toBe(0);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "P18 a process that is gone for good between two writes leaves a record of each commit it put on the branch",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const count = chain.commits.length;
+      for (const how of ["its reply came", "its reply was lost"] as const)
+        for (let landed = 1; landed <= count; landed++) {
+          const at = yield* w.site();
+          const b = w.bindingOf(at, w.request());
+          const asked = w.propose(chain.commits);
+          const { fall, stop, release } = at.process;
+          w.meet({
+            after: (name, nth) =>
+              name === "write" && nth === landed ? Effect.orDie(Effect.asVoid(fall)) : Effect.void,
+            ...(how === "its reply was lost" ? { lose: { at: landed - 1, how: "landed" } } : {}),
+          });
+          expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+          yield* stop;
+          yield* release;
+          const ids = yield* w.holds(at.branch, {
+            commits: chain.commits.slice(0, landed),
+            after: chain.after.slice(0, landed),
+          });
+          expect(ids).toHaveLength(landed);
+          const mine = Effect.fnUntraced(function* (stream: string, type: string) {
+            const rows = yield* w.rowsOf(stream);
+            return rows.flatMap((row) =>
+              row.type === type &&
+              Schema.is(Schema.Struct({ request: Schema.Literal(b.request) }))(row.body)
+                ? [row.body]
+                : [],
+            );
+          });
+          // What it asked for, then each write with the commit it went on, saved before the write was sent.
+          expect(yield* mine(outcomes, "asked")).toMatchObject([
+            { name: at.name, id: at.id, branch: at.branch, job: asked.job },
+          ]);
+          const parents = [w.root, ...ids].slice(0, landed);
+          expect(yield* mine(attempts, "decision")).toMatchObject(
+            parents.map((parent) => ({ branch: at.branch, parent, push: "allowed" })),
+          );
+          const known = how === "its reply came" ? ids : ids.slice(0, -1);
+          expect(yield* mine(outcomes, "settled")).toMatchObject(
+            known.map((commit, n) => ({ step: n + 1, commit })),
+          );
         }
     }),
   depth,

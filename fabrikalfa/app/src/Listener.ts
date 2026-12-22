@@ -1,14 +1,16 @@
 /**
  * Answers the Fabrika listener's reads over the project's code host. Each read the listener asks is read once, then its answer is offered
  * until the project host takes it, so no read is left waiting. It also hands the listener the webhook deliveries its receiver checked, and
- * tells it which of its messages those are.
+ * tells it which of its messages those are. When a delivery was missed, it asks GitHub to send it again, and it tells each new life of the
+ * listener to catch up.
  */
 import { CodeHost, type Errors, Subject } from "@kalfa/codehost";
-import { describe } from "@kalfa/codehost/github/webhook";
+import { describe, redeliverer } from "@kalfa/codehost/github/webhook";
 import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
-import { child, EntryId, EntryName, type Ledger } from "@kalfa/ledger";
-import { Pack, PackRefused, SendDoor } from "@kalfa/os";
+import { GitHub } from "@kalfa/github";
+import { child, EntryId, EntryName, type Ledger, Revision } from "@kalfa/ledger";
+import { Pack, PackRefused, SendDoor, SendFailed } from "@kalfa/os";
 import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -20,9 +22,12 @@ import {
   Fiber,
   Match,
   Option,
+  Predicate,
   Result,
   Schedule,
   Schema,
+  Semaphore,
+  Stream,
 } from "effect";
 import { Digest } from "effect/crypto";
 
@@ -50,28 +55,64 @@ export const answerRetry = Setting.make("listener.answer-retry", Setting.Duratio
 );
 
 /**
- * The largest answer a watch gets. The listener saves every answer and one of its steps writes it three times, so the default is a tenth
- * of the Ledger's limit for one entry.
+ * The largest answer a watch gets. An entry of the listener's journal with a checkpoint can hold an answer three times, beside its saved state
+ * five times, so the default is also the most a setting may say. With what its message adds around it, under 1,000 bytes, it fits a project's default
+ * `project.message-bytes`.
  */
 export const answerBytes = Setting.make(
   "listener.answer-bytes",
-  Schema.Int.check(Schema.isGreaterThan(0)),
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 198_000 })),
 ).pipe(
-  Setting.withDefault(200_000),
+  Setting.withDefault(198_000),
   Setting.withDescription(
-    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut.",
+    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut. At most 198000.",
+  ),
+);
+
+/** How far back the first pass over GitHub's failed deliveries looks, once the app has started. */
+export const redeliverWindow = Setting.make("listener.redeliver-window", Setting.DurationText).pipe(
+  Setting.withDefault(Setting.DurationText.make("3 days")),
+  Setting.withDescription(
+    "How far back the first look for failed webhook deliveries goes after the app starts. GitHub sends one again for 3 days.",
+  ),
+);
+
+/** How far a later pass goes back past the one before it. */
+export const redeliverOverlap = Setting.make(
+  "listener.redeliver-overlap",
+  Setting.DurationText,
+).pipe(
+  Setting.withDefault(Setting.DurationText.make("1 minute")),
+  Setting.withDescription(
+    "How far before the last look for failed webhook deliveries the next one starts, for a delivery GitHub listed late.",
+  ),
+);
+
+/** The least time between two requests to send a delivery again. */
+export const redeliverPause = Setting.make("listener.redeliver-pause", Setting.DurationText).pipe(
+  Setting.withDefault(Setting.DurationText.make("1 second")),
+  Setting.withDescription(
+    "How long to wait between two requests to GitHub to send a webhook delivery again. GitHub asks for at least a second.",
   ),
 );
 
 /** The listener's settings, for an app to join into its own group. */
-export const settings = [readTimeout, answerRetry, answerBytes] as const;
+export const settings = [
+  readTimeout,
+  answerRetry,
+  answerBytes,
+  redeliverWindow,
+  redeliverOverlap,
+  redeliverPause,
+] as const;
 export type Values = SettingGroup.Values<typeof settings>;
 
-/** What one read came to: the answer, or why there is none. */
+/** What one read came to: the answer with its hash, or why there is none. */
 export type Reply =
-  | { readonly _tag: "answer"; readonly answer: Schema.Json }
+  | { readonly _tag: "answer"; readonly answer: Schema.Json; readonly hash: string }
   | { readonly _tag: "none"; readonly reason: listener.Reason };
 
+const isTooLarge = (cause: unknown) => Schema.is(SendFailed)(cause) && cause.reason === "too-large";
 const none = (reason: listener.Reason): Reply => ({ _tag: "none", reason });
 
 const reasonOf = Match.typeTags<Errors.ReadError, listener.Reason>()({
@@ -80,6 +121,25 @@ const reasonOf = Match.typeTags<Errors.ReadError, listener.Reason>()({
   HostUnreadable: () => "unreadable",
   TooMany: () => "tooMany",
 });
+
+/** The SHA-256 of a text, in hex. */
+const sha256 = (text: string) =>
+  Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, encoder.encode(text))).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+  );
+
+/**
+ * An answer's hash, by which the listener knows a large one again: the SHA-256 of its JSON with every object's keys in order, so two answers
+ * the listener would call the same have the same hash.
+ */
+export const hashOf = (answer: Schema.Json) =>
+  sha256(
+    JSON.stringify(answer, (_key, one: unknown) =>
+      Predicate.isObject(one)
+        ? Object.fromEntries(Object.entries(one).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+        : one,
+    ),
+  );
 
 /**
  * Reads a watch's subject once. It always succeeds: every way a read can end is a reply. The host read has its own fiber and only the wait
@@ -102,7 +162,7 @@ export const reply = Effect.fn("fabrikalfa.listener.reply")(function* (
     const answer = exit.value;
     return encoder.encode(JSON.stringify(answer)).length > values.answerBytes
       ? none("tooMany")
-      : ({ _tag: "answer", answer } satisfies Reply);
+      : ({ _tag: "answer", answer, hash: yield* hashOf(answer) } satisfies Reply);
   }
   if (Cause.hasDies(exit.cause)) {
     yield* Effect.logWarning("A listener's read died", exit.cause);
@@ -136,21 +196,19 @@ const opened = (
 
 /** One answer's id: the read's token and the message's hash, so a read answered differently after a restart is a new send, not a conflict. */
 const keyOf = (token: string, message: Schema.Json) =>
-  Digest.Digest.use((digest) =>
-    digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(message))),
-  ).pipe(
-    Effect.provide(Digest.layerWebCrypto),
-    Effect.map((hash) => child(EntryName.make(token), EntryId.make(hash))),
+  Effect.map(sha256(JSON.stringify(message)), (hash) =>
+    child(EntryName.make(token), EntryId.make(hash)),
   );
 
 type Asked = typeof listener.read.input.Type;
 
-const messageOf = ({ read, token }: Asked, told: Reply) =>
+/** The message that brings a read's reply to the listener. */
+export const messageOf = ({ read, token }: Asked, told: Reply) =>
   Schema.decodeUnknownSync(Schema.Json)({
     _tag: "@read",
     data:
       told._tag === "answer"
-        ? Tool.succeed(token, { read, answer: told.answer })
+        ? Tool.succeed(token, { read, answer: told.answer, hash: told.hash })
         : Tool.fail(token, { read, reason: told.reason }),
   });
 
@@ -229,9 +287,117 @@ export const hearing = Effect.fnUntraced(function* (
   };
 });
 
+/**
+ * Tells the process that holds `name` to catch up each time a life of it begins, for as long as the scope is open: after the project host opens,
+ * and after its supervisor started it again. A life may have missed deliveries and may have left reads unfinished, which `again` says.
+ *
+ * It only follows the facts the project host writes, so it starts and wakes nothing: a process that ended has no new life to tell. The message
+ * carries the life's own id, so telling a life twice is one message.
+ */
+export const catchingUp = Effect.fnUntraced(function* (
+  runner: Pick<Runner<readonly []>, "send">,
+  ledger: Ledger["Service"],
+  name: typeof Process.Name.Type,
+  values: Pick<Values, "answerRetry">,
+) {
+  const door = yield* SendDoor;
+  const facts = ProcessLedger.streamOf(name);
+  const spaced = Schedule.spaced(span(values.answerRetry));
+  const started = Schema.decodeUnknownOption(ProcessLedger.Started);
+  let after = Revision.make(0);
+
+  const tell = Effect.fnUntraced(function* (body: Schema.Json) {
+    const life = Option.getOrUndefined(started(body));
+    if (life?.id === undefined) return;
+    yield* runner
+      .send({ name, id: life.id }, Program.DeliveryId.make("life:" + life.pid), {
+        _tag: "catch_up",
+        data: { again: true },
+      })
+      .pipe(
+        Effect.provideService(SendDoor, door),
+        Effect.tapError(({ reason }) =>
+          Effect.logWarning("The listener was not told to catch up", reason),
+        ),
+        Effect.retry({ while: ({ reason }) => reason === "unavailable", schedule: spaced }),
+        // (any other refusal is for good: the process ended, or this sender may not tell it)
+        Effect.ignore,
+      );
+  });
+
+  const follow = Effect.gen(function* () {
+    // Of the lives that began before this look, only the newest can still run.
+    const missed = yield* Stream.runCollect(ledger.read(facts, after));
+    const newest = missed.findLast(({ body }) => Option.isSome(started(body)));
+    if (newest !== undefined) yield* tell(newest.body);
+    after = missed.at(-1)?.revision ?? after;
+    yield* ledger.follow(facts, after).pipe(
+      Stream.runForEach(({ body, revision }) =>
+        Effect.andThen(
+          tell(body),
+          Effect.sync(() => {
+            after = revision;
+          }),
+        ),
+      ),
+    );
+  });
+  yield* follow.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("The listener's lives could not be followed", cause),
+    ),
+    Effect.repeat(spaced),
+    Effect.forkScoped,
+  );
+});
+
+/**
+ * Has the App's failed deliveries sent again, in the background. One pass runs at a time and at most one more waits, since a pass that has not
+ * begun covers all that a later request could want. How far the passes got is kept here, so it outlives the listener's own lives.
+ */
+const redelivering = Effect.fnUntraced(function* (github: GitHub["Service"], values: Values) {
+  const scope = yield* Effect.scope;
+  const { pass } = yield* redeliverer({
+    window: span(values.redeliverWindow),
+    overlap: span(values.redeliverOverlap),
+    pause: span(values.redeliverPause),
+    timeout: span(values.readTimeout),
+  }).pipe(Effect.provideService(GitHub, github));
+  const turn = Semaphore.makeUnsafe(1);
+  let waiting = false;
+  const run = Effect.suspend(() => {
+    waiting = false;
+    return pass;
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "The failed webhook deliveries were not all asked for again",
+        Option.match(Cause.findErrorOption(cause), {
+          onNone: () => "a defect",
+          onSome: ({ _tag }) => _tag,
+        }),
+      ),
+    ),
+  );
+  return {
+    contract: listener.redeliver,
+    call: () =>
+      Effect.suspend(() => {
+        if (waiting) return Effect.void;
+        waiting = true;
+        return turn.withPermits(1)(run).pipe(Effect.forkIn(scope), Effect.asVoid);
+      }),
+  } satisfies Program.Provider<typeof listener.redeliver>;
+});
+
+/**
+ * The listener's program for a project host, and what it needs from this one. `github` is the App's own login, or an installation's: with it, a
+ * catch-up also has the App's failed webhook deliveries sent again.
+ */
 export const installListener = Effect.fn("fabrikalfa.listener.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   values: Values,
+  github?: GitHub["Service"],
 ) {
   const loaded = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "listener"));
   if (!Pack.matches(loaded, listener)) return yield* new PackRefused({ reason: "mismatch" });
@@ -245,6 +411,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     /** The tokens of the reads in work here. The project host sends a waiting read again on each wake. */
     const working = new Set<string>();
     const names = new Map<typeof Process.Id.Type, typeof Process.Name.Type>();
+    const redeliver = github && (yield* redelivering(github, values));
 
     const nameOf = Effect.fnUntraced(function* (id: typeof Process.Id.Type) {
       const known = names.get(id);
@@ -290,6 +457,8 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     const work = Effect.fnUntraced(function* (asked: Asked) {
       const message = messageOf(asked, yield* reply(asked.request, values));
       yield* offer(asked, message).pipe(
+        // The project may hold less than `listener.answer-bytes` lets through. Offered again, it would be refused again.
+        Effect.catchIf(isTooLarge, () => offer(asked, messageOf(asked, none("tooMany")))),
         Effect.tap((done) => (done ? Effect.void : Effect.logWarning("A listener's answer waits"))),
         Effect.catchCause((cause) =>
           Effect.logWarning("A listener's answer was not taken", cause).pipe(Effect.as(false)),
@@ -316,6 +485,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
           );
         }),
       origin: root === undefined ? noReceiver : fromReceiver({ root, ledger }),
+      ...(redeliver === undefined ? {} : { redeliver }),
     });
   });
   return { program, version, services };

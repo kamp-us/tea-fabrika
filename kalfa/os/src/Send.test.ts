@@ -2,12 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { AgentId, ProjectId, type Sender } from "@kalfa/identity";
 import { BadEntry, EntryId, Ledger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Effect, Fiber, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Fiber, Option, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { SendDoor } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
+import { roomHost } from "./RoomFlow.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 it.effect.prop(
@@ -475,6 +477,308 @@ it.effect.prop(
       expect((yield* Effect.flip(other.run(other.p.lookup(send)))).reason).toBe("denied");
       expect(yield* read(ledger)).toHaveLength(1);
       expect(yield* read(ledger, inbox)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** A job in a room of its own, which the guest may use until `lose`. It can go down, or miss its program version. */
+const teamed = Effect.fnUntraced(function* (draw: { id: number; word: number; order: boolean }) {
+  const f = yield* lab(draw);
+  const room = "team" + draw.word;
+  yield* f.add("public", room, room, "own");
+  yield* f.setup(room);
+  yield* f.grant(room, "reader");
+  yield* f.grant(room, "user");
+  const { to, pid } = yield* f.start(room);
+  const place = { project: f.project, place: f.computer };
+  const raw = Context.make(Ledger, f.ledger);
+  // This host has no version of the job's program.
+  const rooms = roomHost(
+    { computer: place, programs: [], versions: new Map() },
+    f.runner,
+    f.root,
+    raw,
+  );
+  const bare = commands(f.runner, place, [f.guest], f.programs, f.root, raw, rooms);
+  const life = {
+    id: to.id,
+    process: to.name,
+    journal: to.name + "#" + to.id,
+    program: "text",
+    place: to.computer,
+  };
+  const waiting = read(f.ledger, "os/pending");
+  /** The first answer of a send, or `waiting` as soon as a request is saved to wait. */
+  const first = <A, E>(send: Effect.Effect<A, E, SendDoor>) =>
+    Effect.raceFirst(
+      f.run(send),
+      Stream.runHead(f.ledger.follow("os/pending", Revision.make(0))).pipe(Effect.as("waiting")),
+    );
+  return {
+    ...f,
+    to,
+    bare,
+    waiting,
+    first,
+    lose: f.grant(room, "user", f.them, "Delete"),
+    regain: f.grant(room, "user"),
+    down: f.fact({ _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Stop" } }),
+    back: f.fact({ ...life, _tag: "started", pid: crypto.randomUUID() }),
+  };
+});
+const refusal = { _tag: "refused", reason: "denied" };
+
+it.effect.prop(
+  "S11 a sender without use of the room is denied and leaves nothing waiting, whether the job runs, is down or lacks its program version",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      yield* f.lose;
+      const denied = Effect.fnUntraced(function* (p: typeof f.p, at: string) {
+        const key = delivery(at);
+        expect(yield* f.first(p.submit(f.to, key, draw.id)), at).toEqual(refusal);
+        expect(yield* f.waiting, at).toEqual([]);
+        expect((yield* read(f.ledger)).at(-1)?.body, at).toMatchObject({
+          send: { local: key },
+          decision: refusal,
+        });
+      });
+      yield* denied(f.p, "running");
+      yield* denied(f.bare, "running-without-version");
+      yield* f.down;
+      yield* denied(f.p, "down");
+      yield* denied(f.bare, "down-without-version");
+      expect(yield* read(f.ledger, f.inbox)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S11 a sender with use of the room waits for a job that is down or lacks its program version, and is delivered later",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const absent = f.run(f.bare.admit(f.to, delivery("absent"), draw.id));
+      expect(yield* absent).toEqual({ _tag: "pending" });
+      yield* f.down;
+      const down = f.run(f.p.admit(f.to, f.local, draw.id));
+      expect(yield* down).toEqual({ _tag: "pending" });
+      expect(yield* f.waiting).toHaveLength(2);
+      expect(yield* read(f.ledger)).toEqual([]);
+      yield* f.back;
+      for (const key of [delivery("absent"), f.local])
+        expect((yield* f.run(f.p.admit(f.to, key, draw.id)))._tag, key).toBe("accepted");
+      expect(yield* read(f.ledger, f.inbox)).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S11 a waiting send whose sender loses use keeps waiting, and is decided by the use its sender has when the job is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      yield* f.down;
+      const send = f.run(f.p.admit(f.to, f.local, draw.id));
+      expect(yield* send).toEqual({ _tag: "pending" });
+      yield* f.lose;
+      expect(yield* send).toEqual({ _tag: "pending" });
+      expect(yield* f.waiting).toHaveLength(1);
+      expect(yield* read(f.ledger)).toEqual([]);
+      if (draw.order) yield* f.regain;
+      yield* f.back;
+      expect(yield* send).toMatchObject(draw.order ? { _tag: "accepted" } : refusal);
+      expect(yield* read(f.ledger, f.inbox)).toHaveLength(draw.order ? 1 : 0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S11 a saved decision is replayed as it was, whatever use its sender has now and whether the job is down",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const accept = f.run(f.p.submit(f.to, f.local, draw.id));
+      const refuse = f.run(f.p.submit(f.to, delivery("no"), draw.id));
+      const accepted = yield* accept;
+      expect(accepted._tag).toBe("accepted");
+      yield* f.lose;
+      expect(yield* refuse).toEqual(refusal);
+      yield* f.down;
+      expect(yield* accept).toEqual(accepted);
+      yield* f.regain;
+      expect(yield* refuse).toEqual(refusal);
+      expect(yield* f.waiting).toEqual([]);
+      expect(yield* read(f.ledger)).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S11 a script's send to its own child and a send to a shared room wait only with use, and only on their own path",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const { room, computer } = f.to;
+      const register = Effect.fnUntraced(function* (
+        name: string,
+        {
+          role,
+          parent,
+        }: { role?: "flow"; parent?: { process: string; id: string; pid: string } } = {},
+      ) {
+        const to = { name: Process.Name.make(name), room, id: id(), computer };
+        const pid = Process.Pid.make(crypto.randomUUID());
+        const life = {
+          id: to.id,
+          process: name,
+          journal: name + "#" + to.id,
+          program: "text",
+          place: computer,
+          ...(parent ? { parent } : {}),
+        };
+        for (const body of [
+          {
+            ...life,
+            ...(role ? { role } : {}),
+            _tag: "starting",
+            room,
+            shutdown: 5,
+            request: JSON.stringify([parent?.id ?? "app", to.id]),
+          },
+          { ...life, _tag: "started", pid },
+          { _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Stop" } },
+        ])
+          yield* f.runner.append("processes/" + name, EntryId.make(crypto.randomUUID()), {
+            type: body._tag,
+            body,
+          });
+        return { to, pid };
+      });
+      const flow = yield* register("parent", { role: "flow" });
+      const { to: child } = yield* register("child", {
+        parent: { process: flow.to.name, id: flow.to.id, pid: flow.pid },
+      });
+      const { to: shared } = yield* register("rooms/" + room);
+      const metadata = { identity: { _tag: "stamped", senders: [f.guest] } };
+      const own = (issuer: typeof flow.to.id, key: string) =>
+        f.first(
+          f.p.scripts.dispatch(issuer, {
+            to: child,
+            local: delivery(key),
+            message: draw.id,
+            metadata,
+          }),
+        );
+      const { read: proof } = yield* (yield* f.browser([f.guest])).open("/public");
+      const request = {
+        message: draw.id,
+        range: { start: 0, end: 0 },
+        room: proof,
+        selections: [],
+        endpoints: [],
+        to: shared,
+        shared: true,
+      } as const;
+      const share = (key: string, checked?: typeof request) =>
+        f.run(f.p.admit(shared, delivery(key), draw.id, checked));
+      const last = Effect.map(read(f.ledger), (rows) => rows.at(-1)?.body);
+
+      // Another path never waits, with use or without.
+      yield* own(id(), "other-parent");
+      expect(yield* last).toMatchObject({ decision: refusal });
+      expect(yield* share("direct")).toEqual(refusal);
+      expect(yield* f.waiting).toEqual([]);
+
+      yield* f.lose;
+      yield* own(flow.to.id, "child-without");
+      expect(yield* last).toMatchObject({
+        send: { local: "child-without" },
+        decision: refusal,
+      });
+      expect(yield* share("shared-without", request)).toEqual(refusal);
+      expect(yield* f.waiting).toEqual([]);
+
+      yield* f.regain;
+      yield* own(flow.to.id, "child-with");
+      expect((yield* f.waiting).map((row) => row.body)).toMatchObject([
+        { send: { local: "child-with" } },
+      ]);
+      expect(yield* share("shared-with", request)).toEqual({ _tag: "pending" });
+      expect(yield* f.waiting).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: check the size before use, and it is red.
+it.effect.prop(
+  "S11 a sender without use of the room who sends a message over the size limit gets the answer a small one gets, and only one with use reads the size",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const large = "x".repeat(200_000);
+      const size = expect.stringContaining("The limit is 200 KB.");
+      const tried = (p: typeof f.p, local: string) =>
+        Effect.result(f.first(p.submit(f.to, delivery(local), large)));
+      const both = [
+        ["here", f.p],
+        ["bare", f.bare],
+      ] as const;
+      for (const fate of ["runs", "down"]) {
+        if (fate === "down") yield* f.down;
+        for (const [name, p] of both)
+          expect(yield* tried(p, name + fate), name + fate).toMatchObject({
+            failure: { reason: "too-large", explanation: size },
+          });
+        expect(yield* f.waiting, fate).toEqual([]);
+        yield* f.lose;
+        for (const [name, p] of both)
+          expect(yield* tried(p, name + fate), name + fate).toMatchObject({ success: refusal });
+        expect(yield* f.waiting, fate).toEqual([]);
+        yield* f.regain;
+      }
+      expect(yield* read(f.ledger, f.inbox)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: check the size of a waiting send before its sender's use, never check it, or let it change its words. Each is red.
+it.effect.prop(
+  "S11 a send that waits when the size limit is lowered keeps waiting without use, is told the size with use, and is delivered once it fits again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const lower = commands(
+        f.runner,
+        { project: f.project, place: f.computer, messageBytes: 1_000 },
+        [f.guest],
+        f.programs,
+        f.root,
+      );
+      const message = "x".repeat(1_500);
+      const tried = (p: Pick<typeof f.p, "admit">) =>
+        Effect.result(f.run(p.admit(f.to, f.local, message)));
+      const again = f.run(lower.submit(f.to, f.local, message));
+      yield* f.down;
+      expect(yield* tried(f.p)).toMatchObject({ success: { _tag: "pending" } });
+      // Only an answer may change its words while it waits.
+      const other = f.run(f.p.admit(f.to, f.local, "other"));
+      expect((yield* Effect.flip(other)).reason).toBe("conflict");
+      yield* f.lose;
+      expect(yield* tried(lower)).toMatchObject({ success: { _tag: "pending" } });
+      yield* f.regain;
+      expect((yield* Effect.flip(again)).reason).toBe("too-large");
+      expect(yield* f.waiting).toHaveLength(1);
+      expect(yield* read(f.ledger)).toEqual([]);
+      yield* f.back;
+      expect(yield* tried(f.p)).toMatchObject({ success: { _tag: "accepted" } });
     }).pipe(Effect.scoped),
   depth,
 );

@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ Durable Objects"
-when: "Adding work, a loop, a timer, a socket, telemetry or saved state to code that runs in a Durable Object"
+where: "Cloudflare programs and Ledger adapters"
+when: "Comparing the retired implementation with the current Kalfa guides"
 ---
 
 # A Durable Object works inside a wake, saves state for later, and sleeps
+
+[Read Program's current runner guide for saved progress across Durable Object wakes](../../kalfa/program/docs/explanation/about-the-cloudflare-runner.md). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 sequenceDiagram
@@ -89,7 +91,7 @@ membership preserves recipients, not delivery receipts.
 A memory Set works across calls in a Node test but disappears on object sleep. Deterministic laws
 must close the first runner's scope and reopen its database and every layer before publishing
 (`fabrika/packages/libfabrika/src/runtime/RunnerWatchersTest.ts:135`). The real browser scenario waits
-past the local idle interval (`fabrika/apps/fabrika/e2e/instance.test.ts`); that scenario needs the
+past the local idle interval ([the idle scenario](https://github.com/kamp-us/tea-fabrika/blob/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/apps/fabrika/e2e/instance.visual.test.ts#L404-L434)); that scenario needs the
 host or CI and cannot prove production eviction timing.
 
 > Derived from `@demlik/tea@0.25.0` and `effect@4.1.2`; re-verify on pin bump.
