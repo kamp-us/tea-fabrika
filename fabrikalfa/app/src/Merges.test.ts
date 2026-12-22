@@ -1,0 +1,392 @@
+import { expect, it } from "@effect/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Effect, Schema } from "effect";
+
+import {
+  changed,
+  commitOf,
+  refused,
+  repository,
+  scene,
+  type Scene,
+  unrelated,
+  unverified,
+} from "./Merges.test-support.ts";
+
+const c1 = commitOf(0xc1);
+const m1 = commitOf(0xa1);
+const m2 = commitOf(0xa2);
+const change = 14;
+const depth = { arbitrary: { seed: 3858, runs: runsFor({ fast: 3, full: 15 }) } };
+const flag = Arbitrary.schema(Schema.Boolean);
+
+type Job = Effect.Success<ReturnType<Scene["job"]>>;
+const own = (job: Job) => ({ job: job.owner.id, issuer: job.owner.id });
+const code = (ticket: number, opening = 1) => ({ ticket, criterion: 1, opening });
+/** A ticket, a job that holds it, its push and the verified merge of that push. */
+const landed = Effect.fnUntraced(function* (s: Scene) {
+  const ticket = yield* s.file();
+  const job = yield* s.job();
+  yield* s.take(job, yield* s.brief(ticket));
+  yield* s.push(change, c1, own(job));
+  yield* s.deliver(change, c1, m1);
+  return { ticket, job };
+});
+
+const move = Arbitrary.schema(
+  Schema.Struct({
+    does: Schema.Literals(["push", "push again", "reword", "read"]),
+    who: Schema.Literals(["own", "same", "other", "both", "translate", "none"]),
+    from: Schema.Literals(["job", "deep", "prompt"]),
+  }),
+);
+// Plants: leave out the job, the asking process, the kind of work or the ticket, each in turn; take the oldest push; take the newest brief.
+it.effect.prop(
+  "V1 property: a merge is evidence exactly when the pushes of its change prove one ticket, and the last of them the wording and opening",
+  { moves: Arbitrary.array(move, { minLength: 1, maxLength: 7 }) },
+  ({ moves }) =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const ticket = yield* s.file();
+      const others = [yield* s.file(), yield* s.file(), yield* s.file()] as const;
+      const jobs = {
+        own: yield* s.job(),
+        other: yield* s.job(),
+        both: yield* s.job(),
+        translate: yield* s.job("translate"),
+        none: yield* s.job(),
+      };
+      // The model: which tickets each job holds for landing, and the opening of our ticket it read last.
+      let opening = 1;
+      let read = 1;
+      yield* s.take(jobs.own, yield* s.brief(ticket));
+      yield* s.take(jobs.other, yield* s.brief(others[0]));
+      yield* s.take(jobs.both, yield* s.brief(others[1]));
+      yield* s.take(jobs.both, yield* s.brief(others[2]));
+      yield* s.take(jobs.translate, yield* s.brief(ticket));
+      const proves = { own: [ticket], same: [ticket], other: [others[0]], both: others.slice(1) };
+      const tickets = new Set<number>();
+      let last: number | undefined;
+      for (const next of moves) {
+        if (next.does === "reword") {
+          yield* s.edit("reword" + ++opening, {
+            _tag: "reword",
+            ...code(ticket, opening - 1),
+            version: opening - 1,
+            words: "code " + opening,
+          });
+        } else if (next.does === "read") {
+          yield* s.take(jobs.own, yield* s.brief(ticket));
+          read = opening;
+        } else {
+          const job = jobs[next.who === "same" ? "own" : next.who];
+          const issuer = { job: job.owner.id, deep: job.deep.id, prompt: jobs.none.owner.id };
+          yield* s.push(change, c1, { job: job.owner.id, issuer: issuer[next.from] });
+          if (next.from === "prompt" || next.who === "translate" || next.who === "none") continue;
+          for (const each of proves[next.who]) tickets.add(each);
+          if (next.who === "own" || next.who === "same") last = read;
+        }
+      }
+      yield* s.deliver(change, c1, m1);
+      const target = code(ticket, opening);
+      const evidence = s.evidence(target, m1, opening);
+      const fits = tickets.size === 1 && tickets.has(ticket);
+      const expected = !fits
+        ? unrelated
+        : last === opening
+          ? { _tag: "checked", evidence }
+          : changed;
+      expect(yield* s.check(target, m1)).toEqual(expected);
+      const before = yield* s.rows;
+      const answer = yield* s.meet(target, evidence);
+      expect(answer._tag).toBe(expected._tag === "checked" ? "remaining" : "rejected");
+      expect(yield* s.rows).toHaveLength(before.length + (expected._tag === "checked" ? 1 : 0));
+    }),
+  { arbitrary: { seed: 3858, runs: runsFor({ fast: 25, full: 120 }) } },
+);
+
+const prompt = "00000000-0000-4000-8000-00000000ffff";
+type Built = Effect.Success<ReturnType<typeof landed>>;
+/** Each changes one thing of a merge that would count, and says what is told instead. */
+const wrong: Record<
+  string,
+  readonly [unknown, (s: Scene, at: Pick<Built, "job">) => Effect.Effect<unknown, unknown>]
+> = {
+  "no delivery": [unverified, (s, { job }) => s.push(change, c1, own(job))],
+  "a delivery that still waits": [
+    unverified,
+    (s, { job }) => Effect.andThen(s.push(change, c1, own(job)), s.deliver(change, c1, undefined)),
+  ],
+  "the commit that was asked for, not its merge": [
+    unverified,
+    (s, { job }) => Effect.andThen(s.push(change, c1, own(job)), s.deliver(change, m1, m2)),
+  ],
+  "a delivery in another repository": [
+    unverified,
+    (s, { job }) =>
+      Effect.andThen(
+        s.push(change, c1, own(job)),
+        s.deliver(change, c1, m1, { repository: "local/other" }),
+      ),
+  ],
+  "a delivery of another project": [
+    unverified,
+    (s, { job }) =>
+      Effect.andThen(s.push(change, c1, own(job)), s.deliver(change, c1, m1, { project: "other" })),
+  ],
+  "one merge that two changes claim": [
+    unverified,
+    (s, { job }) =>
+      Effect.all([
+        s.push(change, c1, own(job)),
+        s.deliver(change, c1, m1),
+        s.deliver(change + 1, c1, m1),
+      ]),
+  ],
+  "a push of another change": [
+    unrelated,
+    (s, { job }) => Effect.andThen(s.push(change + 1, c1, own(job)), s.deliver(change, c1, m1)),
+  ],
+  "a push in another repository": [
+    unrelated,
+    (s, { job }) =>
+      Effect.andThen(
+        s.push(change, c1, own(job), { repository: "local/other" }),
+        s.deliver(change, c1, m1),
+      ),
+  ],
+  "a push of another project": [
+    unrelated,
+    (s, { job }) =>
+      Effect.andThen(s.push(change, c1, own(job), { project: "other" }), s.deliver(change, c1, m1)),
+  ],
+  "a push the host refused": [
+    unrelated,
+    (s, { job }) =>
+      Effect.andThen(
+        s.push(change, c1, own(job), { answer: { _tag: "refused", why: "denied", head: null } }),
+        s.deliver(change, c1, m1),
+      ),
+  ],
+  "a line at a prompt that names the job": [
+    unrelated,
+    (s, { job }) =>
+      Effect.andThen(
+        s.push(change, c1, { job: job.owner.id, issuer: prompt }),
+        s.deliver(change, c1, m1),
+      ),
+  ],
+  "a job named by its alias": [
+    unrelated,
+    (s, { job }) =>
+      Effect.andThen(
+        s.push(change, c1, { job: "t7", issuer: job.owner.id }),
+        s.deliver(change, c1, m1),
+      ),
+  ],
+  "a request addressed to another process": [
+    unrelated,
+    (s, { job }) =>
+      Effect.andThen(s.push(change, c1, own(job), { to: prompt }), s.deliver(change, c1, m1)),
+  ],
+};
+for (const [name, [answer, build]] of Object.entries(wrong))
+  // Plant: drop the check this row is named for.
+  it.effect(`V2 ${name} is no evidence, and the same merge made right is`, () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const ticket = yield* s.file();
+      const job = yield* s.job();
+      yield* s.take(job, yield* s.brief(ticket));
+      yield* build(s, { job });
+      const evidence = s.evidence(code(ticket), m1);
+      expect(yield* s.check(code(ticket), m1)).toEqual(answer);
+      expect(yield* s.meet(code(ticket), evidence)).toMatchObject({ _tag: "rejected" });
+      if (name === "one merge that two changes claim") return;
+      yield* s.push(change, c1, own(job));
+      yield* s.deliver(change, c1, m1);
+      expect(yield* s.check(code(ticket), m1)).toEqual({ _tag: "checked", evidence });
+    }),
+  );
+
+// Plants: count a `busy` take; pass over the second job's ticket.
+it.effect(
+  "V2 a job that was told the work is taken proves nothing, and two tickets prove none",
+  () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const ticket = yield* s.file();
+      const holder = yield* s.job();
+      const late = yield* s.job();
+      const brief = yield* s.brief(ticket);
+      yield* s.take(holder, brief);
+      expect(yield* s.take(late, brief)).toMatchObject({ _tag: "busy" });
+      yield* s.push(change, c1, own(late));
+      yield* s.deliver(change, c1, m1);
+      expect(yield* s.check(code(ticket), m1)).toEqual(unrelated);
+      yield* s.push(change, c1, own(holder));
+      expect(yield* s.check(code(ticket), m1)).toMatchObject({ _tag: "checked" });
+      const second = yield* s.file();
+      yield* s.take(late, yield* s.brief(second));
+      // The late job published here too, and now holds another ticket.
+      for (const each of [ticket, second])
+        expect(yield* s.check(code(each), m1)).toEqual(unrelated);
+    }),
+);
+
+// Plants: take the opening from the ticket as it stands; pass over the opening that is asked about; take the job's newest brief instead
+// of the one it had when it pushed.
+it.effect.prop(
+  "V3 a merge from before the line was opened again or reworded cannot meet it, and a late receipt shows its old result alone",
+  { rewords: flag, reads: flag },
+  ({ rewords, reads }) =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const { ticket, job } = yield* landed(s);
+      const old = code(ticket);
+      const evidence = s.evidence(old, m1);
+      const receipt = yield* s.meet(old, evidence, "receipt");
+      expect(receipt).toMatchObject({ _tag: "remaining" });
+      if (rewords)
+        yield* s.edit("reword", { _tag: "reword", ...old, version: 1, words: "other code" });
+      else yield* s.reopen("reopen", old);
+      if (reads) yield* s.take(job, yield* s.brief(ticket));
+      const now = code(ticket, 2);
+      const version = rewords ? 2 : 1;
+      const open = yield* s.brief(ticket);
+      expect(open.criteria[0]).toMatchObject({ state: "open", opening: 2, version });
+      const rows = yield* s.rows;
+      expect(yield* s.meet(old, evidence, "receipt")).toEqual(receipt);
+      for (const target of [old, now]) {
+        expect(yield* s.check(target, m1)).toEqual(changed);
+        for (const offered of [evidence, s.evidence(now, m1, version)])
+          expect(yield* s.meet(target, offered)).toMatchObject({ _tag: "rejected" });
+      }
+      expect(yield* s.rows).toEqual(rows);
+      expect(yield* s.brief(ticket)).toEqual(open);
+      // New work under the new opening counts.
+      if (!reads) yield* s.take(job, open);
+      yield* s.push(change + 1, c1, own(job));
+      yield* s.deliver(change + 1, c1, m2);
+      expect(yield* s.check(now, m2)).toEqual({
+        _tag: "checked",
+        evidence: s.evidence(now, m2, version),
+      });
+      // The old opening stays closed to it.
+      expect(yield* s.check(old, m2)).toEqual(changed);
+      expect(yield* s.meet(now, s.evidence(now, m2, version))).toMatchObject({ _tag: "remaining" });
+    }),
+  depth,
+);
+
+// Plant: take any landed merge as evidence.
+it.effect(
+  "V4 scenario: an unrelated merge, then the right one, meets the code line alone, and the missing screenshot keeps the ticket open",
+  () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const ticket = yield* s.file();
+      const other = yield* s.file();
+      const [job, stranger] = [yield* s.job(), yield* s.job()];
+      yield* s.take(job, yield* s.brief(ticket));
+      yield* s.take(stranger, yield* s.brief(other));
+      const before = yield* s.rows;
+      yield* s.push(change, c1, own(job));
+      yield* s.push(change + 1, c1, own(stranger));
+      yield* s.deliver(change + 1, c1, m2);
+      const target = code(ticket);
+      expect(yield* s.check(target, m2)).toEqual(unrelated);
+      expect(yield* s.meet(target, s.evidence(target, m2))).toMatchObject({ _tag: "rejected" });
+      expect(yield* s.check(target, m1)).toEqual(unverified);
+      yield* s.deliver(change, c1, m1);
+      // Landing alone changes no ticket.
+      expect(yield* s.rows).toEqual(before);
+      const evidence = s.evidence(target, m1);
+      expect(yield* s.check(target, m1)).toEqual({ _tag: "checked", evidence });
+      const screenshot = { id: 2, words: "screenshot", state: "open" };
+      expect(yield* s.meet(target, evidence)).toMatchObject({
+        _tag: "remaining",
+        remaining: { ticket, criteria: [screenshot] },
+      });
+      expect(yield* s.brief(ticket)).toMatchObject({
+        status: "triage",
+        criteria: [{ id: 1, state: "met", evidence: [evidence] }, screenshot],
+      });
+      const { status, criteria } = yield* s.brief(other);
+      expect([status, criteria.map(({ state }) => state)]).toEqual(["triage", ["open", "open"]]);
+    }),
+);
+
+// Plant: take any landed merge of the change, whichever commit is named.
+it.effect("V5 evidence a caller made up is refused at the write", () =>
+  Effect.gen(function* () {
+    const s = yield* scene;
+    const { ticket } = yield* landed(s);
+    const target = code(ticket);
+    const evidence = s.evidence(target, m1);
+    const rows = yield* s.rows;
+    for (const lie of [
+      { reference: m2 },
+      { reference: c1 },
+      { reference: m1.toUpperCase() },
+      { source: "local/other" },
+      { kind: "screenshot" },
+      { version: 2 },
+      { criterion: 2 },
+      { opening: 2 },
+      { project: "other" },
+    ])
+      expect(yield* s.meet(target, { ...evidence, ...lie }), JSON.stringify(lie)).toMatchObject({
+        _tag: "rejected",
+      });
+    expect(yield* s.rows).toEqual(rows);
+    expect(yield* s.meet(target, evidence)).toMatchObject({ _tag: "remaining" });
+  }),
+);
+
+// Plants: read a row that does not read as absence; say that the ticket is missing.
+it.effect(
+  "V6 rows that cannot be read are no answer, and a refusal does not tell a ticket from none",
+  () =>
+    Effect.gen(function* () {
+      for (const stream of ["os/deliveries", "os/branch-outcomes"]) {
+        const s = yield* scene;
+        const { ticket } = yield* landed(s);
+        yield* s.append(stream, "broken", stream === "os/deliveries" ? "landed" : "answered", {});
+        expect(yield* s.check(code(ticket), m1), stream).toEqual({ _tag: "unavailable" });
+        expect(yield* s.meet(code(ticket), s.evidence(code(ticket), m1))).toEqual({
+          _tag: "failed",
+          reason: "unavailable",
+        });
+      }
+      const s = yield* scene;
+      const { ticket } = yield* landed(s);
+      for (const missing of [code(99), { ...code(ticket), criterion: 9 }])
+        expect(yield* s.check(missing, m1)).toEqual(refused);
+      s.deny("read");
+      for (const each of [code(ticket), code(99)])
+        expect(yield* s.check(each, m1)).toEqual(refused);
+      s.clear();
+      expect(yield* s.check(code(ticket), m1)).toMatchObject({ _tag: "checked" });
+    }),
+);
+
+// Plants: look for the landed commit among the pushes; count a change with no push of a job.
+it.effect(
+  "V9 a commit pushed by hand onto the job's change counts once it lands, and in a change the job never published to it does not",
+  () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const ticket = yield* s.file();
+      const job = yield* s.job();
+      yield* s.take(job, yield* s.brief(ticket));
+      yield* s.push(change, c1, own(job));
+      const byHand = commitOf(0xc6);
+      yield* s.deliver(change, byHand, m1);
+      yield* s.deliver(change + 1, byHand, m2);
+      const evidence = s.evidence(code(ticket), m1);
+      expect(yield* s.check(code(ticket), m1)).toEqual({ _tag: "checked", evidence });
+      expect(evidence.source).toBe(repository);
+      expect(yield* s.check(code(ticket), m2)).toEqual(unrelated);
+    }),
+);
