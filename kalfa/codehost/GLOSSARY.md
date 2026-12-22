@@ -91,13 +91,18 @@ still in flight does not move it.
 _Avoid_: last seen, last update, heartbeat, last poll
 
 **Catch-up**:
-The listener's shared pass that reads every watch not already being read.
+The listener's shared pass that reads every watch not already being read and asks for redeliveries.
 _Avoid_: resync, sweep, poll cycle, refresh-all
 
 **Deadline**:
 When a watch that asked for an earlier check is read on its own: its last successful check plus its interval. It is
-saved, so it holds across a restart.
+saved, so it holds across a restart. A failed read leaves it as it is while it is still ahead. Once
+it has passed, the next try waits as long as the watch is already late, at most one interval.
 _Avoid_: timeout, expiry, TTL
+
+**Redelivery**:
+GitHub sending a failed webhook delivery again, under the same delivery id, because we asked.
+_Avoid_: retry, replay, resend
 
 **Fresh** (watch):
 A watch is fresh for an age when its last successful check is no older than that age. Work that needs the answer
