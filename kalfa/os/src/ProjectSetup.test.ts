@@ -226,6 +226,7 @@ it.effect.prop(
               yield* f.put(old);
               yield* f.set;
             }
+            const before = old && (yield* f.approval);
             const files: Files = {
               ...next,
               owner: first.owner,
@@ -245,7 +246,10 @@ it.effect.prop(
             const { rows } = yield* f.held;
             const seen = yield* Effect.result(f.get);
             if (Result.isFailure(seen)) {
-              expect(seen.failure.reason).toBe(lines.unfinished);
+              // Beside a finished setup, the line says which commit is the approved one.
+              expect(seen.failure.reason).toBe(
+                before ? lines.otherCopy(before.revision) : lines.unfinished,
+              );
               outcomes.add("refused");
             } else if (seen.success === undefined) {
               // Nobody would notice a setup that left nothing at all.
@@ -292,6 +296,7 @@ it("the words a person types and reads about a setup", () => {
     leftOut: lines.leftOut("/public/hall"),
     notNamed: lines.notNamed("/bin"),
     noPlace: lines.noPlace("/packs/a/b"),
+    otherCopy: lines.otherCopy("1f"),
   }).toEqual({
     usage: "Use: " + run,
     noComputer: "Set up the project computer first: kalfa project init HOST BIND PORT",
@@ -321,6 +326,9 @@ it("the words a person types and reads about a setup", () => {
       "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
     notSaved: "The project's setup could not be saved. Run it again: " + run,
     unfinished: "The project's setup is not finished. Run: " + run,
+    otherCopy:
+      "The project's files are not the approved ones: a new setup was cut, or somebody changed a copy. The approved commit is 1f. Run: " +
+      run,
     noPrograms:
       "This kalfa holds no programs for the start file. Use the one that was built with them.",
     notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",

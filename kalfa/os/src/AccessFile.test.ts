@@ -83,6 +83,21 @@ function faultsOf(rows: readonly Row[]) {
       /under \/public/u,
     ],
     "no list and no follows": [more(...room("x", "/public/x")), "x", /follows = true/u],
+    "a room without an id": [
+      more(...room("x", "/public/x"), ["x.f", "follows = true"]).filter(({ key }) => key !== "x.id"),
+      "x",
+      /needs an id/u,
+    ],
+    "a room without a path": [
+      more(...room("x", ""), ["x.f", "follows = true"]).filter(({ key }) => key !== "x.path"),
+      "x",
+      /room \d+: .*needs a path/u,
+    ],
+    "an id with a space": [
+      more(...room("a b", "/public/x"), ["x.f", "follows = true"]),
+      "x.id",
+      /no space, slash, backslash or quote/u,
+    ],
     "a missing list": [
       more(...room("x", "/public/x"), ["x.read", "read = []"], ["x.write", "write = []"]),
       "x",
@@ -96,12 +111,12 @@ function faultsOf(rows: readonly Row[]) {
     "follows = false": [
       more(...room("x", "/public/x"), ["x.f", "follows = false"]),
       "x.f",
-      /true/u,
+      /follows is true, or the row is left out/u,
     ],
     "a misspelled follows": [
       more(...room("x", "/public/x"), ["x.f", "folows = true"]),
       "x.f",
-      /no other keys/u,
+      /no such key/u,
     ],
     "a control on a room that follows": [
       more(
@@ -122,7 +137,17 @@ function faultsOf(rows: readonly Row[]) {
       "x.kill",
       /role is not in the file/u,
     ],
-    "a misspelled everyone": [more(...both('{ everyon = "deny" }')), "x.kill", /no other keys/u],
+    "a misspelled everyone": [more(...both('{ everyon = "deny" }')), "x.kill", /everyone = "allow"/u],
+    "a control with a rule nobody knows": [
+      more(...both('{ everyone = "no" }')),
+      "x.kill",
+      /everyone = "allow" or "deny"/u,
+    ],
+    "a control with a name of no kind": [
+      more(...both('{ allow = ["b"] }')),
+      "x.kill",
+      /human:<id>/u,
+    ],
     "a misspelled table": [
       after("repository", { key: "x", text: "room = []" }),
       "x",
@@ -163,7 +188,7 @@ function faultsOf(rows: readonly Row[]) {
   cases["no roles"] = [rows.filter(({ key }) => !key.startsWith("role")), "access", /every key/u];
   cases["no rooms"] = [rows.filter(({ key }) => !key.startsWith("room")), "access", /every key/u];
   if (listed) {
-    cases["a misspelled use"] = [own("use", "uses = []"), listed + ".use", /no other keys/u];
+    cases["a misspelled use"] = [own("use", "uses = []"), listed + ".use", /no such key/u];
     cases["a role that is not there"] = [
       own("read", 'read = ["role:none"]'),
       listed + ".read",
@@ -178,8 +203,22 @@ function faultsOf(rows: readonly Row[]) {
   return cases;
 }
 
+/** The path of the room whose rows hold this one, as the file writes it. */
+function roomAt(rows: readonly Row[], key: string) {
+  const from = rows.slice(
+    0,
+    rows.findIndex((row) => row.key === key) + 1,
+  );
+  const start = from.findLastIndex(({ text }) => text.startsWith("["));
+  if (rows[start]?.text !== "[[access.rooms]]") return undefined;
+  const rest = rows.slice(start + 1);
+  const end = rest.findIndex(({ text }) => text.startsWith("["));
+  const row = rest.slice(0, end < 0 ? undefined : end).find(({ text }) => text.startsWith("path"));
+  return row && /"(.*)"/u.exec(row.text)?.[1];
+}
+
 it.effect.prop(
-  "F1 property: a drawn file reads whole, and each class of bad row is refused at its own line",
+  "F1 property: a drawn file reads whole, and each class of bad row is refused at its own line, by its room's path",
   { world: worlds },
   ({ world }) =>
     Effect.gen(function* () {
@@ -192,7 +231,7 @@ it.effect.prop(
       expect(good.rooms.map(({ id }) => id)).toEqual(plan.rooms.map(({ id }) => id));
       expect(good.repository).toBe(repository);
       const cases = Object.entries(faultsOf(rows));
-      expect(cases).toHaveLength(29);
+      expect(cases).toHaveLength(34);
       for (const [label, [changed, key, why]] of cases) {
         const answer = yield* read(textOf(changed));
         expect(Result.isFailure(answer), label).toBe(true);
@@ -201,6 +240,8 @@ it.effect.prop(
         const text = "message" in answer.failure ? answer.failure.message : "";
         expect(text, label).toContain(`kalfa.toml, line ${lineOf(changed, key)}: `);
         expect(text, label).toMatch(why);
+        const path = roomAt(changed, key);
+        if (path) expect(text, label).toContain(` ${path}: `);
       }
     }),
   depth,

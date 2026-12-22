@@ -187,6 +187,13 @@ it.effect.prop(
       );
       yield* f.fact("room:stray", "owner", f.them, "First");
       yield* refused("another person's room", other, "x", ["/public/stray", "another person"]);
+      yield* f.fact("role:theirs", "owner", f.them, "First");
+      const role = other.concat(
+        { key: "z", text: "[[access.roles]]" },
+        { key: "z.id", text: 'id = "theirs"' },
+        { key: "z.members", text: "members = []" },
+      );
+      yield* refused("another person's role", role, "z", ["role belongs to another person"]);
     }),
   depth,
 );
@@ -270,6 +277,7 @@ it.effect.prop(
       yield* f.fact("room:r-0", "writer", f.them);
       yield* f.fact("room:r-0", "owner", f.me, "First");
       yield* f.add("users", "mine", "mine", "own");
+      yield* f.add("mine", "deeper", "deeper", "own");
       const private_ = yield* f.held;
       let plan = planOf({
         ...world,
@@ -310,6 +318,7 @@ it.effect.prop(
           plan = good(plan, step);
           const text = textOf(rowsOf(plan, f.people));
           const applied = yield* f.apply(text, { n: ++n });
+          expect(applied.others).toBe(2);
           expect(applied.revision).toBe(approve(text, n).revision);
           const after = yield* f.held;
           yield* f.apply(text, { n });
@@ -480,6 +489,9 @@ it.effect.prop(
           false,
         ]);
       expect((yield* f.apply(textOf(rowsOf(empty, f.people)), { n: 2 })).changed).toEqual([]);
+      const later = { ...f.people, helper: "later" };
+      const third = yield* f.apply(textOf(rowsOf(plan, later)), { n: 3 });
+      expect(third.waiting).toEqual(expect.arrayContaining(["human:ghost", "agent:later"]));
     }),
   depth,
 );

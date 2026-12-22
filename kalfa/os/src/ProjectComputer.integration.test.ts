@@ -268,7 +268,7 @@ it("L9 a missing ci.jobs stops serve before anything starts, and every other ref
   await served.stop();
   // A copy that is not the one the setup saved.
   await writeFile(join(home, ".kalfa-mini", ".kalfa", "start.fab"), start("late"), { mode: 0o600 });
-  await refused(serve, lines.unfinished);
+  await refused(serve, lines.otherCopy(commit));
   const empty = join(temp, "empty");
   await mkdir(empty, { mode: 0o700 });
   expect(await run(empty, ...words, commit, "a".repeat(64)).all(1)).toEqual([
@@ -341,7 +341,7 @@ it("M1 the installed kalfa applies the approved file before it starts anything, 
   // A copy that somebody swapped by hand.
   const copy = join(home, ".kalfa-mini", ".kalfa", "kalfa.toml");
   await writeFile(copy, file + "#", { mode: 0o600 });
-  await refused(serve, lines.unfinished);
+  await refused(serve, lines.otherCopy(commit));
   // A row that only the saved project can judge stops the open, and the last good file still opens it.
   await give(home, { "start.fab": start("two"), "kalfa.toml": settings("sample/one", jobs, hall) });
   printed(home, ...configure(home, "d".repeat(40)));

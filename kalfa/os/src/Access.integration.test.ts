@@ -266,6 +266,21 @@ it.effect.prop(
             );
           }
         }
+        // No row of the members' own stream comes from here, whoever stamps it.
+        const members = Stream.runCollect(ledger.read(Identity.STREAM, Revision.make(0)));
+        const joined = yield* members;
+        const row = { type: "other", body: {} };
+        for (const [through, entry] of [
+          [agentLedger, { ...row, metadata: { tree } }],
+          [ledger, yield* stamped([f.guest], row)],
+          [ledger, yield* stamped([f.host], row)],
+        ] as const) {
+          const answer = yield* Effect.result(
+            through.append(Identity.STREAM, EntryId.make(crypto.randomUUID()), entry),
+          );
+          expect(Result.isFailure(answer) && answer.failure._tag).toBe("AdmissionRefused");
+        }
+        expect(yield* members).toEqual(joined);
       }).pipe(Effect.scoped);
       expect(yield* f.held).toEqual(before);
       // A host opened by an agent, or by two, has no installer: even the installer's own row is refused there.
@@ -342,11 +357,15 @@ it.effect.prop(
       const same = yield* f.set(texts[0]! + "# more\n", 1);
       yield* refused(back);
       yield* opens(same, 4);
+      // The same bytes under another commit are one as well.
+      const again = yield* f.set(texts[0]! + "# more\n", 2);
+      yield* refused(same);
+      yield* opens(again, 5);
       const other = yield* lab({ ...drawn, id: drawn.id + 1 });
       const theirs = yield* other.set(texts[0]!, 1);
       yield* refused(theirs);
       // SAFETY: a copy is what a caller past the types would hand in. The host must tell it from the real one.
-      yield* refused({ ...same } as Applied);
+      yield* refused({ ...again } as Applied);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },
 );
