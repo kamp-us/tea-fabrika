@@ -7,6 +7,7 @@ import { Effect, Result, Schema } from "effect";
 import { Command } from "effect/cli";
 
 import { type Fabsh, SendDoor } from "./index.ts";
+import { bin } from "./InspectHost.ts";
 import { build, native, script, source, version } from "./Pack.test-support.ts";
 import { id, lab, read } from "./Send.test-support.ts";
 
@@ -141,6 +142,8 @@ export const setup = Effect.fnUntraced(function* (
     job: ProgramSelection,
     note: Schema.String,
   });
+  for (const change of bin.changes) yield* f.change(change);
+  for (const [path, declared] of bin.direct) direct.set(path, declared);
   const options: Fabsh = {
     packs: new Map([["sample", pack]]),
     direct,
