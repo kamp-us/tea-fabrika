@@ -1775,13 +1775,20 @@ it.effect.prop(
       yield* TestClock.adjust("11 seconds");
       expect(yield* tab.latest).toContain("Unread posts above");
       expect(yield* check).toMatchObject({ unread: 3 });
-      yield* tab.send(key("up"), key("up"));
-      expect(yield* tab.latest).not.toContain("Unread posts above");
+      // Here the chosen post is cut off and an unread one above it was never shown.
+      yield* tab.send(key("up"));
+      const cut = yield* tab.latest;
+      expect(cut).toContain("middle");
+      for (const words of ["Unread posts above", "tail", first]) expect(cut).not.toContain(words);
+      yield* tab.send(mark);
+      expect(yield* tab.see("Unread posts above")).not.toContain("This post has more below");
+      yield* tab.send(key("up"));
       yield* tab.see(first);
       yield* tab.send(key("down"));
       const beginning = yield* tab.see("middle");
       expect(beginning).not.toContain("tail");
       yield* tab.send(mark);
+      expect(yield* tab.see("This post has more below")).not.toContain("Unread posts above");
       yield* TestClock.adjust("100 millis");
       expect(yield* check).toMatchObject({ unread: 3 });
       for (let i = 0; i < 10 && !(yield* tab.latest).includes("tail"); i++)
