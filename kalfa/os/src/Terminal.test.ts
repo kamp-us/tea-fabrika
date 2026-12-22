@@ -9,6 +9,7 @@ import { projectHost } from "./Gateway.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
+import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
@@ -27,6 +28,7 @@ const screen = Effect.fnUntraced(function* (
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
   interactive = true,
+  pause: (bytes: string) => Effect.Effect<void> = () => Effect.void,
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -44,6 +46,7 @@ const screen = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
+        yield* pause(frame);
       }),
   });
   const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates))).pipe(
@@ -828,6 +831,147 @@ it.effect.prop(
       ]);
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const readers = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0], short = false) {
+  const f = yield* lab(draw);
+  const author = yield* f.install([f.host]);
+  const { client } = projectPosts(
+    author.runner,
+    f.computer,
+    { _tag: "project", project: f.project, root: f.root },
+    [f.host],
+    f.postContent,
+  );
+  const pin = yield* author.run(client.open("/public"));
+  const reader = short
+    ? yield* f.install(
+        [f.guest],
+        wrap(f.ledger, (tx) => ({
+          ...tx,
+          read: (name, after, options) =>
+            name === "os/rooms/public"
+              ? tx.read(name, after, { limit: 1 })
+              : tx.read(name, after, options),
+        })),
+      )
+    : f;
+  const shell = reader.p.fabsh({});
+  const prompt = yield* reader.run(shell.prompt("/public"));
+  const view = yield* reader.run(prompt.display);
+  const leave = reader.run(
+    Effect.gen(function* () {
+      const { state } = yield* view.membership(view.pin);
+      expect(state._tag).toBe("joined");
+      yield* view.change({
+        _tag: "leave",
+        read: view.pin,
+        expected: state.revision,
+        local: delivery("leave"),
+        sentAt: draw.id,
+      });
+      expect((yield* view.membership(view.pin)).state._tag).toBe("away");
+    }),
+  );
+  return {
+    reader,
+    shell,
+    prompt,
+    view,
+    leave,
+    post: (text: string) => author.run(client.submit(pin, delivery(text), text)),
+    remove: (text: string) =>
+      author.run(client.remove(pin.room, { issuer: f.root, local: delivery(text) })),
+  };
+});
+
+it.effect.prop(
+  "R7 a slow display rechecks the join between peer posts on one page",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { reader, shell, post, leave } = yield* readers(draw);
+      const release = yield* Deferred.make<void>();
+      const first = "first" + draw.word;
+      const withheld = "withheld" + draw.id;
+      const tab = yield* screen(reader, shell, "/public", true, (bytes) =>
+        bytes.includes(first) ? Deferred.await(release) : Effect.void,
+      );
+      yield* joinRoom(tab);
+      yield* post(first);
+      yield* post(withheld);
+      yield* tab.wake();
+      yield* tab.see(first);
+      yield* leave;
+      yield* Deferred.succeed(release, undefined);
+      yield* tab.send(type("resume"));
+      yield* tab.see("> resume");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(tab.log.join("")).not.toContain(withheld);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R7 EOF drops buffered peer posts when a later page loses the join",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { reader, prompt, view, post, leave } = yield* readers(draw, true);
+      let left = false;
+      const display = Effect.succeed({
+        ...view,
+        page: (pull: Parameters<typeof view.page>[0]) =>
+          view.page(pull).pipe(
+            Effect.tap((part) => {
+              if (pull._tag !== "updates" || part.through === part.head) return Effect.void;
+              left = true;
+              return leave;
+            }),
+          ),
+      });
+      const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+      yield* joinRoom(tab);
+      const text = "buffered" + draw.word;
+      yield* post(text + "A");
+      yield* post(text + "B");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(left).toBe(true);
+      expect(tab.log.join("")).not.toContain(text);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R3 look-back applies a removal beyond a held short page without losing the held post",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { reader, shell, post, remove } = yield* readers(draw, true);
+      const removed = "gone" + draw.id;
+      const held = "held" + draw.word;
+      yield* post(removed);
+      const tab = yield* screen(reader, shell);
+      yield* tab.see(removed);
+      yield* joinRoom(tab);
+      yield* tab.send(key("pageup"));
+      expect(yield* tab.see("Joined for updates")).toContain(removed);
+      yield* post(held);
+      yield* remove(removed);
+      yield* TestClock.adjust("11 seconds");
+      yield* tab.resize(96);
+      const frame = yield* tab.see("Joined for updates");
+      expect(frame).not.toContain(removed);
+      expect(frame).not.toContain(held);
+      yield* tab.send(key("escape"));
+      yield* tab.see(held);
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(tab.log.filter((line) => line.includes(held))).toHaveLength(1);
     }).pipe(Effect.scoped),
   depth,
 );

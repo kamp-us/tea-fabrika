@@ -688,3 +688,28 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "R2 clipped pins with a shared suffix remain distinct when pending and looking back",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const frames = [];
+      for (const middle of ["testing", "production"]) {
+        const destination = "same".repeat(10) + middle + name + "1234567890123456".repeat(3);
+        const tab = yield* open(undefined, { label: "same", destination });
+        yield* tab.send(type("ready"));
+        const normal = cells(yield* tab.until("ready"), small.columns).line;
+        yield* tab.show({ ...room, id: "id", reader: "a", _tag: "pending" });
+        const pending = cells(yield* tab.until("pending"), small.columns).line;
+        yield* tab.send(back);
+        const history = strip(yield* tab.next);
+        frames.push({ normal, pending, history });
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+      }
+      for (const view of ["normal", "pending", "history"] as const)
+        expect(frames[0]![view]).not.toBe(frames[1]![view]);
+    }).pipe(Effect.scoped),
+  depth,
+);
