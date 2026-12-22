@@ -401,7 +401,12 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await transfer(b, mini, "remove");
     await projectHost.ask("apply remove.json", "revoked");
     await right.ask("send r49 refused", "refused");
-    await projectHost.ask("forward b r49", "absent");
+    // Leaving at once, before the receiver's own sync, must not forget that refusal.
+    await right.ask("offline", "offline");
+    await right.ask("send r50 refused", "refused");
+    await right.ask("online", "online");
+    await right.ask("send r50 refused", "refused");
+    for (const id of ["r49", "r50"]) await projectHost.ask("forward b " + id, "absent");
     await right.close();
     expect(names()).toEqual(["local", "remote", "newer", "away", "held", "back", "quiet"]);
     await projectHost.stop();
