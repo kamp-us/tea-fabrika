@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 
@@ -47,8 +48,9 @@ import {
   submit,
 } from "./MiniMember.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
-import { attachPersonal } from "./Personal.ts";
+import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
+import { up as connect } from "./ProjectConnection.ts";
 import {
   access,
   type ConnectionFailed,
@@ -60,6 +62,7 @@ import {
 import * as words from "./ProjectLines.ts";
 import { configure, configured, type ProjectPlace } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
+import { runRoom } from "./RoomCommand.ts";
 import { type Line, prompts } from "./RoomPrompt.ts";
 import { listen } from "./RoomSocket.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
@@ -424,6 +427,9 @@ const configureProject = Effect.gen(function* () {
   return yield* configure(homedir(), folder, ledger).pipe(Effect.provide(NodeServices.layer));
 });
 export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
+  if (args[0] === "up" && !existsSync(folder) && existsSync(localHome()))
+    return connect(args.slice(1));
+  if (args[0] === "program" && args[1] === "fabsh") return runRoom(args.slice(1), folder);
   process.umask(0o077);
   const program = Effect.gen(function* () {
     const line = args.join(" ");
