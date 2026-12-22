@@ -10,7 +10,7 @@ import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import { GitHub } from "@kalfa/github";
 import { child, EntryId, EntryName, type Ledger, Revision } from "@kalfa/ledger";
-import { Pack, PackRefused, SendDoor } from "@kalfa/os";
+import { Pack, PackRefused, SendDoor, SendFailed } from "@kalfa/os";
 import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -111,6 +111,7 @@ export type Reply =
   | { readonly _tag: "answer"; readonly answer: Schema.Json; readonly hash: string }
   | { readonly _tag: "none"; readonly reason: listener.Reason };
 
+const isTooLarge = (cause: unknown) => Schema.is(SendFailed)(cause) && cause.reason === "too-large";
 const none = (reason: listener.Reason): Reply => ({ _tag: "none", reason });
 
 const reasonOf = Match.typeTags<Errors.ReadError, listener.Reason>()({
@@ -454,6 +455,8 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     const work = Effect.fnUntraced(function* (asked: Asked) {
       const message = messageOf(asked, yield* reply(asked.request, values));
       yield* offer(asked, message).pipe(
+        // The project may hold less than `listener.answer-bytes` lets through. Offered again, it would be refused again.
+        Effect.catchIf(isTooLarge, () => offer(asked, messageOf(asked, none("tooMany")))),
         Effect.tap((done) => (done ? Effect.void : Effect.logWarning("A listener's answer waits"))),
         Effect.catchCause((cause) =>
           Effect.logWarning("A listener's answer was not taken", cause).pipe(Effect.as(false)),

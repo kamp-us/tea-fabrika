@@ -93,10 +93,7 @@ const refuse = (
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
-): Reply =>
-  cause.reason === "unavailable"
-    ? { _tag: "pending" }
-    : refuse(cause.reason, range, "explanation" in cause ? cause.explanation : undefined);
+): Reply => (cause.reason === "unavailable" ? { _tag: "pending" } : refuse(cause.reason, range));
 const encode = Effect.fnUntraced(function* (
   schema: Schema.Codec<unknown, unknown>,
   value: unknown,

@@ -251,7 +251,13 @@ export const projectHost = Effect.fnUntraced(function* (
           )
             continue;
           const result = yield* Effect.result(forward(item.call));
-          if (Result.isSuccess(result) && result.success._tag === "pending") calls.push(item.call);
+          if (Result.isSuccess(result)) {
+            const decision = result.success;
+            if (decision._tag === "pending") calls.push(item.call);
+            // The forward saved nothing for a refusal, so the project keeps the answer to its own call here.
+            else
+              yield* (yield* stampedMail(item.call)).put("answers", { call: item.call, decision });
+          }
           if (Result.isFailure(result) && result.failure.reason === "unavailable")
             return yield* result.failure;
         }

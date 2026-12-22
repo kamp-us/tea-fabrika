@@ -133,6 +133,8 @@ export interface ProjectHost {
   readonly bindShares?: Effect.Success<ReturnType<typeof projectHost>>["bindShares"];
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
+  /** The most bytes one message may hold as saved. */
+  readonly messageBytes?: number;
 }
 /** The host an installer is given: with the id the project itself sends as. */
 export interface RootedHost extends ProjectHost {
@@ -297,6 +299,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ledger,
         bind,
         publish: publisher(runner, computer),
+        messageBytes: limited.messageBytes,
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
           : {}),

@@ -122,7 +122,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
-  const services = Effect.fnUntraced(function* ({ ledger, bind }: ProjectHost) {
+  const services = Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
     const scope = yield* Effect.scope;
     const builds = yield* Local.Builds;
     const context = yield* Layer.build(
@@ -248,16 +248,22 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         yield* ledger.append(choices, entry, { type: "selected", body: choice });
       }
       self.saved = true;
+      const messageOf = (outcome: (typeof ResultRecord.Type)["outcome"]) =>
+        token.tool === "ci.observe"
+          ? { _tag: "@observed", data: Tool.succeed(token, outcome) }
+          : ci.observed.success.isAnyOf(["canceled", "failed", "passed"])(outcome)
+            ? { _tag: "@checked", data: Tool.succeed(token, outcome) }
+            : undefined;
       const send = Effect.fnUntraced(function* (record: typeof ResultRecord.Type) {
         if (!Equal.equals(record, { ...record, ...choice }))
           return Wait.Disagrees({ record: "result" });
-        const { outcome } = record;
+        const whole = messageOf(record.outcome);
+        // A result saved under a higher limit keeps its failed jobs and loses their logs.
+        const large = messageBytes !== undefined && size(whole) > messageBytes;
         const message =
-          token.tool === "ci.observe"
-            ? { _tag: "@observed", data: Tool.succeed(token, outcome) }
-            : ci.observed.success.isAnyOf(["canceled", "failed", "passed"])(outcome)
-              ? { _tag: "@checked", data: Tool.succeed(token, outcome) }
-              : undefined;
+          large && ci.observed.success.guards.failed(record.outcome)
+            ? messageOf({ ...record.outcome, why: record.outcome.why.split("\n\n")[0]! })
+            : whole;
         if (!message) return Wait.Disagrees({ record: "result" });
         const data = yield* Schema.decodeUnknownEffect(Schema.Json)(message);
         yield* ledger.append(results, entry, { type: "result", body: record });
@@ -335,7 +341,9 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         const record = { ...choice, build, ...(held?.actual ? { actual: held.actual } : {}) };
         // The `ci` program's own rows must fit the Ledger, and one of them holds the why twice. A
         // script that forwards the answer saves a bigger row, which this does not cover.
-        const room = Math.floor(defaults.limits.bytes / 3) - size(record);
+        const row = Math.floor(defaults.limits.bytes / 3) - size(record);
+        const empty = messageOf({ _tag: "failed", why: "" });
+        const room = Math.min(row, (messageBytes ?? row) - size(empty));
         const judged = judge({
           build: current,
           evidence,
