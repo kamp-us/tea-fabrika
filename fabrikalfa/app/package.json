@@ -7,6 +7,7 @@
   "exports": {
     "./changes": "./src/Changes.ts",
     "./ci": "./src/CI.ts",
+    "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts"
   },
   "scripts": {

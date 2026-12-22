@@ -111,12 +111,50 @@ export const mounted = Effect.fnUntraced(function* (
   return { caller, alternate };
 }, Effect.scoped);
 
+/** What one process shows and the events it published, read from its own journal, and a wait for the first `count` events. */
+export const publicationsOf = (
+  ledger: Ledger["Service"],
+  program: Program.Any,
+  version: string,
+) => {
+  const view = (target: typeof Target.Type) =>
+    ledger
+      .transaction((tx) => ({
+        view: ProcessLedger.publications(tx, { ...target, program, version }),
+      }))
+      .pipe(
+        Effect.flatMap(({ view }) => view),
+        Effect.map(Option.getOrUndefined),
+      );
+  const events = (target: typeof Target.Type) =>
+    Effect.map(view(target), (seen) => seen?.events ?? []);
+  // Wait on the actual journal head. Reprojecting an unchanged journal
+  // repeatedly can use the time the recipient needs to publish its answer.
+  const published = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
+    const process = yield* read(ledger, ProcessLedger.streamOf(target.name));
+    const started = process
+      .map((row) => row.body)
+      .filter(Schema.is(ProcessLedger.Started))
+      .find((row) => row.id === target.id);
+    if (!started) return yield* Effect.die("missing process journal");
+    const stream = "journal/" + started.journal;
+    for (;;) {
+      const revision = yield* ledger.transaction((tx) => tx.head(stream).revision);
+      const rows = yield* events(target);
+      if (rows.length >= count) return rows;
+      yield* ledger.wait(stream, revision);
+    }
+  });
+  return { view, events, published };
+};
+
 export const prepare = Effect.fnUntraced(function* (
   file: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   initial: boolean,
   poll: Duration.Duration,
   optional = false,
+  why = 8192,
 ) {
   const { caller, alternate } = yield* mounted(file, pack, initial);
   const senders = [caller] as const;
@@ -132,13 +170,17 @@ export const prepare = Effect.fnUntraced(function* (
   const selected = yield* Effect.scoped(
     Effect.gen(function* () {
       const db = Sqlite.fromNodeSqlite(yield* database(file));
-      return yield* installCI(pack, repository, settings, poll).pipe(
+      return yield* installCI(pack, repository, settings, poll, why).pipe(
         Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))),
       );
     }),
   );
   const { program, version } = selected;
-  const open = Effect.fnUntraced(function* (different = false, hold = false) {
+  const open = Effect.fnUntraced(function* (
+    different = false,
+    hold = false,
+    wrap: (host: Node.ProjectHost) => Node.ProjectHost = (host) => host,
+  ) {
     let trusted: Node.ProjectHost | undefined;
     const runner = yield* Node.openWith(
       {
@@ -152,17 +194,19 @@ export const prepare = Effect.fnUntraced(function* (
         trusted = host;
         return Effect.gen(function* () {
           const services = yield* selected.services(
-            hold
-              ? {
-                  ...host,
-                  bind: (...args) =>
-                    host
-                      .bind(...args)
-                      .pipe(
-                        Effect.map((original) => ({ ...original, answer: () => Effect.never })),
-                      ),
-                }
-              : host,
+            wrap(
+              hold
+                ? {
+                    ...host,
+                    bind: (...args) =>
+                      host
+                        .bind(...args)
+                        .pipe(
+                          Effect.map((original) => ({ ...original, answer: () => Effect.never })),
+                        ),
+                  }
+                : host,
+            ),
           );
           const agents = yield* Effect.serviceOption(Agents);
           return Option.isSome(agents) ? Context.add(services, Agents, agents.value) : services;
@@ -172,32 +216,7 @@ export const prepare = Effect.fnUntraced(function* (
     if (!trusted) return yield* Effect.die("installer missing");
     const ledger = trusted.ledger;
     const prompt = runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt("/public");
-    const events = (target: typeof Target.Type) =>
-      ledger
-        .transaction((tx) => ({
-          events: ProcessLedger.publications(tx, { ...target, program, version }),
-        }))
-        .pipe(
-          Effect.flatMap(({ events }) => events),
-          Effect.map((view) => Option.getOrUndefined(view)?.events ?? []),
-        );
-    // Wait on the actual journal head. Reprojecting an unchanged journal
-    // repeatedly can use the time the recipient needs to publish its answer.
-    const published = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
-      const process = yield* read(ledger, ProcessLedger.streamOf(target.name));
-      const started = process
-        .map((row) => row.body)
-        .filter(Schema.is(ProcessLedger.Started))
-        .find((row) => row.id === target.id);
-      if (!started) return yield* Effect.die("missing process journal");
-      const stream = "journal/" + started.journal;
-      for (;;) {
-        const revision = yield* ledger.transaction((tx) => tx.head(stream).revision);
-        const rows = yield* events(target);
-        if (rows.length >= count) return rows;
-        yield* ledger.wait(stream, revision);
-      }
-    });
+    const { events, published } = publicationsOf(ledger, program, version);
     const at = (stream: string) => (count: number) =>
       ledger.wait(stream, Revision.make(count - 1)).pipe(Effect.andThen(read(ledger, stream)));
     return {

@@ -1,6 +1,8 @@
 import { Context, Effect, type Schema, type Tracer } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
+import type { LocalDecision, Starting } from "./facts.ts";
+import type { Remaining } from "./localRestart.ts";
 import type { Defect, Id, Pid } from "./schemas.ts";
 
 /** The registration behind the current life, shared by a deferred use and its retries. */
@@ -36,6 +38,15 @@ export const InTool = Context.Reference<boolean>("@kalfa/program/InTool", {
  * told nothing: its name and its key are its program's, and nobody listens.
  */
 export interface Hooks {
+  readonly local?: {
+    readonly start: Starting;
+    readonly version: string;
+    readonly remaining: Remaining | undefined;
+    readonly waits: readonly number[];
+    readonly established: () => boolean;
+    readonly save: (pid: Pid, reason: Defect, decision: LocalDecision) => Effect.Effect<void>;
+    readonly resume: (pending: Extract<LocalDecision, { _tag: "restart" }>) => Effect.Effect<void>;
+  };
   readonly name: string;
   /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
   readonly journal: string;

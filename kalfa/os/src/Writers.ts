@@ -39,6 +39,7 @@ export const writer = (
     !inbox &&
     stream !== "os/code" &&
     stream !== "os/sends" &&
+    stream !== "os/files" &&
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&

@@ -65,7 +65,7 @@ export class HostEnded extends Schema.TaggedClass<HostEnded, { readonly brand: u
 ) {}
 
 /**
- * The host says a build was canceled at `at`.
+ * The host says a build was canceled at `at`, and by which host account when it can confirm one. A host that cannot say leaves `account` out.
  *
  * @category models
  */
@@ -75,6 +75,7 @@ export class HostCanceled extends Schema.TaggedClass<
 >()("HostCanceled", {
   build: BuildId,
   at: Schema.DateTimeUtc,
+  account: Schema.optionalKey(Schema.NonEmptyString),
 }) {}
 
 /**

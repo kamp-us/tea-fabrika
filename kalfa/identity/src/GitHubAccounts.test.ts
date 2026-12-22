@@ -1,6 +1,6 @@
 // G1 to G7, G9 and G11: the GitHub site, `@kalfa/identity/github`, over a scripted GitHub on `@kalfa/github/test`'s fake. G1 and G2 run the laws every
-// `Accounts` adapter passes and the link laws on it; G3 to G6 and G11 run the classes (a) to (o) of the plans in every run, each under a drawn client id (p);
-// G7 reads the one route it declares. Nothing calls the real GitHub, and the flow's polls go out on a clock that skips ahead, so no law waits in real time.
+// `Accounts` adapter passes and the link laws on it; G3 to G6 and G11 run the classes (a) to (o) and (q) of the plans in every run, each under a
+// drawn client id (p); G7 reads the one route it declares. Nothing calls the real GitHub, and the flow's polls go out on a clock that skips ahead, so no law waits in real time.
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate, Redacted, Schema, Stream } from "effect";
 
@@ -214,24 +214,27 @@ const refusing = (drawn: Drawn) => [
   })),
 ];
 
-/** GitHub's free text in an OAuth error: none, or a description that holds the drawn access token and client id, which must go nowhere. */
-const descriptionsOf = (drawn: Drawn): ReadonlyArray<{ readonly error_description?: string }> => [
-  {},
-  { error_description: `token ${drawn.access} for client ${drawn.clientId} is not allowed` },
+/** GitHub's own words, which hold the drawn access token and client id and must go nowhere. */
+const secretWords = (drawn: Drawn): string =>
+  `token ${drawn.access} for client ${drawn.clientId} is not allowed`;
+
+/** An OAuth error of GitHub's with no description, and with one that holds secrets, each with what a case's name says of it. */
+const describedOf = (
+  drawn: Drawn,
+  error: string,
+): ReadonlyArray<{ readonly note: string; readonly body: Schema.Json }> => [
+  { note: "", body: { error } },
+  { note: ", with a description", body: { error, error_description: secretWords(drawn) } },
 ];
 
-/**
- * A case where GitHub says no to our app itself: the reason it must end with, whether a show came first, the word its span must hold, and whether GitHub's
- * own text in the answer holds a secret.
- */
+/** A case where GitHub says no to our app itself: the reason it must end with, whether a show came first, and the word its span must hold. */
 interface Refusal extends Case {
   readonly reason: "switchedOff" | "unknownApp" | "unexpected";
   readonly shown: boolean;
   readonly word: string;
-  readonly secretInGitHubText: boolean;
 }
 
-/** (k), (k2), (l), (m) and (o): GitHub says no to our app itself, or answers in a way the adapter does not read. */
+/** (k), (k2), (l), (m), (o) and (q): GitHub says no to our app itself, or answers in a way the adapter does not read. */
 const appRefusing = (drawn: Drawn): ReadonlyArray<Refusal> => [
   ...(
     [
@@ -240,14 +243,13 @@ const appRefusing = (drawn: Drawn): ReadonlyArray<Refusal> => [
     ] as const
   ).flatMap(([error, reason]) =>
     [200, 400].flatMap((status) =>
-      descriptionsOf(drawn).map((description) => ({
-        cls: `(k) ${error} at ${status} on the code request${description.error_description === undefined ? "" : ", with a description"}`,
+      describedOf(drawn, error).map(({ note, body }) => ({
+        cls: `(k) ${error} at ${status} on the code request${note}`,
         reason,
         shown: false,
         word: error,
-        secretInGitHubText: description.error_description !== undefined,
         plan: {
-          code: said({ error, ...description }, status),
+          code: said(body, status),
           polls: [],
           user: userAnswer(drawn.id),
         },
@@ -260,18 +262,19 @@ const appRefusing = (drawn: Drawn): ReadonlyArray<Refusal> => [
       ["unsupported_grant_type", "unexpected"],
       ["incorrect_device_code", "unexpected"],
     ] as const
-  ).map(([error, reason]) => ({
-    cls: `(k2) ${error} on a poll after ${drawn.pendings} pending`,
-    reason,
-    shown: true,
-    word: error,
-    secretInGitHubText: false,
-    plan: {
-      code: codeOf(drawn),
-      polls: [...pendingOf(drawn), said({ error })],
-      user: userAnswer(drawn.id),
-    },
-  })),
+  ).flatMap(([error, reason]) =>
+    describedOf(drawn, error).map(({ note, body }) => ({
+      cls: `(k2) ${error} on a poll after ${drawn.pendings} pending${note}`,
+      reason,
+      shown: true,
+      word: error,
+      plan: {
+        code: codeOf(drawn),
+        polls: [...pendingOf(drawn), said(body)],
+        user: userAnswer(drawn.id),
+      },
+    })),
+  ),
   ...(
     [
       [401, "Bad credentials"],
@@ -283,11 +286,11 @@ const appRefusing = (drawn: Drawn): ReadonlyArray<Refusal> => [
     reason: "unexpected" as const,
     shown: true,
     word: "ClientError",
-    secretInGitHubText: false,
     plan: {
       code: codeOf(drawn),
       polls: [lasting(drawn.access)],
-      user: said({ message }, status),
+      // GitHub's words quote the token: this failure comes after the flow has given it.
+      user: said({ message: `${message}: ${drawn.access}` }, status),
       accessToken: drawn.access,
     },
   })),
@@ -296,7 +299,6 @@ const appRefusing = (drawn: Drawn): ReadonlyArray<Refusal> => [
     reason: "unexpected" as const,
     shown: true,
     word: "Undecodable",
-    secretInGitHubText: false,
     plan: {
       code: codeOf(drawn),
       polls: [lasting(drawn.access)],
@@ -306,21 +308,41 @@ const appRefusing = (drawn: Drawn): ReadonlyArray<Refusal> => [
   })),
   // A code that holds the token is never a plain word, however the draw shrinks: a token of lowercase letters alone would be one.
   ...[
-    { error: `Bearer ${drawn.access}`, note: "one that holds the access token", secret: true },
+    { error: `Bearer ${drawn.access}`, note: "one that holds the access token" },
     {
       error: `bad_code for ${drawn.access}`,
       note: "one that starts with a plain word and then holds the access token",
-      secret: true,
     },
-    { error: "Bad Code", note: "Bad Code", secret: false },
-  ].map(({ error, note, secret }) => ({
+    { error: "Bad Code", note: "Bad Code" },
+  ].map(({ error, note }) => ({
     cls: `(o) an OAuth code that is no plain word on the code request: ${note}`,
     reason: "unexpected" as const,
     shown: false,
     word: "ClientError",
-    secretInGitHubText: secret,
     plan: { code: said({ error }), polls: [], user: userAnswer(drawn.id) },
   })),
+  // GitHub's REST words at each step, a secret in every field: its errors come as a list of objects or as a text.
+  ...[
+    { form: "a list of objects", errors: [{ resource: "App", message: secretWords(drawn) }] },
+    { form: "a text", errors: secretWords(drawn) },
+  ].flatMap(({ form, errors }) =>
+    atEachStep(
+      drawn,
+      said(
+        {
+          message: secretWords(drawn),
+          documentation_url: `https://docs.github.com/?token=${drawn.access}`,
+          errors,
+        },
+        422,
+      ),
+    ).map((each) => ({
+      ...each,
+      cls: `(q) a 422 at ${each.cls}, its errors ${form}`,
+      reason: "unexpected" as const,
+      word: "ClientError",
+    })),
+  ),
 ];
 
 describe("the GitHub site", () => {
@@ -354,15 +376,16 @@ describe("the GitHub site", () => {
   );
 
   // G4. Plants: log the access token in `step`; put the token on the span before the call; for (b), log the refresh token; in the scripted GitHub's
-  // no-answer branch, log the request's device code; annotate the span with the client id; log GitHub's description (`reason.message`, which (k) draws
-  // to hold the token and the client id); write `reason.errors` raw on the span ((o)'s token reaches it); drop the `$` of
-  // `PLAIN` ((o)'s code that starts with a plain word reaches it); put GitHub's description on `@kalfa/github`'s `github.call` span.
+  // no-answer branch, log the request's device code; annotate the span with the client id; log GitHub's description (`reason.message`, which (k), (k2),
+  // (l) and (q) draw to hold the token); write `reason.errors` raw on the span ((o)'s token reaches it); drop the `$` of `PLAIN`
+  // ((o)'s code that starts with a plain word reaches it); put GitHub's description on `@kalfa/github`'s `github.call` span; end
+  // `@kalfa/github`'s `github.deviceFlow` span with `Stream.withSpan`, which keeps the whole failure ((k), (k2), (l), (o) and (q) red).
   it.effect.prop(
-    "G4 no token, code or client id escapes: in every class (a) to (o), the access token, the refresh token, the device code and the client id, whole, encoded or any 12 characters, are in no span, log line, value or failure however it is shown, except that where GitHub's own error text holds one, the github.deviceFlow span, and no other, is not read; the user code is in no span or log line",
+    "G4 no token, code or client id escapes: in every class (a) to (q), the access token, the refresh token, the device code and the client id, whole, encoded or any 12 characters, are in no span, log line, value or failure however it is shown, GitHub's own words holding one included; the user code is in no span or log line",
     { drawn: texture },
     ({ drawn }) =>
       Effect.gen(function* () {
-        const cases: ReadonlyArray<Case & { readonly secretInGitHubText?: boolean }> = [
+        const cases: ReadonlyArray<Case> = [
           ...authorizing(drawn),
           ...refusing(drawn),
           ...appRefusing(drawn),
@@ -371,18 +394,12 @@ describe("the GitHub site", () => {
           secretForms,
         );
 
-        for (const { cls, secretInGitHubText, plan: each } of cases) {
+        for (const { cls, plan: each } of cases) {
           const ran = yield* authorizeOnce(drawn, each);
           const failures = Exit.isFailure(ran.exit)
             ? [...displays(Cause.squash(ran.exit.cause)), Cause.pretty(ran.exit.cause)]
             : [];
-          // When GitHub's own text holds the secret, `@kalfa/github`'s `github.deviceFlow` span ends with GitHub's whole error, that text in it; that
-          // span is `@kalfa/github`'s to keep clean, so in these cases it alone is skipped, and every other span is read.
-          const spans =
-            secretInGitHubText === true
-              ? ran.spans.filter(({ name }) => name !== "github.deviceFlow")
-              : ran.spans;
-          const texts = spans.map(({ text }) => text);
+          const texts = ran.spans.map(({ text }) => text);
 
           expect(
             showsAny(
@@ -392,7 +409,7 @@ describe("the GitHub site", () => {
             `${cls}: no token, device code or client id`,
           ).toEqual([]);
           expect(
-            showsAny([...ran.spans.map(({ text }) => text), ...ran.logs], [drawn.userCode]),
+            showsAny([...texts, ...ran.logs], [drawn.userCode]),
             `${cls}: no user code`,
           ).toEqual([]);
         }
@@ -404,7 +421,7 @@ describe("the GitHub site", () => {
   // `ClientError` (dies); compare `reason.message` in place of `reason.errors` (every refusal `unexpected`); map `incorrect_client_credentials` to
   // `switchedOff`.
   it.effect.prop(
-    "G5 refusals: access_denied fails NotAuthorized denied; expired_token and a code that runs out fail NotAuthorized expired; a 5xx or no answer at the code request, a poll or GET /user fails AccountsUnavailable unreachable, and a 429 there AccountsUnavailable rateLimited; device_flow_disabled on the code request, at 200 or 400, with a description or none, fails AppRefused switchedOff, and incorrect_client_credentials there or on a poll AppRefused unknownApp; unsupported_grant_type or incorrect_device_code on a poll, a 401, 403 or 404 on GET /user, an id that is no account, and an OAuth code that is no plain word fail AppRefused unexpected; each with site github, after one show when it came at a poll or GET /user and with none when it came at the code request, and never an authorized",
+    "G5 refusals: access_denied fails NotAuthorized denied; expired_token and a code that runs out fail NotAuthorized expired; a 5xx or no answer at the code request, a poll or GET /user fails AccountsUnavailable unreachable, and a 429 there AccountsUnavailable rateLimited; device_flow_disabled on the code request, at 200 or 400, with a description or none, fails AppRefused switchedOff, and incorrect_client_credentials there or on a poll AppRefused unknownApp; unsupported_grant_type or incorrect_device_code on a poll, a 401, 403 or 404 on GET /user, a 422 in REST words at the code request, a poll or GET /user, an id that is no account, and an OAuth code that is no plain word fail AppRefused unexpected; each with site github, after one show when it came at a poll or GET /user and with none when it came at the code request, and never an authorized",
     { drawn: texture },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -435,7 +452,7 @@ describe("the GitHub site", () => {
 
   // G6. Plant: keep `Effect.die` for `Undecodable` ((m) dies).
   it.effect.prop(
-    "G6 the GitHub site never dies: across every class (a) to (o), under a drawn client id, no run ends in a defect, and no run that GitHub refused gives an authorized",
+    "G6 the GitHub site never dies: across every class (a) to (q), under a drawn client id, no run ends in a defect, and no run that GitHub refused gives an authorized",
     { drawn: texture },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -468,7 +485,7 @@ describe("the GitHub site", () => {
   // G11. Plants: write `"refused"` for every case; skip the plain-word check, or drop the `$` of `PLAIN` ((o)'s token lands on the span, and G4 is
   // red too); annotate on success.
   it.effect.prop(
-    "G11 the span says what GitHub refused with: each run GitHub refused our app in, (k), (k2), (l), (m) and (o), has kalfa.github.refused on its identity.authorize span: the OAuth code for (k) and (k2), ClientError for (l) and (o), Undecodable for (m); no run of (a) to (j) has it on any span",
+    "G11 the span says what GitHub refused with: each run GitHub refused our app in, (k), (k2), (l), (m), (o) and (q), has kalfa.github.refused on its identity.authorize span: the OAuth code for (k) and (k2), ClientError for (l), (o) and (q), Undecodable for (m); no run of (a) to (j) has it on any span",
     { drawn: texture },
     ({ drawn }) =>
       Effect.gen(function* () {
