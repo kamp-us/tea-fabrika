@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
 import { beforeAll, expect, it } from "@effect/vitest";
-import { Build, BuildHost, Settings } from "@kalfa/ci";
+import { Build, BuildHost, Errors, Settings } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { Local as Trial } from "@kalfa/ci/test";
 import { CommitId } from "@kalfa/git/CommitId";
@@ -38,6 +38,7 @@ import {
   Predicate,
   Queue,
   Redacted,
+  Schedule,
   Schema,
   Stream,
 } from "effect";
@@ -192,6 +193,7 @@ const scene = Effect.fnUntraced(function* (
     optional = false,
     hold = false,
     wrap?: (host: ProjectHost) => ProjectHost,
+    asked = (builds: Local.Builds["Service"]) => builds,
   ) {
     const install = optional ? yield* prepare(file, pack, false, poll, true) : installation;
     const ctx = yield* Layer.build(host);
@@ -200,6 +202,7 @@ const scene = Effect.fnUntraced(function* (
     const app = yield* install.open(different, hold, wrap).pipe(
       Effect.provideContext(
         ctx.pipe(
+          Context.add(Local.Builds, asked(builds)),
           Context.add(BuildHost.BuildHost, {
             ...local,
             start: (id, head, jobs) => {
@@ -1617,6 +1620,7 @@ for (const how of ["fails", "dies"] as const)
           Effect.repeat({ until: () => faults >= times }),
           Effect.timeoutOption("5 seconds"),
         );
+        yield* settled;
         expect(faults, "it looks again").toBeGreaterThanOrEqual(times);
         expect(yield* app.events(watcher.target), "no answer yet").toEqual([]);
         failing = false;
@@ -1624,6 +1628,158 @@ for (const how of ["fails", "dies"] as const)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
     whole,
   );
+
+it.effect.prop(
+  "GG6 an observe answers only once it can ask the build host (the host fails)",
+  { commit: CommitId, times },
+  ({ commit, times }) =>
+    Effect.gen(function* () {
+      const f = yield* scene(commit, quick);
+      let failing = true;
+      let faults = 0;
+      const app = yield* f.openProject(false, false, false, undefined, (builds) => ({
+        ...builds,
+        ofCommit: (of) =>
+          Effect.suspend(() => {
+            if (!failing) return builds.ofCommit(of);
+            faults++;
+            return Effect.fail(new Errors.HostError());
+          }),
+      }));
+      const watcher = yield* app.begin("watcher");
+      yield* ask(f, app, watcher, "observe", commit);
+      yield* Effect.sleep(quick).pipe(
+        Effect.repeat({ until: () => faults >= times }),
+        Effect.timeoutOption("5 seconds"),
+      );
+      yield* settled;
+      expect(faults, "it looks again").toBeGreaterThanOrEqual(times);
+      expect(yield* app.events(watcher.target), "no answer yet").toEqual([]);
+      failing = false;
+      expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+  whole,
+);
+
+/** A build no request on CI's record names. */
+const stray = Build.buildFor(Build.RequestId.make("stray"));
+const STANDINGS = ["running", "passed", "failed", "its row is lost"] as const;
+
+/** The host holds a build of the commit that CI's record lacks, until a new check of the commit is asked and answered. */
+const offTheRecord = Effect.fnUntraced(function* (
+  commit: CommitId,
+  standing: (typeof STANDINGS)[number],
+) {
+  const f = yield* scene(commit, quick);
+  const watch = looks("observe");
+  const app = yield* f.openProject(false, false, false, watch.wrap);
+  yield* app.local.start(stray, commit, jobs);
+  const reached = yield* Deferred.make<void>();
+  const early = Trial.platform({
+    host: { poll: quick },
+    job: () => ({
+      status:
+        standing === "running"
+          ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.succeed(Trial.exited(standing === "failed" ? 1 : 0)),
+    }),
+  });
+  yield* Effect.scoped(
+    early.serve(f.db, jobs).pipe(
+      Effect.andThen(
+        standing === "running"
+          ? Deferred.await(reached)
+          : Effect.repeat(Effect.map(app.builds.read(stray), Option.getOrThrow), {
+              until: ({ state }) => BuildHost.HostBuild.guards.HostEnded(state),
+              schedule: Schedule.spaced(quick),
+            }),
+      ),
+    ),
+  );
+  if (standing === "its row is lost") f.db.run("DELETE FROM builds WHERE id=?", [stray]);
+  const watcher = yield* waits(f, app, watch, commit);
+  expect(f.starts, "an observe starts nothing").toEqual([]);
+  // The new check ends the other way, so its verdict cannot be the other build's.
+  const machine = Trial.platform({
+    host: { poll: quick },
+    job: () => ({ status: Effect.succeed(Trial.exited(standing === "failed" ? 0 : 1)) }),
+  });
+  yield* machine.serve(f.db, jobs);
+  const asker = yield* app.begin();
+  yield* ask(f, app, asker, "check", commit);
+  const answers = yield* answersOf(app, asker, 1);
+  expect(answers).toMatchObject([{ name: standing === "failed" ? "passed" : "failed" }]);
+  expect(yield* answersOf(app, watcher, 1)).toEqual(answers);
+  expect(f.starts, "the new check's build alone").toHaveLength(1);
+});
+
+for (const standing of STANDINGS)
+  it.effect.prop(
+    "GG4 an observe never says unchecked while the host holds a build that CI's record lacks (" +
+      standing +
+      ")",
+    { commit: CommitId },
+    ({ commit }) =>
+      offTheRecord(commit, standing).pipe(
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+        TestClock.withLive,
+      ),
+    whole,
+  );
+
+it.effect.prop(
+  "GG5 a build off CI's record says nothing of another commit",
+  { commit: CommitId },
+  ({ commit: drawn }) =>
+    Effect.gen(function* () {
+      const [commit, other] = commitsFrom(drawn, 2);
+      const f = yield* scene(commit!, quick, [other!]);
+      const app = yield* f.openProject();
+      yield* app.local.start(stray, other!, jobs);
+      const watcher = yield* app.begin("watcher");
+      yield* ask(f, app, watcher, "observe", commit!);
+      expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit!));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+  whole,
+);
+
+it.effect.prop(
+  "GG7 an observe follows a request that lands while it asks the build host",
+  { commit: CommitId },
+  ({ commit }) =>
+    Effect.gen(function* () {
+      const f = yield* scene(commit, quick);
+      const read = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const app = yield* f.openProject(false, false, false, undefined, (builds) => ({
+        ...builds,
+        // The host has said what it holds, and the answer is on its way back.
+        ofCommit: (of) =>
+          builds
+            .ofCommit(of)
+            .pipe(
+              Effect.tap(() =>
+                Effect.andThen(Deferred.succeed(read, undefined), Deferred.await(release)),
+              ),
+            ),
+      }));
+      const watcher = yield* app.begin("watcher");
+      yield* ask(f, app, watcher, "observe", commit);
+      yield* Deferred.await(read).pipe(Effect.timeoutOption("5 seconds"));
+      expect(yield* Deferred.isDone(read), "it asks the host").toBe(true);
+      const asker = yield* app.begin();
+      yield* ask(f, app, asker, "check", commit);
+      yield* f.nextStart;
+      yield* Deferred.succeed(release, undefined);
+      yield* settled;
+      expect(yield* app.events(watcher.target), "no answer before the verdict").toEqual([]);
+      yield* passing.serve(f.db, jobs);
+      expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "passed", commit));
+      expect(f.starts).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+  whole,
+);
 
 /** A check that saves its choice, and then asks, while an observe waits. */
 const onItsWay = Effect.fnUntraced(function* (commit: CommitId) {
@@ -1657,6 +1813,7 @@ for (const [name, law, tags] of [
   ["a late request", (commit) => lateRequest(commit, "released"), ["Coming"]],
   ["an exited process", exitedOnly, ["Coming"]],
   ["a check on its way", onItsWay, ["Unsaved", "Coming"]],
+  ["a build off the record", (commit) => offTheRecord(commit, "running"), ["Unrecorded"]],
 ] satisfies readonly (readonly [
   string,
   (commit: CommitId) => ReturnType<typeof exitedOnly>,
@@ -1675,7 +1832,14 @@ for (const [name, law, tags] of [
         Effect.andThen(
           Effect.sync(() => {
             expect(lines.map((line) => line.commit)).toEqual(lines.map(() => commit));
-            expect(lines.map((line) => line.why._tag)).toEqual(tags);
+            const reasons = lines.map((line) => JSON.stringify(line.why));
+            expect(
+              reasons.filter((reason, i) => reason === reasons[i - 1]),
+              "no reason twice in a row",
+            ).toEqual([]);
+            const seen = lines.map((line) => line.why._tag);
+            // (the check that ends this wait may give reasons of its own on its way to a build)
+            expect(tags.includes("Unrecorded") ? seen.slice(0, 1) : seen).toEqual(tags);
           }),
         ),
         Effect.scoped,
