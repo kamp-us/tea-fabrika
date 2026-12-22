@@ -15,6 +15,7 @@ import {
   Fiber,
   Stream,
 } from "effect";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
 import { connect, gateway } from "./Connection.ts";
@@ -433,3 +434,59 @@ it.live("L5 a reply landing at any step around the limit is never lost", () =>
     expect([...outcomes].sort()).toEqual(["Failure", "Success"]);
   }).pipe(Effect.scoped),
 );
+
+for (const next of ["read", "submit"] as const)
+  it.effect.prop(
+    "L6 a write still blocked at the limit breaks the connection, so a following " +
+      next +
+      " never waits for its reply",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { host, a, f, prepared } = yield* room(draw);
+        yield* host.register(prepared);
+        const socket = yield* pair(host);
+        let full = false;
+        let blocked = 0;
+        const link = yield* connect(
+          Socket.make({
+            reader: socket.reader,
+            writer: Effect.map(socket.writer, (writer) => ({
+              ...writer,
+              // Even a close frame cannot leave a full socket.
+              write: (frame) =>
+                Effect.suspend(() => {
+                  if (!full) return writer.write(frame);
+                  blocked++;
+                  return Effect.never;
+                }),
+            })),
+          }),
+          prepared,
+          yield* a.home.signer(prepared),
+        );
+        const ended = yield* Effect.forkScoped(Effect.result(link.serve));
+        const ask = Effect.result(link.exchange({ _tag: "openRoom", path: "/public" }));
+        expect(yield* ask).toMatchObject({ success: { _tag: "openedRoom" } });
+        full = true;
+        const first = yield* Effect.forkChild(ask);
+        yield* Effect.repeat(Effect.yieldNow, { until: () => blocked > 0 });
+        yield* TestClock.adjust("10 seconds");
+        const temporary = { failure: { reason: "temporary" } };
+        expect(yield* Fiber.join(first)).toMatchObject(temporary);
+        full = false;
+        const { to } = yield* f.start();
+        // No clock moves here: the answer comes at once, with no limit to wait for.
+        const two = yield* Effect.forkChild(
+          next === "read"
+            ? ask
+            : Effect.result(link.submit({ to, local: f.local, message: { work: draw.word } })),
+        );
+        yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+        expect(two.pollUnsafe()).toMatchObject({ value: temporary });
+        // An owner that dials again learns it from `serve`.
+        expect(ended.pollUnsafe()).toMatchObject({ value: temporary });
+        expect(yield* read(f.ledger, f.inbox)).toHaveLength(0);
+      }).pipe(Effect.scoped),
+    depth,
+  );
