@@ -3,6 +3,7 @@ import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
+  Clock,
   Context,
   Deferred,
   Duration,
@@ -436,6 +437,39 @@ it.effect.prop(
   times,
 );
 
+/** A world whose service `svc` runs a program that does not finish opening after a restart until the test opens the gate. */
+const slow = Effect.fnUntraced(function* (
+  draw: Parameters<typeof world>[0],
+  options: Parameters<typeof world>[1],
+) {
+  const gate = yield* Deferred.make<void>();
+  const runs = yield* Queue.unbounded<true>();
+  const declaration = Program.make("slow", {
+    ...blank,
+    inputs: { probe: Schema.String.annotate({ actions: [] }) },
+    provides: served,
+  });
+  const program = Result.getOrThrow(
+    Program.bind({
+      declaration,
+      implementation: Program.implement(declaration, {
+        inputs: {
+          probe: () => Effect.andThen(Queue.offer(runs, true), Deferred.await(gate)),
+        },
+      }),
+    }),
+  );
+  const f = yield* world(draw, {
+    ...options,
+    extra: {
+      programs: [program],
+      declared: [["slow", declaration]],
+      services: Context.empty(),
+    },
+  });
+  return { f, gate, runs, program };
+});
+
 // O44. Plants: save the job's deadline when the service's saved record says it lives and only this host has not opened it yet; or keep
 // waiting as for an opening service after it left, and the job's deadline is never saved.
 it.effect.prop(
@@ -446,32 +480,7 @@ it.effect.prop(
       [false, true].flatMap((later) => [false, true].map((leaves) => ({ later, leaves }))),
       ({ later, leaves }) =>
         Effect.gen(function* () {
-          const gate = yield* Deferred.make<void>();
-          const runs = yield* Queue.unbounded<true>();
-          const declaration = Program.make("slow", {
-            ...blank,
-            inputs: { probe: Schema.String.annotate({ actions: [] }) },
-            provides: served,
-          });
-          const program = Result.getOrThrow(
-            Program.bind({
-              declaration,
-              implementation: Program.implement(declaration, {
-                inputs: {
-                  probe: () => Effect.andThen(Queue.offer(runs, true), Deferred.await(gate)),
-                },
-              }),
-            }),
-          );
-          const f = yield* world(draw, {
-            wait,
-            recheck,
-            extra: {
-              programs: [program],
-              declared: [["slow", declaration]],
-              services: Context.empty(),
-            },
-          });
+          const { f, gate, runs, program } = yield* slow(draw, { wait, recheck });
           const leaf = draw.order ? ("i1" as const) : ("i2" as const);
           let svc = yield* f.start("svc", program);
           const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
@@ -512,3 +521,129 @@ it.effect.prop(
     ),
   times,
 );
+
+/** How long before its limit a wait looks for its provider a last time. */
+const last = 100;
+
+/** Past the wait's limit the job still runs, and it answered its held input once. */
+const once = Effect.fnUntraced(function* (
+  f: World,
+  submit: (message: Schema.Json) => Effect.Effect<unknown, unknown>,
+  leaf: "i1" | "i2",
+  long: number,
+) {
+  yield* TestClock.adjust(long);
+  yield* submit({ _tag: inputs[leaf], data: { n: 9 } });
+  expect(yield* answered(f, 2)).toBe("answered");
+  expect(f.calls.map((c) => c.n)).toEqual([1, 9]);
+});
+
+// O45. Plants: set each recheck a whole recheck later, past the limit, for every wait or only for an opening service's; or ask only whether
+// the deadline's timer came, not whether the limit is over, and the job held past it by a pause looks once more and calls.
+for (const [kind, provider] of [
+  ["back", "a provider that left"],
+  ["opens", "a provider this host opens again"],
+] as const)
+  it.effect.prop(
+    `O45 property: a wait for ${provider} looks a last time 100 ms before its limit: one that came back or opened by then is answered once, one that is there at the limit or later is not called and the job ends with BindingExpired, also when a pause crosses the last look`,
+    {
+      ...draws,
+      long: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2000, maximum: 9000 }))),
+      part: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 98 }))),
+    },
+    ({ long, part, ...draw }) =>
+      Effect.forEach(
+        // A wait of a few rechecks and a part of one, and a wait shorter than one recheck.
+        [
+          ...[Math.floor((long * 2) / 5) + 1, long + part * 10].flatMap((every) =>
+            (
+              [
+                ["early", Math.ceil(((long - last) * part) / 100)],
+                ["last", long - last - 1],
+                ["between", long - last + part],
+                ["at", long],
+                ["late", long + part],
+                ...(kind === "back" ? [["paused", long - last - 1] as const] : []),
+              ] as const
+            ).map(([when, at]) => ({ long, every, when, at })),
+          ),
+          // The times first measured on a machine.
+          { long: 30_000, every: 8000, when: "last" as const, at: 24_001 },
+          { long: 30_000, every: 8000, when: "between" as const, at: 29_999 },
+          { long: 30_000, every: 8000, when: "late" as const, at: 30_001 },
+        ],
+        ({ long, every, when, at }) =>
+          Effect.gen(function* () {
+            const name = JSON.stringify({ long, every, kind, when, at });
+            const { f, gate, runs, program } = yield* slow(draw, {
+              wait: Duration.millis(long),
+              recheck: Duration.millis(every),
+              guarded: when === "paused",
+            });
+            const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+            const slowly = kind === "opens";
+            const svc = yield* f.start("svc", slowly ? program : true);
+            const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+            for (const slot of [slots.i1, slots.i2]) {
+              const inner = yield* f.child(job.step(slot));
+              yield* f.child(Script.childName(inner.id!, 0));
+            }
+            let opens: Effect.Effect<unknown, unknown> = f.start("svc");
+            if (slowly) {
+              yield* f.tell(svc, { _tag: "probe", data: "x" });
+              yield* Queue.take(runs);
+              yield* f.down;
+              yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
+              const up = yield* Effect.forkScoped(f.up);
+              yield* Queue.take(runs);
+              opens = Effect.andThen(Deferred.succeed(gate, undefined), Fiber.join(up));
+            } else {
+              yield* f.stop(svc.name);
+              yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
+            }
+            expect(yield* f.blocked(job.to, 1), name).toBe((yield* Clock.currentTimeMillis) + long);
+            let now = 0;
+            const to = (time: number) =>
+              Effect.suspend(() => {
+                const by = time - now;
+                now = time;
+                return TestClock.adjust(by);
+              });
+            // Every look before the provider is there, the one on the script's own ten-second timer too, each saved before the clock moves on.
+            const looks = [long - last, 10_000];
+            for (let look = every; look < long - last; look += every) looks.push(look);
+            for (const [i, look] of looks
+              .filter((look) => look < at && look <= long - last)
+              .toSorted((a, b) => a - b)
+              .entries()) {
+              yield* to(look);
+              yield* f.handled(job.to, i + 1);
+            }
+            yield* to(at);
+            if (when === "paused") yield* f.hold(job.to, "pause");
+            yield* opens;
+            if (when === "early" || when === "last") {
+              yield* to(long - last);
+              expect(yield* answered(f, 1), name).toBe("answered");
+              yield* once(f, job.submit, leaf, long);
+              return;
+            }
+            yield* to(Math.max(at, long));
+            if (when === "paused") {
+              yield* pause(200);
+              yield* f.hold(job.to, "resume");
+            }
+            const answer = yield* answered(f, 1);
+            // Between the last look and the limit nothing is promised but one call at the most.
+            if (when === "between" && answer === "answered") {
+              yield* once(f, job.submit, leaf, long);
+              return;
+            }
+            expect(answer, name).toBe("ended");
+            expect(yield* endedAs(f, job.to, "BindingExpired"), name).toBe(true);
+            expect(f.calls, name).toEqual([]);
+          }).pipe(Effect.scoped),
+        { discard: true },
+      ),
+    { ...times, timeout: 600_000 },
+  );
