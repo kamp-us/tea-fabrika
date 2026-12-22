@@ -143,8 +143,11 @@ const inside = (on: Machines, { level, slot, input }: Place) =>
 const aliasAt = ({ level, slot }: Omit<Place, "input">) => stepAlias(level.script.contract, slot);
 const lower = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 
-/** Every step this answer can start before a person is asked again, by the script's checked lines and by nothing else. */
-function reach(on: Machines, start: Place, asked: string) {
+/**
+ * Every step this answer can start before a person is asked again, by the script's checked lines and by nothing else. An input where another
+ * question waits only holds what comes to it, and that question can be answered first. So the walk goes on through it.
+ */
+function reach(on: Machines, start: Place) {
   const steps: (Place & { readonly script: boolean; readonly typed: boolean })[] = [];
   const caps: (Omit<Place, "input"> & { route: Inspected["routes"][number] })[] = [];
   const done = new Set<string>();
@@ -158,7 +161,6 @@ function reach(on: Machines, start: Place, asked: string) {
     if (!lines.length && event === "ended" && parent) says(parent.level, parent.slot, event);
     for (const route of lines) {
       if (route.limit && !route.otherwise) caps.push({ level, slot, route });
-      if (route.answer) continue;
       if (route.send) takes({ level, ...route.send });
       else if ("event" in route.target && parent)
         says(parent.level, parent.slot, route.target.event.text);
@@ -167,9 +169,6 @@ function reach(on: Machines, start: Place, asked: string) {
   const takes = (place: Place, typed = false): void => {
     const { level, slot, input } = place;
     if (!once(JSON.stringify(["input", level.job.id, slot, input]))) return;
-    // What a line sends to a waiting input is held there, so nothing starts beyond it.
-    if (place !== start && waitingAt(level.state, place).some((q) => questionId(q) !== asked))
-      return;
     const next = inside(on, place);
     steps.push({ ...place, script: !!next, typed });
     if (next) return takes(next, typed);
@@ -197,7 +196,7 @@ function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const { data } = on.request.input;
   const place = way.at(-1)!;
   const readers = readersOf(host.senders);
-  const { steps, caps } = reach(on, place, questionId(question));
+  const { steps, caps } = reach(on, place);
   const rooms = new Set<string>();
   const texts: string[] = [];
   const costs: Cost[] = [];
