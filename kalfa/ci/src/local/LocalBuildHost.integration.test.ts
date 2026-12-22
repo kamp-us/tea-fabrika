@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -7,7 +8,17 @@ import { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import * as TestDatabase from "@kalfa/quality/vitest/TestDatabase";
-import { Duration, Effect, FileSystem, Layer, Option, Predicate, Schedule } from "effect";
+import {
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Predicate,
+  Schedule,
+  Stream,
+} from "effect";
 import { ChildProcess } from "effect/process";
 
 import { buildFor, JobName, RequestId } from "../Build.ts";
@@ -155,5 +166,107 @@ it.live(
       // The two outputs are separate pipes, so only the size of the loud end is certain.
       expect(saved.logs?.[jobs[0]]).toHaveLength(100);
       expect(saved.logs?.[jobs[1]]).toBe("the end\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+/** Longer than the 5 seconds the host's connection waits for a held file. */
+const HELD = "7 seconds";
+
+// Plants: let a read or write of a held file fail at once; try again only in the loop; say every try.
+it.live(
+  "a build host whose file another process holds at its start, during a job and between builds lives, saves each result once and says each hold once",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const repo = `${root}/repo`;
+      mkdirSync(repo);
+      const git = (...args: string[]) =>
+        execFileSync(
+          "git",
+          ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args],
+          { cwd: repo, encoding: "utf8" },
+        ).trim();
+      git("init", "--quiet");
+      writeFileSync(`${repo}/tracked`, "original");
+      git("add", "tracked");
+      git("commit", "--quiet", "-m", "original");
+      const commit = CommitId.make(git("rev-parse", "HEAD"));
+
+      const holder = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(`${root}/db`, { timeout: 5000 })),
+        (db) => Effect.sync(() => db.close()),
+      );
+      const hold = Effect.sync(() => holder.exec("BEGIN EXCLUSIVE"));
+      const free = Effect.sync(() => holder.exec("COMMIT"));
+
+      yield* hold;
+      const host = yield* ChildProcess.make(
+        process.execPath,
+        [`${import.meta.dirname}/process.test-support.ts`, "host", root],
+        { stdin: "ignore", stdout: "pipe", stderr: "inherit" },
+      );
+      const said = yield* Stream.mkString(Stream.decodeText(host.stdout)).pipe(Effect.forkScoped);
+      const heldFor = Effect.fnUntraced(function* (meanwhile: () => void) {
+        meanwhile();
+        yield* Effect.sleep(HELD);
+        expect(yield* host.isRunning, "the build host lives").toBe(true);
+        yield* free;
+      });
+      yield* heldFor(() => {});
+
+      const database = fromNodeSqlite(
+        yield* TestDatabase.open(`${root}/db`, { wait: "5 seconds" }),
+      );
+      const jobs = [JobName.make("first"), JobName.make("second")] as const;
+      const layer = Local.layer({ database, poll: Duration.millis(20) }).pipe(
+        Layer.provide(Layer.mock(Repository, {})),
+      );
+      const start = (name: string) =>
+        BuildHost.use((builds) => builds.start(buildFor(RequestId.make(name)), commit, jobs)).pipe(
+          Effect.provide(layer),
+        );
+      const ended = (name: string) =>
+        Local.Builds.use(({ read }) =>
+          Effect.repeat(
+            read(new Start({ build: buildFor(RequestId.make(name)), commit, jobs })).pipe(
+              Effect.map(Option.getOrThrow),
+            ),
+            {
+              until: ({ state }) => Predicate.isTagged(state, "HostEnded"),
+              schedule: Schedule.spaced("20 millis"),
+            },
+          ),
+        ).pipe(Effect.provide(layer), Effect.timeout("20 seconds"));
+      const passed = {
+        actual: commit,
+        outcomes: { first: { _tag: "Exited", code: 7 }, second: { _tag: "Exited", code: 0 } },
+        state: { _tag: "HostEnded", jobs: { first: "failed", second: "passed" } },
+      };
+
+      yield* start("during");
+      while (!existsSync(`${root}/ready`)) {
+        expect(yield* host.isRunning).toBe(true);
+        yield* Effect.sleep("20 millis");
+      }
+      yield* hold;
+      // The first job exits while the file is held.
+      yield* heldFor(() => writeFileSync(`${root}/release`, ""));
+      expect(yield* ended("during")).toMatchObject(passed);
+
+      yield* hold;
+      yield* heldFor(() => {});
+      yield* start("after");
+      expect(yield* ended("after")).toMatchObject(passed);
+
+      writeFileSync(`${root}/stop`, "");
+      expect(yield* host.exitCode).toBe(0);
+      expect(readFileSync(`${root}/observed`, "utf8").match(/^\w+/gm)).toEqual([
+        "first",
+        "second",
+        "first",
+        "second",
+      ]);
+      const line = `The build host waits: another process holds its file ${root}/db. It goes on by itself once the file is free.`;
+      expect((yield* Fiber.join(said)).split(line), "once for each hold").toHaveLength(4);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

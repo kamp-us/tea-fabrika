@@ -278,6 +278,11 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
           return true;
         }),
       failure: () => Effect.die("worker failed"),
+      project: {
+        admit: () => Effect.succeed({ _tag: "yes" }),
+        changed: () => Effect.never,
+        record: () => Effect.void,
+      },
     },
     pool,
   );
@@ -285,7 +290,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
   const roles = Agent.Turns.of({
     contract: Agent.operation,
     call: (op) => mac.provider.call(op),
-    retire: (id) => mac.provider.retire(id),
+    retire: (id, how) => mac.provider.retire(id, how),
   });
   const context = yield* Layer.build(
     Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(

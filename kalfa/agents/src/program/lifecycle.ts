@@ -224,7 +224,7 @@ export const make = <E, I, R>({
           ...(operation === "kill" ? { signal: "kill" as const } : {}),
         },
       );
-      yield* Turns.use((host) => host.retire(started.id));
+      yield* Turns.use((host) => host.retire(started.id, operation));
       return yield* leave(members, request, signed);
     });
   return { summon, summonInStep, stop: end("stop"), kill: end("kill") };
