@@ -8,11 +8,11 @@ import { Effect, FileSystem, Layer } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
+import type * as Start from "./Listener.start.test-support.ts";
+
 // A built pack loads `@kalfa/program` as Node does. The host must share that one copy, so it is loaded by Node too, not by Vite.
 const load = createRequire(import.meta.url);
-const { started }: typeof import("./Listener.start.test-support.ts") = load(
-  "./Listener.start.test-support.ts",
-);
+const { started }: typeof Start = load("./Listener.start.test-support.ts");
 const { until }: typeof import("./Listener.project.test-support.ts") = load(
   "./Listener.project.test-support.ts",
 );
