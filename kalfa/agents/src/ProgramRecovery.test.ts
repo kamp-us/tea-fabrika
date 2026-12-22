@@ -10,6 +10,7 @@ import {
   calls,
   changes,
   first,
+  homeOf,
   inputs,
   program,
   rows,
@@ -72,7 +73,13 @@ it.effect.prop(
                 ),
               ).toMatchObject({ _tag: "NotChild" });
             }
-            const wrong = calls(first, { name: "wrong", pid: Process.Pid.make("wrong") });
+            const wrong = calls(
+              first,
+              homeOf({
+                name: "wrong",
+                pid: Process.Pid.make("0d0b7a7e-55a4-4d55-9f55-0b1f8d2c7e02"),
+              }),
+            );
             expect(
               yield* Effect.flip(
                 wrong[ending](draw.id).pipe(Effect.provideService(Process, again)),
