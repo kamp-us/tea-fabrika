@@ -318,22 +318,19 @@ function capture(copy: Copy, name: Name, id: Id) {
 }
 
 /**
- * Whether a process saved the step that finishes it, which its registration may not say yet: the exit is a later write. It reads the journal
- * from its end, back to the last answered step.
+ * Whether a process saved the step that finishes it, which its registration may not say yet: the exit is a later write. The last answered
+ * step says so, so it looks at the journal's last few rows first, and at twice as many while none of them is an answer.
  */
 export function finishing(tx: Pick<Transaction, "read" | "head">, journal: string): boolean {
   const stream = "journal/" + journal;
-  for (let end: number = tx.head(stream).revision, size = 8; end > 0; size *= 2) {
-    const from = Math.max(0, end - size);
-    const page = [...walk(Revision.make(from), (after) => tx.read(stream, after))];
-    for (const { body, revision } of page.toReversed()) {
-      if (revision > end) continue;
-      const answer = Option.getOrUndefined(answeredIn(body));
-      if (answer) return answer.record.msg.value.finish === true;
-    }
-    end = from;
+  const end = tx.head(stream).revision;
+  for (let size = 8; ; size *= 2) {
+    const from = Revision.make(Math.max(0, end - size));
+    const rows = [...walk(from, (after) => tx.read(stream, after))];
+    const answer = rows.map(({ body }) => answeredIn(body)).findLast(Option.isSome);
+    if (answer) return answer.value.record.msg.value.finish === true;
+    if (from === 0) return false;
   }
-  return false;
 }
 
 /** The position of the successful answer, including a quiet step. Its application only confirms it. */
