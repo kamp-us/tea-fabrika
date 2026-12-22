@@ -48,17 +48,29 @@ crypto.subtle.digest = (algorithm, data) =>
     Uint8Array.from(
       createHash(
         (typeof algorithm === "string" ? algorithm : algorithm.name).replace("-", "").toLowerCase(),
-      ).update(data as Uint8Array).digest(),
+      )
+        .update(data as Uint8Array)
+        .digest(),
     ).buffer,
   );
 
+let waiting = 0;
 /** Resolves once the event loop has nothing left that was put off, so whatever can happen without
  * the clock has happened, however busy the machine is. */
 export const idle = Effect.promise(
   () =>
     new Promise<void>((done) => {
-      const look = () =>
-        getActiveResourcesInfo().includes("Immediate") ? void setImmediate(look) : done();
+      waiting++;
+      const look = () => {
+        // Each other wait like this one has one call put off, and that is no work.
+        const others = waiting - 1;
+        if (getActiveResourcesInfo().filter((r) => r === "Immediate").length > others) {
+          setImmediate(look);
+          return;
+        }
+        waiting--;
+        done();
+      };
       setImmediate(look);
     }),
 );
