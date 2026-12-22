@@ -8,7 +8,7 @@
 // the group names, since another package may own them, and the command, which joins every group of the app, keeps the strict
 // check and is where a key no installed package owns is reported, with the nearest name.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit } from "effect";
 
 import { failure, printed, run, unknownTexts } from "./Cli.test-support.ts";
