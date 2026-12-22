@@ -3,15 +3,16 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { TreeId } from "@kalfa/git/Tree";
 import { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
+import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 /** Only the runner may write here. `BranchWrites` reads it by attempt alone, so these rows share it. */
-const stream = "os/branch-outcomes";
+export const stream = "os/branch-outcomes";
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 const words = Schema.NonEmptyString;
 
@@ -45,7 +46,7 @@ const place = {
 const publish = { ...place, request: EntryId };
 /** What stopped a request: the tag of the error, and the path it was about. For a person, not for the program. */
 export const Cause = Schema.Struct({ tag: words, path: Schema.NullOr(Schema.String) });
-const Row = Schema.TaggedUnion({
+export const Row = Schema.TaggedUnion({
   /** This process alone may move the branch, for good. */
   claimed: place,
   /** One accepted request, saved before its first write. `content` is the digest of all it asked. */
@@ -102,6 +103,60 @@ const published = (tx: Transaction) =>
     for (const entry of yield* rows(tx, stream))
       if (isTag(entry.type)) found.push(yield* decode(entry.body));
     return found;
+  });
+
+type View = Pick<Transaction, "read" | "head">;
+const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
+
+/** Who asked for a publish: the job its request names, which is only the sender's word, and the process that sent it, which the project saved. */
+interface From {
+  readonly job: string;
+  readonly issuer: typeof Process.Id.Type;
+  /** Where the request was sent. */
+  readonly sent: Position;
+}
+
+/** Every saved row of one repository with who asked for it, in order. A row whose request is not in its writer's inbox is left out. */
+const requested = (view: View, at: Pick<Place, "project" | "repository">) =>
+  Result.gen(function* () {
+    const jobs = new Map<string, string>();
+    const all: { readonly row: Exclude<Row, { _tag: "claimed" }>; readonly from: From }[] = [];
+    for (const { type, body } of yield* rows(view, stream)) {
+      if (!isTag(type)) continue;
+      const row = yield* decode(body);
+      if (Row.guards.claimed(row)) continue;
+      if (row.project !== at.project || row.repository !== at.repository) continue;
+      const key = JSON.stringify([row.name, row.id, row.request]);
+      if (Row.guards.asked(row)) jobs.set(key, row.job);
+      const job = jobs.get(key);
+      const inbox = yield* rows(view, InboxLedger.streamOf(row.name));
+      const request = inbox.find(({ id }) => id === row.request);
+      if (job === undefined || !request) continue;
+      const { to, send } = yield* readMail(request.body);
+      if (to.id === row.id)
+        all.push({ row, from: { job, issuer: send.issuer, sent: request.position } });
+    }
+    return all;
+  });
+
+/** Each publish of a change that ended as pushed, with the commit the change had then, and where the first request that opened or published it was sent. */
+export const pushedTo = (
+  view: View,
+  at: Pick<Place, "project" | "repository"> & {
+    readonly change: typeof ChangeRequest.ChangeNumber.Type;
+  },
+) =>
+  Result.map(requested(view, at), (all) => {
+    const pushes: (From & { readonly commit: CommitId })[] = [];
+    let first = Infinity;
+    for (const { row, from } of all) {
+      const pushed = Row.guards.answered(row) && Answer.guards.pushed(row.answer) && row.answer;
+      const change = pushed ? pushed.change : Row.guards.opened(row) && row.change;
+      if (change !== at.change) continue;
+      first = Math.min(first, from.sent);
+      if (pushed) pushes.push({ ...from, commit: pushed.commit });
+    }
+    return { pushes, first };
   });
 
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */

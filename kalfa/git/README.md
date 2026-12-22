@@ -49,6 +49,7 @@ The other entry points need nothing more.
 | `@kalfa/git/CommitEdit`                                    | `commitEdit`, which commits an edit, and `check`, which refuses the paths git refuses, for another host.                              |
 | `@kalfa/git/MergeCommit`                                   | `mergeCommit`, which writes a merge commit.                                                                                           |
 | `@kalfa/git/Remote`, `/Credentials`                        | What a fetch reads from, and the credential service it asks.                                                                          |
+| `@kalfa/git/Bundle`                                        | `header`, which reads what a bundle's first bytes say it needs and holds, before a fetch of it.                                       |
 | `@kalfa/git/Settings`                                      | The limits and the committer every adapter takes.                                                                                     |
 | `@kalfa/git/process`                                       | The adapter that runs the git binary on a bare repository.                                                                            |
 | `@kalfa/git/memory`                                        | The adapter that holds a repository in memory, for tests.                                                                             |

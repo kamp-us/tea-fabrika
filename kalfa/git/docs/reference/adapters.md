@@ -77,6 +77,9 @@ steers git in a bare repository, and nothing pins it; the memory adapter reads n
 moves a block by its indent heuristic) and `/memory` the lines of its own Myers diff. git may read a `.gitattributes`
 file and call a text file binary; `/memory` uses only the NUL rule. Patch ids from the two never match.
 
+**Strict fetches.** The memory adapter holds commits, trees and files as parsed values, so no malformed object. A `fetch` with
+`strict: true` can fail `FetchFailed` for one on git only.
+
 **Trees.** The memory adapter holds no submodule: `readFile` at or below one fails `NotAFile` with `holds: "submodule"`
 on git only. A `Path` is text, so the memory adapter holds no name that is not UTF-8; git can, and `readFile` never
 matches a `Path` to such a name. A name that is not UTF-8 beside an edit survives byte for byte on git. Trees git wrote

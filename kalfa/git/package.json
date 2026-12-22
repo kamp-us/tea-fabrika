@@ -19,6 +19,7 @@
   ],
   "type": "module",
   "exports": {
+    "./Bundle": "./src/Bundle.ts",
     "./Commit": "./src/Commit.ts",
     "./CommitEdit": "./src/CommitEdit.ts",
     "./CommitId": "./src/CommitId.ts",
@@ -36,6 +37,7 @@
   },
   "publishConfig": {
     "exports": {
+      "./Bundle": "./dist/Bundle.js",
       "./Commit": "./dist/Commit.js",
       "./CommitEdit": "./dist/CommitEdit.js",
       "./CommitId": "./dist/CommitId.js",

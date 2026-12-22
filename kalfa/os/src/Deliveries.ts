@@ -7,7 +7,7 @@ import { Effect, Match, Option, Redacted, Result, Schema } from "effect";
 import { model, permissions, readersOf } from "./Access.ts";
 import { ciPaths, queueOf } from "./BranchSettings.ts";
 import { barred, type Binding as Attempt, BranchRefused, standing } from "./BranchWrites.ts";
-import { append, type Row, saved } from "./DeliveryLedger.ts";
+import { append, landedAs, type Row, saved } from "./DeliveryLedger.ts";
 import { waiting as paused } from "./Pause.ts";
 import { Pending } from "./Publications.ts";
 import { type Place, QueueHosts } from "./QueueHosts.ts";
@@ -354,4 +354,8 @@ function bind(binding: Binding) {
 }
 
 /** Follows one commit into its host's queue and to a verified merge, and asks the host to queue it at most once. */
-export const Deliveries = { bind };
+export const Deliveries = {
+  bind,
+  /** The change a commit is the verified merge of, from what earlier looks saved. It asks no host. */
+  landed: landedAs,
+};

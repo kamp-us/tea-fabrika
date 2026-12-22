@@ -61,6 +61,9 @@ it.effect.prop(
         order.findIndex((x) => Schema.is(Process.Down)(x) && x.ref === refs[0]),
       );
       expect((yield* w.read(w.inbox)).filter((e) => e.type === "down:" + w.p.id)).toHaveLength(4);
+      // This runner has no guard, so its messages name only their own source.
+      const told = (yield* w.read(w.inbox)).filter((e) => e.type === "down:" + w.p.id);
+      expect(told.filter((e) => "operation" in e.metadata)).toEqual([]);
       const written = w.writes.length;
       yield* w.wake(w.p.id);
       expect(w.writes).toHaveLength(written);
