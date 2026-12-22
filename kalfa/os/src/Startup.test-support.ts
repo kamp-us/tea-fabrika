@@ -44,6 +44,14 @@ export class Watch extends Context.Service<
 >()("test/Watch") {}
 const other = { ...contract, role: "other" };
 class Other extends Context.Service<Other, Program.Provider<typeof other>>()("test/Other") {}
+/** What `/etc/config` answers a script that leaves its age out, in `default`. */
+const maxAge = {
+  operation: "maxAge",
+  version: "1",
+  input: Schema.Struct({}),
+  answer: Schema.Duration,
+  events: {},
+};
 export const flow = Program.make("shared-flow").pipe(
   Program.inputs(Schema.String, () => Effect.void),
 );
@@ -178,9 +186,31 @@ export const lab = Effect.fnUntraced(function* (
       implementation: Program.implement(declaration, { init, inputs }),
     });
   };
-  const scripts = ["script", "imports", "relay", "unmapped"].includes(mode);
-  const programs =
-    mode === "relay"
+  // In `default`, a script asks `@config` for the argument its line leaves out.
+  const defaults = mode === "default";
+  const scripts = defaults || ["script", "imports", "relay", "unmapped"].includes(mode);
+  const build = Program.make("build", {
+    ...common,
+    args: { age: Schema.Duration },
+    startup: { actions: [] },
+  });
+  const programs = defaults
+    ? [
+        script(
+          "land",
+          "use @config\nfrom . use build\nargs --age = @config.maxAge\nbuild --age $age as b",
+        ),
+        native("build", {
+          declaration: build,
+          implementation: Program.implement(build, {
+            init: ({ args }) => Effect.sync(() => void calls.push(["build", args.age])),
+            inputs: { crash: () => Effect.void },
+          }),
+        }),
+        // Another program that answers what `@config` answers.
+        native("tickets/providers/urgent", source("urgent", "urgent", calls, [maxAge]), version(3)),
+      ]
+    : mode === "relay"
       ? [
           // A script with no `use` line of its own: only its step needs the provider.
           script("relay", "from . use sync_leaf\nsync_leaf as leaf"),
@@ -216,7 +246,12 @@ export const lab = Effect.fnUntraced(function* (
             ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
             ...(mode === "message" ? [starter("once", []), starter("both", ["update"])] : []),
           ];
-  const config = source("config", "config", calls, mode === "relay" ? [contract] : []);
+  const config = source(
+    "config",
+    "config",
+    calls,
+    mode === "relay" ? [contract] : defaults ? [maxAge] : [],
+  );
   const pack = yield* assemble("fabrika", [
     native("listener", { declaration, implementation }, version(n)),
     // In `relay` it serves nothing, or only another version of the operation.
@@ -256,13 +291,13 @@ export const lab = Effect.fnUntraced(function* (
         new Map(
           mode === "unmapped"
             ? []
-            : later.named
+            : later.named || defaults
               ? [
                   [
-                    "provider",
+                    defaults ? "config" : "provider",
                     {
                       registration: "/etc/config",
-                      version: later.named,
+                      version: later.named ?? version(1),
                       room: "etc",
                       declaration: config.declaration,
                     },
@@ -281,7 +316,7 @@ export const lab = Effect.fnUntraced(function* (
                 ],
         ),
       ).pipe(Effect.provideService(Tree, tree));
-    const plan = yield* prepare(mode === "relay" ? "relay" : "sync_tickets");
+    const plan = yield* prepare(defaults ? "land" : mode === "relay" ? "relay" : "sync_tickets");
     const outer = mode === "script" ? yield* prepare("outer") : undefined;
     return { plan, tree, outer };
   });
@@ -377,6 +412,7 @@ export const lab = Effect.fnUntraced(function* (
             ledger: runner,
             place: computer.place,
             verify: () => Effect.succeed(true),
+            permits: () => true,
             setAside: () => Effect.void,
             wasSetAside: () => false,
             // The real watch. The project's member tells the job, as they send it everything else here.

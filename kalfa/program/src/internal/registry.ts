@@ -30,7 +30,7 @@ import {
 } from "./facts.ts";
 import type { Feed } from "./feed.ts";
 import { Guard, type GuardFor } from "./guard.ts";
-import type { LocalRestarts, Remaining } from "./localRestart.ts";
+import type { LocalRestarts, Next, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
 import { runProcess } from "./process.ts";
@@ -157,6 +157,8 @@ interface Entry {
   ended: Deferred.Deferred<void>;
   /** Outstanding cleanup after a failed write, or a retained root awaiting an explicit stop. */
   resume?: Effect.Effect<void>;
+  /** It ran out of restarts and keeps its registration, so a saved approval can give it one more life. */
+  held?: boolean;
   /** The run ended on a fault and left its registration in place. Only a final decision may finish it here. */
   lost?: Effect.Effect<void>;
   /** The host refused this start another life. It runs nothing and waits for its end. */
@@ -209,6 +211,10 @@ export interface Saved {
   readonly held: boolean;
   readonly remaining?: Remaining;
   readonly selected?: boolean;
+  /** The life a saved approval gives this job. */
+  readonly next?: Next;
+  /** It has no restart left until it gets past the step it runs again. */
+  readonly spent?: boolean;
 }
 
 /** The memory place: the table of names, and what each call answers. */
@@ -426,6 +432,12 @@ export const makeRegistry = (
     const lock = yield* Semaphore.make(1);
     const locked = lock.withPermits(1);
     const table = new Map<Name, Entry>();
+    /** Each job that became held here, for the host that may give it another life. */
+    const held = yield* Queue.unbounded<Starting>();
+    const hold = (entry: Entry) => {
+      entry.held = true;
+      if (exclusive) Queue.offerUnsafe(held, entry.start);
+    };
     const pids = new Map<Pid, Linked>();
     const retired = new Set<Pid>();
     const lookup = (caller: Caller): Entry | undefined => {
@@ -730,7 +742,8 @@ export const makeRegistry = (
                   ),
               } satisfies NonNullable<Hooks["local"]>)
             : undefined;
-        const owed = local?.remaining?.pending;
+        const { next, spent } = saved?.registration ?? {};
+        const owed = local?.remaining?.pending ?? next;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
         // The job's end is decided. End a life that was admitted but never became ready, then wait
         // for the consumer of that decision to finish this start.
@@ -759,6 +772,8 @@ export const makeRegistry = (
         });
         const hooks: Hooks = {
           ...(local ? { local } : {}),
+          ...(next ? { next: next.pid } : {}),
+          ...(spent ? { spent } : {}),
           name: child.name,
           feed: (feed) => {
             entry.feed = feed;
@@ -1040,6 +1055,7 @@ export const makeRegistry = (
             ) {
               entry.resume = cleanup;
               yield* Deferred.succeed(entry.ended, undefined);
+              hold(entry);
             } else {
               // A storage error ends only this wait. An exact retry joins the same cleanup,
               // including a release that a subsequent stop may already have resumed.
@@ -1089,6 +1105,7 @@ export const makeRegistry = (
             ? runProcess(parts, given, input, hooks)
             : runSupervised(parts, given, input, policy, hooks, restore);
 
+        const before = table.get(child.name);
         table.set(child.name, entry);
         const issuer =
           saved === undefined
@@ -1096,7 +1113,13 @@ export const makeRegistry = (
               ? undefined
               : lookup(parent)
             : Array.from(table.values()).find((candidate) => candidate.start.id === owner);
-        if (issuer && (guardFor || issuer.start.role === "flow")) issuer.children.push(entry);
+        if (before?.held && before.start.id === id) {
+          // The same job again: it keeps its children and its own place among its parent's.
+          entry.children.push(...before.children);
+          const place = issuer?.children.indexOf(before) ?? -1;
+          if (place >= 0) issuer!.children[place] = entry;
+        } else if (issuer && (guardFor || issuer.start.role === "flow"))
+          issuer.children.push(entry);
         if (saved?.registration.held) {
           entry.resume = Effect.gen(function* () {
             if (registrations === undefined) return;
@@ -1105,6 +1128,7 @@ export const makeRegistry = (
             yield* Effect.orDie(registrations.finish(registration, undefined));
             entry.released = true;
           });
+          hold(entry);
           return;
         }
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
@@ -1632,7 +1656,7 @@ export const makeRegistry = (
           undefined,
           { registration: item, gate, parked },
         );
-        if (!item.held && !item.remaining?.pending) {
+        if (!item.held && !item.remaining?.pending && !item.next) {
           const wait = Deferred.await(answer);
           if (item.first === undefined) starts.set(start.request, wait);
           waits.push(guardFor ? Effect.raceFirst(wait, Deferred.await(parked)) : wait);
@@ -1641,6 +1665,38 @@ export const makeRegistry = (
       yield* Deferred.succeed(gate, undefined);
       yield* Effect.all(waits, { concurrency: "unbounded", discard: true });
     });
+
+    /** Give a held job the life its approval names. `load` reads that approval under the lock. False: there is nothing to give. */
+    const revive = <E, R>(start: Starting, load: Effect.Effect<Saved | undefined, E, R>) =>
+      locked(
+        Effect.gen(function* () {
+          const entry = table.get(start.process);
+          if (
+            !entry?.held ||
+            !entry.resume ||
+            entry.start.id !== start.id ||
+            entry.asked ||
+            entry.final ||
+            detaching
+          )
+            return false;
+          const registration = yield* load;
+          if (!registration?.next) return false;
+          const gate = yield* Deferred.make<void>();
+          yield* Deferred.succeed(gate, undefined);
+          yield* launch(
+            { name: start.process, program: registration.program },
+            undefined,
+            registration.owner,
+            registration.start,
+            registration.args,
+            yield* Deferred.make<StartAnswer>(),
+            undefined,
+            { registration, gate, parked: yield* Deferred.make<void>() },
+          );
+          return true;
+        }),
+      );
 
     // The host supplies a registration from the committed operation. Read it again
     // while holding the registry lock. Join cleanup only after releasing the lock.
@@ -1762,11 +1818,14 @@ export const makeRegistry = (
         Effect.as(Deferred.await(retired), false),
       );
     });
-    if (adapter === undefined) return { ...registry, restore, registered, change, finish };
+    if (adapter === undefined)
+      return { ...registry, restore, registered, change, finish, revive, held };
     return {
       ...registry,
       change,
       finish,
+      revive,
+      held,
       restore,
       registered,
       ...adapter.controls({
