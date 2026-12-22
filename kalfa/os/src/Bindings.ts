@@ -102,8 +102,8 @@ const launched = (read: Registered, { to, change }: Lone) => {
   return { program, version, moved: changes.at(-1)?.change !== change };
 };
 
-/** A process as the provider of a role, with the version it runs now. Call it in the transaction that saves the launch. */
-export const lend = (tx: Reads, role: string, to: To): Borrowed => {
+/** A process as the provider of a role, with the version it runs now. Call it in the transaction that saves the choice. */
+export const lend = (tx: Reads, role: string, to: To): Lone => {
   const read = ProcessLedger.registration(tx, to.name, to.id);
   const change = Result.isSuccess(read) ? changesOf(read.success, to.id).at(-1)?.change : undefined;
   return { _tag: "process", role, to, ...(change !== undefined && { change }) };

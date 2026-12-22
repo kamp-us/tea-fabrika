@@ -13,12 +13,12 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { KnownPrograms } from "./Bindings.ts";
+import { type Borrowed, KnownPrograms } from "./Bindings.ts";
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
-import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
+import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Choice as ScriptChoice } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
@@ -362,7 +362,12 @@ export function roomHost<P extends readonly Program.Any[]>(
       const child = { name, program: found.program, room: to.room, version: program.version };
       const spec = found.script?.spec;
       if (spec) {
-        const lent = bindings.flatMap((b) => ("to" in b ? [{ ...b.to, role: b.role }] : []));
+        const changes = Schema.decodeUnknownSync(Changes)(step.metadata.changes ?? {});
+        const lent = bindings.flatMap((b): Borrowed[] => {
+          if (!("to" in b)) return [];
+          const change = changes[b.role];
+          return [{ _tag: "process", role: b.role, to: b.to, ...(change && { change }) }];
+        });
         const roles = lent.map(({ role }) => role);
         const prepared = yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles)).pipe(
           Effect.orDie,
