@@ -1275,7 +1275,7 @@ export interface Accepted {
 
 /**
  * Lists the accepted messages that fit, of each process of this program, whose step can still use a tool: it has not run, or it
- * ended well. Left out are those of a process that is gone, one the process refused to take in, and one whose step failed. A step
+ * ended well. Left out are those of a process that is gone, one the process refused to take in or moved past, and one whose step failed. A step
  * that hands a deferred use over and then fails is left out too, though that use goes on: a program that can do so needs its own
  * record of it. It says nothing of access or life, which `askers` reads.
  */
@@ -1318,22 +1318,25 @@ export const acceptedOn = (
           return [
             {
               accepted: { process: to.name, recipient: to.id, id },
+              place: decision.revision,
               journal: ProcessLedger.observation(tx, source, undefined, "history"),
             },
           ];
         });
       });
       const open: Accepted[] = [];
-      for (const { accepted, journal } of found) {
+      for (const { accepted, place, journal } of found) {
         const { id } = accepted;
-        const failed = Option.exists(
+        const over = Option.exists(
           yield* journal,
-          ({ inputs, busy, turns }) =>
-            inputs.some(({ input }) => input.id === id) &&
-            !busy.has(id) &&
-            !turns.some(({ answer }) => answer.cmd.id === id),
+          ({ inputs, busy, turns, ignored }) =>
+            // After a crash a job can move past a message with no refusal saved, since its take was saved before.
+            ignored.has(place) ||
+            (inputs.some(({ input }) => input.id === id) &&
+              !busy.has(id) &&
+              !turns.some(({ answer }) => answer.cmd.id === id)),
         );
-        if (!failed) open.push(accepted);
+        if (!over) open.push(accepted);
       }
       return open;
     },

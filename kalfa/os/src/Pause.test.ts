@@ -425,6 +425,16 @@ it.effect.prop(
           .inspect({ read: pin })
           .pipe(Effect.provideService(SendDoor, sendDoor));
         expect(seen.jobs).toMatchObject([{ id: to.id, pending: 0 }]);
+        // Nobody may wait for a message that never runs, also once its sender has access back.
+        const coming = acceptedOn(f.ledger, { name: "worker", version: saved, program: worker });
+        const listed = Effect.map(
+          coming((message) => message === "taken"),
+          (found) => found.length,
+        );
+        expect(yield* listed).toBe(revoked ? 0 : 1);
+        if (revoked) yield* f.grant(f.room, "user");
+        yield* settle;
+        expect(yield* listed, "with access").toBe(revoked ? 0 : 1);
         const ask = job(to, draw.order ? "stop" : "kill", id());
         expect((yield* host.submit(line(ask), "prompt", ask))._tag).toBe("ending");
         yield* released(f.ledger, to.name);
@@ -1035,10 +1045,11 @@ it.effect.prop(
   depth,
 );
 
-// Plant: do not ask whether the job is gone, and the list cannot be read any more.
+// Plant: ask nothing about the job that holds the name, and the list cannot be read. A job that ended holds no name, so leaving out only the
+// question whether it is gone stays green here. AO4 in `SendBind.test.ts` holds that one.
 for (const action of actions)
   it.effect.prop(
-    `AO4 a message a paused job never took is no longer listed once a person ends the job with ${action}, also after a reopen`,
+    `AO6 a message a paused job never took is no longer listed once a person ends the job with ${action}, also after a reopen`,
     draws,
     (draw) =>
       Effect.gen(function* () {
