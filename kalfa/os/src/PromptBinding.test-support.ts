@@ -136,6 +136,7 @@ export const lab = Effect.fnUntraced(function* (
   const { runner } = yield* stamped(raw, [f.guest]);
   const { sendDoor, tree: sources } = yield* f.bind([f.guest], ledger);
   const outer = yield* Effect.scope;
+  const held = { room: false };
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
     const rooms = roomHost({ computer, programs, versions }, runner, top, raw);
@@ -151,6 +152,17 @@ export const lab = Effect.fnUntraced(function* (
           : found;
       },
     });
+    /** The same commands, where the room waits for its own program for as long as `held` says so. */
+    const down = commands(runner, place, [f.guest], rooms.programs, top, raw, {
+      ...rooms,
+      executable: (...of) => (held.room ? undefined : rooms.executable(...of)),
+    });
+    const some = programs.filter((program) => Program.binding(program).name !== root + "/push");
+    /** The same commands on a host that lacks the step of the script. */
+    const lacking = commands(runner, place, [f.guest], rooms.programs, top, raw, {
+      ...rooms,
+      canStart: roomHost({ computer, programs: some, versions }, runner, top, raw).canStart,
+    });
     const registry = yield* rooms
       .recover(p.sendFrom, p.scripts)
       .pipe(
@@ -161,7 +173,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
-    return { p, unchecked, registry, scope };
+    return { p, unchecked, down, lacking, registry, scope };
   });
   let live = yield* open;
   const reopen = Effect.fnUntraced(function* () {
@@ -317,6 +329,13 @@ export const lab = Effect.fnUntraced(function* (
     },
     get unchecked() {
       return live.unchecked;
+    },
+    held,
+    get down() {
+      return live.down;
+    },
+    get lacking() {
+      return live.lacking;
     },
     host,
     prompt,

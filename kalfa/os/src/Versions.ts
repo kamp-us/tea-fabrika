@@ -55,6 +55,8 @@ export function installation(
   programs: readonly Program.Any[],
   versions: ReadonlyMap<Program.Any, string>,
   deployment?: string,
+  /** Whose starts count. Without it, every start on the ledger does. */
+  owner?: Parameters<typeof ProcessLedger.foreignStarts>[1],
 ) {
   const entries = programs.map((program) => {
     const { name, declaration } = Program.binding(program);
@@ -135,6 +137,7 @@ export function installation(
   const inspect = Effect.fnUntraced(
     function* (ledger: Ledger["Service"], held: ReadonlySet<typeof Process.Id.Type> = new Set()) {
       const histories = yield* ProcessLedger.registrationsOn(ledger);
+      const foreign = owner && ProcessLedger.foreignStarts(histories, owner);
       const required: Required[] = [];
       const missing: Required[] = [];
       const blocked = new Set(held);
@@ -142,7 +145,7 @@ export function installation(
       const changed = new Set<typeof Process.Name.Type>();
       for (const { holder: start, life, selections } of histories) {
         for (const { fact } of selections.values()) changed.add(fact.process);
-        if (!start || life.stopping) continue;
+        if (!start || life.stopping || foreign?.has(start.id)) continue;
         const { process, id, program, version, parent } = start;
         owners.set(id, start);
         const owner = parent?.id && owners.get(parent.id);

@@ -46,6 +46,7 @@ const faults: Readonly<Record<string, (start: Start, drawn: Drawn) => Start>> = 
     selections: start.selections.map((s) => ({ ...s, registration: "/bin/no-" + text })),
   }),
   "a version that is not here": (start, { n }) => program(start, { version: version(900 + n) }),
+  "a name that cannot be saved": (start, { text }) => ({ ...start, alias: text + "\ud800" }),
   "another name": (start, { text }) => program(start, { name: "no-" + text }),
   "no choice for its program": (start) => ({ ...start, selections: [] }),
   "a choice without its script": (start) => ({
@@ -82,7 +83,8 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
     edit: (start: Start) => Start = (start) => start,
     by: Lab["p"] = f.p,
   ) {
-    const source = line(f.role, "chosen").replace(/ as .*$/u, "") + " as job" + count++;
+    count++;
+    const source = line(f.role, "chosen").replace(/ as .*$/u, "") + " as job" + count;
     const host = yield* f.host({ chosen }, by);
     const local = delivery("line" + count);
     const node = parse(source, "prompt").nodes[0]!;
@@ -90,7 +92,13 @@ const sender = Effect.fnUntraced(function* (f: Lab) {
     if (work._tag !== "dispatch") return expect.fail(JSON.stringify(work));
     const request = Schema.decodeUnknownSync(Request)(work.request);
     const message = edit(Schema.decodeUnknownSync(Input.cases.start)(request.message));
-    return yield* host.admit(local, { ...request, message });
+    const admit = host.admit(local, { ...request, message });
+    if (by !== f.down) return yield* admit;
+    // The room is down when the line comes, and up when its sender asks again.
+    f.held.room = true;
+    expect(yield* admit).toEqual({ _tag: "pending" });
+    f.held.room = false;
+    return yield* admit;
   });
 });
 /** What the room holds: its mail and its answers. */
@@ -131,6 +139,29 @@ it.effect.prop(
       yield* f.reopen();
       expect(yield* send()).toMatchObject({ _tag: "accepted" });
       expect((yield* results(f, 3)).at(-1)).toMatchObject({ _tag: "started" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: ask nothing of a line that waited; leave out the look for a script's own steps.
+it.effect.prop(
+  "AD4 property: a line that waited for its room is asked the same when it comes in, and a script whose step is not here cannot start",
+  { ...drawn, name: Arbitrary.schema(Schema.Literals(Object.keys(faults))) },
+  ({ n, text, name, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const send = yield* sender(f);
+      expect(yield* send(undefined, f.lacking)).toMatchObject({
+        _tag: "refused",
+        fault: { code: "invalid" },
+      });
+      const fault = (start: Start) => faults[name]!(start, { n, text });
+      expect(yield* send(fault, f.down), name).toMatchObject({
+        _tag: "refused",
+        fault: { code: "invalid" },
+      });
+      expect(yield* send(undefined, f.down)).toMatchObject({ _tag: "accepted" });
+      expect(yield* results(f, 1)).toMatchObject([{ _tag: "started" }]);
     }).pipe(Effect.scoped),
   depth,
 );
