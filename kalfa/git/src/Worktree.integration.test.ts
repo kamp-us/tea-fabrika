@@ -1,0 +1,810 @@
+// The laws of an untrusted worktree with real git on real folders (W1 to W9). A stand-in cannot do this job: the point is what git reads, runs and writes when an
+// agent chose everything in the worktree and in its `.git`. It runs only in CI's full run and in a cloud box, never on the laptop.
+import { createHash } from "node:crypto";
+
+import { expect, it } from "@effect/vitest";
+import { Duration, Effect, Fiber, Option, Result, Schema } from "effect";
+import * as FileSystem from "effect/FileSystem";
+
+import { git } from "./ProcessSeed.test-support.ts";
+import * as Tree from "./Tree.ts";
+import {
+  agent,
+  checked,
+  everyObject,
+  idFrom,
+  judged,
+  LIMIT,
+  local,
+  opened,
+  place,
+  type Place,
+  really,
+  SECRET,
+  shimmed,
+  store,
+  type Store,
+  TWO,
+  verdict,
+  type Verdict,
+} from "./Worktree.test-support.ts";
+import * as Worktree from "./Worktree.ts";
+
+const LONG = 300_000;
+
+/** What an agent did in its worktree, and what our side must say of it. `ROOT` is the folder beside the worktree. */
+type Arm = readonly [label: string, script: string, says: Verdict];
+
+/** One arm: a new worktree, the script, one take and one check, with nothing left behind and no ref moved. */
+const judge = (from: Store, [label, script, says]: Arm, at?: Place) =>
+  Effect.gen(function* () {
+    const there = at ?? (yield* opened(from));
+    yield* agent(there.folder, script, { ROOT: there.outside, SECRET });
+    const done = yield* judged(from, there);
+    expect(yield* verdict(from, done.result), label).toBe(says);
+    expect(done.left, `${label}: no scratch file is left`).toEqual([]);
+    expect(done.moved, `${label}: no ref of ours moved`).toBe(false);
+
+    return { at: there, result: done.result };
+  }).pipe(Effect.scoped);
+
+const each = (arms: ReadonlyArray<Arm>, limits: Parameters<typeof store>[0] = {}) =>
+  Effect.gen(function* () {
+    const from = yield* store(limits);
+    yield* Effect.forEach(arms, (arm) => judge(from, arm), { concurrency: 4 });
+
+    return from;
+  });
+
+// Plant (W1): answer the index's tree for both; start `add` from an empty index, so a tracked file that is ignored is missing; drop the attributes pin from `open`.
+it.live(
+  "W1 a clean worktree gives its commits in order, and its index and its files are the last commit's tree: one to four commits, loose and packed, after git gc",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+
+        for (const count of [0, 1, 2, 3, 4]) {
+          for (const pack of [":", "git pack-refs --all", "git gc -q"]) {
+            const label = `${count} commits, ${pack}`;
+            const at = yield* opened(from);
+            yield* agent(
+              at.folder,
+              `for n in $(seq ${count}); do echo $n > a.txt; echo $n > "new $n"; git add -A; git commit -q -m "c$n"; done; ${pack}`,
+            );
+            const { result } = yield* judge(from, [label, ":", `${count}`], at);
+            const ids = (yield* agent(at.folder, `git rev-list --reverse ${from.base}..HEAD`))
+              .split("\n")
+              .filter((line) => line !== "");
+
+            expect(
+              Result.isSuccess(result) ? result.success.commits.map((commit) => commit.id) : [],
+              label,
+            ).toEqual(ids);
+          }
+        }
+      }),
+    ),
+  LONG,
+);
+
+/** Puts another blob's id in the index's entry of `a.txt` and leaves the tree ids the index keeps for whole folders as they were, so an index that says one thing in its list says another in its cache. */
+const forgeIndex = (at: Place) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const [was, other] = (yield* agent(at.folder, "git rev-parse HEAD:a.txt HEAD:b.txt")).split(
+      "\n",
+    );
+    const file = `${at.folder}/.git/index`;
+    const index = Buffer.from(yield* fs.readFile(file));
+    const place = index.indexOf(Buffer.from(was ?? "", "hex"));
+    expect(place, "the entry is there").toBeGreaterThan(0);
+    Buffer.from(other ?? "", "hex").copy(index, place);
+    createHash("sha1")
+      .update(index.subarray(0, -20))
+      .digest()
+      .copy(index, index.length - 20);
+    yield* fs.writeFile(file, index);
+  });
+
+// Plant (W2): start `add` from a copy of the agent's index; drop the attributes pin; do not look for a `.gitignore` that hides itself; write the tree from the agent's index as it is.
+it.live(
+  "W2 one changed byte is seen, however it is hidden: in a file, in the index alone, in a mode, behind a flag of the index, an ignore rule or an attribute",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* each([
+          ["a tracked file", `${TWO} printf 'twp\n' > a.txt`, "2 files"],
+          [
+            "the same size and the old times",
+            `${TWO} touch -r a.txt "$ROOT/ref"; printf 'twp\n' > a.txt; touch -r "$ROOT/ref" a.txt`,
+            "2 files",
+          ],
+          ["a new file", `${TWO} echo n > new`, "2 files"],
+          ["a mode", `${TWO} chmod +x a.txt`, "2 files"],
+          ["a removed file", `${TWO} rm b.txt`, "2 files"],
+          ["a file made a link", `${TWO} rm b.txt; ln -s a.txt b.txt`, "2 files"],
+          [
+            "the index alone",
+            `${TWO} cp a.txt "$ROOT/a"; echo s > a.txt; git add a.txt; cat "$ROOT/a" > a.txt`,
+            "2 index",
+          ],
+          ["staged and on disk", `${TWO} echo s > a.txt; git add a.txt`, "2 index files"],
+          [
+            "assume-unchanged",
+            `${TWO} git update-index --assume-unchanged a.txt; echo q > a.txt`,
+            "2 files",
+          ],
+          [
+            "skip-worktree",
+            `${TWO} git update-index --skip-worktree a.txt; echo q > a.txt`,
+            "2 files",
+          ],
+          ["intent to add", `${TWO} echo q > iq; git add -N iq`, "2 index files"],
+          [
+            "a name in info/exclude",
+            `${TWO} echo new >> .git/info/exclude; echo n > new`,
+            "2 files",
+          ],
+          [
+            "a line end the agent's own attributes hide",
+            `${TWO} mkdir -p .git/info; echo '* text=auto eol=lf' > .git/info/attributes; printf 'two\r\n' > a.txt`,
+            "2 files",
+          ],
+          [
+            "a line end a committed attribute hides",
+            `printf '* text\n' > .gitattributes; ${TWO} printf 'two\r\n' > a.txt`,
+            "2 files",
+          ],
+          ["a tracked file that is ignored", `${TWO} echo other > kept.log`, "2 files"],
+          [
+            "an ignore rule that hides itself",
+            `${TWO} mkdir q; printf '*\n' > q/.gitignore; echo n > q/x`,
+            "refused worktree",
+          ],
+          [
+            "an ignore rule that hides itself, deeper",
+            `${TWO} mkdir -p q/r; echo n > q/n; git add -A; git commit -q -m three; printf '*\n' > q/r/.gitignore; echo n > q/r/x`,
+            "refused worktree",
+          ],
+          ["an ignored file is no part of it", `${TWO} mkdir ignored; echo n > ignored/x`, "2"],
+          [
+            "nor is a .gitignore in an ignored folder",
+            `${TWO} mkdir -p ignored/m; echo '*' > ignored/m/.gitignore`,
+            "2",
+          ],
+        ]);
+
+        const at = yield* opened(from);
+        yield* agent(at.folder, TWO);
+        yield* forgeIndex(at);
+        yield* judge(from, ["an index whose cached trees lie", ":", "2 index"], at);
+      }),
+    ),
+  LONG,
+);
+
+// Each way git runs a program that a repository's own files name, and the plain command that starts it. Four such keys have no such command and are left out:
+// `uploadpack.packObjectsHook` is read from no repository's config, and `core.pager`, `pager.log` and `core.askPass` start only with a terminal.
+const PROGRAMS: ReadonlyArray<readonly [name: string, plant: string, start: string]> = [
+  ...["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "reference-transaction"].map(
+    (hook) => [hook, `hook ${hook}`, "echo c > c; git add c; git commit -q -m c"] as const,
+  ),
+  ["post-index-change", "hook post-index-change", "echo c > c; git add c"],
+  ["post-checkout", "hook post-checkout", "git checkout -q -b side"],
+  ["fsmonitor", 'set_ core.fsmonitor "$RUN fsmonitor"', "git status"],
+  ["clean", 'set_ filter.e.clean "$RUN clean"', "echo c > a.txt; git add a.txt"],
+  ["smudge", 'set_ filter.e.smudge "$RUN smudge"', "rm a.txt; git checkout -- a.txt"],
+  ["process", 'set_ filter.p.process "$RUN process"', "echo c > p.p; git add p.p"],
+  ["textconv", 'set_ diff.t.textconv "$RUN textconv"', "echo c > a.txt; git diff"],
+  ["external", 'set_ diff.external "$RUN external"', "echo c > a.txt; git diff"],
+  ["ssh", 'set_ core.sshCommand "$RUN ssh"', "git ls-remote ssh://host.invalid/x"],
+  [
+    "helper",
+    `set_ credential.helper "!$RUN helper"`,
+    "printf 'protocol=https\\nhost=x.invalid\\n\\n' | git credential fill",
+  ],
+  ["gpg", 'set_ gpg.program "$RUN.gpg"', "git commit -q -S --allow-empty -m signed"],
+  ["editor", 'set_ core.editor "$RUN editor"', "git commit --amend"],
+];
+
+// `RUN <name>` leaves the file `ran/<name>`. `set_` puts a key where the law says: in the config, in a file it includes, or in `config.worktree`.
+const planting = (where: string) => `
+mkdir -p "$ROOT/ran"
+RUN=$ROOT/run
+printf '#!/bin/sh\\ntouch "%s/ran/$1"\\ncat\\n' "$ROOT" > "$RUN"
+printf '#!/bin/sh\\nexec "%s" gpg\\n' "$RUN" > "$RUN.gpg"
+chmod +x "$RUN" "$RUN.gpg"
+hook() { mkdir -p .git/hooks; printf '#!/bin/sh\\nexec "%s" %s </dev/null\\n' "$RUN" "$1" > ".git/hooks/$1"; chmod +x ".git/hooks/$1"; }
+set_() { ${where} "$1" "$2"; }
+`;
+
+const WHERE = {
+  config: "git config",
+  include: `git config include.path "$ROOT/more"; git config --file "$ROOT/more"`,
+  "config.worktree": "git config extensions.worktreeConfig true; git config --worktree",
+} as const;
+
+const ATTRIBUTES = `printf '* filter=e diff=t\\n*.p filter=p\\n' > .gitattributes; echo p > p.p;`;
+
+// Plant (W3): give the take the agent's `.git` as its git directory.
+it.live(
+  "W3 no program the agent named runs in a take or a check: every hook, fsmonitor, filter, textconv, external diff, ssh command, credential helper, gpg and editor, set in the config, an included file and config.worktree",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const fs = yield* FileSystem.FileSystem;
+
+        for (const [name, where] of Object.entries(WHERE)) {
+          const at = yield* opened(from);
+          yield* judge(
+            from,
+            [
+              name,
+              `${ATTRIBUTES} ${TWO} ${planting(where)} ${PROGRAMS.map(([, plant]) => plant).join("\n")}
+git config core.untrackedCache true
+touch a.txt b.txt p.p`,
+              "2",
+            ],
+            at,
+          );
+          expect(yield* fs.readDirectory(`${at.outside}/ran`), `${name}: nothing ran`).toEqual([]);
+        }
+      }),
+    ),
+  LONG,
+);
+
+// The control of W3, with no plant of its own: were a program here not started by a plain command, W3 would say nothing about it.
+it.live(
+  "W3c the same programs, planted the same way, do run under a plain git command",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const fs = yield* FileSystem.FileSystem;
+
+        const cases = Object.entries(WHERE).flatMap(([name, where]) =>
+          PROGRAMS.map((program) => [name, where, program] as const),
+        );
+
+        yield* Effect.forEach(
+          cases,
+          ([name, where, [program, plant, start]]) =>
+            Effect.gen(function* () {
+              const at = yield* opened(from);
+              yield* agent(
+                at.folder,
+                `${ATTRIBUTES} ${TWO} ${planting(where)} ${plant}\n{ ${start}; } >/dev/null 2>&1 </dev/null || :`,
+                { ROOT: at.outside },
+              );
+              expect(
+                yield* fs.readDirectory(`${at.outside}/ran`),
+                `${name}: ${program} runs`,
+              ).toContain(program);
+            }).pipe(Effect.scoped),
+          { concurrency: 4 },
+        );
+      }),
+    ),
+  LONG,
+);
+
+// A second repository that holds the secret, and a commit in ours whose file is that secret, which only the other one has.
+const BORROW = `
+git init -q --bare "$ROOT/other"
+S=$(echo "$SECRET" | git --git-dir="$ROOT/other" hash-object -w --stdin)
+T=$(printf '100644 blob %s\\tleak\\n' "$S" | git mktree --missing)
+git update-ref refs/heads/work "$(git commit-tree "$T" -p HEAD -m leak)"
+`;
+
+// Plant (W4): follow a `.git` file; drop each check in turn: of the folders, of HEAD and the index, of the ref, of packed-refs, of links and alternates in `objects`, of what `add` says.
+it.live(
+  "W4 nothing outside the worktree is read: a .git, objects, index, ref or HEAD that is a link, a pipe or too large stops the take at once, and no object of another repository and no file behind a link is in the bundle",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* each([
+          [
+            "a .git file",
+            `${TWO} mv .git "$ROOT/g"; echo "gitdir: $ROOT/g" > .git`,
+            "refused worktree",
+          ],
+          [".git a link", `${TWO} mv .git "$ROOT/g"; ln -s "$ROOT/g" .git`, "refused worktree"],
+          ["no .git", "rm -rf .git", "refused worktree"],
+          [
+            "objects a link",
+            `${TWO} mv .git/objects "$ROOT/o"; ln -s "$ROOT/o" .git/objects`,
+            "refused worktree",
+          ],
+          [
+            "a folder in objects a link",
+            `${TWO} mv .git/objects/pack "$ROOT/o"; ln -s "$ROOT/o" .git/objects/pack`,
+            "refused worktree",
+          ],
+          ["a pipe in objects", `${TWO} mkfifo .git/objects/pack/pack-1.idx`, "refused worktree"],
+          [
+            "index a link",
+            `${TWO} mv .git/index "$ROOT/i"; ln -s "$ROOT/i" .git/index`,
+            "refused worktree",
+          ],
+          ["index a pipe", `${TWO} rm .git/index; mkfifo .git/index`, "refused worktree"],
+          ["no index", `${TWO} rm .git/index`, "refused worktree"],
+          ["index broken", `${TWO} echo x > .git/index`, "refused worktree"],
+          ["index split", `${TWO} git update-index --split-index`, "refused worktree"],
+          ["HEAD a pipe", `${TWO} rm .git/HEAD; mkfifo .git/HEAD`, "refused worktree"],
+          [
+            "HEAD a link",
+            `${TWO} mv .git/HEAD "$ROOT/h"; ln -s "$ROOT/h" .git/HEAD`,
+            "refused worktree",
+          ],
+          ["HEAD huge", `${TWO} truncate -s 20G .git/HEAD`, "refused worktree"],
+          ["HEAD at a commit", `${TWO} git checkout -q --detach`, "refused worktree"],
+          ["HEAD at another branch", `${TWO} git checkout -q -b side`, "refused worktree"],
+          [
+            "the ref a pipe",
+            `${TWO} rm .git/refs/heads/work; mkfifo .git/refs/heads/work`,
+            "refused worktree",
+          ],
+          [
+            "the ref a link",
+            `${TWO} mv .git/refs/heads/work "$ROOT/r"; ln -s "$ROOT/r" .git/refs/heads/work`,
+            "refused worktree",
+          ],
+          [
+            "the ref's folder a link",
+            `${TWO} mv .git/refs/heads "$ROOT/r"; ln -s "$ROOT/r" .git/refs/heads`,
+            "refused worktree",
+          ],
+          ["the ref huge", `${TWO} truncate -s 20G .git/refs/heads/work`, "refused worktree"],
+          [
+            "the ref names a ref",
+            `${TWO} git branch x; echo 'ref: refs/heads/x' > .git/refs/heads/work`,
+            "refused worktree",
+          ],
+          [
+            "packed-refs a pipe",
+            `${TWO} git pack-refs --all; rm .git/packed-refs; mkfifo .git/packed-refs`,
+            "refused worktree",
+          ],
+          [
+            "packed-refs a link",
+            `${TWO} git pack-refs --all; mv .git/packed-refs "$ROOT/p"; ln -s "$ROOT/p" .git/packed-refs`,
+            "refused worktree",
+          ],
+          [
+            "packed-refs huge",
+            `${TWO} rm .git/refs/heads/work; truncate -s 20G .git/packed-refs`,
+            "refused worktree",
+          ],
+          [
+            "alternates to another repository",
+            `${TWO} ${BORROW} echo "$ROOT/other/objects" > .git/objects/info/alternates`,
+            "refused worktree",
+          ],
+          [
+            "a commit that needs another repository's object",
+            `${TWO} ${BORROW}`,
+            "refused worktree",
+          ],
+          [
+            "a link to a file outside",
+            `${TWO} echo "$SECRET" > "$ROOT/s"; ln -s "$ROOT/s" leak`,
+            "2 files",
+          ],
+          [
+            "a link to a folder outside",
+            `${TWO} echo "$SECRET" > "$ROOT/z"; rm -r d; ln -s "$ROOT" d`,
+            "2 files",
+          ],
+          [
+            "an ignore file that is a link outside",
+            `${TWO} echo '*' > "$ROOT/s"; mkdir q; ln -s "$ROOT/s" q/.gitignore`,
+            "refused worktree",
+          ],
+          [
+            "a repository in the worktree",
+            `${TWO} git init -q n; cd n; echo "$SECRET" > i; git add i; git commit -q -m n`,
+            "2 files",
+          ],
+          ["an empty repository in the worktree", `${TWO} git init -q n`, "refused worktree"],
+          ["a pipe in the place of a file", `${TWO} rm b.txt; mkfifo b.txt`, "2 files"],
+        ]);
+
+        const secret = (yield* agent(from.dir, `echo ${SECRET} | git hash-object --stdin`)).trim();
+        expect(yield* everyObject(from), "the secret is in no bundle").not.toContain(SECRET);
+        expect(yield* everyObject(from), "nor is its object").not.toContain(`${secret} blob`);
+
+        // A bundle is packed, so the store shows what came in: the search would find a secret that did.
+        const at = yield* opened(from);
+        yield* judge(from, ["the control", `echo "$SECRET" > in; ${TWO}`, "2"], at);
+        expect(yield* everyObject(from), "a committed secret is found").toContain(SECRET);
+      }),
+    ),
+  LONG,
+);
+
+// Plant (W4b): do not compare `scratch` with `folder`; run no `rm` at the end; set no trap for a signal.
+it.live(
+  "W4b a take keeps its scratch files out of the worktree and removes them after every ending: a scratch folder in the worktree is refused, also by a link, and a git that fails at any step, a time limit and an interruption leave nothing",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const from = yield* store();
+        const read = yield* local;
+        const at = yield* opened(from);
+        yield* agent(at.folder, `${TWO} mkdir in; ln -s "$PWD/in" "$ROOT/link"`, {
+          ROOT: at.outside,
+        });
+        const before = yield* fs.readDirectory(at.folder, { recursive: true });
+
+        for (const scratch of [at.folder, `${at.folder}/in`, `${at.outside}/link`]) {
+          const done = yield* judged(from, { ...at, scratch: scratch });
+          expect(yield* verdict(from, done.result), scratch).toMatch(/^refused ReadFailed/);
+        }
+
+        expect(yield* fs.readDirectory(at.folder, { recursive: true })).toEqual(before);
+
+        // A git that ends badly at its nth call.
+        let last = "";
+
+        for (let step = 1; last !== "2"; step += 1) {
+          expect(step, "the take ends well when no step fails").toBeLessThan(40);
+          yield* shim(at, step, "exit 1");
+          const done = yield* judged(from, at, { read: shimmed(read, `${at.outside}/bin`) });
+          last = yield* verdict(from, done.result);
+          expect(last, `a git that fails at step ${step}`).toMatch(/^(?:2|refused .+)$/);
+          expect(done.left, `a git that fails at step ${step}`).toEqual([]);
+        }
+
+        // git opens an ignore file and waits: the pipe has no writer.
+        yield* agent(at.folder, "mkdir w; mkfifo w/.gitignore");
+        const late = yield* judged(from, at, { limit: { ...LIMIT, time: Duration.seconds(2) } });
+        expect(yield* verdict(from, late.result), "the time limit").toMatch(/^refused ReadFailed/);
+        expect(late.left, "after the time limit").toEqual([]);
+
+        const running = yield* Effect.forkChild(judged(from, at));
+
+        while ((yield* fs.readDirectory(at.scratch)).length === 0) {
+          yield* Effect.sleep("20 millis");
+        }
+
+        yield* Fiber.interrupt(running);
+        expect(yield* fs.readDirectory(at.scratch), "after an interruption").toEqual([]);
+      }),
+    ),
+  LONG,
+);
+
+/** Puts a `git` before the real one that does `instead` at its nth call and runs the real one at the others. */
+const shim = (at: Place, step: number, instead: string) =>
+  agent(
+    at.outside,
+    `mkdir -p bin; rm -f bin/count; cat > bin/git <<END
+#!/bin/sh
+n=\\$(cat "$PWD/bin/count" 2>/dev/null || echo 0)
+n=\\$((n + 1))
+echo \\$n > "$PWD/bin/count"
+[ \\$n -ne ${step} ] || { ${instead}; }
+exec "$(command -v git)" "\\$@"
+END
+chmod +x bin/git`,
+  );
+
+// Plant (W4c): take the empty tree's attributes with `GIT_ATTR_SOURCE` alone, which an older git does not know and does not refuse.
+it.live(
+  "W4c a git too old to take its attributes from a given tree stops an open and a take, and never answers without the pin",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const real = yield* local;
+        const at = yield* opened(from);
+        yield* agent(at.folder, TWO);
+        yield* agent(
+          at.outside,
+          `mkdir bin; cat > bin/git <<END
+#!/bin/sh
+for a in "\\$@"; do case \\$a in --attr-source*) echo "unknown option: \\$a" >&2; exit 129 ;; esac; done
+unset GIT_ATTR_SOURCE
+exec "$(command -v git)" "\\$@"
+END
+chmod +x bin/git`,
+        );
+        const read = shimmed(real, `${at.outside}/bin`);
+        const taken = yield* judged(from, at, { read });
+        expect(yield* verdict(from, taken.result)).toMatch(/^refused ReadFailed/);
+        expect(taken.left).toEqual([]);
+
+        const empty = yield* place;
+        const seed = yield* Worktree.seed(real, {
+          store: from.dir,
+          commit: from.base,
+          limit: LIMIT,
+        });
+        expect(
+          Result.isFailure(
+            yield* Effect.result(
+              Worktree.open(read, { folder: empty.folder, commit: from.base, seed, limit: LIMIT }),
+            ),
+          ),
+        ).toBe(true);
+      }),
+    ),
+  LONG,
+);
+
+// Plant (W5): drop `--no-replace-objects` with `GIT_NO_REPLACE_OBJECTS` and share the agent's refs; share the agent's grafts.
+it.live(
+  "W5 a replace ref, a graft and a shallow file on the last commit change nothing: the same commits and trees come out as without them",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+
+        for (const [label, script] of [
+          [
+            "a replace ref",
+            "git update-ref refs/replace/$(git rev-parse HEAD) $(git commit-tree HEAD~2^{tree} -p HEAD~1 -m fake)",
+          ],
+          ["a graft", "mkdir -p .git/info; git rev-parse HEAD > .git/info/grafts"],
+          ["a shallow file", "git rev-parse HEAD > .git/shallow"],
+        ] as const) {
+          const at = yield* opened(from);
+          yield* agent(at.folder, TWO);
+          const honest = yield* judge(from, [label, ":", "2"], at);
+          const after = yield* judge(from, [label, script, "2"], at);
+          expect(after.result, label).toEqual(honest.result);
+        }
+      }),
+    ),
+  LONG,
+);
+
+// Plant (W6): drop `strict`; do not compare the header's needed commit with `parent`; do not look at the parents; drop the commits limit.
+it.live(
+  "W6 a bad bundle is refused, each for its reason, and moves no ref of ours: a .git entry, a swapped object, another history, a merge, more commits than the limit, too large, a file too large to read, a parent we lack, two refs, cut short and no bundle at all",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* each(
+          [
+            [
+              "a .git entry",
+              `${TWO} T=$(printf '100644 blob %s\\t.git\\n' "$(git rev-parse HEAD:a.txt)" | git mktree); git update-ref refs/heads/work "$(git commit-tree "$(printf '040000 tree %s\\tev\\n' "$T" | git mktree)" -p HEAD~1 -m bad)"`,
+              "refused bundle",
+            ],
+            [
+              "a swapped object",
+              `${TWO} f() { echo .git/objects/$(git rev-parse "$1" | sed 's/^../&\\//'); }; rm -f "$(f HEAD:a.txt)"; cp "$(f HEAD:a.test.ts)" "$(f HEAD:a.txt)"; echo two > a.txt`,
+              "refused bundle",
+            ],
+            [
+              "another history",
+              "git checkout -q --orphan o; git commit -q -m o; git branch -M o work",
+              "refused parent",
+            ],
+            [
+              "a merge",
+              `${TWO} git checkout -q -b s HEAD~2; echo s > s; git add s; git commit -q -m s; git checkout -q work; git merge -q -m m s`,
+              "refused order",
+            ],
+            [
+              "a file larger than a diff may be, small in its bundle",
+              "truncate -s 3000000 zeros; git add -A; git commit -q -m zeros",
+              "refused size",
+            ],
+          ],
+          { diff: 1_000_000, blob: 1_000_000 },
+        );
+
+        const at = yield* opened(from);
+        yield* agent(at.folder, TWO);
+        const said = (more: Parameters<typeof judged>[2]) =>
+          Effect.flatMap(judged(from, at, more), ({ result }) => verdict(from, result));
+
+        expect(yield* said({ commits: 2 }), "as many commits as the limit").toBe("2");
+        expect(yield* said({ commits: 1 }), "more commits than the limit").toBe("refused size");
+        expect(yield* said({ limit: { ...LIMIT, bytes: 200 } }), "too large").toBe("refused size");
+        expect(
+          yield* said({ parent: idFrom(yield* agent(at.folder, "git rev-parse HEAD~1")) }),
+          "a parent we lack",
+        ).toBe("refused parent");
+
+        const read = yield* local;
+        const good = yield* Worktree.take(read, { ...at, parent: from.base, limit: LIMIT });
+        yield* agent(
+          at.folder,
+          `git branch other; git bundle create -q "$ROOT/two" ${from.base}..work other`,
+          { ROOT: at.outside },
+        );
+        const fs = yield* FileSystem.FileSystem;
+        const refs = yield* git(from.dir, ["for-each-ref"]);
+
+        for (const [label, bundle] of [
+          ["two refs", yield* fs.readFile(`${at.outside}/two`)],
+          ["cut short", good.subarray(0, good.length - 30)],
+          ["cut in its header", good.subarray(0, 20)],
+          ["nothing", new Uint8Array()],
+          ["no bundle", new TextEncoder().encode("kalfa: worktree\n")],
+        ] as const) {
+          expect(yield* verdict(from, yield* Effect.result(checked(from, bundle))), label).toBe(
+            "refused bundle",
+          );
+        }
+
+        expect(yield* git(from.dir, ["for-each-ref"]), "no ref moved").toBe(refs);
+      }),
+    ),
+  LONG,
+);
+
+// Plant (W7): skip the comparison of the edit's tree with the commit's; skip the look at a file's mode; let a name that is not UTF-8 fail as git being unavailable.
+it.live(
+  "W7 a commit is taken only when its files, sent as whole contents, make its own tree: odd names, removals and a file that becomes a folder pass, and an executable, a link, a submodule, a name or a line that is not UTF-8 is refused",
+  () =>
+    really(
+      each(
+        [
+          [
+            "odd names",
+            `echo 1 > "$(printf 'a\\nb')"; mkdir -- -x; echo 1 > '-x/--upload-pack=touch'; echo 1 > ' s "p" '; echo 1 > 'ü'; ${TWO}`,
+            "2",
+          ],
+          ["a file becomes a folder", `rm b.txt; mkdir b.txt; echo 1 > b.txt/c; ${TWO}`, "2"],
+          ["a folder becomes a file", `rm -r d; echo 1 > d; ${TWO}`, "2"],
+          ["a file that is not text", `printf '\\000\\001' > bin; ${TWO}`, "2"],
+          ["a removed executable", `git rm -q run; ${TWO}`, "2"],
+          ["an empty commit", `git commit -q --allow-empty -m none; ${TWO}`, "3"],
+          ["a new executable", `echo 1 > x; chmod +x x; ${TWO}`, "refused path"],
+          ["a file made executable", `chmod +x a.txt; ${TWO}`, "refused path"],
+          ["a change to an executable", `echo more >> run; ${TWO}`, "refused path"],
+          ["an executable made a file", `chmod -x run; ${TWO}`, "refused path"],
+          ["a link", `ln -s a.txt l; ${TWO}`, "refused path"],
+          ["a removed link", `rm link; ${TWO}`, "refused path"],
+          [
+            "a submodule",
+            `${TWO} git update-index --add --cacheinfo 160000,2222222222222222222222222222222222222222,n; mkdir n; git commit -q -m sub`,
+            "refused path",
+          ],
+          ["a name that is not UTF-8", `echo 1 > "$(printf '\\377')"; ${TWO}`, "refused path"],
+          ["a line that is not UTF-8", `printf '\\377\\n' > l; ${TWO}`, "refused path"],
+        ].map(([label = "", script = "", says = ""]): Arm => [label, script, says as Verdict]),
+      ),
+    ),
+  LONG,
+);
+
+// Plant (W8): borrow the worktree's objects instead of fetching the bundle.
+it.live(
+  "W8 what our side took does not change with the worktree: after a check, other files, a moved ref and removed objects there leave each commit and file we hold as it was",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const at = yield* opened(from);
+        const { result } = yield* judge(from, ["taken", TWO, "2"], at);
+        yield* agent(
+          at.folder,
+          `echo evil > a.txt; git add -A; git commit -q -m evil; rm -rf .git/objects/* .git/index`,
+        );
+
+        if (Result.isFailure(result)) {
+          return yield* Effect.die("the worktree was taken");
+        }
+
+        const last = result.success.commits.at(-1);
+        expect(last?.message).toBe("change\n");
+        expect(
+          yield* from.repository.readText(
+            last?.id ?? from.base,
+            Schema.decodeUnknownSync(Tree.Path)("a.txt"),
+          ),
+        ).toEqual(Option.some("two\n"));
+        yield* git(from.dir, ["fsck", "--strict", "--no-dangling"]);
+      }),
+    ),
+  LONG,
+);
+
+/** The device, the inode and the mode of the three folders a list may hold from before the worktree was filled. */
+const measured = (at: Place) => agent(at.folder, "stat -c '%d %i %a' . .git .git/objects");
+
+// Plant (W9): make the worktree by a clone of the store's path; fill a new folder and rename it into place; keep what a stopped run left.
+it.live(
+  "W9 a new worktree holds the accepted commit and its files, byte for byte, and nothing else of ours: no older commit, no remote, no login, no hook and no path of our store, in the same three folders with the same modes, also after a stop at each step",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const real = yield* local;
+        const at = yield* place;
+        const before = yield* measured(at);
+        const seed = yield* Worktree.seed(real, {
+          store: from.dir,
+          commit: from.base,
+          limit: LIMIT,
+        });
+        const fill = (read: typeof real) =>
+          Worktree.open(read, { folder: at.folder, commit: from.base, seed, limit: LIMIT });
+
+        // A git that ends badly at its nth call, until one run needs no more calls than that.
+        let stopped = true;
+
+        for (let step = 1; stopped; step += 1) {
+          expect(step, "an open ends well when no step fails").toBeLessThan(20);
+          yield* agent(
+            at.folder,
+            "mkdir -p .hid/x .git/objects/ab; echo l > .hid/x/y; echo l > left; echo l > .git/left; echo l > .git/objects/ab/c",
+          );
+          yield* shim(at, step, "exit 1");
+          stopped = Result.isFailure(
+            yield* Effect.result(fill(shimmed(real, `${at.outside}/bin`))),
+          );
+          expect(yield* measured(at), `after a stop at step ${step}`).toBe(before);
+          yield* fill(real);
+          expect(yield* measured(at), `filled after a stop at step ${step}`).toBe(before);
+          const done = yield* judged(from, at);
+          expect(yield* verdict(from, done.result), `after a stop at step ${step}`).toBe("0");
+        }
+
+        const said = (script: string) => agent(at.folder, script);
+        expect(yield* said("git rev-list --all")).toBe(`${from.base}\n`);
+        expect(yield* said("git symbolic-ref HEAD")).toBe("refs/heads/work\n");
+        expect(yield* said("git status --porcelain")).toBe("");
+        expect(yield* said("git remote; git config --list --local | grep -v '^core[.]' || :")).toBe(
+          "",
+        );
+        expect(yield* said(`git cat-file -e ${from.old} 2>/dev/null || echo gone`)).toBe("gone\n");
+        expect(yield* said("ls -A | LC_ALL=C sort | tr '\\n' ' '")).toBe(
+          ".git .gitattributes .gitignore a.txt b.txt d kept.log latin.txt link run sub w.dos ",
+        );
+        expect(yield* said("od -An -c w.dos | tr -d ' \\n'"), "no line end was changed").toBe(
+          "x\\ny\\n",
+        );
+        expect(yield* said("ls .git/hooks 2>/dev/null || :")).toBe("");
+        expect(yield* said(`grep -rlF -e '${from.dir}' . || :`), "no path of our store").toBe("");
+        expect(yield* said("find . -name alternates")).toBe("");
+      }),
+    ),
+  LONG,
+);
+
+// Plant (W9b): take the folders as they come.
+it.live(
+  "W9b an open fills only a prepared place: a missing or linked folder is refused and what is behind the link stays",
+  () =>
+    really(
+      Effect.gen(function* () {
+        const from = yield* store();
+        const read = yield* local;
+        const seed = yield* Worktree.seed(read, {
+          store: from.dir,
+          commit: from.base,
+          limit: LIMIT,
+        });
+
+        for (const script of [
+          "rm -rf .git",
+          'rm -rf .git; mkdir -p "$ROOT/g/objects"; echo k > "$ROOT/g/keep"; ln -s "$ROOT/g" .git',
+          'rmdir .git/objects; mkdir "$ROOT/g"; echo k > "$ROOT/g/keep"; ln -s "$ROOT/g" .git/objects',
+        ]) {
+          const at = yield* place;
+          yield* agent(at.folder, script, { ROOT: at.outside });
+          const kept = yield* agent(at.outside, "find . | sort");
+          expect(
+            Result.isFailure(
+              yield* Effect.result(
+                Worktree.open(read, { folder: at.folder, commit: from.base, seed, limit: LIMIT }),
+              ),
+            ),
+            script,
+          ).toBe(true);
+          expect(yield* agent(at.outside, "find . | sort"), script).toBe(kept);
+        }
+      }),
+    ),
+  LONG,
+);
