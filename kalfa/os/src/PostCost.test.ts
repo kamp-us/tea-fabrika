@@ -479,7 +479,7 @@ it.effect.prop(
 
 // Plants: compare only the id of a removal; do not compare the position of a post or a removal; compare a removal without its writer.
 it.effect.prop(
-  "PC7 an old removal or an old position edited under a running host is refused before it is shown",
+  "PC7 an old post, removal or position edited under a running host is refused by a page, a read of the room and an export",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -494,6 +494,17 @@ it.effect.prop(
         Stream.runCollect(client.pages({ _tag: "history", read: pin, after: zero })),
       );
       const before = yield* history;
+      const others: Effect.Effect<unknown, SendFailed>[] = [
+        run(client.read("public")),
+        run(client.exportRoom(pin, { format: "jsonl", includeMine: false })),
+      ];
+      const refused = Effect.fnUntraced(function* (change: string) {
+        for (const ask of [history, ...others])
+          expect(yield* Effect.flip(ask), change).toMatchObject({
+            reason: "unavailable",
+          });
+      });
+      for (const ask of others) yield* ask;
       expect(before.flatMap((page) => page.rows).map((row) => row.words)).toEqual([
         undefined,
         undefined,
@@ -502,6 +513,8 @@ it.effect.prop(
       const at = "WHERE stream = 'os/rooms/public' AND revision = ?";
       for (const [revision, change] of [
         [1, "position = position + 1000"],
+        [1, "body = json_set(body, '$.sentAt', -1)"],
+        [1, "metadata = json_set(metadata, '$.writer._tag', 'another')"],
         [2, "position = position + 1000"],
         [2, "id = id || 'x'"],
         [2, "body = json_set(body, '$.senders[0].actsFor', 'another')"],
@@ -511,11 +524,12 @@ it.effect.prop(
         expect(
           s.db.prepare(`UPDATE ledger_entries SET ${change} ${at}`).run(revision).changes,
         ).toBe(1);
-        expect(yield* Effect.flip(history), change).toMatchObject({ reason: "unavailable" });
+        yield* refused(change);
         s.db
           .prepare(`UPDATE ledger_entries SET position = ?, id = ?, body = ?, metadata = ? ${at}`)
           .run(saved["position"]!, saved["id"]!, saved["body"]!, saved["metadata"]!, revision);
         expect(yield* history, "put back after " + change).toEqual(before);
+        for (const ask of others) yield* ask;
       }
       // The post and its removal change places.
       for (const [from, to] of [
@@ -524,9 +538,9 @@ it.effect.prop(
         [99, 2],
       ] as const)
         s.db.prepare(`UPDATE ledger_entries SET revision = ? ${at}`).run(to, from);
-      expect(yield* Effect.flip(history), "changed places").toMatchObject({
-        reason: "unavailable",
-      });
+      yield* refused("changed places");
+      s.db.prepare(`DELETE FROM ledger_entries ${at}`).run(1);
+      yield* refused("lost");
     }).pipe(Effect.scoped),
   depth,
 );

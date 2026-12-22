@@ -14,7 +14,7 @@ import { membership } from "./Membership.ts";
 import type { Content } from "./PostContent.ts";
 import { fingerprint, Owner, PostAttempt, PostDecision, type PostRow } from "./RoutingLedger.ts";
 import { failure, keyOf, type SendFailed, stamp } from "./Send.ts";
-import { strict } from "./TreeLedger.ts";
+import { rows, strict } from "./TreeLedger.ts";
 
 export const unavailable = (cause?: unknown) => failure("unavailable", cause);
 export const transaction = <A>(
@@ -194,11 +194,6 @@ const removes = (entry: Entry, { send }: PostAttempt) =>
   Option.exists(stamp(entry.metadata.identity), ({ senders }) =>
     Equal.equals(entry.body, { send, senders }),
   );
-/** Is this row of the room still the one that was kept, as this post or its removal? A page asks before it shows the row. */
-export const matches = (entry: Entry, request: PostAttempt, row: Posted) =>
-  entry.position === row.position
-    ? entry.revision === row.revision && posts(entry, request)
-    : entry.position === row.removed && removes(entry, request);
 
 /** Validate both directions of the receipt link before disclosing any row. */
 export function projectRoom(
@@ -253,6 +248,16 @@ export function projectRoom(
   });
   // Each post in the room had its own decision above, so an equal count leaves no decision without its post.
   if (room.posts !== (posted.get(stream) ?? 0)) throw new Error("missing post");
+  /** Is this row of the room still the one that was kept? Whoever shows a row asks this of it first. */
+  const still = (entry: Entry) => {
+    const key = room.occurrences.get(entry.revision);
+    if (key === undefined) return entry.type === "joined" || entry.type === "left";
+    const row = room.visible.get(key)!;
+    const { request } = items.get(key)!;
+    return entry.position === row.position
+      ? entry.revision === row.revision && posts(entry, request)
+      : entry.position === row.removed && removes(entry, request);
+  };
   /** The post with its words, read now. */
   const shown = (key: string): Posted | undefined => {
     const row = room.visible.get(key);
@@ -282,9 +287,13 @@ export function projectRoom(
     occurrences: occurrences as ReadonlyMap<number, string>,
     mentioned: mentioned as ReadonlySet<string>,
     lastRemoval,
+    still,
     shown,
     checkWords,
-    /** The whole room with its words. */
-    all: () => new Map<string, PostRow>([...visible.keys()].map((key) => [key, shown(key)!])),
+    /** The whole room with its words, each row read again. */
+    all: () => {
+      if (!Result.getOrThrow(rows(tx, stream)).every(still)) throw new Error("changed room");
+      return new Map<string, PostRow>([...visible.keys()].map((key) => [key, shown(key)!]));
+    },
   };
 }
