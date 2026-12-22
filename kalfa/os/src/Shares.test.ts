@@ -1,0 +1,502 @@
+import { inspect } from "node:util";
+
+import { expect, it } from "@effect/vitest";
+import { AgentId, ProjectId } from "@kalfa/identity";
+import { TreeRefused } from "@kalfa/kernel";
+import { EntryId } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
+import { Effect, Result, Tracer } from "effect";
+
+import { bin, create, edit, profile } from "./Files.test-support.ts";
+import { delivery } from "./node.test-support.ts";
+import { history, inputs, interrupt, reject } from "./Posts.test-support.ts";
+import { id, wrap } from "./Send.test-support.ts";
+import { setup } from "./Shares.test-support.ts";
+import { depth } from "./Tree.test-support.ts";
+import { SendDoor } from "./Tree.ts";
+
+const ended = { _tag: "ended" };
+const waiting = { _tag: "waiting" };
+it.effect.prop(
+  "S2 only the original laptop can preview, decide and recover each offer",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { binding, preview, run, shares, saved, reference, original, state } = s;
+      const { offer } = yield* preview();
+      for (const bad of [
+        { ...binding, issuer: id() },
+        { ...binding, root: id() },
+        { ...binding, project: ProjectId.make("another") },
+        { ...binding, sender: { ...binding.sender, key: s.f.guest.key } },
+      ]) {
+        const other = s.attach({ ...s.link, binding: bad });
+        for (const op of [
+          Effect.asVoid(other.preview(reference, saved)),
+          Effect.asVoid(other.choose({ _tag: "share", offer })),
+          Effect.asVoid(other.choose({ _tag: "cancel", offer })),
+          Effect.asVoid(other.lookup(offer)),
+        ])
+          expect(yield* Effect.isSuccess(run(op))).toBe(false);
+      }
+      const agent = yield* s.open({ senders: [original.agent, ...s.senders] });
+      yield* Effect.flip(run(agent.shares(s.link, binding).preview(reference, saved), agent.door));
+      for (const patch of [{ issuer: id() }, { requester: s.f.owner }, { senders: [s.f.guest] }]) {
+        state.current = Object.assign({}, original, patch);
+        yield* Effect.flip(preview());
+      }
+      state.current = { ...original, reference: crypto.randomUUID() };
+      const second = yield* preview(state.current.reference);
+      expect(yield* s.cancel(second.offer)).toEqual(ended);
+      state.current = original;
+      yield* Effect.flip(s.cancel(crypto.randomUUID()));
+      const excess = { _tag: "share" as const, offer, sender: binding.sender };
+      yield* Effect.flip(run(shares.choose(excess)));
+      expect(yield* s.choose(offer)).toMatchObject({ _tag: "delivered" });
+      expect(yield* s.lookup(second.offer)).toEqual(ended);
+      yield* Effect.flip(run(shares.lookup(offer), agent.door));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S3 changing any part of the pending receiver prevents transfer",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { state, original, preview, choose, sent, consume } = yield* setup(draw);
+      for (const patch of [
+        { start: id() },
+        { agent: { ...original.agent, id: AgentId.make("new") } },
+        { session: "new" },
+        { turn: "new" },
+        { caller: "new" },
+        { role: "new" },
+        { job: "new" },
+        { room: "public" },
+        { delivery: delivery("new") },
+        { reference: crypto.randomUUID() },
+        { name: "other" },
+        { issuer: id() },
+      ]) {
+        state.current = original;
+        const { offer } = yield* preview();
+        state.current = { ...original, ...patch };
+        expect((yield* choose(offer))._tag).not.toBe("delivered");
+      }
+      state.current = original;
+      const { offer } = yield* preview();
+      state.current = undefined;
+      expect(yield* choose(offer)).toEqual(waiting);
+      state.current = original;
+      state.live = false;
+      expect((yield* choose(offer))._tag).not.toBe("delivered");
+      expect(sent.filter((op) => op._tag === "transferShare")).toHaveLength(0);
+      expect(yield* consume()).toBeUndefined();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S4 only the selected revision and named import permit a contribution",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { preview, choose, original, reference, saved, run, session } = s;
+      const sibling = yield* s.save(create(bin("other"), draw.text));
+      const privateFile = yield* s.save(
+        create(profile, draw.order ? "from ~/bin use other" : "from . use land"),
+      );
+      const excess = { ...saved, text: draw.text };
+      for (const file of [
+        sibling,
+        privateFile,
+        excess,
+        { ...saved, id: sibling.id },
+        { ...saved, revision: sibling.revision },
+      ])
+        expect(yield* Effect.isSuccess(preview(reference, file))).toBe(false);
+      const stale = yield* preview();
+      const next = yield* s.save(edit(saved, draw.text));
+      expect(yield* choose(stale.offer)).toEqual(ended);
+      const old = yield* preview(reference, next);
+      yield* run(s.files.remove(delivery("removed"), next));
+      const file = yield* s.save(create(bin("land"), draw.order ? "" : draw.text));
+      expect(yield* choose(old.offer)).toEqual(ended);
+      const p = yield* preview(reference, file);
+      const text = draw.order ? "" : draw.text;
+      expect(p).toEqual({
+        offer: p.offer,
+        file,
+        text,
+        name: "land",
+        requester: s.f.member,
+        room: "source",
+        agent: original.agent.id,
+        start: original.start,
+        role: original.role,
+        job: original.job,
+        session: original.session,
+        reference,
+        delivery: original.delivery,
+      });
+      const result = yield* choose(p.offer);
+      if (result._tag !== "delivered") return yield* Effect.die(result);
+      for (const args of [
+        [reference, "wrong", original.turn],
+        [reference, original.session, "wrong"],
+        ["wrong", original.session, original.turn],
+      ] as const)
+        expect(yield* s.take(args[0], args[1], args[2])).toBeUndefined();
+      const wrong = yield* s.install(s.f.ledger, [{ ...s.target, requires: [] }]);
+      expect(yield* wrong.take(reference, original.session, original.turn)).toBeUndefined();
+      expect(yield* s.consume()).toEqual({ text, name: "land", receipt: result.receipt });
+      expect(yield* s.consume()).toBeUndefined();
+      s.state.current = undefined;
+      const contribution = {
+        receipt: result.receipt,
+        file,
+        script: "land",
+        import: "land",
+        agent: original.agent.id,
+        reference,
+      };
+      expect(yield* run(session.contribution(contribution))).toEqual([
+        original.agent,
+        ...original.senders,
+      ]);
+      for (const patch of [
+        { file: saved },
+        { script: "other" },
+        { import: "other" },
+        { reference: "other" },
+        { agent: AgentId.make("other") },
+        { receipt: "other" },
+        { write: true },
+        { profile: true },
+        { answer: true },
+      ]) {
+        yield* Effect.flip(run(session.contribution({ ...contribution, ...patch })));
+      }
+      expect(yield* run(s.files.read(bin("land")))).toEqual({ ...file, text });
+      expect(s.starts).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const room of ["source", "settings", "program"])
+  it.effect.prop(
+    "S5 a gap in read or use ends the offer despite regrant in " + room,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const s = yield* setup(draw);
+        const { f, original, state } = s;
+        const subject = "agent:" + encodeURIComponent(original.agent.id);
+        const role = "role:team" + draw.id;
+        yield* f.send(Permissions.STREAM, {
+          type: "First",
+          body: { object: role, relation: "owner", subject: f.me },
+        });
+        yield* f.send(Permissions.STREAM, {
+          type: "Write",
+          body: { object: role, relation: "member", subject: f.them },
+        });
+        {
+          yield* f.add("public", room + "Own", room + "Own", "own");
+          const roomId = room + "Own";
+          yield* f.setup(roomId);
+          for (const relation of ["reader", "user", "agentReader", "agentUser"])
+            yield* f.grant(roomId, relation, relation.startsWith("agent") ? subject : f.them);
+          const target = {
+            ...s.target,
+            ...(room === "settings"
+              ? { room: roomId }
+              : room === "program"
+                ? { requires: [roomId] }
+                : {}),
+          };
+          state.current = room === "source" ? { ...original, room: roomId } : original;
+          const client = Effect.fnUntraced(function* (ledger = f.ledger) {
+            const { host } = yield* s.install(ledger, [target]);
+            return s.attach({ ...s.link, exchange: (op) => host.exchange(s.binding, op) });
+          });
+          const shares = yield* client();
+          const preview = s.run(shares.preview(s.reference, s.saved));
+          yield* f.grant(roomId, "useRole", role);
+          const intact = yield* preview;
+          yield* f.grant(roomId, "user", f.them, "Delete");
+          expect(yield* s.choose(intact.offer, shares)).toMatchObject({ _tag: "delivered" });
+          yield* f.grant(roomId, "user");
+          yield* f.grant(roomId, "useRole", role, "Delete");
+          for (const relation of ["reader", "user", "agentReader", "agentUser"]) {
+            const who = relation.startsWith("agent") ? subject : f.them;
+            const lost = yield* preview;
+            yield* f.grant(roomId, relation, who, "Delete");
+            const restored = yield* f.grant(roomId, relation, who);
+            const cut = (revision: number) =>
+              wrap(f.ledger, (tx) => ({
+                ...tx,
+                read: (stream, r, o) => {
+                  const page = tx.read(stream, r, o);
+                  return stream === Permissions.STREAM
+                    ? { ...page, entries: page.entries.filter((e) => e.revision !== revision) }
+                    : page;
+                },
+              }));
+            expect(yield* s.choose(lost.offer, yield* client(cut(restored.revision)))).toEqual(
+              ended,
+            );
+            expect(yield* s.choose(lost.offer, shares)).toEqual(ended);
+            const uncertain = yield* preview;
+            expect(yield* s.choose(uncertain.offer, yield* client(cut(2)))).toEqual(waiting);
+          }
+        }
+        state.current = original;
+        const p = yield* s.preview();
+        yield* f.leave(original.agent.id);
+        state.current = undefined;
+        expect(yield* s.choose(p.offer)).toEqual(ended);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "S5 recheck local file and both gates after the project wait",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { offer } = yield* s.preview();
+      const door = (reason: "denied" | "unavailable") =>
+        SendDoor.of(() =>
+          Result.succeed({
+            project: s.f.project,
+            computer: s.computer.place,
+            senders: s.senders,
+            gate: {
+              check: (_, action) =>
+                action === "write" ? Result.fail(new TreeRefused({ reason })) : Result.void,
+            },
+          }),
+        );
+      const choose = s.shares.choose({ _tag: "share", offer });
+      expect(yield* s.run(choose, door("unavailable"))).toEqual(waiting);
+      expect(yield* s.run(choose, door("denied"))).toEqual(ended);
+      expect(yield* s.choose(offer)).toEqual(ended);
+      const fresh = yield* s.preview();
+      s.state.before = s.save(edit(s.saved, draw.text)).pipe(Effect.orDie, Effect.asVoid);
+      expect(yield* s.choose(fresh.offer)).toEqual(ended);
+      expect(s.sent.filter((op) => op._tag === "transferShare")).toHaveLength(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S6 one choice survives rollback, duplicate sends, delayed arrival, lost reply and restart",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { choose, cancel, preview, lookup, sent, state, link } = s;
+      const race = yield* preview();
+      const results = yield* Effect.all(
+        draw.order
+          ? [cancel(race.offer), choose(race.offer)]
+          : [choose(race.offer), cancel(race.offer)],
+        { concurrency: "unbounded" },
+      );
+      const outcome = yield* lookup(race.offer);
+      expect(
+        results.filter((r) => r._tag !== "waiting").every((r) => r._tag === outcome._tag),
+      ).toBe(true);
+      if (outcome._tag === "delivered") expect(yield* s.consume()).toBeDefined();
+      for (const failure of ["drop", "abort", "ack"]) {
+        state.current = { ...s.original, delivery: delivery(failure) };
+        const { offer } = yield* preview();
+        const cut = interrupt(link, "transferShare", failure === "ack");
+        const broken = (yield* s.install(reject(s.f.ledger, "os/shares"))).host;
+        const before = s.content.keys().length;
+        const attempt = s.attach(
+          failure === "abort"
+            ? {
+                ...link,
+                exchange: (op) =>
+                  op._tag === "transferShare" ? broken.exchange(s.binding, op) : link.exchange(op),
+              }
+            : cut.link,
+        );
+        expect(yield* choose(offer, attempt)).toEqual(waiting);
+        const restart = s.attach(link, yield* s.open());
+        const packet = cut.sent.find((op) => op._tag === "transferShare");
+        if (failure !== "ack") {
+          expect(yield* s.consume()).toBeUndefined();
+          expect(s.content.keys().length).toBe(before);
+          expect(yield* lookup(offer, restart)).toEqual(ended);
+          if (packet)
+            expect(yield* s.host.exchange(s.binding, packet)).toMatchObject({ result: ended });
+          expect(yield* s.consume()).toBeUndefined();
+        } else {
+          expect(yield* s.consume()).toBeDefined();
+          state.current = undefined;
+          yield* s.save(edit(s.saved, "changed"));
+          const receipt = yield* lookup(offer, restart);
+          expect(receipt._tag).toBe("delivered");
+          expect(yield* choose(offer, restart)).toEqual(receipt);
+          expect(yield* lookup(offer)).toEqual(receipt);
+        }
+      }
+      expect(sent.filter((op) => op._tag === "transferShare")).toHaveLength(
+        outcome._tag === "delivered" ? 2 : 1,
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S7 signed handoff keeps text out of generic mail, history, replies, errors and spans",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const delegate = yield* Tracer.Tracer;
+      const traces: Tracer.Span[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = delegate.span(options);
+          traces.push(span);
+          return span;
+        },
+      });
+      const { offer } = yield* s.preview().pipe(Effect.withTracer(tracer));
+      const results = yield* Effect.all([s.choose(offer), s.choose(offer)], {
+        concurrency: "unbounded",
+      }).pipe(Effect.withTracer(tracer));
+      const receipt = yield* s.lookup(offer);
+      expect(receipt._tag).toBe("delivered");
+      expect(results).toContainEqual(receipt);
+      const transfers = s.sent.filter((op) => op._tag === "transferShare");
+      expect(transfers).toHaveLength(1);
+      const invalid = yield* s.link.exchange({ ...transfers[0]!, text: draw.text + "!" });
+      expect(invalid._tag).toBe("failed");
+      const bad = yield* Effect.flip(s.lookup(draw.text));
+      const key = EntryId.make(crypto.randomUUID());
+      yield* Effect.flip(s.f.client.append("os/shares", key, { type: "offered", body: {} }));
+      yield* Effect.flip(s.f.ledger.append("os/shares", key, { type: "offered", body: {} }));
+      const raw = [yield* history(s.f.ledger), yield* history(s.runner)];
+      for (const item of [raw, s.responses, bad, invalid, traces.map((span) => span.status)])
+        expect(inspect(item, { depth: null })).not.toContain("unique-sentinel");
+      expect(JSON.stringify(raw)).not.toContain("land.fab");
+      expect(yield* s.consume()).toMatchObject({ text: draw.text });
+      expect(JSON.stringify(s.content.keys().map((key) => s.content.get(key)))).not.toContain(
+        "unique-sentinel",
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S6 concurrent previews of the same revision share one receipt and inbox item",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const first = yield* s.preview();
+      const second = yield* s.preview();
+      const [one, two] = yield* Effect.all([s.choose(first.offer), s.choose(second.offer)], {
+        concurrency: "unbounded",
+      });
+      expect(one).toMatchObject({ _tag: "delivered" });
+      expect(two).toEqual(one);
+      expect(yield* s.consume()).toBeDefined();
+      expect(yield* s.consume()).toBeUndefined();
+      const third = yield* s.preview();
+      const before = s.sent.length;
+      expect(yield* s.choose(third.offer)).toEqual(one);
+      expect(s.sent.slice(before).some((op) => op._tag === "transferShare")).toBe(false);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S6 damaged or missing private evidence cannot be replayed as a new delivery",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { offer } = yield* s.preview();
+      const delivered = yield* s.choose(offer);
+      if (delivered._tag !== "delivered") return yield* Effect.die(delivered);
+      const packet = s.sent.find((op) => op._tag === "transferShare")!;
+      const [key] = s.content.keys();
+      const saved = s.content.get(key!)!;
+      for (const word of [
+        s.target.room,
+        s.original.session,
+        delivered.receipt,
+        "unique-sentinel",
+        offer,
+      ]) {
+        const damaged = saved.replace(word, "changed");
+        expect(damaged).not.toBe(saved);
+        s.content.remove(key!);
+        expect((yield* s.link.exchange(packet))._tag).toBe("failed");
+        s.content.put(key!, damaged);
+        expect((yield* s.link.exchange(packet))._tag).toBe("failed");
+        s.content.remove(key!);
+        s.content.put(key!, saved);
+      }
+      for (const change of ["stamp", "order", "key"]) {
+        const damaged = wrap(s.f.ledger, (tx) => ({
+          ...tx,
+          read: (name, r, o) => {
+            const page = tx.read(name, r, o);
+            return name !== "os/shares"
+              ? page
+              : {
+                  ...page,
+                  entries: page.entries.map((entry, index) =>
+                    index
+                      ? entry
+                      : change === "stamp"
+                        ? { ...entry, metadata: {} }
+                        : change === "order"
+                          ? { ...entry, position: page.entries.at(-1)!.position }
+                          : { ...entry, id: EntryId.make("changed") },
+                  ),
+                };
+          },
+        }));
+        const { host } = yield* s.install(damaged);
+        expect((yield* host.exchange(s.binding, packet))._tag).toBe("failed");
+      }
+      expect(yield* s.consume()).toBeDefined();
+      expect(yield* s.consume()).toBeUndefined();
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S6 a definite wait at admission lets the same choice finish after proof returns",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const { offer } = yield* s.preview();
+      const client = s.attach({
+        ...s.link,
+        exchange: (op) => {
+          if (op._tag === "transferShare") s.state.current = undefined;
+          return s.link.exchange(op);
+        },
+      });
+      expect(yield* s.choose(offer, client)).toEqual(waiting);
+      s.state.current = s.original;
+      expect(yield* s.choose(offer)).toMatchObject({ _tag: "delivered" });
+      expect(yield* s.consume()).toBeDefined();
+      expect(yield* s.consume()).toBeUndefined();
+    }).pipe(Effect.scoped),
+  depth,
+);

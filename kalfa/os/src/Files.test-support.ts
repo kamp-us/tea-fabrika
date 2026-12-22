@@ -98,6 +98,7 @@ export const personalHost = Effect.fnUntraced(function* (draw: Parameters<typeof
     computer,
     issuer,
     prepared,
+    home,
     senders,
     client,
     runner,

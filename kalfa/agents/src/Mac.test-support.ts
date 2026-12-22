@@ -97,6 +97,7 @@ export const fixture = Effect.fnUntraced(function* (
   draw: Draw,
   script?: Parameters<typeof peer>[1],
   count = 2,
+  requester: "window" | "computer" = "window",
 ) {
   const session = yield* setup(draw);
   const { request, human, other, process, address, members } = session;
@@ -107,7 +108,10 @@ export const fixture = Effect.fnUntraced(function* (
     [keys[1], second],
   ] as const)
     yield* members.submit(
-      yield* Signed.make(Change.Granted.make({ project, key, kind: "window" }), signer),
+      yield* Signed.make(
+        Change.Granted.make({ project, key, kind: signer === second ? requester : "window" }),
+        signer,
+      ),
     );
   const membership = yield* view;
   const senders = keys.map((k) => Option.getOrThrow(membership.sender(k)));
@@ -288,6 +292,7 @@ export const fixture = Effect.fnUntraced(function* (
     clients,
     messages,
     grants,
+    origins,
     current,
     change,
     contributors,

@@ -1,0 +1,88 @@
+import { expect, it } from "@effect/vitest";
+import { AgentId } from "@kalfa/identity";
+import { Process } from "@kalfa/program";
+import { Effect } from "effect";
+
+import { normal } from "./Ledger.test-support.ts";
+import { fixture } from "./Mac.test-support.ts";
+import { handshake, hold } from "./Peer.test-support.ts";
+import { inputs, runs, services } from "./Program.test-support.ts";
+import { until } from "./ProgramTurn.test-support.ts";
+
+it.effect.prop(
+  "S3 only an admitted private edit with the original receiver and live turn identifies a recipient",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const wait = hold();
+      const f = yield* fixture(draw, [...handshake(draw.n), wait.receive, normal], 2, "computer");
+      const { host, origin, work, human, other, prompt, p } = f;
+      const auth = f.current(origin);
+      const issuer = Process.Id.make(crypto.randomUUID());
+      const script = { name: "land", issuer, senders: [auth.senders[0]!] as const };
+      const data = yield* host.issue(origin, { ...prompt, script });
+      f.origins.set(data.reference, origin);
+      const check = host.recipient(data.reference);
+      expect(yield* check).toBeUndefined();
+      yield* f.process.send(f.address, { _tag: "prompt", data }, { id: data.reference });
+      const wire = yield* wait.wire;
+      const live = yield* check;
+      expect(live?.value).toMatchObject({
+        ...script,
+        requester: other,
+        reference: data.reference,
+        start: origin.start,
+        agent: { id: draw.id, actsFor: human },
+        caller: origin.caller,
+        role: work.role,
+        room: work.room,
+        job: work.job,
+      });
+      expect(live?.active()).toBe(true);
+      expect(yield* host.recipient(crypto.randomUUID())).toBeUndefined();
+      expect(yield* (yield* f.connect()).recipient(data.reference)).toBeUndefined();
+      for (const patch of [
+        { origin: { ...origin, caller: "another" } },
+        { origin: { ...origin, start: issuer } },
+        ...[
+          { starter: human },
+          { agent: AgentId.make(draw.id + "-new") },
+          { room: "new" },
+          { job: "new" },
+          { role: "new" },
+        ].map((change) => ({ origin: { ...origin, work: { ...work, ...change } } })),
+        { owner: other },
+        { payer: other },
+        { place: f.jobs[1]!.place },
+        { senders: [f.senders[0]!, ...auth.senders] },
+      ]) {
+        f.change.current = () => ({ ...auth, ...patch });
+        expect(yield* check).toBeUndefined();
+      }
+      f.change.current = f.current;
+      f.grants.delivery = false;
+      expect(yield* check).toBeUndefined();
+      f.grants.delivery = true;
+      expect((yield* check)?.value).toEqual(live?.value);
+      const inbox = (reference: string, session: string, turn: string) =>
+        Effect.succeed({ reference, session, turn });
+      const receive = host.take(data.reference, inbox);
+      expect(yield* receive).toEqual({
+        reference: data.reference,
+        session: live?.value.session,
+        turn: live?.value.turn,
+      });
+      expect(p.calls).toHaveLength(3);
+      if (draw.n % 2) yield* host.provider.retire(origin.start);
+      else {
+        wire.respond(normal);
+        yield* until(() => f.replies.length > 0);
+        const ordinary = yield* f.send();
+        expect(yield* host.recipient(ordinary)).toBeUndefined();
+      }
+      expect(live?.active()).toBe(false);
+      expect(yield* receive).toBeUndefined();
+      expect(yield* check).toBeUndefined();
+    }).pipe(Effect.provide(services)),
+  runs,
+);
