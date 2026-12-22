@@ -73,7 +73,8 @@ export class Cursor {
     const token = this.peek();
     const previous = this.peek(-1);
     // A missing value has an insertion point. Neither a close nor the
-    // next flag belongs to it. After punctuation the next word wins.
+    // next flag belongs to it. A closed Step needs a gap like any other
+    // value. A colon or arrow can touch the next word.
     const missing = at.expected === "value" && this.flag();
     const word = token.kind === "word" || token.kind === "quoted";
     const inside = word && !missing && token.range.start <= position && position <= token.range.end;
@@ -82,7 +83,7 @@ export class Cursor {
       if (
         this.#index &&
         previous.range.end >= position &&
-        !(previous.kind === "sign" && previous.range.end === position)
+        !(previous.kind === "sign" && previous.text !== ")" && previous.range.end === position)
       )
         return;
       if (this.completion && token.kind === "sign" && token.text === at.expected) return;
