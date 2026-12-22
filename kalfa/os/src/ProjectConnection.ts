@@ -89,6 +89,11 @@ export function connection(
     room: string,
   ) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["questions"]>,
 ) {
+  /** What a joined terminal needs from a link that is already open. */
+  const join = (link: Link) => ({
+    ...calls.remote(link),
+    questions: (room: string) => questions(link, room),
+  });
   const connect = Effect.fnUntraced(function* (input?: string) {
     const config = yield* settings;
     const link = yield* once(local, input, dial(config.connectWait)).pipe(
@@ -100,7 +105,7 @@ export function connection(
       ...client,
       file: link.file,
       shares: shares(link),
-      remote: { ...client.remote, questions: (room: string) => questions(link, room) },
+      remote: join(link),
     };
   });
   const serve = Effect.fnUntraced(function* (
@@ -119,5 +124,5 @@ export function connection(
     ).pipe(Effect.provide(ConnectWait.layer(config.connectWait)));
   });
   const { send, status, mount, door } = calls;
-  return { send, status, mount, door, connect, run: serve };
+  return { send, status, mount, door, join, connect, run: serve };
 }

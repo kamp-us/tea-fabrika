@@ -221,6 +221,7 @@ export function routing(settings: Settings) {
     yield* (yield* writer).put("answers", { call, decision: answer }).pipe(Effect.mapError(reason));
     return state(call, answer);
   });
+  const sending = new Set<string>();
   const posts = (link: Link) =>
     postClient(
       ledger,
@@ -245,6 +246,7 @@ export function routing(settings: Settings) {
         }),
       Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
       settings.computer.messageBytes,
+      sending,
     );
   const outgoingControls = "os/outgoing-controls";
   const Remote = Schema.Struct({ reference: EntryId, line: Operation.cases.prepareControl });

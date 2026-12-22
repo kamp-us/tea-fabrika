@@ -70,6 +70,8 @@ type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
   >;
 type Bound = Pick<Prompt, "line" | "postId"> &
   Partial<Pick<Prompt, "submit" | "exportHistory" | "canExport">> & {
+    /** Where a typed file name points, when the person's folder is not this process's. */
+    readonly locate?: (path: string) => string;
     readonly display: Effect.Effect<View, SendFailed>;
   };
 interface Shell {
@@ -382,7 +384,7 @@ export const inTerminal = Effect.fnUntraced(function* (
   const save: Parameters<typeof runWithCompletion>[0]["saveHistory"] =
     prompt.canExport && exportHistory
       ? (path, format, includeMine, published) =>
-          saveHistory(path, exportHistory(format, includeMine), published)
+          saveHistory(prompt.locate?.(path) ?? path, exportHistory(format, includeMine), published)
       : undefined;
   // A room read by id alone cannot distinguish revocation followed by a regrant.
   const readPosts = Effect.gen(function* () {
