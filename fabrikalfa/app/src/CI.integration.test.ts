@@ -193,7 +193,7 @@ const scene = Effect.fnUntraced(function* (
     optional = false,
     hold = false,
     wrap?: (host: ProjectHost) => ProjectHost,
-    asked = (builds: Local.Builds["Service"]) => builds,
+    asked?: (builds: Local.Builds["Service"]) => Local.Builds["Service"],
   ) {
     const install = optional ? yield* prepare(file, pack, false, poll, true) : installation;
     const ctx = yield* Layer.build(host);
@@ -202,7 +202,7 @@ const scene = Effect.fnUntraced(function* (
     const app = yield* install.open(different, hold, wrap).pipe(
       Effect.provideContext(
         ctx.pipe(
-          Context.add(Local.Builds, asked(builds)),
+          Context.add(Local.Builds, asked ? asked(builds) : builds),
           Context.add(BuildHost.BuildHost, {
             ...local,
             start: (id, head, jobs) => {
