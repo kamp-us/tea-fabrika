@@ -59,7 +59,7 @@ const decode = Schema.decodeUnknownSync(
     }),
   ),
 );
-it("P6 scenario: installed mini and receivers reopen after a lost completion and enforce live removal", async () => {
+const scenario = (lostLaptop: boolean) => async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "mini-")));
   const install = join(temp, "install");
   const mapper = join(install, "lookup.mjs");
@@ -147,6 +147,55 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     const address = listener.address();
     if (!address || typeof address === "string") throw Error("Missing port");
     const port = address.port;
+    if (lostLaptop) {
+      await step(mini, init(port));
+      await Promise.all([a, b].map((home) => transfer(mini, home, "project")));
+      await step(b, "mini candidate project.json");
+      await transfer(b, a, "candidate");
+      await step(a, "mini invite project.json candidate.json");
+      for (const home of [b, mini]) await transfer(a, home, "invitation");
+      await step(b, "mini accept invitation.json");
+      for (const home of [a, mini]) await transfer(b, home, "answer");
+      await step(a, "mini finish answer.json");
+      await transfer(a, mini, "members");
+      listener.close();
+      await once(listener, "close");
+      let projectHost = run(mini, "mini serve invitation.json answer.json members.json");
+      await projectHost.ask("", "ready");
+      for (const home of [a, b]) await transfer(mini, home, "connection");
+      const right = run(b, "up connection.json");
+      await right.ask("", "ready");
+      await right.stop();
+      const left = run(a, "up connection.json");
+      await left.ask("", "ready");
+      const list = async () => {
+        const { say = [] } = await left.ask("computers", "computers");
+        return say.map((row) => row.replaceAll(/\d+ \p{L}+ \d{4}/gu, "DAY"));
+      };
+      const own = "1 · a · added DAY · connected now · this computer";
+      expect(await list()).toEqual([own, "2 · b · added DAY"]);
+      expect((await left.ask("remove 2", "confirm")).say).toEqual([
+        "Remove computer 2, b's? It can't connect again.",
+        "Type remove 2 yes to do it.",
+      ]);
+      expect(await list()).toEqual([own, "2 · b · added DAY"]);
+      expect((await left.ask("remove 2 yes", "removed")).say).toEqual(["Computer 2 is removed."]);
+      await step(b, "up connection.json", false);
+      await projectHost.stop();
+      projectHost = run(mini, "mini serve");
+      await projectHost.ask("", "ready");
+      await left.until("sync", "synced");
+      expect(await list()).toEqual([own, "2 · b · added DAY · removed DAY"]);
+      expect((await left.ask("remove 2 yes", "already")).say).toEqual([
+        "Computer 2 was already removed.",
+      ]);
+      await step(b, "up", false);
+      await left.ask("edit r1 mine", "accepted");
+      await left.ask("sync", "synced");
+      await left.stop();
+      await projectHost.stop();
+      return;
+    }
     await step(mini, init(port));
     const path = join(mini, "project.json");
     const project = await readFile(path, "utf8");
@@ -353,59 +402,18 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await right.close();
     expect(names()).toEqual(["local", "remote", "newer", "away"]);
     await projectHost.stop();
-
-    // A lost laptop. In a new project B is off, and A removes it from its own terminal.
-    const fresh = ["mini-2", "a-2", "b-2"].map((name) => join(temp, name));
-    const [center, mine, lost] = [fresh[0]!, fresh[1]!, fresh[2]!] as const;
-    await Promise.all(fresh.map((path) => mkdir(path, { mode: 0o700 })));
-    await step(center, init(port));
-    await Promise.all([mine, lost].map((home) => transfer(center, home, "project")));
-    await step(lost, "mini candidate project.json");
-    await transfer(lost, mine, "candidate");
-    await step(mine, "mini invite project.json candidate.json");
-    for (const home of [lost, center]) await transfer(mine, home, "invitation");
-    await step(lost, "mini accept invitation.json");
-    for (const home of [mine, center]) await transfer(lost, home, "answer");
-    await step(mine, "mini finish answer.json");
-    await transfer(mine, center, "members");
-    projectHost = run(center, serve);
-    await projectHost.ask("", "ready");
-    for (const home of [mine, lost]) await transfer(center, home, "connection");
-    right = run(lost, up);
-    await right.ask("", "ready");
-    await right.stop();
-    left = run(mine, up);
-    await left.ask("", "ready");
-    const list = async () => {
-      const { say = [] } = await left.ask("computers", "computers");
-      return say.map((row) => row.replaceAll(/\d+ \p{L}+ \d{4}/gu, "DAY"));
-    };
-    const own = "1 · a · added DAY · connected now · this computer";
-    expect(await list()).toEqual([own, "2 · b · added DAY"]);
-    expect((await left.ask("remove 2", "confirm")).say).toEqual([
-      "Remove computer 2, b's? It can't connect again.",
-      "Type remove 2 yes to do it.",
-    ]);
-    expect(await list()).toEqual([own, "2 · b · added DAY"]);
-    expect((await left.ask("remove 2 yes", "removed")).say).toEqual(["Computer 2 is removed."]);
-    await step(lost, "up connection.json", false);
-    await projectHost.stop();
-    projectHost = run(center, "mini serve");
-    await projectHost.ask("", "ready");
-    await left.until("sync", "synced");
-    expect(await list()).toEqual([own, "2 · b · added DAY · removed DAY"]);
-    expect((await left.ask("remove 2 yes", "already")).say).toEqual([
-      "Computer 2 was already removed.",
-    ]);
-    await step(lost, "up", false);
-    await left.ask("edit r1 mine", "accepted");
-    await left.ask("sync", "synced");
-    await left.stop();
-    await projectHost.stop();
   } finally {
     listener.close();
     for (const child of children) child.stdin?.end();
     await Promise.all([...children].map((child) => once(child, "close")));
     await rm(temp, { recursive: true, force: true });
   }
-});
+};
+it(
+  "P6 scenario: installed mini and receivers reopen after a lost completion and enforce live removal",
+  scenario(false),
+);
+it(
+  "P8 scenario: a laptop that is off is removed from another laptop, and stays out after the project restarts",
+  scenario(true),
+);
