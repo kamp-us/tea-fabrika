@@ -1,10 +1,14 @@
+import { serves, unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
-import { Process, type Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { guardFor } from "./Execution.ts";
+import { onlyStarts } from "./ScriptRunner.ts";
 import {
   type Choice,
   type Decision,
@@ -13,7 +17,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { type Definition, File, review } from "./StartFile.ts";
+import { type Definition, File, type Installation, review } from "./StartFile.ts";
 import { book, evidence, history, registration, type Report, transaction } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
 import { installation as installed } from "./Versions.ts";
@@ -29,18 +33,21 @@ const missing = (name: Name) =>
     name,
     "Add a summon line for @" + name + " in /etc/start.fab or supply it with a binding.",
   );
-function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
-  const entry = host.installation.entries.get(c.program);
+/** The installed program, while the project may still start it with the actions its start asks for. */
+function permitted(tx: Transaction, host: Host, program: string) {
+  const entry = host.installation.entries.get(program);
   const scope = host.computer.project;
   const view = readOnly(tx);
   return (
     entry &&
-    entry.version === c.version &&
-    entry.source.room === c.room &&
     host.grants(view, scope, "root", ["start"]) === true &&
-    host.grants(view, scope, c.program, entry.declaration.startup.actions) === true &&
+    host.grants(view, scope, program, entry.declaration.startup.actions) === true &&
     entry
   );
+}
+function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
+  const entry = permitted(tx, host, c.program);
+  return entry && entry.version === c.version && entry.source.room === c.room && entry;
 }
 function allowed(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
@@ -60,6 +67,28 @@ function status(tx: Transaction, start: Start) {
   const { life, holder } = registration(tx, start.name, start.id);
   if (holder?.id !== start.id || life.closing) return "stopped";
   return life.fate._tag === "live" ? "running" : "waiting";
+}
+/**
+ * Whether this exact process is a start-file process: the start book names its id, it has not ended, and its program still has the grants its
+ * start needs. A process that keeps an older version or room than the installed one still counts. Only this function says so. A line that is only reserved names no process, so it counts once its own registration is there.
+ */
+function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" | "id">) {
+  const { holder, life } = registration(tx, name);
+  // The book keeps the id of an ended process, and so does its name once it ran out of restarts.
+  const open =
+    life.fate._tag === "down"
+      ? life.local?._tag === "restart"
+      : life.fate._tag !== "gone" || !life.started;
+  if (holder?.id !== id || life.closing || !open) return false;
+  const saved = book(tx, host);
+  const known = saved.actual.get(name);
+  if (known?.id === id) return !!permitted(tx, host, known.program);
+  const claim = saved.pending.get(name);
+  const proof = claim && evidence(tx, host, claim.choice, claim.position);
+  if (!claim || !proof || proof === "refused") return false;
+  return (
+    (proof === "starting" || proof.start.id === id) && !!permitted(tx, host, claim.choice.program)
+  );
 }
 function gate(
   tx: Transaction,
@@ -138,6 +167,16 @@ function capabilities(host: Host) {
   }
   return context;
 }
+/** Every installed program's declaration by its exact version, so a script can check what a process it uses serves. */
+const declarationsOf = ({ programs, versions }: Installation): Declarations => {
+  const known = new Map(
+    programs.map((program) => {
+      const { name, declaration } = Program.binding(program);
+      return [JSON.stringify([name, versions.get(program)]), declaration];
+    }),
+  );
+  return (program, version) => known.get(JSON.stringify([program, version]));
+};
 type Missing = Extract<Decision, { _tag: "refused" | "pending" }>;
 type Outcome = Start | Missing | { readonly dispatch: Choice };
 function choose(
@@ -158,6 +197,11 @@ function choose(
       return operation === "deploy" || allowed(tx, host, known)
         ? known
         : refused(name, "Startup denied.");
+    if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
+      return refused(
+        name,
+        "This program works for the person who starts it. Nobody stands behind a line here.",
+      );
     if (!granted(tx, host, def)) return refused(name, "Startup denied.");
     const claim = saved.pending.get(name);
     if (claim) {
@@ -179,6 +223,7 @@ function choose(
     let waiting: Missing | undefined;
     const plan = host.installation.entries.get(def.program)?.plan;
     const borrowed = [];
+    const chosen: string[] = [];
     for (const need of needs) {
       const provider = resolve(need.name);
       if ("_tag" in provider) {
@@ -189,25 +234,47 @@ function choose(
       // The first dispatch may be a grandchild of this provider.
       const target = "dispatch" in provider ? definitions.get(need.name)! : provider;
       const actor = plan?.actors.get(need.role);
-      if (
+      const differs =
         actor &&
-        (actor.registration !== target.program ||
-          actor.room !== target.room ||
-          actor.version !== target.version)
-      )
-        return refused(name, "Incompatible borrowed service.");
+        (actor.registration !== target.program
+          ? "program"
+          : actor.room !== target.room
+            ? "room"
+            : actor.version !== target.version && "version");
+      // A script's own role means the project's program, unless the line's `with` chose another one.
+      if (differs && !need.chosen)
+        return refused(
+          name,
+          `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
+        );
+      if (differs) chosen.push(need.role);
+      // Every operation a nested step needs of this role, before anything starts.
+      const { program: registration, version } = target;
+      const declaration = host.installation.entries.get(registration)?.declaration;
+      for (const use of plan?.uses ?? []) {
+        if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
+          continue;
+        const served = serves(use, { declaration, registration, version });
+        if (Result.isFailure(served))
+          return refused(name, unserved(use, need.name, served.failure));
+      }
       if ("dispatch" in provider) {
         first ??= provider.dispatch;
         continue;
       }
       if (status(tx, provider) !== "running") waiting ??= { _tag: "pending", name: need.name };
-      bindings.push({ ...need, id: provider.id });
-      if (actor)
+      bindings.push({ role: need.role, name: need.name, id: provider.id });
+      // A script hands every role on, its steps' operations too, so a nested step can reach its provider.
+      if (plan)
         borrowed.push({
-          ...need,
-          id: provider.id,
-          room: provider.room,
-          computer: host.computer.place,
+          _tag: "process" as const,
+          role: need.role,
+          to: {
+            name: need.name,
+            id: provider.id,
+            room: provider.room,
+            computer: host.computer.place,
+          },
         });
     }
     visiting.delete(name);
@@ -220,7 +287,7 @@ function choose(
         strict,
       )(def.args ?? {});
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
-      const spec = plan.spec(name, def.room, args.success, borrowed);
+      const spec = plan.spec(name, def.room, args.success, borrowed, chosen);
       if (Result.isFailure(spec)) return refused(name, "Invalid script arguments.");
       launch = spec.success.args;
     }
@@ -283,7 +350,10 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       runner: ledger,
       programs: installation.programs,
       versions: installation.versions,
-      services: capabilities(host),
+      services: Context.add(capabilities(host), KnownPrograms, declarationsOf(host.installation)),
+      guard: guardFor(ledger, computer, root, undefined, undefined, (tx, job) =>
+        started(tx, host, job),
+      ),
     })
     .pipe(
       Effect.mapError(history),

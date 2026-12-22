@@ -11,6 +11,25 @@ The operating system project, called kalfa OS where it has to be told apart from
 as one package, `@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
 _Avoid_: fabOS (its first name), `@kalfa/fabos` (a package name that was never made), the OS
 
+**Project computer**:
+The always-on **computer** ([Program's](../program/GLOSSARY.md) word) that keeps a project's state and runs its
+programs. Laptops connect to it, and `kalfa project` sets it up and serves it. It is made of a **brain** and
+**hands**. On a hosted project the hands are not its own: they connect from somewhere else.
+_Avoid_: mini (one owner's hardware), team computer, server, host
+
+**Brain**:
+The part of a **computer** that keeps the record and decides: its work can be redone from the journal with the same
+result. On an installed project it is the project's process, its database, the local code host's files and the queue.
+A hosted project is a brain with no hands of its own, and hands connect to it from somewhere else. In the first
+version a word for the docs, not for commands.
+_Avoid_: project computer (the whole), a kind of computer
+
+**Hands**:
+The part of a **computer** that touches files, a shell or a model, so its work cannot simply be redone. On an installed
+project it is the containers of agent sessions and of build jobs. Hands cannot read or write the brain's files. In the
+first version a word for the docs, not for commands.
+_Avoid_: worker, a kind of computer
+
 **Kernel**:
 The part of kalfa that runs processes and calls the door before accepting work.
 _Avoid_: runtime, supervisor
@@ -28,6 +47,15 @@ _Avoid_: sender, author, caller
 A rule in a project's relationships that selects the branches a program may write in one repository.
 _Avoid_: branch prefix, naming convention, host protection
 
+**Delivery**:
+One request to land one commit, from the first message that asked for it to the verified merge.
+_Avoid_: deployment, publish, release
+
+**Delivery attempt**:
+The saved intent to ask the host once to queue a **delivery**'s change. Every attempt of one delivery asks under the
+same name, so a host that keeps its first answer makes one entry only.
+_Avoid_: retry, job
+
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.
 _Avoid_: `/project/<name>`, workspace, server; the root program
@@ -43,8 +71,15 @@ _Avoid_: invite, credentials, start file
 **Start file**:
 The project's file of `summon` lines that the **root program** reads at each deploy: `/etc/start.fab` in the tree and
 `.kalfa/etc/start.fab` in the repo. At a deploy the root program starts each new name in the file once, and a deploy
-never stops, replaces or brings back a process.
+never stops, replaces or brings back a process. Nobody stands behind a process that the file started. Its saved start
+lets it set timers and call tools for itself, but not send to another process or start one.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
+
+**Start message**:
+The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
+typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
+Nobody stands behind a line of the **start file**, so none is sent there.
+_Avoid_: wake (the program glossary's own word), init, activation
 
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
@@ -190,3 +225,13 @@ _Avoid_: name (a room's name is part of its path), title, topic
 **Child room**:
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
+
+**Recovery deadline**:
+The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
+the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
+when its sender lost access or storage failed during the wait. A job paused past its deadline ends the same way when it is
+resumed, before it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait`
+setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is
+still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
+`BindingExpired` too.
+_Avoid_: timeout, lease, retry limit, freshness

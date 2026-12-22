@@ -32,11 +32,12 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 // The one package of this repository the entry may import: the Ledger.
 const LEDGER = part("@kal", "fa/ledger");
 
-/** The modules a source file names, `import x from "y"`, a bare `import "y"` and a re-export `export * as x from "y"` alike. */
+/** The modules a source file names: `import x from "y"`, a bare `import "y"`, a re-export `export * as x from "y"` and a dynamic `import("y")` alike. */
 const importsOf = (text: string): ReadonlyArray<string> =>
-  [...text.matchAll(/^(?:import|export)\s+(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap((found) =>
-    found[1] === undefined ? [] : [found[1]],
-  );
+  [
+    ...text.matchAll(/^(?:import|export)\s+(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms),
+    ...text.matchAll(/\bimport\(\s*"([^"]+)"/g),
+  ].flatMap((found) => (found[1] === undefined ? [] : [found[1]]));
 
 /** Every product file under `src/cloudflare/`, by its path from `src/`: no test, no test support. */
 const cloudflareFiles = (): ReadonlyArray<string> =>

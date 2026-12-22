@@ -88,7 +88,7 @@ it.effect.prop(
         const troubled = [];
 
         for (const each of order) {
-          yield* standIn.fail(Routes.GetCommit.route, each.trouble);
+          yield* standIn.fail(Routes.BranchesWhereHead.route, each.trouble);
           troubled.push({ each, exit: yield* Effect.exit(host.holds(onBranch)) });
         }
 

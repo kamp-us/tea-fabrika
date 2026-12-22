@@ -117,6 +117,27 @@ type Target = { sources: Source[]; paused: boolean; starter?: string; args?: Sch
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
+/**
+ * Whether the person whose host started this script wrote this row. That host refuses a script's send itself when the sender is gone from
+ * the project. The start is one row under one key, so nobody can add a second one.
+ */
+function byHost(
+  tx: Transaction,
+  { send, to }: Record["saved"],
+  writers: ReturnType<typeof readersOf>,
+) {
+  const parent = to.id && registration(tx, { name: to.name, id: to.id }).original?.parent;
+  if (!parent || parent.id !== send.issuer) return false;
+  const start = tx.get(
+    ProcessLedger.streamOf(Process.Name.make(parent.process)),
+    EntryId.make("starting:" + send.issuer),
+  );
+  return Option.exists(
+    Option.flatMap(start, (row) => stamp(row.metadata.identity)),
+    ({ senders }) => Equal.equals(readersOf(senders), writers),
+  );
+}
+
 // Check every join against the original inbox, even if this device was registered later.
 function collect(
   tx: Transaction,
@@ -166,7 +187,7 @@ function collect(
       throw failure("unavailable");
     if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
       throw failure("unavailable");
-    if (!original.version || !executable?.(original)) return;
+    if (!original.version) return;
     try {
       const { sources } = capture(
         tx,
@@ -198,8 +219,10 @@ function collect(
         ...(args === undefined ? {} : { args }),
       });
     } catch (cause) {
-      if (!(cause instanceof Revoked)) throw cause;
-      hidden.add(job.id);
+      // Access is checked before the program version is looked up. With access but
+      // no installed version, the reader's lines stay with no job to describe.
+      if (cause instanceof Revoked) hidden.add(job.id);
+      else if (executable?.(original)) throw cause;
     }
   };
   for (const row of Result.getOrThrow(rows(tx, "os/sends"))) {
@@ -208,10 +231,15 @@ function collect(
     const { to: destination, decision, send } = saved;
     if (saved.project !== project || saved.home !== place || destination.room !== read.room)
       continue;
-    const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
-    if (!Equal.equals(readersOf(original), saved.senders)) throw failure("unavailable");
     const found = steps.get(row.id);
     const mine = permitted(tx, record, readers[0]);
+    const original = Option.getOrThrow(stamp(row.metadata.identity)).senders;
+    const writers = readersOf(original);
+    if (!Equal.equals(writers, saved.senders)) {
+      if (decision._tag !== "refused") throw failure("unavailable");
+      // A refusal that names a sender who did not write it, and that is not the host's, is nobody's.
+      if (!byHost(tx, saved, writers)) continue;
+    }
     if (decision._tag === "refused") {
       if (found || saved.source !== undefined) throw failure("unavailable");
       if (mine) records.push({ record, visible: true });

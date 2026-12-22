@@ -22,9 +22,11 @@ import {
   valid,
 } from "./PostLedger.ts";
 import { access, proof, reader, type Read } from "./Read.ts";
+import { exportRoom as history } from "./RoomExport.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { roomClient, roomPage } from "./RoomPages.ts";
 import {
+  type ExportChoice,
   fingerprint,
   type Owner,
   type PostAttempt,
@@ -36,6 +38,7 @@ import {
 import { authenticate, current, failure, keyOf, type SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
+import { unread } from "./Unread.ts";
 
 type Chain = PostAttempt["senders"];
 type Send = PostAttempt["send"];
@@ -247,6 +250,14 @@ export function projectPosts(
       RoomOperation,
       strict,
     )(value).pipe(Effect.mapError((c) => failure("invalid", c)));
+    if (RoomOperation.guards.exportRoom(op)) {
+      const file = yield* history(
+        { check, verify, origin, senders, content, place, rooms },
+        op.read,
+        op.choice,
+      );
+      return { _tag: "exported", attempt: op.attempt, file };
+    }
     if (op._tag === "openRoom") {
       yield* check(() => Result.void);
       const { read } = yield* tree.open(op.path).pipe(Effect.mapError(treeError));
@@ -386,9 +397,12 @@ export function postClient<R>(
   exchange: Dispatch<R>,
   writer?: Effect.Effect<Ledger["Service"]>,
   limit?: number,
+  /** Posts a prompt is sending now. Clients that share saved attempts must share this. */
+  sending = new Set<string>(),
 ) {
   const issuer = issuerOf(origin);
   const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
+  const room = roomClient(issuer, senders, exchange, load);
   const arrive = Effect.fnUntraced(function* (op: Arrival) {
     const result = yield* exchange({ ...op, request: handoff(op.request) });
     if (result._tag !== "postResult") return yield* unavailable();
@@ -467,16 +481,25 @@ export function postClient<R>(
       !Equal.equals(namesOf(request), names)
     )
       return yield* unavailable();
-    if (writer)
-      yield* transaction(yield* writer, (tx) => {
-        save(tx, "post-attempts", request);
-        return Result.void;
-      });
-    return yield* attempt({ _tag: "post", request, words });
+    const key = keyOf(send);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => sending.add(key)),
+      () =>
+        Effect.gen(function* () {
+          if (writer)
+            yield* transaction(yield* writer, (tx) => {
+              save(tx, "post-attempts", request);
+              return Result.void;
+            });
+          return yield* attempt({ _tag: "post", request, words });
+        }),
+      () => Effect.sync(() => sending.delete(key)),
+    );
   });
   const sync = Effect.gen(function* () {
-    for (const { request, decision } of (yield* load).values()) {
-      if (!decision && own(request, origin, senders))
+    for (const [key, { request, decision }] of yield* load) {
+      // Settling a post that has not left yet would close it before its words arrive.
+      if (!decision && !sending.has(key) && own(request, origin, senders))
         yield* arrive({ _tag: "settle", request }).pipe(
           // Lost read access hides this outcome. Other rooms can still recover.
           Effect.catchTag("SendFailed", (cause) =>
@@ -513,6 +536,18 @@ export function postClient<R>(
     const result = yield* exchange({ _tag: "removePost", room, send });
     if (result._tag !== "removed") return yield* unavailable();
   });
+  const exportRoom = Effect.fnUntraced(function* (read: Read, choice: typeof ExportChoice.Type) {
+    const attempt = crypto.randomUUID();
+    const result = yield* exchange({ _tag: "exportRoom", read, choice, attempt });
+    if (
+      !("file" in result) ||
+      result.attempt !== attempt ||
+      result.file.room !== read.room ||
+      result.file.format !== choice.format
+    )
+      return yield* unavailable();
+    return result.file;
+  });
   return {
     issuer,
     open,
@@ -521,7 +556,11 @@ export function postClient<R>(
     lookup,
     remove,
     sync,
-    ...roomClient(issuer, senders, exchange, load),
+    exportRoom,
+    ...room,
+    ...(writer && origin._tag === "personal"
+      ? { unread: (read: Read) => unread(room, writer, senders, read) }
+      : {}),
   };
 }
 export type PostClient<R> = ReturnType<typeof postClient<R>>;

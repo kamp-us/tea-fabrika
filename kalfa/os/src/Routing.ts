@@ -57,6 +57,9 @@ interface Settings {
 const reason = (cause: SendFailed) =>
   cause.reason === "unavailable" ? storage(cause) : access(cause);
 const unavailable = (cause: unknown) => failure("unavailable", cause);
+// The project could not read its own storage, which says nothing about access.
+const unanswered = (answer: { readonly reason: string }) =>
+  answer.reason === "unavailable" ? storage() : access();
 // Project membership was checked on the project. The receiving computer
 // applies its own current tree and grants to the original contributors.
 export const localDoor = (project: Binding["project"], place: To["computer"], chain: Chain) =>
@@ -209,13 +212,13 @@ export function routing(settings: Settings) {
             },
           },
     );
-    if (answer._tag === "failed")
-      return yield* answer.reason === "unavailable" ? storage() : access();
+    if (answer._tag === "failed") return yield* unanswered(answer);
     if (answer._tag === "pending") return state(call);
     if (!Schema.is(Decision)(answer) || !validDecision(call, answer)) return yield* trust();
     yield* (yield* writer).put("answers", { call, decision: answer }).pipe(Effect.mapError(reason));
     return state(call, answer);
   });
+  const sending = new Set<string>();
   const posts = (link: Link) =>
     postClient(
       ledger,
@@ -240,6 +243,7 @@ export function routing(settings: Settings) {
         }),
       Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
       settings.computer.messageBytes,
+      sending,
     );
   const sync = Effect.fnUntraced(
     function* (link: Link) {
@@ -258,7 +262,7 @@ export function routing(settings: Settings) {
       }
       if (settings.outgoingOnly) return;
       const incoming = yield* link.exchange({ _tag: "receive" });
-      if (incoming._tag === "failed") return yield* access();
+      if (incoming._tag === "failed") return yield* unanswered(incoming);
       if (incoming._tag !== "deliver") return yield* trust();
       for (const call of incoming.calls) {
         if (
@@ -280,7 +284,7 @@ export function routing(settings: Settings) {
         const decision = yield* admit(call, local(call.senders), exposed);
         if (decision._tag === "pending") continue;
         const ack = yield* link.exchange({ _tag: "complete", call, decision });
-        if (ack._tag === "failed") return yield* access();
+        if (ack._tag === "failed") return yield* unanswered(ack);
         if (!Equal.equals(ack, decision)) return yield* trust();
       }
     },

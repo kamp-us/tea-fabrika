@@ -1,4 +1,3 @@
-import type { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
 import type { Database } from "@kalfa/ledger/sqlite";
 import {
@@ -19,9 +18,10 @@ import type { ChildProcessSpawner } from "effect/process";
 
 import { BuildId, type JobName } from "../Build.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
+import { Builds } from "../Builds.ts";
 import type { HostError } from "../Errors.ts";
 import * as Jobs from "./Jobs.ts";
-import { type Evidence, failure, open, type Request } from "./Store.ts";
+import { failure, open, type Request } from "./Store.ts";
 
 /** One scoped connection to the host database, outside the checkout. */
 export interface ClientOptions {
@@ -55,16 +55,6 @@ export interface History {
   /** What the build host runs, by job, as it said when it last started. None: it never started. */
   readonly commands: Effect.Effect<Option.Option<HostOptions["commands"]>, HostError>;
 }
-
-/** Read a build by id, even if the host clock is behind the project clock. */
-export class Builds extends Context.Service<
-  Builds,
-  {
-    readonly read: (id: BuildId) => Effect.Effect<Option.Option<typeof Evidence.Type>, HostError>;
-    /** The builds this host holds of a commit, and each one whose commit it cannot tell. */
-    readonly ofCommit: (commit: CommitId) => Effect.Effect<ReadonlyArray<BuildId>, HostError>;
-  }
->()("@kalfa/ci/local/Builds") {}
 
 const connect = ({ database, poll }: ClientOptions) =>
   Duration.isPositive(poll) && Duration.isFinite(poll) ? open(database) : failure("InvalidPoll");
@@ -123,7 +113,11 @@ export const layer = (
         ),
       });
       return Context.make(BuildHost, host).pipe(
-        Context.add(Builds, { read: store.read, ofCommit: store.ofCommit }),
+        Context.add(Builds, {
+          // A build whose row is of another request still shows it, so its reader can see the two disagree.
+          read: ({ build }) => store.read(build),
+          ofCommit: store.ofCommit,
+        }),
       );
     }),
   );

@@ -17,6 +17,7 @@ The constructors, frozen:
 | `close(id)`                                            | `Write<"close">`        | `CodeHost.CloseWriter`        |
 | `closeNote(id, note: Comment.Text)`                    | `Write<"closeNote">`    | `CodeHost.CloseNoteWriter`    |
 | `postCheck(repository, commit, post: Check.CheckPost)` | `Write<"postCheck">`    | `CodeHost.PostCheckWriter`    |
+| `queue({ request, change, expected, terms })`          | `Write<"queue">`        | `CodeHost.QueueWriter`        |
 
 A write holds its own copy of its ask, read once through the kind's Schema, so an ask the Schema refuses throws. It is
 frozen when made. A commit write copies each byte array of its changes, and hands each adapter call a fresh
@@ -28,7 +29,8 @@ copy, so neither the caller nor an adapter can change what a later call asks. It
 | `attributes`       | The span attributes of the ask, a `Write.Attributes`. |
 | `answered(answer)` | The span attributes of an answer.                     |
 
-None of the three holds a path, a message, comment text, a check name or file content.
+None of the three holds a path, a message, comment text, a check name or file content, nor a queue ask's request or
+terms.
 
 ## The kinds
 
@@ -43,6 +45,7 @@ Every write can fail `WriteError`: `HostUnavailable`, `HostRefused` or `WriteMay
 | `"close"`        | `ChangeRequest.Closed`                      | `NoSuchChangeRequest`, `ChangeRequestEnded`                                                         |
 | `"closeNote"`    | `Comment.Posted`                            | `NoSuchChangeRequest`, `HostUnreadable`                                                             |
 | `"postCheck"`    | `Check.Check`                               | `NoSuchCommit`                                                                                      |
+| `"queue"`        | `ChangeRequest.QueueEntry`                  | `NotReady`, `AlreadyQueued`, `NoSuchChangeRequest`, `ChangeRequestEnded`                            |
 
 The types: `Write.Name` is the kinds; `Write.Answer<K>` and `Write.Failure<K>` give a kind's answer and its own
 failures; `Write.Writer<K>` is `{ write: (write: Write<K>) => Effect<Answer<K>, Failure<K> | WriteError> }`.
@@ -76,6 +79,24 @@ when it is there as the other kind, `missing` when it is not there. Then the com
 its id and link. `HostUnreadable` means the answer about the target could not be read: nothing was posted. An answer to
 the post itself that cannot be read is `WriteMayHaveApplied`. The answer is a `Comment.Posted`, the new comment's id and
 link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
+
+## The queue rule
+
+A queue ask is `{ request, change, expected, terms }`: put this change request in the merge queue, at the commit
+`expected`. `terms` is the [`RefRule.Terms`](values.md#refrule) the caller judged by.
+
+- The host judges the commit as it adds the entry, by its own rule and by `terms`. When either says something is
+  missing it answers `NotReady` with the list, and queues nothing. `expected` must be the change request's newest
+  commit, and the change request `Open`: else `missing` holds `commit`. A commit that conflicts with the target branch is
+  not queued: `missing` holds `merge`.
+- A change request waits in the queue once. A second ask answers `AlreadyQueued` with the entry that is there.
+- `request` is the caller's own id of the ask, a non-empty string. The same `request` for the same change request and
+  commit answers the entry it first made, also after the merge. For another change request or commit it is
+  `HostRefused` `denied`.
+- **A refused ask is not saved under its `request`.** Only an entry is. The same `request` sent again after a
+  `NotReady` or an `AlreadyQueued` is judged anew and may be queued, so a caller must not read an earlier no as the
+  answer to a later send.
+- An answer says the change request waits, not that it merged.
 
 ## `ChangeRequests`
 

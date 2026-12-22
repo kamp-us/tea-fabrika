@@ -4,8 +4,8 @@ import { Schema } from "effect";
 
 import { Commands } from "./Store.ts";
 
+export { Builds } from "../Builds.ts";
 export {
-  Builds,
   type ClientOptions,
   type History,
   history,
