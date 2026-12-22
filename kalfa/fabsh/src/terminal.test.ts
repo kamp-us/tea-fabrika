@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Fiber, Queue, type Terminal } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Queue, type Stream, type Terminal } from "effect";
 import { TestClock } from "effect/testing";
 
 import { identifier, integer, from, gap } from "./Line.test-support.ts";
@@ -852,6 +852,135 @@ it.effect.prop(
         yield* Fiber.join(s.fiber);
         expect(sent).toEqual(same ? [] : [target + other]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R2 a narrow prompt distinguishes rooms with the same long label and id prefix",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const label = "界é".repeat(24) + name;
+      const prompts: string[] = [];
+      for (const ending of ["A", "B"]) {
+        const destination = "same".repeat(12) + ending;
+        const s = yield* open(undefined, { label, destination });
+        yield* s.send(type("ready"));
+        const line = cells(yield* s.until("ready"), small.columns).line;
+        expect(line).toContain("> ready");
+        expect(line).toContain(ending);
+        prompts.push(line);
+        yield* s.resize({ columns: 120, rows: 6 });
+        expect(strip(yield* s.until(destination))).toContain(destination);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+      }
+      expect(prompts[0]).not.toBe(prompts[1]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R2 room controls never skip a row between history pages",
+  { count: integer(7, 14) },
+  ({ count }) =>
+    Effect.gen(function* () {
+      const s = yield* open(undefined, { size: large, label: "room", destination: "pinned" });
+      const items = Array.from({ length: count }, (_, i) => notice("row-" + i + "."));
+      yield* s.show(...items);
+      yield* s.until(items.at(-1)!.text);
+      yield* s.send(back);
+      const first = strip(yield* s.next);
+      expect(first).toContain("Posting in pinned");
+      expect(first).toContain(items.at(-3)!.text);
+      yield* s.send(back);
+      expect(strip(yield* s.next)).toContain(items.at(-4)!.text);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R2 clipped pins with a shared suffix remain distinct when pending and looking back",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const frames = [];
+      for (const middle of ["testing", "production"]) {
+        const destination = "same".repeat(10) + middle + name + "1234567890123456".repeat(3);
+        const tab = yield* open(undefined, { label: "same", destination });
+        yield* tab.send(type("ready"));
+        const normal = cells(yield* tab.until("ready"), small.columns).line;
+        yield* tab.show({ ...room, id: "id", reader: "a", _tag: "pending" });
+        const pending = cells(yield* tab.until("pending"), small.columns).line;
+        yield* tab.send(back);
+        const history = strip(yield* tab.next);
+        frames.push({ normal, pending, history });
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+      }
+      for (const view of ["normal", "pending", "history"] as const)
+        expect(frames[0]![view]).not.toBe(frames[1]![view]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it("R1 type: a generic writer can forward its row stream unchanged", () => {
+  const adapt: typeof run = <E, R>(...args: Parameters<typeof run<E, R>>) => {
+    const rows: Stream.Stream<Row, E, R> = args[1];
+    return run(args[0], rows);
+  };
+  expectTypeOf(adapt).toEqualTypeOf(run);
+});
+
+it.effect.prop(
+  "R3 a notice with extra membership metadata is still a row",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const s = yield* open();
+      const extra = { ...notice("status", "status" + name), membership: "member" };
+      const row: Row = extra;
+      yield* s.show(row);
+      expect(yield* s.until("status")).toContain("status" + name);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R9 standalone Meta Escape undoes Tab and exits room history without moving the draft",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const session = yield* open(
+        (source) => {
+          sent.push(source);
+          return Effect.succeed({ _tag: "local" });
+        },
+        { label: "room", destination: "pinned", size: large },
+      );
+      const program = "land" + name;
+      yield* session.show({
+        refresh: Effect.succeed({
+          actors: new Map(),
+          taken: new Set<string>(),
+          programs: new Map(),
+          imports: new Map([["/work", [program]]]),
+        }),
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+      const raw = { ...escape, key: { ...escape.key, meta: true } };
+      const tab = key("tab", false, "\t");
+      yield* session.send(type("from /work use la"), tab, raw, back, raw, type("n"), tab, enter);
+      yield* session.end;
+      yield* Fiber.join(session.fiber);
+      expect(session.output.map(strip).join("")).toContain("Posting in pinned");
+      expect(sent).toEqual(["from /work use " + program]);
     }).pipe(Effect.scoped),
   depth,
 );

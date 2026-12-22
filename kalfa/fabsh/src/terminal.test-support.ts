@@ -61,7 +61,14 @@ export function cells(bytes: string, columns: number) {
 
 export const open = Effect.fnUntraced(function* (
   submit: Submit = () => Effect.succeed({ _tag: "local" }),
-  { label = "land-7", reader = "a", canPrompt = true, canColor = false, size = small } = {},
+  {
+    label = "land-7",
+    destination = "",
+    reader = "a",
+    canPrompt = true,
+    canColor = false,
+    size = small,
+  } = {},
   options: Parameters<typeof runWithCompletion>[0]["preferences"] | Submit = {},
   recovered?: Parameters<typeof runWithCompletion<never, never>>[0]["recovered"],
 ) {
@@ -99,6 +106,8 @@ export const open = Effect.fnUntraced(function* (
       reader,
       senders: [person],
       submit,
+      destination,
+      ...(destination ? { membership: { joined: false, revision: 0 } } : {}),
       ...(typeof options === "function" ? { refresh: options } : { preferences: options }),
       ...(recovered ? { recovered } : {}),
     },

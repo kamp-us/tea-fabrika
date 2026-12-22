@@ -16,6 +16,7 @@ export const screen = Effect.fnUntraced(function* (
   path = "/public",
   interactive = true,
   display: number | Parameters<typeof inTerminal>[3] = 6,
+  pause: (bytes: string) => Effect.Effect<void> = () => Effect.void,
 ) {
   const rows = typeof display === "number" ? display : 6;
   const preferences = typeof display === "number" ? {} : display;
@@ -37,6 +38,7 @@ export const screen = Effect.fnUntraced(function* (
         last = frame;
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
+        yield* pause(frame);
       }),
   });
   const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates), preferences)).pipe(
@@ -61,6 +63,7 @@ export const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
+    resize: (columns: number) => Queue.offer(sizes, { columns, rows }),
     latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
     see,
