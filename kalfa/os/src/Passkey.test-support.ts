@@ -118,7 +118,11 @@ export const house = Effect.fnUntraced(function* (
   });
   const replies: Reply[] = [];
   /** One question on a connection of its own, as `MiniPasskey.ts` asks it. */
-  const reach = (from: Computer, op: Operation): Effect.Effect<Reply, ConnectionFailed> =>
+  const reach = (
+    from: Computer,
+    op: Operation,
+    sends: (reply: unknown) => unknown = (reply) => reply,
+  ): Effect.Effect<Reply, ConnectionFailed> =>
     open(from).pipe(
       // A question takes a real moment, as on a network, so a law that hurries its clock always fails.
       Effect.tap(() => Effect.promise(() => new Promise((resume) => setImmediate(resume)))),
@@ -126,7 +130,9 @@ export const house = Effect.fnUntraced(function* (
       Effect.flatMap((outcome) =>
         outcome._tag === "failed"
           ? Effect.fail(failed(outcome.reason === "unavailable" ? "storage" : "access")())
-          : Effect.orDie(Schema.decodeUnknownEffect(Reply)(outcome)),
+          : Schema.decodeUnknownEffect(Reply)(sends(outcome)).pipe(
+              Effect.mapError(failed("trust")),
+            ),
       ),
       Effect.tap((reply) => Effect.sync(() => replies.push(reply))),
       Effect.scoped,
@@ -145,6 +151,12 @@ export const house = Effect.fnUntraced(function* (
       /** Runs with each line, as it is said. */
       readonly heard?: (line: string) => Effect.Effect<unknown>;
       readonly opener?: (link: string) => Effect.Effect<boolean>;
+      /** What this project's program sends in place of a reply. */
+      readonly sends?: (reply: unknown) => unknown;
+      /** Runs between an answer of the project and the moment the prompt hears it. */
+      readonly slow?: (op: Operation) => Effect.Effect<unknown>;
+      /** The address in this laptop's saved connection file. */
+      readonly address?: string;
     } = {},
   ) => {
     const said: string[] = [];
@@ -160,7 +172,7 @@ export const house = Effect.fnUntraced(function* (
             ? Effect.die(new Error("stopped"))
             : Effect.fail(failed("temporary")());
           if (fault?.endsWith("question")) return lost;
-          const reply = reach(from, op);
+          const reply = Effect.tap(reach(from, op, how.sends), () => how.slow?.(op) ?? Effect.void);
           return fault ? Effect.andThen(reply, lost) : reply;
         }).pipe(Effect.provideService(Clock.Clock, clock)),
       say: (line) =>
@@ -174,6 +186,7 @@ export const house = Effect.fnUntraced(function* (
           return how.opener?.(link) ?? Effect.succeed(true);
         }),
       project: f.project,
+      address: Effect.succeed(how.address ?? policy.origin.replace("https:", "wss:") + "/"),
       device: from.device,
       ledger: from.ledger,
       ...(how.trusted ? { trusted: how.trusted } : {}),
@@ -371,6 +384,7 @@ export const ownKey = Effect.fnUntraced(function* (h: House, { at, call, other, 
   expect(types.filter((type) => type === "passkey").length).toBeLessThanOrEqual(1);
 });
 
+export const cannotAsk = "can't tell if it was saved · this computer is no longer in the project";
 /** When a computer leaves while its check is open, and by which key. */
 export const leavings = {
   draw: Arbitrary.all(draws),
@@ -457,10 +471,8 @@ export const stillIn = Effect.fnUntraced(function* (h: House, { at, call, how }:
   });
   yield* Deferred.succeed(ended, undefined);
   yield* Fiber.join(prompt);
-  // A computer that left is refused every question, so it can't hear how the page ended.
+  // A computer that left is refused every question, so it can't hear how the page ended, and must not guess.
   expect(laptop.said.at(-1)).toBe(
-    before === undefined
-      ? "approved · your passkey works"
-      : "not approved · this computer is no longer in the project",
+    before === undefined ? "approved · your passkey works" : cannotAsk,
   );
 });

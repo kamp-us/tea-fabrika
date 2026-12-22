@@ -1,41 +1,26 @@
 // B2 (ticket 4199): what other sites in the person's own browser can do to an open approval. A real Chrome decides what
 // they may send, frame and sign, and the project's door and check do the rest.
-import type { RequestListener } from "node:http";
-import { createServer } from "node:https";
-
-import { NodeHttpServer } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
 import { Effect } from "effect";
 import type { Page } from "playwright";
 
 import { challengeOf } from "./Approval.test-support.ts";
-import { approvalPage, untraced } from "./ApprovalPage.ts";
-import { authenticator, browser, certificates, skipped, visit } from "./Browser.test-support.ts";
+import {
+  authenticator,
+  browser,
+  certificates,
+  serve,
+  skipped,
+  visit,
+} from "./Browser.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { count, granted, house, request } from "./Passkey.test-support.ts";
+import { mounted } from "./ProjectTLS.ts";
 
-/** One https server on a free port. */
-const serve = (tls: { readonly key: string; readonly cert: string }, listener?: RequestListener) =>
-  Effect.acquireRelease(
-    Effect.callback<{ readonly port: number; readonly server: ReturnType<typeof createServer> }>(
-      (resume) => {
-        const server = createServer(tls, listener);
-        server.listen(0, "127.0.0.1", () => {
-          const address = server.address();
-          if (!address || typeof address === "string") throw new Error("no port");
-          resume(Effect.succeed({ port: address.port, server }));
-        });
-      },
-    ),
-    ({ server }) =>
-      Effect.sync(() => {
-        server.close();
-        server.closeAllConnections();
-      }),
-  );
-
-// Plants: drop the check of `Origin`; drop `frame-ancestors`; compare the name in the proof and not the whole address.
+// Plants: drop the checks of `Origin` and of the type together; drop `frame-ancestors`; compare the name in the proof and
+// not the whole address. Without the check of `Origin` alone this law stays green, since Chrome stops the post over its
+// type first. W1 holds that check by itself.
 it.live(
   "B2 scenario (Linux only): another site, another port and a name under the project's own can't open, answer, frame or sign for an approval",
   (context) =>
@@ -51,14 +36,7 @@ it.live(
       const h = yield* house({ id: 1, word: 1, order: true }, { policy });
       const { pages } = h.project.now;
       if (!pages) return expect.fail("no pages");
-      server.on(
-        "request",
-        yield* untraced(
-          NodeHttpServer.makeHandler(approvalPage({ policy, pages, bytes: 65_536 }), {
-            scope: yield* Effect.scope,
-          }),
-        ),
-      );
+      server.on("request", yield* mounted({ policy, pages, bytes: 65_536 }));
       const chrome = yield* browser({
         trusted: [tls.ca],
         hosts: ["mini.local", "x.mini.local", "evil.example"],

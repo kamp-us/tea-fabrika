@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Change, ProjectId, Signed } from "@kalfa/identity";
 import { runsFor, Stub } from "@kalfa/quality/vitest";
-import { Arbitrary, Clock, Duration, Effect, Schema } from "effect";
+import { Arbitrary, Clock, Deferred, Duration, Effect, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { challengeOf, grace, passkey, type Passkey, wait } from "./Approval.test-support.ts";
@@ -10,7 +10,9 @@ import { May, type Reply } from "./ApprovalWire.ts";
 import { terminal, when } from "./ApprovalWords.ts";
 import { projectHost } from "./Gateway.ts";
 import { delivery } from "./node.test-support.ts";
+import { opener } from "./Opener.ts";
 import {
+  cannotAsk,
   count,
   drive,
   encode,
@@ -562,6 +564,293 @@ it.effect.prop(
       expect(last.asked.map((op) => op._tag)).toEqual(["passkeys"]);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 8, full: 24 }) } },
+);
+
+// Plants: let the watch end the wait beside the code; forget a saved grant; say the page's ending before asking about a
+// grant that was sent; print an ending with no words.
+it.effect.prop(
+  "P6 scenario: the watch runs beside the typed code, and a grant that is saved is said once, whole, whatever is slow or lost",
+  {
+    draw: Arbitrary.all(draws),
+    /** As `kalfa passkey` runs the two, where the first to finish ends the command, or as `kalfa up` does. */
+    alone: Arbitrary.schema(Schema.Boolean),
+    how: Arbitrary.schema(
+      Schema.Literals([
+        "nothing",
+        "slow reply",
+        "lose the question",
+        "lose the reply",
+        "restart",
+        "can't tell",
+      ]),
+    ),
+  },
+  ({ draw, alone, how }) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      const restart = Effect.provideService(h.restart, Scope.Scope, yield* Effect.scope);
+      let grants = 0;
+      const waiting = new Set<Deferred.Deferred<void>>();
+      const s: ReturnType<House["session"]> = h.session(h.mine, {
+        fault: (n) => {
+          if (s.asked[n]?._tag !== "grantPasskey") return undefined;
+          grants++;
+          if (how === "can't tell") return grants < 40 ? "lose the reply" : undefined;
+          if (grants > 1) return undefined;
+          return how === "lose the question"
+            ? how
+            : how === "restart"
+              ? "lose the reply"
+              : how === "lose the reply"
+                ? how
+                : undefined;
+        },
+        slow: (op) =>
+          Effect.gen(function* () {
+            if (op._tag === "lookPasskey")
+              for (const each of waiting) yield* Deferred.succeed(each, undefined);
+            if (op._tag !== "grantPasskey") return;
+            if (how === "restart" && grants === 1) yield* restart;
+            // The project answered, and the watch asks once more before the prompt hears it.
+            if (how !== "slow reply") return;
+            const looked = yield* Deferred.make<void>();
+            waiting.add(looked);
+            yield* Deferred.await(looked);
+          }),
+      });
+      yield* drive(s.prompt.add, s.opened);
+      const { code } = yield* h.register(s.opened[0]!);
+      const both = alone
+        ? Effect.raceFirst(s.prompt.code(code), s.prompt.watch)
+        : Effect.all([s.prompt.code(code), s.prompt.watch], { concurrency: "unbounded" });
+      yield* drive(Effect.asVoid(both));
+      const [row] = yield* h.saved;
+      yield* count(h, 1);
+      const said = s.said.slice(1);
+      const whole = [terminal.added(h.f.member, row!.arrivedAt), terminal.keep, terminal.finished];
+      if (how === "can't tell") {
+        expect(said[0]).toBe("can't tell yet · run the same line again to see");
+        // The same code again, once the project answers.
+        s.said.length = 0;
+        grants = 40;
+        if (s.prompt.asking()) yield* drive(s.prompt.code(code));
+        else return expect(said.slice(1)).toEqual(whole);
+        expect(s.said).toEqual(whole);
+      } else expect(said).toEqual(whole);
+      expect(s.prompt.asking()).toBe(false);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 24, full: 60 }) } },
+);
+
+// Plants: say that nothing was added; keep asking for a code.
+it.effect.prop(
+  "K3 scenario: a laptop that is removed after its grant was sent can't ask any more, and says that and nothing else",
+  {
+    draw: Arbitrary.all(draws),
+    saved: Arbitrary.schema(Schema.Boolean),
+    watches: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ draw, saved, watches }) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      const own = yield* h.f.key("second");
+      yield* h.submit(
+        Change.Granted.make({ project: h.f.project, kind: "human", key: own.key }),
+        h.f.other,
+      );
+      const remove = h
+        .submit(Change.Revoked.make({ project: h.f.project, key: h.mine.prepared.key }), own)
+        .pipe(Effect.orDie);
+      const s: ReturnType<House["session"]> = h.session(h.mine, {
+        fault: (n) => (s.asked[n]?._tag === "grantPasskey" ? "lose the reply" : undefined),
+      });
+      yield* drive(s.prompt.add, s.opened);
+      const { code } = yield* h.register(s.opened[0]!);
+      if (!saved) yield* remove;
+      else
+        h.calls.saved = Effect.flatMap(h.saved, (rows) => {
+          if (!rows.length) return Effect.void;
+          h.calls.saved = Effect.void;
+          return Effect.asVoid(remove);
+        });
+      yield* drive(
+        watches ? Effect.raceFirst(s.prompt.code(code), s.prompt.watch) : s.prompt.code(code),
+      );
+      yield* count(h, saved ? 1 : 0);
+      expect(s.said.slice(1)).toEqual([cannotAsk]);
+      expect(s.prompt.asking()).toBe(false);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 8, full: 24 }) } },
+);
+
+// Plant: skip the check that the asking computer is still in, for a connection that was open before.
+it.effect.prop(
+  "K3 on a connection that was open before the computer left, every question is refused and changes nothing",
+  { draw: Arbitrary.all(draws), how: Arbitrary.schema(Schema.Literals(["computer", "device"])) },
+  ({ draw, how }) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      const own = yield* h.f.key("second");
+      yield* h.submit(
+        Change.Granted.make({ project: h.f.project, kind: "human", key: own.key }),
+        h.f.other,
+      );
+      const { key, code } = yield* proposed(h);
+      const signed = yield* granted(h, key);
+      const link = yield* h.open(h.mine);
+      expect((yield* link.exchange({ _tag: "passkeys" }))._tag).toBe("passkeys");
+      yield* h.submit(
+        Change.Revoked.make({
+          project: h.f.project,
+          key: how === "computer" ? h.mine.prepared.key : h.mine.device.key,
+        }),
+        own,
+      );
+      for (const op of [
+        { _tag: "passkeys" },
+        { _tag: "addPasskey", request: delivery("r2") },
+        { _tag: "newPasskey", request, code },
+        { _tag: "grantPasskey", signed },
+        { _tag: "checkPasskey", request: delivery("r3") },
+        { _tag: "lookPasskey", request },
+      ] as const)
+        expect(yield* link.exchange(op), op._tag).toEqual({
+          _tag: "failed",
+          reason: "unauthenticated",
+        });
+      yield* count(h, 0);
+      expect(yield* h.checks).toHaveLength(0);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const secret = "Zm9vYmFyLWZvb2Jhci1mb29iYXItZm9vYmFyLWZvb2I";
+/** Links another program could send, each with one thing wrong, for a project at `host`. */
+const badLinks = (host: string): Record<string, string> => ({
+  "no https": `http://${host}/approve#${secret}`,
+  "another program": `smb://${host}/approve#${secret}`,
+  "a script": `javascript:alert(1)//${host}/approve#${secret}`,
+  "a file": `file:///approve#${secret}`,
+  "an option": "-a",
+  "a path": "/bin/x",
+  "a control": "\u001b[2Jhi",
+  "no text": "",
+  "a name in it": `https://ada@${host}/approve#${secret}`,
+  "a password in it": `https://ada:x@${host}/approve#${secret}`,
+  "another path": `https://${host}/other#${secret}`,
+  "a longer path": `https://${host}/approve/#${secret}`,
+  "a query": `https://${host}/approve?a=1#${secret}`,
+  "an empty query": `https://${host}/approve?#${secret}`,
+  "no secret": `https://${host}/approve`,
+  "an empty secret": `https://${host}/approve#`,
+  "a short secret": `https://${host}/approve#${secret.slice(1)}`,
+  "a long secret": `https://${host}/approve#${secret}a`,
+  "a secret with more in it": `https://${host}/approve#${secret.slice(1)}%`,
+  "another host": `https://evil.local${host.replace(/^[^:]*/u, "")}/approve#${secret}`,
+  "a name under the host": `https://x.${host}/approve#${secret}`,
+  "a host with a dot": `https://${host.replace(/(?=:|$)/u, ".")}/approve#${secret}`,
+  "another port": `https://${host.split(":")[0]}:9999/approve#${secret}`,
+});
+const hosts = ["mini.local:8443", "mini.local:443"] as const;
+
+// Plants, one each: open or print a link unchecked; print the raw text; skip the comparison of the host.
+it.effect.prop(
+  "P12 the laptop opens only an approval page's link",
+  {
+    draw: Arbitrary.all(draws),
+    host: Arbitrary.schema(Schema.Literals(hosts)),
+    adds: Arbitrary.schema(Schema.Boolean),
+    platform: Arbitrary.schema(Schema.Literals(["darwin", "linux"])),
+    bad: Arbitrary.schema(Schema.Literals(["good", ...Object.keys(badLinks("x"))])),
+  },
+  ({ draw, host, adds, platform, bad }) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      if (!adds) yield* holding(h);
+      const good = `https://${host.replace(/:443$/u, "")}/approve#${secret}`;
+      const spellings = [
+        good,
+        good.replace("mini.local", "MINI.Local"),
+        `https://${host}/approve#${secret}`,
+        ` ${good}\n`,
+      ];
+      for (const link of bad === "good" ? spellings : [badLinks(host)[bad]!]) {
+        const ran: string[][] = [];
+        const s = h.session(h.mine, {
+          address: `wss://${host}/`,
+          sends: (reply) =>
+            typeof reply === "object" && reply && "link" in reply ? { ...reply, link } : reply,
+          opener: opener((...args) => Effect.sync(() => ran.push(args) * 0), platform, {}),
+        });
+        const running = yield* Effect.forkChild(adds ? s.prompt.add : s.prompt.check, {
+          startImmediately: true,
+        });
+        while (!s.said.some((line) => /^Opening|sent a link/u.test(line))) yield* Effect.yieldNow;
+        if (bad !== "good") {
+          expect(ran).toEqual([]);
+          expect(s.said).toEqual([
+            "this project sent a link that is not an approval page · nothing was opened",
+          ]);
+          yield* Fiber.join(running);
+          expect(s.prompt.asking()).toBe(false);
+          continue;
+        }
+        expect(ran).toEqual([[platform === "darwin" ? "open" : "xdg-open", good]]);
+        expect(s.said.join("\n")).toContain(`Opening ${good} ·`);
+        yield* Fiber.interrupt(running);
+      }
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 50, full: 150 }) } },
+);
+
+// Plants: print the raw text; let a line be empty; let a date be any number.
+it.effect.prop(
+  "P12 a text that the project sends is printed with a mark for each unseen character, and never empty",
+  {
+    draw: Arbitrary.all(draws),
+    where: Arbitrary.schema(
+      Schema.Literals(["name", "code", "line", "human", "held name", "empty", "date"]),
+    ),
+    char: Arbitrary.schema(
+      Schema.Literals(["\u001b[2J", "\u202e", "\n", "\u0007", "\u200b", "\u2028"]),
+    ),
+  },
+  ({ draw, where, char }) =>
+    Effect.gen(function* () {
+      const h = yield* house(draw);
+      const text = "a" + char + "b";
+      const adds = where === "human" || where === "held name";
+      const key = adds && where === "human" ? passkey() : yield* holding(h);
+      const patches: Record<string, Record<string, unknown>> = {
+        name: { checkPage: { name: text } },
+        code: { checkPage: { code: text } },
+        line: { over: { line: text } },
+        empty: { over: { line: "" } },
+        human: { granted: { human: text } },
+        "held name": { passkeys: { name: text } },
+        date: { checkPage: { added: [Number.MAX_SAFE_INTEGER] } },
+      };
+      const s = h.session(h.mine, {
+        sends: (reply) => {
+          const { _tag } = reply as { _tag: string };
+          return { ...(reply as object), ...(patches[where]![_tag] as object | undefined) };
+        },
+      });
+      if (adds) {
+        yield* drive(s.prompt.add, s.opened);
+        if (where === "human")
+          yield* drive(s.prompt.code((yield* h.register(s.opened[0]!, key)).code));
+      } else yield* drive(s.prompt.check, s.opened, press(h, key, "yes"));
+      for (const line of s.said) {
+        expect(line).not.toMatch(/[\p{C}\p{Zl}\p{Zp}]/u);
+        expect(line.trim()).not.toBe("");
+      }
+      const mark = "a⟨U+" + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0") + "⟩";
+      expect(s.said.join("\n")).toContain(
+        where === "empty" || where === "date" ? "this project is too old for passkeys" : mark,
+      );
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 24, full: 70 }) } },
 );
 
 // Plants: open again on every retry; leave the link out when the browser did not open.

@@ -39,6 +39,7 @@ const watch = Effect.fnUntraced(function* (pages: Pages, tab: string) {
   yield* pages.stay(tab).pipe(Scope.provide(scope), Effect.ignore);
   return scope;
 });
+const unseen = ["\u001b", "\u202e", "\u2066", "\u200b", "\u2028", "\n", "\u0085"] as const;
 const saves = (s: Scene, count: number) =>
   Effect.map(s.saved, (rows) => expect(rows).toHaveLength(count));
 
@@ -382,6 +383,43 @@ describe.each(policies)("P9 the address $origin", (policy) => {
         yield* saves(s, 1);
       }).pipe(Effect.scoped),
     depth,
+  );
+
+  // Plants, one each: send the title, a line, the project's name or the caller's result unmarked.
+  it.effect.prop(
+    "P1 the page and the terminal get each text with a mark for an unseen character, and the body as it is signed",
+    { draw: Arbitrary.all(draws), char: Arbitrary.schema(Schema.Literals(unseen)) },
+    ({ draw, char }) =>
+      Effect.gen(function* () {
+        const s = yield* scene(draw, policy);
+        const text = (name: string) => `${name}${char}!`;
+        const mark = (name: string) =>
+          `${name}⟨U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩!`;
+        const { service, pages } = yield* s.start(policy, text("name"));
+        const person = s.people[0];
+        const opened = yield* service.open(
+          s.ask(person.human, request, {
+            words: () => ({ title: text("title"), lines: [text("one"), text("two")] }),
+            result: () => ({
+              page: { title: text("done"), lines: [text("how")] },
+              line: text("line"),
+            }),
+          }),
+        );
+        const page = yield* enter(pages, opened.link);
+        expect(page.view).toMatchObject({
+          name: mark("name"),
+          title: mark("title"),
+          lines: [mark("one"), mark("two")],
+        });
+        expect(JSON.parse(page.view.body)).toEqual(offer(draw, s.f.project, request));
+        const end = yield* pages.answer(page.tab, page.signed(person.passkey, policy));
+        expect(end).toEqual({
+          _tag: "done",
+          told: { page: { title: mark("done"), lines: [mark("how")] }, line: mark("line") },
+        });
+      }).pipe(Effect.scoped),
+    { arbitrary: { runs: runsFor({ fast: 12, full: 40 }) } },
   );
 
   // Plant: let the page go on after decide failed, or show a yes.

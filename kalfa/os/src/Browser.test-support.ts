@@ -5,6 +5,9 @@
 // The virtual authenticator skips Chrome's own certificate check for passkeys, so a passkey that works proves nothing
 // about the certificate. A law here first shows that the same page is refused without the trust. No switch that ignores
 // certificate errors may ever be added, Playwright's `ignoreHTTPSErrors` included: it hides the same fault.
+import type { RequestListener } from "node:http";
+import { createServer } from "node:https";
+
 import { NodeServices } from "@effect/platform-node";
 import { Duration, Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -53,6 +56,29 @@ export const certificates = (hostname: string, ...others: readonly string[]) =>
     });
     return { ca: root.cert, key: leaf.private, cert: leaf.cert };
   });
+
+/** One https server on a free port. */
+export const serve = (
+  tls: { readonly key: string; readonly cert: string },
+  listener?: RequestListener,
+) =>
+  Effect.acquireRelease(
+    Effect.callback<{ readonly port: number; readonly server: ReturnType<typeof createServer> }>(
+      (resume) => {
+        const server = createServer(tls, listener);
+        server.listen(0, "127.0.0.1", () => {
+          const address = server.address();
+          if (!address || typeof address === "string") throw new Error("no port");
+          resume(Effect.succeed({ port: address.port, server }));
+        });
+      },
+    ),
+    ({ server }) =>
+      Effect.sync(() => {
+        server.close();
+        server.closeAllConnections();
+      }),
+  );
 
 /** A new home whose certificate store trusts exactly these authorities, or none. */
 const homeFor = Effect.fnUntraced(function* (trusted: readonly string[]) {
@@ -121,19 +147,37 @@ export const visit = (context: BrowserContext, url: string) =>
     }
   });
 
-/** Gives a page a built-in authenticator that answers each prompt with a yes, as a finger on the sensor would. */
-export const authenticator = (page: Page) =>
+/**
+ * Gives a page an authenticator that answers each prompt with a yes, as a finger on the sensor would. A security key
+ * brings the features Chrome uses without being asked, so its new passkeys say more than the key alone.
+ */
+export const authenticator = (page: Page, kind: "built in" | "security key" = "built in") =>
   attempt("add an authenticator", async () => {
     const session = await page.context().newCDPSession(page);
     await session.send("WebAuthn.enable");
-    await session.send("WebAuthn.addVirtualAuthenticator", {
+    const { authenticatorId } = await session.send("WebAuthn.addVirtualAuthenticator", {
       options: {
         protocol: "ctap2",
-        transport: "internal",
+        ...(kind === "built in"
+          ? { transport: "internal" }
+          : {
+              ctap2Version: "ctap2_1",
+              transport: "usb",
+              hasCredBlob: true,
+              hasMinPinLength: true,
+              hasPrf: true,
+            }),
         hasResidentKey: true,
         hasUserVerification: true,
         isUserVerified: true,
         automaticPresenceSimulation: true,
       },
     });
+    return {
+      /** Whether the next finger is the person's. */
+      verified: (isUserVerified: boolean) =>
+        attempt("change the finger", () =>
+          session.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified }),
+        ),
+    };
   });

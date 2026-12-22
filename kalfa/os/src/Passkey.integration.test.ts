@@ -17,9 +17,9 @@ it.live.prop(
   { arbitrary: { runs: runsFor({ fast: 12, full: 25 }) } },
 );
 
-// Plants: drop the check that the asking computer is still in the project; make it before the transaction.
+// Plants: drop the check that the asking computer is still in the project; make it before the transaction; tell the laptop that nothing was approved.
 it.live.prop(
-  "K3 the installed project saves a check only for a computer that is still in the project, and the page and the laptop both say so",
+  "K3 the installed project saves a check only for a computer that is still in the project, and the laptop never denies what the page says",
   leavings,
   ({ draw, ...at }) =>
     Effect.gen(function* () {

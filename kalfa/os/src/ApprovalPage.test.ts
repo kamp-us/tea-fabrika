@@ -1,7 +1,10 @@
 // The door of the approval page, as any browser on the network may knock on it.
 import { readFileSync } from "node:fs";
+import { createServer, request as send } from "node:http";
+import { duplexPair } from "node:stream";
+import { text } from "node:stream/consumers";
 
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import type { Presence } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -10,6 +13,7 @@ import {
   Deferred,
   Effect,
   Logger,
+  Redacted,
   References,
   Schema,
   type Scope,
@@ -23,10 +27,14 @@ import { challengeOf, passkey, policies } from "./Approval.test-support.ts";
 import type { View } from "./Approval.ts";
 import { approvalPage, untraced } from "./ApprovalPage.ts";
 import { css } from "./ApprovalScreen.ts";
+import { projectHost } from "./Gateway.ts";
 import { policyOf } from "./HostSettings.ts";
 import { delivery } from "./node.test-support.ts";
 import { count, granted, type House, house, request } from "./Passkey.test-support.ts";
-import { draws } from "./Tree.test-support.ts";
+import { mounted, projectService } from "./ProjectTLS.ts";
+import { id } from "./Send.test-support.ts";
+import { plainLedger } from "./SignedChange.test-support.ts";
+import { draws, fixture } from "./Tree.test-support.ts";
 
 const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 8 }) } };
 const bytes = 2000;
@@ -55,6 +63,32 @@ const browser = Effect.fnUntraced(function* (h: House, policy: Presence.Policy) 
   const json = (response: Response) =>
     Effect.promise(async () => JSON.parse(await response.text()) as Record<string, unknown>);
   return { get, post, json, good };
+});
+/** The same browser at the project's own mount: Node's HTTP over a pair of streams, with no port. */
+const wired = Effect.fnUntraced(function* (h: House, policy: Presence.Policy) {
+  const { pages } = h.project.now;
+  if (!pages) return expect.fail("no pages");
+  const server = createServer(yield* mounted({ policy, pages, bytes }));
+  yield* Effect.addFinalizer(() => Effect.sync(() => server.closeAllConnections()));
+  const { host } = new URL(policy.origin);
+  const good = { host, origin: policy.origin, "content-type": "application/json" };
+  const post = (path: string, body: string, headers: Record<string, string> = good) =>
+    Effect.promise(
+      () =>
+        new Promise<Record<string, unknown>>((resume, reject) => {
+          const [near, far] = duplexPair();
+          server.emit("connection", far);
+          const sent = send(
+            { method: "POST", path: "/approve/" + path, headers, createConnection: () => near },
+            (response) => {
+              text(response).then((body) => resume(JSON.parse(body)), reject);
+            },
+          );
+          sent.on("error", reject);
+          sent.end(body);
+        }),
+    );
+  return { post, good };
 });
 /** A person's passkey, and one page that asks for it. */
 const asked = Effect.fnUntraced(function* (h: House) {
@@ -257,7 +291,7 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 8, full: 24 }) } },
 );
 
-// Plants: let Effect trace each request; put the link in the span; log what was posted.
+// Plants: let Effect trace each request at the project's own mount; put the link in the span; log what was posted.
 it.effect.prop(
   "W2 no span, log line or row holds a link, a code, a tab's secret or a proof, but for the caller's own row",
   draw,
@@ -279,11 +313,9 @@ it.effect.prop(
       const secrets: string[] = [];
       const h = yield* Effect.gen(function* () {
         const h = yield* house(draw, { policy });
-        const { post, json, good } = yield* browser(h, policy);
+        const { post, good } = yield* wired(h, policy);
         const visit = Effect.fnUntraced(function* (link: string) {
-          const claimed = yield* json(
-            yield* post("claim", JSON.stringify({ link: link.split("#")[1] })),
-          );
+          const claimed = yield* post("claim", JSON.stringify({ link: link.split("#")[1] }));
           secrets.push(link.split("#")[1]!, String(claimed["tab"]));
           return {
             view: claimed["view"] as View,
@@ -296,7 +328,7 @@ it.effect.prop(
         const key = passkey();
         if (add.view.kind !== "add") return expect.fail("not the page that adds");
         const made = key.register(add.view.challenge, policy);
-        const shown = yield* json(yield* post("answer", JSON.stringify(made), add.headers));
+        const shown = yield* post("answer", JSON.stringify(made), add.headers);
         const { code } = shown["page"] as { code: string };
         secrets.push(code, add.view.challenge);
         yield* h.ask(h.mine, { _tag: "newPasskey", request, code });
@@ -356,6 +388,48 @@ it("P10 the host has a page only for a whole https address, in the one spelling 
   ])
     expect(() => policyOf(bad), bad).toThrow(TypeError);
 });
+
+// Plant: listen with any address; compare the text and not the address.
+it.effect(
+  "P10 a project whose page has another name or port than it listens on refuses to start",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ id: 1, word: 1, order: true });
+      const ledger = yield* plainLedger(f);
+      const host = yield* projectHost(ledger, { project: f.project, place: f.computer }, id(), []);
+      const service = projectService(host, ledger, "/nowhere/that/exists");
+      const at = { hostname: "mini.local", bind: "127.0.0.1", name: "tracker" };
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+      for (const [address, port] of [
+        ["https://mini.local:8444", 8443],
+        ["https://mini.local", 8443],
+        ["https://other.local:8443", 8443],
+        ["https://x.mini.local:8443", 8443],
+        ["https://local:8443", 8443],
+        ["https://mini.local:8443", 443],
+      ] as const) {
+        vi.stubEnv("KALFA_APPROVAL_ADDRESS", address);
+        const refused = yield* Effect.flip(service.setup({ ...at, port }));
+        expect(String(refused.cause && Redacted.value(refused.cause)), address).toContain(
+          "the name and port it listens on",
+        );
+      }
+      // The right address, in other spellings, comes as far as the folder that does not exist.
+      for (const [address, port] of [
+        ["https://mini.local:8443", 8443],
+        ["https://MINI.local:8443/", 8443],
+        ["https://mini.local", 443],
+        ["https://mini.local:443", 443],
+        ["", 8443],
+      ] as const) {
+        vi.stubEnv("KALFA_APPROVAL_ADDRESS", address);
+        const refused = yield* Effect.flip(service.setup({ ...at, port }));
+        expect(String(refused.cause && Redacted.value(refused.cause)), address).not.toContain(
+          "the name and port it listens on",
+        );
+      }
+    }).pipe(Effect.scoped),
+);
 
 // Plant: change one value here alone.
 it("W3 the page's style takes each color and size from the design's own tokens", () => {

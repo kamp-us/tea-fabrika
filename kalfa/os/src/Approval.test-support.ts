@@ -177,8 +177,8 @@ export const scene = Effect.fnUntraced(function* (draw: Draw, policy: Presence.P
     { human: f.member, passkey: passkey(), signer: f.other },
   ] as const;
   for (const { passkey, signer } of people) yield* f.submit(passkey.granted(f.project), signer);
-  const start = (from = policy) =>
-    approvals({ policy: from, project: f.project, name: "mini", ledger: f.ledger, wait, grace });
+  const start = (from = policy, name = "mini") =>
+    approvals({ policy: from, project: f.project, name, ledger: f.ledger, wait, grace });
   // The project's own Ledger takes a row only with its sender.
   const { runner: ledger } = yield* stamped(Context.make(Ledger, f.ledger), [f.host]);
   const stream = "test/retries";
