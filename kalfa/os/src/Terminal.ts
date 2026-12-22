@@ -167,42 +167,47 @@ export const inTerminal = Effect.fnUntraced(function* (
     // A snapshot grants history once, never a subscription. Recheck access for
     // removals, private outcomes and this reader's process updates.
     const project = (row: PostRow) => posts(pin, row, answered(row.send.issuer, row.send.local));
-    const initial = (yield* read).flatMap(project);
+    let opening = true;
     const delayed: Update[] = [];
     const refreshRows = Effect.fnUntraced(function* (update: Update) {
       if (update && Equal.equals(update.read, pin)) delayed.push(update);
       const visible = (yield* read).flatMap((row) => {
         const rows = project(row);
-        if (Equal.equals(pin.readers[0], readersOf([row.author])[0])) return rows;
+        if (opening || Equal.equals(pin.readers[0], readersOf([row.author])[0])) return rows;
         return rows.filter((item) => item._tag === "removed" || item._tag === "mention");
       });
+      opening = false;
       return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
     });
-    const personal = wakes.pipe(
-      Stream.mapEffect((update) =>
-        refreshRows(update).pipe(
-          Effect.catchTag("SendFailed", (cause) =>
-            temporary(cause) ? Effect.succeed([]) : Effect.fail(cause),
-          ),
+    const attempt = (update: Update) =>
+      refreshRows(update).pipe(
+        Effect.catchTag("SendFailed", (cause) =>
+          temporary(cause) ? Effect.succeed([]) : Effect.fail(cause),
         ),
-      ),
-      Stream.flattenIterable,
-    );
+      );
+    const initial = yield* attempt(undefined);
+    const personal = wakes.pipe(Stream.mapEffect(attempt), Stream.flattenIterable);
     return yield* run(
       { ...options, finalRead: refreshRows(undefined) },
       Stream.concat(Stream.fromIterable(initial), personal),
     );
   }
-  const opened = yield* membership(pin);
+  // A temporary interruption after the pin leaves the editor available.
+  // Wait for a checked observation before showing Join or Leave.
+  const opened = yield* membership(pin).pipe(
+    Effect.catchTag("SendFailed", (cause) =>
+      temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
+    ),
+  );
   type Frame = RoomFrame<SendFailed, SendDoor>;
   const frames = yield* Queue.unbounded<Frame>();
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const changes: Parameters<typeof change>[0][] = [];
   const delayed: Update[] = [];
   let covered = zero;
-  let history: Revision | undefined = opened.head;
-  let requested = false;
-  let opening = true;
+  let history: Revision | undefined = opened?.head;
+  let requested = !opened;
+  let opening = opened;
   const refreshRows = Effect.fnUntraced(function* (
     update: Update,
     closing: boolean,
@@ -212,8 +217,9 @@ export const inTerminal = Effect.fnUntraced(function* (
     const current = yield* serial(
       Effect.gen(function* () {
         if (opening && !closing) {
-          opening = false;
-          return opened;
+          const first = opening;
+          opening = undefined;
+          return first;
         }
         while (changes.length) {
           yield* change(changes[0]!).pipe(Effect.retry({ times: 1, while: temporary }));
@@ -339,7 +345,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     {
       ...options,
       frames: Stream.fromQueue(frames),
-      membership: status(opened.state),
+      ...(opened ? { membership: status(opened.state) } : {}),
       roomAction: Effect.fnUntraced(function* (action, revision) {
         if (action === "history") requested = true;
         else if (action !== "resume")
