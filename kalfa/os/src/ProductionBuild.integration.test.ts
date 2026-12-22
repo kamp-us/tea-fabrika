@@ -73,8 +73,12 @@ it.effect("scenario: the extracted package gives /bindings and /inspect to a pla
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = path.dirname(import.meta.dirname);
-    // Inside the package, so its files find the installed dependencies.
-    const out = yield* fs.makeTempDirectoryScoped({ directory: path.join(root, "node_modules") });
+    // Inside the package, so its files find the installed dependencies. A build that runs beside this test proves that
+    // its inputs did not change, and it skips a name that starts with a dot.
+    const out = yield* fs.makeTempDirectoryScoped({
+      directory: path.join(root, "node_modules"),
+      prefix: ".production-",
+    });
     const run = (command: string, ...args: string[]) =>
       spawner.string(ChildProcess.make(command, args, { cwd: root }));
     const file = path.join(out, "os.tgz");
