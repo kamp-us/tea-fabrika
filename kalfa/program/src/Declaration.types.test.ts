@@ -261,6 +261,31 @@ it("D11 type: a need lists exactly the optional members of its service, each wit
   };
   expectTypeOf(negative).toEqualTypeOf<() => void>();
 
+  type More = Program.Provider<typeof watch>;
+  class Maybe extends Context.Service<
+    Maybe,
+    Program.Provider<typeof read> & { readonly more: More | undefined }
+  >()("declaration-test/maybe") {}
+  class Either extends Context.Service<
+    Either,
+    Program.Provider<typeof read> | (Program.Provider<typeof read> & { readonly more: More })
+  >()("declaration-test/either") {}
+  const loose = {
+    maybe: [{ service: Maybe, contract: read }],
+    listed: [{ service: Maybe, contract: read, optional: { more: watch } }],
+    either: [{ service: Either, contract: read }],
+  } as const;
+  expectTypeOf(
+    Program.make("listed", { ...blank, args, needs: loose.listed }).name,
+  ).toEqualTypeOf<"listed">();
+  const missed = () => {
+    // @ts-expect-error A member that may be undefined is as optional as one that may be absent.
+    Program.make("maybe", { ...blank, args, needs: loose.maybe });
+    // @ts-expect-error A member only some of a service's shapes have cannot be listed, so it is refused.
+    Program.make("either", { ...blank, args, needs: loose.either });
+  };
+  expectTypeOf(missed).toEqualTypeOf<() => void>();
+
   class Required extends Context.Service<
     Required,
     Program.Provider<typeof read> & { readonly more: Program.Provider<typeof watch> }

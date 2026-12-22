@@ -65,6 +65,8 @@ const project = Effect.fnUntraced(function* (
   const seen: Array<readonly [who: string, by: string | undefined, input: number]> = [];
   const state = {
     supplying: (good: Good, _choice: Choice): unknown => good,
+    /** The project stops just before it runs this name, so the start stays saved and has not run. */
+    cut: undefined as string | undefined,
   };
   let services: Context.Context<never> | undefined;
   const open = openStartup.pipe(
@@ -75,7 +77,15 @@ const project = Effect.fnUntraced(function* (
         optional: new Map([[Watch.key, offered as Record<string, Program.Operation>]]),
         registry: (given) => {
           services = given.services;
-          return host.registry(given);
+          return Effect.map(host.registry(given), (registry) => ({
+            ...registry,
+            start: (child, call) =>
+              Effect.suspend(() =>
+                child.name === state.cut
+                  ? Effect.die(new Error("the project stopped"))
+                  : registry.start(child, call),
+              ),
+          }));
         },
         supply: (choice, need) => {
           if (choice.bindings.length === 0) return undefined;
@@ -258,6 +268,71 @@ it.effect.prop(
       expect(yield* started.use(request("work"), [name("tracker")])).toMatchObject({
         _tag: "refused",
         reason: tracker!.reason,
+      });
+    }),
+  ),
+  depth,
+);
+
+const later = ["the same request", "a new request", "a check", "a reopen"] as const;
+// SO4. Plants: say what a lost grant says; open no project with such a start saved; let a grant that is lost too have the member's reason.
+it.effect.prop(
+  "SO4 property: a saved start whose provider changed since is refused by the member's name wherever it is asked for, and the project still opens",
+  some,
+  each(
+    () => later.flatMap((how) => (["fresh", "less"] as const).map((change) => ({ how, change }))),
+    Effect.fnUntraced(function* ({ id, turn }, { how, change }) {
+      const p = yield* project(id, parts);
+      const key = all[turn % all.length]!;
+      const [named, words] =
+        change === "less" ? [key, "is missing"] : (["fresh", "does not know"] as const);
+      const changed = () => {
+        p.state.supplying = (good, choice) => {
+          if (choice.program.endsWith("/mirror")) return good;
+          return change === "less" ? without(good, key) : { ...good, fresh: good[key] };
+        };
+      };
+      const fits = (reason: string | undefined) => {
+        expect(reason).toContain(JSON.stringify(named));
+        expect(reason).toContain(words);
+      };
+      if (how === "a reopen") {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const started = yield* p.open;
+            p.state.cut = "tracker";
+            expect(Exit.isFailure(yield* Effect.exit(started.deploy(file("one", both))))).toBe(
+              true,
+            );
+          }),
+        );
+        p.state.cut = undefined;
+        changed();
+        const reports = yield* (yield* p.open).deploy(file("one", both));
+        expect(reports.map((r) => r.status)).toEqual(["started", "started", "refused", "started"]);
+        fits(reports[2]!.reason);
+        return;
+      }
+      const started = yield* p.open;
+      const reports = yield* started.deploy(file("one", both));
+      const wanted = [name("tracker")];
+      expect(yield* started.use(request("work"), wanted)).toMatchObject({ _tag: "ready" });
+      const ask = Effect.gen(function* () {
+        if (how !== "a check")
+          return yield* started.use(request(how === "a new request" ? "more" : "work"), wanted);
+        const answer = yield* p.ledger.transaction((tx) => ({
+          answer: started.check(tx, request("work")),
+        }));
+        return yield* Effect.fromResult(answer.answer);
+      });
+      changed();
+      const refused = yield* ask;
+      expect(refused).toMatchObject({ _tag: "refused", name: "tracker" });
+      fits("reason" in refused ? refused.reason : undefined);
+      if (how === "a new request") return;
+      p.denied.add(reports[2]!.actual!.program);
+      expect(yield* ask, "the grant is lost too").toMatchObject({
+        reason: "The program no longer has its grants.",
       });
     }),
   ),
