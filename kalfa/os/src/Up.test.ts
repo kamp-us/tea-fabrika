@@ -182,6 +182,16 @@ it.effect.prop(
   depth,
 );
 
+it("the lines that point at the project computer name it", () => {
+  expect(
+    (["trust", "file", "access"] as const).map((reason) => diagnostic(failed(reason)(), "sample")),
+  ).toEqual([
+    "Couldn’t verify sample. Get a fresh file from the project computer. [os.trust]",
+    "Get a valid project file from the project computer. [os.file]",
+    "Check this laptop’s access on the project computer. [os.access]",
+  ]);
+});
+
 // Let the real Transport pinger observe one lost pong after a successful hello.
 const silent = (host: ProjectHost) =>
   Effect.gen(function* () {
@@ -287,7 +297,7 @@ it.effect.prop(
         }
         const outage = [
           "Waiting for sample.",
-          "Check the local network and the mini’s local name.",
+          "Check the local network and the project computer’s local name.",
           `Connected to sample as ${f.member}.`,
         ];
         expect(lines).toEqual([...outage, ...outage]);
@@ -405,7 +415,8 @@ it.effect.prop(
         const lines: string[] = [];
         const shown = yield* Deferred.make<void>();
         let attempts = 0;
-        // The shape a real socket gives: an error event that carries the system error.
+        // Before it opens, a real socket gives this: an error event with the system error.
+        // Once open, ws closes with 1006 instead (R4). The opened half guards our own reading.
         const broken = Effect.sync(() => {
           const socket = Object.assign(new EventTarget(), {
             readyState: opened ? 1 : 0,

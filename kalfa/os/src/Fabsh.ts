@@ -1,4 +1,14 @@
-import { isName, LineHost, openPrompt, type Range, type Reply, Step } from "@kalfa/fabsh";
+import {
+  type Fault,
+  isName,
+  LineHost,
+  openPrompt,
+  type Range,
+  type Reply,
+  Step,
+  type Traced,
+  usesOf,
+} from "@kalfa/fabsh";
 import {
   PauseRequest,
   type ControlOutcome,
@@ -28,7 +38,7 @@ type Contract = { readonly version: string; readonly declaration: Program.Declar
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -85,11 +95,15 @@ export const Request = Schema.Struct({
   shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
-const refuse = (
+const faultOf = (
   code: string,
   range: Range,
   explanation = "The computer cannot accept this line.",
-): Reply => ({ _tag: "refused", fault: { code, range, related: [], explanation } });
+): Fault => ({ code, range, related: [], explanation });
+const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
+  _tag: "refused",
+  fault: faultOf(...fault),
+});
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
@@ -114,6 +128,7 @@ const start = Effect.fnUntraced(function* (
   }
   return { ...value, args };
 });
+type Node = NonNullable<Parameters<LineHost["Service"]["prepare"]>[1]>;
 type Edge = Extract<Parameters<LineHost["Service"]["prepare"]>[1], { _tag: "edge" }>;
 type Endpoints = ReadonlyMap<string, Binding>;
 const from = (source: Edge["from"], actors: Endpoints) => ({
@@ -149,6 +164,38 @@ const edge = ({ to, from: source, cap }: Edge, actors: Endpoints): Schema.Json =
         },
       }
     : {}),
+});
+
+/**
+ * The processes a typed `with` names, each by the id that holds the name now, as `endpoints` for admission to check. The roles and
+ * what they need are checked as a script's own `with` is. Only a script's launch keeps the services it was given.
+ */
+const bound = Effect.fnUntraced(function* <E, R>(
+  node: Node,
+  programs: Programs,
+  uses: ReadonlyMap<string, readonly Traced[]>,
+  endpoints: Map<string, Binding>,
+  lookup: (name: string) => Effect.Effect<Binding | undefined, E, R>,
+) {
+  const line = node._tag === "summon" ? node.start : node;
+  if (!("program" in line) || !line.bindings?.length) return;
+  const no = (code: string, range: Range) => Effect.fail(faultOf(code, range));
+  const { source, ...selected } = programs.get(line.program.text)!;
+  const open = uses.get(source.registration);
+  if (!open) return yield* no("unsupported", line.range);
+  for (const { value } of line.bindings) {
+    const binding = yield* lookup(value.text);
+    if (!binding) return yield* no("unknown-actor", value.range);
+    endpoints.set(value.text, binding);
+  }
+  const { registration } = source;
+  yield* Effect.fromResult(
+    usesOf(endpoints, [{ start: line, selected: { ...selected, registration, uses: open } }]),
+  );
+  return line.bindings.map(({ field, value }) => ({
+    role: field.text,
+    to: endpoints.get(value.text)!.to,
+  }));
 });
 
 const Control = Schema.TaggedStruct("control", {
@@ -424,6 +471,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         const selections = Array.from(programs.values(), ({ source, read }) => ({ source, read }));
         const shared = admission.rooms && (call._tag === "start" || node._tag === "edge");
         const choices = new Map<string, Schema.JsonObject>();
+        const uses = new Map<string, readonly Traced[]>();
         if (shared) {
           for (const { source, declaration, program } of programs.values()) {
             const found = admission.rooms!.matches(
@@ -436,6 +484,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
             if (found.script) {
               yield* found.script.fresh;
               choices.set(source.registration, found.script.choice);
+              uses.set(source.registration, found.script.contract.uses);
             }
           }
         }
@@ -453,9 +502,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           message = { _tag: call.input, data };
         } else {
           if (call._tag === "start" || call._tag === "summon") {
+            const started = yield* start(call.start, programs);
+            const bindings = yield* bound(node, programs, uses, endpoints, lookup);
             message = {
               ...call,
-              start: yield* start(call.start, programs),
+              start: bindings ? Object.assign({}, started, { bindings }) : started,
               selections: selections.map(({ source }) => {
                 const choice = choices.get(source.registration);
                 return choice ? { ...source, choice } : source;
@@ -546,6 +597,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) =>
+      Effect.gen(function* () {
+        if (!posts?.exportRoom || !pinned) return yield* new SendFailed({ reason: "unavailable" });
+        if (pinned._tag === "Failure") return yield* pinned.failure;
+        yield* admission.open;
+        return yield* posts.exportRoom(pinned.success, { format, includeMine });
+      }).pipe(Effect.provideContext(proof));
     const service = LineHost.of({
       prepare,
       post,
@@ -585,12 +643,30 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         );
       },
     });
-    return { ...service, display };
+    return { ...service, display, exportHistory, canExport: !!posts?.exportRoom };
   });
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const service = yield* host(path);
     const prompt = yield* openPrompt(entry).pipe(Effect.provideService(LineHost, service));
-    return { ...prompt, display: service.display };
+    let active = true;
+    let current = 0;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        active = false;
+      }),
+    );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) => {
+      let used = false;
+      return Effect.gen(function* () {
+        if (!active || used) return yield* new SendFailed({ reason: "denied" });
+        used = true;
+        const attempt = ++current;
+        const file = yield* service.exportHistory(format, includeMine);
+        if (!active || attempt !== current) return yield* new SendFailed({ reason: "denied" });
+        return file;
+      });
+    };
+    return { ...prompt, display: service.display, exportHistory, canExport: service.canExport };
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>

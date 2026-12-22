@@ -13,13 +13,14 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { KnownPrograms } from "./Bindings.ts";
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
-import { Choice as ScriptChoice } from "./ScriptRunner.ts";
+import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict, unavailable as unavailableStep } from "./TreeLedger.ts";
@@ -333,7 +334,7 @@ export function roomHost<P extends readonly Program.Any[]>(
       );
       if (Input.guards.edge(input)) return;
       const {
-        start: { program, args },
+        start: { program, args, bindings },
         alias,
       } = input;
       const selected = input.selections.find(
@@ -360,8 +361,11 @@ export function roomHost<P extends readonly Program.Any[]>(
       )(args).pipe(Effect.orDie);
       const child = { name, program: found.program, room: to.room, version: program.version };
       const spec = found.script?.spec;
+      const message = startMessage(!!spec, found.declaration);
       if (spec) {
-        const prepared = yield* Effect.fromResult(spec(name, to.room, decoded, [])).pipe(
+        const lent = bindings.flatMap((b) => ("to" in b ? [{ ...b.to, role: b.role }] : []));
+        const roles = lent.map(({ role }) => role);
+        const prepared = yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles)).pipe(
           Effect.orDie,
         );
         Object.assign(child, prepared);
@@ -375,12 +379,12 @@ export function roomHost<P extends readonly Program.Any[]>(
             ? { _tag: "started", to: { ...to, name, id: result.id } }
             : result,
         });
-        if (spec && body.result._tag === "started") {
+        if (message && body.result._tag === "started") {
           yield* scripts.dispatch(to.id, {
             to: body.result.to,
             local: Program.DeliveryId.make(step.id),
             metadata: step.metadata,
-            message: { _tag: "@wake" },
+            message,
           });
         }
         const { runner } = yield* Effect.scoped(stamped(raw, senders));
@@ -425,7 +429,13 @@ export function roomHost<P extends readonly Program.Any[]>(
         installation: installed,
         holdOnExhaustion: (name) => name.startsWith("rooms/"),
       },
-    ).pipe(Effect.provideService(FlowSteps, steps(scripts)));
+    ).pipe(
+      Effect.provideService(FlowSteps, steps(scripts)),
+      Effect.provideService(
+        KnownPrograms,
+        (program, version) => installed.candidates(program, version)[0]?.declaration,
+      ),
+    );
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
     launch = (room) =>
       registry

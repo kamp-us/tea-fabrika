@@ -65,6 +65,9 @@ import { Slots } from "./Slots.ts";
 
 const decodeRepository = Schema.decodeUnknownSync(Repository);
 
+/** The in-memory Ledger a test of CI runs over, for a host's own tests too. */
+export const memoryLedger = MemoryLedger.layer;
+
 /** A repository from its text. */
 export const toRepository = (text: string): Repository => decodeRepository(text);
 

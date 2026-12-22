@@ -769,6 +769,37 @@ it.effect.prop(
   depth,
 );
 
+// Plant: read every failed answer to `receive` or `complete` as a refusal.
+it.effect.prop(
+  "R9 only a refusal reads as lost access, and trouble on the project's own storage never does",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { A, a, B, b, last, two, open, send, accepted, mail } = yield* network(draw);
+      yield* send(A, last, two.to);
+      const [x, y] = [yield* open(a), yield* open(b)];
+      for (const [reason, seen] of [
+        ["unavailable", "storage"],
+        ["denied", "access"],
+      ] as const) {
+        const answering = (link: typeof x, tag: string): typeof x => ({
+          ...link,
+          exchange: (op) =>
+            op._tag === tag ? Effect.succeed({ _tag: "failed", reason }) : link.exchange(op),
+        });
+        expect(yield* outcome(A.sync(answering(x, "route")))).toBe(seen);
+        expect(yield* outcome(A.sync(answering(x, "receive")))).toBe(seen);
+        expect(yield* outcome(B.sync(answering(y, "complete")))).toBe(seen);
+      }
+      // The trouble passes, and the call still arrives once.
+      yield* B.sync(y);
+      yield* A.sync(x);
+      yield* accepted(A);
+      expect(yield* mail(b.ledger)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 it("type: sending requires a door and serving requires a scope", () => {
   type Calls = ReturnType<typeof routing>;
   expectTypeOf<Effect.Services<ReturnType<Calls["send"]>>>().toEqualTypeOf<SendDoor>();

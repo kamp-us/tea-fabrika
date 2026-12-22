@@ -16,7 +16,8 @@ import { Effect, HashMap, Option, Schema } from "effect";
 
 import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
-import { SEED } from "./CodeHost.test-support.ts";
+import * as Check from "./Check.ts";
+import { accountId, SEED } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import {
   blanks,
@@ -48,6 +49,7 @@ import * as HostCommit from "./HostCommit.ts";
 import { CommentWrite, CommitWrite, writerOf } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
+import type * as RefRule from "./RefRule.ts";
 import {
   commentHost,
   labels,
@@ -420,9 +422,9 @@ it.effect.prop(
 // F11. Plant: in `internal/write.ts`, drop the outer `Object.freeze` in `CloseWrite` ((c) red), or `Object.freeze(owned)` there ((c) red);
 // the same two in `CloseNoteWrite` ((n) red); drop the outer freeze in `OpenWrite`, the inner one, or `Object.freeze(owned.source)` ((o) red);
 // drop the freeze in `DeleteBranchWrite` ((d) red); drop the freeze of the commit or of its branch in `ownedCommit` ((m) red); drop the
-// freeze of the comment's ask, its target or the target's id in `CommentWrite` ((t) red).
+// freeze of the comment's ask, its target or the target's id in `CommentWrite` ((t) red); freeze only the outside of `QueueWrite`'s ask ((q) red).
 it.effect.prop(
-  "F11 each write hands its adapter a frozen ask, and each object the ask holds frozen too: a delete branch, a commit on a branch and onto a new branch, a comment on an issue and on a change request, an open from the same repository and from a fork, a close and a close note",
+  "F11 each write hands its adapter a frozen ask, and each object the ask holds frozen too: a delete branch, a commit on a branch and onto a new branch, a comment on an issue and on a change request, an open from the same repository and from a fork, a close, a close note and a queue ask with its whole rule",
   { change: changeScene, commits: commitScene, comments: commentScene },
   ({ change, commits, comments }) =>
     Effect.gen(function* () {
@@ -512,10 +514,53 @@ it.effect.prop(
         return Effect.succeed(posted);
       }).write(Write.Write.closeNote(id, world.note));
 
+      // (q) a queue ask: the host judges by its terms, so its rule is frozen to the last list, and is not the caller's own.
+      const need: RefRule.Need = {
+        paths: [".github/**"],
+        approvals: 1,
+        from: [accountId(id.number)],
+        person: true,
+      };
+      const terms: RefRule.Terms = {
+        rule: { checks: [Check.CheckName.make("ci")], needs: [need] },
+        ci: [".github/**"],
+      };
+      yield* writerOf("queue", (ask) => {
+        const { rule, ci } = ask.terms;
+        const [held] = rule.needs;
+        frozen("(q)", {
+          ask,
+          change: ask.change,
+          terms: ask.terms,
+          ci,
+          rule,
+          checks: rule.checks,
+          needs: rule.needs,
+          need: held ?? {},
+          paths: held?.paths ?? [],
+          from: Object(held?.from),
+        });
+        expect(ask, "(q) the ask as made").toEqual({
+          request: "ask-1",
+          change: id,
+          expected: branch.commit,
+          terms,
+        });
+        expect(ask.terms, "(q) a copy").not.toBe(terms);
+        return Effect.succeed(
+          new ChangeRequest.QueueEntry({
+            change: ask.change,
+            commit: ask.expected,
+            request: ask.request,
+          }),
+        );
+      }).write(Write.Write.queue({ request: "ask-1", change: id, expected: branch.commit, terms }));
+      expect(Object.isFrozen(terms), "(q) the caller's own rule is left alone").toBe(false);
+
       expect(
         reached.map((label) => label.slice(0, 3)).filter((tag, at, all) => all.indexOf(tag) === at),
         "every adapter was reached",
-      ).toEqual(["(d)", "(m)", "(t)", "(o)", "(c)", "(n)"]);
+      ).toEqual(["(d)", "(m)", "(t)", "(o)", "(c)", "(n)", "(q)"]);
       expect(
         unfrozen,
         `every ask, and each object it holds, is frozen; not frozen: ${unfrozen.join(", ")}`,

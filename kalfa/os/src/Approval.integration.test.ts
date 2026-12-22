@@ -127,15 +127,15 @@ it.live(
           const child = run(home, args);
           await child.until('{"state":"saved"');
         };
-        await step(mini, "mini init mini.local 127.0.0.1 " + port, mini);
-        await step(b, "mini candidate project.json", mini, "project.json");
+        await step(mini, "project init mini.local 127.0.0.1 " + port, mini);
+        await step(b, "project candidate project.json", mini, "project.json");
         await copyFile(join(mini, "project.json"), join(a, "project.json"));
-        await step(a, "mini invite project.json candidate.json", b, "candidate.json");
-        await step(b, "mini accept invitation.json", a, "invitation.json");
-        await step(a, "mini finish answer.json", b, "answer.json");
+        await step(a, "project invite project.json candidate.json", b, "candidate.json");
+        await step(b, "project accept invitation.json", a, "invitation.json");
+        await step(a, "project finish answer.json", b, "answer.json");
         for (const file of ["invitation.json", "answer.json", "members.json"])
           await copyFile(join(a, file), join(mini, file));
-        const projectComputer = run(mini, "mini serve invitation.json answer.json members.json");
+        const projectComputer = run(mini, "project serve invitation.json answer.json members.json");
         await projectComputer.until('{"state":"ready"');
         await copyFile(join(mini, "connection.json"), join(a, "connection.json"));
         const { ca } = JSON.parse(await readFile(join(mini, "connection.json"), "utf8")) as {
@@ -179,7 +179,7 @@ it.live(
         `Opening ${add} · add your passkey, then type the code it shows:`,
       ]);
       yield* Effect.promise(() => page.goto(add!));
-      yield* heading(page, "Add a passkey for mini");
+      yield* heading(page, "Add a passkey for project");
       expect(page.url()).toBe(origin + "/approve");
       yield* press(page, "Add passkey");
       yield* heading(page, "Type this code in your terminal");
@@ -195,7 +195,7 @@ it.live(
         const links = yield* opened;
         const lines = yield* says("It uses your passkey, added " + date);
         expect(links).toHaveLength(1);
-        expect(lines[0]).toBe("mini · check your passkey");
+        expect(lines[0]).toBe("project · check your passkey");
         const [, code] = /shows (\S+)$/u.exec(lines[1]!) ?? [];
         return { link: links[0]!, code: code! };
       });
@@ -236,7 +236,7 @@ it.live(
 
       // Another day, with a shorter wait: setup is asked again and is still finished, and nobody answers.
       env["KALFA_APPROVAL_WAIT"] = "3 seconds";
-      const next = run(mini, "mini serve");
+      const next = run(mini, "project serve");
       yield* Effect.promise(() => next.until('{"state":"ready"'));
       laptop = run(a, "up");
       yield* says("setup finished");
@@ -251,7 +251,7 @@ it.live(
         await laptop.stop();
         // On its own, the same command gives the same answer.
         const alone = run(a, "passkey");
-        await alone.until("you already have a passkey for mini, added " + date);
+        await alone.until("you already have a passkey for project, added " + date);
         await next.stop();
         // The project computer, and a laptop that never held the person's own key, can't add one.
         const bare = join(b, "..", "bare");
