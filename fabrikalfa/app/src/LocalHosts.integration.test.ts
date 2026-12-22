@@ -258,6 +258,7 @@ it.live(
             messageOf(Option.getOrUndefined(Exit.findErrorOption(exit))),
           );
         expect(yield* said()).toContain("Restart the build host.");
+        yield* queue.kill();
         const early = yield* child("queue");
         const words = yield* Stream.mkString(Stream.decodeText(early.stderr));
         expect(words).toContain("Restart the build host.");
@@ -267,7 +268,6 @@ it.live(
         yield* child("builds");
         yield* until("the new commands", said(), (text) => !text.includes("build host"));
         expect(yield* said()).toContain("Restart the queue process.");
-        yield* queue.kill();
         yield* child("queue");
         yield* until("the new rule", said(), (text) => text === "");
       }),

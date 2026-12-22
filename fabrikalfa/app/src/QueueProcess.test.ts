@@ -324,8 +324,13 @@ it.effect(
 // Plants: merge on what the turn read first; read once more and copy it, but do not look again after that.
 it.effect.prop(
   "K5: a build that turns red after any call of a turn holds the merge back, unless the merge itself is the next call",
-  { after: between(0, 9), again: pick(["lint red", "canceled", "running"]), fresh: Schema.Boolean },
-  ({ after, again, fresh }) =>
+  {
+    after: between(0, 9),
+    other: between(0, 9),
+    again: pick(["lint red", "canceled", "running"]),
+    fresh: Schema.Boolean,
+  },
+  ({ after, other, again, fresh }) =>
     Effect.gen(function* () {
       const w = yield* world;
       w.serves(commands);
@@ -338,12 +343,15 @@ it.effect.prop(
       for (const row of [at(1, "running", 1), at(1, "passed", 1)]) w.tell(row);
       w.take();
       let told = -1;
-      const run = () => {
+      const then = (nth: number) => {
+        // A build of another commit keeps the turn copying.
+        if (nth === other) w.tell(at(3, "running", 2));
+        if (nth !== after) return;
         told = after;
         w.tell(at(2, "running"));
         if (again !== "running") w.tell(at(2, again));
       };
-      w.meet({ then: { at: after, run } });
+      w.meet({ then });
       if (fresh) queue = yield* w.start();
       else yield* queue.step;
       const merge = w.take().calls.indexOf("merge");
