@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Change, PasskeyId, Signed } from "@kalfa/identity";
 import { EntryId } from "@kalfa/ledger";
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 
 import { actions, job, line } from "./Confirmation.test-support.ts";
 import { denied, signals } from "./Control.test-support.ts";
@@ -15,6 +15,7 @@ import { interrupt } from "./Posts.test-support.ts";
 import { connected } from "./ProjectConnection.ts";
 import { network } from "./Routing.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
+import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 it.effect.prop(
@@ -338,10 +339,37 @@ it.effect.prop(
       const reopened = connected(n.A, retry);
       yield* reopened.sync;
       const notices = yield* reopened.remote.notices!(query.pin);
-      expect(JSON.stringify(notices)).toContain(draw.order ? "No such job" : source + " --yes");
+      if (draw.order) expect(JSON.stringify(notices)).toContain("No such job");
+      else {
+        const shell = n.f.p.fabsh({ remote: reopened.remote });
+        const small = yield* screen(n.f, shell, query.path, true, 3);
+        yield* small.send(type(source + " --yes"), enter);
+        yield* small.end;
+        yield* Fiber.join(small.fiber);
+        expect(yield* read(n.f.ledger, signals)).toEqual([]);
+        expect(small.log.join(" ")).toContain("Enlarge to confirm.");
+        yield* reopened.sync;
+        const large = yield* screen(n.f, shell, query.path, true, 13);
+        if (!large.log.some((row) => row.includes("? Tab"))) yield* large.see("? Tab");
+        yield* large.send(key("tab"));
+        yield* large.see("> " + source + " --yes");
+        yield* large.send(enter);
+        yield* large.end;
+        yield* Fiber.join(large.fiber);
+        expect(yield* read(n.f.ledger, signals)).toHaveLength(1);
+        yield* reopened.sync;
+        const history = yield* read(n.a.ledger, "os/outgoing-controls");
+        const offered = history.find((row) => row.type === "offered");
+        expect(offered).toBeDefined();
+        expect(
+          history.filter((row) => row.type === "finished").map((row) => row.body),
+        ).toContainEqual(offered?.body);
+        expect(JSON.stringify(yield* reopened.remote.notices!(query.pin))).not.toContain(
+          "No such job",
+        );
+      }
       const result = yield* reopened.result(n.local);
       expect(result).toEqual(draw.order ? { _tag: "untouched" } : undefined);
-      expect(yield* read(n.f.ledger, signals)).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
