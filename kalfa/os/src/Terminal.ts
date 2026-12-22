@@ -2,14 +2,18 @@ import { NodeTerminal } from "@effect/platform-node";
 import { run, type Row, type Preferences } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
-import { Effect, Equal, Queue, Stream, Terminal } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Equal, Queue, Schema, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
 import { settings } from "./HostSettings.ts";
+import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import { PostRow } from "./RoutingLedger.ts";
 import { keyOf } from "./Send.ts";
+
+const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
 type Reply = typeof Program.FollowReply.Type;
 type Event = Extract<Extract<Reply, { changes: unknown }>["changes"][number], { _tag: "event" }>;
@@ -50,9 +54,14 @@ function posts(pin: Read, row: PostRow, answered: boolean): Row[] {
   };
   const reader = identity(pin);
   if (PostRow.guards.posted(row)) {
-    if (row.removed !== undefined || row.words === undefined)
-      return [{ ...fields, _tag: "removed" }];
-    return [{ ...fields, _tag: "talk", text: row.words, senders: authors(row.author) }];
+    const post: Row =
+      row.removed !== undefined || row.words === undefined
+        ? { ...fields, _tag: "removed" }
+        : { ...fields, _tag: "talk", text: row.words, senders: authors(row.author) };
+    return [
+      post,
+      ...mentionRows(row).map((result): Row => ({ ...fields, ...result, _tag: "mention", reader })),
+    ];
   }
   if (!Equal.equals(pin.readers[0], readersOf([row.author])[0])) return [];
   if (PostRow.guards.pending(row)) return [{ ...fields, _tag: "pending", reader }];
@@ -91,8 +100,11 @@ export const inTerminal = Effect.fnUntraced(function* (
   const prompt = yield* shell.prompt(path);
   const { pin, read, answered, issuer, refresh: project } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
+  // A contributor can see a later refusal without seeing a waiting row.
+  // Keep checking the authorized view even if the last read failed.
+  const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const wakes = Stream.succeed<Update>(undefined).pipe(
-    Stream.concat(Stream.merge(updates, Stream.fromQueue(refresh))),
+    Stream.concat(Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry))),
   );
   const permitted = Effect.map(read, (snapshot) =>
     snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local))),

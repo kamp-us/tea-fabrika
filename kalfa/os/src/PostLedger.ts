@@ -78,6 +78,7 @@ export function records(tx: Transaction, scope: Owner, personal = false) {
         entry.id !== key ||
         fingerprint(item) !== hash ||
         !valid(request) ||
+        (!personal && request.mentions.some((m) => m.target._tag === "private")) ||
         request.project !== scope.project ||
         request.owner !== scope.root ||
         !!decision !== final ||
@@ -90,7 +91,9 @@ export function records(tx: Transaction, scope: Owner, personal = false) {
         (decision?._tag === "posted" &&
           (decision.entry !== key ||
             decision.stream !== "os/rooms/" + request.room ||
-            (!personal && decision.position >= entry.position)))
+            (!personal &&
+              (decision.position >= entry.position ||
+                decision.position <= (prior?.position ?? 0)))))
       )
         throw new Error("invalid post history");
       entries.set(key, { ...item, position: entry.position });
@@ -118,6 +121,7 @@ export function projectRoom(
   stream: string,
   items: ReturnType<typeof records>,
   content: Content,
+  only?: string,
 ) {
   const visible = new Map<string, PostRow>();
   const expected = new Map<string, PostAttempt>();
@@ -163,6 +167,7 @@ export function projectRoom(
   }
   if (expected.size) throw new Error("missing post");
   for (const [key, row] of visible) {
+    if (only !== undefined && key !== only) continue;
     const request = items.get(key)!.request;
     const words = content.get(request.content);
     if (row.removed !== undefined) {
