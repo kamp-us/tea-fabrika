@@ -6,6 +6,7 @@ import { inputs, slots, world } from "./Bindings.test-support.ts";
 import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
 import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
+import { rig } from "./SendExport.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 type World = Effect.Success<ReturnType<typeof world>>;
@@ -73,5 +74,36 @@ for (const action of actions)
           }).pipe(Effect.scoped),
         { discard: true },
       ),
+    depth,
+  );
+
+// Plant: read the row of a stop as a pause, and the next pause or resume fails.
+for (const action of actions)
+  it.effect.prop(
+    `F25 ${action} ends a paused job with no resume: the input that waited is never taken, a resume is refused, and nothing comes back when the host opens again`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* rig(draw);
+        const { send } = yield* f.sender([f.guest]);
+        const to = yield* f.begin();
+        yield* f.settled(to, "done", yield* send(to, "done"));
+        yield* f.operator.control(to, "pause");
+        yield* send(to, "waiting");
+        const facts = read(f.ledger, "processes/" + to.name);
+        const lives = Effect.map(facts, (rows) => rows.filter((row) => row.type === "started"));
+        const before = yield* lives;
+        yield* f.end(to, action);
+        const { results } = yield* f.reader();
+        expect(yield* results).toEqual(["answered", "untouched"]);
+        for (const _ of [1, 2]) {
+          expect((yield* f.operator.control(to, "resume"))._tag).toBe("refused");
+          yield* f.reopen;
+          yield* Effect.repeat(Effect.yieldNow, { times: 200 });
+        }
+        expect((yield* facts).at(-1)?.type).toBe("released");
+        expect(yield* lives).toEqual(before);
+        expect(yield* results).toEqual(["answered", "untouched"]);
+      }).pipe(Effect.scoped),
     depth,
   );
