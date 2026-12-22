@@ -1064,3 +1064,66 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const first of ["membership", "readPosts"] as const)
+  it.effect.prop(
+    "R3 a temporary first " + first + " keeps the draft and the initial history request",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, a, b, A, B, open } = yield* network(draw);
+        yield* f.add("public", f.room, f.path.slice(8), "own");
+        yield* f.setup(f.room);
+        yield* f.grant(f.room, "reader");
+        yield* f.grant(f.room, "writer");
+        const link = yield* open(a);
+        const interrupted = interrupt(link, first, false);
+        let online = false;
+        let pins = 0;
+        const remote = A.remote({
+          ...link,
+          exchange: (op) =>
+            Effect.suspend(() => {
+              if (op._tag === "openRoom") pins++;
+              return !online && op._tag === first
+                ? interrupted.link.exchange(op)
+                : link.exchange(op);
+            }),
+        });
+        const { issuer, lookup, open: enterRoom, read, submit, remove, sync } = remote.posts;
+        const shell = f.p.fabsh({
+          remote:
+            first === "membership"
+              ? remote
+              : {
+                  ...remote,
+                  posts: { issuer, lookup, open: enterRoom, read, submit, remove, sync },
+                },
+        });
+        const peer = B.remote(yield* open(b)).posts;
+        const pin = yield* peer.open(f.path);
+        const earlier = "earlier" + draw.id;
+        const later = "later" + draw.word;
+        const mine = "mine" + draw.id;
+        yield* peer.submit(pin, delivery("earlier"), earlier);
+        const tab = yield* screen(f, shell, f.path);
+        yield* tab.send(type("# " + mine));
+        yield* tab.see("> # " + mine);
+        expect(interrupted.sent.length).toBeGreaterThan(0);
+        expect(tab.log).toEqual([]);
+        online = true;
+        yield* tab.wake();
+        expect(yield* tab.see(earlier)).toContain("> # " + mine);
+        yield* peer.submit(pin, delivery("later"), later);
+        yield* tab.wake();
+        yield* tab.send(enter);
+        yield* tab.see("#   " + mine);
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        yield* tab.wake();
+        expect(yield* Effect.flip(Fiber.join(tab.fiber))).toMatchObject({ reason: "denied" });
+        expect(pins).toBe(1);
+        expect(tab.log.filter((line) => line.includes(earlier))).toHaveLength(1);
+        expect(tab.log.join("")).not.toContain(later);
+      }).pipe(Effect.scoped),
+    depth,
+  );
