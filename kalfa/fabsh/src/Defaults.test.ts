@@ -225,8 +225,7 @@ it.prop(
   checks,
 );
 
-// D11, one value for every step. Plants: keep the optional mark of a called script's argument beside a step that requires it; drop the mark when only
-// optional arguments use it.
+// D11, one value for every step. Plant: keep the optional mark of a called script's argument beside a step that requires it.
 it("D11 scenario: a value may go to a called script that has its own default and to a step that requires it, in any order and spelling", () => {
   const needing = (name: string): readonly [string, Selection] => [
     name,
@@ -268,13 +267,60 @@ it("D11 scenario: a value may go to a called script that has its own default and
             expect(success(checkGiven(inspected, {})).steps).toEqual([undefined, undefined]);
           else refusal(checkGiven(inspected, {}));
         }
-  // Nothing requires it here, so it stays optional.
-  const free = file("from . use withd\nargs --age\nwithd --age $age", undefined, programs, "free");
-  const { declaration, uses, paths } = success(inspectScript(free));
-  const called = new Map([["free", { ...select(declaration, "r1"), uses, paths }]]);
-  expect(
-    success(inspectScript(file("from . use free\nfree", undefined, called))).slots,
-  ).toHaveLength(1);
+});
+
+// D11, an argument with no default. Plants: keep the optional mark when only optional arguments use the value; take off one mark of two.
+it("D11 scenario: an argument written with no default must be given, also when only a called script with a default or a program's optional argument takes it", () => {
+  const review = select(Program.make("review", { ...blank, args: { age: Schema.Duration } }));
+  const callee = (name: string, source: string, programs: ScriptFile["programs"]): Selection => {
+    const { declaration, uses, paths } = success(
+      inspectScript(file(source, undefined, programs, name)),
+    );
+    return { ...select(declaration, "r1"), uses, paths };
+  };
+  const native = (age: Program.Declaration["args"][string]) =>
+    select(Program.make("land", { ...blank, args: { age } }));
+  const line = (source: string, programs: ScriptFile["programs"]) =>
+    check(source, "exec", {
+      programs,
+      actors: new Map(),
+    });
+  const missing = refusal(line("review", new Map([["review", review]])));
+  expect(missing.explanation).toBe("Supply the required arguments.");
+  const scripted = callee(
+    "land",
+    "use @config\nfrom . use review\nargs --age = @config.maxAge\nreview --age $age",
+    new Map([["review", review]]),
+  );
+  const given = { age: Duration.seconds(45) };
+  for (const land of [
+    scripted,
+    native(Schema.optionalKey(Schema.Duration)),
+    native(Schema.mutableKey(Schema.optionalKey(Schema.Duration))),
+  ])
+    for (const type of ["", " land.age", " review.age"]) {
+      const programs = new Map([
+        ["land", land],
+        ["review", review],
+      ]);
+      const source = `from . use land, review\nargs --age${type}\nland --age $age as i`;
+      const free = success(inspectScript(file(source, undefined, programs, "free")));
+      expect(free.fields.get("age")?.ast).toBe(Schema.Duration.ast);
+      expect(success(checkArgs(free, given)).steps.map((step) => step.args)).toEqual([given]);
+      const called = new Map([["free", callee("free", source, programs)]]);
+      // At its own start, and in a script that calls it, before anything runs.
+      expect(refusal(line("free", called)).explanation).toBe(missing.explanation);
+      const outer = refusal(inspectScript(file("from . use free\nfree as f", undefined, called)));
+      expect(outer.explanation).toBe(missing.explanation);
+      const plain = success(
+        inspectScript(
+          file("from . use review\nargs --age\nreview --age $age", undefined, programs),
+        ),
+      );
+      expect(refusal(checkArgs(free, {})).explanation).toBe(
+        refusal(checkArgs(plain, {})).explanation,
+      );
+    }
 });
 
 // The uses decide what a running script waits for. Plants: mark a role that an edge names; mark one that a step was handed; leave out what a called script asks.
