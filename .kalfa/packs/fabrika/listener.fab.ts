@@ -197,7 +197,7 @@ const Watch = Schema.Struct({
   seen: Seen,
   read: Reading,
   credit: Schema.optionalKey(Credit),
-  /** A number for who asked, so that one joint read holds the watches of one asker only. A watch saved before there was one has none. */
+  /** A number for who asked, so that one joint read holds the watches of one asker only. A watch saved before there was one has none, and is read alone. */
   asker: Schema.optionalKey(Schema.Int),
 });
 type Watch = typeof Watch.Type;
@@ -538,7 +538,10 @@ const closed = (model: Listening, { step, watch: id }: ReadId): Listening | unde
   return Object.keys(left).length === 0 ? rest : { ...rest, closing: left };
 };
 
-/** Asks a read of each given watch that has none in flight: one request for the watches of one asker, joint when there are several. */
+/**
+ * Asks a read of each given watch that has none in flight: one request for the watches of one asker, joint when there are several. A watch that
+ * does not say who asked is asked alone: a joint read of two people's watches can fail them both.
+ */
 const readIdle = <R>(
   ports: Ports<R>,
   model: Listening,
@@ -548,7 +551,7 @@ const readIdle = <R>(
 ) =>
   Program.gen(function* () {
     let next = model;
-    const groups = new Map<number | undefined, Array<typeof One.Type>>();
+    const groups = new Map<number | WatchId, Array<typeof One.Type>>();
     for (const id of ids) {
       const found = next.watches[id];
       if (found === undefined || found.read._tag === "reading") continue;
@@ -558,14 +561,14 @@ const readIdle = <R>(
         request: requested(found),
         ...(hash === undefined ? {} : { hash }),
       };
-      groups.set(found.asker, [...(groups.get(found.asker) ?? []), one]);
+      const group = found.asker ?? id;
+      groups.set(group, [...(groups.get(group) ?? []), one]);
       next = withWatch(next, id, { ...found, read: { _tag: "reading", step, asked: now } });
     }
     for (const [asker, watches] of groups) {
-      const [first, ...others] = watches;
-      if (first !== undefined && others.length === 0)
-        yield* ports.read({ step, watch: first.watch }, first.request);
-      else yield* ports.readAll({ step, ...(asker === undefined ? {} : { asker }), watches });
+      if (typeof asker === "number" && watches.length > 1)
+        yield* ports.readAll({ step, asker, watches });
+      else for (const { watch, request } of watches) yield* ports.read({ step, watch }, request);
     }
     return next;
   });
@@ -1137,9 +1140,9 @@ const here = Program.gen(function* () {
 });
 
 /**
- * Who asked, as a number, from the identity the host stamped on the message, and nothing without one. Two askers with the same number only cost a
- * read: the host answers a joint read for one of its askers who may still use the room, and says of the others' watches that they are to be read
- * alone.
+ * Who asked, as a number, from the identity the host stamped on the message, and nothing without one. Two askers with the same number share a joint
+ * read: the host answers it for one of them, and the other's watches are read alone. If that one loses access after the reply was saved, neither's
+ * watches go on (https://github.com/kamp-us/tea-fabrika/issues/4175).
  */
 const askerOf = ({ identity }: typeof Schema.JsonObject.Type): { readonly asker?: number } =>
   identity === undefined ? {} : { asker: numberOf(JSON.stringify(identity)) };

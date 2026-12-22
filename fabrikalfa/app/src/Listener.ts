@@ -604,9 +604,10 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     });
 
     /**
-     * Answers a joint read once, through the first of its askers that the project host takes it from. There is more than one only for watches saved
-     * before a watch had a number, or when two numbers are equal. One asker who lost access, or whose offer fails in any other way, holds back no
-     * other: the token takes one answer, so an offer that was saved after all does no harm.
+     * Answers a joint read once, through the first of its askers that the project host takes it from. There is more than one only
+     * when two askers' numbers are equal. An offer that fails goes on to the next asker, so one who lost access before a reply was saved holds back
+     * no other. After it was saved, one still does (https://github.com/kamp-us/tea-fabrika/issues/4175). The token takes one answer, so an offer that
+     * was saved after all does no harm.
      */
     const workJoint = Effect.fnUntraced(function* (asked: JointAsked) {
       let askers: ReadonlyArray<ReadonlyArray<One>> = [];
