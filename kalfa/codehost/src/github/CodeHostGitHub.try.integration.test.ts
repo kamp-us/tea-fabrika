@@ -418,7 +418,7 @@ describe.skipIf(MISSING)(
               );
 
               // 8. A workflow file: the lean is HostRefused, since `contents: write` may not open `.github/workflows/`.
-              const workflow = ".github/workflows/text-rules.yaml";
+              const workflow = ".github/workflows/check.yaml";
               const held = yield* GitHub.call(
                 ReadContent,
                 { params: { ...where, path: workflow }, query: { ref: "main" } },
