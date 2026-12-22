@@ -14,6 +14,7 @@ import {
   defects,
   gated,
   KINDS,
+  LARGEST,
   localHost,
   pick,
   readErrors,
@@ -31,7 +32,7 @@ const check = (fast: number, full: number) => ({
 const LIMIT = 30_000;
 const values: Pick<Values, "readTimeout" | "answerBytes"> = {
   readTimeout: Setting.DurationText.make("30 seconds"),
-  answerBytes: 200_000,
+  answerBytes: LARGEST,
 };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const checks = { subject: { _tag: "checks", repository: REPO, commit: COMMIT } } as const;
@@ -299,8 +300,8 @@ it.effect.prop(
 );
 
 // LA7. Plant: leave the upper bound out.
-it("LA7 type: `listener.answer-bytes` takes 200,000, its default, and any smaller size down to 1, and refuses 200,001, 0 and a part of a byte", () => {
+it("LA7 type: `listener.answer-bytes` takes its default and any smaller size down to 1, and refuses one byte more than its default, 0 and a part of a byte", () => {
   const takes = Schema.is(answerBytes.schema);
-  expect([1, 1000, 200_000].map(takes)).toEqual([true, true, true]);
-  expect([200_001, 0, 1.5].map(takes)).toEqual([false, false, false]);
+  expect([1, 1000, LARGEST].map(takes)).toEqual([true, true, true]);
+  expect([LARGEST + 1, 0, 1.5].map(takes)).toEqual([false, false, false]);
 });

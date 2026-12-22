@@ -24,6 +24,7 @@ import {
   emitted,
   everyWatchOf,
   failure,
+  hashOf,
   id,
   limits,
   newLife,
@@ -107,6 +108,28 @@ const filled = (letter: Letter, bytes: number): ReadonlyArray<string> => {
     if (room < 1) return all;
     all.push(letter.repeat(room));
   }
+};
+
+/** The number that tells an asker apart, at its longest: a 32-bit integer. */
+const LONGEST = -2_147_483_648;
+
+/**
+ * The keys a saved value lacks of those its schema has, by path: of a tagged union, the ones of the value's own case. A law that fills every
+ * field asks this, so a field added later and forgotten there fails it.
+ */
+const missing = (schema: Schema.Top, value: unknown, path = "watch"): ReadonlyArray<string> => {
+  if (value === null || typeof value !== "object") return [];
+  const has = value as Readonly<Record<string, unknown>>;
+  if ("schema" in schema) return missing(schema.schema as Schema.Top, value, path);
+  if ("cases" in schema) {
+    const cases = schema.cases as Readonly<Record<string, Schema.Top>>;
+    return missing(cases[String(has["_tag"])]!, value, path);
+  }
+  if (!("fields" in schema)) return [];
+  return Object.entries(schema.fields as Readonly<Record<string, Schema.Top>>).flatMap(
+    ([key, field]) =>
+      Object.hasOwn(has, key) ? missing(field, has[key], path + "." + key) : [path + "." + key],
+  );
 };
 
 /** An id of 255 letters that starts with these. */
@@ -194,7 +217,7 @@ it.effect.prop(
           kind === "checks"
             ? { _tag: kind, repository: repo, commit: commit === "" ? "x" : commit }
             : { _tag: kind, repository: repo, number: Number.MAX_SAFE_INTEGER - n };
-        yield* send(watchMsg(longId(`w${n}`), subject, 1, every));
+        yield* send(watchMsg(longId(`w${n}`), subject, 1, every, LONGEST));
       }
       const reply = (read: ReadId, value: Schema.Json, step: string) => {
         owed.delete(read.watch);
@@ -239,7 +262,8 @@ it.effect.prop(
 );
 
 // LW21. Plants: save a large answer as its hash alone, or keep fewer watches, and the bound is never near; drop the credit's limit; or save
-// the whole watch in `closing`.
+// the whole watch in `closing`. Plants for a new field: add an optional number to the saved watch and leave it out here; or fill it in, and
+// the state is over its bound.
 it.effect(
   "LW21 scenario: 30 watches with every field at its longest, and 20 canceled ids, are saved in 140,000 to 147,000 bytes, and in no more once each is sent a far larger delivery; all of them canceled during a read take 22,000",
   () =>
@@ -267,7 +291,7 @@ it.effect(
           commit: String(n).padStart(64, "0"),
         };
         yield* f.send(
-          watchMsg(w, subject, 0, Duration.nanos(2_591_999_999_999_999n)),
+          watchMsg(w, subject, 0, Duration.nanos(2_591_999_999_999_999n), LONGEST),
           answer(readOf(w, w), value, 0, w),
         );
         const delivery = longId(`d${n}`);
@@ -280,6 +304,13 @@ it.effect(
       yield* f.send(newLife(longId("life"), 1));
       const { watches } = f.model();
       expect(Object.values(watches).every(({ credit }) => credit !== undefined)).toBe(true);
+      expect(
+        Object.values(watches).flatMap((each) =>
+          missing(listener.Listening.fields.watches.value, each),
+        ),
+        "every field a watch is saved with is there: a new one is counted here first",
+      ).toEqual([]);
+      expect(Object.values(watches)[0], "its asker is among them").toHaveProperty("asker", LONGEST);
       expect(Object.keys(watches)).toHaveLength(30);
       expect(sizeOf(f.model())).toBeGreaterThanOrEqual(140_000);
       expect(sizeOf(f.model())).toBeLessThanOrEqual(147_000);
@@ -374,7 +405,7 @@ it.effect.prop(
           const seen = f.model().watches[w]!.seen;
           expect(seen, label).toEqual(
             kind === "whole"
-              ? { _tag: "seen", answer: value, checked: at(n) }
+              ? { _tag: "seen", answer: value, checked: at(n), hash: hashOf(value) }
               : {
                   _tag: "known",
                   hash: expect.stringMatching(/^[0-9a-f]{64}$/),

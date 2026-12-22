@@ -34,7 +34,7 @@ const check = (fast: number, full: number) => ({
 
 // LW10. Plant: rename `min-watch-interval` to `minWatchInterval`, and the start file's line no longer fits.
 it.effect(
-  "LW10 scenario: the declaration has the start file's three args, `watch`, `cancel`, `catch_up` and `delivered` with their actions, `@read` with none, the events `answered`, `refused`, `canceled` and `tooMany`, and one need, the Reader; the pack exports it and uses `process`; a missing or wrong Reader fails `service` before any read",
+  "LW10 scenario: the declaration has the start file's three args, `watch`, `cancel`, `catch_up` and `delivered` with their actions, `@read` and `@reads` with none, the events `answered`, `refused`, `canceled` and `tooMany`, and one need, the Reader; the pack exports it and uses `process`; a missing or wrong Reader fails `service` before any read",
   () =>
     Effect.gen(function* () {
       const description = yield* Effect.fromResult(Program.inspect(listener.declaration));
@@ -56,6 +56,7 @@ it.effect(
         catch_up: ["catch_up"],
         delivered: ["deliver"],
         "@read": [],
+        "@reads": [],
       });
       expect(Object.keys(description.events).toSorted()).toEqual([
         "answered",

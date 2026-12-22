@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11 to LJ14: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -20,6 +20,7 @@ const load = createRequire(import.meta.url);
 const {
   defects,
   KINDS,
+  LARGEST: CAP,
   pick,
   readErrors,
   REPO,
@@ -27,6 +28,7 @@ const {
 }: typeof import("./Listener.test-support.ts") = load("./Listener.test-support.ts");
 const { appliedIn, partsIn }: typeof Journal = load("./Listener.journal.test-support.ts");
 const { failed, scene, until }: typeof Project = load("./Listener.project.test-support.ts");
+const { jointBytes }: typeof import("./Listener.ts") = load("./Listener.ts");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 
 let pack: Effect.Success<ReturnType<typeof buildPacks>>;
@@ -49,6 +51,9 @@ const lab = <A, E>(
     const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
     return yield* law(yield* scene(dir + "/project.db", pack, given));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive);
+
+/** A wait no read of a law comes near, for the laws in which no read is slow. */
+const LONG = Setting.DurationText.make("30 seconds");
 
 type Lab = Effect.Success<ReturnType<typeof scene>>;
 type App = Effect.Success<ReturnType<Lab["open"]>>;
@@ -73,15 +78,17 @@ const settle = Effect.fnUntraced(function* (f: Lab, app: App, listener: Started,
   yield* told(app, listener, watch, 1);
 });
 
-/** The largest answer a watch gets, in bytes of its JSON. */
-const CAP = 200_000;
+/** The bytes of a value's JSON, as the Ledger counts them. */
+const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+/** The answer about one check with no name. */
+const EMPTY = { checks: [{ name: "", state: "Passed" }] };
 
 /**
  * A stand-in host for the laws of size: every commit has one check, whose name fills the answer up to `size` bytes and starts with `turn`, so
- * a new turn is a changed answer. What a real host would say at that size is left out. With `rest`, only the first commit's answer has that
- * size, and the others' are short and wait for it.
+ * a new turn is a changed answer. What a real host would say at that size is left out. The nth commit's answer has the size `sizeOf` gives it,
+ * when there is one, and `reading` runs before each read.
  */
-const sized = (rest?: Effect.Effect<void>) => {
+const sized = (sizeOf?: (n: number) => number, reading?: (n: number) => Effect.Effect<void>) => {
   const held = { size: CAP, turn: 0 };
   const answer = (size = held.size) => {
     const of = (name: string) => ({ checks: [{ name, state: "Passed" as const }] });
@@ -90,15 +97,16 @@ const sized = (rest?: Effect.Effect<void>) => {
   };
   // The laws ask only for checks; the service's type cannot say so.
   const get = ({ attributes }: { readonly attributes: Readonly<Record<string, string>> }) => {
-    const first = Object.values(attributes).includes(checksOf(0).commit);
-    const short = rest !== undefined && !first;
-    return Effect.sync(() =>
+    const commit = Object.values(attributes).find((each) => /^[0-9a-f]{40}$/.test(each))!;
+    const n = Number.parseInt(commit, 16);
+    const read = Effect.sync(() =>
       Check.CheckSet.from(
-        answer(short ? 100 : held.size).checks.map(
+        answer(sizeOf?.(n)).checks.map(
           ({ name, state }) => new Check.Check({ name: Check.CheckName.make(name), state }),
         ),
       ),
-    ).pipe((read) => (short ? Effect.andThen(rest, read) : read));
+    );
+    return reading === undefined ? read : Effect.andThen(reading(n), read);
   };
   const host = CodeHost.CodeHost.of({
     get: get as unknown as CodeHost.CodeHost["Service"]["get"],
@@ -110,8 +118,7 @@ const sized = (rest?: Effect.Effect<void>) => {
 };
 
 /** Gives the applied records of a listener's journal once it has taken in this many messages and has nothing left to do, over any openings. */
-const resting = (listener: Started) => {
-  const rows: Array<Journal.Frame> = [];
+const resting = (listener: Started, rows: Array<Journal.Frame> = []) => {
   return (app: App, sent: number) =>
     until(
       Effect.map(
@@ -607,13 +614,10 @@ it.effect(
 
 // ---- LJ9: what one entry of the journal holds
 
-/** The bytes of a value's JSON, as the Ledger counts them. */
-const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-
 /**
- * The most copies one entry has of the saved state, of the message in hand and of the event it tells, by the message its record applies, in an
- * entry with a checkpoint. An entry has at most three requests and two returns of each read of the last step and the running one, two of each
- * timer and six more, and what is left takes 16,000 bytes.
+ * The most copies one entry has of the saved state, of the message in hand and of the events it tells, by the message its record applies, in an
+ * entry with a checkpoint. A joint reply tells an event for each watch it covers. An entry has at most three requests and two returns of each
+ * read of the last step and the running one, four requests of a joint read, two of each timer and six more, and what is left takes 16,000 bytes.
  */
 const COPIES: Readonly<Record<string, readonly [state: number, message: number, event: number]>> = {
   init_ok: [3, 2, 0],
@@ -643,19 +647,30 @@ const longestAccount = () => {
   return of("x".repeat(listeners.most.credit - bytes(credit)));
 };
 /** The most bytes one of each part has, at the longest ids. The state's own is worked out below, and the event's above. */
-const SIZES = { message: 202_000, request: 2_113, return: 411, timer: 672 };
+const SIZES = { message: CAP + 2_000, request: 2_113, joint: 21_500, return: 411, timer: 672 };
+/** What a watch's event has beside its answer and what a joint reply has beside it, at the longest ids: a told change is held both ways. */
+const eventOver = () => {
+  const watch = "w".repeat(255);
+  const inReply = bytes({ watch, answer: "", hash: "h".repeat(64) }) - 2;
+  return eventAt(watch, { account: longestAccount() }) - CAP - inReply;
+};
 /** The most bytes of the saved listener: its watches, its canceled ids and the frame. */
 const stateAt = ({ watches, answer, credit, ended }: typeof listeners.most) =>
-  watches * (1_121 + 84 + answer + credit) + ended * 258 + 300;
-/** The largest entry: a checkpoint on a step's answer, with 31 reads and timers for 30 watches. */
+  watches * (1_121 + 84 + 20 + answer + credit) + ended * 258 + 300;
+/**
+ * The largest entry: a checkpoint on a step's answer, with 31 reads and timers for 30 watches. It holds a single reply at the cap, or a joint one
+ * at its own limit with an event for each watch, whichever is more.
+ */
 const largestAt = (most: typeof listeners.most) => {
   const reads = most.watches + 1;
-  const { message, request, return: returned, timer } = SIZES;
+  const { message, request, joint, return: returned, timer } = SIZES;
   const [states, messages, events] = COPIES["answered"]!;
   return (
     states * stateAt(most) +
-    messages * message +
-    events * eventAt("w".repeat(255), { account: longestAccount() }) +
+    Math.max(
+      messages * message + events * eventAt("w".repeat(255), { account: longestAccount() }),
+      messages * jointBytes + jointBytes + most.watches * eventOver() + 4 * joint,
+    ) +
     reads * (3 * request + 2 * returned) +
     // (and the one that the last step and the running one each set: in the kept answers, their copy and the messages waiting)
     (2 * reads + 6) * timer +
@@ -666,12 +681,11 @@ const largestAt = (most: typeof listeners.most) => {
 // LJ9. Plants: hold every entry to three states and one message, the bound first thought right; raise the limit to 50 watches; or leave the
 // padding out, and no checkpoint falls where it is wanted. Plant for the event's size: publish one more field with an answer.
 it.effect(
-  "LJ9 scenario: with 12 early watches and a changed answer at the largest size, a checkpoint falls on a reply taken in and on its step's answer, each holds what the rows before it say, and no record's would hold more than five states, two messages and one event, so the largest entry of a full listener is at most 1,650,000 bytes",
+  "LJ9 scenario: with 12 early watches, and a changed answer at the largest size read alone or a joint reply near its own limit with a change of each watch, a checkpoint falls on the reply taken in and on its step's answer, each holds what the rows before it say, and no record's would hold more than five states, two messages and the events of one reply, so the largest entry of a full listener is at most 1,650,000 bytes",
   () => {
-    // (one large answer a turn, since each step reads the journal again from its last checkpoint)
-    let taken = () => false;
-    const large = sized(when(() => taken()));
-    large.held.size = 100;
+    // One answer at the cap, which does not fit in the joint reply and is read alone, or twelve that nearly fill it.
+    let sizeOf = (_n: number) => 100;
+    const large = sized((n) => sizeOf(n));
     return lab(
       (f) =>
         Effect.gen(function* () {
@@ -685,9 +699,8 @@ it.effect(
             send(watchOf(checksOf(n), millis(600_000))),
           );
           const [first] = watches;
-          taken = () =>
-            app.offers.filter(({ watch, took }) => watch === first && took === true).length >
-            large.held.turn;
+          const alone = (n: number) => (n === 0 ? CAP : 100);
+          const together = () => Math.floor(jointBytes / 12) - 500;
           const nobody = { _tag: "cancel", data: { watch: "nobody" } };
           // (a delivery no webhook sent is not believed)
           const forged = {
@@ -697,12 +710,15 @@ it.effect(
               account: { _tag: "Ghost" },
             },
           };
-          /** A checkpoint falls on every hundredth applied record. This many come before the wanted one: the catch-up, its 12 reads, its end. */
+          /** A checkpoint falls on every hundredth applied record. This many come before the wanted one: the catch-up, the joint read and its end, and for a
+           * single reply the same again for the read asked alone. */
           const wanted = [
-            ["handoff_ok", 27],
-            ["answered", 28],
+            ["handoff_ok", alone, 10],
+            ["answered", alone, 11],
+            ["handoff_ok", together, 5],
+            ["answered", together, 6],
           ] as const;
-          for (const [turn, [, before]] of wanted.entries()) {
+          for (const [turn, [, sizes, before]] of wanted.entries()) {
             const applied = yield* quiet;
             const since =
               applied.length - 1 - applied.findLastIndex(({ real }) => real !== undefined);
@@ -713,7 +729,7 @@ it.effect(
             for (let n = 0; n < cancels; n += 1) yield* send(nobody);
             for (let n = 2 * cancels; n < gap; n += 3) yield* send(forged);
             expect((yield* quiet).length, "padded").toBe(applied.length + gap);
-            large.held.size = CAP;
+            sizeOf = sizes;
             large.held.turn = turn + 1;
             yield* send({ _tag: "catch_up", data: {} });
             yield* quiet;
@@ -723,10 +739,16 @@ it.effect(
 
           const applied = yield* quiet;
           const real = applied.filter((each) => each.real !== undefined);
-          for (const [tag] of wanted) {
-            // The one with the changed answer at the cap in it.
-            const found = real.find(({ msg, would }) => msg._tag === tag && bytes(would) > CAP);
-            expect(found, `a checkpoint on ${tag}`).toBeDefined();
+          for (const [tag, sizes] of wanted) {
+            // The one with that reply in it.
+            const kind = sizes === alone ? "single" : "joint";
+            const [over, most] =
+              kind === "single" ? [CAP, SIZES.message] : [jointBytes - 10_000, jointBytes];
+            const found = real.find(({ msg, would }) => {
+              const { message } = partsIn(would);
+              return msg._tag === tag && message.bytes > over && message.bytes <= most;
+            });
+            expect(found, `a checkpoint on ${tag} of a ${kind} reply`).toBeDefined();
           }
           for (const { msg, would, real: saved } of real)
             expect(saved, `the checkpoint on ${msg._tag}`).toEqual(would);
@@ -740,16 +762,23 @@ it.effect(
             const [states, messages, events] = COPIES[tag] ?? [0, 0, 0];
             expect(parts.state.count, `${tag}: states`).toBeLessThanOrEqual(states);
             expect(parts.message.count, `${tag}: messages`).toBeLessThanOrEqual(messages);
-            expect(parts.event.count, `${tag}: events`).toBeLessThanOrEqual(events);
+            // (one event for a single reply, or one for each watch of a joint one)
+            const isJoint = parts.event.count > 1;
+            expect(parts.event.count, `${tag}: events`).toBeLessThanOrEqual(
+              events * watches.length,
+            );
+            if (isJoint)
+              expect(
+                parts.event.total,
+                `${tag}: the events of one joint reply`,
+              ).toBeLessThanOrEqual(jointBytes + parts.event.count * eventOver());
             expect(parts.request.count, `${tag}: requests`).toBeLessThanOrEqual(3 * reads);
+            expect(parts.joint.count, `${tag}: joint requests`).toBeLessThanOrEqual(4);
             expect(parts.return.count, `${tag}: returns`).toBeLessThanOrEqual(2 * reads);
             expect(parts.timer.count, `${tag}: timers`).toBeLessThanOrEqual(2 * reads + 6);
-            for (const part of ["message", "request", "return", "timer"] as const)
+            for (const part of ["message", "request", "joint", "return", "timer"] as const)
               expect(parts[part].bytes, `${tag}: one ${part}`).toBeLessThanOrEqual(SIZES[part]);
-            const counted = Object.values(parts).reduce(
-              (sum, { count, bytes: each }) => sum + count * each,
-              0,
-            );
+            const counted = Object.values(parts).reduce((sum, { total }) => sum + total, 0);
             expect(size, `${tag}: and little else`).toBeLessThanOrEqual(counted + REST);
           }
           expect(
@@ -760,9 +789,240 @@ it.effect(
             all.some(({ parts }) => parts.state.count === 5 && parts.message.count === 2),
             "the largest kind was there",
           ).toBe(true);
+          // (LW21 holds the saved listener to this many bytes, with every field a watch has)
+          expect(stateAt(listeners.most), "the state the sum counts").toBeGreaterThanOrEqual(
+            147_000,
+          );
           expect(largestAt(listeners.most), "a full listener").toBeLessThanOrEqual(1_650_000);
         }),
       { host: large.host, readTimeout: Setting.DurationText.make("30 seconds") },
+    );
+  },
+);
+
+/** Opens watches on commits 0 to `count` - 1 and gives their ids once each was told its first answer. */
+const opened = Effect.fnUntraced(function* (
+  app: App,
+  listener: Started,
+  count: number,
+  every?: number,
+) {
+  const watches = yield* Effect.forEach(Array.from({ length: count }).keys(), (n) =>
+    app.send(listener, "w" + n, watchOf(checksOf(n), every && millis(every))),
+  );
+  yield* toldAll(app, listener, watches, 1);
+  return watches;
+});
+const CATCH_UP = { _tag: "catch_up", data: {} };
+
+/** What a joint reply says, by list, or nothing when an offer is no joint reply. */
+const joined = (offer: App["offers"][number] | undefined) => {
+  // SAFETY: the provider's own message, which JR6 holds to its schema; another shape has no `@reads` tag.
+  const message = offer?.message as unknown as {
+    readonly _tag: string;
+    readonly data: { readonly result: { readonly value: listeners.Ends } };
+  };
+  return message?._tag === "@reads" ? message.data.result.value : undefined;
+};
+const covered = ({ same, changed, failed }: listeners.Ends) => [
+  ...same,
+  ...changed.map(({ watch }) => watch),
+  ...failed.map(({ watch }) => watch),
+];
+
+// LJ12. Plant: ask one read for each watch, and 30 watches write six times the records of 5.
+it.effect.each(["shared", "early"] as const)(
+  "LJ12 scenario: a catch-up over 30 unchanged %s watches of one asker adds as many journal records as one over 5, with one answer offered, and moves the last check of each",
+  (pace) =>
+    Effect.gen(function* () {
+      const added = yield* Effect.forEach([5, 30], (count) =>
+        lab(
+          (f) =>
+            Effect.gen(function* () {
+              const app = yield* f.open();
+              const listener = yield* app.start("10min");
+              const watches = yield* opened(
+                app,
+                listener,
+                count,
+                pace === "early" ? 600_000 : undefined,
+              );
+              const rows: Array<Journal.Frame> = [];
+              const rest = resting(listener, rows);
+              yield* rest(app, count);
+              const before = yield* app.shown(listener);
+              const [records, offers] = [rows.length, app.offers.length];
+              yield* app.send(listener, "again", CATCH_UP);
+              yield* rest(app, count + 1);
+              expect(app.offers.length - offers, `${count} watches: one offer`).toBe(1);
+              const after = yield* app.shown(listener);
+              for (const [n, watch] of watches.entries()) {
+                const { checked, due } = after![watch]!;
+                expect(Date.parse(checked!), `watch ${n} of ${count}: checked`).toBeGreaterThan(
+                  Date.parse(before![watch]!.checked!),
+                );
+                expect(due, `watch ${n} of ${count}: due`).toBeDefined();
+              }
+              expect((yield* app.events(listener)).length, "nothing is told").toBe(count);
+              return rows.length - records;
+            }),
+          { host: sized(() => 500).host, readWait: LONG },
+        ),
+      );
+      expect(added[1], "records of 30 watches, against 5").toBe(added[0]);
+    }),
+);
+
+// LJ13. Plant: leave the identity check out of the provider, and a reply under one asker's access carries the other's watch.
+it.effect(
+  "LJ13 scenario: with three watches each of two people, one of whom may no longer use the room when the answers come, the other's three are told and due and the first one's stay in flight; and a joint read that names watches of both, which only a wrong `asker` can ask, is answered for the first watch's asker alone, with the other's in `rest`",
+  () => {
+    let open = true;
+    const host = sized(
+      () => 500,
+      () =>
+        Effect.gen(function* () {
+          while (!open) yield* Effect.sleep("5 millis");
+        }),
+    );
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          const app = yield* f.open();
+          const listener = yield* app.start("10min");
+          const second = yield* app.joined("second");
+          const watches = yield* Effect.forEach([0, 1, 2, 3, 4, 5], (n) =>
+            n % 2 === 0
+              ? app.send(listener, "w" + n, watchOf(checksOf(n), millis(600_000)))
+              : app.sendAs(second.sender, listener, "w" + n, watchOf(checksOf(n), millis(600_000))),
+          );
+          yield* toldAll(app, listener, watches, 1);
+          const [ours, theirs] = [0, 1].map((side) => watches.filter((_, n) => n % 2 === side));
+
+          // A joint read of both, handed to the provider as a wrong `asker` would.
+          const input = (watch: string) => app.asked.find(({ read }) => read.watch === watch)!;
+          for (const [first, other] of [
+            [ours![0]!, theirs![0]!],
+            [theirs![1]!, ours![1]!],
+          ] as const) {
+            const offers = app.offers.length;
+            yield* app.handAll(listener.target.id, {
+              step: input(first).read.step,
+              watches: [first, other].map((watch) => ({
+                watch: input(watch).read.watch,
+                request: input(watch).request,
+              })),
+              // SAFETY: a use's token is its tool's name and an id, and this one is of no use the listener made.
+              token: { tool: "listener.readAll", id: crypto.randomUUID() } as never,
+            });
+            yield* when(() => app.offers.length > offers);
+            const ends = joined(app.offers.at(-1))!;
+            expect(covered(ends), "the first watch's asker alone").toEqual([first]);
+            expect(ends.rest, "the other is read alone").toEqual([other]);
+          }
+
+          const offers = app.offers.length;
+          const binds = app.binds.length;
+          open = false;
+          host.held.turn = 1;
+          const reads = f.reads.length;
+          yield* app.send(listener, "again", CATCH_UP);
+          yield* when(() => f.reads.length === reads + 6);
+          yield* second.revoke;
+          open = true;
+          yield* toldAll(app, listener, ours!, 2);
+          // The host refuses the other answer before it is offered, and the provider has tried it at least once.
+          yield* when(() => app.binds.slice(binds).includes(theirs![0]!));
+          const shown = yield* app.shown(listener);
+          for (const watch of ours!) expect(shown![watch], "due again").toHaveProperty("due");
+          for (const watch of theirs!) {
+            expect(shown![watch], "its read is still in flight").not.toHaveProperty("due");
+            expect((yield* app.answered(listener, watch)).length, "and it is not told").toBe(1);
+          }
+          expect(app.joints.length, "one joint read for each asker").toBe(2);
+          for (const offer of app.offers.slice(offers)) {
+            const ends = joined(offer);
+            expect(ends, "each answer is a joint one").toBeDefined();
+            const sides = new Set(covered(ends!).map((watch) => watches.indexOf(watch) % 2));
+            expect(sides.size, "and carries one asker's watches").toBe(1);
+          }
+        }),
+      { host: host.host, readWait: LONG, readTimeout: LONG },
+    );
+  },
+);
+
+// LJ14. Plant: drop the answers that do not fit, and they are never told.
+it.effect(
+  "LJ14 scenario: 30 changed answers that are over the joint limit together, one of them of the largest size, are each told exactly once, with the computer stopped during the joint read and again during the single reads of the ones left out",
+  () => {
+    const over = Math.ceil(jointBytes / 20);
+    let allowed = Infinity;
+    const host = sized(
+      (n) => (n === 7 ? CAP : over),
+      () =>
+        Effect.suspend(() => {
+          allowed -= 1;
+          return allowed < 0 ? Effect.never : Effect.void;
+        }),
+    );
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          const { listener, watches } = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const app = yield* f.open();
+              const listener = yield* app.start("10min");
+              const watches = yield* opened(app, listener, 30);
+              host.held.turn = 1;
+              // Stopped with the joint read in flight.
+              allowed = 0;
+              const reads = f.reads.length;
+              yield* app.send(listener, "again", CATCH_UP);
+              yield* when(() => f.reads.length === reads + 30);
+              return { listener, watches };
+            }),
+          );
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              // The joint read is answered now, and one read of those left out. Stopped with the others in flight.
+              allowed = 31;
+              const app = yield* f.open();
+              yield* when(() =>
+                app.offers.some((offer) => joined(offer) && offer.took === true),
+              ).pipe(
+                Effect.timeoutOrElse({
+                  duration: "15 seconds",
+                  orElse: () => Effect.die(new Error("no joint answer was taken")),
+                }),
+              );
+              const ends = joined(app.offers.find((offer) => joined(offer)))!;
+              expect(covered(ends).length + ends.rest.length, "every watch").toBe(30);
+              expect(ends.rest, "the largest is left out").toContain(watches[7]);
+              expect(ends.rest.length, "and so are others").toBeGreaterThan(5);
+              yield* when(() => allowed < 0);
+            }),
+          );
+          allowed = Infinity;
+          const app = yield* f.open();
+          yield* toldAll(app, listener, watches, 2);
+          // (a watch is due once no read of it is in flight: the listener holds no more watches, so none can be opened to wait for)
+          for (const watch of watches) yield* app.due(listener, watch);
+          const all = yield* app.told(listener, watches, 2);
+          for (const n of watches.keys()) {
+            const size = n === 7 ? CAP : over;
+            const expected = [0, 1].map((turn) => ({
+              checks: [
+                {
+                  name: ("turn" + turn + ":").padEnd(size - bytes(EMPTY), "x"),
+                  state: "Passed",
+                },
+              ],
+            }));
+            expect(all[n], `watch ${n}, its first answer and the change, once`).toEqual(expected);
+          }
+        }),
+      { host: host.host, readWait: LONG, readTimeout: LONG },
     );
   },
 );
