@@ -5,6 +5,7 @@ import { Digest } from "effect/crypto";
 import os from "../package.json" with { type: "json" };
 import { publish, reader as checked } from "./build-cache.ts";
 import { matches } from "./build-external.ts";
+import { checkBindings } from "./build-output.ts";
 import { snapshot } from "./build-snapshot.ts";
 import { depth, number, services, word } from "./build.test-support.ts";
 import { type BuildError, failure } from "./BuildError.ts";
@@ -269,11 +270,12 @@ it.effect.prop(
     Effect.gen(function* () {
       const file = "/" + name + "/index.js";
       let bytes = version(sample);
+      let type: FileSystem.File.Type = "Unknown";
       const fs = FileSystem.makeNoop({
         readFile: () => Effect.succeed(new TextEncoder().encode(bytes)),
         readFileString: () => Effect.succeed(JSON.stringify({ name })),
         realPath: Effect.succeed,
-        readDirectoryEntries: () => Effect.succeed([]),
+        readDirectoryEntries: () => Effect.succeed([{ name, type }]),
       });
       const proof = snapshot([file], [file]).pipe(Effect.provideService(FileSystem.FileSystem, fs));
       const digest = yield* Digest.Digest;
@@ -285,6 +287,11 @@ it.effect.prop(
       );
       expect((yield* Effect.flip(broken)).reason).toBe("input");
       const first = yield* proof;
+      // Synchronous directory entries report these unrelated neighbors as unknown.
+      for (type of ["FIFO", "Socket", "CharacterDevice", "BlockDevice"] as const) {
+        expect(yield* proof).toBe(first);
+      }
+      type = "Unknown";
       bytes = version(sample + 1);
       expect(yield* proof).not.toBe(first);
       expect(
@@ -299,6 +306,30 @@ it.effect.prop(
         yield* matches("/", unreachable).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
       ).toBe(false);
     }).pipe(Effect.provide(services)),
+  depth,
+);
+
+it.effect.prop(
+  "Both packed registrations have exactly the expected fields",
+  { sample: number, name: word },
+  ({ sample, name }) =>
+    Effect.gen(function* () {
+      const versions = set(sample);
+      const runner = { registration: "/bin/runner", version: versions.runner };
+      const startup = { registration: "/bin/runner", version: versions.startup };
+      const interpreter = { version: versions.interpreter };
+      const packed = { interpreter, runner, startup };
+      yield* checkBindings(packed, versions);
+      for (const changed of [
+        { ...packed, runner: { ...runner, [name]: true } },
+        { ...packed, startup: { ...startup, [name]: true } },
+        { ...packed, runner: startup, startup: runner },
+        { ...packed, interpreter: runner },
+      ]) {
+        const result = yield* Effect.result(checkBindings(changed, versions));
+        expect(Result.isFailure(result) && result.failure.reason === "build").toBe(true);
+      }
+    }),
   depth,
 );
 

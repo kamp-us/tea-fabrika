@@ -197,6 +197,11 @@ it.effect(
       yield* write(path, "export const version=1;");
       expect(load("dep").version).toBe(2);
       expect(yield* matches(file(), proof, file("index.js"), "loaded")).toBe(false);
+      const entry = file("dist/host/index.js");
+      expect(yield* matches(file(), proof, entry)).toBe(true);
+      expect((yield* Effect.flip(installedPackage(entry, proof, { version: 1 }))).reason).toBe(
+        "input",
+      );
     }).pipe(Effect.provide(services), Effect.scoped),
 );
 
@@ -298,7 +303,7 @@ it.effect(
         "kalfa/os/src/build-installed.ts",
         `
       import {Effect} from "effect";
-      if (process.argv[2] !== "cold") throw Error("compiler loaded");
+      if (!process.argv[2].startsWith("cold")) throw Error("compiler loaded");
       const versions = { interpreter:"1".repeat(64), runner:"2".repeat(64), startup:"3".repeat(64) };
       const entries = {"InterpreterBuild.ts": versions.interpreter, "RunnerBuild.ts": versions.runner, "StartupBuild.ts": versions.startup};
       export const derive = Effect.succeed({versions,entries,files:[import.meta.dirname+"/ScriptRunner.ts"]});
@@ -308,17 +313,25 @@ it.effect(
         "kalfa/os/probe.cjs",
         `
       const {Effect} = require("effect");
-      const {installed} = require("./src/Installed.ts");
+      const {installed,inventory} = require("./src/Installed.ts");
       const assert = require("node:assert/strict");
-      const edit = process.argv[2] === "edit";
-      if (edit) require("node:fs").mkdirSync("src/node_modules");
-      Effect.runPromise(edit ? Effect.flip(installed) : installed).then(result => {
-        if (edit) assert.equal(result.reason,"input");
-        else assert.equal(result.runner, "2".repeat(64));
-      });
+      const fs = require("node:fs");
+      const mode = process.argv[2];
+      if (mode === "edit") fs.mkdirSync("src/node_modules");
+      // Identical bytes must pass both proofs, leaving only file age to catch this.
+      if (mode.endsWith("-age")) {
+        const file = "src/ScriptRunner.ts";
+        fs.writeFileSync(file, fs.readFileSync(file));
+      }
+      Effect.runPromise(Effect.gen(function* () {
+        if (mode === "edit" || mode.endsWith("-age")) {
+          assert.equal((yield* Effect.flip(installed)).reason, "input");
+          assert.equal((yield* Effect.flip(inventory)).reason, "input");
+        } else assert.equal((yield* installed).runner, "2".repeat(64));
+      }));
     `,
       );
-      for (const mode of ["cold", "warm", "edit"]) {
+      for (const mode of ["cold-age", "cold", "warm", "warm-age", "edit"]) {
         const child = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).spawn(
           ChildProcess.make(process.execPath, [host("probe.cjs"), mode], {
             cwd: host("."),
@@ -326,7 +339,9 @@ it.effect(
           }),
         );
         expect(yield* child.exitCode).toBe(0);
-        expect(yield* fs.readDirectory(host(".turbo"))).toEqual(["installed.json"]);
+        if (mode === "cold-age")
+          expect(yield* fs.exists(host(".turbo/installed.json"))).toBe(false);
+        else expect(yield* fs.readDirectory(host(".turbo"))).toEqual(["installed.json"]);
       }
     }).pipe(Effect.provide(services), Effect.scoped),
 );
