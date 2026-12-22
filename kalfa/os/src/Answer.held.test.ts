@@ -174,10 +174,14 @@ for (const [at, name] of names.entries())
             const answer = Effect.gen(function* () {
               expect((yield* by.answer(line, id))._tag).toBe("accepted");
             });
-            if (event === "refused") yield* f.between(way[n % way.length]!, answer, by.revoke);
-            else if (event === "cut") {
+            if (event === "refused") {
+              // Once the script that asked has decided, the answer has gone in. A script around it can still lose it then.
+              const at = (n >> 1) % 2 && way.length > 1 ? "decided" : "saved";
+              const last = way.length - (at === "decided" ? 1 : 0);
+              yield* f.between(way[n % last]!, answer, by.revoke, at);
+            } else if (event === "cut") {
               const stop = Effect.andThen(f.close, gone ? by.revoke : Effect.void);
-              yield* f.between(way[(n >> 1) % way.length]!, answer, stop, "os/takes");
+              yield* f.between(way[(n >> 1) % way.length]!, answer, stop, "taken");
               yield* f.reopen;
             } else {
               if (event === "paused") expect((yield* ada.exec("pause @t7"))._tag).toBe("accepted");

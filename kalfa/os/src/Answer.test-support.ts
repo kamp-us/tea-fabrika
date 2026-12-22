@@ -40,6 +40,18 @@ const Report = Schema.Struct({
 }).annotate({ actions: [] });
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
 const Said = Schema.Struct({ data: notes });
+/** When a message of a job is saved, when the job has begun it, and when the job has decided what to send on and sent nothing of it. */
+export type Moment = "saved" | "taken" | "decided";
+const isDecided = Schema.is(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.Struct({
+        _tag: Schema.Literal("step_ok"),
+        cmd: Schema.Struct({ message: Said }),
+      }),
+    }),
+  }),
+);
 const address = Schema.decodeUnknownSync(
   Schema.Struct({ to: Schema.Struct({ name: Schema.String, id: Schema.String }) }),
 );
@@ -273,32 +285,50 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const programs = [...plan.programs, ...(options.service ? [listener.program] : [])];
   const versions = new Map(plan.versions).set(listener.program, listener.version);
   const base = yield* lab(draw, [...programs, shared.program]);
-  // Between one saved message and the job that reads it, a test can change the project. The job waits for that.
-  let strike: { job: string; on: string } | undefined;
+  // Between two rows that belong together, a test can change the project. The job that they are for waits for that.
+  let strike: { job: Pick<To, "name" | "id">; at: Moment } | undefined;
   let busy: { id: string; over: Deferred.Deferred<void> } | undefined;
+  const noted = (stream: string, { body }: { readonly body: Schema.Json }) => {
+    if (!strike) return;
+    const { job, at } = strike;
+    const here =
+      at === "decided"
+        ? stream === "journal/" + job.name + "#" + job.id && isDecided(body)
+        : stream === (at === "saved" ? "inbox/" + job.name : "os/takes") &&
+          address(body).to.id === job.id;
+    if (!here) return;
+    strike = undefined;
+    busy = { id: job.id, over: Deferred.makeUnsafe() };
+  };
+  /** A job saves its own takes and decisions, so it stops right behind them. */
+  const pass = Effect.gen(function* () {
+    if (busy && busy.id === (yield* ProcessLedger.Recipient)) yield* Deferred.await(busy.over);
+  });
   const ledger = Ledger.of({
     ...base.ledger,
+    append: (stream, id, entry, ...rest) =>
+      base.ledger.append(stream, id, entry, ...rest).pipe(
+        Effect.tap(() => {
+          const before = busy;
+          noted(stream, entry);
+          return before === busy ? Effect.void : pass;
+        }),
+      ),
     transaction: (step) =>
-      Effect.gen(function* () {
-        const me = yield* ProcessLedger.Recipient;
-        if (busy && busy.id === me) yield* Deferred.await(busy.over);
-        const saved = yield* base.ledger.transaction((tx) =>
-          step({
-            ...tx,
-            append: (stream, id, entry, ...rest) => {
-              const to = strike?.on === stream ? address(entry.body).to : undefined;
-              if (to && to.name === strike?.job) {
-                strike = undefined;
-                busy = { id: to.id, over: Deferred.makeUnsafe() };
-              }
-              return tx.append(stream, id, entry, ...rest);
-            },
-          }),
-        );
-        // A take is saved by the job itself. It stops there.
-        if (busy && busy.id === me) yield* Deferred.await(busy.over);
-        return saved;
-      }),
+      pass.pipe(
+        Effect.andThen(
+          base.ledger.transaction((tx) =>
+            step({
+              ...tx,
+              append: (stream, id, entry, ...rest) => {
+                noted(stream, entry);
+                return tx.append(stream, id, entry, ...rest);
+              },
+            }),
+          ),
+        ),
+        Effect.tap(() => pass),
+      ),
   });
   const { runner } = yield* stamped(Context.make(Ledger, ledger), [base.guest]);
   const f = { ...base, runner };
@@ -508,14 +538,14 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     });
   });
   const rows = read(f.ledger, "os/question-answers");
-  /** Hold a job once `send` has saved its next message, or once it has begun that one, until `run` is done. */
+  /** Hold a job at one moment of the next message that `send` leads to, until `run` is done. */
   const between = Effect.fnUntraced(function* <A, E, R, R2>(
-    job: Pick<To, "name">,
+    job: To,
     send: Effect.Effect<unknown, unknown, R>,
     run: Effect.Effect<A, E, R2>,
-    on = "inbox/" + job.name,
+    at: Moment = "saved",
   ) {
-    strike = { job: job.name, on };
+    strike = { job, at };
     const sending = yield* Effect.forkScoped(send);
     yield* settle(
       Effect.sync(() => busy),
