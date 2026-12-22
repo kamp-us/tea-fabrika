@@ -160,7 +160,10 @@ it.effect.prop(
             (path === wrong ? "from /packs/fabrika/other use listener\n" : imports) + line("x"),
           ),
         );
-        expect(reports.at(-1)?.status).toBe("refused");
+        expect(reports.at(-1)).toMatchObject({
+          status: "refused",
+          reason: "The project may not start this program here.",
+        });
         denied.delete(path);
       }
       expect(calls).toHaveLength(0);
@@ -314,6 +317,32 @@ it.effect.prop(
       }
       expect(calls).toHaveLength(2);
       expect((yield* Effect.flip(p.use(key("b"), []))).reason).toBe("conflict");
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "S5 a program whose provider has ended is refused for that, and one the project may not start for that",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, root, denied } = yield* lab(id);
+      const p = yield* open;
+      const reports = yield* p.deploy(file("x", both("x")));
+      denied.add(listener);
+      expect(yield* p.use(key("right"), one)).toMatchObject({
+        _tag: "refused",
+        name: changes,
+        reason: "The project may not start this program here.",
+      });
+      denied.clear();
+      yield* stop(p, root, reports.find((report) => report.name === board)!.actual!);
+      expect(yield* p.use(key("ended"), one)).toMatchObject({
+        _tag: "refused",
+        name: changes,
+        reason:
+          'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.',
+      });
     }),
   depth,
 );
@@ -749,7 +778,11 @@ it.effect.prop(
       const prefix = "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\n";
       const missing = yield* p.deploy(file("missing", prefix + "summon relay as relay"));
       expect(missing.at(-1)).toMatchObject({ status: "refused" });
-      expect(missing.at(-1)).not.toMatchObject({ reason: "Startup denied." });
+      // The missing role is the reason, not a right the project lacks.
+      expect(missing.at(-1)?.reason).toContain('"provider"');
+      expect(missing.at(-1)).not.toMatchObject({
+        reason: "The project may not start this program here.",
+      });
       expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
       const wrong = yield* p.deploy(
         file(

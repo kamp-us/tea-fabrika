@@ -6,6 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { lines } from "./ProjectLines.ts";
 import {
   acts,
   causes,
@@ -423,5 +424,28 @@ it.effect.prop(
         expect(rows.filter((row) => row.type === "started")).toHaveLength(stopAt + 1);
       }).pipe(Effect.scoped);
   }),
+  depth,
+);
+
+it.effect.prop(
+  "L16 property: a start file that cannot be read or saved refuses with what to do next, and starts nothing",
+  { ...draws, writes: Arbitrary.schema(Schema.Literals([0, 1, 2])) },
+  Effect.fnUntraced(function* ({ writes, ...draw }) {
+    const f = yield* lab(draw, { names: ["ci"] });
+    // The disk takes some of the first writes, and then none.
+    let left = Infinity;
+    const broken: typeof f.ledger = {
+      ...f.ledger,
+      transaction: (step) =>
+        Effect.suspend(() =>
+          left-- > 0 ? f.ledger.transaction(step) : Effect.die(new Error("the disk is full")),
+        ),
+    };
+    const p = yield* f.open([f.host], broken);
+    left = writes;
+    const error = yield* Effect.flip(p.deploySource(f.file("one", ["summon ci as ci"]).source));
+    expect(error).toMatchObject({ _tag: "ProjectRefused", reason: lines.notStarted });
+    expect(f.seen.inits).toEqual([]);
+  }, Effect.scoped),
   depth,
 );
