@@ -1,7 +1,8 @@
 import * as GitHubTest from "@kalfa/github/test";
 // The Worker W1 to W3 (grant.integration.test.ts) talk to: the real fabrikalfa Worker's program, its real Ledger object and Secrets' real
-// Cloudflare store, with one change: GitHub is `GitHubTest.httpClient` over the answers of `github-answers.test-support.ts`, in place of `fetch`. Two routes of its own let the
-// test see inside: `/seen` answers what the stand-in was sent, and `/ledger` every entry the Ledger object holds. Its env holds a throwaway
+// Cloudflare store, with one change: GitHub is `GitHubTest.httpClient` over the answers of `github-answers.test-support.ts`, in place of `fetch`. Three routes of its own let the
+// test see inside: `/seen` answers what the stand-in was sent, `/ledger` every entry the Ledger object holds, and `/fail-mint` makes the next
+// token mint answer 502. Its env holds a throwaway
 // key and an asker's hash, which the test sets before it loads this module. It is bundled by Alchemy and run by workerd with no Node
 // compatibility, so it imports nothing of Node's.
 import { RemoteLedger, Revision } from "@kalfa/ledger";
@@ -28,6 +29,7 @@ import {
   pullAnswers,
   REPOSITORY,
   seenBy,
+  TOKEN_ROUTE,
   UPDATE_VARIABLE_ROUTE,
   VARIABLE_ROUTE,
   WORKER_PULL,
@@ -59,12 +61,23 @@ const pulls = pullAnswers(WORKER_PULL).map((answer): GitHubTest.Answer => {
           ),
       };
 });
+let mintFails = false;
 const github = GitHubTest.httpClient([
   ...answers({
     appId: APP_ID,
     repository: REPOSITORY,
     installationToken: INSTALLATION_TOKEN,
     host: "good",
+  }).map((answer): GitHubTest.Answer => {
+    if (answer.route !== TOKEN_ROUTE) return answer;
+    return {
+      ...answer,
+      reply: (request) => {
+        if (!mintFails) return answer.reply(request);
+        mintFails = false;
+        return json({ message: "Server Error" }, 502);
+      },
+    };
   }),
   ...issueAnswers(2411, "https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-77").map(
     (answer): GitHubTest.Answer =>
@@ -125,6 +138,11 @@ export default Fabrikalfa.make(
 
         if (path === "/seen") {
           return answerJson(seenBy(github));
+        }
+
+        if (path === "/fail-mint") {
+          mintFails = true;
+          return answerJson({});
         }
 
         if (path === "/ledger") {

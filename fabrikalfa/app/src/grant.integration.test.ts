@@ -480,7 +480,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         const kept = entries.filter(
           ({ stream }) => stream === `fabrikalfa/requests/law/${request}`,
         );
-        expect(kept.map(({ type }) => type)).toEqual(["Requested", "Answered"]);
+        expect(kept.map(({ type }) => type)).toEqual(["Requested", "Permitted", "Answered"]);
         expect(kept[0]?.body).toMatchObject({
           request,
           digest: createHmac("sha256", Buffer.from(digestKey, "base64"))
@@ -490,6 +490,44 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), {
         const shown = [JSON.stringify(entries), first.body, again.body, changed.body];
         for (const mark of ["synthetic private", ...Law.windows(digestKey)])
           expect(shown.some((text) => text.includes(mark))).toBe(false);
+      }),
+  );
+
+  // N14 of the plan for ticket 4079. Plant: keep the stop's 502 as the answer.
+  it.effect(
+    "N14 in workerd, on the real Ledger object: a comment whose token mint fails answers 502 and posts nothing, the same body again posts it once and answers 200, a third send gets that answer, and the request holds its Requested, the second ask's permit and its answer",
+    () =>
+      Effect.gen(function* () {
+        const before = (yield* seenDetails).length;
+        const posts = Effect.map(seenDetails, (seen) =>
+          seen.slice(before).filter(({ route }) => route === COMMENT_ROUTE),
+        );
+        const request = `retried-${(yield* Deployed).request.slice(0, 40)}`;
+        const input = {
+          _tag: "CommentOnIssue",
+          request,
+          on: { repository: REPOSITORY, number: 2411 },
+          text: "synthetic private **second run** 漢字",
+        };
+        yield* call("POST", "/fail-mint");
+        const first = yield* call("POST", "/grants", input);
+        expect(first.status, first.body).toBe(502);
+        expect(yield* posts).toEqual([]);
+
+        const second = yield* call("POST", "/grants", input);
+        expect(second.status, second.body).toBe(200);
+        expect(yield* posts).toHaveLength(1);
+        const third = yield* call("POST", "/grants", input);
+        expect([third.status, third.body]).toEqual([200, second.body]);
+        expect(yield* posts).toHaveLength(1);
+
+        const kept = (yield* ledgerNow).filter(
+          ({ stream }) => stream === `fabrikalfa/requests/law/${request}`,
+        );
+        expect(kept.map(({ type }) => type)).toEqual(["Requested", "Permitted", "Answered"]);
+        const [{ ask }] = JSON.parse(second.body).records;
+        expect(kept[1]?.body).toMatchObject({ ask });
+        expect(JSON.parse(first.body).records[0]).not.toMatchObject({ ask });
       }),
   );
 
