@@ -14,7 +14,7 @@ import { native, root, script, version } from "./Pack.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { observeOn } from "./ScriptOrder.test-support.ts";
-import { lab, read, wrap } from "./Send.test-support.ts";
+import { lab, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
 import { fixture } from "./Tree.test-support.ts";
 

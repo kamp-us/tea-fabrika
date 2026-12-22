@@ -303,7 +303,8 @@ it.effect.prop(
         const prompt = yield* f.run(f.p.fabsh({ remote: calls.remote(link) }).prompt("/public"));
         expect((yield* prompt.line(f.use))._tag).toBe("local");
         expect((yield* prompt.line(line))._tag).toBe("accepted");
-        const { pin } = yield* prompt.display;
+        const { pin, starts } = yield* prompt.display;
+        if (!starts) return yield* Effect.die("the prompt cannot read its starts");
         const ask = Effect.fnUntraced(function* (
           keys: Schema.Json,
           read: Schema.Json = { ...pin },
@@ -312,7 +313,7 @@ it.effect.prop(
           const reply: unknown = yield* link.exchange(op);
           return Schema.is(Starts)(reply) ? reply.reports : reply;
         });
-        return { pin, ask };
+        return { pin, ask, starts };
       });
       const mine = yield* start("member", "task as job" + draw.word);
       const theirs = yield* start("owner", "unlimited as other");
@@ -404,6 +405,10 @@ it.effect.prop(
       expect(yield* mine.ask([a!])).toMatchObject([{ _tag: "quiet", send: a }]);
       alter = none;
 
+      // A line the writer has not taken yet is read again, never kept from an earlier read.
+      const { starts } = mine;
+      const first = yield* starts.read(false);
+      expect(first).toMatchObject([good]);
       const room = yield* privateRoom(f);
       after = f
         .change({ _tag: "restricted", room })
@@ -411,8 +416,14 @@ it.effect.prop(
       expect(yield* mine.ask([a!])).toMatchObject([waiting(a!)]);
       expect(after).toBeUndefined();
       expect(yield* mine.ask([a!])).toMatchObject([waiting(a!)]);
+      expect(yield* starts.read(false)).toEqual([]);
       yield* f.grant(room, "reader");
       expect(yield* mine.ask([a!])).toMatchObject([good]);
+      expect(yield* starts.read(false)).toEqual(first);
+      starts.shown(first);
+      expect(yield* starts.read(false)).toEqual([]);
+      // The editor may close before its writer took that last refresh.
+      expect(yield* starts.read(true)).toEqual(first);
     }).pipe(Effect.scoped),
   slow,
 );
