@@ -80,12 +80,13 @@ const build = Effect.fnUntraced(function* (version: string) {
 
 const test = Effect.gen(function* () {
   const a = yield* build("prior");
-  const b = yield* build("current");
-  const dup = yield* build("duplicate");
+  const variant = process.argv[3]!;
+  const duplicate = variant === "duplicate";
+  const b = yield* build(variant);
+  const selected = duplicate ? a : b;
   assert.notEqual(a.entry.version, b.entry.version);
   assert.ok(a.module.Listening !== b.module.Listening);
   assert.ok(!Pack.matches(b.pair, a.module));
-  assert.equal(lookup(dup.entry.program, registration, dup.entry.version), undefined);
   const proof = lookup(b.entry.program, registration, b.entry.version);
 
   assert.equal(proof?.("hidden"), undefined);
@@ -113,11 +114,7 @@ const test = Effect.gen(function* () {
     project: ProjectId.make("probe"),
     place: Process.Place.make("probe"),
   };
-  const versions = new Map([
-    ...a.loaded.versions,
-    ...b.loaded.versions,
-    [dup.entry.program, dup.entry.version] as const,
-  ]);
+  const versions = new Map([...a.loaded.versions, ...b.loaded.versions]);
   const programs = [...versions.keys()];
   const admission = rules(programs, undefined, installation(programs, versions).resolve);
   const attempts: unknown[] = [];
@@ -200,7 +197,7 @@ const test = Effect.gen(function* () {
   const name = Process.Name.make("changes");
   const id = yield* Effect.scoped(
     Effect.gen(function* () {
-      const { p, send, read, wait } = yield* open(a.loaded, [dup.entry, b.entry]);
+      const { p, send, read, wait } = yield* open(a.loaded, [b.entry]);
       const report = yield* p.deploy({
         request: EntryId.make("boot"),
         deploy: "listener",
@@ -250,42 +247,44 @@ const test = Effect.gen(function* () {
       const before = yield* read(journal);
       assert.ok(before.some((row) => saved(row.body)));
       const change = { name, id, registration, from: a.entry.version };
-      const bad = yield* p.changeService({
-        ...change,
-        to: dup.entry.version,
-        request: EntryId.make("duplicate"),
-      });
-      assert.equal(bad._tag, "refused");
-      assert.equal((yield* read(journal)).length, before.length);
-      const good = yield* p.changeService({
+      const result = yield* p.changeService({
         ...change,
         to: b.entry.version,
-        request: EntryId.make("current"),
+        request: EntryId.make(variant),
       });
-      assert.equal(good._tag, "selected");
-      assert.ok(proof?.("listening") === b.module.Listening);
-      assert.ok(
-        lookup(warm.program, registration, b.entry.version)?.("listening") === b.module.Listening,
-      );
+      if (duplicate) {
+        assert.equal(result._tag, "refused");
+        assert.equal(proof, undefined);
+        assert.equal((yield* read(journal)).length, before.length);
+      } else {
+        assert.equal(result._tag, "selected");
+        assert.ok(proof?.("listening") === b.module.Listening);
+        assert.ok(
+          lookup(warm.program, registration, b.entry.version)?.("listening") === b.module.Listening,
+        );
+      }
       assert.deepEqual((yield* read(journal)).slice(0, before.length), before);
       assert.deepEqual(yield* read("outputs/" + name), emitted);
       return id;
     }),
   );
-  yield* Effect.scoped(
-    Effect.gen(function* () {
-      const { p } = yield* open(a.loaded, []);
-      const status = yield* p.availability();
-      assert.equal(status._tag, "waiting");
-      assert.deepEqual(status.missing, [{ id, version: b.entry.version }]);
-    }),
-  );
-  const { ledger, send, read, wait } = yield* open(b.loaded, []);
+  if (!duplicate)
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { p } = yield* open(a.loaded, []);
+        const status = yield* p.availability();
+        assert.equal(status._tag, "waiting");
+        assert.deepEqual(status.missing, [
+          { id, version: b.entry.version, process: name, registration, path: [] },
+        ]);
+      }),
+    );
+  const { ledger, send, read, wait } = yield* open(selected.loaded, []);
   const history = yield* ledger.transaction((tx) =>
     Result.getOrThrow(ProcessLedger.registration(tx, name, id)),
   );
   assert.equal(history.holder?.id, id);
-  assert.equal(history.holder?.version, b.entry.version);
+  assert.equal(history.holder?.version, selected.entry.version);
   assert.equal(history.life.fate._tag, "live");
   const journal = "journal/" + name + "#" + id;
   yield* send("cancel", { _tag: "cancel", data: { watch: "watch" } });
@@ -316,7 +315,7 @@ const test = Effect.gen(function* () {
     Schema.decodeUnknownSync(Schema.Struct({ build: Schema.Struct({ version: ProgramVersion }) }))(
       canceled[0]!.metadata,
     ).build.version,
-    b.entry.version,
+    selected.entry.version,
   );
   assert.equal(attempts.length, 1);
 });

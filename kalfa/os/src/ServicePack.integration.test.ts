@@ -10,43 +10,44 @@ import { build as bundle } from "esbuild";
 import { companion, scan } from "./build-states.ts";
 import { checkout, services } from "./build.test-support.ts";
 
-it.effect(
-  "U6a scenario: the original listener retains a settled watch and timer across a SQLite reopen",
-  () =>
-    Effect.gen(function* () {
-      const tree = yield* checkout("listener");
-      yield* tree.fs.symlink(
-        join(import.meta.dirname, "../node_modules"),
-        tree.file("node_modules"),
-      );
-      const listener = yield* tree.fs.readFileString(
-        join(import.meta.dirname, "../../../.kalfa/packs/fabrika/listener.fab.ts"),
-      );
-      const decoy = listener
-        .replace(
-          "type Args =",
-          `export const OtherSchema = Schema.Int;
+for (const variant of ["current", "duplicate"])
+  it.effect(
+    `U6a scenario: a settled watch survives SQLite reopen after attempting the ${variant} listener`,
+    () =>
+      Effect.gen(function* () {
+        const tree = yield* checkout("listener");
+        yield* tree.fs.symlink(
+          join(import.meta.dirname, "../node_modules"),
+          tree.file("node_modules"),
+        );
+        const listener = yield* tree.fs.readFileString(
+          join(import.meta.dirname, "../../../.kalfa/packs/fabrika/listener.fab.ts"),
+        );
+        const decoy = listener
+          .replace(
+            "type Args =",
+            `export const OtherSchema = Schema.Int;
      const Other = State.make("listening", {schema: OtherSchema,defaultValue:()=>0});
      type Args =`,
-        )
-        .replace(
-          /cancel: \(\{ watch \}.*$/mu,
-          "cancel: () => Program.gen(function* () { yield* Other; }),",
+          )
+          .replace(
+            /cancel: \(\{ watch \}.*$/mu,
+            "cancel: () => Program.gen(function* () { yield* Other; }),",
+          );
+        expect(decoy).toContain("yield* Other");
+        yield* tree.write("prior/fabrika/listener.fab.ts", listener + "\n// prior build");
+        yield* tree.write("current/fabrika/listener.fab.ts", listener);
+        yield* tree.write("duplicate/fabrika/listener.fab.ts", decoy);
+        const child = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).spawn(
+          ChildProcess.make(
+            process.execPath,
+            [join(import.meta.dirname, "ServicePack.test-support.ts"), tree.file(), variant],
+            { stderr: "inherit" },
+          ),
         );
-      expect(decoy).toContain("yield* Other");
-      yield* tree.write("prior/fabrika/listener.fab.ts", listener + "\n// prior build");
-      yield* tree.write("current/fabrika/listener.fab.ts", listener);
-      yield* tree.write("duplicate/fabrika/listener.fab.ts", decoy);
-      const child = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).spawn(
-        ChildProcess.make(
-          process.execPath,
-          [join(import.meta.dirname, "ServicePack.test-support.ts"), tree.file()],
-          { stderr: "inherit" },
-        ),
-      );
-      expect(yield* child.exitCode).toBe(0);
-    }).pipe(Effect.provide(services), Effect.scoped),
-);
+        expect(yield* child.exitCode).toBe(0);
+      }).pipe(Effect.provide(services), Effect.scoped),
+  );
 
 it.effect(
   "U6a scenario: a neutral host binds the same schema without a compiler or filesystem",
