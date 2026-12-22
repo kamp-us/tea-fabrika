@@ -35,6 +35,7 @@ if(process.env.WINDOW){
     Object.assign(stream,{isTTY:true,...rest});
 }
 `;
+const TTY = { WINDOW: "yes" };
 const stopped =
   "Kalfa isn’t running on this computer. Run kalfa up in its own Terminal tab. [os.stopped]";
 const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
@@ -104,13 +105,20 @@ it("RP1 scenario: the installed command opens room prompts through the running r
   const prompt = (home: string, room = "/public", cwd = home, more = {}) => {
     const { child, ended } = start(home, "program fabsh --room " + room, cwd, more);
     let text = "";
+    const chunks: (readonly [length: number, at: number])[] = [];
     for (const stream of [child.stdout, child.stderr])
       stream.on("data", (data) => {
         text += data;
+        chunks.push([text.length, performance.now()]);
       });
     const count = (part: string) => text.split(part).length - 1;
     return {
       count,
+      /** When the first of these words was on the screen. */
+      at: (part: string) => {
+        const end = text.indexOf(part) + part.length;
+        return chunks.find(([length]) => length >= end)?.[1];
+      },
       press: (keys: string) => child.stdin.write(keys),
       type: (line: string) => child.stdin.write(line + "\n"),
       see: (part: string, times = 1) =>
@@ -192,7 +200,7 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     // Save the room from a tab in another folder than the receiver's.
     const work = join(temp, "work");
     await mkdir(work);
-    const window = prompt(b, "/public", work, { WINDOW: "yes" });
+    const window = prompt(b, "/public", work, TTY);
     await window.see("> ");
     for (const [index, [typed, file]] of (
       [
@@ -216,6 +224,67 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     }
     window.press("\x04");
     expect((await window.ended())[0]).toBe(0);
+
+    // Two joined prompts: each post reaches the other person in under a second.
+    const joined = async (home: string, already = false) => {
+      const tab = prompt(home, "/public", home, TTY);
+      await tab.see("> ");
+      tab.press("\x1b[5~");
+      if (!already) {
+        await tab.see("Join for updates");
+        tab.press("j");
+      }
+      await tab.see("Joined for updates");
+      tab.press("\x1b");
+      await setTimeout(300);
+      return tab;
+    };
+    const pace = async (from: typeof window, to: typeof window, names: readonly string[]) => {
+      const took: number[] = [];
+      for (const name of names) {
+        const start = performance.now();
+        from.press("#" + name + ".\r");
+        await to.see("#  " + name + ".");
+        took.push(Math.round((to.at("#  " + name + ".") ?? Infinity) - start));
+        // Posts at uneven times, so a look every ten seconds cannot pass by luck.
+        await setTimeout(100 + ((took.length * 370) % 900));
+      }
+      console.log("ms to the other prompt", took.join(" "));
+      return took;
+    };
+    let tabs = [await joined(a), await joined(b)] as const;
+    const names = Array.from({ length: 10 }, (_, i) => String(i));
+    const took = [
+      ...(await pace(
+        tabs[0],
+        tabs[1],
+        names.map((n) => "ab" + n),
+      )),
+      ...(await pace(
+        tabs[1],
+        tabs[0],
+        names.map((n) => "ba" + n),
+      )),
+    ];
+    expect(took.filter((ms) => ms >= 1000)).toEqual([]);
+
+    // The project restarts under them, then a receiver. The posts after that are as quick.
+    await project.stop();
+    await left.until("sync", "refused");
+    project = await service(mini, "project serve");
+    for (const side of [left, right]) await side.until("sync", "synced");
+    took.push(...(await pace(tabs[0], tabs[1], ["restart"])));
+    await right.stop();
+    await tabs[1].ended();
+    right = await service(b, "up");
+    tabs = [tabs[0], await joined(b, true)];
+    took.push(...(await pace(tabs[0], tabs[1], ["receiver"])));
+    expect(took.slice(20).filter((ms) => ms >= 1000)).toEqual([]);
+    for (const tab of tabs) {
+      tab.press("\x04");
+      expect((await tab.ended())[0]).toBe(0);
+    }
+    for (const n of names) expect(tabs[0].count("#  ba" + n + ".")).toBe(1);
 
     // The project goes away: Enter sends nothing. Its return sends nothing by itself.
     await project.stop();

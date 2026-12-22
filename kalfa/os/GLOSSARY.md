@@ -81,6 +81,12 @@ typed line, by the script for its step. Only a program that declares the input `
 Nobody stands behind a line of the **start file**, so none is sent there.
 _Avoid_: wake (the program glossary's own word), init, activation
 
+**Wake**:
+The hint the project sends a computer when a **room** its person has joined gets a post. It names the room and nothing
+else. Each open prompt there reads the room again, with its **access** checked then. A lost wake is caught by the
+prompt's own look every ten seconds.
+_Avoid_: notification, push, event, ping
+
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
 _Avoid_: deployment policy, external installer
