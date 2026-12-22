@@ -223,18 +223,26 @@ build.
 - **Lookup.** `lookup` reads the build's branch, then lists that branch's runs, and compares no time. A branch with no
   run yet is `HostWaiting`. A branch that is gone with no run is a build GitHub never had. A run or a branch at another
   commit, and any read that fails, is `HostError`.
-- **Holds.** A build is made only for a commit that a branch or a Delivery candidate ref (`refs/kalfa/candidates/<id>`) of this repository holds. The host asks for the branches
-  whose newest commit it is, then compares it with the default branch, then with the branch of each of its pull requests in this repository, then looks for a candidate ref at the commit itself. CI's own branches and the merge queue's do not count. A commit found nowhere fails `NoBranch`, and
-  one GitHub does not know is not held. An older commit of a branch that has no pull request is not found either: open
-  its pull request, or push it to a branch of its own.
+- **Holds.** A build is made only for a commit that a branch or a Delivery candidate ref of this repository holds. The
+  host reads, until one holds it:
+
+  1. the branches whose newest commit it is;
+  2. the default branch, with its history;
+  3. the branch of each of the commit's pull requests in this repository, with its history;
+  4. the candidate refs (`refs/kalfa/candidates/<id>`) at the commit itself.
+
+  CI's own branches and the merge queue's do not count. A commit found nowhere fails `NoBranch`, and one GitHub does not
+  know is not held. An older commit of a branch that has no pull request is not found either: open its pull request, or
+  push it to a branch of its own.
+
 - **Jobs.** Every page of a run's jobs is read. A list with fewer jobs than GitHub counts is no answer: the host asks
-  again.
+  again, and still reports every other run.
 - **Changes.** `changes` asks for one page of the workflow's push runs every `github.poll-interval` (30 seconds by
   default), and reports each run on CI's branches that changed after the reader joined. GitHub writes its times to the
   whole second, so a reader is also told every run that changed in its join's own second, even just before the join: a
   repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed two or
-  more seconds earlier is never told, unless this host started its build since the join. The reader's join is read on
-  GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
+  more seconds earlier is never told, unless this host started or looked up its build since the join. The reader's join
+  is read on GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
   may also be told the second before its join's. A 5xx answer, a lost connection,
   or a failed login over one of those waits for the next poll. The client waits out a rate limit that fits its budget.
   If a limited read escapes, the reader sleeps its `wait` once before the usual poll spacing. Without that duration,
@@ -295,8 +303,9 @@ What the app must give it:
 - **A login that may start a run.** A push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app logs in
   as a person or as an installation, such as `GitHubLive.layer({ login: <an installation login>, settings })`. The
   login is the app's wiring, never this host's.
-- **These permissions:** contents, to read a commit and make and delete a branch; pull requests, to read a commit's;
-  actions, to read runs, jobs and logs (and, from 2165, to cancel one); checks, to read a job's notes; workflows, when a commit to build changes a workflow file.
+- **These permissions:** contents, to read a commit and make and delete a branch; pull requests, to read which
+  of them hold a commit; actions, to read runs, jobs and logs (and, from 2165, to cancel one); checks, to read a job's
+  notes; workflows, when a commit to build changes a workflow file.
 - **A time limit on a step,** not only on a job, where a limit should end red: a job past its `timeout-minutes` ends
   `cancelled`, and only its note tells it from a cancel.
 

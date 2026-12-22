@@ -7,11 +7,13 @@
  * The host takes any `GitHub` service and names no login: a push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app gives it a person's
  * or an installation's login. A build is the first push run on CI's branch: a later one on that name, such as the run GitHub makes when the branch is
  * deleted, says nothing. `start` finds that run, else makes the branch, so a repeat starts nothing. `lookup` finds one build by its branch, then its run,
- * and compares no time. `changes` asks for one page
- * of the workflow's runs every `GitHub.poll` or when a verified delivery wakes the reader. It reports each run on CI's branches
- * whose state changed after the reader joined. It reads the join on
- * GitHub's clock, the first answer's `date` less the time since the join, so a host whose clock is off misses nothing. GitHub writes its times to the
- * whole second, so a run that changed in the join's own second is reported too. It deletes a build's branch at the poll after it reported the ending. Every GitHub failure is `HostError`, and the span of the step names why. `cancel` fails `HostError` and sends nothing until ticket 2165.
+ * and compares no time.
+ *
+ * `changes` asks for one page of the workflow's runs every `GitHub.poll` or when a verified delivery wakes the reader. It reports each run on CI's
+ * branches whose state changed after the reader joined. It reads the join on GitHub's clock, the first answer's `date` less the time since the join, so a
+ * host whose clock is off misses nothing. GitHub writes its times to the whole second, so a run that changed in the join's own second is reported too. It
+ * deletes a build's branch at the poll after it reported the ending. Every GitHub failure is `HostError`, and the span of the step names why. `cancel`
+ * fails `HostError` and sends nothing until ticket 2165.
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
@@ -81,12 +83,12 @@ type Failure = GitHub.GitHubError | GitHub.RateLimited | Unproven;
 interface Known {
   readonly commit?: CommitId;
   readonly jobs?: ReadonlyArray<JobName>;
-  /** When it first started the build, or first said that it waits for a run. */
+  /** When it last began to look the build up, or else first began to start it. */
   readonly at?: DateTime.Utc;
   /** The first run on the build's branch. */
   readonly first?: Routes.Run;
-  /** On the monotonic clock, when the log says that the build has no run. None once it did. */
-  readonly due?: bigint | undefined;
+  /** On the monotonic clock, when the log says that the build has no run, or that it did. */
+  readonly due?: bigint | "told";
 }
 
 const isJobName = Schema.is(JobName);
@@ -205,14 +207,12 @@ const host = (
         settings.lookback,
       ).pipe(Effect.orDie);
 
-      // The jobs each build asked for, and when this host first started it, by build: the run does not say which jobs were asked, and GitHub's times are
+      // The jobs each build asked for, and when this host began to ask for it, by build: the run does not say which jobs were asked, and GitHub's times are
       // whole seconds, too coarse to tell a start just after a reader joined from one just before. Every call of `start` and `lookup` writes it before it
-      // reads GitHub, and every reader reads it. `once` gives only what is not known yet.
+      // reads GitHub, and every reader reads it.
       const asked = yield* Ref.make<ReadonlyMap<BuildId, Known>>(new Map());
-      const remember = (build: BuildId, given: Known, once: Known = {}) =>
-        Ref.update(asked, (all) =>
-          new Map(all).set(build, { ...once, ...all.get(build), ...given }),
-        );
+      const remember = (build: BuildId, given: Known) =>
+        Ref.update(asked, (all) => new Map(all).set(build, { ...all.get(build), ...given }));
 
       const branchFor = (build: BuildId): string => Branch.branch(settings.branchPrefix, build);
 
@@ -316,12 +316,12 @@ const host = (
           Effect.catch((error) => (isMissing(error) ? Effect.undefined : Effect.fail(error))),
         );
 
-      /** A build with a branch and no run yet: the log says so one poll interval from now. */
+      /** A build with a branch and no run yet: the log says so once, one poll interval after this first call. */
       const waitsForRun = Effect.fnUntraced(function* (build: BuildId) {
-        const at = yield* DateTime.now;
-        const due = (yield* Clock.monotonicTimeNanos) + Duration.toNanosUnsafe(github.poll);
+        const now = yield* Clock.monotonicTimeNanos;
+        const due = (yield* Ref.get(asked)).get(build)?.due;
 
-        yield* remember(build, {}, { at, due });
+        yield* remember(build, { due: due ?? now + Duration.toNanosUnsafe(github.poll) });
       });
 
       // One build as its run says, or as waiting when it has none yet or one GitHub has not begun.
@@ -341,7 +341,7 @@ const host = (
       // One build by its branch and its first run. The branch is read first: it is deleted only after its run was seen to be over, so a branch that is
       // gone with no run after it was never made.
       const find = Effect.fnUntraced(function* ({ build, commit, jobs }: Start) {
-        yield* remember(build, { commit, jobs });
+        yield* remember(build, { commit, jobs, at: yield* DateTime.now });
         const tip = yield* branchAt(branchFor(build));
         const known = (yield* Ref.get(asked)).get(build)?.first;
         const run =
@@ -397,8 +397,8 @@ const host = (
           Effect.map((pages) => pages.flat().filter(({ ref }) => ref.startsWith(`refs/${prefix}`))),
         );
 
-      // Whether a branch or a candidate ref holds a commit: false when GitHub does not know it, undefined when none was found. The read that nearly always answers first. An older commit of a branch with no pull request
-      // is not found: a sure answer would compare every branch.
+      // Whether a branch or a candidate ref holds a commit: false when GitHub does not know it, undefined when none was found. The read that nearly always
+      // answers comes first. An older commit of a branch with no pull request is not found: a sure answer would compare every branch.
       const found = Effect.fnUntraced(function* (commit: CommitId) {
         const params = { ...repo, commit_sha: commit };
         const heads = yield* GitHub.call(Routes.BranchesWhereHead, { params }).pipe(
@@ -461,8 +461,9 @@ const host = (
             "vcs.ref.head.revision": commit,
             "vcs.ref.head.name": name,
           });
-          const at = yield* DateTime.now;
-          yield* remember(build, { commit, jobs }, { at });
+          // A repeated start keeps the first one's time, so a reader is not told an old ending again.
+          const at = (yield* Ref.get(asked)).get(build)?.at ?? (yield* DateTime.now);
+          yield* remember(build, { commit, jobs, at });
 
           const found = yield* Effect.gen(function* () {
             // A run on CI's branch is the build, found: its branch may be gone already, and the run keeps the branch's name.
@@ -582,7 +583,7 @@ const host = (
 
         for (const [build, { commit, due, first }] of yield* Ref.get(asked)) {
           if (
-            due === undefined ||
+            typeof due !== "bigint" ||
             now < due ||
             first ||
             listed.some((run) => run.build === build)
@@ -601,7 +602,7 @@ const host = (
             continue;
           }
 
-          yield* remember(build, { due: undefined });
+          yield* remember(build, { due: "told" });
           yield* Effect.logWarning("CI build has no run yet, and it holds a slot", {
             build,
             branch: branchFor(build),
@@ -706,15 +707,17 @@ const host = (
 
                 // A page GitHub did not fill holds every push run there is, so the first of each branch is on it: it is not asked for again.
                 if (workflow_runs.length < settings.pageSize) {
-                  for (const { build, run } of listed.toSorted((a, b) => a.run.id - b.run.id)) {
-                    yield* remember(build, {}, { first: run });
+                  for (const { build, run } of listed.toSorted((a, b) => b.run.id - a.run.id)) {
+                    if (!started.get(build)?.first) {
+                      yield* remember(build, { first: run });
+                    }
                   }
                 }
 
                 for (const { build, run } of [...listed, ...(yield* unlisted(listed))]) {
                   const key = runKey(run);
 
-                  // A build this host started at or after the join is a change the reader must see, by the host's own clock. Any other run is told by GitHub's
+                  // A build this host started or looked up at or after the join is a change the reader must see, by the host's own clock. Any other run is told by GitHub's
                   // `updated_at`, which a change from before the join, written to the second, never reaches.
                   const startedSince = Option.exists(
                     Option.fromUndefinedOr(started.get(build)?.at),
@@ -743,7 +746,15 @@ const host = (
                         );
                       }
                     } else if (yield* isTheBuild(build, run)) {
-                      const { said: each } = yield* read(build, run);
+                      const each = yield* read(build, run).pipe(
+                        Effect.map(({ said }) => said),
+                        // A short list of jobs says nothing of this run alone: the next poll asks for it again.
+                        Effect.catchTag("Unproven", (error) => {
+                          keys.delete(run.id);
+
+                          return Effect.as(noted(error), Option.none<HostBuild>());
+                        }),
+                      );
 
                       const before = now.get(build);
 
@@ -868,13 +879,7 @@ const host = (
         }
 
         const failing = wanted.filter((name) => verdicts[name] === "failed");
-        const broken = jobs.filter(
-          (job) =>
-            failing.length > 0 &&
-            (job.conclusion === "failure" ||
-              job.conclusion === "timed_out" ||
-              timedOut.has(job.id)),
-        );
+        const broken = jobs.filter((job) => failing.length > 0 && Translate.failed(job, timedOut));
         const blocks = yield* Effect.forEach(broken, (job) => Notes.read(repo, job));
         const others = blocks.filter(({ job }) => !wanted.some((name) => name === job));
         // A required job often only says that another failed. That one's words come first, and another required job has a log of its own.
