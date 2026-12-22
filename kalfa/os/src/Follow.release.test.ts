@@ -1,17 +1,22 @@
 import { expect, it } from "@effect/vitest";
-import { EntryId } from "@kalfa/ledger";
+import { type Entry, EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Effect } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect, Schema } from "effect";
 
-import { picture, requests } from "./Follow.test-support.ts";
+import { delayed, picture, reader, released, requests } from "./Follow.test-support.ts";
+import { Script } from "./index.ts";
+import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
-import { stream } from "./ScriptOrder.test-support.ts";
-import { id, lab } from "./Send.test-support.ts";
+import { send, setup, stream } from "./ScriptOrder.test-support.ts";
+import { id, lab, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
 
 const program = Program.make("worker");
+const idOf = ({ body }: Entry) =>
+  Schema.decodeUnknownSync(Schema.Struct({ id: Process.Id }))(body).id;
 
 /** One name in one room, its rows saved by hand, and the two reads of a job there. */
 const world = Effect.fnUntraced(function* (draw: { id: number; word: number; order: boolean }) {
@@ -35,8 +40,8 @@ const world = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
   const release = (job: typeof Process.Id.Type) =>
     f.fact({ _tag: "released", process: f.name, id: job });
   /** A start that is saved and not yet answered. */
-  const claim = Effect.fnUntraced(function* () {
-    const to = { id: id(), name: f.name };
+  const claim = Effect.fnUntraced(function* (job = id()) {
+    const to = { id: job, name: f.name };
     const life = {
       id: to.id,
       process: f.name,
@@ -165,6 +170,72 @@ it.effect.prop(
       yield* later.begin;
       yield* hidden("later-started", atStarted);
       expect(yield* jobs).toEqual([[later.id, "idle"]]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J9 a release saved before its own start does not hide that start",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ask, jobs, claim, release } = yield* world(draw);
+      // No registry is known to write this order. Its fold skips the release and gives the job the name.
+      const early = id();
+      yield* release(early);
+      const job = yield* claim(early);
+      expect(yield* ask(requests(job).open)).toMatchObject({
+        _tag: "opened",
+        steps: [{ id: job.id, activity: "starting" }],
+      });
+      expect(yield* jobs).toEqual([[job.id, "starting"]]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J9 a step that refused to start is left out of its flow, and the follow finishes",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      let skip = -1;
+      const init = Effect.suspend(() => (skip-- === 0 ? Effect.fail("refused") : Effect.void));
+      const f = yield* setup(draw, [send], undefined, false, init);
+      // The first two steps run the program whose init can refuse. Those after the refused one never start.
+      for (const slot of [0, 1]) {
+        const flow = yield* delayed(f, "refusing" + slot, Process.Name.make("refusing" + slot));
+        const ask = reader(f);
+        const open = requests(flow, "open" + slot);
+        const first = picture(yield* ask(open.open));
+        expect(first).toMatchObject({ _tag: "opened", steps: [{ id: flow.id }] });
+
+        skip = slot;
+        yield* f.run(f.p.submit(flow, delivery("wake" + slot), { _tag: "@wake" }));
+        yield* released(f, flow);
+        const rows = yield* Effect.forEach(f.children, (_, i) =>
+          read(f.ledger, ProcessLedger.streamOf(Script.childName(flow.id, i))),
+        );
+        const refused = rows[slot]!;
+        expect(refused).toMatchObject([
+          { type: "starting" },
+          { type: "answered", body: { answer: { _tag: "not_started" } } },
+          { type: "released", body: { id: idOf(refused[0]!) } },
+        ]);
+        expect(rows.slice(slot + 1).flat(), "the steps after it").toEqual([]);
+
+        const ended = {
+          _tag: "finished",
+          steps: [
+            { id: flow.id, activity: "ended" },
+            ...rows.slice(0, slot).map(([start]) => ({
+              id: idOf(start!),
+              activity: "ended",
+            })),
+          ],
+        };
+        expect(yield* ask(requests(flow, "now" + slot).open), "opened now").toMatchObject(ended);
+        expect(yield* ask(open.next(first.through)), "the next page").toMatchObject(ended);
+      }
     }).pipe(Effect.scoped),
   depth,
 );
