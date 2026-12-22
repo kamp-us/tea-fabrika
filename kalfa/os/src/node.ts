@@ -24,6 +24,7 @@ import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
+import { start as startProject, type StartHost } from "./Project.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
@@ -33,7 +34,7 @@ import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost } from "./Send.ts";
-import { StartupHost } from "./Start.ts";
+import type { StartupHost } from "./Start.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
@@ -66,11 +67,13 @@ interface Installation<P extends Programs> extends Local {
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly authority?: ControlAuthority;
   readonly versions?: ReadonlyMap<Program.Any, string>;
-  /** The programs of the project's start file. They join the one recovery, and the runner's `startup` deploys the file. */
-  readonly startup?: Omit<
-    StartupHost["Service"],
-    "computer" | "root" | "ledger" | "services" | "registry"
-  >;
+  /** The programs of the project's start file. They join the one recovery, and the runner's `startup` reads the file. */
+  readonly startup?: Pick<
+    StartHost,
+    "available" | "authorize" | "contracts" | "grants" | "supply"
+  > & {
+    readonly installation: StartupHost["Service"]["installation"];
+  };
 }
 
 export interface Runner<P extends Programs> extends Omit<
@@ -95,7 +98,7 @@ export interface Runner<P extends Programs> extends Omit<
     mounts?: readonly { path: string; binding: Binding }[],
   ) => Effect.Effect<ReturnType<typeof connection>, ConnectionFailed, Scope.Scope>;
   readonly whereis: Process["Service"]["whereis"];
-  readonly startup: Effect.Success<ReturnType<typeof project.startProject>> | undefined;
+  readonly startup: Effect.Success<ReturnType<typeof startProject>> | undefined;
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
     child: ProcessLedger.ChildSpec<A>,
@@ -332,17 +335,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     );
   const started =
     startup && Computer.guards.project(computer)
-      ? yield* project.startProject(yield* startupBuild).pipe(
-          Effect.provideService(StartupHost, {
-            ...startup,
-            computer,
-            root,
-            ledger,
-            services,
-            registry: ({ runner, services }) => recover(runner, services),
-          }),
-          Effect.mapError(failed("history")),
-        )
+      ? yield* startProject(startup, {
+          ...startup,
+          build: yield* startupBuild,
+          computer,
+          root,
+          ledger,
+          services,
+          registry: ({ runner, services }) => recover(runner, services),
+        }).pipe(Effect.mapError(failed("history")))
       : undefined;
   const processes = started?.registry ?? (yield* recover());
   if (host) yield* Effect.forkScoped(host.watchShares);
