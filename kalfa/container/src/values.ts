@@ -54,16 +54,17 @@ export interface Settings {
 
 const MESSAGES = {
   missing: "The container tool did not start. Check that it is installed.",
-  image: "The container image is not on this computer, or its digest is another one.",
+  image: "The container image is not on this computer, or it is not the approved one.",
   foreign: "Something else already has this container's name, so it was left alone.",
   lost: "The container's volume is gone, and with it the files. No empty one was made in its place.",
-  mounted: "The container can see something other than its own volume, or is on another network.",
-  rights: "The agent's user has rights in the container that it must not have.",
+  mounted:
+    "The container can see something other than its own volume, or is on another network. No program was started.",
+  rights: "The agent has rights in the container that it must not have. No program was started.",
   unproven:
     "The container could not reach this computer before the rules were set, so the test would prove nothing.",
-  rules: "The container's firewall rules are not in place.",
-  reachable: "The firewall rules did not close the way to this computer.",
-  failed: "The container tool failed, or gave an answer that is not understood.",
+  rules: "The container's firewall rules are not in place. No program was started.",
+  reachable: "The firewall rules did not close the way to this computer. No program was started.",
+  failed: "The container tool failed, or its answer was not understood.",
 } as const;
 
 /** Why nothing started. `detail` says what was seen, for a log. It never holds a guest program's output. */
@@ -109,8 +110,9 @@ export interface Guest {
   readonly [tested]: true;
   /**
    * Starts a program inside. It takes `cwd`, the standard streams and the kill options, and refuses any other option:
-   * an environment variable would show in the process list. So a program's name has no `=` in it. Ending the program's scope ends this computer's side
-   * alone. The program inside may go on until the guest's own scope closes, and so may one a read gave up on.
+   * an environment variable would show in the process list. So a program's name has no `=` in it. Ending the program's
+   * scope ends this computer's side alone. The program inside may go on until the guest's own scope closes, and so may
+   * one a read gave up on.
    */
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   /** What a program printed, once it ended with exit code 0. More bytes or more time than the limit is a refusal. */

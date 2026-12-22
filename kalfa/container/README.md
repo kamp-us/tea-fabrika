@@ -49,7 +49,8 @@ killed. A started container's first program is tried again until it runs, for th
 - **On a tool that hangs,** `find`, `make` and `remove` end within 33 seconds of the hang. An `open` ends within 66, since
   it then stops the container, which may hang too. So may the stop when a guest's scope closes: 33 seconds.
 - **On a tool that is slow but answers,** the limits add up. An open runs at most 30 commands, and that many only where it
-  makes the container twice: 15 minutes if each takes just under its time. `make` runs at most 8, and `remove` 6.
+  makes the container twice: 15 minutes if each takes just under its time. The tries of the first program count as one,
+  since they share one limit. `make` runs at most 8, and `remove` 6.
 - **Waiting for a name has no limit.** It ends when the guest that holds it ends.
 
 ## The image
@@ -65,7 +66,8 @@ container image inspect example/agent:1
 
 A refused open started no program of yours. If it had started the container, it stopped it again. The error's `detail`
 says what was seen. The files stay on the volume through every refusal but `lost`, so never `remove` a container to get
-past another one.
+past another one. The one exception: someone else deletes the volume while a container is being made. The tool then makes
+an empty one in its place, and the refusal is `foreign`.
 
 | Reason      | What to do                                                                                                                  |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -79,6 +81,11 @@ past another one.
 | `rules`     | The rules did not load, or are gone since the container was restarted by someone else. Open again.                          |
 | `reachable` | The rules do not hold, or a stranger called during the test. Open again. If it stays, do not use it.                        |
 | `failed`    | The tool or a guest's program failed, took too long or printed too much, or the spec is wrong.                              |
+
+**A network that Apple's service could not start.** The service then leaves it out of its lists, and says that the name is
+taken. Every `open` of that name is refused with `failed`, and the files stay. The service has to
+show the network again before an open can pass. A restart of the service may do that. This comes from reading Apple's
+source and was not tried. A `remove` in that state says nothing and leaves the network behind: run it again later.
 
 ## What holds, and what does not
 
