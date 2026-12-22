@@ -64,17 +64,8 @@ export const projectHost = Effect.fnUntraced(function* (
   const read = Schema.decodeUnknownEffect(Prepared, strict);
 
   // Rebuild this record on the original project host, never from a caller's claims.
-  const binding = Effect.fnUntraced(function* (p: Prepared) {
+  const described = Effect.fnUntraced(function* (p: Prepared) {
     const grant = yield* grantOf(p);
-    const current = yield* view;
-    const sender = current.sender(p.key);
-    if (
-      p.project !== project ||
-      Option.isNone(sender) ||
-      !Sender.guards.computer(sender.value) ||
-      sender.value.actsFor !== p.human
-    )
-      return yield* access();
     const changes = yield* history(Identity.STREAM);
     const index = changes.findIndex((row) => row.id === Identity.entryId(grant));
     const row = changes[index];
@@ -91,8 +82,19 @@ export const projectHost = Effect.fnUntraced(function* (
       prefix,
       issuer: p.issuer,
       grant: p.grant,
-      sender: sender.value,
+      sender: Sender.cases.computer.make({ key: p.key, actsFor: p.human }),
     });
+  });
+  const binding = Effect.fnUntraced(function* (p: Prepared) {
+    const sender = (yield* view).sender(p.key);
+    if (
+      p.project !== project ||
+      Option.isNone(sender) ||
+      !Sender.guards.computer(sender.value) ||
+      sender.value.actsFor !== p.human
+    )
+      return yield* access();
+    return yield* described(p);
   });
   const register = Effect.fnUntraced(function* (input: Prepared) {
     const p = yield* read(input).pipe(Effect.mapError(access));
@@ -226,22 +228,48 @@ export const projectHost = Effect.fnUntraced(function* (
   const inside = (step: typeof receives) => (call: Call) =>
     ledger.transaction((tx) => step(tx, call)).pipe(Effect.mapError(storageFailure));
   const mayReceive = inside(receives);
-  const maySend = inside((tx, call) => Result.isSuccess(allowed(tx, call)));
+  const maySend = inside((tx, call) => permitted(tx, call.senders, call.to.room));
+  const mayDeliver = inside((tx, call) => Result.isSuccess(allowed(tx, call)));
   const authorized = Effect.fnUntraced(function* (call: Call) {
     yield* known(call);
-    if (!(yield* maySend(call))) return yield* failure("denied");
+    if (!(yield* mayDeliver(call))) return yield* failure("denied");
   });
   const stampedMail = Effect.fnUntraced(function* (call: Call) {
     const { runner } = yield* Effect.scoped(stamped(raw, call.senders, installed?.host));
     return mail(runner);
   });
-  const forward = Effect.fnUntraced(function* (call: Call) {
+  /** Whether this names, in full, a computer that registered here and is out. Its key never comes back in. */
+  const removed = Effect.fnUntraced(
+    function* (owner: Owner) {
+      if (!Owner.guards.personal(owner)) return false;
+      const p = yield* prepared(owner.sender.key);
+      const key = (yield* view).key(p.key);
+      if (Option.isNone(key) || key.value.state._tag === "in") return false;
+      return Equal.equals(owner, Owner.cases.personal.make(yield* described(p)));
+    },
+    Effect.catchIf(
+      ({ reason }) => reason === "access",
+      () => Effect.succeed(false),
+    ),
+    Effect.mapError(storageFailure),
+  );
+  // Nobody can take a call to a removed computer any more, so it ends here and its sender goes on. An answer that
+  // reached the project before the removal still counts.
+  const ended = Effect.fnUntraced(function* (call: Call, error: SendFailed) {
+    if (!(yield* removed(call.owner))) return yield* error;
+    yield* check(call.origin);
+    if (!(yield* maySend(call))) return yield* error;
+    const item = (yield* saved.pending("forward")).get(keyOf(call.send));
+    if (item && !Equal.equals(item.call, call)) return yield* failure("conflict");
+    return item?.decision ?? Decision.cases.refused.make({ reason: "denied" });
+  });
+  const deliver = Effect.fnUntraced(function* (call: Call) {
     yield* known(call);
     if (!Owner.guards.personal(call.owner) || Equal.equals(call.origin, call.owner))
       return yield* failure("denied");
     const large = oversize(call.message, computer.messageBytes) !== undefined;
     if (large && !(yield* saved.pending("forward")).has(keyOf(call.send))) {
-      if (!(yield* maySend(call))) return yield* failure("denied");
+      if (!(yield* mayDeliver(call))) return yield* failure("denied");
       return Decision.cases.refused.make({ reason: "invalid" });
     }
     yield* (yield* stampedMail(call)).put("forward", { call }, allowed);
@@ -249,6 +277,13 @@ export const projectHost = Effect.fnUntraced(function* (
     if (!item || !Equal.equals(item.call, call)) return yield* failure("unavailable");
     return item.decision ?? ({ _tag: "pending" } as const);
   });
+  const forward = (call: Call) =>
+    deliver(call).pipe(
+      Effect.catchIf(
+        ({ reason }) => reason === "denied" || reason === "unauthenticated",
+        (error) => ended(call, error),
+      ),
+    );
   const exchange = Effect.fnUntraced(
     function* (binding: Binding, input: Operation): Effect.fn.Return<Outcome, SendFailed> {
       const op = yield* Schema.decodeUnknownEffect(

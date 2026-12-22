@@ -86,6 +86,7 @@ You remove your own computers from another of your own. The person who created t
 - `waiting` means this laptop can't tell yet. Type the same line again.
 - A removal takes out whatever of that computer is still in the project, also when the computer ended its own access with `revoke-self`.
 - The agents that laptop's device key let in leave with it. If that key also let in another computer that is still in, or the project computer's own key, only the lost computer's key goes and the agents stay.
+- A call still waiting for that laptop ends as `refused`, and its sender goes on. If the laptop had already taken the call but its answer never reached the project computer, the sender still reads `refused`.
 - `connected now` is kept in memory. A laptop that fell asleep can still show it until its connection ends.
 - An owner whose only laptop is lost can't use this. See [4216](https://github.com/kamp-us/tea-fabrika/issues/4216).
 
