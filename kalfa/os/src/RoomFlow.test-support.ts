@@ -16,7 +16,10 @@ import { stamped } from "./Writers.ts";
 
 type Draw = Parameters<typeof fixture>[0];
 
-const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
+export const programFor = Effect.fnUntraced(function* (
+  init: Effect.Effect<void>,
+  runtime: Pick<typeof import("@kalfa/program"), "Program" | "Process"> = { Program, Process },
+) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
   const outputs: number[] = [];
@@ -25,7 +28,7 @@ const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
     while (inputs.length < count) yield* Queue.take(delivered);
     expect(inputs).toHaveLength(count);
   });
-  const declaration = Program.make("ci", {
+  const declaration = runtime.Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
       pause: Schema.Struct({}).annotate({ actions: [] }),
@@ -37,7 +40,7 @@ const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
     startup: { actions: [] },
     needs: [],
   });
-  const implementation = Program.implement(declaration, {
+  const implementation = runtime.Program.implement(declaration, {
     outputs: ({ args }) =>
       Effect.sync(() => {
         outputs.push(args.ticket);
@@ -54,10 +57,10 @@ const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
           inputs.push("ordinary pause");
           yield* Queue.offer(delivered, undefined);
         }),
-      finish: () => Process.finish,
+      finish: () => runtime.Process.finish,
       check: (data, { args }) =>
         Effect.gen(function* () {
-          const { id, metadata } = yield* Program.Step;
+          const { id, metadata } = yield* runtime.Program.Step;
           inputs.push({
             data,
             args,
@@ -71,7 +74,7 @@ const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
   });
   const registration = "/bin/ci";
   const program = Result.getOrThrow(
-    Program.bind({ declaration, implementation }, { name: registration }),
+    runtime.Program.bind({ declaration, implementation }, { name: registration }),
   );
   return { program, declaration, implementation, registration, starts, received, inputs, outputs };
 });
