@@ -62,7 +62,7 @@ it.effect.prop(
       const project = yield* reasonOf({ [own]: text });
       expect(project.startsWith(at), project).toBe(true);
       expect(project).toMatch(
-        / Fix the file and run: kalfa project configure start\.fab kalfa\.toml$/u,
+        / Fix the file and run: kalfa project configure start\.fab kalfa\.toml <commit> <sha256>$/u,
       );
 
       const variable = yield* reasonOf({}, { KALFA_CI_LOOK_EVERY: word });
@@ -74,6 +74,6 @@ it.effect.prop(
       const moved = yield* reasonOf({ [own]: "[ci]\nown = false\n" });
       expect(moved.startsWith("kalfa.toml, line 2: "), moved).toBe(true);
       expect(moved).toContain("~/.kalfa/kalfa.toml");
-      expect(moved).toMatch(/ kalfa project configure start\.fab kalfa\.toml$/u);
+      expect(moved).toMatch(/ kalfa project configure start\.fab kalfa\.toml <commit> <sha256>$/u);
     }),
 );

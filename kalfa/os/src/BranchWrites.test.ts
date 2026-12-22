@@ -90,7 +90,7 @@ it.effect.prop(
         "human:" + draw.left,
       ])
         yield* Effect.flip(configuration(repository, "**", who));
-      yield* Effect.flip(configuration(repository, "**", subject, { EXAMPLE_RELATIONSHIPS: "[]" }));
+      yield* Effect.flip(configuration(repository, "**", subject, { KALFA_ACCESS: "{}" }));
     }),
   depth,
 );
