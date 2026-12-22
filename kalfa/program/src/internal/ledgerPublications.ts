@@ -197,11 +197,10 @@ function toldAt(copy: Copy, start: facts.Starting, exit: Occurrence | undefined,
       Option.exists(facts.decode(e.body), (f) => f._tag === tag && f.id === start.id),
     );
   const spent = rows.some((e) => e.position === exit.position && e.type === "ended");
-  const holds = held || (!!start.restart && start.restart.exhaustion !== "end");
   // A stop can also write `ended`, for a flow that was between two lives. Its `closing` comes first.
   const closing = find("closing");
   const stopped = closing && closing.position < exit.position;
-  if (spent && holds && !stopped) return exit;
+  if (held && spent && !stopped) return exit;
   const row = find("released");
   return row && { ...exit, position: row.position, revision: row.revision };
 }
