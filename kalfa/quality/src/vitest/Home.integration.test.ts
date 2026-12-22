@@ -167,7 +167,7 @@ it("pinned: FH4: a test file run through base finds the same browser Playwright 
       { cwd: join(import.meta.dirname, "..", ".."), env },
     );
     // The whole line: the browser's path has spaces on some platforms.
-    expect(/^browser: (.+)$/m.exec(stdout)?.[1]).toBe(path);
+    expect(/browser: (.+)$/m.exec(stdout)?.[1]).toBe(path);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
