@@ -163,8 +163,6 @@ export interface Given {
   readonly restarts?: number;
   readonly readTimeout?: typeof Setting.DurationText.Type;
   readonly readWait?: typeof Setting.DurationText.Type;
-  /** What the provider is given for a joint read the listener asked, in place of the request itself. */
-  readonly given?: (asked: JointAsked) => JointAsked;
   /** Runs before each of the provider's own reads of the Ledger, but the check of a delivery. */
   readonly reading?: Effect.Effect<void, StorageFailed>;
 }
@@ -317,7 +315,7 @@ export const scene = Effect.fnUntraced(function* (
                               // SAFETY: the laws look only at a joint token's id, which each of its watches is noted with.
                               token: input.token as unknown as Asked["token"],
                             });
-                          return readAll.call(given.given?.(input) ?? input);
+                          return readAll.call(input);
                         }),
                     },
                   }),

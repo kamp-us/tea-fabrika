@@ -597,9 +597,12 @@ export const lab = (
     return { calls, life };
   });
 
-/** A watch request, delivered under its own id. */
-export const watchOf = (id: string, data: WatchRequest) =>
-  Program.deliver({ _tag: "watch", data } as const, { id: Program.DeliveryId.make(id) });
+/** A watch request, delivered under its own id, with who sent it when a law says so. */
+export const watchOf = (id: string, data: WatchRequest, identity?: Schema.Json) =>
+  Program.deliver({ _tag: "watch", data } as const, {
+    id: Program.DeliveryId.make(id),
+    ...(identity === undefined ? {} : { metadata: { identity } }),
+  });
 
 /** The `catch_up` input, delivered under its own id. */
 export const catchUpOf = (id: string, data: { readonly again?: true } = {}) =>

@@ -86,6 +86,9 @@ const readBy = (calls: ReadonlyArray<Call>) =>
     .map((call) => call.read.watch)
     .toSorted();
 
+const byFirst = (a: { watches: ReadonlyArray<string> }, b: { watches: ReadonlyArray<string> }) =>
+  a.watches[0]! < b.watches[0]! ? -1 : 1;
+
 /** How one watch's read ended, as a joint reply says it. */
 type End =
   | { readonly kind: "same" | "rest" }
@@ -106,13 +109,14 @@ const listed = (ends: ReadonlyMap<WatchId, End>): Omit<Ends, "step"> => {
   };
 };
 
-// JR1. Plants: group by nothing, and watches of two askers are asked together; or arm a timer for each watch, and one reply arms several. (Law:
+// JR1. Plants: group by nothing, and watches of two askers are asked together; group the watches with no number, and people nobody told apart share a read; or arm a timer for each watch, and one reply arms several. (Law:
 // each watch is a request of its own before the joint read.)
 it.effect.prop(
-  "JR1 property: a catch-up, a delivery about the repository, a new life's pass and a deadline that several watches share ask one request for each asker with a watch to read, single for one watch and joint for more, with each watch's saved hash; a watch being read is in none; and a reply to a request arms at most one timer",
+  "JR1 property: a catch-up, a delivery about the repository, a new life's pass and a deadline that several watches share ask one request for each asker with a watch to read, single for one watch and joint for more, with each watch's saved hash; a watch with no asker number is always asked by itself; a watch being read is in none; and a reply to a request arms at most one timer",
   {
     watches: Arbitrary.array(
-      Arbitrary.all({ asker: between(1, 3), early: flip, busy: pick([false, false, false, true]) }),
+      // (asker 0 stands for a watch saved before there was a number)
+      Arbitrary.all({ asker: between(0, 3), early: flip, busy: pick([false, false, false, true]) }),
       { minLength: 1, maxLength: 30 },
     ),
     pace: pick(["shared", "early", "mixed", "mixed"] as const),
@@ -133,7 +137,13 @@ it.effect.prop(
       }));
       for (const [n, { w, asker, early }] of all.entries())
         yield* f.send(
-          watchMsg(w, reviews(n + 1), 0, early ? Duration.millis(every) : undefined, asker),
+          watchMsg(
+            w,
+            reviews(n + 1),
+            0,
+            early ? Duration.millis(every) : undefined,
+            asker || undefined,
+          ),
         );
       const idle = all.filter(({ busy }) => !busy);
       for (const { w } of idle) yield* f.send(answer(readOf(w, w), { of: w }));
@@ -141,19 +151,17 @@ it.effect.prop(
       f.take();
 
       /** One request for each asker among these, as the contract counts them, and the hash each watch saved. */
-      const wanted = (of: typeof all) =>
-        [1, 2, 3].flatMap((asker) => {
-          const own = of.filter((each) => each.asker === asker).map(({ w }) => w);
-          return own.length === 0 ? [] : [{ joint: own.length > 1, watches: own.toSorted() }];
-        });
+      const wanted = (of: typeof all) => {
+        const by = (asker: number) => of.filter((each) => each.asker === asker).map(({ w }) => w);
+        return [...by(0).map((w) => [w]), ...[1, 2, 3].map(by)]
+          .filter((own) => own.length > 0)
+          .map((own) => ({ joint: own.length > 1, watches: own.toSorted() }))
+          .toSorted(byFirst);
+      };
       const plain = (requests: ReadonlyArray<Request>) =>
         requests
           .map((each) => ({ joint: each.joint, watches: namesOf(each).toSorted() }))
-          .toSorted(
-            (a, b) =>
-              all.find(({ w }) => w === a.watches[0])!.asker -
-              all.find(({ w }) => w === b.watches[0])!.asker,
-          );
+          .toSorted(byFirst);
 
       /** Answers every request with the drawn ends, and gives how many timers each reply armed. */
       const reply = Effect.fnUntraced(function* (requests: ReadonlyArray<Request>, now: number) {
@@ -183,10 +191,7 @@ it.effect.prop(
       if (by === "deadline") {
         // (a catch-up first: its replies give each asker's early watches one timer)
         yield* f.send(catchUp("c", 1));
-        yield* reply(
-          f.asked().filter((each) => each.joint),
-          2,
-        );
+        yield* reply(f.asked(), 2);
         const single = f.asked();
         for (const one of single)
           yield* f.send(answer(readOf(one.step, namesOf(one)[0]!), { of: "x" }, 2));
@@ -841,11 +846,14 @@ it.effect.prop(
   check(100, 800),
 );
 
-// JR5. Plant: always ask the joint read, and a host with no such member, or one of another contract, gets no read at all.
+// JR5. Plant: group the watches with no number, or always ask the joint read, and a host with no such member, or one of another contract, gets no read at all.
 it.effect.prop(
-  "JR5 scenario: the real program asks one joint read of two watches of a host that can answer one; of a host that has no such member, or one of another contract, it asks two single reads",
-  { host: pick(["can", "has no member", "has another contract"] as const) },
-  ({ host }) =>
+  "JR5 scenario: the real program asks one joint read of two watches of a host that can answer one; of a host that has no such member, or one of another contract, it asks two single reads, and so it does of any host for watches that do not say who asked",
+  {
+    host: pick(["can", "can", "has no member", "has another contract"] as const),
+    named: flip,
+  },
+  ({ host, named }) =>
     Effect.gen(function* () {
       const joint: Array<typeof listener.readAll.input.Type> = [];
       const member: ReadAll = {
@@ -863,22 +871,25 @@ it.effect.prop(
       );
       const watches = ["w0", "w1"];
       const request = requestOf(reviews(1));
-      yield* life(watches.map((w) => watchOf(w, request)));
+      const identity = { _tag: "somebody" };
+      const together = host === "can" && named;
+      yield* life(watches.map((w) => watchOf(w, request, named ? identity : undefined)));
       yield* life(calls.splice(0).map((call) => replyOf(call, { of: call.read.watch })));
       calls.splice(0);
       yield* life([catchUpOf("c")]);
       expect(
         calls.map(({ read }) => read),
         "the single reads",
-      ).toEqual(host === "can" ? [] : watches.map((w) => readOf("c", id(w))));
+      ).toEqual(together ? [] : watches.map((w) => readOf("c", id(w))));
       expect(
         joint.map(({ token: _token, ...asked }) => asked),
         "the joint one",
       ).toEqual(
-        host === "can"
+        together
           ? [
               {
                 step: "c",
+                asker: listener.numberOf(JSON.stringify(identity)),
                 watches: watches.map((w) => ({ watch: w, request, hash: hashOf({ of: w }) })),
               },
             ]

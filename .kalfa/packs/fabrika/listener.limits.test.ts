@@ -23,6 +23,7 @@ import {
   catchUp,
   deliver,
   emitted,
+  ended as jointly,
   everyWatchOf,
   failure,
   hashOf,
@@ -774,10 +775,10 @@ it.effect.prop(
 
 // ---- LW26: a canceled watch's place
 
-// LW26. Plants: free the place at the cancel; or free it on any reply for that watch; or free every place of a short reply's step. A short reply asks
-// each read of its request again alone, so one that the step just before it asked is counted once.
+// LW26. Plants: free the place at the cancel; or free it on any reply for that watch; or free every place of a short reply's step. A read
+// that a joint read's reply asks again alone, when the step just before it asked it, is counted once.
 it.effect.prop(
-  "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask, with one that a short reply asks again alone counted once; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
+  "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask, with one that a joint read's reply asks again alone counted once; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
   {
     first: between(18, 30),
     moves: Arbitrary.array(
@@ -798,7 +799,8 @@ it.effect.prop(
           "repository",
           "closing again",
           "short reply",
-          "short reply",
+          "joint reply",
+          "joint reply",
         ] as const),
         n: between(0, 1000),
         how: pick(["answer", "failure"] as const),
@@ -837,7 +839,8 @@ it.effect.prop(
             owed.set(read.watch, read);
           }
           const asked = reads.map(({ read }) => read.watch);
-          const more = msg._tag === "Alone" ? asked.filter((w) => !before.has(w)) : asked;
+          const again = msg._tag === "Ended" ? msg.ends.rest : msg._tag === "Alone" ? asked : [];
+          const more = asked.filter((w) => !before.has(w) || !again.includes(w));
           expect(before.size + more.length, "the reads of two steps").toBeLessThanOrEqual(30);
           joint.push(...f.asked().filter((each) => each.joint));
           before = new Set(asked);
@@ -855,7 +858,7 @@ it.effect.prop(
         next += 1;
         const room = live.size + closing.size < 30;
         if (room) live.add(w);
-        const msg = watchMsg(w, reviews(1 + (next % 9)), next, undefined, 1 + (next % 2));
+        const msg = watchMsg(w, reviews(1 + (next % 9)), next, undefined, next % 4 || undefined);
         return send(msg, room ? ["read"] : ["emit"]);
       };
       for (let n = 0; n < first; n += 1) yield* open();
@@ -887,7 +890,7 @@ it.effect.prop(
           const late = closing.delete(read.watch);
           yield* send(ended(read, how, step), late ? [] : undefined);
         }
-        if (kind === "short reply") {
+        if (kind === "short reply" || kind === "joint reply") {
           const whole = joint.filter(({ step: asked, watches }) =>
             watches.every(({ watch }) => owed.get(watch)?.step === asked),
           );
@@ -898,11 +901,23 @@ it.effect.prop(
             owed.delete(w);
             closing.delete(w);
           }
-          const again = names.filter((w) => live.has(w));
-          const calls = yield* send(alone(request.step, names, next, step));
+          // (all of them, or those a drawn number leaves out of the reply)
+          const all = kind === "short reply" || how === "failure";
+          const rest = names.filter((_w, at) => all || (n >> (at % 10)) % 2 === 1);
+          const changed = names
+            .filter((w) => !rest.includes(w))
+            .map((watch) => ({ watch, answer: step, hash: hashOf(step) }));
+          const reply =
+            kind === "short reply"
+              ? alone(request.step, names, next, step)
+              : jointly(request.step, { changed, rest }, next, step);
+          const calls = yield* send(reply);
           const asked = only(calls, "read").map(({ read }) => read.watch);
-          for (const w of again) expect(asked, "read again alone").toContain(w);
-          expect(emitted(calls), "and tells nothing").toEqual([]);
+          for (const w of rest) if (live.has(w)) expect(asked, "read again alone").toContain(w);
+          expect(
+            emitted(calls).map((event) => event.watch),
+            "only its changes are told",
+          ).toEqual(changed.flatMap(({ watch }) => (live.has(watch) ? [watch] : [])));
         }
         if (kind === "stale reply") {
           const read = one(old, n);

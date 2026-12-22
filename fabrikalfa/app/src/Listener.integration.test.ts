@@ -1068,9 +1068,9 @@ it.effect(
 
 // LJ18. Plants: offer the reply through the first watch's asker alone, and nobody is told; read the watches again for each asker; or end the joint read
 // when the Ledger does not say whose the watches are.
-it.effect.each(["with no number", "with equal numbers"] as const)(
-  "LJ18 scenario: when one joint read holds two watches each of two people, asked %s, and the first watch's asker may no longer use the room when the answers come, the other's two are told and due; the first one's are read alone and told nothing; each watch is read once for the joint read, and one reply answers it, though the provider's first two reads of the Ledger fail",
-  (asked) => {
+it.effect(
+  "LJ18 scenario: when one joint read holds two watches each of two people, whose numbers are equal, and the first watch's asker may no longer use the room when the answers come, the other's two are told and due; the first one's are read alone and told nothing; each watch is read once for the joint read, and one reply answers it, though the provider's first two reads of the Ledger fail",
+  () => {
     let open = true;
     let faults = 0;
     const host = sized(
@@ -1148,10 +1148,6 @@ it.effect.each(["with no number", "with equal numbers"] as const)(
         host: host.host,
         readWait: LONG,
         readTimeout: LONG,
-        // (as the listener asks it for watches saved before a watch had a number)
-        ...(asked === "with no number"
-          ? { given: ({ step, watches, token }) => ({ step, watches, token }) }
-          : {}),
         reading: Effect.suspend(() => {
           if (faults === 0) return Effect.void;
           faults -= 1;
