@@ -4,6 +4,7 @@ import { Result, Schema, SchemaAST } from "effect";
 import { Target, type Range, type SourceHandle, type Start, type Text } from "../Syntax.ts";
 import { type Answer, limits, samePublishers, type Allowance, type Hop } from "./cycles.ts";
 import { fault } from "./location.ts";
+import { once } from "./programs.ts";
 import { attains, type Flow, type Trigger } from "./replay.ts";
 import {
   conflict,
@@ -804,6 +805,11 @@ function activeRoutes(
   return { active, fatal, order: orderOf(work, active, ids, orders) };
 }
 
+// A name is part of a key that is built and looked up again in each script. Only a very long one takes a step of its own.
+const longName = (name: string) => name.length >> 4;
+const letters = once(({ inputs, events }: Program.Declaration) =>
+  [...Object.keys(inputs), ...Object.keys(events)].reduce((sum, name) => sum + longName(name), 0),
+);
 function expand(
   work: Purse,
   connection: Connection,
@@ -842,7 +848,7 @@ function expand(
       ids.push(id);
       const { inputs, events } = child.declaration;
       const said = child.paths ? [] : Object.entries(events);
-      spend(work, 1 + said.length * (1 + Object.keys(inputs).length));
+      spend(work, 1 + said.length * (1 + Object.keys(inputs).length) + letters(child.declaration));
       if (!emissions.has(id)) {
         triggers.push({ producer: id, event: "ended", final: true });
         for (const [event, schema] of said)
@@ -954,6 +960,7 @@ function expand(
       seen.push(r);
       // The scans below read every line of this script for each of its lines.
       spend(work, 5 + 2 * active.length + paths.routes.length + before.size + path.length);
+      spend(work, longName(r.event));
       const { line, limit, source, target, otherwise, answer } = r;
       const from = origin(source, r.event);
       if ("event" in target) {

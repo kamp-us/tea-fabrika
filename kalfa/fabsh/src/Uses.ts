@@ -1,8 +1,9 @@
-import { Program } from "@kalfa/program";
+import type { Program } from "@kalfa/program";
 import { Result, Schema } from "effect";
 
 import type { Selected } from "./Check.ts";
 import { fault } from "./internal/location.ts";
+import { described, once } from "./internal/programs.ts";
 import { fits } from "./internal/routes.ts";
 import { type Purse, spend, uncounted } from "./internal/work.ts";
 import type { Fault, Range, Start } from "./Syntax.ts";
@@ -66,21 +67,21 @@ export const outstanding = { _tag: "outstanding" } as const;
 const plain = Schema.decodeUnknownSync(Schema.Json);
 
 /** The uses of a leaf program: one outstanding use for each of its needs. */
-export function needsOf(declaration: Program.Declaration): ReadonlyArray<Traced> {
-  const described = Program.inspect(declaration);
-  if (Result.isFailure(described)) return [];
+export const needsOf = once((declaration: Program.Declaration): ReadonlyArray<Traced> => {
+  const description = described(declaration);
+  if (Result.isFailure(description)) return [];
   return declaration.needs.map((need, i) => ({
     path: [],
     role: need.contract.role,
     requirement: {
       _tag: "operation",
       role: need.contract.role,
-      contract: plain(described.success.needs[i]),
+      contract: plain(description.success.needs[i]),
     },
     need,
     choice: outstanding,
   }));
-}
+});
 
 /** The plain row, without the need's schemas. */
 export const rowOf = (use: Traced): Use => ({

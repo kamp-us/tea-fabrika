@@ -146,6 +146,9 @@ function inspection(host: Host) {
     local.push(Effect.map(host.read(at), (current) => Equal.equals(current, file)));
     return file;
   });
+  // Several files may import the same one. It is read and checked once here, and `fresh` still looks at it again. A file that is
+  // still being loaded is not in this map, so one that imports itself is refused below.
+  const loaded = new Map<string, Script>();
   const load = Effect.fnUntraced(function* (
     file: File,
     parents: readonly string[] = [],
@@ -196,20 +199,25 @@ function inspection(host: Host) {
         programs.set(name, choice);
         continue;
       }
-      const child = yield* readFile({ room, name: name + ".fab" });
-      if (!child || child.id === file.id || parents.includes(child.id))
-        return yield* Effect.fail(missing(range));
-      const nested = yield* load(child, [...parents, file.id]).pipe(
-        Effect.mapError((problem) =>
-          "code" in problem ? { ...problem, related: [...problem.related, range] } : problem,
-        ),
-      );
+      const at = room + "/" + name;
+      let nested = loaded.get(at);
+      if (!nested) {
+        const child = yield* readFile({ room, name: name + ".fab" });
+        if (!child || child.id === file.id || parents.includes(child.id))
+          return yield* Effect.fail(missing(range));
+        nested = yield* load(child, [...parents, file.id]).pipe(
+          Effect.mapError((problem) =>
+            "code" in problem ? { ...problem, related: [...problem.related, range] } : problem,
+          ),
+        );
+        loaded.set(at, nested);
+      }
       children.set(name, nested);
       // The version covers the child's own steps, so only now can the checked
       // connections carry the exact registration and version selected here.
       const registration = path + "/" + name;
       const { version } = nested;
-      sources.set(registration, child.text);
+      sources.set(registration, nested.script.source);
       const { declaration, paths } = yield* Effect.fromResult(
         inspectScript({ ...nested.script, handle: { path: registration, revision: version } }),
       );

@@ -603,6 +603,8 @@ a project ticket and need no provider argument. An outside issue is brought into
   its own: when that runs out, only the printed count is `unknown`, and everything else is still checked.
 - The prompt makes the same check as the room before it saves a start, with the roles the line names. What the room
   would refuse is answered there. If a saved line is still refused later, the start is refused and the room goes on.
+  The runner cannot deliver a line on a borrowed process yet, so a start with such a line, in its own script or in any
+  script it calls, is refused there too, before its worst case is printed.
 - A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
   and the caps are the net under a program that repeats itself.
 - No step retries by itself. When the current turn ends without an answer, the step emits `stuck { why }` once.

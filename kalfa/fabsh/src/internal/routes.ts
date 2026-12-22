@@ -19,6 +19,8 @@ export interface Slot {
   readonly declaration: Program.Declaration;
 }
 type Fields = ReadonlyMap<string, Field>;
+const isEdge = Line.isAnyOf(["edge"]);
+const isInputs = Line.isAnyOf(["inputs"]);
 // Building a schema takes about as long as reading this many lines.
 const BUILT = 20;
 export type Send = {
@@ -246,7 +248,7 @@ export function connections(
       ...(start.alias ? { alias: start.alias } : {}),
     }));
     const endpoints = [...owned, ...roles];
-    const inputLines = reading.nodes.filter(Line.guards.inputs).flatMap((n) => n.items);
+    const inputLines = reading.nodes.filter(isInputs).flatMap((n) => n.items);
     yield* unique(inputLines.map((i) => i.name));
     yield* unique(outputs.map((o) => o.name));
     for (const o of outputs) yield* unique(o.fields);
@@ -267,9 +269,7 @@ export function connections(
     };
     const routes: Route[] = [];
 
-    for (const [line, { from, to, cap, range }] of reading.nodes
-      .filter(Line.guards.edge)
-      .entries()) {
+    for (const [line, { from, to, cap, range }] of reading.nodes.filter(isEdge).entries()) {
       spend(work, 1 + 2 * endpoints.length);
       const source = endpoints.findIndex((s) => s.alias?.text === from.actor.text);
       const origin = endpoints[source];
