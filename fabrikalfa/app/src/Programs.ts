@@ -24,8 +24,7 @@ const group = SettingGroup.make(
   "kalfa",
   Settings.classes,
   Settings.slots,
-  // Only the project's own file says which jobs its commits must pass.
-  Settings.jobs.pipe(Setting.files(["repo"]), Setting.fileOnly),
+  Settings.jobs,
   Settings.conflicts,
   whyBytes,
   Setting.make("ci.look-every", Setting.DurationText).pipe(
