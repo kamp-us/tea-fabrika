@@ -8,6 +8,7 @@ import {
   type Cause,
   Deferred,
   Effect,
+  Fiber,
   Option,
   Predicate,
   Queue,
@@ -268,25 +269,28 @@ export const listen = Effect.fnUntraced(function* <R>(folder: string, prompt: Pr
     },
     catch: storage,
   });
-  const tabs = new Set<NodeSocket.NetSocket["Service"]>();
+  const tabs = new Map<NodeSocket.NetSocket["Service"], Fiber.Fiber<unknown, unknown>>();
   yield* Effect.forkScoped(
-    server.run(
-      Effect.fnUntraced(function* (socket) {
-        // The server gives each handler its connection, which its type does not say.
-        const tab = Option.getOrThrow(yield* Effect.serviceOption(NodeSocket.NetSocket));
-        tabs.add(tab);
-        tab.once("close", () => tabs.delete(tab));
-        yield* answer(socket, prompt);
-      }),
+    server.run((socket) =>
+      Effect.withFiber((fiber) =>
+        Effect.gen(function* () {
+          // The server gives each handler its connection, which its type does not say.
+          const tab = Option.getOrThrow(yield* Effect.serviceOption(NodeSocket.NetSocket));
+          tabs.set(tab, fiber);
+          tab.once("close", () => tabs.delete(tab));
+          yield* answer(socket, prompt);
+        }),
+      ),
     ),
   );
-  // Closing waits until each tab has read its last text, and a frozen tab never does. Whatever
-  // is left a second after the stop begins is cut off.
+  // Closing waits until each tab has read its last text, and a frozen tab never does. All tabs
+  // are told at once, so none waits behind a frozen one, and what is left after a second is cut off.
   yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       setTimeout(() => {
-        for (const tab of tabs) tab.destroy();
+        for (const tab of tabs.keys()) tab.destroy();
       }, 1000).unref();
+      return Fiber.interruptAll(tabs.values());
     }),
   );
 });
