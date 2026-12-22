@@ -1456,7 +1456,7 @@ it.effect.prop(
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const { reader, prompt, view, post, leave } = yield* readers(draw);
+      const { reader, prompt, view, post, leave } = yield* readers(draw, true);
       let active = false;
       const question = {
         offer: "offer" + draw.id,
@@ -1472,10 +1472,23 @@ it.effect.prop(
         read: Effect.sync(() => (active ? [question] : [])),
         answer: () => Effect.die("unexpected answer"),
       };
-      const tab = yield* screen(reader, {
-        prompt: () =>
-          Effect.succeed({ ...prompt, display: Effect.succeed({ ...view, questions }) }),
+      // The next page cannot start until the terminal acknowledges the first.
+      const held = "behind" + draw.id;
+      const applied = yield* Deferred.make<void>();
+      let fetched = false;
+      const display = Effect.succeed({
+        ...view,
+        questions,
+        page: (pull: Parameters<typeof view.page>[0]) =>
+          view.page(pull).pipe(
+            Effect.tap((part) => {
+              if (fetched) return Deferred.succeed(applied, undefined);
+              fetched = part.rows.some((row) => row.words === held);
+              return Effect.void;
+            }),
+          ),
       });
+      const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
       yield* tab.resize(100, 24);
       yield* joinRoom(tab);
       yield* tab.send(type("draft"));
@@ -1485,14 +1498,20 @@ it.effect.prop(
       expect(yield* tab.see("<tab>")).toContain("> draft");
       yield* tab.send(key("c", undefined, true), key("tab"));
       yield* tab.see(question.text);
-      const held = "behind" + draw.id;
       yield* post(held);
-      yield* TestClock.adjust("11 seconds");
-      if (draw.order) yield* leave;
-      active = false;
+      yield* post("later" + draw.word);
       yield* tab.wake();
-      yield* tab.see("No longer available");
-      if (!draw.order) yield* TestClock.adjust("11 seconds");
+      yield* Deferred.await(applied);
+      if (draw.order) {
+        yield* leave;
+        active = false;
+        yield* tab.wake();
+        yield* tab.see("No longer available");
+      } else {
+        yield* tab.send(key("escape"));
+        yield* tab.see(held);
+      }
+      expect(tab.log.filter((line) => line.includes(held))).toHaveLength(draw.order ? 0 : 1);
       yield* tab.send(key("pageup"));
       const history = yield* tab.see("Posting in public");
       expect(history).not.toContain(question.text);
@@ -1501,7 +1520,7 @@ it.effect.prop(
       yield* tab.send(key("escape"));
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
-      expect(tab.log.filter((line) => line.includes(held))).toHaveLength(draw.order ? 0 : 1);
+      if (draw.order) expect(tab.log.join("")).not.toContain(held);
     }).pipe(Effect.scoped),
   depth,
 );

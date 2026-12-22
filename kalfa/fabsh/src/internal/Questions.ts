@@ -189,6 +189,7 @@ export function privateChoice(color: boolean, limit = 3) {
     refresh,
     key,
     view,
+    reviewing: () => selected !== undefined,
     answer: () => submitted,
     done: (result: Status) => {
       notice(selected!, result);
