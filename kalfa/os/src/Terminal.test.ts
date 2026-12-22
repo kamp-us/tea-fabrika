@@ -93,7 +93,7 @@ const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
-    resize: (columns: number) => Queue.offer(sizes, { columns, rows: 6 }),
+    resize: (columns: number, rows = 6) => Queue.offer(sizes, { columns, rows }),
     latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
     see,
@@ -1447,6 +1447,61 @@ it.effect.prop(
       yield* s.send(clear, type("land --ticket 7 --note @"));
       expect(yield* s.latest).not.toContain("@forge");
       expect(f.routeCalls).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S10 peer posts held behind a private choice still need the current join",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { reader, prompt, view, post, leave } = yield* readers(draw);
+      let active = false;
+      const question = {
+        offer: "offer" + draw.id,
+        reference: "reference" + draw.word,
+        requester: "me",
+        agent: "scout",
+        path: "~/bin/land.fab",
+        revision: "v1",
+        session: "pending",
+        text: "private-body",
+      };
+      const questions = {
+        read: Effect.sync(() => (active ? [question] : [])),
+        answer: () => Effect.die("unexpected answer"),
+      };
+      const tab = yield* screen(reader, {
+        prompt: () =>
+          Effect.succeed({ ...prompt, display: Effect.succeed({ ...view, questions }) }),
+      });
+      yield* tab.resize(100, 24);
+      yield* joinRoom(tab);
+      yield* tab.send(type("draft"));
+      yield* tab.see("> draft");
+      active = true;
+      yield* tab.wake();
+      expect(yield* tab.see("<tab>")).toContain("> draft");
+      yield* tab.send(key("c", undefined, true), key("tab"));
+      yield* tab.see(question.text);
+      const held = "behind" + draw.id;
+      yield* post(held);
+      yield* TestClock.adjust("11 seconds");
+      if (draw.order) yield* leave;
+      active = false;
+      yield* tab.wake();
+      yield* tab.see("No longer available");
+      if (!draw.order) yield* TestClock.adjust("11 seconds");
+      yield* tab.send(key("pageup"));
+      const history = yield* tab.see("Posting in public");
+      expect(history).not.toContain(question.text);
+      if (draw.order) expect(history).not.toContain(held);
+      else expect(history).toContain(held);
+      yield* tab.send(key("escape"));
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      expect(tab.log.filter((line) => line.includes(held))).toHaveLength(draw.order ? 0 : 1);
     }).pipe(Effect.scoped),
   depth,
 );
