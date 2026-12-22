@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -75,7 +85,7 @@ it("RF1: each setup provides a new empty folder in the temp folder, and its tear
         expect(new Set(folders).size).toBe(folders.length);
 
         for (const folder of folders) {
-          expect(dirname(folder)).toBe(tmpdir());
+          expect(dirname(folder)).toBe(realpathSync.native(tmpdir()));
           expect(readdirSync(folder)).toEqual([]);
         }
 
@@ -123,6 +133,74 @@ it("RF1: each setup provides a new empty folder in the temp folder, and its tear
   } finally {
     for (const folder of made) {
       rmSync(folder, { recursive: true, force: true });
+    }
+  }
+});
+
+/** Where the link is on the way to the temp folder: the folder itself, or its parent, as `/var` is on a Mac. */
+const Links = ["itself", "above"] as const;
+
+it("RF7: with a temp folder reached through a link, each home is its own real path, and the teardown removes the run folder alone", () => {
+  const before = process.env.TMPDIR;
+
+  try {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...Links),
+        fc.array(HomeFiles, { minLength: 1, maxLength: 3 }),
+        (where, homes) => {
+          if (before === undefined) {
+            delete process.env.TMPDIR;
+          } else {
+            process.env.TMPDIR = before;
+          }
+
+          const root = realpathSync.native(mkdtempSync(join(tmpdir(), "rf7-")));
+
+          try {
+            const target = join(root, "real", "temp");
+            const link = join(root, "link");
+            mkdirSync(target, { recursive: true });
+            writeFileSync(join(target, "theirs"), "x");
+            symlinkSync(where === "itself" ? target : dirname(target), link);
+            process.env.TMPDIR = where === "itself" ? link : join(link, "temp");
+
+            let provided: unknown;
+            const teardown = setup({
+              provide: (_key: string, value: unknown) => {
+                provided = value;
+              },
+            });
+
+            try {
+              const folder = Schema.decodeUnknownSync(RunFolder)(provided);
+
+              for (const files of homes) {
+                const env: NodeJS.ProcessEnv = {};
+                freshHome(env, folder, { platform: "linux", homedir: "/h" });
+                const home = env.HOME ?? "";
+                expect(home).toBe(realpathSync.native(home));
+                expect(dirname(dirname(home))).toBe(target);
+                fill(home, files);
+              }
+            } finally {
+              teardown();
+            }
+
+            expect(readdirSync(target)).toEqual(["theirs"]);
+            expect(lstatSync(link).isSymbolicLink()).toBe(true);
+          } finally {
+            rmSync(root, { recursive: true, force: true });
+          }
+        },
+      ),
+      { seed: SEED, numRuns: runsFor({ fast: 50, full: 200 }) },
+    );
+  } finally {
+    if (before === undefined) {
+      delete process.env.TMPDIR;
+    } else {
+      process.env.TMPDIR = before;
     }
   }
 });
