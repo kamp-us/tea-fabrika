@@ -14,6 +14,7 @@ import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream 
 import { SecureRandom } from "effect/crypto";
 
 import { type Borrowed, KnownPrograms } from "./Bindings.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
@@ -423,6 +424,7 @@ export function roomHost<P extends readonly Program.Any[]>(
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
   ) {
+    const saved = yield* reopened(ledger).pipe(Effect.orDie);
     yield* installed.load(ledger);
     const registry = yield* ProcessLedger.recoverOn(
       protectedLedger(ledger, options.mentions, options.computer, installed, root),
@@ -437,10 +439,11 @@ export function roomHost<P extends readonly Program.Any[]>(
           root,
           Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
           doors,
+          saved,
         ),
         sendFrom,
         installation: installed,
-        holdOnExhaustion: (name) => name.startsWith("rooms/"),
+        holdOnExhaustion: ProcessLedger.isShared,
       },
     ).pipe(
       Effect.provideService(FlowSteps, steps(scripts)),

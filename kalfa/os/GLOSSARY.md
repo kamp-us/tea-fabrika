@@ -81,6 +81,12 @@ typed line, by the script for its step. Only a program that declares the input `
 Nobody stands behind a line of the **start file**, so none is sent there.
 _Avoid_: wake (the program glossary's own word), init, activation
 
+**Wake**:
+The hint the project sends a computer when a **room** its person has joined gets a post. It names the room and nothing
+else. Each open prompt there reads the room again, with its **access** checked then. A lost wake is caught by the
+prompt's own look every ten seconds, or at once when the computer's connection comes back.
+_Avoid_: notification, push, event, ping
+
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
 _Avoid_: deployment policy, external installer
@@ -236,6 +242,14 @@ _Avoid_: name (a room's name is part of its path), title, topic
 **Child room**:
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
+
+**Confirmation**:
+The caller's choice about one action on an exact job and its observed effects.
+_Avoid_: permission, script answer
+
+**Send outcome**:
+What happened to a previously accepted input.
+_Avoid_: receipt, exit reason
 
 **Recovery deadline**:
 The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in

@@ -5,7 +5,7 @@ import { Effect, Option, Result, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { bad, unavailable, write } from "../ledger/history.ts";
-import { NoSession, RequestId, SessionId, TurnId } from "../values.ts";
+import { NoSession, RequestId, SessionId, StopReason, TurnId } from "../values.ts";
 import { Work } from "./agent.ts";
 import { HandOff, Prompt } from "./turn.ts";
 
@@ -42,14 +42,16 @@ export const Reply = Schema.Struct({
   turn: TurnId,
   token: Prompt.token,
   delivery: Program.DeliveryId,
-  outcome: Schema.Literals(["ended", "set", "refused"]),
+  outcome: Schema.Literals(["ended", "malformed", "stuck", "set", "refused"]),
+  /** Always there for an ending, except in a row saved before endings had one. */
+  reason: Schema.optionalKey(StopReason),
 });
 export type Reply = typeof Reply.Type;
 // A denied setting before first open leaves the work eligible. Only the
 // private queue distinguishes this from a refusal after an open attempt.
 const SavedReply = Schema.Struct({
   ...Reply.fields,
-  outcome: Schema.Literals(["ended", "set", "refused", "denied"]),
+  outcome: Schema.Literals([...Reply.fields.outcome.literals, "denied"]),
 });
 const reply = ({ outcome, ...rest }: typeof SavedReply.Type): Reply => ({
   ...rest,
@@ -62,7 +64,11 @@ const stream = (start: Origin["start"]) => "agents/queue/" + start;
 const requests = "agents/issued";
 const same = Schema.toEquivalence(Binding);
 const Session = Schema.Struct({ session: SessionId, work: Work });
-const dispatch = Schema.Struct({ reference: HandOff.fields.reference });
+export const Dispatch = Schema.Struct({
+  reference: HandOff.fields.reference,
+  /** The attempt that claimed a prompt. A settings change, and an older row, has none. */
+  attempt: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
+});
 const Bound = Schema.Struct({ delivery: Program.DeliveryId });
 const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
   Schema.decodeUnknownEffect(schema)(value, strict).pipe(Effect.mapError(bad));
@@ -192,9 +198,9 @@ export const store = (book: Ledger["Service"]) => {
     return yield* binding(current.start, reference);
   });
   const dispatched = Effect.fnUntraced(function* (reference: string) {
-    const row = yield* get("agents/dispatch", EntryId.make(reference), "dispatch", dispatch);
+    const row = yield* get("agents/dispatch", EntryId.make(reference), "dispatch", Dispatch);
     if (row && row.reference !== reference) return yield* bad(row);
-    return row !== undefined;
+    return row;
   });
   // An exact append may be a resend. Only insertion inside the transaction buys a turn.
   const claim = Effect.fnUntraced(function* ({ reference }: Binding) {
@@ -204,7 +210,7 @@ export const store = (book: Ledger["Service"]) => {
       book.transaction((tx) =>
         Option.isSome(tx.get(name, id))
           ? undefined
-          : tx.append(name, id, { type: "dispatch", body: dispatch.make({ reference }) }),
+          : tx.append(name, id, { type: "dispatch", body: Dispatch.make({ reference }) }),
       ),
     );
     if (!result) return false;
@@ -230,8 +236,19 @@ export const store = (book: Ledger["Service"]) => {
   const finish = Effect.fnUntraced(function* (
     { start, work, caller, reference, turn, token, delivery }: Binding,
     outcome: typeof SavedReply.Type.outcome,
+    reason?: StopReason,
   ) {
-    const body = { start, work, caller, reference, turn, token, delivery, outcome };
+    const body = {
+      start,
+      work,
+      caller,
+      reference,
+      turn,
+      token,
+      delivery,
+      outcome,
+      ...(reason === undefined ? {} : { reason }),
+    };
     yield* write(
       book.append("agents/replies", EntryId.make(reference), {
         type: "reply",

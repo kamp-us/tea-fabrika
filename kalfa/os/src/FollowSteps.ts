@@ -41,7 +41,6 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
       name: start.process,
       program,
       version: start.version!,
-      held: start.process.startsWith("rooms/"),
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
     undefined,

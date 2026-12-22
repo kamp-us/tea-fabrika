@@ -140,9 +140,9 @@ export function installation(
       const blocked = new Set<typeof Process.Id.Type>();
       const owners = new Map<typeof Process.Id.Type, Start>();
       const changed = new Set<typeof Process.Name.Type>();
-      for (const { holder: start, selections } of histories) {
+      for (const { holder: start, life, selections } of histories) {
         for (const { fact } of selections.values()) changed.add(fact.process);
-        if (!start) continue;
+        if (!start || life.stopping) continue;
         const { process, id, program, version, parent } = start;
         owners.set(id, start);
         const owner = parent?.id && owners.get(parent.id);

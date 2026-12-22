@@ -16,6 +16,7 @@ import {
   Stream,
 } from "effect";
 
+import { job, line } from "./Confirmation.test-support.ts";
 import { controls } from "./Control.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
@@ -899,5 +900,29 @@ it.effect.prop(
       expect(Option.getOrThrow(yield* resumed.registry.whereis(to.name)).id).toBe(to.id);
       expect(f.starts).toEqual([draw.id]);
     }),
+  depth,
+);
+
+it.effect.prop(
+  "F16 an unavailable version can finish while its runner remains open",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* environment(draw);
+      const to = yield* Effect.scoped(Effect.flatMap(f.open([f.a]), (host) => host.start(f.a)));
+      const host = yield* f.open([f.b], { tree: f.b.tree });
+      expect(yield* host.registry.whereis(to.name)).toEqual(Option.none());
+      const bound = yield* controls({ project: f.project, place: f.computer }, [f.guest]);
+      const ask = job(to, draw.order ? "stop" : "kill", id());
+      const submit = () => bound.forRunner(host.runner, host.owner)(line(ask), "prompt", ask);
+      expect((yield* submit())._tag).toBe("ending");
+      const rows = yield* Effect.repeat(
+        Effect.andThen(Effect.yieldNow, read(f.ledger, "processes/" + to.name)),
+        { until: (rows) => rows.at(-1)?.type === "released", times: 2000 },
+      );
+      expect(rows.at(-1)?.type).toBe("released");
+      expect(rows.filter((row) => row.type === "started")).toHaveLength(1);
+      expect((yield* submit())._tag).toBe("ended");
+    }).pipe(Effect.scoped),
   depth,
 );

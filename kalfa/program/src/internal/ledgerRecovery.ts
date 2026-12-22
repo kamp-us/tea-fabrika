@@ -1,10 +1,11 @@
 import { type RemoteLedger, Revision } from "@kalfa/ledger";
-import { Context, Effect, Exit, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
+import { ProgramUnavailable } from "../JournalLedger.ts";
 import type { Any } from "../Program.ts";
 import { argumentsOf } from "./arguments.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
-import { factsIn, unavailable } from "./ledgerFacts.ts";
+import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
 import { remaining } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
@@ -23,6 +24,7 @@ interface Closing {
   readonly start: Starting;
   readonly pending: boolean;
   readonly children: Closing[];
+  readonly operation?: "stop" | "kill" | undefined;
 }
 
 /** Read every registration, including starts still waiting for their first ready fact. */
@@ -52,6 +54,7 @@ export const recoverable = Effect.fnUntraced(function* (
   root: Id | undefined,
   holdOnExhaustion?: (name: Name) => boolean,
   installation?: Installation,
+  endedBy?: import("./ledgerRegistration.ts").InstallationGuard["endedBy"],
 ) {
   const catalog = new Map<string, Any>();
   const key = (name: string, version?: string) => JSON.stringify([name, version]);
@@ -94,10 +97,12 @@ export const recoverable = Effect.fnUntraced(function* (
       (life.fate._tag === "down" && life.local?._tag !== "restart") ||
       (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
     const flow = closing.get(owner);
-    if (life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
-      const stop: Closing = { start, pending, children: [] };
+    const operation = life.stopping && endedBy ? endedBy(life.stopping, start) : undefined;
+    if (life.stopping && endedBy && !operation) return yield* invalid("invalid stopping operation");
+    if (operation || life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
+      const stop: Closing = { start, pending, operation, children: [] };
       (flow?.children ?? release).push(stop);
-      if (start.role === "flow") closing.set(start.id, stop);
+      if (operation || start.role === "flow") closing.set(start.id, stop);
       continue;
     }
     if (first !== undefined) {
@@ -141,16 +146,43 @@ export const recoverable = Effect.fnUntraced(function* (
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.
-  const finish = ({ start, pending, children }: Closing): Effect.Effect<void> =>
+  const storage = (error: unknown) =>
+    error instanceof ProgramUnavailable ? Effect.fail(error) : Effect.die(error);
+  const finish = ({
+    start,
+    pending,
+    children,
+    operation,
+  }: Closing): Effect.Effect<void, ProgramUnavailable> =>
     Effect.gen(function* () {
-      yield* Effect.orDie(registrations.close(start));
+      if (operation) {
+        // A crash may have committed closing before the pid's final fact.
+        const { entries } = yield* readFacts(ledger, start.process);
+        const read = Result.getOrThrow(
+          factsIn(
+            entries.filter((e) => e.type !== "closing"),
+            start.process,
+            "processes/" + start.process,
+          ),
+        );
+        const { fate } = read.life;
+        if (fate._tag === "live")
+          yield* appendFact(ledger, start.process, {
+            _tag: "exited",
+            pid: fate.pid,
+            reason: { _tag: operation === "kill" ? "killed" : "shutdown" },
+          });
+        else if (fate._tag === "down" || fate._tag === "owed")
+          yield* appendFact(ledger, start.process, { _tag: "ended", pid: fate.last });
+      }
+      yield* registrations.close(start).pipe(Effect.catch(storage));
       for (const child of children.toReversed()) yield* finish(child);
-      yield* Effect.orDie(
-        registrations.finish(
+      yield* registrations
+        .finish(
           start,
           pending ? { _tag: "not_started", reason: notStarted(Exit.interrupt()) } : undefined,
-        ),
-      );
+        )
+        .pipe(Effect.catch(storage));
     }).pipe(
       Effect.provideService(
         Writer,
@@ -164,5 +196,46 @@ export const recoverable = Effect.fnUntraced(function* (
       ),
     );
   for (const stop of release.toReversed()) yield* finish(stop);
-  return { saved, installed };
+  // A missing build left this subtree with no local fibers. Use the same
+  // checked close as on reopen, without touching any other running tree.
+  const finishMissing = Effect.fnUntraced(function* (
+    start: Starting,
+    receipt: string,
+    action: "stop" | "kill",
+  ) {
+    const tree = new Map<Id, Closing>();
+    for (const { holder, life, first, answers } of yield* registrationsOn(ledger)) {
+      if (!holder || life.stopping !== receipt) continue;
+      const parent = holder.parent?.id && tree.get(holder.parent.id);
+      if (!parent && !Equal.equals(start, holder)) continue;
+      if (!installation?.waiting.has(holder.id)) return yield* invalid("changed waiting tree");
+      const member: Closing = {
+        start: holder,
+        pending: first === undefined && !answers.has(holder.request),
+        operation: parent ? "stop" : action,
+        children: [],
+      };
+      if (parent) parent.children.push(member);
+      tree.set(holder.id, member);
+    }
+    const root = tree.get(start.id);
+    if (root) yield* finish(root);
+  });
+  // A native owner may be installed while one child is still waiting for code.
+  // Walk the committed children together so an absent entry keeps its place.
+  const joinChildren = Effect.fnUntraced(function* (
+    owner: Starting,
+    join: (child: Starting) => Effect.Effect<void>,
+  ) {
+    const all = yield* registrationsOn(ledger);
+    const receipt = all.find(({ holder }) => holder?.id === owner.id)?.life.stopping;
+    if (!receipt) return yield* invalid("missing stopping owner");
+    for (const { holder, life } of all.toReversed()) {
+      if (holder?.parent?.id !== owner.id) continue;
+      if (life.stopping !== receipt) return yield* invalid("changed stopping child");
+      if (installation?.waiting.has(holder.id)) yield* finishMissing(holder, receipt, "stop");
+      else yield* join(holder);
+    }
+  });
+  return { saved, installed, finishMissing, joinChildren };
 });

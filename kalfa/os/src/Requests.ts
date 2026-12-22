@@ -432,6 +432,7 @@ function details(
           (key) =>
             !denied.has(key) &&
             !taken.has(key) &&
+            !view.ignored.has(source.inbox.get(key)!.row.revision) &&
             !view.inputs.some((input) => input.input.id === String(source.inbox.get(key)!.row.id)),
         ).length + view.busy.size;
     if (!script) continue;
@@ -469,7 +470,8 @@ function details(
       ? "resume"
       : state === "ended"
         ? "none"
-        : state === "idle" && !pending && !waits.length
+        : // A held job, or one that was taken over, has no life here and refuses input.
+          state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
           ? "send input"
           : "wait";
   return {

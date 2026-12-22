@@ -71,7 +71,7 @@ export const localPrograms = Effect.fn("fabrikalfa.programs.install")(function* 
           yield* changes.services(host),
           yield* delivery.services(host),
         );
-      }, Effect.provideContext(hosts)),
+      }),
     };
   }).pipe(Effect.provideContext(hosts));
 });

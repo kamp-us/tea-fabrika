@@ -51,7 +51,7 @@ const refused = (why: changerequest.Why): changerequest.Answer => ({
   head: null,
 });
 
-/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. */
+/** Runs the `changerequest` program's publishes on this app's change host, and answers each one as its own asker. The hosts it takes must outlive each runner opened on it. */
 export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   { repository, relationships, poll }: Options,
@@ -61,11 +61,12 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
   if (!Pack.matches(loaded, changerequest)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
+  // Taken now, as `installDelivery` does, so that whoever opens the runner need not hold them.
+  const hosts = Context.make(BranchHosts, yield* BranchHosts).pipe(
+    Context.add(ChangeHosts, yield* ChangeHosts),
+  );
   const services = Effect.fnUntraced(function* (host: PublishingHost) {
     const scope = yield* Effect.scope;
-    const hosts = Context.make(BranchHosts, yield* BranchHosts).pipe(
-      Context.add(ChangeHosts, yield* ChangeHosts),
-    );
     const waiting = new Set<string>();
     /** How each request ended whose asker has not been told yet. A new runner is handed them again, and finds the same answers. */
     const ended = new Map<string, changerequest.Answer>();

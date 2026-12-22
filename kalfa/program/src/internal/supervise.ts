@@ -156,12 +156,20 @@ export const runSupervised = (
       });
 
       let first = true;
-      const life = (): Stream.Stream<Labelled, unknown, unknown> =>
+      // A life that met an outage while it booted. It boots again and is no new restart.
+      let same: Pid | undefined;
+      const life = (
+        restarted: Effect.Effect<void> = Effect.void,
+      ): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const pid = pending?.next ?? (yield* mintPid);
+            const pid = same ?? pending?.next ?? (yield* mintPid);
+            same = undefined;
             pending = undefined;
-            yield* hooks.begin(pid);
+            // The version that runs writes that this life began and why. One the host refused is no restart.
+            yield* Effect.andThen(hooks.begin(pid), restarted).pipe(
+              Effect.provideService(Writer, writer),
+            );
             watch.begin();
             let current =
               first || restore === undefined ? options : { ...options, args: yield* restore };
@@ -224,16 +232,22 @@ export const runSupervised = (
                   return takenOver(cause, pid).pipe(Stream.provideService(Writer, writer));
                 }
 
-                if (reopening || !Cause.hasDies(cause) || feed.failed() || hooks.stopping?.()) {
+                // The switch is saved, so no life of the version before it may follow.
+                if (reopening || !Cause.hasDies(cause) || feed.failed())
                   return Stream.failCause(cause);
-                }
-
                 const reason: Defect = { _tag: "defect", class: defectClass(cause) };
-
                 return Stream.unwrap(
-                  Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)).pipe(
-                    Effect.provideService(Writer, writer),
-                  ),
+                  Effect.gen(function* () {
+                    if (
+                      yield* hooks.again?.(pid, cause, watch.started > 0) ?? Effect.succeed(false)
+                    ) {
+                      same = pid;
+                      return life();
+                    }
+                    if (hooks.stopping?.()) return Stream.failCause(cause);
+                    yield* hooks.down(pid, reason);
+                    return yield* restartAfter(cause, pid, reason);
+                  }).pipe(Effect.provideService(Writer, writer)),
                 );
               }),
             );
@@ -291,7 +305,6 @@ export const runSupervised = (
                         "kalfa.program.defect": reason.class,
                       },
                     }),
-                    Effect.as(life()),
                   );
 
                 return commit(
@@ -306,7 +319,7 @@ export const runSupervised = (
                       pending && local ? local.resume(pending) : Effect.sleep(wait),
                     ),
                   ),
-                  Effect.andThen(record),
+                  Effect.as(life(record)),
                 );
               },
               onFailure: (failed) =>

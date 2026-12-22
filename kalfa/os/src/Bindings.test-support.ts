@@ -1,5 +1,5 @@
 import type { ScriptFile } from "@kalfa/fabsh";
-import type { PauseRequest } from "@kalfa/kernel";
+import type { JobRequest, PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -28,6 +28,7 @@ import {
   type Shape,
 } from "./Bindings.ts";
 import { capabilities } from "./Capabilities.test-support.ts";
+import { line } from "./Confirmation.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
 import { guardFor } from "./Execution.ts";
@@ -92,8 +93,8 @@ interface Options {
   /** The wait to provide. Absent, the runners read `BindingWait` from the caller's context. */
   readonly wait?: Duration.Duration;
   readonly recheck?: Duration.Duration;
-  /** Runs before a runner sends an action, with the target's name. */
-  readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
+  /** Runs before a runner sends an action, with the target's name and the message. */
+  readonly beforeDispatch?: (name: string, message: Schema.Json) => Effect.Effect<void>;
   /** Runs after a runner checked a sender's access to this room. */
   readonly afterVerify?: (room: string) => Effect.Effect<void>;
   /** Runs once a runner has put a message it set aside on record. */
@@ -365,7 +366,7 @@ export const world = Effect.fnUntraced(function* (
           Effect.andThen(p.scripts.setAside(to, id), options.afterAside ?? Effect.void),
         dispatch: (issuer, action) =>
           Effect.andThen(
-            options.beforeDispatch?.(action.to.name) ?? Effect.void,
+            options.beforeDispatch?.(action.to.name, action.message) ?? Effect.void,
             p.scripts.dispatch(issuer, action),
           ),
       }),
@@ -586,6 +587,12 @@ export const world = Effect.fnUntraced(function* (
     const answer = yield* control(command(ask), "exec", ask);
     if (answer._tag !== "accepted") return yield* Effect.die(new Error("refused " + action));
   });
+  /** What became of each of the guest's sends. */
+  const outcomes = Effect.map(f.run(f.p.find()), (sends) =>
+    sends.flatMap(({ outcome }) => outcome?._tag ?? []),
+  );
+  /** Stop or kill a public job, as the host's own opener. */
+  const act = (ask: JobRequest) => control(line(ask), "prompt", ask);
   /** Wait until `total` calls reached a provider. */
   const called = (total: number) =>
     Effect.gen(function* () {
@@ -628,6 +635,8 @@ export const world = Effect.fnUntraced(function* (
     handled,
     quiet,
     hold,
+    act,
+    outcomes,
     restart,
     down,
     up,

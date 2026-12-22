@@ -111,6 +111,12 @@ export class BuildHost extends Context.Service<
       commit: CommitId,
       jobs: Arr.NonEmptyReadonlyArray<JobName>,
     ) => Effect.Effect<void, HostError>;
+    /**
+     * Keeps that this build was asked for, and answers its place among every build the host heard of: a later one is higher, and a repeat answers
+     * the first place. It starts nothing: `lookup` and `list` do not know the build until its `start`. CI calls it before the request is on its
+     * own record, so nobody who acts on the host's builds can take an older one for the newest. A host whose builds only CI reads leaves it out.
+     */
+    readonly ask?: (work: Start) => Effect.Effect<number, HostError>;
     /** Read this exact seat regardless of clocks. Only a proven absence gives None. */
     readonly lookup?: (work: Start) => Effect.Effect<Option.Option<HostBuild>, HostError>;
     /** Cancels a build. */
