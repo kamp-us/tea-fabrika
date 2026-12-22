@@ -1,6 +1,6 @@
 /** The image the integration laws run in, and the `container` command they use. */
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +48,8 @@ const copied = async () => {
       "chmod",
       "chown",
       "env",
+      "find",
+      "perl",
       "setpriv",
       "sleep",
       "timeout",
@@ -63,6 +65,15 @@ const copied = async () => {
     for (const folder of ["dev", "etc", "proc", "run", "session", "sys", "tmp"])
       await mkdir(join(root, folder), { recursive: true });
     await chmod(join(root, "tmp"), 0o1777);
+    // As in Debian: names are looked up in files, and what looks in `/var/run` looks in `/run`.
+    await mkdir(join(root, "var"));
+    await symlink("/run", join(root, "var/run"));
+    await writeFile(join(root, "etc/nsswitch.conf"), "passwd: files\ngroup: files\n");
+    await writeFile(
+      join(root, "etc/passwd"),
+      "root:x:0:0:root:/root:/usr/bin/bash\nagent:x:1000:1000::/session:/usr/sbin/nologin\n",
+    );
+    await writeFile(join(root, "etc/group"), "root:x:0:\nagent:x:1000:\n");
     await exec("bash", ["-c", 'tar --create --directory "$0" . | docker import - "$1"', root, TAG]);
   } finally {
     await rm(root, { recursive: true });

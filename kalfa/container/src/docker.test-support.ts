@@ -97,7 +97,13 @@ switch (["volume", "network", "image"].includes(first) ? `${first} ${second}` : 
     same("rm", ...args.slice(1));
     break;
   case "create":
-    same("create", "--pull", "never", ...args.slice(1));
+    // Apple's tool leaves a folder in memory writable for everyone, as Linux does. Docker copies the image's mode.
+    same(
+      "create",
+      "--pull",
+      "never",
+      ...args.slice(1).map((arg, at) => (args[at] === "--tmpfs" ? `${arg}:mode=1777` : arg)),
+    );
     break;
   default:
     same(...args);

@@ -64,13 +64,19 @@ const says = (text: string) => (): Reply => ({ code: 0, out: text });
 
 const HANGS: Bad = ["hangs", () => "hang", "failed"];
 const MISSING: Bad = ["cannot start", () => "cannot start", "missing"];
-const errs = (reason: string): Bad => ["fails", () => ({ code: 1 }), reason];
+/** The command did not do its work: the tool failed, or it could not start the program. */
+const errs = (reason: string, ...codes: ReadonlyArray<number>): ReadonlyArray<Bad> =>
+  [1, 126, 127, ...codes].map((code): Bad => [
+    `ends with ${code}`,
+    () => ({ code }),
+    code === 97 ? "rules" : reason,
+  ]);
 const babbles = (reason: string): ReadonlyArray<Bad> => [
   ["babbles", says("}{ no\n"), reason],
   ["says nothing", says(""), reason],
 ];
 const LIST: ReadonlyArray<Bad> = [
-  errs("failed"),
+  ...errs("failed"),
   ...babbles("failed"),
   ["is of an unknown shape", says('[{"name":"a","labels":{}}]'), "failed"],
 ];
@@ -88,13 +94,13 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
   "list container": LIST,
   "list volume": LIST,
   "list network": LIST,
-  stop: [errs("failed")],
+  stop: [...errs("failed")],
   "inspect stopped": [
     ...INSPECT,
     ["still runs", changed(/"stopped"/, '"running"'), "failed"],
     ["is in an unknown state", changed(/"stopped"/, '"stopping"'), "failed"],
   ],
-  start: [errs("failed")],
+  start: [...errs("failed")],
   "inspect running": [
     ...INSPECT,
     ["is not running", changed(/"running"/, '"stopped"'), "failed"],
@@ -115,9 +121,9 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ],
     ["has a gateway that is no address", changed(GATEWAY, "10.1.0.1 } accept"), "failed"],
   ],
-  own: [errs("failed")],
+  own: [...errs("failed"), ["does nothing", says(""), "rights"]],
   rights: [
-    errs("rights"),
+    ...errs("failed"),
     ...babbles("rights"),
     ["is root", changed(/Uid:\t1000/, "Uid:\t0"), "rights"],
     ["can become root", changed(/(Uid:.*)1000$/m, "$10"), "rights"],
@@ -130,6 +136,15 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ]),
     ["may gain rights", changed("NoNewPrivs:\t1", "NoNewPrivs:\t0"), "rights"],
     ["can write to the root", changed("ext4 ro", "ext4 rw"), "rights"],
+    ...["/run", "/etc", "/", "/dev/vda", "/session2", "/tmp2"].map((place): Bad => [
+      `can write to ${place}`,
+      changed("writable /tmp", `writable /tmp\nwritable ${place}`),
+      "rights",
+    ]),
+    ["cannot write to its home", changed("writable /session\n", ""), "rights"],
+    ["did not look for places", changed(/writable [^]*/, ""), "rights"],
+    ["broke off looking", changed("looked 1\n", ""), "rights"],
+    ["did not start looking", changed(/writable [^]*/, "looked 127\n"), "rights"],
     ...["virtiofs", "9p", "fuse", "fuse.sshfs"].map((kind): Bad => [
       `sees a ${kind} folder`,
       says(`${RIGHTS}share /mnt ${kind} rw 0 0\n`),
@@ -137,18 +152,37 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ]),
   ],
   reach: [
-    errs("unproven"),
+    ...errs("failed"),
     ...babbles("unproven"),
     ["finds a dead port", says(`${GATEWAY} connect: Connection refused\n`), "unproven"],
     ["finds no way", says(`${GATEWAY} connect: No route to host\n`), "unproven"],
     ["meets another listener", says(`${GATEWAY} SSH-2.0\n`), "unproven"],
     ["times out", says(`${GATEWAY} \n`), "unproven"],
     ["finds only another address", changed(/^.*\n/, ""), "unproven"],
+    [
+      "gets through, but no visitor was counted",
+      (usual, { visit }) => {
+        const answer = usual();
+        visit(-2);
+        return answer;
+      },
+      "unproven",
+    ],
   ],
-  load: [errs("rules"), ["loads nothing", says(""), "reachable"]],
-  unload: [["removes the rules", says(""), "rights"]],
+  load: [...errs("rules"), ["loads nothing", says(""), "reachable"]],
+  unload: [
+    // With 97 our own start says that the rules are gone.
+    ...errs("failed", 97),
+    ...babbles("failed"),
+    ["removes the rules", says("ended 0\n"), "rights"],
+    ["ends well with an error", says("Error: Operation not permitted\nended 0\n"), "rights"],
+    ["fails for another reason", says("Error: No such file or directory\nended 1\n"), "failed"],
+    ["cannot start nft", says("nft: Operation not permitted\nended 126\n"), "failed"],
+    ["does not find nft", says("nft: No such file or directory\nended 127\n"), "failed"],
+    ["does not say how nft ended", says("Error: Operation not permitted\n"), "failed"],
+  ],
   refused: [
-    errs("reachable"),
+    ...errs("failed", 97),
     ...babbles("reachable"),
     ...[GATEWAY, PUBLIC, "2001:db8::1", "2600::7"].flatMap((address): ReadonlyArray<Bad> => {
       const line = new RegExp(`^${address.replaceAll(".", "\\.")} .*$`, "m");
@@ -177,7 +211,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ],
   ],
   count: [
-    errs("rules"),
+    ...errs("failed"),
     ...babbles("rules"),
     ["counted nothing", changed(/packets \d+/, "packets 0"), "rules"],
     ["counted too few", changed(/packets \d+/, "packets 1"), "rules"],
@@ -211,6 +245,24 @@ it.effect.each(CASES)("C1 no guest when $name", ({ step, bad: [, reply, reason] 
     w.breakAt(undefined);
     yield* containers.open(s).pipe(Effect.timeout("1 hour"), inTime);
   }).pipe(Effect.scoped),
+);
+
+it.effect("C1 a guest starts nothing once its scope has closed, though its container runs on", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    w.breakAt((step) => (step === "stop" && w.steps().includes("count") ? { code: 1 } : undefined));
+    const guest = yield* Effect.scoped(containers.open(s));
+    expect(w.things.container.get(s.name)?.running).toBe(true);
+    w.calls.length = 0;
+    const read = guest.read(["cat"], { bytes: 9, time: Duration.seconds(1) });
+    expect((yield* Effect.flip(read)).reason).toBe("failed");
+    const spawned = yield* Effect.flip(guest.spawner.exitCode(ChildProcess.make("cat")));
+    expect(spawned).toMatchObject({ reason: { _tag: "BadArgument" } });
+    expect(w.calls).toEqual([]);
+  }),
 );
 
 it.effect.each([
@@ -455,6 +507,91 @@ it.effect("C5 an old setup gets a new container on the same volume", () =>
   }),
 );
 
+it.effect("C5 a crash after any step of making loses nothing, and the next open recovers", () =>
+  Effect.gen(function* () {
+    type There = ReadonlyArray<(typeof KINDS)[number]>;
+    /** What is missing or old, and the changes that put it right. */
+    const cases: ReadonlyArray<
+      readonly [gone: There, larger: boolean, steps: ReadonlyArray<Step>]
+    > = [
+      [KINDS, false, ["create network", "create volume", "create container"]],
+      [["container"], false, ["create container"]],
+      [["network"], false, ["delete container", "create network", "create container"]],
+      [["network", "container"], false, ["create network", "create container"]],
+      [[], true, ["delete container", "create container"]],
+      [["network"], true, ["delete container", "create network", "create container"]],
+    ];
+    for (const [gone, larger, steps] of cases)
+      for (const last of [undefined, ...steps]) {
+        const w = world();
+        const old = spec();
+        const s = larger ? { ...old, memory: "3G" } : old;
+        yield* (yield* w.make()).make(old);
+        for (const kind of gone) w.things[kind].delete(s.name);
+        const volume = w.things.volume.get(s.name)?.id;
+        w.calls.length = 0;
+        // The change is made, and nobody is left to hear of it.
+        w.breakAt((step, usual) => {
+          if (step !== last) return undefined;
+          usual();
+          return "hang";
+        });
+        const start = Effect.gen(function* () {
+          // Another process, with nothing in memory.
+          const containers = yield* w.make();
+          if (volume === undefined) yield* containers.make(s);
+          yield* containers.open(s);
+        }).pipe(Effect.scoped);
+        const first = yield* Effect.exit(inTime(start));
+        const changes = w.steps().filter((step) => /^(create|delete)/.test(step));
+        const told = `without ${gone.join(", ")}, larger ${larger}, crash after ${last}`;
+        expect(changes, told).toEqual(steps.slice(0, last ? steps.indexOf(last) + 1 : undefined));
+        expect(first._tag, told).toBe(last ? "Failure" : "Success");
+        w.breakAt(undefined);
+        expect((yield* Effect.exit(start))._tag, told).toBe("Success");
+        if (volume !== undefined) expect(w.things.volume.get(s.name)?.id, told).toBe(volume);
+      }
+  }),
+);
+
+it.effect("C5 without its image nothing old is removed, and the next open recovers", () =>
+  Effect.gen(function* () {
+    for (const lost of [true, false]) {
+      const w = world();
+      const old = spec();
+      const s = lost ? old : { ...old, memory: "3G" };
+      const containers = yield* w.make();
+      yield* containers.make(old);
+      if (lost) w.things.network.delete(s.name);
+      const before = KINDS.map((kind) => w.things[kind].get(s.name)?.id);
+      w.breakAt((step) => (step === "image" ? { code: 1 } : undefined));
+      expect((yield* refusal(containers.open(s))).reason).toBe("image");
+      expect(KINDS.map((kind) => w.things[kind].get(s.name)?.id)).toEqual(before);
+      w.breakAt(undefined);
+      yield* Effect.scoped(containers.open(s));
+      expect(w.things.volume.get(s.name)?.id).toBe(before[1]);
+    }
+  }),
+);
+
+it.effect(
+  "C5 a container that cannot start, as on a network that was made anew, is made again",
+  () =>
+    Effect.gen(function* () {
+      const w = world();
+      const s = spec();
+      const containers = yield* w.make();
+      yield* containers.make(s);
+      const before = KINDS.map((kind) => w.things[kind].get(s.name)!.id);
+      // Whoever did it gave the new network our labels.
+      w.things.network.set(s.name, { ...w.things.network.get(s.name)!, id: 1000 });
+      yield* Effect.scoped(containers.open(s));
+      const after = KINDS.map((kind) => w.things[kind].get(s.name)!.id);
+      expect(after[0]).not.toBe(before[0]);
+      expect(after.slice(1)).toEqual([before[1], 1000]);
+    }),
+);
+
 it.effect("C5 no container is made from an image that is gone or has another digest", () =>
   Effect.gen(function* () {
     const s = spec();
@@ -556,8 +693,7 @@ it.effect.prop(
             }
             if (before === "--volume") return expect(arg).toBe(`${s.name}:/session`);
             if (arg.startsWith("-")) return expect(FLAGS).toContain(arg);
-            if (arg.startsWith("/"))
-              return expect(["/tmp", "/run", "/usr/bin/sleep"]).toContain(arg);
+            if (arg.startsWith("/")) return expect(["/tmp", "/usr/bin/sleep"]).toContain(arg);
           });
           expect(args.join(" ")).not.toContain(SECRET);
         }

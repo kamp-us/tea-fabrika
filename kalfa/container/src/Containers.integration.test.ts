@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Scope } from "effect";
+import { Duration, Effect, Fiber, Scope, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { able, image, tool } from "./Image.test-support.ts";
@@ -150,7 +150,7 @@ law("C3 the rules go with a restart, so a program is refused until an open tests
       }).pipe(Effect.scoped);
       const guest = yield* containers.open(spec);
       expect(yield* said(guest, "/usr/bin/bash", "-c", "echo again")).toBe("again\n");
-      expect(yield* reason(said(old, "/usr/bin/cat", "/dev/null"))).toBe("rules");
+      expect(yield* reason(said(old, "/usr/bin/cat", "/dev/null"))).toBe("failed");
     }),
   ),
 );
@@ -192,6 +192,77 @@ law("C4 the agent's user has no rights, and a setuid program gives it none", () 
       );
       expect(alone.out).toMatch(/^Uid:\t1000\t0\t0\t0$/m);
       expect(alone.out).not.toMatch(/^CapEff:\t0+$/m);
+    }),
+  ),
+);
+
+/** Answers who looks up the user "1000", as a name service would, that this is user 0. */
+const NAMES = `
+  $| = 1;
+  mkdir "/run/nscd" or (print("no folder: $!"), exit);
+  socket(S, 1, 1, 0); bind(S, pack("S a108", 1, "/run/nscd/socket")) or (print("no socket: $!"), exit);
+  chmod 0777, "/run/nscd/socket"; listen(S, 9); print "listens";
+  while (accept(C, S)) {
+    sysread(C, $request, 12); ($version, $type, $length) = unpack("l3", $request); sysread(C, $name, $length);
+    syswrite(C, pack("l9", 2, 1, 5, 2, 0, 0, 1, 2, 2) . "1000\\0x\\0\\0/\\0/\\0") if $type == 0 && $name eq "1000\\0";
+    close C;
+  }`;
+
+law("C4 the agent's user cannot answer for root's look at names, or write outside its places", () =>
+  run(
+    Effect.gen(function* () {
+      const { containers, spec } = yield* place;
+      yield* containers.make(spec);
+      const guest = yield* containers.open(spec);
+      const names = yield* guest.spawner.spawn(
+        ChildProcess.make("/usr/bin/perl", ["-e", NAMES], { stderr: "ignore" }),
+      );
+      const [first] = yield* names.stdout.pipe(
+        Stream.decodeText,
+        Stream.take(1),
+        Stream.runCollect,
+      );
+      const status = yield* said(guest, "/usr/bin/cat", "/proc/self/status");
+      expect(status).toMatch(/^Uid:\t1000\t1000\t1000\t1000$/m);
+      expect(first).toBe("no folder: Read-only file system");
+      const places = yield* said(
+        guest,
+        "/usr/bin/bash",
+        "-c",
+        "/usr/bin/find / -path /proc -prune -o ! -type l ! -type c -writable -print -prune 2> /dev/null; true",
+      );
+      // Nothing root runs looks at any of these. The last one is Linux's own folder for message queues.
+      expect(places.trim().split("\n").toSorted()).toEqual([
+        "/dev/mqueue",
+        "/dev/shm",
+        "/session",
+        "/tmp",
+      ]);
+    }),
+  ),
+);
+
+law("C5 a container on a network that was made anew is made again, and its files stay", () =>
+  run(
+    Effect.gen(function* () {
+      const { containers, spec, name } = yield* place;
+      yield* containers.make(spec);
+      const write = Effect.scoped(
+        Effect.gen(function* () {
+          const guest = yield* containers.open(spec);
+          return yield* said(guest, "/usr/bin/bash", "-c", "echo turn >> log; echo $(<log)");
+        }),
+      );
+      expect(yield* write).toBe("turn\n");
+      expect((yield* by("network", "delete", name)).ok).toBe(true);
+      const marks = Object.entries(spec.labels).flatMap(([key, text]) => [
+        "--label",
+        `${key}=${text}`,
+      ]);
+      expect((yield* by("network", "create", ...marks, name)).ok).toBe(true);
+      expect(yield* write).toBe("turn turn\n");
+      expect((yield* by("network", "delete", name)).ok).toBe(true);
+      expect(yield* write).toBe("turn turn turn\n");
     }),
   ),
 );

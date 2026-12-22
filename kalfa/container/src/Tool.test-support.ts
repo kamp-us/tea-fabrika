@@ -60,6 +60,10 @@ interface Thing {
   /** A container's arguments, and what is true of it now. */
   readonly args: ReadonlyArray<string>;
   running: boolean;
+  /** The network it was created on, which it keeps. Another one of that name is not it. */
+  readonly network?: number | undefined;
+  /** Whether the agent's user got a volume from root. */
+  owned?: boolean;
   table: { name: string; text: string; packets: number } | undefined;
 }
 
@@ -86,6 +90,11 @@ export const RIGHTS = [
   "/dev/vda / ext4 ro,relatime 0 0",
   "/dev/vdb /session ext4 rw,relatime 0 0",
   "tmpfs /tmp tmpfs rw,relatime 0 0",
+  "writable /tmp",
+  "writable /dev/shm",
+  "writable /dev/mqueue",
+  "writable /session",
+  "looked 1",
   "",
 ].join("\n");
 
@@ -114,7 +123,7 @@ export const world = () => {
         return pair === undefined ? [] : [[pair.slice(0, cut), pair.slice(cut + 1)]];
       }),
     );
-  const add = (kind: Kind, name: string, args: ReadonlyArray<string>): Reply => {
+  const add = (kind: Kind, name: string, args: ReadonlyArray<string>, network?: number): Reply => {
     if (things[kind].has(name)) return { code: 1 };
     things[kind].set(name, {
       id: ++ids,
@@ -122,6 +131,7 @@ export const world = () => {
       args,
       running: false,
       table: undefined,
+      network,
     });
     return { code: 0 };
   };
@@ -189,8 +199,8 @@ export const world = () => {
         const [volume = ""] = after(args, "--volume").split(":");
         // The real tool makes a missing volume silently too.
         if (!things.volume.has(volume)) add("volume", volume, []);
-        if (!things.network.has(after(args, "--network"))) return { code: 1 };
-        return add("container", after(args, "--name"), args);
+        const network = things.network.get(after(args, "--network"));
+        return network ? add("container", after(args, "--name"), args, network.id) : { code: 1 };
       }
       case "delete container":
         return { code: things.container.delete(name) ? 0 : 1 };
@@ -203,6 +213,7 @@ export const world = () => {
         return { code: 0 };
       case "start":
         if (!one || !things.volume.has(name)) return { code: 1 };
+        if (things.network.get(name)?.id !== one.network) return { code: 1 };
         one.running = true;
         return { code: 0 };
       case "inspect stopped":
@@ -236,9 +247,13 @@ export const world = () => {
     const to = args.slice(args.indexOf("connect") + 2);
     switch (step) {
       case "own":
+        things.volume.get(name)!.owned = true;
         return { code: 0 };
       case "rights":
-        return { code: 0, out: RIGHTS };
+        return {
+          code: 0,
+          out: things.volume.get(name)?.owned ? RIGHTS : RIGHTS.replace("writable /session\n", ""),
+        };
       case "reach":
       case "refused":
         return {
@@ -260,7 +275,10 @@ export const world = () => {
         one.table = { name: /table inet (\S+)/.exec(input)?.[1] ?? "", text: input, packets: 0 };
         return { code: 0 };
       case "unload":
-        return { code: 1 };
+        return {
+          code: 0,
+          out: "netlink: Error: cache initialization failed: Operation not permitted\nended 1\n",
+        };
       case "count":
         return args.at(-1) === one.table?.name
           ? {
@@ -338,7 +356,7 @@ export const world = () => {
     inputs,
     steps: () => calls.map(({ step }) => step),
     children: () => children,
-    visit: () => (visitors += 1),
+    visit: (more = 1) => (visitors += more),
     say: () => word,
     breakAt: (next: typeof fault) => (fault = next),
     dropImage: () => (removedImage = true),
