@@ -3,7 +3,7 @@ import { RepositoryPath } from "@kalfa/codehost";
 import { Setting, SettingGroup } from "@kalfa/config";
 import { CommitId } from "@kalfa/git/CommitId";
 import { RoomId } from "@kalfa/kernel";
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
 import { BranchSettings, type Row } from "./BranchSettings.ts";
@@ -132,7 +132,7 @@ function faultOf({ rooms, roles, relationships, repository }: typeof Rows.Type):
   return at < 0 ? undefined : { path: ["relationships", at], message: right };
 }
 
-/** The rows of this text alone: no other file, flag or variable is read. */
+/** The rows of this text alone. No other file is read, and a variable that names them stops the read. */
 const rowsWith = (text: string, rows: typeof Rows) => {
   const group = SettingGroup.make(
     "kalfa",
@@ -150,7 +150,6 @@ const rowsWith = (text: string, rows: typeof Rows) => {
             readFileString: (path) => Effect.succeed(path.startsWith("/.kalfa/") ? text : ""),
           }),
           Path.layer,
-          ConfigProvider.layer(ConfigProvider.fromUnknown({})),
         ]),
       ),
     ),

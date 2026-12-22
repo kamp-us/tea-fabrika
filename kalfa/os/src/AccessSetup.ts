@@ -43,7 +43,7 @@ type List = (typeof lists)[number];
 /** Who may do one thing in a room: everyone in the project, or these names. */
 type People = "everyone" | readonly string[];
 /** One room as it was saved. */
-export interface RoomAccess extends Readonly<Record<List, People>> {
+interface RoomAccess extends Readonly<Record<List, People>> {
   readonly path: string;
 }
 /** An agent that a list names without its person, so it can do nothing there. */

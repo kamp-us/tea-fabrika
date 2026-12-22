@@ -42,7 +42,7 @@ export const World = Schema.Struct({
 });
 export const worlds = Arbitrary.schema(World);
 
-export interface Room {
+interface Room {
   readonly id: string;
   readonly name: string;
   /** The index of the room above it, or none for `/public`. */
