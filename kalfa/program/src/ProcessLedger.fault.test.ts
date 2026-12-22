@@ -1,4 +1,4 @@
-// DE1 to DE20: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
+// DE1 to DE21: whose fault a death is. The program's own fault ends it, on record. The host's own trouble saves no end, and the step runs again at
 // the next open. They run on `@kalfa/ledger/memory`.
 import { expect, it } from "@effect/vitest";
 import {
@@ -974,6 +974,46 @@ for (const how of ["input", "size", "init"] as const)
             );
           }),
         );
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// DE21. Plants: save the end of every flow; or of none.
+for (const name of ["rooms/a", "flow"])
+  it.effect.prop(
+    `DE21 property: ${name === "flow" ? "a flow the host does not hold is saved no end" : "a flow the host holds saves its end"} when each of its deaths was the host's trouble`,
+    { ...draw, restarts: between(0, 2) },
+    ({ restarts }) =>
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+        const flow = Process.Name.make(name);
+        let died = 0;
+        const program = Program.make("flow").pipe(
+          Program.inputs(Schema.Int, () =>
+            Effect.suspend(() => {
+              died += 1;
+              return ProcessLedger.hostWork(Effect.die(new TypeError("boom")));
+            }),
+          ),
+          Program.supervise({ restart: policyOf(restarts) }),
+        );
+        yield* on(
+          ledger,
+          Effect.gen(function* () {
+            const p = yield* ProcessLedger.recover({
+              place,
+              programs: [program],
+              holdOnExhaustion: ProcessLedger.isShared,
+            });
+            yield* p.startChild({ name: flow, program, role: "flow" }, { id: "start" });
+            yield* Effect.exit(p.send(flow, 1, { id: "go" }));
+            yield* settle(1_000);
+          }),
+        );
+        expect(died).toBe(restarts + 1);
+        const found = yield* kinds(ledger, flow);
+        expect(found.includes("ended")).toBe(name !== "flow");
+        expect(found).not.toContain("released");
       }).pipe(Effect.scoped),
     depth,
   );

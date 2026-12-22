@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Exit, Schedule, Scope } from "effect";
+import { Context, Effect, Exit, Schedule, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { guardFor } from "./Execution.ts";
@@ -20,12 +20,13 @@ type Fields = { readonly [key: string]: string };
 const build = (n: number) => "sha256-" + n;
 
 const faults = ["its own", "the host's"] as const;
+const big = State.make("big", { schema: Schema.String, defaultValue: () => "" });
 
 /** A room whose flow dies on one line for as long as it is told to, with a job of an earlier line at work in the same room. */
 const world = Effect.fnUntraced(function* (
   draw: Draw,
   loses = false,
-  whose: (typeof faults)[number] = "its own",
+  whose: (typeof faults)[number] | "its state's" = "its own",
 ) {
   const outer = yield* Effect.scope;
   const state = { broken: true, trips: 0, loses, lost: 0 };
@@ -37,6 +38,8 @@ const world = Effect.fnUntraced(function* (
           if (Input.guards.start(input) && input.alias === "trip") {
             state.trips++;
             const death = Effect.die("receiver failed");
+            if (state.broken && whose === "its state's")
+              return yield* big.set("x".repeat(3_000_000));
             if (state.broken)
               return yield* whose === "its own" ? death : ProcessLedger.hostWork(death);
           }
@@ -178,6 +181,40 @@ for (const whose of faults)
       }).pipe(Effect.scoped),
     depth,
   );
+
+// Plants: end the flow, or give it a restart, before it is ready; or keep the open waiting for it.
+it.effect.prop(
+  "M13 a flow whose state is too large to save keeps its room's jobs over an open, and goes on at one where it fits",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, false, "its state's");
+      const [job] = (yield* read(f.ledger, "os/lives")).flatMap(({ body }) => {
+        const { name } = (body as { readonly job: { readonly name: string } }).job;
+        return name.startsWith("steps/") ? [Process.Name.make(name)] : [];
+      });
+      const jobs = Effect.map(read(f.ledger, ProcessLedger.streamOf(job!)), (all) =>
+        all.map(({ type }) => type),
+      );
+      yield* f.host.close;
+      for (const trips of [3, 4]) {
+        const host = yield* f.open(build(0));
+        yield* TestClock.adjust("1 hour");
+        yield* quiet;
+        expect(f.state.trips).toBe(trips);
+        expect((yield* f.facts).at(-1)?.type).toBe("ended");
+        expect(yield* jobs).not.toContain("closing");
+        yield* host.close;
+      }
+      f.state.broken = false;
+      const host = yield* f.open(build(0));
+      yield* f.reaches("started", 2);
+      status(yield* (yield* host.prompt()).line(f.line(draw.id, "later")), "accepted");
+      yield* decisions(f.ledger, 3);
+      expect(yield* jobs).not.toContain("closing");
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 // Plants: count an approval for the build that saved it alone; give a build that comes back no lives.
 it.effect.prop(

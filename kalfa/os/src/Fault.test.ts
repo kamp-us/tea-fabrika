@@ -1,4 +1,4 @@
-// OF1 to OF4: trouble of the host that a program's step meets is never the program's end.
+// OF1 to OF4: trouble of the host that a program's step meets is never the end of a job. A room's flow saves an end, and its host brings it back.
 import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -109,7 +109,7 @@ for (const reason of ["unavailable", "denied", "unauthenticated", "invalid"] as 
     depth,
   );
 
-// OF3. Plants: save the flow no end, as for any other program, and nothing brings it back; or give it no life of its host.
+// OF3. Plant: give the flow no life of its host, and nothing brings it back.
 for (const where of ["chooses the program", "records the start"] as const)
   it.effect.prop(
     `OF3 trouble of the host while a room's flow ${where} holds it for another life, and the start goes on once it is gone, in the same open`,

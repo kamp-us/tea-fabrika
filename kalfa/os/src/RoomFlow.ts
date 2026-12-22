@@ -466,7 +466,6 @@ export function roomHost<P extends readonly Program.Any[]>(
   ) {
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
     if (!startup) yield* installed.load(ledger);
-    const chosen = steps(scripts);
     const guarded = (writer: Ledger["Service"]) =>
       protectedLedger(writer, options.mentions, options.computer, installed, root);
     const own = guarded(ledger);
@@ -509,19 +508,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         holdOnExhaustion: ProcessLedger.isShared,
       },
     ).pipe(
-      Effect.provideService(FlowSteps, (...asked) =>
-        chosen(...asked).pipe(
-          Effect.map(
-            (found) =>
-              found && {
-                ...found,
-                record: (result: typeof Outcome.Type) =>
-                  ProcessLedger.hostWork(found.record(result)),
-              },
-          ),
-          ProcessLedger.hostWork,
-        ),
-      ),
+      Effect.provideService(FlowSteps, steps(scripts)),
       Effect.provideService(
         KnownPrograms,
         (program, version) => installed.candidates(program, version)[0]?.declaration,

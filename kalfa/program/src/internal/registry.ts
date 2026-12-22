@@ -749,6 +749,11 @@ export const makeRegistry = (
         const { next, spent } = saved?.registration ?? {};
         const owed = local?.remaining?.pending ?? next;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
+        // A flow held here gets its next life from its host, and that starts at its saved end.
+        const revived =
+          registration.role === "flow" && keepOnExhaustion(registration, holdOnExhaustion);
+        // Before it is ready in a new open there is no end to start from. It stays as it is saved, with its jobs, for the next open.
+        const kept = () => revived && saved !== undefined && !ready;
         let broke: Cause.Cause<unknown> | undefined;
         // Its restarts ran out, and that is saved as its end.
         let ownEnd = false;
@@ -787,9 +792,6 @@ export const makeRegistry = (
           },
           // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
           spared: (cause) => {
-            // A flow held here gets its next life from its host, and that starts at its saved end.
-            const revived =
-              registration.role === "flow" && keepOnExhaustion(registration, holdOnExhaustion);
             const spared = exclusive && !revived && !isOwnFault(saves, broke, cause);
             broke = undefined;
             return spared;
@@ -840,6 +842,7 @@ export const makeRegistry = (
           stopping: (cause) =>
             detaching ||
             entry.closed ||
+            kept() ||
             (saved !== undefined && !ready && !isOwnFault(saves, broke, cause)),
           resume: exclusive
             ? (revision) => {
@@ -1005,13 +1008,17 @@ export const makeRegistry = (
                   Exit.isFailure(exit) &&
                   ((saved !== undefined && !ready) || Cause.hasDies(exit.cause)) &&
                   // Another host may have opened the journal since: what runs there is not ended here.
-                  ((!ownEnd && !isOwnFault(saves, broke, exit.cause)) ||
+                  (kept() ||
+                    (!ownEnd && !isOwnFault(saves, broke, exit.cause)) ||
                     (opened !== undefined && !(yield* isNewest(opened))))))
             ) {
               entry.closed = true;
               yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
+              // The open goes on beside a flow that is at fault itself.
+              if (kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause))
+                yield* Deferred.succeed(saved!.parked, undefined);
               yield* Deferred.failCause(answer, failure);
               yield* Deferred.failCause(entry.ended, failure);
               if (!detaching)
