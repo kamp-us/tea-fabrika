@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Queue, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import { open, key, type, enter, escape, clear, strip } from "./terminal.test-support.ts";
 
@@ -135,13 +136,16 @@ it.effect.prop(
       }
       expect(strip(lines[2]!)).toContain("+1 more");
       expect(waiting).not.toContain("private-script");
+      yield* TestClock.adjust(n * 60000);
       items = [...ordered].reverse();
       yield* Queue.offer(change, undefined);
+      yield* t.until("waiting " + n + "m");
       for (const q of ordered) {
         yield* t.send(forward);
         const frame = yield* t.until(q.text);
         expect(strip(frame)).toContain("<tab> @" + q.agent);
-        expect(frame.match(/\x1b\[38;/gu)).toHaveLength(1);
+        expect(strip(frame)).toContain("waiting " + n + "m");
+        expect(frame.split("\x1b[38;")).toHaveLength(2);
       }
       yield* t.send(forward);
       expect(yield* t.until("> ")).not.toContain("private-script");
