@@ -31,7 +31,7 @@ Read the whole diff from the merge base with the target branch and every commit 
   guarded by at least three laws or all if fewer. Separately remove a guard where present. Flag any missed break.
 - **Setup.** Where a test supplies setup, connects components or performs recovery, name the production caller that
   does it for a person, or the ticket that will. For a published package, a documented call by whoever installs it
-  counts. With none, apply
+  counts, unless the ticket or its parent needs our own product to make that call. With none, apply
   [missing work](../../../.kalfa/issue-tracker.md#handoffs): it blocks this change if its ticket promised the step.
   Otherwise report it for the lead to give an owner.
 - **Standards.** Check [package ownership](../../../.kalfa/decisions/2563-each-package-owns-its-own-parts.md),
