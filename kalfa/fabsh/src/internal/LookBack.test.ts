@@ -302,6 +302,7 @@ it.prop(
     const shown = visible(bytes, columns, rows);
     // The controls stay put, whatever the post needs.
     expect(shown).toContain("!");
+    expect(bytes.startsWith(lead.join("\r\n"))).toBe(true);
     expect(shown).toContain(post!.chars[0]);
     expect(shown).not.toContain(post!.chars.at(-1));
     look.painted(clear + bytes);
