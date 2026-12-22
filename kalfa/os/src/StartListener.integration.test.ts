@@ -2,8 +2,10 @@ import { createRequire } from "node:module";
 
 import { layer } from "@effect/vitest";
 
+import type { built as Pack, catchesUp as Law } from "./StartListener.test-support.ts";
+
 // A built pack loads `@kalfa/program` as Node does. The host must share that one copy, so it is loaded by Node too, not by Vite.
-const { built, catchesUp }: typeof import("./StartListener.test-support.ts") = createRequire(
+const { built, catchesUp }: { built: typeof Pack; catchesUp: typeof Law } = createRequire(
   import.meta.url,
 )("./StartListener.test-support.ts");
 

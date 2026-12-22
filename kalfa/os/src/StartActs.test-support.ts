@@ -18,7 +18,6 @@ import { stamped } from "./Writers.ts";
 type Host = StartupHost["Service"];
 type Id = typeof Process.Id.Type;
 export type Job = { readonly name: typeof Process.Name.Type; readonly id: Id };
-export type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
 
 /** One member, who sends on a ledger that stamps only them. */
 export const member = Effect.fnUntraced(function* (

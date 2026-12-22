@@ -29,7 +29,7 @@ const Asked = Schema.Struct({
 });
 
 /** The repo's own pack, built from its files. */
-export class Built extends Context.Service<Built, Effect.Success<ReturnType<typeof buildPack>>>()(
+class Built extends Context.Service<Built, Effect.Success<ReturnType<typeof buildPack>>>()(
   "test/Built",
 ) {}
 export const built = Layer.effect(
