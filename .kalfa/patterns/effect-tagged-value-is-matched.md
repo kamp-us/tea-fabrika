@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ and our tooling"
+where: "Tagged values in Kalfa and repo tooling"
 when: "Branching on a value's `_tag`, a tea Msg's included: an `if`, a ternary, a `switch`, or a tea machine's `update` handler"
 ---
 
 # A tagged value is matched by its union, never compared by hand
+
+[Transport uses its target union's matcher to distinguish a tag from a connection](../../kalfa/transport/src/cloudflare/Gateway.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart TD
@@ -75,10 +77,10 @@ since tea 0.28.0 it is keyed by `_tag` (`pnpm-workspace.yaml:43`), and tea's own
 
 ## Points 1 and 3 in one handler
 
-A sketch, not on main, and not type-checked against today's `Merger.ts`. It is the merge
-machine's `update_ok` Msg (`fabrika/programs/pipeline/src/Merger.ts:291` today, inside one `reduce`
+A sketch, not on main, and written against the retired `Merger.ts`. It is the old merge
+machine's `update_ok` Msg (`fabrika/programs/pipeline/src/Merger.ts:291`, inside one `reduce`
 that compares by hand), rewritten as its own entry in the `update` table, so the Msg needs no
-check. `check(...)` and the comments stand for today's `ask(...)` calls.
+check. `check(...)` and the comments stand for the original `ask(...)` calls.
 
 ```ts
     update_ok: (s, m) =>
@@ -96,12 +98,11 @@ check. `check(...)` and the comments stand for today's `ask(...)` calls.
 
 ## Where it applies
 
-`fabrika/`, and our tooling under `.agents/`, `kalfa/` and `.github/ci/`, tests included. It
+Kalfa, its callers and our tooling, including tests. It
 covers every branch on a `_tag`, a tea Msg's included, and a tea machine's `update` handler like
-any other code. It stops at a value of unknown type (point 4), and at today's app.
+any other code. It stops at a value of unknown type (point 4).
 
-**Not yet.** Most of the tree still compares by hand, and nothing blocks it until a folder's
-cleanup lands:
+**Retired examples of comparisons by hand:**
 
 - `fabrika/packages/libfabrika/src/runtime/BrainLife.ts:41`: `s._tag === "braked" || s._tag === "stopped"`,
   which is `BrainState.isAnyOf(["braked", "stopped"])`.

@@ -8,6 +8,7 @@ import { door, readersOf } from "./Access.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
+import { oversize } from "./MessageSize.ts";
 import type { Content } from "./PostContent.ts";
 import {
   bodyOf,
@@ -21,9 +22,11 @@ import {
   valid,
 } from "./PostLedger.ts";
 import { access, proof, reader, type Read } from "./Read.ts";
+import { exportRoom as history } from "./RoomExport.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { roomClient, roomPage } from "./RoomPages.ts";
 import {
+  type ExportChoice,
   fingerprint,
   type Owner,
   type PostAttempt,
@@ -32,7 +35,7 @@ import {
   RoomOperation,
   type RoomOutcome,
 } from "./RoutingLedger.ts";
-import { authenticate, current, failure, keyOf, type SendFailed } from "./Send.ts";
+import { authenticate, current, failure, keyOf, type SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
 
@@ -70,6 +73,7 @@ export function projectPosts(
   content: Content,
   options: Fabsh = {},
   rooms?: Rooms,
+  limit?: number,
 ) {
   const { project, root: owner } = origin;
   const computer = { project, place };
@@ -216,6 +220,8 @@ export function projectPosts(
           return decision;
         };
         if (op._tag === "settle") return finish({ _tag: "notPosted" });
+        const large = oversize(op.words, limit);
+        if (large !== undefined) return yield* Result.fail(tooLarge(large));
         yield* verify(tx, request.read);
         for (const m of request.mentions) {
           if (m.target._tag === "found") scopeOf(tx, project, m.target, saved.position);
@@ -243,6 +249,14 @@ export function projectPosts(
       RoomOperation,
       strict,
     )(value).pipe(Effect.mapError((c) => failure("invalid", c)));
+    if (RoomOperation.guards.exportRoom(op)) {
+      const file = yield* history(
+        { check, verify, origin, senders, content, place, rooms },
+        op.read,
+        op.choice,
+      );
+      return { _tag: "exported", attempt: op.attempt, file };
+    }
     if (op._tag === "openRoom") {
       yield* check(() => Result.void);
       const { read } = yield* tree.open(op.path).pipe(Effect.mapError(treeError));
@@ -367,7 +381,11 @@ export function projectPosts(
       }),
     );
   });
-  return { exchange, decide, client: postClient(ledger, origin, senders, exchange) };
+  return {
+    exchange,
+    decide,
+    client: postClient(ledger, origin, senders, exchange, undefined, limit),
+  };
 }
 
 type Dispatch<R> = (op: RoomOperation) => Effect.Effect<RoomOutcome, SendFailed, R>;
@@ -377,6 +395,7 @@ export function postClient<R>(
   senders: Chain,
   exchange: Dispatch<R>,
   writer?: Effect.Effect<Ledger["Service"]>,
+  limit?: number,
 ) {
   const issuer = issuerOf(origin);
   const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
@@ -442,6 +461,8 @@ export function postClient<R>(
       return yield* attempt({ _tag: "settle", request });
     }
     if (words === undefined) return yield* failure("invalid");
+    const large = oversize(words, limit);
+    if (large !== undefined) return yield* tooLarge(large);
     const names = mentions(words);
     const content = fingerprint([send, words]);
     const result = yield* exchange({ _tag: "preparePost", send, read, names, content });
@@ -502,6 +523,18 @@ export function postClient<R>(
     const result = yield* exchange({ _tag: "removePost", room, send });
     if (result._tag !== "removed") return yield* unavailable();
   });
+  const exportRoom = Effect.fnUntraced(function* (read: Read, choice: typeof ExportChoice.Type) {
+    const attempt = crypto.randomUUID();
+    const result = yield* exchange({ _tag: "exportRoom", read, choice, attempt });
+    if (
+      !("file" in result) ||
+      result.attempt !== attempt ||
+      result.file.room !== read.room ||
+      result.file.format !== choice.format
+    )
+      return yield* unavailable();
+    return result.file;
+  });
   return {
     issuer,
     open,
@@ -510,6 +543,7 @@ export function postClient<R>(
     lookup,
     remove,
     sync,
+    exportRoom,
     ...roomClient(issuer, senders, exchange, load),
   };
 }

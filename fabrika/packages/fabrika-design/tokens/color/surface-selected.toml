@@ -1,9 +1,0 @@
-type = "background"
-tier = "global"
-owner = "design"
-description = "a selected row"
-on = ["surface", "surface-raised"]
-
-[colors]
-dark = "slate.a5"
-light = "slate.a5"

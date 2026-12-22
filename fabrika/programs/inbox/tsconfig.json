@@ -1,4 +1,0 @@
-{
-  "extends": "@kalfa/quality/tsconfig",
-  "include": ["src", "vitest.config.ts"]
-}

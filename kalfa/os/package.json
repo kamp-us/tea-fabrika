@@ -21,7 +21,9 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./bindings": "./src/Bindings.ts",
     "./build": "./src/build-api.ts",
+    "./inspect": "./src/Inspect.ts",
     "./startup": "./src/startup.ts",
     "./node": "./src/node.ts",
     "./version": "./src/version.ts",
@@ -36,9 +38,17 @@
         "types": "./src/index.ts",
         "default": "./dist/host/index.js"
       },
+      "./bindings": {
+        "types": "./src/Bindings.ts",
+        "default": "./dist/host/Bindings.js"
+      },
       "./build": {
         "types": "./src/build-api.ts",
         "default": "./dist/host/build.js"
+      },
+      "./inspect": {
+        "types": "./src/Inspect.ts",
+        "default": "./dist/host/Inspect.js"
       },
       "./startup": {
         "types": "./src/startup.ts",

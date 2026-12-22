@@ -186,9 +186,16 @@ export const receiptsOf = (f: Lab, app: App, local: string) =>
     Effect.map((rows) => rows.filter((row) => row.send.local === local).map((row) => row.decision)),
   );
 
-/** The reads of the host one saved message asked for, each once, however often it was handed over. */
-export const readsOf = (app: App, entry: string) =>
-  new Set(app.asked.filter(({ read }) => read.step === entry).map(({ token }) => token.id)).size;
+/**
+ * The reads of the host one saved message asked for, over the `asked` of every opening given, each once however often it was handed over.
+ */
+export const readsOf = (entry: string, ...asked: ReadonlyArray<App["asked"]>) =>
+  new Set(
+    asked
+      .flat()
+      .filter(({ read }) => read.step === entry)
+      .map(({ token }) => token.id),
+  ).size;
 
 /** Where a message GitHub never sent comes from. */
 export const SOURCES = ["flow", "host", "client", "computer"] as const;

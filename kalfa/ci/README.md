@@ -53,8 +53,10 @@ same Ledger answers as the old one did.
 4. The `Requested` fact is appended under the request id with no expected revision, since it chooses nothing.
 5. The seating rounds: read, fold, take `slots.seat()`, and append it with the expected revision of the head read. A
    conflict reads again, at most `ci.conflicts` times in a row; past that the call is `CiUnavailable` with the last
-   `RevisionConflict`. The host starts a build only after its `Seated` is kept. The rounds end when nothing is
-   seated.
+   `RevisionConflict`. The host starts a build only after its `Seated` is kept. On a host with
+   `lookup`, CI then reads that seat once and keeps an ending it finds, since a build that was already over sends no
+   change again. The rounds end when nothing is seated. When a round fails, or the `Requested` save above, the caller
+   gets `CiUnavailable` at once and CI owes one more round, below.
 
 `get(read)` reads, folds and answers the read.
 
@@ -66,7 +68,7 @@ build that is not running is not written. If the live reader's first ending appe
 deadline, per failed change. The reader runs seating rounds only when the Ledger acknowledges the write. If the
 resend fails or times out, the reader moves on without another warning. A later delivery or catch-up may keep a
 missed ending. If the ending landed without an acknowledgment, seating waits for another round. Other keep and
-round failures still warn and read on. Catch-up still tries each ending append only once per pass.
+round failures still warn and read on; a failed round is then owed. Catch-up still tries each ending append only once per pass.
 
 Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
 running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,
@@ -80,6 +82,12 @@ build as `Waiting`, even with a free slot. Reads being available does not mean s
 When `changes`, `list` or the catch-up's own read fails, the fiber logs one warning and runs the whole pass again
 after a wait: from 1 second, doubling, at most 30 seconds, jittered, for ever. So a lost change waits for the next
 pass, not for a restart.
+
+A round that fails with `CiUnavailable`, whoever ran it, is owed: a second fiber runs one more round a second later,
+and again on the same wait until one works, so a waiting build starts with no other call. However many rounds failed,
+one is owed. Each failed try logs one warning. A seat that is on record though its save failed is started too, unless
+its build is over. A `CiRefused` owes nothing. Closing the layer ends the fiber, and the next open's catch-up seats
+what waits.
 
 Two copies of CI over one Ledger stream never both fill the last slot: every `Seated` names the head its copy read, so
 the second one is a `RevisionConflict`, and that copy reads again. When both copies choose the same seat at the same
@@ -158,7 +166,8 @@ A callable program lists `RequestBuild.answer` in `Program.inputs` and takes the
 The host authorizes senders. A token only identifies the use.
 
 A success holds `Passed` or `Failed` with the whole report, or `Canceled` with its canceler.
-A request error becomes a failure answer. Even `CiUnavailable` can follow a saved seat.
+A request error becomes a failure answer. Even `CiUnavailable` can follow a saved request or
+seat, and CI then starts the build by itself.
 Check that request id before asking again. A read error after acceptance stays with the host,
 which can retry the read while the use remains pending.
 

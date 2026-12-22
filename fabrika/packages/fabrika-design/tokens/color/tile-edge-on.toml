@@ -1,6 +1,0 @@
-tier = "component"
-owner = "tile"
-description = "the focused tile's edge"
-
-[colors]
-extends = "focus"

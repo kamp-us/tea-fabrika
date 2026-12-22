@@ -13,6 +13,7 @@ import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 
+import { canonical, sha256 } from "./Listener.test-support.ts";
 import { hearing, type installListener } from "./Listener.ts";
 import {
   answer,
@@ -193,6 +194,7 @@ it.effect.prop(
         const ports: listener.Ports<never> = {
           arm: () => Effect.succeed(Process.Ref.make("r")),
           disarm: () => Effect.void,
+          redeliver: Effect.void,
           read: (read) => Effect.sync(() => void (open = read)),
           emit: (event) =>
             Effect.sync(() => {
@@ -217,6 +219,7 @@ it.effect.prop(
             _tag: "Answered",
             read,
             answer: answerOf(title),
+            hash: sha256(canonical(answerOf(title))),
             step: id,
             now: at(now),
           });

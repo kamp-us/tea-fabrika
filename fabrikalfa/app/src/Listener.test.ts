@@ -1,13 +1,17 @@
-// LA1 to LA5: one read of a watch's subject, over a host in memory. The provider's laws over a real project host are in
+// LA1 to LA8: one read of a watch's subject, over a host in memory. The provider's laws over a real project host are in
 // Listener.integration.test.ts.
+import { setImmediate } from "node:timers/promises";
+
 import { expect, it } from "@effect/vitest";
 import { Check, CodeHost, type Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
+import * as listener from "@kalfa/fabrika/listener";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Duration, Effect, Exit, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
+  canonical,
   defects,
   gated,
   KINDS,
@@ -17,8 +21,9 @@ import {
   refusedSubject,
   REPO,
   SEED,
+  sha256,
 } from "./Listener.test-support.ts";
-import { reply, type Values } from "./Listener.ts";
+import { answerBytes, hashOf, messageOf, reply, type Values } from "./Listener.ts";
 
 const check = (fast: number, full: number) => ({
   arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
@@ -27,10 +32,17 @@ const check = (fast: number, full: number) => ({
 const LIMIT = 30_000;
 const values: Pick<Values, "readTimeout" | "answerBytes"> = {
   readTimeout: Setting.DurationText.make("30 seconds"),
-  answerBytes: 200_000,
+  answerBytes: 198_000,
 };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const checks = { subject: { _tag: "checks", repository: REPO, commit: COMMIT } } as const;
+
+/** What `reply` tells of an answer: the answer and its hash. */
+const answered = (answer: Schema.Json) => ({
+  _tag: "answer",
+  answer,
+  hash: sha256(canonical(answer)),
+});
 
 /** A host that gives every read what `read` does, and counts the reads. */
 const hostOf = (read: Effect.Effect<unknown, Errors.ReadError>) => {
@@ -141,9 +153,12 @@ it.effect.prop(
       yield* TestClock.adjust(Duration.millis(1));
       const told = Exit.succeed(
         ends === "before"
-          ? { _tag: "answer", answer: { checks: [{ name: "lint", state: "Passed" }] } }
+          ? answered({ checks: [{ name: "lint", state: "Passed" }] })
           : { _tag: "none", reason: "unavailable" },
       );
+      // (the platform hashes an answer outside the test clock, which stands still here, so only turns of the event loop pass)
+      for (let turns = 0; turns < 200 && (yield* now) === undefined; turns += 1)
+        yield* Effect.promise(() => setImmediate());
       expect(yield* now, "told at its time").toEqual(told);
       const stopped = interruptible && ends !== "before";
       expect(interrupted, "a read past the limit is interrupted if it can be").toBe(stopped);
@@ -169,9 +184,7 @@ it.effect.prop(
       const told = yield* reply(checks, { ...values, answerBytes: size - over }).pipe(
         Effect.provideService(CodeHost.CodeHost, hostOf(Effect.succeed(setOf(name))).service),
       );
-      expect(told).toEqual(
-        over > 0 ? { _tag: "none", reason: "tooMany" } : { _tag: "answer", answer },
-      );
+      expect(told).toEqual(over > 0 ? { _tag: "none", reason: "tooMany" } : answered(answer));
     }),
   check(30, 200),
 );
@@ -190,11 +203,132 @@ it.effect.prop(
         const told = yield* reply({ subject: local.subjects[kind] }, values).pipe(
           Effect.provideService(CodeHost.CodeHost, host.service),
         );
-        expect(told).toEqual({ _tag: "answer", answer: yield* local.answer(kind) });
+        expect(told).toEqual(answered(yield* local.answer(kind)));
         if (each === kind) expect(told, "a changed host, a changed answer").not.toEqual(before);
         before = told;
       }
       expect(host.reads.length, "one read each").toBe(1 + changes.length);
     }).pipe(Effect.scoped),
   check(10, 60),
+);
+
+/** Any JSON, or an object whose keys an engine could order or treat in a way of its own. */
+const KEYS = [
+  "b",
+  "a",
+  "10",
+  "9",
+  "__proto__",
+  "\u00e9",
+  "e\u0301",
+  "\ud800",
+  "constructor",
+  "",
+] as const;
+const json: Arbitrary.Arbitrary<Schema.Json> = Arbitrary.all({
+  any: Arbitrary.schema(Schema.Json),
+  keys: Arbitrary.array(pick(KEYS), { maxLength: 5 }),
+  leaves: Arbitrary.array(
+    pick([0, -0, 1, 1e21, "", "\u00e9", "e\u0301", "\ud800", null, true, [], {}] as const),
+    { minLength: 5, maxLength: 5 },
+  ),
+  deep: Arbitrary.schema(Schema.Boolean),
+}).pipe(
+  Arbitrary.map(({ any, keys, leaves, deep }): Schema.Json => {
+    const object = Object.fromEntries(keys.map((key, n) => [key, leaves[n]!]));
+    return deep ? [any, { object, list: [object, any] }] : { ...object, any };
+  }),
+);
+
+/** The same value with every object's keys the other way round. */
+const turned = (value: Schema.Json): Schema.Json => {
+  if (Array.isArray(value)) return value.map(turned);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .toReversed()
+      .map(([key, one]) => [key, turned(one)]),
+  );
+};
+
+/** The value with one small change at a place `path` leads to: a leaf changed, a key dropped, two items swapped, or a leaf put in. */
+const changed = (value: Schema.Json, [n = 0, ...path]: ReadonlyArray<number>): Schema.Json => {
+  if (Array.isArray(value)) {
+    if (value.length === 0) return [null];
+    if (n % 5 === 0) return value.toReversed();
+    const at = n % value.length;
+    return value.map((one, k) => (k === at ? changed(one, path) : one));
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value);
+    if (entries.length === 0) return { a: null };
+    const at = n % entries.length;
+    return Object.fromEntries(
+      n % 5 === 0
+        ? entries.toSpliced(at, 1)
+        : entries.map(([key, one], k) => [key, k === at ? changed(one, path) : one]),
+    );
+  }
+  if (typeof value === "number") return value === 0 ? -0 : value + 1;
+  return typeof value === "string" ? value.normalize("NFD") + "x".repeat(n % 2) : value === null;
+};
+
+const same = Schema.toEquivalence(Schema.Json);
+
+// LA6. Plant: hash the plain `JSON.stringify`, and the same answer with its keys in another order has another hash.
+it.effect.prop(
+  "LA6 property: two JSON values have the same hash exactly when Effect's own equivalence calls them the same: one value and the same with its keys in another order, and one value and the same with one small change",
+  {
+    value: json,
+    path: Arbitrary.array(
+      Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
+      { minLength: 1, maxLength: 5 },
+    ),
+  },
+  ({ value, path }) =>
+    Effect.gen(function* () {
+      const hash = yield* hashOf(value);
+      expect(hash, "sixty-four hex letters").toMatch(/^[0-9a-f]{64}$/);
+      expect(same(value, turned(value)), "keys in another order").toBe(true);
+      expect(yield* hashOf(turned(value)), "keys in another order").toBe(hash);
+      const other = changed(value, path);
+      expect((yield* hashOf(other)) === hash, JSON.stringify([value, other])).toBe(
+        same(value, other),
+      );
+    }),
+  check(60, 500),
+);
+
+// LA7. Plant: leave the upper bound out.
+it("LA7 type: `listener.answer-bytes` takes 198,000, its default, and any smaller size down to 1, and refuses 198,001, 0 and a part of a byte", () => {
+  const takes = Schema.is(answerBytes.schema);
+  expect([1, 1000, 198_000].map(takes)).toEqual([true, true, true]);
+  expect([198_001, 0, 1.5].map(takes)).toEqual([false, false, false]);
+});
+
+// LA8. Plant: let `listener.answer-bytes` go up to 200,000 again.
+it.prop(
+  "LA8 property: the largest answer a setting allows fits in a message of a project's default size, 200,000 bytes, with the longest ids around it, whatever characters it holds",
+  { text: pick(["x", "\u011f", "\u540d", "\u0001", '"']) },
+  ({ text }) => {
+    const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+    const most = [200_000, 199_000, 198_000].find(Schema.is(answerBytes.schema))!;
+    const answer = text.repeat(Math.floor((most - 2) / (bytes(text) - 2)));
+    const filled = answer + "x".repeat(most - bytes(answer));
+    expect(bytes(filled)).toBe(most);
+    const id = "i".repeat(255);
+    const asked = Schema.decodeUnknownSync(listener.read.input)({
+      request: checks,
+      read: { step: id, watch: id },
+      token: { tool: "listener.read", id: crypto.randomUUID() },
+    });
+    const message = messageOf(asked, {
+      _tag: "answer",
+      answer: filled,
+      hash: sha256(canonical(filled)),
+    });
+    expect(bytes(message)).toBeGreaterThan(most);
+    expect(bytes(message)).toBeLessThanOrEqual(200_000);
+  },
+  check(5, 20),
 );

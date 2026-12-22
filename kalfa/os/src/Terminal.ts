@@ -31,6 +31,7 @@ import { settings } from "./HostSettings.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import type { Snapshot } from "./Requests.ts";
+import { saveHistory } from "./RoomExport.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
 import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
@@ -65,7 +66,7 @@ type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
     >
   >;
 type Bound = Pick<Prompt, "line" | "postId"> &
-  Partial<Pick<Prompt, "submit">> & {
+  Partial<Pick<Prompt, "submit" | "exportHistory" | "canExport">> & {
     readonly display: Effect.Effect<View, SendFailed>;
   };
 interface Shell {
@@ -329,6 +330,12 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
+  const { exportHistory } = prompt;
+  const save: Parameters<typeof runWithCompletion>[0]["saveHistory"] =
+    prompt.canExport && exportHistory
+      ? (path, format, includeMine, published) =>
+          saveHistory(path, exportHistory(format, includeMine), published)
+      : undefined;
   // A room read by id alone cannot distinguish revocation followed by a regrant.
   const readPosts = Effect.gen(function* () {
     const rows = yield* read;
@@ -341,6 +348,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     ...(questions
       ? { questions: { ...questions, changes: Stream.fromQueue(questionChanges) } }
       : {}),
+    ...(save ? { saveHistory: save } : {}),
     preferences,
     project: pin.project,
     room: pin.room,

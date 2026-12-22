@@ -38,7 +38,11 @@ const open = Effect.fnUntraced(function* (
   const { binding } = link;
   const calls = routing({
     ledger: local.ledger,
-    computer: { project: binding.project, place: Process.Place.make("personal") },
+    computer: {
+      project: binding.project,
+      place: Process.Place.make("personal"),
+      messageBytes: config.messageBytes,
+    },
     root: binding.issuer,
     binding,
     senders: [binding.sender],

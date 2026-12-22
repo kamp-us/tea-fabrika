@@ -73,10 +73,10 @@ export const open = Effect.fnUntraced(function* (
   offers?:
     | Parameters<typeof runWithCompletion<never, never>>[0]["recovered"]
     | import("./terminal.ts").Questions,
-  recovered?: Parameters<typeof runWithCompletion<never, never>>[0]["recovered"],
+  host: Partial<Parameters<typeof runWithCompletion<never, never>>[0]> = {},
 ) {
   const questions = offers && "read" in offers ? offers : undefined;
-  const confirmations = offers && "read" in offers ? recovered : offers;
+  const confirmations = offers && "read" in offers ? undefined : offers;
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
   const rows =
@@ -116,6 +116,7 @@ export const open = Effect.fnUntraced(function* (
       ...(typeof options === "function" ? { refresh: options } : { preferences: options }),
       questions,
       ...(confirmations ? { recovered: confirmations } : {}),
+      ...host,
     },
     Stream.fromQueue(rows).pipe(Stream.ensuring(done("rows"))),
   ).pipe(

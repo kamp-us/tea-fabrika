@@ -7,6 +7,7 @@ import { Arbitrary, DateTime, Duration, Effect, Schema } from "effect";
 
 import {
   fresh,
+  type Heard,
   type Limits,
   type Listening,
   type Msg,
@@ -22,6 +23,7 @@ import {
   at,
   between,
   type Call,
+  cancel,
   canonical,
   catchUp,
   emitted,
@@ -33,10 +35,12 @@ import {
   Interval,
   limits,
   MINUTE,
+  newLife,
   only,
   OTHER,
   pick,
   readOf,
+  refusal,
   REPO,
   reordered,
   requestOf,
@@ -146,9 +150,9 @@ const ReplyKind = [
 ] as const;
 
 // LW3. Plant: match a reply by its `watch` alone, and an older read of the same watch renews it; or set `checked` when a read is
-// asked, and a read still in flight renews it.
+// asked, and a read still in flight renews it; or treat `unavailable` as too large, and it is told.
 it.effect.prop(
-  "LW3 property: only the reply that matches a watch's saved read renews it; a replay, an older read of the same watch, another watch's read, a canceled watch's late reply, a read still in flight and a failure leave its `checked` and events as they were, and `fresh` is false once the age has passed",
+  "LW3 property: only the reply that matches a watch's saved read renews it; a replay, an older read of the same watch, another watch's read, a canceled watch's late reply, a read still in flight and a failure leave its `checked` and events as they were, and `fresh` is false once the age has passed; the one failure that does more is an answer that is too large, which is told as `tooMany` and leaves the watch with no last check, never fresh",
   {
     bounds: limits,
     subjects: Arbitrary.all({ a: subjectIn(REPO), b: subjectIn(REPO), c: subjectIn(REPO) }),
@@ -197,16 +201,26 @@ it.effect.prop(
       })();
       if (reply !== undefined) yield* listener.send(reply);
       const model = listener.model();
+      expect(
+        fresh(model, c, Duration.millis(age), at(last)),
+        "a canceled watch is never fresh",
+      ).toBe(false);
+      const told = emitted(listener.take()).filter((event) => event.watch === a);
+      if (kind === "failure" && reason === "tooMany") {
+        expect(told, "too large, told once").toEqual([
+          { _tag: "tooMany", watch: a, checked: at(last) },
+        ]);
+        expect(show(model)[a], "no last successful check").not.toHaveProperty("checked");
+        expect(fresh(model, a, Duration.millis(age), at(last)), "not fresh").toBe(false);
+        return;
+      }
       const checked = kind === "current" ? last : mid;
       expect(model.watches[a]?.seen, "a's last successful check").toEqual({
         _tag: "seen",
         answer: value,
         checked: at(checked),
       });
-      expect(
-        emitted(listener.take()).filter((event) => event.watch === a),
-        "no event for a",
-      ).toEqual([]);
+      expect(told, "no event for a").toEqual([]);
       expect(fresh(model, a, Duration.millis(age), at(checked + age)), "fresh up to the age").toBe(
         true,
       );
@@ -214,18 +228,14 @@ it.effect.prop(
         fresh(model, a, Duration.millis(age), at(checked + age + 1)),
         "not fresh past it",
       ).toBe(false);
-      expect(
-        fresh(model, c, Duration.millis(age), at(last)),
-        "a canceled watch is never fresh",
-      ).toBe(false);
     }),
   check(60, 400),
 );
 
 // LW4. Plant: compare with `<=`, and an interval equal to the minimum is refused; or check against a fixed 10 seconds, and a drawn
-// minimum is not the one held.
+// minimum is not the one held; or say the reason with no limit in it.
 it.effect.prop(
-  "LW4 property: an `every` below the started minimum is refused `interval` with that minimum and saves nothing; equal and longer are accepted; a subject of another repository is refused `repository`; a refused request asks no read",
+  "LW4 property: an `every` below the started minimum is refused `interval` with that minimum and saves nothing; equal and longer are accepted; a subject of another repository is refused `repository`; a refused request asks no read, and is told the reason in words beside the limits",
   {
     bounds: limits,
     interval: pick(Interval),
@@ -252,7 +262,7 @@ it.effect.prop(
         expect(Object.keys(listener.model().watches)).toEqual([w]);
       } else {
         expect(calls, "refused, and nothing else").toEqual([
-          { _tag: "emit", event: { _tag: "refused", watch: w, reason, minimum: bounds.minimum } },
+          { _tag: "emit", event: refusal(w, reason, bounds.minimum) },
         ]);
         expect(listener.model(), "nothing saved").toEqual(before);
       }
@@ -331,7 +341,7 @@ const armsAt = (calls: ReadonlyArray<Call>) => only(calls, "arm").map((call) => 
 // LW5. Plant: re-arm the catch-up in the `catch_up` input too, and the input arms a second timer; or arm a deadline when its read
 // is asked, and the deadline is a fixed rate from the ask, not from the answer.
 it.effect.prop(
-  "LW5 property: one catch-up timer exists at any time, armed at start plus `catch-up-every` and re-armed only by its own timeout; each pass asks one read per idle watch and none for one already reading; the `catch_up` input reads the same and arms nothing; an early watch's deadline is its read's ask plus `every` after a success, and the failure's time plus `every` after a failure",
+  "LW5 property: one catch-up timer exists at any time, armed at start plus `catch-up-every` and re-armed only by its own timeout; each pass asks one read per idle watch and none for one already reading; the `catch_up` input reads the same and arms nothing; an early watch's deadline is its read's ask plus `every` after a success, and the failure's time plus `every` after a first read's failure",
   {
     bounds: limits,
     plans: Arbitrary.array(
@@ -691,7 +701,7 @@ it.effect.prop(
 
 /** One drawn move, read against the listener as it is when its turn comes. */
 const Move = Arbitrary.all({
-  kind: pick(["watch", "cancel", "catchUp", "timeout", "reply", "fail"] as const),
+  kind: pick(["watch", "cancel", "catchUp", "newLife", "timeout", "reply", "fail"] as const),
   n: between(0, 1000),
   interval: pick(Interval),
   extra: between(0, MINUTE),
@@ -708,7 +718,7 @@ const Move = Arbitrary.all({
 
 // LW11. Plants: each plant above; this law draws the sequences the fixed laws do not.
 it.effect.prop(
-  "LW11 property: for any drawn sequence of watches, cancels, catch-ups, timeouts and replies over four watch ids, 25 to 60 moves long, after every step no watch is both live and ended, the saved timers are exactly the ones the ports armed, did not disarm and did not fire, and each watch's `answered` events are the first counted answer and then each counted answer that differs from the one before",
+  "LW11 property: for any drawn sequence of watches, cancels, catch-ups, new lives, timeouts and replies over four watch ids, 25 to 60 moves long, after every step no watch is both live and ended, the saved timers are exactly the ones the ports armed, did not disarm and did not fire, each catch-up asks once for the failed deliveries, and each watch's `answered` events are the first counted answer and then each counted answer that differs from the one before",
   { bounds: limits, moves: Arbitrary.array(Move, { minLength: 25, maxLength: 60 }) },
   ({ bounds, moves }) =>
     Effect.gen(function* () {
@@ -753,7 +763,8 @@ it.effect.prop(
       for (const move of moves) {
         now += move.advance;
         const watch = pool[move.n % pool.length]!;
-        const msg: Msg | undefined = (() => {
+        const before = listener.model().catchUp;
+        const msg: Heard | undefined = (() => {
           switch (move.kind) {
             case "watch":
               return watchMsg(
@@ -763,9 +774,11 @@ it.effect.prop(
                 everyOf(move.interval, bounds, move.extra),
               );
             case "cancel":
-              return { _tag: "Cancel", id: watch };
+              return cancel(watch, `cancel${now}-${move.n}`, now);
             case "catchUp":
               return catchUp(`in${now}-${move.n}`, now);
+            case "newLife":
+              return newLife(`life${now}-${move.n}`, now);
             case "timeout": {
               // (a disarmed timer may still fire once: its timeout can already sit in the mailbox)
               const armed = [...armedEver].filter((ref) => !fired.has(ref));
@@ -823,6 +836,15 @@ it.effect.prop(
               ? [{ step: msg.id, watch: msg.id }]
               : []
             : expect.anything(),
+        );
+        expect(
+          only(calls, "redeliver").length,
+          "each catch-up asks for the failed deliveries once, and nothing else does",
+        ).toBe(
+          msg._tag === "CatchUp" ||
+            (msg._tag === "Timeout" && before._tag === "armed" && before.timer === msg.ref)
+            ? 1
+            : 0,
         );
         expect(after.catchUp._tag, "the catch-up timer is always armed").toBe("armed");
         const both = Object.keys(after.watches).filter((one) =>

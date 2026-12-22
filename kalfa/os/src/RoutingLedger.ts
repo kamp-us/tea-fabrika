@@ -141,7 +141,19 @@ const Pull = Schema.TaggedUnion({
 });
 export type Pull = typeof Pull.Type;
 const agent = Submission.fields.agent;
+export const ExportChoice = Schema.Struct({
+  format: Schema.Literals(["text", "jsonl"]),
+  includeMine: Schema.Boolean,
+});
+export const ExportFile = Schema.Struct({
+  room: RoomId,
+  through: Schema.NonEmptyString,
+  format: ExportChoice.fields.format,
+  body: Schema.String,
+});
+const exportAttempt = Schema.String.check(Schema.isUUID(4));
 const roomOperations = {
+  exportRoom: { read: Read, choice: ExportChoice, attempt: exportAttempt, agent },
   changeMembership: { change: Change, agent },
   membership: { read: Read, agent },
   page: { request: Pull, agent },
@@ -162,6 +174,7 @@ const roomOperations = {
 export const RoomOperation = Schema.TaggedUnion(roomOperations);
 export type RoomOperation = typeof RoomOperation.Type;
 export const RoomOutcome = Schema.TaggedUnion({
+  exported: { attempt: exportAttempt, file: ExportFile },
   changedMembership: { change: Change, result: ChangeResult },
   membership: { read: Read, state: Membership, head: Revision, lastRemoval: Revision },
   roomPage: {

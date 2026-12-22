@@ -15,8 +15,8 @@ program that will run them. Where work that is not a step runs (a queue, a sched
 
 Two words here. A **pipeline step** is one of plan, laws and build, review, and land; it is not Program's step, which
 handles one message. A **quest** is one ticket's way through the pipeline steps to one pull request. Each rule says
-**Built** when `fabrika/` or kalfa has it, or **Designed** when it is decided with no code yet. `fabrika/`'s pipeline program
-holds only the merge queue today (`fabrika/programs/pipeline/src/Queue.ts`), so most rules are designed.
+**Built** when Kalfa has it, or **Designed** when it awaits implementation. The retired pipeline program held only
+the [merge queue](https://github.com/kamp-us/tea-fabrika/blob/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/programs/pipeline/src/Queue.ts).
 
 ```text
 one quest, traced (designed; the commits are made up)

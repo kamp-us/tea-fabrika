@@ -10,6 +10,7 @@ import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { Request, type Fabsh } from "./Fabsh.ts";
+import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
@@ -30,16 +31,19 @@ import {
   fingerprint,
   validDecision,
 } from "./RoutingLedger.ts";
-import { commands, type SendFailed, failure, keyOf } from "./Send.ts";
+import { commands, Decision, type SendFailed, failure, keyOf } from "./Send.ts";
 import { Operation as Share } from "./Share.ts";
 import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
 export { Binding, type Submission } from "./RoutingLedger.ts";
 
+// A connected computer may run an older build, which does not know this reason and would drop the connection.
+const told = ({ reason }: SendFailed) => (reason === "too-large" ? "invalid" : reason);
+
 export const projectHost = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
-  computer: { project: ProjectId; place: typeof Process.Place.Type },
+  computer: { project: ProjectId; place: typeof Process.Place.Type; messageBytes?: number },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
   installed?: {
@@ -164,7 +168,7 @@ export const projectHost = Effect.fnUntraced(function* (
       .pipe(
         Effect.provideService(SendDoor, SendDoor.bound(project, computer.place, chain)),
         Effect.catchTag("SendFailed", (error) =>
-          Effect.succeed({ _tag: "failed", reason: error.reason } as const),
+          Effect.succeed({ _tag: "failed", reason: told(error) } as const),
         ),
       );
   }, Effect.scoped);
@@ -216,6 +220,9 @@ export const projectHost = Effect.fnUntraced(function* (
     yield* authorized(call);
     if (!Owner.guards.personal(call.owner) || Equal.equals(call.origin, call.owner))
       return yield* failure("denied");
+    const large = oversize(call.message, computer.messageBytes) !== undefined;
+    if (large && !(yield* saved.pending("forward")).has(keyOf(call.send)))
+      return Decision.cases.refused.make({ reason: "invalid" });
     yield* (yield* stampedMail(call)).put("forward", { call });
     const item = (yield* saved.pending("forward")).get(keyOf(call.send));
     if (!item || !Equal.equals(item.call, call)) return yield* failure("unavailable");
@@ -252,7 +259,13 @@ export const projectHost = Effect.fnUntraced(function* (
           )
             continue;
           const result = yield* Effect.result(forward(item.call));
-          if (Result.isSuccess(result) && result.success._tag === "pending") calls.push(item.call);
+          if (Result.isSuccess(result)) {
+            const decision = result.success;
+            if (decision._tag === "pending") calls.push(item.call);
+            // The forward saved nothing for a refusal, so the project keeps the answer to its own call here.
+            else
+              yield* (yield* stampedMail(item.call)).put("answers", { call: item.call, decision });
+          }
           if (Result.isFailure(result) && result.failure.reason === "unavailable")
             return yield* result.failure;
         }
@@ -282,6 +295,7 @@ export const projectHost = Effect.fnUntraced(function* (
           content,
           installed?.options,
           installed?.rooms,
+          computer.messageBytes,
         )
           .exchange(op)
           .pipe(Effect.provideService(SendDoor, door));
@@ -419,7 +433,7 @@ export const projectHost = Effect.fnUntraced(function* (
         .pipe(Effect.provideService(SendDoor, door));
     },
     Effect.catchTag("SendFailed", (error) =>
-      Effect.succeed({ _tag: "failed", reason: error.reason } as const),
+      Effect.succeed({ _tag: "failed", reason: told(error) } as const),
     ),
   );
   return {

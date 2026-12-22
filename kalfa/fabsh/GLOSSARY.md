@@ -171,6 +171,15 @@ The choice of **actor** for a **role** in one **step** and its descendants, supp
 until first use.
 _Avoid_: alias, permission, key binding
 
+**Use**:
+One path's **actor requirement** and the **binding** chosen for it. `deps` lists one per path, from the inspected
+program down to the step that declared it.
+_Avoid_: dependency, need (a TypeScript program's `needs` is one source of uses), import
+
+**Outstanding use**:
+A **use** no **binding** inside the program chooses, so its caller or the project must supply it.
+_Avoid_: unbound need, missing dependency, open requirement
+
 **Freshness**:
 How recently a **watch** confirmed its answer. A successful check counts even if the answer stayed the same.
 _Avoid_: listener health, catch-up interval, timeout

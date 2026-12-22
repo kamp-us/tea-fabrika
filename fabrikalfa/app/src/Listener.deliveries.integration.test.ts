@@ -134,16 +134,16 @@ it.effect(
 
 // RL2. Plants: make the send id fresh on each request; answer before the save.
 it.effect.prop(
-  "RL2 property: a stop before the save, after it, or during the read loses nothing: the redelivery is one receipt with the first save, the same process finishes the read once after the reopen, and the change is told once with its account",
+  "RL2 property: a stop before the save, after it, once the change is told, or during the read loses nothing: the redelivery is one receipt with the first save, the same process has one read in all over both openings, and the change is told once with its account",
   {
     kind: pick(KINDS),
   },
   ({ kind }) =>
-    Effect.forEach(["before", "after", "reading"] as const, (at) =>
+    Effect.forEach(["before", "after", "told", "reading"] as const, (at) =>
       lab((f) =>
         Effect.gen(function* () {
           const change = changing(f.local);
-          const { listener, watch, telling, saved } = yield* Effect.scoped(
+          const { listener, watch, telling, saved, first } = yield* Effect.scoped(
             Effect.gen(function* () {
               const app = yield* f.open();
               const listener = yield* app.start("10min");
@@ -154,7 +154,7 @@ it.effect.prop(
               const { deliver } = yield* receiving(f, app, listener.to.name, (save) =>
                 at === "before"
                   ? Effect.andThen(reach, Effect.never)
-                  : at === "after"
+                  : at === "after" || at === "told"
                     ? Effect.andThen(save, Effect.andThen(reach, Effect.never))
                     : save,
               );
@@ -166,11 +166,14 @@ it.effect.prop(
               );
               yield* when(() => reached && (at !== "reading" || status !== undefined));
               expect(status, "answered only once saved").toBe(at === "reading" ? 202 : undefined);
+              // (the save wakes the listener, so its read may end before the stop or after the reopen: "told" is the first of the two)
+              if (at === "told") yield* app.told(listener, [watch], 2);
               return {
                 listener,
                 watch,
                 telling,
                 saved: yield* receiptsOf(f, app, "github:d"),
+                first: app.asked,
               };
             }),
           );
@@ -192,7 +195,7 @@ it.effect.prop(
           const all = (yield* inboxOf(app, name)).filter(({ send }) => send.local === "github:d");
           expect(all).toHaveLength(1);
           expect(all[0]!.to.id, "the same process").toBe(id);
-          expect(readsOf(app, all[0]!.entry), "one read in all").toBe(1);
+          expect(readsOf(all[0]!.entry, first, app.asked), "one read in all").toBe(1);
         }),
       ),
     ),

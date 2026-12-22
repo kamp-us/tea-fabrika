@@ -151,7 +151,14 @@ export const Definition = Schema.Struct({
   room: RoomId,
   version: ProgramVersion,
   args: Schema.optionalKey(Schema.Json),
-  needs: Schema.Array(Schema.Struct({ role: Schema.NonEmptyString, name: Process.Name })),
+  needs: Schema.Array(
+    Schema.Struct({
+      role: Schema.NonEmptyString,
+      name: Process.Name,
+      /** The line's `with` names the process, so it decides the program. */
+      chosen: Schema.Boolean,
+    }),
+  ),
 });
 export type Definition = typeof Definition.Type;
 
@@ -221,7 +228,14 @@ export function review(file: File, { tree, entries }: Installation) {
       const roles = new Map(start.bindings.map((b) => [b.role, b.actor]));
       const required = new Set(found.declaration.needs.map((n) => n.contract.role));
       if (found.plan) for (const role of found.plan.actors.keys()) required.add(role);
-      const needs = [...required].map((role) => ({ role, name: roles.get(role) ?? role }));
+      // A script's own role that the project names no program for.
+      for (const use of found.plan?.uses ?? [])
+        if (use.choice._tag === "outstanding") required.add(use.role);
+      const needs = [...required].map((role) => ({
+        role,
+        name: roles.get(role) ?? role,
+        chosen: roles.has(role),
+      }));
       if (
         !Schema.is(Process.Name)(alias) ||
         alias === "root" ||

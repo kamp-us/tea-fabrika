@@ -13,6 +13,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import type { Binding as JobBinding } from "./Confirmation.ts";
+import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
@@ -30,7 +31,7 @@ type Contract = { readonly version: string; readonly declaration: Program.Declar
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -95,18 +96,13 @@ export const Request = Schema.Struct({
   shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Request = typeof Request.Type;
-const refuse = (code: string, range: Range): Reply => ({
-  _tag: "refused",
-  fault: {
-    code,
-    range,
-    related: [],
-    explanation:
-      code === "NoProcess"
-        ? "No such job in this room. Check the name and try again."
-        : "The computer cannot accept this line.",
-  },
-});
+const refuse = (
+  code: string,
+  range: Range,
+  explanation = code === "NoProcess"
+    ? "No such job in this room. Check the name and try again."
+    : "The computer cannot accept this line.",
+): Reply => ({ _tag: "refused", fault: { code, range, related: [], explanation } });
 const trouble = (
   cause: ControlFailed | TreeRefused | SendFailed | PackRefused,
   range: Range,
@@ -182,6 +178,7 @@ interface Admission {
         input: JobBinding,
       ) => Effect.Effect<JobRequest, ControlFailed>)
     | undefined;
+  readonly limit: number | undefined;
   readonly personal?:
     | ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"]
     | undefined;
@@ -344,16 +341,29 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
                     related: [],
                   },
                 }
-              : refuse(cause.reason, { start: 0, end: 0 }),
+              : refuse(cause.reason, { start: 0, end: 0 }, cause.explanation),
           ),
         ),
       );
     const personal = admission.personal?.();
     const uncertain = new Set<Program.DeliveryId>();
     const waiting = new Map<Program.DeliveryId, Work>();
+    /** The refusal of a value over the limit. A sender whose use of the room was refused hears that, and not the size. */
+    const heavy = Effect.fnUntraced(function* (value: Schema.Json, range: Range) {
+      const large = oversize(value, admission.limit);
+      if (large === undefined) return;
+      const use = yield* Effect.result(
+        Effect.flatMap(Effect.fromResult(opened), ({ read }) => tree.check(read.room, "use")),
+      );
+      return Result.isFailure(use) && use.failure.reason !== "unavailable"
+        ? trouble(use.failure, range)
+        : refuse("too-large", range, large);
+    });
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
+        const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
+        if (large) return large;
         if (
           personal &&
           node &&
@@ -518,6 +528,8 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           if (!shared && options.route)
             to = yield* options.route(read.room, node._tag === "summon" ? "root" : "flow");
         }
+        const over = yield* heavy(message, node.range);
+        if (over) return over;
         const work = yield* Schema.decodeUnknownEffect(
           Work,
           strict,
@@ -589,6 +601,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) =>
+      Effect.gen(function* () {
+        if (!posts?.exportRoom || !pinned) return yield* new SendFailed({ reason: "unavailable" });
+        if (pinned._tag === "Failure") return yield* pinned.failure;
+        yield* admission.open;
+        return yield* posts.exportRoom(pinned.success, { format, includeMine });
+      }).pipe(Effect.provideContext(proof));
     const service = LineHost.of({
       prepare,
       post,
@@ -628,12 +647,30 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         );
       },
     });
-    return { ...service, display };
+    return { ...service, display, exportHistory, canExport: !!posts?.exportRoom };
   });
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const service = yield* host(path);
     const prompt = yield* openPrompt(entry).pipe(Effect.provideService(LineHost, service));
-    return { ...prompt, display: service.display };
+    let active = true;
+    let current = 0;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        active = false;
+      }),
+    );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) => {
+      let used = false;
+      return Effect.gen(function* () {
+        if (!active || used) return yield* new SendFailed({ reason: "denied" });
+        used = true;
+        const attempt = ++current;
+        const file = yield* service.exportHistory(format, includeMine);
+        if (!active || attempt !== current) return yield* new SendFailed({ reason: "denied" });
+        return file;
+      });
+    };
+    return { ...prompt, display: service.display, exportHistory, canExport: service.canExport };
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>

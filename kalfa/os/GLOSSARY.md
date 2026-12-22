@@ -1,7 +1,7 @@
 # kalfa OS
 
 The operating system project: the one tree a project is shown as, the kinds of thing on it, and who may read, write
-and use them. What a program and a process are is Program's, a room as a talk with members is Rooms', and who a human
+and use them. What a program and a process are is Program's, a room as a talk with members is [Rooms'](../kernel/GLOSSARY.md), and who a human
 is belongs to Identity.
 
 ## Language
@@ -96,6 +96,8 @@ _Avoid_: folder, directory (Unix's words, fine in talk about Unix), category, ch
 A dependency the project chooses that supplies a **room** of programs. Its room holds the direct program names,
 and its child rooms hold their own names, under ordinary room **access**.
 _Avoid_: plugin, extension, pack settings group
+
+The [pack loader glossary](./packs/GLOSSARY.md) gives the words for listing, pinning, locking and caching packs.
 
 **Fabrika pack**:
 The **pack** that supplies the default Fabrika workflow and its supporting programs, in `/packs/fabrika`.
@@ -196,3 +198,13 @@ _Avoid_: permission, script answer
 **Send outcome**:
 What happened to a previously accepted input.
 _Avoid_: receipt, exit reason
+
+**Recovery deadline**:
+The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
+the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
+when its sender lost access or storage failed during the wait. A job paused past its deadline ends the same way when it is
+resumed, before it asks any provider. It is 15 minutes from the first block. No host reads the `scripts.binding-wait`
+setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait for a service that never left and is
+still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
+`BindingExpired` too.
+_Avoid_: timeout, lease, retry limit, freshness

@@ -82,9 +82,15 @@ _Avoid_: delivery alone (Delivery is the context that lands changes), hook, even
 
 **Listener**:
 The long-running program that keeps one repository's watches. For each watch it reads the host, saves the last
-answer and the last successful check, and gives the first answer and then each change. A program asks it to watch; it
-never writes to the host.
+answer, or its hash and outline when it is large, and the last successful check, and gives the first answer and then
+each change. A program asks it to watch; it never writes to the host.
 _Avoid_: poller, webhook receiver, codehost process, subscriber service
+
+**Known answer**:
+A watch's last answer, too large to save whole, kept as its hash and an outline: the same answer with its long texts
+taken out. The hash says whether the next answer differs. The outline says what the last one already showed, and is left
+out when it is too large itself.
+_Avoid_: cached answer, digest, summary
 
 **Subject**:
 What a listener's watch reads, saved as data: a change request, its reviews, or one commit's checks.
@@ -96,13 +102,19 @@ still in flight does not move it.
 _Avoid_: last seen, last update, heartbeat, last poll
 
 **Catch-up**:
-The listener's shared pass that reads every watch not already being read.
+The listener's shared pass that reads every watch not already being read and asks for redeliveries.
 _Avoid_: resync, sweep, poll cycle, refresh-all
 
 **Deadline**:
 When a watch that asked for an earlier check is read on its own: its last successful check plus its interval. It is
-saved, so it holds across a restart.
+saved, so it holds across a restart. A failed read leaves it as it is while it is still ahead. Once
+it has passed, the next try waits as long as the watch is already late, at most one interval. After an answer too large
+to give, it is one interval after that read ended.
 _Avoid_: timeout, expiry, TTL
+
+**Redelivery**:
+GitHub sending a failed webhook delivery again, under the same delivery id, because we asked.
+_Avoid_: retry, replay, resend
 
 **Fresh** (watch):
 A watch is fresh for an age when its last successful check is no older than that age. Work that needs the answer

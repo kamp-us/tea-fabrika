@@ -1,6 +1,7 @@
 # We own the kampus libraries we build on, and contribute our fixes back
 
-fabrika and kalfa build their programs on tea and their UI on Manti. These are kampus libraries, and we own every piece of them: no part of tea or Manti is someone else's to wait on. Every contributor to kalfa, fabrika and libfabrika works this way. When tea or Manti falls short of what our work needs, we patch our installed copy with `pnpm patch` and keep building. The same day, we open an issue upstream with the patch attached, so the change can land there. A fix we keep only for ourselves helps nobody else and drifts on each release.
+Kalfa programs build on tea, and [Design](./3431-manti-lives-only-inside-kalfa-design.md) builds on Manti
+styles. These are kampus libraries, and we own every piece of them. When tea or Manti falls short of what our work needs, we patch our installed copy with `pnpm patch` and keep building. The same day, we open an issue upstream with the patch attached, so the change can land there. A fix we keep only for ourselves helps nobody else and drifts on each release.
 
 ## Considered Options
 
