@@ -16,9 +16,11 @@ export interface Work extends Purse {
 // its start draws on what that left. A person's own script is checked up to three times in one start. So one whole check may
 // take about 300 ms, and on the slowest shape we know both parts together take that long to use up.
 //
-// Of the repo's scripts, every script in the tests and more than 140,000 drawn ones, no check took more than 45,720 steps, so
-// its part is about 22 times the largest need. No proof that gave a total took more than 267,915, so its part is about 6 times
-// that. The tests of this limit are left out: they are made to reach it.
+// Of the repo's scripts, every script in the tests and more than 140,000 drawn ones, no check without a fix took more than
+// 45,720 steps. The search for a fix needs more. A whole check of the landing scripts took up to 243,054, and that search alone
+// up to 254,918 on a drawn job of three levels. So this part is about 4 times the largest of those needs. No proof that gave a
+// total took more than 267,915, so its part is about 6 times that. The tests of this limit are left out: they are made to come
+// near it or reach it.
 //
 // They count steps and not time, and are no setting: a script passes or fails alike on every computer.
 export const allWork = (): Work => ({ left: 1_000_000, proof: 1_600_000 });
