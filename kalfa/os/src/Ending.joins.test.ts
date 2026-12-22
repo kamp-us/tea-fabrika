@@ -3,7 +3,7 @@ import { Deferred, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 
 import { inputs, slots, world } from "./Bindings.test-support.ts";
-import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
+import { actions, job as jobOf } from "./Confirmation.test-support.ts";
 import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
 import { rig } from "./SendExport.test-support.ts";
