@@ -714,3 +714,36 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plants: check the size before use, or refuse a send that already waits for its size, and it is red.
+it.effect.prop(
+  "S11 a sender without use of the room who sends a message over the size limit gets the answer a small one gets, and only one with use reads the size",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const large = "x".repeat(200_000);
+      const size = expect.stringContaining("The limit is 200 KB.");
+      const tried = (p: typeof f.p, local: string) =>
+        Effect.result(f.first(p.submit(f.to, delivery(local), large)));
+      const both = [
+        ["here", f.p],
+        ["bare", f.bare],
+      ] as const;
+      for (const fate of ["runs", "down"]) {
+        if (fate === "down") yield* f.down;
+        for (const [name, p] of both)
+          expect(yield* tried(p, name + fate), name + fate).toMatchObject({
+            failure: { reason: "too-large", explanation: size },
+          });
+        expect(yield* f.waiting, fate).toEqual([]);
+        yield* f.lose;
+        for (const [name, p] of both)
+          expect(yield* tried(p, name + fate), name + fate).toMatchObject({ success: refusal });
+        expect(yield* f.waiting, fate).toEqual([]);
+        yield* f.regain;
+      }
+      expect(yield* read(f.ledger, f.inbox)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);

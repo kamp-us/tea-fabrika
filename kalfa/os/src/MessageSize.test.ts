@@ -1,4 +1,4 @@
-// Z1 to Z15: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
+// Z1 to Z17: a message has a size limit, 200,000 bytes of its saved JSON unless a setting says otherwise. It holds on every way in, before
 // anything is saved. Work its sender already saved is answered once, with a small refusal that carries none of the message.
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
@@ -252,6 +252,32 @@ it.effect.prop(
       expect(yield* history(f.ledger)).toEqual(before);
       expect(yield* prompt.line(line(LIMIT - 100), delivery("fits"))).toMatchObject({
         _tag: "accepted",
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: check the size at the prompt before use, and it is red.
+it.effect.prop(
+  "Z17 a line over the limit from a sender without use of the room is denied, as a small one is, and never says the size",
+  { ...draws, over: inputs.over },
+  ({ over, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const prompt = yield* f.prompt();
+      yield* f.grant("public", "user", f.them, "Delete");
+      const before = yield* history(f.ledger);
+      const line = (size: number) => sized((x) => "@after check --commit c" + x, size, "x");
+      // The second line fits, and the message it makes does not.
+      for (const size of [LIMIT + over, LIMIT]) {
+        const reply = yield* prompt.line(line(size), delivery("large" + size));
+        expect(reply).toMatchObject({ _tag: "refused", fault: { code: "denied" } });
+        expect(JSON.stringify(reply)).not.toContain("too large");
+      }
+      expect(yield* history(f.ledger)).toEqual(before);
+      expect(yield* prompt.line(line(100), delivery("small"))).toMatchObject({
+        _tag: "refused",
+        fault: { code: "denied" },
       });
     }).pipe(Effect.scoped),
   depth,
