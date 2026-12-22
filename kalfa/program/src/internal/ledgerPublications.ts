@@ -48,18 +48,49 @@ const rows = (tx: Pick<Transaction, "read">, stream: string) => [
   ...walk(Revision.make(0), (after) => tx.read(stream, after)),
 ];
 
-function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
+const occurrence = (
+  { position, revision, metadata }: Entry,
+  source: Id,
+  { pid }: facts.Started,
+  reason: facts.Exited["reason"],
+): Occurrence => ({
+  source,
+  position,
+  revision,
+  index: 0,
+  turn: DeliveryId.make(pid),
+  metadata,
+  event: { _tag: "ended", reason },
+});
+
+type Hold = (name: Name) => boolean;
+
+// With `hold`, a job kept after its restarts run out ends only when its registration closes. Until
+// then an approval can still give it another life under the same id.
+function permanent(entries: readonly Entry[], id: Id, hold?: Hold): Occurrence | undefined {
   let active = false;
+  let kept = false;
+  let parked = false;
   let life: facts.Started | undefined;
   let down: facts.Exited | undefined;
   for (const row of entries) {
     const fact = Option.getOrThrow(facts.decode(row.body));
-    if ("request" in fact && "journal" in fact) active = fact.id === id;
+    if ("request" in fact && "journal" in fact) {
+      active = fact.id === id;
+      kept =
+        !!hold &&
+        (facts.keepOnExhaustion(fact, hold) ||
+          (!!fact.restart && fact.restart.exhaustion !== "end"));
+    }
+    if (active && (fact._tag === "closing" || fact._tag === "released")) {
+      if (parked && life && down) return occurrence(row, id, life, down.reason);
+    }
     if (fact._tag === "released") active = false;
     if (!active) continue;
     if ("journal" in fact && "pid" in fact) {
       life = fact;
       down = undefined;
+      parked = false;
       continue;
     }
     if (!life || !("pid" in fact) || life.pid !== fact.pid) continue;
@@ -71,21 +102,16 @@ function permanent(entries: readonly Entry[], id: Id): Occurrence | undefined {
       down = fact;
       continue;
     }
+    if (fact._tag === "ended" && kept) {
+      parked = true;
+      continue;
+    }
     const reason = Match.valueTags(fact, {
       exited: (f) => f.reason,
       ended: () => down?.reason,
       owed: () => undefined,
     });
-    if (reason)
-      return {
-        source: id,
-        position: row.position,
-        revision: row.revision,
-        index: 0,
-        turn: DeliveryId.make(life.pid),
-        metadata: row.metadata,
-        event: { _tag: "ended", reason },
-      };
+    if (reason) return occurrence(row, id, life, reason);
   }
   return undefined;
 }
@@ -197,7 +223,7 @@ function matches({ cmd, value }: typeof Success.Type, next: Model) {
 type Copy = (key: string) => readonly Entry[];
 
 // Capture one exact registration from a transaction or a bounded Ledger prefix.
-function capture(copy: Copy, name: Name, id: Id) {
+function capture(copy: Copy, name: Name, id: Id, hold?: Hold) {
   const stream = processesOf(name);
   const entries = copy(stream);
   const history = factsIn(entries, name, stream, id);
@@ -211,7 +237,7 @@ function capture(copy: Copy, name: Name, id: Id) {
     ),
   );
   if (!ready) return;
-  const exit = permanent(entries, id);
+  const exit = permanent(entries, id, hold);
   const key = "journal/" + start.journal;
   const all = copy(key);
   if (all[0]?.type !== "opened" || !all.every(framed)) return;
@@ -294,15 +320,17 @@ function capture(copy: Copy, name: Name, id: Id) {
 }
 
 /** Check a delivery against the exact saved command, including a reply saved
- * before its application. A cursor says nothing about whether a handler ran. */
+ * before its application. A cursor says nothing about whether a handler ran.
+ * `hold` names the flows that wait for repair, not end, once their restarts run out. */
 export function deliveryResult(
   tx: Pick<Transaction, "read">,
   name: Name,
   id: Id,
   entry: Entry,
   message: Schema.Json,
+  hold: Hold,
 ) {
-  const snapshot = capture((stream) => rows(tx, stream), name, id);
+  const snapshot = capture((stream) => rows(tx, stream), name, id, hold);
   if (!snapshot) return Effect.succeedNone;
   return Effect.map(
     snapshot.read,

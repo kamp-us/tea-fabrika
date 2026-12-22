@@ -6,6 +6,7 @@ import { Effect, Equal, Option, Result } from "effect";
 import { readersOf } from "./Access.ts";
 import { sendRow } from "./ExportRows.ts";
 import { frozen } from "./FollowLedger.ts";
+import { isShared } from "./Pause.ts";
 import { unavailable } from "./PostLedger.ts";
 import type { Read } from "./Read.ts";
 import { evidence, keyOf, permitted, readSaved, stamp, verify } from "./Send.ts";
@@ -124,6 +125,7 @@ export const sendRows = Effect.fnUntraced(function* ({ found }: Sends) {
         job.id,
         mail,
         record.message,
+        isShared,
       ),
     );
     // Without the whole journal nothing shows that a send was never taken.

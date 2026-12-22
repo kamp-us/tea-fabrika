@@ -18,7 +18,7 @@ import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import { indexChild } from "./Job.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
-import { publicName, roomName, stepName } from "./Pause.ts";
+import { isShared, publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Choice as ScriptChoice } from "./ScriptRunner.ts";
@@ -442,7 +442,7 @@ export function roomHost<P extends readonly Program.Any[]>(
         ),
         sendFrom,
         installation: installed,
-        holdOnExhaustion: (name) => name.startsWith("rooms/"),
+        holdOnExhaustion: isShared,
       },
     ).pipe(Effect.provideService(FlowSteps, steps(scripts)));
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };

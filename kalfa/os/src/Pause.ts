@@ -147,6 +147,8 @@ export const roomName = (room: string) =>
         () => "j" + hex(JSON.stringify(room)),
       ),
   );
+/** The program registry keeps a room's shared flow when its restarts run out. */
+export const isShared = (name: typeof Process.Name.Type) => name.startsWith("rooms/");
 export const stepName = (owner: Id, alias: string) =>
   Process.Name.make("steps/" + owner + "/" + hex(alias));
 export const publicName = (name: string, owner: Id | undefined, root: Id) => {
