@@ -50,12 +50,17 @@ export function parse(
   const cursor = new Cursor(scanned.tokens, source.length, handle, position);
   const { faults } = scanned;
   const nodes: Array<Line> = [];
+  const place = ({ code, range }: Fault) => range.start + " " + code;
+  const known = new Set(faults.map(place));
 
   while (cursor.peek().kind !== "end") {
     const token = cursor.peek();
     if (token.kind === "break") {
-      if (entry !== "script")
-        faults.push(fault("newline", "Submit one line at a time.", token.range));
+      if (entry !== "script") {
+        const problem = fault("newline", "Submit one line at a time.", token.range);
+        faults.push(problem);
+        known.add(place(problem));
+      }
       cursor.take();
       continue;
     }
@@ -73,12 +78,9 @@ export function parse(
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       const problem = error.fault;
-      if (
-        !faults.some(
-          (known) => known.code === problem.code && known.range.start === problem.range.start,
-        )
-      ) {
+      if (!known.has(place(problem))) {
         faults.push(problem);
+        known.add(place(problem));
       }
       while (!cursor.lineEnd()) cursor.take();
     }

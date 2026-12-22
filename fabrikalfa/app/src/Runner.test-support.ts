@@ -5,10 +5,11 @@ import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, type Ledger, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
 import { SendDoor, Tree } from "@kalfa/os";
 import type { Runner } from "@kalfa/os/node";
+import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 
 import { type mounted, place, project, read, Target } from "./CI.test-support.ts";
 import type { buildPacks } from "./Packs.ts";
@@ -20,7 +21,7 @@ interface Given {
     "fabsh" | "find" | "step" | "submit" | "control"
   >;
   readonly ledger: Ledger["Service"];
-  readonly pack: Effect.Success<ReturnType<typeof buildPacks>>;
+  readonly pack: Pack;
   /** The program's name in `/packs/fabrika`. */
   readonly name: string;
   readonly program: Program.Any;
@@ -29,6 +30,54 @@ interface Given {
   readonly alternate: People["alternate"];
   readonly device: People["device"];
 }
+
+/** A `probe` program, which notes the name of every service it can reach when it starts. */
+export const probe = () => {
+  const found: string[][] = [];
+  const declaration = Program.make("probe", {
+    args: {},
+    inputs: { go: Schema.Struct({}).annotate({ actions: [] }) },
+    events: {},
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const implementation = Program.implement(declaration, {
+    init: () =>
+      Effect.contextWith((context: Context.Context<never>) =>
+        Effect.sync(() => {
+          found.push([...context.mapUnsafe.keys()]);
+        }),
+      ),
+    inputs: { go: () => Effect.void },
+  });
+  const version = ProgramVersion.make("a".repeat(64));
+  return {
+    file: {
+      path: "probe.fab.ts",
+      version,
+      load: Effect.succeed({ declaration, implementation, version }),
+    },
+    /** What each start found, once there are `count` of them. */
+    found: (count: number) =>
+      Effect.repeat(Effect.sleep("5 millis"), { until: () => found.length >= count }).pipe(
+        Effect.timeout("8 seconds"),
+        Effect.as(found),
+      ),
+  };
+};
+/** Other programs a runner holds beside the installed one. */
+export interface Beside {
+  readonly programs: readonly Program.Any[];
+  readonly versions: ReadonlyMap<Program.Any, string>;
+}
+
+type Pack = Effect.Success<ReturnType<typeof buildPacks>>;
+/** One more program of the pack, for a runner to hold beside the installed one. */
+export const besideFrom = Effect.fnUntraced(function* (pack: Pack, name: string) {
+  const { program, version } = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", name));
+  return { programs: [program], versions: new Map([[program, version]]) } satisfies Beside;
+});
 
 export function handsOn({
   runner,
@@ -67,11 +116,11 @@ export function handsOn({
       );
     }
   });
-  /** Starts one process of this program by a line typed in a room, such as `ci as after`. */
+  /** Starts one process of this program, or of another the pack holds, by a line typed in a room, such as `ci as after`. */
   const start = Effect.fnUntraced(
-    function* (text: string, room = "/public") {
+    function* (text: string, room = "/public", used = name) {
       const prompt = yield* runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt(room);
-      const imported = yield* prompt.line("from /packs/fabrika use " + name);
+      const imported = yield* prompt.line("from /packs/fabrika use " + used);
       if (imported._tag !== "local") return yield* Effect.die(imported);
       const line = yield* prompt.line(text);
       if (line._tag !== "accepted") return yield* Effect.die(line);

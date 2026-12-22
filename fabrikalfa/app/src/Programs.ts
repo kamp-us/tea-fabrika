@@ -98,7 +98,7 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       Effect.flatMap((module) => Effect.fromResult(Program.bind(module as typeof ci, { name }))),
       Effect.mapError(refuse("The programs in this kalfa do not load. Install this kalfa again.")),
     );
-    return yield* ciServices({
+    const services = yield* ciServices({
       name,
       program,
       version: file.version,
@@ -109,6 +109,7 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       values,
       poll,
       why,
-    })(host).pipe(Effect.provideContext(builds));
+    }).pipe(Effect.provideContext(builds));
+    return yield* services(host);
   }, Effect.provide(NodeServices.layer)),
 };

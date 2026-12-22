@@ -78,7 +78,13 @@ const Changed = Schema.TaggedStruct("updated", {
   index: Schema.Natural,
   item: Schema.Json,
 });
-const Record = Schema.Union([Opened, Reopened, Configured, Claim, Changed, Ended]);
+/** A claimed turn that is over with no answer to keep. Nothing works on it any more. */
+const Over = Schema.TaggedStruct("over", {
+  turn: TurnId,
+  how: Schema.Literals(["malformed", "interrupted", "unsent"]),
+});
+export type Over = typeof Over.Type;
+const Record = Schema.Union([Opened, Reopened, Configured, Claim, Changed, Ended, Over]);
 
 // Only the envelope and the two ACP payloads read by applyUpdate have meaning to
 // recovery. Keep the original JSON, including opaque extension data, in the log.
@@ -118,24 +124,48 @@ const Envelope = Schema.Union([
 ]);
 const forFold = Schema.declare((item: unknown): item is Update => Schema.is(Envelope)(item));
 
-const stream = (id: SessionId) => "session/" + id;
+export const stream = (id: SessionId) => "session/" + id;
 // The empty stream itself supplies the opening id. Each sender's turn supplies
 // one parent, even for long ids, punctuation or unpaired UTF-16 surrogates.
 const opened = EntryId.make("opened");
 // A change on explicit reopen follows one exact head of this session stream.
 const reopened = (revision: Revision) =>
   child(EntryName.make("reopened"), EntryId.make(String(revision)));
-const parentOf = Effect.fnUntraced(function* (turn: TurnId) {
+export const idOf = Effect.fnUntraced(function* (...parts: readonly [string, ...string[]]) {
   const digest = yield* Digest.Digest;
-  return EntryId.make(
-    yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(turn))),
-  );
+  const text = JSON.stringify(parts.length === 1 ? parts[0] : parts);
+  return EntryId.make(yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text)));
 }, Effect.provide(Digest.layerWebCrypto));
+const parentOf = (turn: TurnId) => idOf(turn);
 // One claim and end per turn. Equal updates are distinct by their place inside that turn.
 const claimed = (parent: EntryId) => child(EntryName.make("claimed"), parent);
 const updated = (parent: EntryId, index: number) =>
   child(EntryName.make("updated-" + index), parent);
 const ended = (parent: EntryId) => child(EntryName.make("ended"), parent);
+const over = (parent: EntryId) => child(EntryName.make("over"), parent);
+/** The rows of one turn, for a writer that saves them together with rows of its own. */
+export const rowsOf = Effect.fnUntraced(function* (turn: TurnId) {
+  const parent = yield* parentOf(turn);
+  return {
+    parent,
+    over: [ended(parent), over(parent)],
+    claim: (body: Claim) => ({ id: claimed(parent), entry: { type: "claimed", body } }),
+    /** Fails when the update is not JSON, or is one `read` could not take back. */
+    update: (index: number, item: Update) =>
+      Schema.decodeUnknownOption(Schema.Json)(item).pipe(
+        Option.filter(Schema.is(Envelope)),
+        Option.map((json) => ({
+          id: updated(parent, index),
+          entry: { type: "updated", body: Changed.make({ turn, index, item: json }) },
+        })),
+        Result.fromOption(() => "no row can hold this update"),
+      ),
+    end: (body: Ended | Over) => ({
+      id: body._tag === "ended" ? ended(parent) : over(parent),
+      entry: { type: body._tag, body },
+    }),
+  };
+});
 
 export const open = (book: Ledger["Service"], session: Session, caller: string, job: string) =>
   write(
@@ -227,6 +257,7 @@ export const append = (
 interface Turn {
   readonly claim: Claim;
   end?: Ended;
+  over?: Over["how"];
 }
 
 export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], id: SessionId) {
@@ -304,6 +335,10 @@ export const read = Effect.fnUntraced(function* (book: RemoteLedger["Service"], 
       const item = yield* Schema.decodeUnknownEffect(forFold)(body.item).pipe(Effect.mapError(bad));
       if (item.turn !== body.turn) return yield* bad(row);
       session = applyUpdate(session, item);
+    } else if (Schema.is(Over)(body)) {
+      if (row.id !== over(active.parent)) return yield* bad(row);
+      active.turn.over = body.how;
+      active = undefined;
     } else {
       if (row.id !== ended(active.parent)) return yield* bad(row);
       active.turn.end = body;

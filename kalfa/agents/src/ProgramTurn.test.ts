@@ -316,6 +316,16 @@ it.effect.prop(
             }
             if (when === "kill" || when === "stop") {
               yield* f.end(when);
+              if (when === "stop") {
+                // The job is over at once. The harness keeps its connection to answer the cancel.
+                yield* until(() => p.notifications.length > 0);
+                expect(p.notifications.map((n) => n.method)).toEqual(["session/cancel"]);
+                expect(p.released).toHaveLength(0);
+                wire.respond({ stopReason: "cancelled" });
+                yield* settle;
+                yield* TestClock.adjust("2 minutes");
+                yield* until(() => p.released.length > 0);
+              }
               expect(p.released).toHaveLength(1);
               expect(yield* f.process.whereis(f.address)).toEqual(Option.none());
             } else wire.respond("eof");
@@ -342,7 +352,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "T1 queued work rechecks start authority before dispatch",
+  "T1 queued work asks the project again before dispatch",
   inputs,
   (draw) =>
     Effect.gen(function* () {

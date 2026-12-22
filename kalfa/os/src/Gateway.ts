@@ -5,11 +5,12 @@ import { Membership, ProjectId, Sender, Signed, SignIn } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, RemoteLedger, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Equal, Option, Result, Schedule, Schema, Stream } from "effect";
 
 import { Request, type Fabsh } from "./Fabsh.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
+import { postedIn } from "./PostLedger.ts";
 import { projectPosts } from "./Posts.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
@@ -394,6 +395,13 @@ export const projectHost = Effect.fnUntraced(function* (
           .pipe(Effect.provideService(SendDoor, door));
         return { _tag: "requests", snapshot };
       }
+      if (op._tag === "starts") {
+        const { read, keys } = op;
+        const reports = yield* command(root)
+          .starts(read, keys)
+          .pipe(Effect.provideService(SendDoor, door));
+        return { _tag: "starts", read, reports };
+      }
       if (op._tag === "prepare") {
         if (!installed) return yield* failure("denied");
         const { line, path, prompt } = op;
@@ -476,7 +484,43 @@ export const projectHost = Effect.fnUntraced(function* (
       Effect.succeed({ _tag: "failed", reason: told(error) } as const),
     ),
   );
+  /**
+   * The rooms to wake this computer for: each with a new post since the last look, while its person may read
+   * the room and has joined it. A missed one is found by the prompt's own slow look.
+   */
+  const wakes = (binding: Binding) => {
+    const origin = Owner.cases.personal.make(binding);
+    const senders = [binding.sender] as const;
+    const posts = projectPosts(ledger, computer.place, origin, senders, content);
+    const door = SendDoor.bound(project, computer.place, senders);
+    const stream = "os/post-decisions";
+    let after: Revision | undefined;
+    const next = Effect.gen(function* () {
+      after ??= yield* ledger.transaction((tx) => tx.head(stream).revision);
+      yield* ledger.wait(stream, after);
+      const entries = yield* Stream.runCollect(ledger.read(stream, after));
+      after = entries.at(-1)?.revision ?? after;
+      return postedIn(entries);
+    }).pipe(
+      // Trouble here must not end a connection that also carries posts and mail.
+      Effect.catchDefect((cause) => Effect.fail(storage(cause))),
+      Effect.retry(Schedule.spaced("10 seconds")),
+      Effect.orDie,
+    );
+    return Stream.fromEffectRepeat(next).pipe(
+      Stream.flattenIterable,
+      Stream.filterEffect((room) =>
+        check(origin).pipe(
+          Effect.andThen(posts.joined(room)),
+          Effect.provideService(SendDoor, door),
+          Effect.orElseSucceed(() => false),
+          Effect.catchDefect(() => Effect.succeed(false)),
+        ),
+      ),
+    );
+  };
   return {
+    wakes,
     bindShares: shares.bindShares,
     installShares: shares.installShares,
     watchShares: shares.watch,

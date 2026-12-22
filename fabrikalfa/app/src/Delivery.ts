@@ -5,19 +5,17 @@ import type { QueueingHost } from "@kalfa/os/node";
 import { Tool } from "@kalfa/program";
 import { Context, type Duration, Effect, Schedule, Schema } from "effect";
 
+import { powers } from "./LocalSettings.ts";
 import type { buildPacks } from "./Packs.ts";
 
 type Input = typeof deliver.follow.input.Type;
-
-/** This app's settings hold the rows that grant a power, so a change to them needs a listed person's review as a change to CI does. */
-const settings = "fabrikalfa/app/.fabrikalfa/**";
 
 interface Options {
   /** The one repository whose changes this app queues. */
   readonly repository: RepositoryPath.RepositoryPath;
   /** The reviewed rows that say which program may queue changes. */
   readonly relationships: readonly ReturnType<typeof BranchSettings.relationship>["Type"][];
-  /** The paths that count as CI beside `.github/**` and this app's settings: the values of `delivery.ci`. */
+  /** The paths that count as CI beside `.github/**`, the project's file and this app's settings: the values of `delivery.ci`. */
   readonly ci: readonly string[];
   /** How long a delivery waits before it looks at the host again. */
   readonly poll: Duration.Duration;
@@ -27,6 +25,7 @@ interface Options {
  * Follows the `deliver` program's requests on this app's change host, and answers each one as its own asker, once what it saw last is not
  * so any more. `QueueHosts` is taken here and not by `services`: what runs a project's programs hands them all it was itself given, and
  * no program may reach the host's queue.
+ * The hosts it takes must outlive each runner opened on it.
  */
 export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
@@ -38,7 +37,7 @@ export const installDelivery = Effect.fn("fabrikalfa.delivery.install")(function
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
   const hosts = yield* QueueHosts;
-  const binding = { entry: loaded, repository, relationships, ci: [settings, ...ci] };
+  const binding = { entry: loaded, repository, relationships, ci: [...powers, ...ci] };
   const services = Effect.fnUntraced(function* (host: QueueingHost) {
     const scope = yield* Effect.scope;
     const waiting = new Set<string>();
