@@ -80,11 +80,12 @@ export const Choice = Schema.Struct({
       revision: Revision,
       job: Process.Id,
       taken: Schema.Boolean,
+      requester: Reader,
     }),
   ),
   journals: Schema.Array(Revision),
   outside: Schema.Array(Outside),
-  visible: Schema.Array(Schema.String),
+  visible: Schema.Array(Read),
   rules: Rules,
   policy: ConfirmationPolicy,
 });

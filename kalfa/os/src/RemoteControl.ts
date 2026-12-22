@@ -1,4 +1,5 @@
 import { read as parse } from "@kalfa/fabsh";
+import { JobRequest } from "@kalfa/kernel";
 import { child, EntryName, type Ledger } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Equal, Option, Result, Schema } from "effect";
@@ -6,7 +7,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { Read, reader } from "./Read.ts";
+import { reader } from "./Read.ts";
 import { Operation, type Outcome } from "./RoutingLedger.ts";
 import { failure, keyOf, type SendFailed } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
@@ -16,7 +17,7 @@ const Record = Schema.Struct({
   device: Process.Id,
   issuer: Process.Id,
   line: Operation.cases.prepareControl,
-  read: Read,
+  ask: JobRequest,
 });
 const load = Schema.decodeUnknownSync(Record, strict);
 const referenceOf = (
@@ -35,42 +36,24 @@ export const remoteControl = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Outcome, SendFailed> {
   const reference = op._tag === "prepareControl" ? referenceOf(device, op) : op.reference;
   const view = reader(ledger, computer.project, computer.place, chain);
-  const input =
-    op._tag === "prepareControl"
-      ? {
-          device,
-          issuer: Process.Id.make(SecureRandom.uuidV4Unsafe()),
-          line: op,
-          read: (yield* view.open(op.path).pipe(Effect.mapError(() => failure("denied")))).read,
-        }
-      : undefined;
-  const original = yield* ledger
-    .transaction((tx) => {
-      const row = Option.getOrUndefined(tx.get(stream, reference));
-      if (row) {
-        if (
-          row.type !== "prepared" ||
-          !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: chain })
-        )
-          return;
-        return load(row.body);
-      }
-      if (!input) return;
-      Result.getOrThrow(tx.append(stream, reference, { type: "prepared", body: input }));
-      return input;
-    })
+  const token = child(EntryName.make("attempt"), reference);
+  const row = yield* ledger
+    .transaction((tx) => Option.getOrUndefined(tx.get(stream, reference)))
     .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
+  const previous = row && load(row.body);
+  const line = op._tag === "prepareControl" ? op : previous?.line;
+  if (!line || !Equal.equals(line.agent, op.agent) || referenceOf(device, line) !== reference)
+    return yield* failure("denied");
   if (
-    !original ||
-    original.device !== device ||
-    referenceOf(device, original.line) !== reference ||
-    !Equal.equals(op.agent, original.line.agent)
+    previous &&
+    (previous.device !== device ||
+      !Equal.equals(previous.line, line) ||
+      row.type !== "prepared" ||
+      !Equal.equals(row.metadata.identity, { _tag: "stamped", senders: chain }))
   )
     return yield* failure("denied");
-  const { line, issuer, read } = original;
-  if (input && (!Equal.equals(input.line, line) || !Equal.equals(input.read, read)))
-    return yield* failure("conflict");
-  yield* view.resume(read).pipe(Effect.mapError(() => failure("denied")));
+  const { read } = yield* view.resume(line.pin).pipe(Effect.mapError(() => failure("denied")));
+  const issuer = previous?.issuer ?? Process.Id.make(SecureRandom.uuidV4Unsafe());
   const { nodes, faults } = parse(line.source, line.entry);
   const node = nodes[0];
   if (
@@ -82,24 +65,63 @@ export const remoteControl = Effect.fnUntraced(function* (
   )
     return yield* failure("invalid");
   const bound = yield* controls(computer, chain, authority);
-  const ask = yield* bound
-    .bind(ledger, issuer, root, {
-      _tag: "job",
-      local: line.local,
-      room: read.room,
-      name: Process.Name.make(node.actor.text),
-      action: node.action,
-      choice: !node.yes
-        ? { _tag: "ask" }
-        : line.question
-          ? { _tag: "answer", question: line.question }
-          : { _tag: "fresh" },
-    })
-    .pipe(Effect.mapError((error) => failure(error.reason)));
+  if (!previous) {
+    const acquired = yield* ledger
+      .transaction((tx) => {
+        if (Option.isSome(tx.get(stream, token))) return false;
+        Result.getOrThrow(tx.append(stream, token, { type: "attempt", body: { issuer, device } }));
+        return true;
+      })
+      .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
+    if (!acquired) return yield* failure("conflict");
+  }
+  const ask =
+    previous?.ask ??
+    (yield* bound
+      .bind(ledger, issuer, root, {
+        _tag: "job",
+        local: line.local,
+        room: read.room,
+        name: Process.Name.make(node.actor.text),
+        action: node.action,
+        choice: !node.yes
+          ? { _tag: "ask" }
+          : line.question
+            ? { _tag: "answer", question: line.question }
+            : { _tag: "fresh" },
+      })
+      .pipe(Effect.mapError((error) => failure(error.reason))));
+  if (previous) {
+    const recorded = yield* ledger
+      .transaction((tx) => {
+        const key = keyOf({ issuer, local: line.local });
+        const fact = Option.getOrThrow(tx.get("os/bindings", key));
+        if (
+          !Equal.equals(fact.body, {
+            project: computer.project,
+            computer: computer.place,
+            senders: chain,
+            issuer,
+            request: ask,
+          })
+        )
+          throw new Error("invalid bound control");
+        const prior = Option.isSome(tx.get("os/controls", key));
+        if (!prior && !Option.isSome(tx.get("os/confirmations", key)))
+          throw new Error("incomplete control");
+        return prior;
+      })
+      .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
+    if (!recorded && op._tag !== "decideControl") return { _tag: "controlPrepared", reference };
+  }
   const reply = yield* (
     op._tag === "decideControl"
       ? bound.forRunner(ledger, issuer, root)(line.source, line.entry, ask)
       : bound.prepare(ledger, issuer, root, ask)
   ).pipe(Effect.mapError((error) => failure(error.reason)));
+  if (!previous)
+    yield* ledger
+      .append(stream, reference, { type: "prepared", body: { issuer, device, line, ask } })
+      .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
   return reply ? { _tag: "controlReply", reply } : { _tag: "controlPrepared", reference };
 });

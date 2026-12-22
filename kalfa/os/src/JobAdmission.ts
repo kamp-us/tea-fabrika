@@ -25,7 +25,7 @@ const installations = new WeakMap<Ledger["Service"]["read"], CheckAppend>();
 export function jobRules(prior: ProcessLedger.MayStop) {
   let active: ((entry: LedgerAdmission.Incoming, tx: Reads) => boolean) | undefined;
   const verifiedExit: ProcessLedger.MayStop = (entry, target, tx) =>
-    entry.metadata.operation === undefined
+    entry.metadata.jobEnding === undefined
       ? prior(entry, target, tx)
       : active?.(entry, tx)
         ? Result.void

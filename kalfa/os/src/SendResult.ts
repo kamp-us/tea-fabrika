@@ -5,11 +5,18 @@ import { Effect, Equal, Option, Schema } from "effect";
 
 import { evidence, failure, keyOf } from "./Send.ts";
 
+export const Notice = Schema.Struct({
+  id: Schema.NonEmptyString,
+  actor: Schema.NonEmptyString,
+  text: Schema.NonEmptyString,
+});
+export type Notice = typeof Notice.Type;
+const risks = Schema.optionalKey(Schema.Array(Schema.NonEmptyString));
 export const SendResult = Schema.TaggedUnion({
-  untouched: {},
-  interrupted: {},
-  refused: { entry: EntryId },
-  answered: { position: Position },
+  untouched: { risks },
+  interrupted: { risks },
+  refused: { entry: EntryId, risks },
+  answered: { position: Position, risks },
 });
 export type SendResult = typeof SendResult.Type;
 

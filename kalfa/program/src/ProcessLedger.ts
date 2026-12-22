@@ -384,7 +384,7 @@ export const recoverOn = <const P extends readonly Any[]>(
     if (options.guard?.consume) {
       const consume = options.guard.consume((start, operation, action) =>
         options.installation?.waiting.has(start.id)
-          ? finishMissing(start, operation, action)
+          ? Effect.orDie(finishMissing(start, operation, action))
           : registry.finish(
               start,
               readFacts(ledger, start.process).pipe(

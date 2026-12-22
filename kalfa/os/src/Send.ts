@@ -34,10 +34,10 @@ import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
-import { access, proof, reader } from "./Read.ts";
+import { type Read, access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
-import { outcomeOf, type SendResult } from "./SendResult.ts";
+import { type Notice, outcomeOf, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -665,9 +665,13 @@ export function commands(
       return yield* ledger
         .transaction((tx) =>
           Result.map(authenticate(tx, door, computer, senders), (gate) =>
-            checked.filter(
-              (row) => !row.to.room || Result.isSuccess(gate.check(row.to.room, "read")),
-            ),
+            checked
+              .filter((row) => !row.to.room || Result.isSuccess(gate.check(row.to.room, "read")))
+              .map((row) => {
+                if (!bound || !row.outcome || !row.to.id) return row;
+                const risks = bound.risks(tx, row.to.id);
+                return risks.length ? { ...row, outcome: { ...row.outcome, risks } } : row;
+              }),
           ),
         )
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
@@ -727,8 +731,45 @@ export function commands(
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
   });
+  const notices = Effect.fnUntraced(function* (
+    pin: Read,
+  ): Effect.fn.Return<readonly Notice[], SendFailed, SendDoor> {
+    const original = reader(ledger, project, home, senders);
+    yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
+    const controlsHere = bound ?? (yield* controls(computer, senders));
+    const history = yield* find(pin.room);
+    const output: Notice[] = [];
+    const show = (id: string, actor: string, text: string, risks?: readonly string[]) => {
+      output.push({ id, actor, text });
+      for (const risk of risks ?? [])
+        output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
+    };
+    const actor = readersOf(senders)[0].id;
+    for (const { send, outcome } of history) {
+      if (!outcome) continue;
+      const state = {
+        untouched: "was never taken.",
+        interrupted: "was interrupted. Its result is unknown.",
+        refused: "was refused.",
+        answered: "was answered.",
+      };
+      show(
+        "send:" + keyOf(send),
+        actor,
+        "Your input " + send.local + " " + state[outcome._tag],
+        outcome.risks,
+      );
+    }
+    const endings = yield* ledger
+      .transaction((tx) => controlsHere.ended(tx, pin.room))
+      .pipe(Effect.mapError(unavailable));
+    for (const item of endings) show("end:" + item.id, item.actor, item.text, item.risks);
+    yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
+    return output;
+  });
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
+      notices,
       rooms,
       bind: rooms
         ? (issuer, input) =>
@@ -934,6 +975,7 @@ export function commands(
     scripts,
     bind,
     prepare,
+    notices,
     fabsh: client,
   };
 }

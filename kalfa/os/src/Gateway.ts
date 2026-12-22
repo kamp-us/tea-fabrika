@@ -7,6 +7,7 @@ import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
+import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { Request, type Fabsh } from "./Fabsh.ts";
 import { memoryContent } from "./PostContent.ts";
@@ -301,9 +302,28 @@ export const projectHost = Effect.fnUntraced(function* (
           op,
           installed?.authority,
         );
-      if (op._tag === "readResult") {
+      if (op._tag === "readNotices" || op._tag === "readResult") {
+        const bound = yield* controls(computer, chain, installed?.authority);
+        const privateReads = commands(
+          runner,
+          computer,
+          chain,
+          installed?.rooms.programs ?? programs,
+          issuer,
+          raw,
+          installed?.rooms,
+          installed?.rooms.executable,
+          undefined,
+          bound,
+        );
+        if (op._tag === "readNotices") {
+          const items = yield* privateReads
+            .notices(op.pin)
+            .pipe(Effect.provideService(SendDoor, door));
+          return { _tag: "notices", items };
+        }
         if (op.send.issuer !== issuer) return yield* failure("denied");
-        const result = yield* command(issuer)
+        const result = yield* privateReads
           .result(op.send)
           .pipe(Effect.provideService(SendDoor, door));
         return { _tag: "sendResult", ...(result ? { result } : {}) };

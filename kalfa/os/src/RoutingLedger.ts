@@ -10,7 +10,7 @@ import { Effect, Equal, Result, Schema } from "effect";
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { canonical, Decision, failure, keyOf } from "./Send.ts";
-import { SendResult } from "./SendResult.ts";
+import { Notice, SendResult } from "./SendResult.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 export const Binding = Schema.Struct({
@@ -126,6 +126,7 @@ export type RoomOutcome = typeof RoomOutcome.Type;
 export const Operation = Schema.TaggedUnion({
   ...roomOperations,
   prepareControl: {
+    pin: Read,
     path: Schema.NonEmptyString,
     prompt: Process.Id,
     local: Program.DeliveryId,
@@ -137,6 +138,7 @@ export const Operation = Schema.TaggedUnion({
   decideControl: { reference: EntryId, agent },
   readControl: { reference: EntryId, agent },
   readResult: { send: Send, agent },
+  readNotices: { pin: Read, agent },
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -165,6 +167,7 @@ export const Outcome = Schema.Union([
   RoomOutcome,
   Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
   Schema.TaggedStruct("controlReply", { reply: ControlOutcome }),
+  Schema.TaggedStruct("notices", { items: Schema.Array(Notice) }),
   Schema.TaggedStruct("sendResult", { result: Schema.optionalKey(SendResult) }),
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),

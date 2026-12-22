@@ -45,6 +45,8 @@ const Question = Schema.Struct({
   details: Schema.NonEmptyArray(Schema.NonEmptyString),
 });
 const Receipt = {
+  actor: Schema.optionalKey(Schema.NonEmptyString),
+  risks: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   entry: Schema.NonEmptyString,
   position: Schema.Int,
   revision: Schema.Int,

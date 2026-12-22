@@ -1,12 +1,12 @@
 import { Presence } from "@kalfa/identity";
 import { ControlFailed, ControlOutcome, JobRequest } from "@kalfa/kernel";
-import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
+import { child, EntryName, EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { readersOf } from "./Access.ts";
-import { inspect } from "./Consequences.ts";
+import { permits, readersOf } from "./Access.ts";
+import { inspect, risks } from "./Consequences.ts";
 import { buildOf, type Host, keyOf, writer } from "./ControlAdmission.ts";
 import { commit, confirmations, controls, endings, message, validate } from "./Ending.ts";
 import { Choice, jobClaim, type JobClaim, resolveJob } from "./Job.ts";
@@ -45,6 +45,7 @@ const metadata = (claim: JobClaim) => ({
   identity: { _tag: "stamped", senders: claim.senders },
 });
 
+const revised = (entry: EntryId) => child(EntryName.make("recheck"), entry);
 function questions(tx: Transaction, claim: JobClaim) {
   const active = new Map<EntryId, Choice>();
   for (const row of Result.getOrThrow(rows(tx, controls))) {
@@ -62,10 +63,10 @@ function questions(tx: Transaction, claim: JobClaim) {
       active.clear();
       continue;
     }
-    const question = Option.getOrThrow(tx.get(confirmations, row.id));
+    const question = Option.getOrThrow(tx.get(confirmations, decision.id));
     const choice = choiceOf(question.body);
     if (
-      decision.id !== row.id ||
+      (decision.id !== row.id && decision.id !== revised(row.id)) ||
       question.type !== "choice" ||
       question.position >= row.position ||
       !Equal.equals(question.metadata, row.metadata) ||
@@ -75,11 +76,17 @@ function questions(tx: Transaction, claim: JobClaim) {
     if (original.request.choice._tag !== "ask")
       for (const [key, prior] of active)
         if (!Equal.equals(subject(prior), subject(choice))) active.delete(key);
-    active.set(row.id, choice);
+    active.set(decision.id, choice);
   }
   return active;
 }
 
+function canShow(choice: Choice, state: State, room: string) {
+  const initial = choice.visible.find((r) => r.room === room);
+  if (!initial || Result.isFailure(state.gate.check(room, "read"))) return false;
+  const current = proof(state, room, choice.claim.project, choice.claim.computer, choice.readers);
+  return Result.isSuccess(current) && Equal.equals(current.success, initial);
+}
 function display(choice: Choice, state: Result.Result.Success<ReturnType<typeof access>>) {
   const {
     claim: {
@@ -91,16 +98,28 @@ function display(choice: Choice, state: Result.Result.Success<ReturnType<typeof 
   } = choice;
   const details: [string, ...string[]] = [
     action + " @" + name + " · started by " + starter.id,
-    "All owned work ends. This job cannot resume.",
+    "Job " + choice.target.id,
+    (action === "kill" ? "Kill ends the job immediately. " : "") +
+      "All owned work ends. This job cannot resume.",
   ];
-  const readable = (room: string | undefined) =>
-    !!room && choice.visible.includes(room) && Result.isSuccess(state.gate.check(room, "read"));
+  const readable = (room: string | undefined) => !!room && canShow(choice, state, room);
   for (const job of owned) if (readable(job.room)) details.push("Step " + job.name);
   for (const input of waiting) {
     const job = [choice.target, ...owned].find((j) => j.id === input.job);
-    if (readable(job?.room) && !input.taken) details.push("Waiting input " + input.entry);
+    if (Equal.equals(input.requester, choice.readers[0]) && readable(job?.room) && !input.taken)
+      details.push("Waiting input " + input.entry);
   }
-  for (const risk of choice.outside) {
+  details.push(...describe(choice.outside, readable, action));
+  return { id: keyOf(choice.claim), details, line: action + " @" + name + " --yes" };
+}
+
+function describe(
+  outside: Choice["outside"],
+  readable: (room: string) => boolean,
+  action: "stop" | "kill",
+) {
+  const details: string[] = [];
+  for (const risk of outside) {
     if (!readable(risk.room)) continue;
     if (risk._tag === "turn")
       details.push(
@@ -120,17 +139,59 @@ function display(choice: Choice, state: Result.Result.Success<ReturnType<typeof 
           risk.head +
           " · " +
           risk.state +
-          (risk._tag === "queue"
+          (risk._tag === "queue" && risk.state === "queued"
             ? action === "stop"
               ? " · withdrawal may lose to a merge"
               : " · may still merge"
             : ""),
       );
   }
-  return { id: keyOf(choice.claim), details, line: action + " @" + name + " --yes" };
+  return details;
+}
+type Id = typeof Process.Id.Type;
+type State = Result.Result.Success<ReturnType<typeof access>>;
+function outstanding(tx: Transaction, host: Host, choice: Choice, state: State) {
+  const current = risks(tx, [choice.target, ...choice.owned], host);
+  const visible = (room: string) => canShow(choice, state, room);
+  return describe(current, visible, choice.claim.request.action);
+}
+function projectEnding(
+  tx: Transaction,
+  host: Host,
+  state: State,
+  choice: Choice,
+  decision: ReturnType<typeof validate>["decision"],
+) {
+  const risks = outstanding(tx, host, choice, state);
+  return { ...decision, actor: choice.readers[0].id, ...(risks.length ? { risks } : {}) };
+}
+export function endedJobs(tx: Transaction, host: Host, room: string) {
+  const state = Result.getOrThrow(access(tx, host.project, host.senders));
+  if (Result.isFailure(state.gate.check(room, "read"))) return [];
+  return Result.getOrThrow(rows(tx, endings)).flatMap((row) => {
+    const { choice, decision } = validate(tx, row);
+    if (choice.claim.request.to.room !== room || decision._tag !== "ended") return [];
+    const receipt = projectEnding(tx, host, state, choice, decision);
+    return [
+      {
+        id: decision.entry,
+        actor: receipt.actor,
+        text: "Ended @" + receipt.name + ". The name is free.",
+        risks: receipt.risks ?? [],
+      },
+    ];
+  });
+}
+export function sendRisks(tx: Transaction, host: Host, id: Id) {
+  const state = Result.getOrThrow(access(tx, host.project, host.senders));
+  for (const row of Result.getOrThrow(rows(tx, endings))) {
+    const { choice } = validate(tx, row);
+    if (choice.target.id === id || choice.owned.some((j) => j.id === id))
+      return outstanding(tx, host, choice, state);
+  }
+  return [];
 }
 
-type Id = typeof Process.Id.Type;
 type Attempt = { choice: Choice; details: readonly string[] };
 function decide(
   ledger: Ledger["Service"],
@@ -164,13 +225,16 @@ function decide(
     if (kept.decision._tag === "ending") {
       if (!valid || !Equal.equals(kept.decision, { ...valid.decision, _tag: "ending" }))
         throw new Error("missing ending");
-      return valid.decision;
+      return projectEnding(tx, host, state, valid.choice, valid.decision);
     }
-    const question = active.get(key);
+    const question = active.get(kept.decision.id);
     if (!question) return missing;
     const read = proof(state, to.room, project, host.computer, readersOf(host.senders));
     if (Result.isFailure(read) || !Equal.equals(read.success, question.read)) return denied;
-    return { _tag: "confirmationRequired", question: display(question, state) };
+    return {
+      _tag: "confirmationRequired",
+      question: { ...display(question, state), id: kept.decision.id },
+    };
   }
   const keep = (decision: ReturnType<typeof saved>["decision"]) => {
     Result.getOrThrow(tx.append(controls, key, { type: "job", body: { claim, decision } }));
@@ -181,19 +245,35 @@ function decide(
     return outcome;
   };
   if (!canRead) return refuse(denied);
+  const asked = input._tag === "answer" ? active.get(EntryId.make(input.question)) : undefined;
   if (valid) {
+    if (
+      !permits(
+        state.view,
+        state.grants,
+        readersOf(host.senders),
+        to.room,
+        request.action,
+        (room) =>
+          host.authority?.policy(room, request.action, {
+            get: tx.get,
+            read: tx.read,
+            head: tx.head,
+          }) ?? {},
+      )
+    )
+      return refuse(denied);
     if (
       !Equal.equals(valid.choice.claim.request.to, to) ||
       request.name !== valid.choice.claim.request.name ||
-      input._tag !== "fresh"
+      (input._tag !== "fresh" && asked?.target.id !== to.id)
     )
       return refuse(missing);
     keep({ ...valid.decision, _tag: "ending" });
-    return valid.decision;
+    return projectEnding(tx, host, state, valid.choice, valid.decision);
   }
   const current = inspect(tx, host, root, claim);
   if (typeof current === "string") return refuse(current === "denied" ? denied : missing);
-  const asked = input._tag === "answer" ? active.get(EntryId.make(input.question)) : undefined;
   if (input._tag === "answer" && (!asked || asked.target.id !== to.id)) return refuse(missing);
   const previous = asked ?? Array.from(active.values()).at(0);
   const stale =
@@ -203,9 +283,20 @@ function decide(
         [...active.values()].some((value) => !Equal.equals(subject(value), subject(previous)))));
   const before = Option.getOrUndefined(tx.get(confirmations, key));
   const choice = before ? choiceOf(before.body) : current;
+  if (
+    before &&
+    (before.type !== "choice" ||
+      !Equal.equals(before.metadata, { ...metadata(choice.claim), ...buildOf(before.metadata) }))
+  )
+    throw new Error("invalid prepared choice");
   if (!Equal.equals(stable(claim), stable(choice.claim))) return conflict;
   if (!before) Result.getOrThrow(tx.append(confirmations, key, { type: "choice", body: choice }));
-  if (!Equal.equals(subject(current), subject(choice))) return refuse(denied);
+  if (!Equal.equals(subject(current), subject(choice))) {
+    const id = revised(key);
+    Result.getOrThrow(tx.append(confirmations, id, { type: "choice", body: current }));
+    keep({ _tag: "question", id });
+    return { _tag: "confirmationRequired", question: { ...display(current, state), id } };
+  }
   if (input._tag === "ask" || stale) {
     keep({ _tag: "question", id: key });
     return { _tag: "confirmationRequired", question: display(choice, state) };
@@ -216,7 +307,7 @@ function decide(
   const result = commit(ledger, tx, host, root, choice, answer?.assertion);
   if (!result) return refuse(denied);
   keep(result);
-  return result;
+  return projectEnding(tx, host, state, choice, result);
 }
 type Authority = NonNullable<Host["authority"]>;
 type Assertion = Effect.Success<ReturnType<NonNullable<Authority["prove"]>>>;

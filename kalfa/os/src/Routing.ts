@@ -254,11 +254,19 @@ export function routing(settings: Settings) {
       })
       .pipe(Effect.mapError(storage));
     for (const item of controls) {
-      const answer = yield* link.exchange({
-        _tag: "decideControl",
+      const known = yield* link.exchange({
+        _tag: "readControl",
         reference: item.reference,
         ...agent,
       });
+      const answer =
+        known._tag !== "controlPrepared"
+          ? known
+          : yield* link.exchange({
+              _tag: "decideControl",
+              reference: item.reference,
+              ...agent,
+            });
       if (answer._tag === "controlReply") yield* remember(item, true);
     }
   });
@@ -357,20 +365,46 @@ export function routing(settings: Settings) {
       if (value._tag !== "controlReply" || value.reply._tag === "accepted") return fault;
       const answer = value.reply;
       return answer._tag === "refused"
-        ? { ...fault, fault: { ...fault.fault, code: answer.reason } }
+        ? {
+            ...fault,
+            fault: {
+              ...fault.fault,
+              code: answer.reason,
+              explanation:
+                answer.reason === "NoProcess"
+                  ? "No such job in this room. Check the name and try again."
+                  : fault.fault.explanation,
+            },
+          }
         : answer;
     };
     const uncertain = new Set<Program.DeliveryId>();
     return {
       posts: posts(link),
-      prepare: (prompt, path, line) =>
+      notices: (pin) =>
+        Effect.gen(function* () {
+          if (!verify(link)) return yield* failure("denied");
+          const result = yield* link
+            .exchange({ _tag: "readNotices", pin, ...agent })
+            .pipe(
+              Effect.mapError(
+                (connection) => new SendFailed({ reason: "unavailable", connection }),
+              ),
+            );
+          if (result._tag !== "notices")
+            return yield* failure(result._tag === "failed" ? result.reason : "invalid");
+          return result.items;
+        }),
+      prepare: (prompt, path, line, pin) =>
         Effect.gen(function* () {
           if (!verify(link)) return fault;
           const { nodes } = parse(line.source, line.entry);
           const node = nodes[0];
           if (node?._tag === "control" && (node.action === "stop" || node.action === "kill")) {
             if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
+            if (!pin) return fault;
             const request = Operation.cases.prepareControl.make({
+              pin,
               path,
               prompt,
               local: line.id,
@@ -459,5 +493,18 @@ export function routing(settings: Settings) {
         ),
     };
   };
-  return { send, status, mount, sync, serve, remote, stop, door };
+  const result = Effect.fnUntraced(function* (link: Link, local: Program.DeliveryId) {
+    yield* authenticate;
+    if (!verify(link)) return yield* failure("denied");
+    const send = { issuer: root, local };
+    const item = yield* get(send);
+    if (!Owner.guards.project(item.call.owner)) return yield* failure("denied");
+    const answer = yield* link
+      .exchange({ _tag: "readResult", send, ...agent })
+      .pipe(Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })));
+    if (answer._tag !== "sendResult")
+      return yield* failure(answer._tag === "failed" ? answer.reason : "invalid");
+    return answer.result;
+  });
+  return { result, send, status, mount, sync, serve, remote, stop, door };
 }

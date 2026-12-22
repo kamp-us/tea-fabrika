@@ -7,7 +7,14 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { submitJob, prepareJob, bindJob, type Binding } from "./Confirmation.ts";
+import {
+  endedJobs,
+  sendRisks,
+  submitJob,
+  prepareJob,
+  bindJob,
+  type Binding,
+} from "./Confirmation.ts";
 import {
   admission,
   buildOf,
@@ -98,7 +105,7 @@ function decide(tx: Transaction, host: Host, claim: Claim) {
   const { gate } = current.success;
   const previous = Option.getOrUndefined(tx.get(stream, keyOf(claim)));
   if (previous) {
-    if (previous.type !== "decision") return failure("conflict");
+    if (previous.type === "job" || previous.type === "pause") return failure("conflict");
     const record = recover(tx, previous);
     if (!Equal.equals(stable(record.claim), stable(claim))) return failure("conflict");
     if (Result.isFailure(gate.check(to.room, "read"))) return denied;
@@ -231,5 +238,15 @@ export const controls = Effect.fnUntraced(function* (
     root: Claim["issuer"],
     input: Parameters<typeof prepareJob>[4],
   ) => prepareJob(ledger, host, issuer, root, input);
-  return { bind, prepare, inspect: inspection(host), mayStop: admission(host), forRunner };
+  const ended = (tx: Transaction, room: string) => endedJobs(tx, host, room);
+  const risks = (tx: Transaction, id: Claim["issuer"]) => sendRisks(tx, host, id);
+  return {
+    ended,
+    risks,
+    bind,
+    prepare,
+    inspect: inspection(host),
+    mayStop: admission(host),
+    forRunner,
+  };
 });

@@ -19,6 +19,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
   readonly reader: string;
   readonly submit: Submit;
+  readonly refresh?: Submit;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
 }
@@ -71,19 +72,35 @@ export const run = Effect.fnUntraced(function* <E, R>(
   let failed = false;
   type Offer = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
   const offers = new Map<string, Offer>();
+  const sourceOf = new Map<string, Entry>();
   let selected: Offer | undefined;
   const visible = (offer: Offer) =>
     canPrompt &&
     !("offset" in edit.focus) &&
     edit.rows >= offer.details.length + 2 &&
-    ["> " + offer.line, ...offer.details].every(
+    ["? Tab  " + offer.line, ...offer.details].every(
       (line) => CliOutput.displayWidth(safe(line)) < edit.columns,
     );
   const held = () => {
     const offer = selected ?? offers.values().next().value;
     if (!offer || edit.rows < 2) return [];
     if (!visible(offer)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
-    return [...offer.details.map(safe), "? " + safe(offer.line)];
+    const list = [...offers.values()];
+    const count = Math.min(3, edit.rows - offer.details.length - 1);
+    const first = Math.max(0, list.indexOf(offer) - count + 1);
+    const choices = list
+      .slice(first, first + count)
+      .map((q) => (q.id === offer.id ? "? Tab  " : "?      ") + safe(q.line));
+    const extra = list.length - first - count;
+    if (extra > 0) {
+      const last = choices.length - 1;
+      const text = choices[last] + " +" + extra + " more";
+      if (CliOutput.displayWidth(text) < edit.columns) choices[last] = text;
+    }
+    return [
+      ...offer.details.map(safe),
+      ...choices.filter((line) => CliOutput.displayWidth(line) < edit.columns),
+    ];
   };
   let latest: Program.DeliveryId | undefined;
   const show = (row: Row) => {
@@ -111,6 +128,25 @@ export const run = Effect.fnUntraced(function* <E, R>(
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
+        if (options.refresh) {
+          for (const [key, offer] of offers) {
+            const source = sourceOf.get(key);
+            if (!source) continue;
+            const fresh = yield* options.refresh(source.source, source.id);
+            if (fresh._tag === "confirmationRequired" && fresh.question?.id === key) {
+              offers.set(key, fresh.question);
+              if (selected?.id === key) selected = fresh.question;
+              continue;
+            }
+            offers.delete(key);
+            sourceOf.delete(key);
+            output.remove(source.id);
+            if (edit.text === offer.line) {
+              selected = undefined;
+              edit = (yield* change({ _tag: "clear" })).edit;
+            }
+          }
+        }
         if ("row" in event) {
           if (!show(event.row)) return true;
         } else if ("reply" in event) {
@@ -130,6 +166,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
             confirmationRequired: ({ question }) => {
               if (!question) return "Please confirm this command.";
               offers.set(question.id, question);
+              sourceOf.set(question.id, event.entry);
               for (const text of [...question.details, question.line])
                 output.append(
                   id,
@@ -151,7 +188,9 @@ export const run = Effect.fnUntraced(function* <E, R>(
                 }),
               );
             },
-            ended: ({ name }) => {
+            ended: ({ name, actor, entry }) => {
+              if (seen.has("end:" + entry)) return;
+              seen.add("end:" + entry);
               output.append(
                 id,
                 render({
@@ -161,7 +200,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
                   at,
                   senders,
                   _tag: "notice",
-                  text: "Ended @" + name + ".",
+                  text: (actor ? actor + " ended @" : "Ended @") + name + ". The name is free.",
                 }),
               );
             },
@@ -199,7 +238,10 @@ export const run = Effect.fnUntraced(function* <E, R>(
           if (selected && edit.text !== selected.line) selected = undefined;
           if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
-            if (offered) offers.delete(offered.id);
+            if (offered) {
+              offers.delete(offered.id);
+              sourceOf.delete(offered.id);
+            }
             waiting++;
             failed = false;
             latest = frame.action.id;

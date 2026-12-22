@@ -2,7 +2,8 @@ import { NodeTerminal } from "@effect/platform-node";
 import { run, type Row } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
-import { Effect, Equal, Queue, Stream, Terminal } from "effect";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Clock, Schema, Effect, Equal, Queue, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
@@ -86,10 +87,15 @@ export const inTerminal = Effect.fnUntraced(function* (
   updates: Stream.Stream<Update>,
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, answered, issuer } = yield* prompt.display;
+  const { pin, read, notices, answered, issuer } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const wakes = Stream.succeed<Update>(undefined).pipe(
     Stream.concat(Stream.merge(updates, Stream.fromQueue(refresh))),
+    Stream.merge(
+      Stream.tick(
+        Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck,
+      ).pipe(Stream.drop(1)),
+    ),
   );
   const permitted = Effect.map(read, (snapshot) =>
     snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local))),
@@ -100,7 +106,21 @@ export const inTerminal = Effect.fnUntraced(function* (
   const refreshRows = Effect.fnUntraced(function* (update: Update) {
     if (update && Equal.equals(update.read, pin)) delayed.push(update);
     const visible = yield* permitted;
-    return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
+    const at = yield* Clock.currentTimeMillis;
+    const privateRows: Row[] = (yield* notices).map(({ id, actor, text }) => ({
+      _tag: "notice",
+      id,
+      room: pin.room,
+      project: pin.project,
+      at,
+      senders: [human(actor)],
+      text,
+    }));
+    return [
+      ...visible,
+      ...privateRows,
+      ...delayed.splice(0).flatMap((item) => occurrences(pin, item)),
+    ];
   });
   const rows = wakes.pipe(
     Stream.mapEffect((update) =>
@@ -128,6 +148,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       reader: identity(pin),
       finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
+      refresh: (source, id) => prompt.line(source, id),
       submit: (source, id, question) =>
         prompt.submit({ source, ...(question ? { question } : {}) }, id).pipe(
           Effect.map((reply) => {

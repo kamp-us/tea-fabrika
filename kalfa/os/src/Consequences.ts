@@ -18,7 +18,7 @@ const registration = (tx: Reads, name: Member["name"], id?: Id) =>
   Result.getOrThrow(ProcessLedger.registration(tx, name, id));
 const handoff = Schema.decodeUnknownSync(Schema.Struct({ job: Schema.Struct({ id: Process.Id }) }));
 const outside = Schema.decodeUnknownSync(Schema.Array(Outside), strict);
-function risks(tx: Reads, jobs: readonly Member[], host: Host) {
+export function risks(tx: Reads, jobs: readonly Member[], host: Host) {
   const facts: Outside[] = [];
   for (const row of Result.getOrThrow(rows(tx, "os/handoffs"))) {
     const job = jobs.find((j) => j.id === handoff(row.body).job.id);
@@ -128,6 +128,7 @@ export function inspect(
     const { entry, position, revision } = decision;
     waiting.push({
       key: receipt.id,
+      requester: senders[0],
       entry,
       position,
       revision,
@@ -160,7 +161,9 @@ export function inspect(
     waiting,
     journals,
     outside: effects,
-    visible,
+    visible: visible.map((room) =>
+      Result.getOrThrow(proof(state, room, project, computer, readers)),
+    ),
     rules,
     policy,
   });

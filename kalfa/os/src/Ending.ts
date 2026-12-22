@@ -48,7 +48,7 @@ const signal = (choice: Choice, pid: typeof Process.Pid.Type) => {
       pid,
       signal: action === "kill" ? "kill" : "shutdown",
     },
-    metadata: { signal: { _tag: "app" }, operation: keyOf(choice.claim) },
+    metadata: { signal: { _tag: "app" }, jobEnding: keyOf(choice.claim) },
   };
 };
 const withdrawal = (choice: Choice) =>
@@ -171,6 +171,8 @@ export function validate(tx: Transaction, row: Entry) {
     row.type !== "ending" ||
     row.id !== EntryId.make(to.id) ||
     receipt !== keyOf(claim) ||
+    original.type !== "choice" ||
+    !Equal.equals(original.metadata, { identity, writer, ...buildOf(original.metadata) }) ||
     !Equal.equals(original.body, choice) ||
     original.position >= row.position ||
     record.position <= row.position ||

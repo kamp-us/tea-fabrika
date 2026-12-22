@@ -147,7 +147,10 @@ it.effect.prop(
         _tag: "notPosted",
       });
       yield* s.wake();
-      yield* s.send(type("// quiet"), enter, type("stop @x"), enter);
+      yield* s.send(type("stop @x"), enter);
+      yield* s.see("No such job");
+      expect(controls).toEqual([]);
+      yield* s.send(type("// quiet"), enter, type("stop --request r1"), enter);
       yield* s.see("confirm");
       yield* s.send(type("use bad"), enter);
       yield* s.see("to you");
@@ -158,8 +161,8 @@ it.effect.prop(
         key("d", undefined, true),
       );
       yield* Fiber.join(s.fiber);
-      expect(controls).toEqual(["stop @x"]);
-      expect(s.log.filter((row) => row.includes("to you"))).toHaveLength(4);
+      expect(controls).toEqual(["stop --request r1"]);
+      expect(s.log.filter((row) => row.includes("to you"))).toHaveLength(5);
       expect(s.log.filter((row) => row.includes("#  "))).toHaveLength(3);
       expect(s.log.join("")).not.toContain(left.sender.key);
       expect(s.log.join("")).not.toContain("accepted");

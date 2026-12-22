@@ -138,6 +138,7 @@ interface Entry {
   readonly build: Schema.Json | undefined;
   readonly owner: string;
   readonly children: Entry[];
+  final?: boolean;
   closed: boolean;
   released: boolean;
   exhausted: boolean;
@@ -798,6 +799,7 @@ export const makeRegistry = (
 
         const endChildren = (pid: Pid | undefined) =>
           Effect.gen(function* () {
+            if (entry.start.role !== "flow" && !entry.final) return;
             for (const member of entry.children.toReversed()) {
               const wait = yield* locked(
                 Effect.gen(function* () {
@@ -807,6 +809,7 @@ export const makeRegistry = (
                     member.released
                   )
                     return false;
+                  if (entry.final) member.final = true;
                   yield* ask(member, pid);
                   return true;
                 }),
@@ -957,7 +960,7 @@ export const makeRegistry = (
               ? undefined
               : lookup(parent)
             : Array.from(table.values()).find((candidate) => candidate.start.id === owner);
-        if (issuer?.start.role === "flow") issuer.children.push(entry);
+        if (issuer && (guardFor || issuer.start.role === "flow")) issuer.children.push(entry);
         if (saved?.registration.held) {
           entry.resume = Effect.gen(function* () {
             if (registrations === undefined) return;
@@ -1504,6 +1507,7 @@ export const makeRegistry = (
               !(yield* check)
             )
               return Effect.void;
+            entry.final = true;
             if (!entry.asked || entry.resume)
               yield* Effect.uninterruptible(
                 ask(entry, undefined, action === "kill" ? "kill" : undefined),

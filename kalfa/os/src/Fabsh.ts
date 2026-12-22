@@ -19,6 +19,7 @@ import { Read } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
+import type { Notice } from "./SendResult.ts";
 import type { SendDoor, Tree } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
 
@@ -32,10 +33,12 @@ type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 export interface Fabsh {
   readonly remote?: {
     readonly posts: PostClient<never>;
+    readonly notices?: (pin: Read) => Effect.Effect<readonly Notice[], SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
       line: Submission,
+      pin?: Read,
     ) => Effect.Effect<Effect.Success<ReturnType<LineHost["Service"]["prepare"]>>>;
     admit: (id: Program.DeliveryId, request: Schema.Json) => Effect.Effect<Reply>;
   };
@@ -155,6 +158,7 @@ const Control = Schema.TaggedStruct("control", {
   range: Work.fields.range,
 });
 interface Admission {
+  readonly notices?: (pin: Read) => Effect.Effect<readonly Notice[], SendFailed, SendDoor>;
   readonly bind?:
     | ((
         issuer: typeof Process.Id.Type,
@@ -209,6 +213,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       return {
         pin,
         read,
+        notices: (options.remote ?? admission).notices?.(pin) ?? Effect.succeed([]),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),
@@ -274,8 +279,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         }
         const final =
           node?._tag === "control" && (node.action === "stop" || node.action === "kill");
-        if (final && options.remote && !/^\/users\/[^/]+\/computers\//u.test(path))
-          return yield* options.remote.prepare(issuer, path, line);
+        if (final && options.remote && !/^\/users\/[^/]+\/computers\//u.test(path)) {
+          if (!pinned || pinned._tag === "Failure") return refuse("denied", node.range);
+          yield* admission.open.pipe(Effect.provideContext(proof));
+          return yield* options.remote.prepare(issuer, path, line, pinned.success);
+        }
         const program = node?._tag === "start" ? node.program.text : undefined;
         const source =
           node?._tag === "imports"
