@@ -754,21 +754,52 @@ const privateQuestion = Effect.fnUntraced(function* (
   }
   return { ...job, remote };
 });
+// Revoke after initial history has drained. A concurrent denial on that
+// read would close the terminal before the key under test reached it.
+const painted = Effect.fnUntraced(function* (
+  tab: Effect.Success<ReturnType<typeof screen>>,
+  job: Effect.Success<ReturnType<typeof privateQuestion>>,
+) {
+  const { n, query, registration } = job;
+  yield* tab.wake({
+    read: query.pin,
+    reply: {
+      _tag: "updated",
+      id: n.local,
+      target: registration,
+      through: n.local,
+      steps: [],
+      changes: [
+        {
+          _tag: "event",
+          source: registration,
+          occurrence: "ready",
+          event: { _tag: "event", name: "passed", data: "ready" },
+        },
+      ],
+    },
+    describe: () => ({ at: 0, senders: [{ name: "flow", id: "job" }], text: "painted" }),
+  });
+  const visible = yield* tab.see("painted");
+  if (!visible.includes("? Tab")) yield* tab.see("? Tab");
+});
+
 for (const recovered of [false, true])
   it.effect.prop(
     "F18 local edits never reprint a private " + (recovered ? "recovered" : "direct") + " question",
     draws,
     (draw) =>
       Effect.gen(function* () {
+        const job = yield* privateQuestion(draw, recovered);
         const {
           n: { f },
           source,
           remote,
-        } = yield* privateQuestion(draw, recovered);
+        } = job;
         const tab = yield* screen(f, f.p.fabsh({ remote }), f.path, true, 13);
         if (!recovered) yield* tab.send(type(source), enter);
         if (!tab.log.some((s) => s.includes("? Tab"))) yield* tab.see("? Tab");
-        yield* tab.latest;
+        yield* painted(tab, job);
         yield* f.grant(f.room, "reader", f.them, "Delete");
         expect(yield* Effect.flip(remote.posts.open(f.path))).toMatchObject({ reason: "denied" });
         const start = tab.log.length;
