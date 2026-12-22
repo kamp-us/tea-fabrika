@@ -377,12 +377,13 @@ export const leavings = {
   // While the link is unopened, while the page is open, before each Ledger call of the answer, and after the row.
   at: Arbitrary.schema(Schema.Literals(["link", "page", "save", "save", "save", "after"])),
   call: int(3),
-  how: Arbitrary.schema(Schema.Literals(["computer", "device"])),
+  // By a change of its own, or by `remove` from the person's other laptop.
+  how: Arbitrary.schema(Schema.Literals(["computer", "device", "remove", "remove"])),
 };
 type Leaving = {
   readonly at: "link" | "page" | "save" | "after";
   readonly call: number;
-  readonly how: "computer" | "device";
+  readonly how: "computer" | "device" | "remove";
 };
 /** Whenever its computer leaves, a check is saved only before that, however good the person's passkey is. */
 export const stillIn = Effect.fnUntraced(function* (h: House, { at, call, how }: Leaving) {
@@ -396,21 +397,26 @@ export const stillIn = Effect.fnUntraced(function* (h: House, { at, call, how }:
   yield* h.submit(key.granted(f.project), own);
   // The rows that were there when the computer left. None may come after.
   let before: number | undefined;
-  const leave = h
-    .submit(
-      Change.Revoked.make({
-        project: f.project,
-        key: how === "computer" ? mine.prepared.key : mine.device.key,
-      }),
-      own,
-    )
-    .pipe(
-      Effect.andThen(h.checks),
-      Effect.map((rows) => {
-        before = rows.length;
-      }),
-      Effect.orDie,
-    );
+  const revoked = (key: Parameters<typeof Change.Revoked.make>[0]["key"]) =>
+    Change.Revoked.make({ project: f.project, key });
+  const second = yield* h.open(yield* h.computer(f.member, own));
+  const remove = Effect.gen(function* () {
+    const listed = yield* second.exchange({ _tag: "computers" });
+    const row =
+      listed._tag === "computers" &&
+      listed.computers.find(({ human, here }) => human === f.member && !here);
+    if (!row || !row.removal) return expect.fail("no computer to remove");
+    const signed = encode(yield* Signed.make(revoked(row.removal.key), own));
+    expect(
+      yield* second.exchange({ _tag: "removeComputer", number: row.number, revoked: signed }),
+    ).toEqual({ _tag: "computerRemoval", result: "removed" });
+  });
+  const change = revoked(how === "computer" ? mine.prepared.key : mine.device.key);
+  const leave = Effect.gen(function* () {
+    if (how === "remove") yield* remove;
+    else yield* h.submit(change, own);
+    before = (yield* h.checks).length;
+  }).pipe(Effect.orDie);
   // The laptop's own prompt sleeps until the page has its end, whatever clock the law runs on.
   const link = yield* Deferred.make<string>();
   const ended = yield* Deferred.make<void>();

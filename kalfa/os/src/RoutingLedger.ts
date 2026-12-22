@@ -10,8 +10,9 @@ import { Effect, Equal, Result, Schema } from "effect";
 import { operations as approvals, Reply as ApprovalReply } from "./ApprovalWire.ts";
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
+import { operations as removal, Reply as RemovalReply } from "./Removal.ts";
 import { Query, Snapshot } from "./Requests.ts";
-import { canonical, Decision, failure, keyOf, receipt } from "./Send.ts";
+import { canonical, Decision, failure, keyOf, receipt, type SendFailed } from "./Send.ts";
 import { operations, Reply as ShareReply } from "./Share.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -201,6 +202,7 @@ export const Operation = Schema.TaggedUnion({
   inspect: { ...Query.fields, agent },
   ...operations,
   ...approvals,
+  ...removal,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -231,6 +233,7 @@ export const Outcome = Schema.Union([
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
   ShareReply,
   ApprovalReply,
+  RemovalReply,
   RoomOutcome,
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
@@ -299,6 +302,13 @@ function history(tx: Transaction, stream: Stream) {
   return entries;
 }
 
+/** What must still hold in the very transaction that saves. */
+type Check = (tx: Transaction, call: Call) => Result.Result<void, SendFailed>;
+
+/**
+ * Both the project and a laptop keep mail. Only the project's writes for a computer give `put` a check: a laptop's own
+ * Ledger holds no membership to check against.
+ */
 export function mail(ledger: Ledger["Service"]) {
   const transaction = <A>(step: Parameters<typeof ledger.transaction<A>>[0]) =>
     ledger.transaction(step).pipe(
@@ -306,8 +316,10 @@ export function mail(ledger: Ledger["Service"]) {
       Effect.catchDefect((cause) => Effect.fail(failure("unavailable", cause))),
     );
   const all = (stream: Stream) => transaction((tx) => history(tx, stream));
-  const put = (stream: Stream, proposed: Item) =>
+  const put = (stream: Stream, proposed: Item, check?: Check) =>
     transaction((tx) => {
+      const checked = check?.(tx, proposed.call);
+      if (checked && Result.isFailure(checked)) return Result.fail(checked.failure);
       const existing = history(tx, stream);
       // Choose the prompt issuer in the transaction that first records it.
       // Two connections can prepare different lines of the same prompt.

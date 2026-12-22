@@ -185,6 +185,9 @@ it.live(
       yield* heading(page, "Type this code in your terminal");
       const code = yield* Effect.promise(() => page.locator(".code").innerText());
       expect(laptop.said.join()).not.toContain(code);
+      // Another command of one word is no code.
+      laptop.type("computers");
+      yield* says('{"state":"computers"');
       laptop.type(code);
       const added = yield* says("setup finished");
       expect(added[0]).toMatch(/^passkey added for a on \d+ \w+ \d{4} at \d\d:\d\d$/u);
