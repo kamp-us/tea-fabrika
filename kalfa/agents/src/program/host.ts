@@ -24,8 +24,8 @@ import {
 import { Agents } from "../Agents.ts";
 import { type Check, makeHistory } from "../ledger.ts";
 import {
-  type AgentsRefused,
-  type AgentsUnavailable,
+  AgentsRefused,
+  AgentsUnavailable,
   bad,
   read,
   rowsOf,
@@ -69,6 +69,9 @@ export interface Ask {
 }
 const Decision = Schema.TaggedUnion({ yes: {}, no: {}, wait: { after: After } });
 export type Decision = typeof Decision.Type;
+/** How a prompt that never started is checked. A queued one asks only who may. A starting one gets
+ * the full check, and can be asked for again. */
+export type Unstarted = "queued" | "starting";
 interface Host<D extends Program.Declaration, S> {
   readonly contributors?: (origin: Origin) => Required<readonly Sender[]>;
   /** Authenticate the original delivery, including on an empty wake. */
@@ -91,10 +94,13 @@ interface Host<D extends Program.Declaration, S> {
     /** How long to listen for a late cost after the last ending. One minute if absent. */
     readonly cost?: Duration.Input;
   };
-  /** Recheck current authority for this action. The project alone decides about money. */
+  /** Recheck current authority for this action. The project alone decides about money. NoSession
+   * refuses an unstarted prompt for good, so say it only when it may not run. Die for a check that
+   * can pass later: the prompt waits, and nothing starts. */
   readonly authorize: (
     origin: Origin,
     action: Action,
+    prompt?: Unstarted,
   ) => Effect.Effect<typeof Work.Type, NoSession>;
   readonly open: (origin: Origin) => Pick<Open, "folder" | "permissions"> & {
     readonly declaration: D;
@@ -156,6 +162,8 @@ const message = ({ reference, token, outcome, reason }: Reply): Message => ({
         ),
 });
 const hidden = Effect.withTracerEnabled(false);
+/** A failure that says nothing about the request, so the same request can be tried again. */
+const passing = Schema.is(Schema.Union([AgentsUnavailable, AgentsRefused, UnknownTurn]));
 /** How often the Mac tries again what nothing will wake it for. */
 const recheck = Duration.seconds(5);
 /** A paid turn's rows wait out a storage outage instead of being lost to it. */
@@ -244,13 +252,13 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     gate.withPermit,
     hidden,
   );
-  const verify = Effect.fnUntraced(function* (origin: Origin, action: Action) {
+  const verify = Effect.fnUntraced(function* (origin: Origin, action: Action, as?: Unstarted) {
     if (retired.has(origin.start)) return yield* new NoSession();
-    const work = yield* host.authorize(origin, action);
+    const work = yield* host.authorize(origin, action, as);
     if (!Schema.is(Work)(work) || !same(work, origin.work)) return yield* new NoSession();
     return work;
   });
-  const resolve = Effect.fnUntraced(function* (input: Delivery) {
+  const resolve = Effect.fnUntraced(function* (input: Delivery, as?: Unstarted) {
     const { agent, delivery, reference, _tag } = input;
     const saved = yield* log.issued(reference);
     const caller = yield* host.lookup({ agent, delivery, reference, _tag });
@@ -269,11 +277,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     const { started, request } = yield* original(agent).pipe(Effect.provideService(Ledger, shared));
     if (started.id !== saved.start) return yield* new NoSession();
-    yield* verify(saved, "accept");
+    yield* verify(saved, "accept", as);
     return { saved, request };
   });
-  const checked = Effect.fnUntraced(function* (b: Binding) {
-    const { saved, request } = yield* resolve(b);
+  const checked = Effect.fnUntraced(function* (b: Binding, as?: Unstarted) {
+    const { saved, request } = yield* resolve(b, as);
     if (
       saved.caller !== b.caller ||
       saved.start !== b.start ||
@@ -283,11 +291,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     return request;
   });
-  const history = (origin: Origin, scope: Scope.Closeable, client = agents) =>
+  const history = (origin: Origin, scope: Scope.Closeable, as?: Unstarted) =>
     makeHistory(
       book,
-      checkWork((r) => verify(origin, r.operation)),
-    ).pipe(Scope.provide(scope), Effect.provideService(Agents, client));
+      checkWork((r) => verify(origin, r.operation, as)),
+    ).pipe(Scope.provide(scope), Effect.provideService(Agents, agents));
   const state = Effect.fnUntraced(function* (reference: string) {
     const origin = yield* log.issued(reference);
     yield* verify(origin, "state");
@@ -580,12 +588,13 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     b: Binding,
     live: Live,
     selection: Pick<Open, "model" | "effort">,
+    as?: Unstarted,
   ) {
-    const args = yield* checked(b);
+    const args = yield* checked(b, as);
     const options = host.open(b);
     const { folder, permissions } = options;
     const servers = yield* tools(b, options, live);
-    const h = yield* history(b, live.scope);
+    const h = yield* history(b, live.scope, as);
     const session = yield* Effect.acquireRelease(
       h.open({
         harness: args.harness,
@@ -851,11 +860,28 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   > {
     if (b.request._tag !== "prompt") return yield* new NoSession();
     if (live.closed) return "refused";
-    const id = live.session ?? (yield* open(b, live, selection).pipe(Effect.onError(failed(live))));
+    const id =
+      live.session ??
+      (yield* open(b, live, selection, "starting").pipe(
+        Effect.onError((cause) =>
+          Effect.gen(function* () {
+            yield* failed(live)(cause);
+            const error = Cause.findErrorOption(cause);
+            if (Cause.hasInterruptsOnly(cause) || (Option.isSome(error) && !passing(error.value)))
+              return;
+            // The next try opens again. A closed worker would refuse the turn.
+            const scope = yield* Scope.fork(owner);
+            state.workers.set(key(b), { scope, questions: new Set(), closed: false });
+          }),
+        ),
+      ));
     if (yield* agents.closed(id)) return "refused";
-    yield* verify(b, "start");
+    yield* verify(b, "start", "starting");
     const saved = yield* read(book, id);
-    const expected = yield* checkWork(() => verify(b, "turn"))({ operation: "session", id });
+    const expected = yield* checkWork(() => verify(b, "turn", "starting"))({
+      operation: "session",
+      id,
+    });
     if (saved.caller !== expected.caller || saved.previous !== expected.job)
       return yield* new NoSession();
     if (saved.pending) return yield* new UnknownTurn();
@@ -882,7 +908,6 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return "wait";
     }
     const claimed = yield* begin(b, live, ready.id, id, b.request.text, saved, link);
-    if (claimed === "older") return "older";
     return claimed === "closed" ? "refused" : "again";
   });
   /** A step hears how a turn went once the project has it. */
@@ -970,7 +995,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
         return yield* conclude(state, b, fate);
       }
       if (yield* own.closed(b)) return yield* refuse(state, b);
-      const access = yield* Effect.result(checked(b));
+      const access = yield* Effect.result(checked(b, "starting"));
       if (Result.isFailure(access)) {
         // Lost access is final for a turn that never started. Anything else can pass.
         if (access.failure._tag !== "NoSession") return yield* access.failure;
@@ -990,16 +1015,16 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   });
   /** The project hears how the last turn went, and what it cost, before it is asked for another. */
   const owing = Effect.fnUntraced(function* (start: Origin["start"]) {
-    if (!(yield* own.view).owes(start)) return false;
+    if (!(yield* own.view).owes(start, unreadable)) return false;
     yield* reports;
-    return (yield* own.view).owes(start);
+    return (yield* own.view).owes(start, unreadable);
   });
   /** Whether a prompt that has to wait its turn can never start: it was canceled, or its access is
    * gone. A failed read says neither. */
   const hopeless = Effect.fnUntraced(function* (b: Binding) {
     if (b.request._tag !== "prompt" || (yield* log.dispatched(b.reference))) return false;
     if (yield* own.closed(b)) return true;
-    const access = yield* Effect.result(checked(b));
+    const access = yield* Effect.result(checked(b, "queued"));
     return Result.isFailure(access) && access.failure._tag === "NoSession";
   });
   type HarnessError = Effect.Error<ReturnType<typeof open>>;
@@ -1009,12 +1034,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     error: NoSession | AgentsUnavailable | AgentsRefused | UnknownTurn | HarnessError,
   ) {
     if (error._tag === "HarnessFailed") yield* failed(live)(Cause.fail(error));
-    if (
-      error._tag === "AgentsUnavailable" ||
-      error._tag === "AgentsRefused" ||
-      error._tag === "UnknownTurn"
-    )
-      return yield* error;
+    if (passing(error)) return yield* error;
     yield* host.failure(Cause.fail(error));
   });
   // One turn at a time per start, in the order its requests came in. A request that waits, or whose
@@ -1116,7 +1136,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       );
     });
 
-  const reports = yield* Reports.make(book, own, {
+  const { pass: reports, unreadable } = yield* Reports.make(book, own, {
     record: host.project.record,
     exited: host.exited,
     running: (session, turn) => running.has(names(session, turn)),

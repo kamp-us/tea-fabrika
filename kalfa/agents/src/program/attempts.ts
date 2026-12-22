@@ -77,9 +77,10 @@ const retiredId = (attempt: string) => child(EntryName.make("retired"), EntryId.
 /** Attempts nobody has taken back or used, oldest first. */
 const open = (tx: Transaction) => {
   const rows = every(tx, attempts);
-  const over = new Set(rows.filter((r) => r.type === "retired").map((r) => r.id));
+  // The id alone says an attempt was taken back, whatever its row holds.
+  const ids = new Set(rows.map((r) => r.id));
   return rows.flatMap((row) => {
-    if (row.type !== "ready" || over.has(retiredId(row.id))) return [];
+    if (row.type !== "ready" || ids.has(retiredId(row.id))) return [];
     // Nobody can use an attempt that cannot be read, so its turn gets another one.
     const body = Schema.decodeUnknownOption(Ready)(row.body);
     if (Option.isNone(body)) return [];
@@ -87,6 +88,8 @@ const open = (tx: Transaction) => {
     return [{ id: row.id.toString(), ...body.value }];
   });
 };
+const toldId = (attempt: string, what: typeof Told.Type.what, count: number) =>
+  child(EntryName.make(what + "-" + count), EntryId.make(attempt));
 const retire = (tx: Transaction, attempt: string) =>
   put(tx, attempts, retiredId(attempt), "retired", Retired.make({ attempt }));
 
@@ -197,8 +200,8 @@ export const store = (book: Ledger["Service"], now: number) => {
         has(tx, stops, EntryId.make(b.start))
       )
         return "closed";
-      // Taken back. The newest life asks again, and any other one leaves the turn alone.
-      if (!open(tx).some((a) => a.id === attempt)) return newest(tx) ? "moved" : "older";
+      // Taken back. Only the newest life gets another one from save.
+      if (!open(tx).some((a) => a.id === attempt)) return "moved";
       if (tx.head(stream(session)).revision !== revision) return "moved";
       const { id, entry } = rows.claim(body);
       put(tx, stream(session), id, entry.type, entry.body);
@@ -273,8 +276,10 @@ export const store = (book: Ledger["Service"], now: number) => {
         put(tx, stream(session), id, entry.type, entry.body);
     });
   });
-  const spend = (tx: Transaction, parent: EntryId, body: typeof Spent.Type) =>
-    put(tx, costs, child(EntryName.make("cost-" + body.count), parent), "cost", body);
+  const spend = (tx: Transaction, parent: EntryId, body: typeof Spent.Type) => {
+    const id = child(EntryName.make("cost-" + body.count), parent);
+    if (!has(tx, costs, id)) put(tx, costs, id, "cost", body);
+  };
   /** Save how a turn ended, with its cost. The first ending is the one that counts. */
   const end = Effect.fnUntraced(function* (
     session: SessionId,
@@ -299,13 +304,7 @@ export const store = (book: Ledger["Service"], now: number) => {
 
   const tell = (attempt: string, what: typeof Told.Type.what, count = 0) =>
     step((tx) =>
-      put(
-        tx,
-        told,
-        child(EntryName.make(what + "-" + count), EntryId.make(attempt)),
-        "told",
-        Told.make({ attempt, what, count }),
-      ),
+      put(tx, told, toldId(attempt, what, count), "told", Told.make({ attempt, what, count })),
     );
 
   /** Everything a report needs, as it stood at one moment. */
@@ -359,11 +358,11 @@ export const store = (book: Ledger["Service"], now: number) => {
       (row) => stopped.add(row.start),
       (id) => stopped.add(id),
     );
-    const heard = new Map<string, Partial<Record<typeof Told.Type.what, number>>>();
-    each(Told, raw.told, ({ attempt, what, count }) => {
-      const known = heard.get(attempt) ?? {};
-      heard.set(attempt, { ...known, [what]: Math.max(count, known[what] ?? 0) });
-    });
+    // The row is written once the project has the report, so its id alone proves that.
+    const ids = new Set(raw.told.map((row) => row.id));
+    each(Told, raw.told, () => {});
+    const heard = (attempt: string, what: typeof Told.Type.what, count = 0) =>
+      ids.has(toldId(attempt, what, count));
     const spent = new Map<string, typeof Spent.Type>();
     each(Spent, raw.costs, (body) => {
       const id = JSON.stringify([body.session, body.turn]);
@@ -380,18 +379,21 @@ export const store = (book: Ledger["Service"], now: number) => {
       if (claims.get(reference) !== undefined && claims.get(reference) !== id) return;
       last.set(reference, { id, reference, turn, session, start, state });
     });
-    const knownOf = (attempt: string) => heard.get(attempt) ?? {};
     const cost = ({ session, turn }: Attempt) => spent.get(JSON.stringify([session, turn]));
     /** An ending the project does not have yet, or a cost saved with it. */
-    const owed = (a: Attempt) =>
-      knownOf(a.id).end === undefined ||
-      (cost(a) !== undefined && knownOf(a.id).cost === undefined);
+    const owed = (a: Attempt) => {
+      // A later cost can go out in place of the first one, so any of them will do.
+      const sent = Array.from({ length: (cost(a)?.count ?? -1) + 1 }, (_, count) =>
+        heard(a.id, "cost", count),
+      );
+      return !heard(a.id, "end") || (sent.length > 0 && !sent.includes(true));
+    };
     return {
       newest: raw.newest,
       seen: raw.seen,
       unread,
       attempts: last,
-      told: knownOf,
+      told: heard,
       cost,
       /** Whether the project knows all a step may hear about this turn. */
       knows: (reference: string) => {
@@ -399,8 +401,10 @@ export const store = (book: Ledger["Service"], now: number) => {
         return a ? !owed(a) : claims.get(reference) === undefined;
       },
       /** Whether an ended turn of this start still has something to tell the project. */
-      owes: (start: Origin["start"]) =>
-        Array.from(last.values()).some((a) => a.start === start && cost(a) && owed(a)),
+      owes: (start: Origin["start"], unreadable: ReadonlySet<string>) =>
+        Array.from(last.values()).some(
+          (a) => a.start === start && cost(a) && owed(a) && !unreadable.has(a.id),
+        ),
     };
   });
   return {

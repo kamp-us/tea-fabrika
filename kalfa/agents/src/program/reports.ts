@@ -51,31 +51,40 @@ export const make = Effect.fnUntraced(function* (
   const turns = yield* Semaphore.make(1);
   const failing = new Set<string>();
   const unread = new Set<string>();
+  /** Attempts whose session has a row nobody can read. Nobody can say how those turns went. */
+  const unreadable = new Set<string>();
+  const look = (a: Attempt) =>
+    fateOf(book, a.session, a.turn).pipe(
+      Effect.tapErrorTag("AgentsUnavailable", ({ reason }) =>
+        Effect.sync(() => {
+          if (reason._tag === "BadRow") unreadable.add(a.id);
+        }),
+      ),
+    );
   type View = Effect.Success<typeof log.view>;
   const one = Effect.fnUntraced(function* (
     view: View,
     a: Attempt & { readonly state: "claimed" | "refused" | "open" },
   ) {
     const ids = { reference: a.reference, turn: a.turn, attempt: a.id };
-    const told = view.told(a.id);
     if (a.state === "open") return true;
-    if (told.end === undefined) {
+    if (!view.told(a.id, "end")) {
       let fate: Fate | undefined = { how: "refused" };
       if (a.state === "claimed") {
         // Asked before the rows are read. The other way round, a turn that ends in between is in
         // neither, and looks lost.
         const running = host.running(a.session, a.turn);
-        fate = yield* fateOf(book, a.session, a.turn);
+        fate = yield* look(a);
         if (!fate) {
           if (running) return true;
-          if (told.unknown === undefined) {
+          if (!view.told(a.id, "unknown")) {
             yield* host.record({ _tag: "unknown", ...ids });
             yield* log.tell(a.id, "unknown");
           }
           if (!host.exited || !(yield* host.exited(a.session))) return false;
           yield* log.end(a.session, { _tag: "over", turn: a.turn, how: "interrupted" }, null);
           // An ending saved in the meantime wins.
-          fate = yield* fateOf(book, a.session, a.turn);
+          fate = yield* look(a);
           if (!fate) return false;
         }
       }
@@ -87,13 +96,13 @@ export const make = Effect.fnUntraced(function* (
       yield* log.tell(a.id, "end");
     }
     const cost = view.cost(a);
-    if (cost && cost.count > (told.cost ?? -1)) {
+    if (cost && !view.told(a.id, "cost", cost.count)) {
       yield* host.record({ _tag: "cost", ...ids, cost: cost.cost, count: cost.count });
       yield* log.tell(a.id, "cost", cost.count);
     }
     return true;
   });
-  return turns.withPermit(
+  const pass = turns.withPermit(
     Effect.gen(function* () {
       let settled = true;
       const view = yield* log.view;
@@ -122,4 +131,5 @@ export const make = Effect.fnUntraced(function* (
       return { settled, seen, newest: view.newest };
     }),
   );
+  return { pass, unreadable };
 });
