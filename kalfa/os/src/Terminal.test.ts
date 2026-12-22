@@ -2307,7 +2307,7 @@ for (const loses of [false, true])
           followJobs: (query: Parameters<typeof followJobs>[0]) =>
             followJobs(query).pipe(
               Effect.tap(() =>
-                loses && asked++ % 2 === 0
+                asked++ % 2 === 0 && loses
                   ? Effect.fail(new SendFailed({ reason: "unavailable" }))
                   : Effect.void,
               ),
@@ -2322,15 +2322,17 @@ for (const loses of [false, true])
         yield* f.received(1);
         yield* post("middle");
         const first = yield* screen(reader, shell);
-        // Lost replies change which comes first, so wait for each in any order, a few checks at most.
+        // Lost replies change which comes first, so wait for each in any order. The limit counts what the prompt asks,
+        // not the clock, since a busy machine can answer after many steps of it.
         const logged = Effect.fnUntraced(function* (tab: Screen, ...words: string[]) {
-          const all = () => words.every((word) => tab.log.some((line) => line.includes(word)));
-          for (let i = 0; i < 5 && !all(); i++) {
+          const from = asked;
+          while (!words.every((word) => tab.log.some((line) => line.includes(word)))) {
+            expect(asked - from).toBeLessThanOrEqual(5);
             yield* TestClock.adjust("11 seconds");
             yield* tab.latest;
           }
         });
-        yield* logged(first, "middle", "left: passed");
+        yield* logged(first, "middle", "left: passed", "sink: running");
         yield* first.latest;
         const opening = [...first.log];
         yield* joinRoom(first);
@@ -2365,7 +2367,7 @@ for (const loses of [false, true])
         // Missed while the prompt is closed.
         yield* f.publish(1, "three", "c");
         const again = yield* screen(reader, shell);
-        yield* logged(again, "end", "left: passed");
+        yield* logged(again, "end", "left: passed", "sink: running");
         yield* again.end;
         yield* Fiber.join(again.fiber);
         const words = ["before", "middle", "after", "end", "left: running", "left: passed"];
