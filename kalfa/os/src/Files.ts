@@ -58,6 +58,17 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
   const scope = fingerprint([computer, issuer, sender]);
   const gate = homeGate(owner, readersOf(senders));
   const door = SendDoor.of(() => Result.succeed({ project, computer: place, senders, gate }));
+  /** The door of a joined prompt. This laptop's own tree has no home rooms, so its person's own gate answers for those. */
+  const joined = (own: SendDoor["Service"]) =>
+    SendDoor.of((tx) =>
+      Result.map(own(tx), (state) => ({
+        ...state,
+        gate: {
+          check: (room, action) =>
+            (room === "home" || room === "home-bin" ? gate : state.gate).check(room, action),
+        },
+      })),
+    );
   const sealed = (tx: Transaction) => {
     const history = Result.getOrThrow(rows(tx, "computer"));
     const [first] = history;
@@ -264,6 +275,7 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
     ...installShares(host, sealed),
     files: { save, remove, read, diagnostics, offers, choose },
     door,
+    joined,
     select,
   };
 });

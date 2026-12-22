@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Sender } from "@kalfa/identity";
+import { AgentId, AgentName, HumanId, Sender } from "@kalfa/identity";
 import { Effect, Result } from "effect";
 
 import { joined } from "./JoinedPrompt.test-support.ts";
@@ -35,7 +35,7 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-// Plants: open the home rooms for any sender, or for mail from others.
+// Plants: answer for every room with the home's gate, or open the home in `localDoor`, which mail from others also uses.
 it.live("J2 a joined laptop's home opens for its own person alone, and other rooms as before", () =>
   Effect.gen(function* () {
     const { f, binding, runner, calls, ledger } = yield* joined(draw);
@@ -44,21 +44,27 @@ it.live("J2 a joined laptop's home opens for its own person alone, and other roo
       runner
         .files!.read({ room: "home", name: "profile.fab" })
         .pipe(Effect.provideService(SendDoor, door), Effect.result);
+    const at = (door: SendDoor["Service"]) =>
+      ledger.transaction((tx) => door(tx)).pipe(Effect.flatMap(Effect.fromResult));
     expect((yield* state(calls.door))._tag).toBe("Success");
     const agent = Sender.cases.agent.make({
-      ...(yield* f.summon),
+      id: AgentId.make("helper"),
+      name: AgentName.make("helper"),
       actsFor: sender.actsFor,
     });
-    // Mail that comes in is checked at the door of its own senders.
-    for (const chain of [[sender], [agent, sender], [f.guest]] as const)
-      expect(yield* state(localDoor(f.project, place, chain))).toMatchObject({
-        failure: {
-          reason: chain.length === 1 && chain[0] === sender ? "denied" : "unauthenticated",
-        },
-      });
-    const { gate } = yield* ledger.transaction((tx) => calls.door(tx));
+    const other = Sender.cases.computer.make({ key: sender.key, actsFor: HumanId.make("other") });
+    // Mail that comes in is checked at the door of its own senders, which never opens a home.
+    for (const chain of [[sender], [agent, sender], [other]] as const) {
+      const door = localDoor(f.project, place, chain);
+      expect((yield* state(door))._tag).toBe("Failure");
+      const { gate } = yield* at(door);
+      expect(Result.isFailure(gate.check("home", "read"))).toBe(true);
+    }
+    const { gate } = yield* at(calls.door);
     for (const room of ["home", "home-bin"])
       expect(Result.isSuccess(gate.check(room, "write"))).toBe(true);
+    // The home's gate knows no other room, so this answer comes from the laptop's own tree.
+    expect(Result.isSuccess(gate.check("public", "use"))).toBe(true);
     for (const room of ["homes", "nowhere"])
       expect(Result.isFailure(gate.check(room, "read"))).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
