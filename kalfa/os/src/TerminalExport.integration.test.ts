@@ -279,6 +279,20 @@ it.effect.prop(
   depth,
 );
 
+// Files and keys are worked on by other threads, so counting turns is not enough on a busy
+// machine. Each round also waits for work given to those threads after everything before it.
+const settle = Effect.repeat(
+  Effect.andThen(
+    Effect.repeat(Effect.yieldNow, { times: 30 }),
+    Effect.promise(() =>
+      Promise.all(
+        Array.from({ length: 8 }, () => crypto.subtle.digest("SHA-256", new Uint8Array(1))),
+      ),
+    ),
+  ),
+  { times: 20 },
+);
+
 /** One signed-in person's terminal, joined to the room, over the connection it really uses. */
 const joined = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
   const { f, a, b, A, B, open, host } = yield* network(draw);
@@ -353,6 +367,11 @@ const joined = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
     yield* Queue.offerAll(keys, typed);
     return yield* see(part, from);
   });
+  // Look-back has the terminal's second screen to itself.
+  const lookBack = () => {
+    const all = output.join("");
+    return all.lastIndexOf("\x1b[?1049h") > all.lastIndexOf("\x1b[?1049l");
+  };
   yield* see("> ", 0);
   yield* press("Join for updates", key("pageup"));
   yield* press("Joined for updates", type("j"));
@@ -361,7 +380,6 @@ const joined = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
     wait.held = op;
   };
   const caught = until(() => wait.held === undefined);
-  const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
   const clean = () => !readdirSync(dir).some((name) => name.startsWith(".history-"));
   const save = Effect.fnUntraced(function* (path: string) {
     yield* press("JSON Lines", type("e"));
@@ -390,6 +408,7 @@ const joined = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
     settle,
     clean,
     save,
+    lookBack,
   };
 });
 
@@ -413,7 +432,10 @@ for (const [exit, pressed] of Object.entries(exits))
       inputs,
       (draw) =>
         Effect.gen(function* () {
-          for (const [when, at] of Object.entries(arrivals)) {
+          // Also leave after the save has told its end, so both orders are always covered.
+          const times: [string, number | undefined][] = Object.entries(arrivals);
+          if (stage === "saving") times.unshift(["saved", undefined]);
+          for (const [when, at] of times) {
             // A reply before the limit leaves no failure to follow.
             if (stage === "failed" && when === "before") continue;
             const s = yield* joined(draw);
@@ -434,9 +456,11 @@ for (const [exit, pressed] of Object.entries(exits))
             const asking = output.length;
             if (stage === "saving") {
               yield* Deferred.succeed(release, undefined);
-              yield* Effect.repeat(Effect.yieldNow, {
-                times: { before: 1, at: 20, after: 60, never: 200 }[when]!,
-              });
+              if (when === "saved") yield* see("Saved through", asking);
+              else
+                yield* Effect.repeat(Effect.yieldNow, {
+                  times: { before: 1, at: 20, after: 60, never: 200 }[when]!,
+                });
               yield* leave;
             } else if (stage === "failed") {
               const from = output.length;
@@ -480,8 +504,15 @@ for (const [exit, pressed] of Object.entries(exits))
               if (stage !== "saving") expect(lost(), when).toEqual([]);
               continue;
             }
+            // The files are done before the screen says so.
+            yield* s.until(() => !output.at(-1)!.includes("Saving history"));
             yield* settle;
             const complete = lost().length > 0;
+            if (when === "saved") {
+              expect(complete).toBe(true);
+              // No save is left to cancel, so this one Escape leaves look-back.
+              if (exit !== "closed") expect(s.lookBack(), when).toBe(exit !== "escape");
+            }
             if (exit !== "none" && stage !== "saving") expect(complete, when).toBe(false);
             if (exit === "none" && stage === "queued" && at === undefined)
               expect(complete).toBe(false);
@@ -503,7 +534,9 @@ for (const [exit, pressed] of Object.entries(exits))
             const words = " peer" + when + draw.id;
             yield* peer.submit(pin, delivery("peer-" + when), words);
             // The editor shows new rows. Look-back keeps the page it opened on.
-            yield* press("> ", escape);
+            // An Escape that came after the save has already left look-back, or is about to.
+            if (s.lookBack()) yield* Queue.offer(keys, escape);
+            yield* s.until(() => !s.lookBack() && output.at(-1)!.includes("> "));
             const from = output.length;
             yield* Queue.offer(updates, undefined);
             yield* see(words, from);
