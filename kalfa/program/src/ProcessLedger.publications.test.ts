@@ -142,6 +142,80 @@ it.effect.prop(
   { arbitrary: { runs: 12 } },
 );
 
+it.effect.prop(
+  "S7 a flow held after its last restart is told at once, and any other end of it at its release",
+  { n: between(1, 999) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      const ledger = yield* Ledger;
+      const program: Program.Any = Program.make("task");
+      const place = Process.Place.make("test");
+      for (const [i, [host, policy, end, told]] of (
+        [
+          [true, undefined, "spent", "ended"],
+          [true, undefined, "stopped", "released"],
+          [true, undefined, "finished", "released"],
+          [false, undefined, "spent", "released"],
+          [false, "hold", "spent", "ended"],
+          [false, "room", "spent", "ended"],
+          [false, "hold", "stopped", "released"],
+          [false, "hold", "finished", "released"],
+          [false, "end", "spent", "released"],
+        ] as const
+      ).entries()) {
+        const name = Process.Name.make("held" + n + "." + i);
+        const id = Process.Id.make(crypto.randomUUID());
+        const pid = "pid" + n;
+        const life = { process: name, id, journal: name + "#" + id, program: "task", place };
+        const append = (tag: string, data: Schema.JsonObject) =>
+          ledger.append(ProcessLedger.streamOf(name), EntryId.make(tag + ":" + id), {
+            type: tag,
+            body: { _tag: tag, ...data },
+          });
+        yield* append("starting", {
+          ...life,
+          version: "v1",
+          shutdown: 1,
+          role: "flow",
+          request: JSON.stringify(["app", name]),
+          ...(policy ? { restart: { waits: [], exhaustion: policy } } : {}),
+        });
+        yield* ledger.append("journal/" + life.journal, EntryId.make("opened:1"), {
+          type: "opened",
+          body: { record: { _tag: "opened", count: 1, id: "first" } },
+        });
+        yield* append("started", { ...life, pid });
+        const places = ledger
+          .transaction((tx) => ({
+            read: ProcessLedger.publications(tx, { name, id, version: "v1", program, held: host }),
+          }))
+          .pipe(
+            Effect.flatMap((snapshot) => snapshot.read),
+            Effect.map((view) => Option.getOrThrow(view).events.map((e) => e.position)),
+          );
+        const own = end === "finished";
+        const { position: exited } = yield* append("exited", {
+          pid,
+          ...(own
+            ? { reason: { _tag: "normal" } }
+            : { down: true, reason: { _tag: "defect", class: "Bad" } }),
+          ...(policy && !own
+            ? { decision: { _tag: "stop", delivery: "d", restarts: 0, at: n } }
+            : {}),
+        });
+        expect(yield* places, "exited " + i).toEqual([]);
+        if (end === "stopped") yield* append("closing", { id, process: name });
+        const ended = own ? exited : (yield* append("ended", { pid })).position;
+        expect(yield* places, "held " + i).toEqual(told === "ended" ? [ended] : []);
+        // A later stop of the held flow does not move what a reader already heard.
+        if (told === "ended") yield* append("closing", { id, process: name });
+        const { position: released } = yield* append("released", { id, process: name });
+        expect(yield* places, "let go " + i).toEqual([told === "ended" ? ended : released]);
+      }
+    }).pipe(Effect.provide(Memory.layer()), Effect.scoped),
+  { arbitrary: { runs: 12 } },
+);
+
 /** One entry for each step, in start order: a plain step, or a flow with this many plain steps of its own. */
 const trees: Arbitrary.Arbitrary<Tree> = Arbitrary.all({
   count: between(0, 3),
