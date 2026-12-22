@@ -280,3 +280,13 @@ _Avoid_: price, estimate, usage
 The dollars one job, with every script it calls, may spend on paid turns before its person is asked. It starts at the
 project's `turns.budget`, and only the person who started the job raises it.
 _Avoid_: limit, quota, allowance
+
+**Approval page**:
+The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it
+works once, for one person.
+_Avoid_: consent screen, login page
+
+**Request code**:
+The short text that the prompt and the **approval page** both show for one request, so a person sees that the two belong
+together. When a person adds a passkey, only the page shows it and the person types it.
+_Avoid_: PIN, one-time password
