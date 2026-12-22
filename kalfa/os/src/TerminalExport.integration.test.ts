@@ -102,9 +102,16 @@ it.effect.prop(
       }
       yield* send(type("j"));
       yield* see("Joined for updates");
-      yield* send(key("pageup"), key(draw.order ? "up" : "pageup"));
-      const words = draw.text + "\n試";
+      const words = "visible-" + draw.id + draw.text + "\n試";
       yield* remote.posts.submit(pin, delivery("live"), words);
+      yield* send(type("h"));
+      yield* see("visible-" + draw.id);
+      yield* Queue.offer(sizes, { columns: 100, rows: 4 });
+      yield* see("> " + draft);
+      yield* send(key("pageup"));
+      expect(yield* see("e Export history")).toContain("visible-" + draw.id);
+      yield* Queue.offer(sizes, { columns: 240, rows: 8 });
+      yield* send(key(draw.order ? "up" : "pageup"));
       const pending = A.remote(interrupt(link, "post", false).link).posts;
       yield* pending.submit(pin, delivery("missing"), "private draft");
       yield* A.sync(link);
