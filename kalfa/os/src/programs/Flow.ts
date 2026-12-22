@@ -1,6 +1,13 @@
 import { Process, Program } from "@kalfa/program";
 
 const { Schema } = Program;
+/** A process by its id, as the host addresses it. */
+const To = Schema.Struct({
+  name: Process.Name,
+  id: Process.Id,
+  computer: Process.Place,
+  room: Schema.NonEmptyString,
+});
 const Answer = Process.StartAnswer.pipe(Schema.toTaggedUnion("_tag"));
 export const Input = Schema.TaggedUnion({
   start: {
@@ -13,7 +20,11 @@ export const Input = Schema.TaggedUnion({
       }),
       args: Schema.JsonObject,
       bindings: Schema.Array(
-        Schema.Struct({ role: Schema.NonEmptyString, actor: Schema.NonEmptyString }),
+        Schema.Union([
+          Schema.Struct({ role: Schema.NonEmptyString, to: To }),
+          // An earlier build saved only the name. It names no process, so it lends none.
+          Schema.Struct({ role: Schema.NonEmptyString, actor: Schema.NonEmptyString }),
+        ]),
       ),
     }),
     selections: Schema.Array(Schema.JsonObject),
@@ -24,6 +35,11 @@ export const Input = Schema.TaggedUnion({
     cap: Schema.optionalKey(Schema.JsonObject),
   },
 });
+/**
+ * The processes a line's `with` chose, by role, each with the last change of version it had made when the line was accepted. Admission
+ * saves it beside the line, never the sender. A process that had made none is left out.
+ */
+export const Changes = Schema.Record(Schema.String, Schema.NonEmptyString);
 export const Outcome = Schema.TaggedUnion({
   started: { id: Process.Id },
   refused: { reason: Schema.Literals(["occupied", "invalid"]) },

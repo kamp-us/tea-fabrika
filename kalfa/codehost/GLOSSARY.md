@@ -11,7 +11,7 @@ _Avoid_: GitHub, forge, server, platform
 
 **Local host**:
 A host kept on one computer: bare Git repositories for its branches and patch sets, and one SQLite file for its change
-requests, reviews and checks. Any process that opens the same files sees the same host.
+requests, reviews, checks, ref rules and queue entries. Any process that opens the same files sees the same host.
 _Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local GitHub
 
 **Host account**:
@@ -96,9 +96,14 @@ _Avoid_: cached answer, digest, summary
 What a listener's watch reads, saved as data: a change request, its reviews, or one commit's checks.
 _Avoid_: target, topic, query, resource
 
+**Joint read**:
+One request for the reads of several watches of one asker, with one reply that says how each ended. A watch the reply
+has no room or no answer for is read again on its own.
+_Avoid_: batch, bulk read, shared read (a shared watch is one with no interval of its own)
+
 **Last successful check**:
 When the newest read of a watch that answered was asked, whether the answer changed or not. A read that failed or is
-still in flight does not move it.
+still in flight does not move it. An answer too large to give clears it, since the last answer no longer stands.
 _Avoid_: last seen, last update, heartbeat, last poll
 
 **Catch-up**:
@@ -171,9 +176,14 @@ _Avoid_: active, pending, ready
 
 **Merged**:
 A change request the host shows as brought in: its source branch's own commits reached the target branch. The host
-marks it by itself when that happens; no one asks the host to merge. Whether a change landed is Delivery's landing,
-not this word.
+marks it by itself when that happens; no one asks the host to merge. Asking for the queue is not asking for the merge:
+the host still merges by itself, when its rule allows it. Whether a change landed is Delivery's landing, not this word.
 _Avoid_: landed, done, shipped, accepted
+
+**Queue entry**:
+A change request the host will merge by itself, at one commit, while its rule allows it. It holds the id of the ask that
+made it. A push to the source branch does not move it: that entry no longer merges.
+_Avoid_: ticket, slot, train
 
 **Closed**:
 A change request that ended without the host marking it merged. One that landed as new commits, as a rebase makes
@@ -279,7 +289,7 @@ _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
 An ask that changes something on the host, as a value. It can make a host commit, delete a branch, post a comment, open a change
-request, close one, post a close note, or post a check. It may fail as any write does, and
+request, close one, post a close note, post a check, or queue a change request. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -313,6 +323,15 @@ _Avoid_: note writer, closer, comment writer (posts on any target, after reading
 **Post check writer**:
 The service that posts checks on one host.
 _Avoid_: generic writer, status publisher
+
+**Queue writer**:
+The service that puts change requests in one host's merge queue. It never merges one.
+_Avoid_: merger, lander, generic writer
+
+**Terms**:
+The rule and the list of CI paths a caller judged by, sent with its ask for the queue. The host judges by them too, so a
+rule loosened since cannot let the commit in.
+_Avoid_: conditions, options, policy
 
 **May have applied**:
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.
@@ -388,6 +407,10 @@ A limit the host puts on the refs it matches: who may push, whether a force push
 how many approvals a change request needs. A ref rule names who may do what, so there is no separate bypass.
 `RefRule` says two of these today: the checks, and the reviews a change needs by the paths it touches.
 _Avoid_: rule, ruleset, branch protection, protection, bypass
+
+**Qualified account**:
+A host account whose review a change to CI needs. A project names its own for each target branch, by the host's id.
+_Avoid_: admin, owner, approver, maintainer
 
 **Unrecognized limit**:
 A limit in a host's rule that these words cannot say. It is shown with its ref rule and never changed.

@@ -102,9 +102,17 @@ it.effect.prop(
         expect(yield* first()).toEqual(original);
         yield* fact(db.ledger, a.owner, { _tag: "owed", pid: a.owner.pid });
         expect(yield* first()).toEqual(original);
-        if (reason === "ended")
+        if (reason === "ended") {
+          yield* fact(db.ledger, a.owner, {
+            _tag: "stopping",
+            process: a.owner.name,
+            id: a.owner.id,
+            operation: "stop",
+          });
+          expect(yield* first()).toEqual(original);
+          expect(yield* attempted(original)).toBe(false);
           yield* fact(db.ledger, a.owner, { _tag: "ended", pid: a.owner.pid });
-        else {
+        } else {
           const fresh = Process.Pid.make("r" + pid.slice(0, 100));
           yield* a.restart(fresh);
           expect(yield* first()).toEqual(original);

@@ -19,6 +19,7 @@ import {
   standing,
 } from "./BranchWrites.ts";
 import { ChangeHosts } from "./ChangeHosts.ts";
+import { commitDates } from "./CommitDates.ts";
 import { waiting } from "./Pause.ts";
 import {
   Answer,
@@ -29,6 +30,7 @@ import {
   get,
   keyOf,
   ownerOf,
+  pushedTo,
   type Row,
 } from "./PublicationLedger.ts";
 import { digest } from "./Send.ts";
@@ -68,7 +70,7 @@ interface Step {
 }
 
 /** Nobody can say yet what the host did. The caller waits, then calls again with the same ask. */
-class Pending extends Schema.TaggedError<Pending>()("Pending", {
+export class Pending extends Schema.TaggedError<Pending>()("Pending", {
   cause: Schema.optional(Hidden.Cause),
 }) {}
 /** The publish ends here with this answer. It never leaves this file. */
@@ -551,4 +553,4 @@ const owned = (
   );
 
 /** Publishes one change's patch sets in order, and after a lost reply looks before it writes again. */
-export const Publications = { bind, owned };
+export const Publications = { bind, owned, pushed: pushedTo, dates: commitDates };

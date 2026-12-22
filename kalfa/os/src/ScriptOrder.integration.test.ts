@@ -17,6 +17,7 @@ import {
   packOf,
   published,
   review,
+  saves,
   send,
   stream,
 } from "./ScriptOrder.test-support.ts";
@@ -124,6 +125,158 @@ it.effect.prop(
           expect(new Set(sent.map((m) => m.send.local)).size).toBe(4);
           expect(reviews).toEqual([first]);
           expect(yield* read(ledger!, "inbox/" + original.children[3]!.name)).toHaveLength(2);
+        }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "F8 installed fabsh keeps a waiting question and its spent cap on SQLite",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const count = 1 + (draw.id % 2);
+      const { pack, received, ordinary } = yield* packOf(
+        [`${send} max ${count} per @right: fresh then -> ? -> @sink.check`],
+        undefined,
+        false,
+      );
+      for (const change of pack.changes) yield* f.change(change);
+      const { tree, sendDoor } = yield* f.bind(f.chain);
+      const plan = yield* Script.prepare(pack, root, "task").pipe(
+        Effect.provideService(Tree, tree),
+      );
+      const file = yield* fileOf;
+      let ledger: Ledger["Service"];
+      const host = openWith(
+        { ...f.installed, file, programs: plan.programs, versions: plan.versions },
+        (active) => {
+          ledger = active.ledger;
+          return Effect.context<Tree>();
+        },
+      ).pipe(Effect.provideService(Tree, tree));
+      yield* Effect.scoped(host);
+      yield* seed(file, f.ledger);
+      const tick = TestClock.adjust(
+        Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck,
+      );
+      const value = "c" + draw.word;
+      const first = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* host;
+          const observe = observeOn(ledger!);
+          const prompt = yield* p
+            .fabsh({
+              packs: new Map([["sample", pack]]),
+              script: () => Effect.succeed(plan.declaration),
+            })
+            .prompt(f.path);
+          status(yield* prompt.line("from /packs/sample use task"), "local");
+          status(yield* prompt.line("task as job", f.key), "accepted");
+          const [request] = yield* p.find();
+          const answer = yield* observe("os/steps", p.step(request!.send), Boolean);
+          if (answer?.result._tag !== "started") return yield* Effect.die("missing script");
+          const to = answer.result.to;
+          const child = Effect.fnUntraced(function* (slot: number) {
+            const name = Script.childName(to.id, slot);
+            const worker = Option.getOrThrow(
+              yield* observe(ProcessLedger.streamOf(name), p.whereis(name), Option.isSome),
+            );
+            return { name, id: worker.id! };
+          });
+          const left = yield* child(0),
+            right = yield* child(1),
+            sink = yield* child(2);
+          expect(
+            (yield* p.submit(to, delivery("burst"), message("report", value, count + 1)))._tag,
+          ).toBe("accepted");
+          yield* observe(
+            stream(left),
+            read(ledger!, stream(left)),
+            (rows) => published(rows).length === 1,
+          );
+          yield* tick;
+          yield* received(count);
+          // The last mapped send precedes the question. Observe the applied
+          // decision for that next index before closing the file.
+          const history = yield* observe(stream(to), read(ledger!, stream(to)), (rows) =>
+            saves(rows).some(
+              ({ applied, state }) => applied && state.choice?.trigger.index === count,
+            ),
+          );
+          const latest = saves(history).at(-1)!.state;
+          expect(latest.counts).toEqual([{ line: 0, remaining: 0 }]);
+          expect(latest.questions).toMatchObject([
+            {
+              owner: to.id,
+              recipient: sink.id,
+              input: "check",
+              publicInputs: ["timeout"],
+              line: 0,
+              branch: "otherwise",
+              trigger: { index: count, source: left.id },
+            },
+          ]);
+          return { to, left, right, questions: latest.questions };
+        }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* host;
+          const { to, left, right, questions } = first;
+          const call = Effect.fnUntraced(function* (
+            key: string,
+            type: string,
+            source: typeof left,
+            n: number,
+          ) {
+            expect((yield* p.submit(to, delivery(key), message(type, value)))._tag).toBe(
+              "accepted",
+            );
+            const journal = stream(source);
+            yield* observeOn(ledger!)(
+              journal,
+              read(ledger!, journal),
+              (rows) => published(rows).length === n,
+            );
+            yield* tick;
+            const history = yield* observeOn(ledger!)(
+              stream(to),
+              read(ledger!, stream(to)),
+              (rows) => {
+                const turns = new Set(
+                  saves(rows).flatMap(({ applied, state }) =>
+                    applied && state.choice?.trigger.source === source.id
+                      ? [state.choice.trigger.turn]
+                      : [],
+                  ),
+                );
+                return turns.size === n;
+              },
+            );
+            return saves(history);
+          });
+          expect((yield* call("miss", "unrelated", left, 2)).at(-1)?.state).toMatchObject({
+            questions,
+            counts: [{ line: 0, remaining: 0 }],
+          });
+          yield* call("again", "refill", right, 1);
+          yield* call("again", "refill", right, 1);
+          const rows = yield* call("next", "report", left, 3);
+          const refills = rows
+            .flatMap((r) => r.state.choice?.branches ?? [])
+            .filter((b) => b.branch === "refill");
+          expect(refills).toEqual([
+            { branch: "refill", reason: "refill", line: 0, before: 0, after: count },
+          ]);
+          expect(rows.at(-1)?.state).toMatchObject({
+            questions,
+            counts: [{ line: 0, remaining: count - 1 }],
+          });
+          yield* received(count + 1);
+          expect(ordinary).toEqual(Array(count + 1).fill(value));
         }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

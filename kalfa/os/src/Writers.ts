@@ -7,6 +7,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { admissions } from "@kalfa/program/view";
 import { type Array, Context, Effect, Layer, Option, Result, Schema } from "effect";
 
+import { JobAdmission, jobRules } from "./JobAdmission.ts";
+
 const Writer = Schema.TaggedUnion({ runner: {}, client: {} });
 export const startup = "os/startup";
 const ProjectStamp = Schema.TaggedStruct("project", {
@@ -27,6 +29,9 @@ export const isMention = Schema.is(
 );
 const isDown = Schema.is(Process.Down);
 const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error" });
+/** The stamp of a project's own runner, which only `projectWriter` can write. It says who wrote a row, never that a start line asked for it. */
+export const projectOf = ({ identity, writer }: Program.Metadata) =>
+  Option.filter(isProject(identity), () => Option.exists(readWriter(writer), Writer.guards.runner));
 
 export const writer = (
   { stream, body, metadata, type }: LedgerAdmission.Incoming,
@@ -35,15 +40,17 @@ export const writer = (
   const internal =
     stream === startup || stream === startup + "/etc" || stream === startup + "/deploy";
   if (
-    Option.isSome(isProject(metadata.identity)) &&
-    Option.exists(readWriter(metadata.writer), Writer.guards.runner) &&
+    Option.isSome(projectOf(metadata)) &&
     (internal ||
       stream === "os/code" ||
+      /^os\/(?:children|handoffs|lives|refusals|takes)$/u.test(stream) ||
       stream.startsWith("processes/") ||
       stream.startsWith("outputs/") ||
       stream.startsWith("supervisor/"))
   )
     return Result.void;
+  if (stream.startsWith("processes/") && type === "selected")
+    return Result.fail("only the project runner may select a version");
   if (internal) return Result.fail("only the project runner may record startup");
   const inbox = stream.startsWith("inbox/");
   if (
@@ -55,12 +62,16 @@ export const writer = (
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
+    !/^os\/(?:confirmations|children|endings|lives|takes|bindings|remote-controls|outgoing-controls)$/u.test(
+      stream,
+    ) &&
     stream !== "os/pauses" &&
     stream !== "os/refusals" &&
     stream !== "os/handoffs" &&
     stream !== "os/branch-writes" &&
     stream !== "os/branch-dispatches" &&
     stream !== "os/branch-outcomes" &&
+    stream !== "os/deliveries" &&
     !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
     !stream.startsWith("os/rooms/") &&
     !stream.startsWith("os/post-") &&
@@ -91,10 +102,12 @@ export function rules(
   mayStop: ProcessLedger.MayStop = () => Result.fail("denied"),
   resolve?: (holder: ProcessLedger.Starting) => Program.Any | undefined,
 ) {
+  const { jobAdmission, verifiedExit, install } = jobRules(mayStop);
   const base = admissions(programs, { writer, ...(resolve ? { resolve } : {}) });
   return {
-    list: [...base.list, ProcessLedger.ExitAdmission] as const,
-    layer: Layer.merge(base.layer, ProcessLedger.exitAdmission(mayStop)),
+    install,
+    list: [...base.list, JobAdmission, ProcessLedger.ExitAdmission] as const,
+    layer: Layer.mergeAll(base.layer, jobAdmission, ProcessLedger.exitAdmission(verifiedExit)),
   };
 }
 

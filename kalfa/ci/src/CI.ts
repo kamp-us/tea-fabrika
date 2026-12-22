@@ -4,6 +4,9 @@
  *
  * **Details**
  *
+ * On a host that takes an `ask`, a request is told to it before it is kept, and the place the host answers is kept with it: that place is the order of the
+ * builds, for CI and for whoever reads the host.
+ *
  * CI keeps every fact on the Ledger stream `ci/<repository>` and folds `Slots` from it on every call, so a new layer over the same Ledger answers as the
  * old one did. A request is kept under its own id with no expected revision: it chooses nothing. A seat is a choice, so it is appended with the
  * expected revision of the head CI read, and a conflict reads again, at most `ci.conflicts` times in a row. The host starts a build only after its seat is
@@ -13,6 +16,7 @@
  *
  * A second fiber runs the round CI owes. When a round fails, whoever ran it, its caller has the error, and this fiber runs one more round a second later,
  * again on that wait until it works, so a waiting build never needs another call to start. However many failed, one round is owed. A refusal owes none.
+ * A save of an ending that got no answer owes one too: the ending may be on record, with its slot free. That round reads the Ledger and sends no ending.
  *
  * A watch and the endings ride one stream of folds made fresh for each reader: the fold now, then the Ledger's `wait` until the stream grows, a read of
  * only what is new, and the fold moved on by it. Neither retries: a failure ends the stream, and a caller retries with a `Schedule`.
@@ -69,6 +73,7 @@ import {
   CiRefused,
   CiUnavailable,
   HostError,
+  NoBranch,
   NoSuchCommit,
   NoSuchBuild,
   NothingCounts,
@@ -87,7 +92,7 @@ import {
 } from "./Fact.ts";
 import { Read } from "./Read.ts";
 import type * as Settings from "./Settings.ts";
-import { isEnding, Slots, type Start } from "./Slots.ts";
+import { isEnding, Slots, Start } from "./Slots.ts";
 
 /**
  * CI for one repository.
@@ -103,7 +108,13 @@ export class CI extends Context.Service<
       id: RequestId,
     ) => Effect.Effect<
       BuildId,
-      UnknownClass | UnknownJob | NothingCounts | NoSuchCommit | CiRefused | CiUnavailable
+      | UnknownClass
+      | UnknownJob
+      | NothingCounts
+      | NoSuchCommit
+      | NoBranch
+      | CiRefused
+      | CiUnavailable
     >;
     /** Answers a read from the facts CI keeps now. */
     readonly get: <A, E>(read: Read<A, E>) => Effect.Effect<A, E | CiUnavailable>;
@@ -356,8 +367,12 @@ export const layer = (
           if (Option.exists(build, (each) => Predicate.isTagged(each, "Running"))) {
             if (!host.lookup) return yield* start(work);
             yield* reconcile(work, notification);
-            yield* rounds();
+            // A failed round is owed, or refused and not tried again, so it does not retry this seat.
+            return yield* rounds().pipe(Effect.catch(warnRound));
           }
+
+          // The build is over on record, perhaps by a save whose answer was lost: its slot still waits for a round.
+          yield* Queue.offer(owed, undefined);
         }).pipe(Effect.retry(retrySchedule), Effect.delay("1 second"));
 
       const startSeated = (work: Start) =>
@@ -502,14 +517,35 @@ export const layer = (
               Effect.catchTag("NoSuchBuild", Effect.die),
             );
 
-            if (!(yield* holds(ask.commit).pipe(Effect.mapError(unavailableHost)))) {
+            // A host that has this build already accepted it before: only CI's own record of it was lost.
+            const work = new Start({
+              build,
+              commit: ask.commit,
+              jobs: Arr.map(jobs, ({ name }) => name),
+            });
+            const held = yield* holds(ask.commit).pipe(
+              Effect.catchTag("NoBranch", (none) =>
+                Effect.filterOrFail(
+                  host.lookup?.(work) ?? Effect.succeedNone,
+                  Option.isSome,
+                  () => none,
+                ),
+              ),
+              Effect.catchTag("HostError", (error) => Effect.fail(unavailableHost(error))),
+            );
+
+            if (!held) {
               return yield* new NoSuchCommit({ commit: ask.commit });
             }
 
-            yield* append(toEntry(requested)).pipe(
-              Effect.catchTag("RevisionConflict", Effect.die),
-              owing,
-            );
+            // The host hears of the build first, so there is no moment when this is on record and the host still shows an older build as the newest.
+            const place = host.ask
+              ? yield* host.ask(work).pipe(Effect.mapError(unavailableHost))
+              : undefined;
+
+            yield* append(
+              toEntry(place === undefined ? requested : Requested.make({ ...requested, place })),
+            ).pipe(Effect.catchTag("RevisionConflict", Effect.die), owing);
             yield* rounds();
             yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
 
@@ -588,9 +624,11 @@ export const layer = (
                   Effect.andThen(send.pipe(Effect.timeoutOption(endingResendDeadline))),
                   Effect.map(Option.isSome),
                   Effect.catch(() => Effect.succeed(false)),
+                  Effect.tap((kept) => (kept ? Effect.void : Queue.offer(owed, undefined))),
                 )
               : Effect.fail(error),
           ),
+          owing,
         );
       };
 
@@ -715,7 +753,7 @@ export const layer = (
                 const seat = runningSeats(folded).find(({ work }) => work.build === change.build);
                 if (seat)
                   yield* reconcile(seat.work, change).pipe(
-                    Effect.andThen(rounds()),
+                    Effect.andThen(rounds().pipe(Effect.catch(warnRound))),
                     Effect.catch(() => retrySeat(seat.work, change)),
                   );
               })

@@ -11,22 +11,26 @@ import {
   Effect,
   Equal,
   Fiber,
+  Logger,
   Option,
   Queue,
+  References,
   Result,
   Scheduler,
   Schema,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
+import { RoomPublication } from "./ExportRows.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
-import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
+import { builds, decisions, setup as jobs, Told } from "./RoomFlow.test-support.ts";
 import { shared, stepDecision, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
 import { type Outcome } from "./RoutingLedger.ts";
@@ -732,7 +736,8 @@ const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
   yield* say("second");
   expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
   yield* Effect.repeat(owner.files(), {
-    until: (files) => files.every((file) => rowsOf(file).some((row) => row.text === "job-words")),
+    until: (files) =>
+      files.every((file) => rowsOf(file).some((row) => row.text === "failed job-words")),
   });
   yield* say("third");
   const started = (yield* read(f.ledger, "processes/" + job.name))[0]!;
@@ -782,6 +787,18 @@ const rowsOf = (file: File): readonly Schema.JsonObject[] => {
     .slice(1, -1)
     .map((line) => ({ line, text: line.slice(line.indexOf(": ") + 2) }));
 };
+// A sender's own file also tells how each of their inputs came out.
+const receipt = (row: Schema.JsonObject) => String(row.text).startsWith("Your input ");
+const answered = (ledger: Ledger["Service"]) =>
+  Effect.map(read(ledger, "os/sends"), (rows) =>
+    rows
+      .map(({ body }) => {
+        const { send } = Schema.decodeUnknownSync(Sent)(body);
+        return "Your input " + send.local + " was answered.";
+      })
+      .sort(),
+  );
+const Sent = Schema.Struct({ send: Schema.Struct({ local: Schema.String }) });
 const lost =
   "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
 const states = {
@@ -815,7 +832,7 @@ for (const [state, act] of Object.entries(states))
         expect(rowsOf(whole[0]!).map((row) => row.text)).toEqual([
           "first",
           "second",
-          "job-words",
+          "failed job-words",
           "third",
         ]);
         yield* f.grant("vault", "reader", f.them, "Delete");
@@ -833,12 +850,12 @@ for (const [state, act] of Object.entries(states))
             job: job.id,
             starter: f.owner,
           };
-          const keep = rowsOf(whole[0]!).filter((row) => row.text !== "job-words");
+          const keep = rowsOf(whole[0]!).filter((row) => row.text !== "failed job-words");
           const [first, ...rest] = keep;
           expect(rowsOf(json!), build).toEqual([first, gap, ...rest]);
           const row = rowsOf(json!)[1]!;
           const line = [row.occurrence, row.at, "gap", "after", job.id, "started by " + f.owner];
-          const lines = rowsOf(whole[1]!).filter((item) => item.text !== "job-words");
+          const lines = rowsOf(whole[1]!).filter((item) => item.text !== "failed job-words");
           expect(rowsOf(text!)).toEqual([
             lines[0],
             { line: line.join(" · ") + ": " + lost, text: lost },
@@ -865,9 +882,31 @@ it.effect.prop(
         Schema.Struct({ result: Schema.Struct({ to: Schema.Struct({ id: Schema.String }) }) }),
       )(rows[1]);
       // An installed job that published nothing still adds nothing.
-      expect(rowsOf((yield* f.member.files())[0]!).at(-1)).toMatchObject({ text: "third" });
+      yield* f.grant("vault", "reader");
+      expect(rowsOf((yield* f.reader.files())[0]!).at(-1)).toMatchObject({ text: "third" });
+      const own = yield* Effect.repeat(f.member.files(), {
+        until: ([file]) => rowsOf(file!).filter(receipt).length === 3,
+      });
+      expect(
+        rowsOf(own[0]!)
+          .filter((row) => !receipt(row))
+          .at(-1),
+      ).toMatchObject({ text: "third" });
       for (const build of ["updated", "missing"]) {
-        const files = yield* f.member.files(f.builds[build]!);
+        // The sender's file goes on to the receipt. Another reader's file ends at the gap.
+        const mine = yield* f.member.files(f.builds[build]!);
+        const files = yield* f.reader.files(f.builds[build]!);
+        for (const [i, file] of mine.entries()) {
+          const rows = rowsOf(file);
+          expect(rows.filter((row) => !receipt(row))).toEqual(rowsOf(files[i]!));
+          expect(
+            rows
+              .filter(receipt)
+              .map((row) => row.text)
+              .sort(),
+          ).toEqual(yield* answered(f.ledger));
+          expect(receipt(rows.at(-1)!)).toBe(true);
+        }
         const rows = rowsOf(files[0]!);
         expect(rows.map((row) => row.author)).toEqual([f.owner, "after", f.owner, f.owner, "ci"]);
         const last = rows.at(-1)!;
@@ -1000,7 +1039,7 @@ it.effect.prop(
       const posts = ["first", "second", "third"];
       const without = [same(posts), same(posts)];
       const whole = [
-        same(["first", "second", "job-words", "third"]),
+        same(["first", "second", "failed job-words", "third"]),
         same(["first", lost, ...posts.slice(1)]),
       ];
       const kept: string[] = [];
@@ -1042,6 +1081,122 @@ it.effect.prop(
         for (const room of ["vault", "vault2"]) yield* drop(room);
       }
       expect(kept).toEqual(allowed);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E27 a job without its version keeps the private results its own sender can still read",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      const { member, reader } = f;
+      yield* f.grant("vault", "reader");
+      const results = (files: readonly File[]) =>
+        rowsOf(files[0]!).filter((row) => String(row.text).startsWith("Your input "));
+      const settled = (who: typeof reader, count: number) =>
+        Effect.repeat(who.files(), { until: (files) => results(files).length === count });
+      const before = results(yield* settled(member, 2)).length;
+      expect((yield* reader.exec("@after check --commit mine"))._tag).toBe("accepted");
+      yield* settled(reader, 1);
+      expect((yield* reader.exec("@after crash"))._tag).toBe("accepted");
+      yield* settled(reader, 2);
+      expect(results(yield* reader.files()).map((row) => row.text)).toEqual([
+        expect.stringMatching(/was answered\.$/),
+        expect.stringMatching(/was interrupted\. Its result is unknown\.$/),
+      ]);
+      const own = new Map([
+        ["owner", results(yield* member.files())],
+        ["sender", results(yield* reader.files())],
+      ]);
+      expect(own.get("owner")).toHaveLength(before);
+      const ids = [...own.values()].flat().map((row) => row.occurrence);
+      expect(new Set(ids).size).toBe(ids.length);
+
+      for (const [who, caller] of [
+        ["owner", member],
+        ["sender", reader],
+      ] as const) {
+        const whole = yield* caller.files();
+        for (const build of ["updated", "missing"]) {
+          const files = yield* caller.files(f.builds[build]!);
+          for (const [i, file] of files.entries()) {
+            const [first, ...rest] = rowsOf(whole[i]!).filter(
+              (row) => row.text !== "failed job-words",
+            );
+            const rows = rowsOf(file);
+            expect(rows[1], who + " " + build).toMatchObject({ text: lost });
+            // The results keep their words, times and places. Only the steps give way.
+            expect([rows[0], ...rows.slice(2)], who + " " + build).toEqual([first, ...rest]);
+          }
+          expect(results(files)).toEqual(own.get(who));
+        }
+      }
+      // Without the program's folder the row goes. The sender's own results stay.
+      yield* f.grant("vault", "reader", f.them, "Delete");
+      const hidden = yield* reader.files();
+      expect(results(hidden)).toEqual(own.get("sender"));
+      for (const build of ["updated", "missing"])
+        expect(yield* reader.files(f.builds[build]!), build).toEqual(hidden);
+      yield* f.grant("vault", "reader");
+
+      const other = [f.host] as const;
+      const mine = Schema.decodeUnknownSync(
+        Schema.Struct({ requester: Schema.Struct({ id: Schema.String }) }),
+      );
+      const stamped = (row: Entry) => ({
+        ...row,
+        metadata: { ...row.metadata, identity: { _tag: "stamped", senders: other } },
+      });
+      const faults: Record<string, (row: Entry) => Entry> = {
+        none: (row) => row,
+        "job owner": (row) =>
+          row.stream === f.started.stream && row.type === "starting"
+            ? {
+                ...row,
+                body: { ...object(row.body), parent: { process: "rooms/other", id: id() } },
+              }
+            : row,
+        "job version": (row) =>
+          row.stream === f.started.stream && row.type === "starting"
+            ? { ...row, body: { ...object(row.body), version: version(77) } }
+            : row,
+        "send stamp": (row) =>
+          row.stream === "os/sends" && mine(row.body).requester.id === f.guest.actsFor
+            ? stamped(row)
+            : row,
+        "take writer": (row) =>
+          row.stream === "os/takes"
+            ? { ...row, metadata: { ...row.metadata, writer: { _tag: "client" } } }
+            : row,
+        "take target": (row) =>
+          row.stream === "os/takes"
+            ? { ...row, body: { ...object(row.body), entry: "other" } }
+            : row,
+      };
+      const accepted: string[] = [];
+      // A fault that changes no saved row shows nothing, so count what each attempt really changed.
+      const idle: string[] = [];
+      for (const [name, fault] of Object.entries(faults))
+        for (const build of ["updated", "missing"])
+          for (const [i, format] of formats.entries()) {
+            let changed = 0;
+            const broken = change(reader.runner, (row) => {
+              const next = fault(row);
+              if (JSON.stringify(next) !== JSON.stringify(row)) changed++;
+              return next;
+            });
+            const file = yield* one(reader, f.path, f.builds[build]!, broken, i);
+            const attempt = [name, build, format].join(" ");
+            if (Result.isSuccess(file)) accepted.push(attempt);
+            if (changed === 0) idle.push(attempt);
+          }
+      const sound = ["updated", "missing"].flatMap((build) =>
+        formats.map((format) => "none " + build + " " + format),
+      );
+      expect(idle).toEqual(sound);
+      expect(accepted).toEqual(sound);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -1182,7 +1337,8 @@ it.effect.prop(
         for (const ledger of [side, broken])
           expect(yield* files(ledger), build + ", private").toEqual(both(posts));
         yield* f.grant("vault", "reader");
-        const own = build === "installed" ? ["first", "second", "job-words", "third"] : posts;
+        const own =
+          build === "installed" ? ["first", "second", "failed job-words", "third"] : posts;
         expect(yield* files(side), build + ", other folder private").toEqual(both(own));
         yield* f.grant("side", "reader");
         const open = build === "installed" ? own : ["first", lost, "second", "third"];
@@ -1239,7 +1395,7 @@ it.effect.prop(
         const seen = yield* Effect.repeat(host.files(), {
           until: (files) =>
             files.every(
-              (file) => Result.isSuccess(file) && file.success.body.includes("job-words"),
+              (file) => Result.isSuccess(file) && file.success.body.includes("failed job-words"),
             ),
         });
         if (ended) {
@@ -1247,13 +1403,205 @@ it.effect.prop(
           yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
             until: (rows) => rows.some((row) => row.type === "released"),
           });
-          expect(yield* host.files()).toEqual(seen);
+          // The end adds nothing the room shares. Only the sender's own receipts are complete now.
+          const done = yield* host.files();
+          for (const [i, file] of done.entries()) {
+            const rows = rowsOf(file);
+            expect(rows.filter((row) => !receipt(row))).toEqual(
+              rowsOf(seen[i]!).filter((row) => !receipt(row)),
+            );
+            expect(
+              rows
+                .filter(receipt)
+                .map((row) => row.text)
+                .sort(),
+            ).toEqual(yield* answered(f.ledger));
+          }
         }
         for (const [build, rooms] of Object.entries(builds(f, memory, job.id)))
           if (!Equal.equals(yield* guest.files(rooms), before))
             changed.push(build + (ended ? ", ended" : ", live"));
       }
       expect(changed.join("; ")).toBe("");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const told = Arbitrary.array(
+  Arbitrary.schema(Schema.Struct({ kind: Told.fields.kind, end: Schema.String })),
+  { maxLength: 6 },
+);
+/** What each kind leaves in the file, written by hand: its row's own fields, and its line in the text file. */
+const spoken = (kind: (typeof Told.Type)["kind"], text: string) => {
+  switch (kind) {
+    case "whole line": {
+      const line = "failed to land: " + text;
+      return { row: { _tag: "step", result: "failed", text: line }, line };
+    }
+    case "result apart":
+      return { row: { _tag: "step", result: "passed", text }, line: "passed " + text };
+    case "notice":
+      return { row: { _tag: "notice", text }, line: text };
+    case "question":
+      return { row: { _tag: "question", question: "q " + text, text }, line: text };
+    default:
+      return undefined;
+  }
+};
+/** One job tells these events between two posts. Gives its rows in both files, and what the export logged. The sender's own receipts are left out. */
+const tell = Effect.fnUntraced(function* (
+  draw: Parameters<typeof lab>[0],
+  events: readonly (typeof Told.Type | typeof RoomPublication.Type | "no words")[],
+) {
+  const f = yield* withJob(draw);
+  f.telling.push(...events, { kind: "notice", text: "job-is-done" });
+  const shared = (file: File) => rowsOf(file).filter((row) => !receipt(row));
+  const before = (yield* f.member.files()).map(shared);
+  // The test clock starts at 0, and a time of 0 would not show whose time a row has.
+  yield* TestClock.adjust("1 second");
+  expect((yield* f.member.exec("@after check --commit tell"))._tag).toBe("accepted");
+  // Wait on what the project saved, not on the file, so that a file that fails is told and not waited for.
+  const journal = yield* Effect.repeat(
+    Effect.gen(function* () {
+      const streams = yield* Stream.runCollect(f.ledger.streams("journal/"));
+      const rows = yield* Effect.forEach(streams, (stream) => read(f.ledger, stream));
+      return rows.flat().filter((row) => JSON.stringify(row.body).includes("job-is-done"));
+    }),
+    { until: (rows) => rows.length > 0 },
+  );
+  const logged: unknown[] = [];
+  const logger = Logger.make((entry) => {
+    logged.push({
+      level: entry.logLevel,
+      message: entry.message,
+      ...entry.fiber.getRef(References.CurrentLogAnnotations),
+    });
+  });
+  const saves = yield* f.member
+    .files()
+    .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+  const bodies = saves.map((file) => Result.getOrThrow(file).body);
+  const all = saves.map((file, i) => shared(file).slice(before[i]!.length));
+  expect(all.map((rows) => rows.at(-1)?.text)).toEqual(["job-is-done", "job-is-done"]);
+  const [json, text] = all.map((rows) => rows.slice(0, -1));
+  // The project saved every event of the one step together.
+  const at = journal[0]!.arrivedAt;
+  expect(at).toBeGreaterThan(0);
+  return { f, json: json!, text: text!, bodies, logged, at };
+});
+
+// Until the joined prompt and this file share one reader (part 2 of ticket 4255), an event with no words, or with broken words, leaves no
+// row. Part 2 shows its bare name instead, and changes this law openly.
+// Plant: let the error of a words function out; log or show its text.
+it.effect.prop(
+  "W2 broken words never stop a file or leak: the event leaves no row, the other rows stay, and the host logs the program and the event by name",
+  { ...inputs, told },
+  (draw) =>
+    Effect.gen(function* () {
+      const broken = ["throws", "blank", "unknown kind", "extra key"] as const;
+      const events = [
+        ...broken.map((kind) => ({ kind, text: "broken-sentinel" })),
+        "no words" as const,
+        // Each text has its own number, since a question may be asked only once.
+        ...draw.told.map(({ kind, end }, i) => ({
+          kind,
+          text: (broken.some((each) => each === kind) ? "broken-sentinel" : "told " + i) + end,
+        })),
+      ];
+      const { json, text, bodies, logged } = yield* tell(draw, events);
+      const expected = events.flatMap((event) => {
+        const said = event === "no words" ? undefined : spoken(event.kind, event.text);
+        return said ? [said] : [];
+      });
+      expect(json).toMatchObject(expected.map(({ row }) => row));
+      expect(json).toHaveLength(expected.length);
+      expect(text).toHaveLength(expected.length);
+      for (const body of bodies) expect(body).not.toContain("sentinel");
+      const bad = events.filter(
+        (event) => event !== "no words" && broken.some((kind) => kind === event.kind),
+      );
+      // Once for each of the two files.
+      expect(logged).toHaveLength(2 * bad.length);
+      for (const line of logged)
+        expect(line).toMatchObject({ program: "/public/vault/ci", event: "told" });
+      expect(JSON.stringify(logged)).not.toContain("sentinel");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: treat a quiet event as one with no words that is then logged or shown; put a colon back after the result.
+it.effect.prop(
+  "W11 a quiet event leaves no row in either file, also between rows that show, and each step reads on from its result",
+  { ...inputs, told },
+  (draw) =>
+    Effect.gen(function* () {
+      const shows = ["whole line", "result apart", "notice", "question"] as const;
+      const quiet = { kind: "quiet", text: "quiet-sentinel" } as const;
+      const events = [
+        quiet,
+        ...shows.flatMap((kind) => [{ kind, text: "told" }, quiet]),
+        ...draw.told.map(({ kind, end }, i) =>
+          shows.some((each) => each === kind) ? { kind, text: "told " + i + end } : quiet,
+        ),
+      ];
+      const { f, json, text, bodies, logged, at } = yield* tell(draw, events);
+      const expected = events.flatMap((event) => {
+        const said = spoken(event.kind, event.text);
+        return said ? [said] : [];
+      });
+      const job = { author: "after", job: f.job.id, starter: f.owner };
+      expect(json).toEqual(
+        expected.map(({ row }) => ({ ...job, ...row, at, occurrence: expect.any(String) })),
+      );
+      expect(new Set(json.map((row) => row.occurrence)).size).toBe(json.length);
+      const escaped = (line: string) => JSON.stringify(line).slice(1, -1);
+      expect(text).toHaveLength(expected.length);
+      for (const [i, { row, line }] of expected.entries()) {
+        const { occurrence } = json[i]!;
+        const front = [occurrence, at, row._tag, job.author, job.job, "started by " + job.starter];
+        const fields = "question" in row ? [...front, escaped(row.question!)] : front;
+        const shown = String(text[i]!.line);
+        // Characters that could redraw a screen are escaped in one more way, so only plain lines are compared whole.
+        if (/^[\x20-\x7e]*$/u.test(line))
+          expect(shown).toBe(fields.join(" · ") + ": " + escaped(line));
+        else expect(shown.startsWith(fields.slice(0, 6).join(" · "))).toBe(true);
+      }
+      for (const body of bodies) expect(body).not.toContain("quiet");
+      expect(logged).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// A program's own words are never blank. A publication may be, and one saved earlier must not cost the room its file.
+// Plant: take the text of a publication from `RoomWords`; put the space after a result that has no text.
+it.effect.prop(
+  "E28 a publication with an empty or blank text keeps its row in both files, and a step then reads as its result alone",
+  {
+    ...inputs,
+    blank: Schema.Literals(["", " ", "\n", " \t"]),
+    result: RoomPublication.cases.step.fields.result,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const { blank, result } = draw;
+      const steps = [...new Set(["", blank])].map((text) => ({
+        _tag: "step" as const,
+        at: 5,
+        result,
+        text,
+      }));
+      const others = [
+        { _tag: "notice", at: 6, text: blank },
+        { _tag: "question", at: 7, question: "q1", text: blank },
+      ] as const;
+      // A program could not even save one that does not fit, and then nothing would ever come to wait for.
+      for (const one of [...steps, ...others])
+        expect(Schema.is(RoomPublication)(one), JSON.stringify(one)).toBe(true);
+      const { f, json, text } = yield* tell(draw, [...steps, ...others]);
+      expect(json).toMatchObject([...steps, ...others]);
+      expect(text).toHaveLength(json.length);
+      const end = "started by " + f.owner + ": " + result;
+      for (const [i] of steps.entries()) expect(String(text[i]!.line).slice(-end.length)).toBe(end);
     }).pipe(Effect.scoped),
   depth,
 );

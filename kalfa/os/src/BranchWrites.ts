@@ -67,7 +67,10 @@ export interface Binding {
 }
 
 /** How the bound process stands: `gone` too when its name runs something else, or runs elsewhere. */
-export const standing = (tx: Transaction, { name, id, entry, room, computer }: Binding) =>
+export const standing = (
+  tx: Transaction,
+  { name, id, entry, room, computer }: Pick<Binding, "name" | "id" | "entry" | "room" | "computer">,
+) =>
   Result.gen(function* () {
     // Account for every revision, including a release at the very end of the stream.
     const entries = yield* Result.mapError(rows(tx, "processes/" + name), unavailable);
@@ -83,6 +86,25 @@ export const standing = (tx: Transaction, { name, id, entry, room, computer }: B
       holder.room === room
       ? standingOf(saved, id)
       : "gone";
+  });
+
+/** The first sender who may not use the room now, or none when every one of them may. */
+export const barred = (
+  tx: Transaction,
+  { project, room, senders }: Pick<Binding, "project" | "room" | "senders">,
+) =>
+  Result.gen(function* () {
+    for (const sender of senders) {
+      const input = access(tx, project, [sender]);
+      if (Result.isFailure(input) && input.failure.reason === "unavailable")
+        return yield* Result.fail(unavailable(input.failure));
+      if (Result.isFailure(input) || Result.isFailure(input.success.gate.check(room, "use")))
+        return Option.some({
+          failed: readersOf([sender])[0],
+          reason: Result.isFailure(input) ? ("membership" as const) : ("use" as const),
+        });
+    }
+    return Option.none();
   });
 
 type Denial =
@@ -116,21 +138,12 @@ export function permission(
   repository: RepositoryPath.RepositoryPath,
   branch: Ref.BranchName,
 ) {
-  const { project, room, senders, entry } = b;
+  const { entry } = b;
   return Result.gen(function* () {
     // Keep the failed name on this runner stream. The caller sees only a denial.
-    for (const sender of senders) {
-      const input = access(tx, project, [sender]);
-      if (Result.isFailure(input) && input.failure.reason === "unavailable")
-        return yield* Result.fail(unavailable(input.failure));
-      if (Result.isFailure(input) || Result.isFailure(input.success.gate.check(room, "use")))
-        return refuse({
-          sender: "denied",
-          push: "skipped",
-          failed: readersOf([sender])[0],
-          reason: Result.isFailure(input) ? "membership" : "use",
-        });
-    }
+    const stopped = yield* barred(tx, b);
+    if (Option.isSome(stopped))
+      return refuse({ sender: "denied", push: "skipped", ...stopped.value });
 
     if (branch !== b.branch || repository !== b.repository)
       return refuse({ sender: "allowed", push: "denied", reason: "target" });
@@ -139,7 +152,8 @@ export function permission(
       return refuse({ sender: "allowed", push: "denied", reason: "program" });
     const subject = `program:${entry.name.slice("/packs/".length)}` as const;
     const relationship = b.relationships.find(
-      (r) => r.subject === subject && matches(repository, r.object, branch),
+      (r): r is Extract<Row, { readonly relation: "pusher" }> =>
+        r.relation === "pusher" && r.subject === subject && matches(repository, r.object, branch),
     );
     if (relationship) {
       // The reviewed file alone supplies the facts. No editable tree relation grants a push.
@@ -277,7 +291,8 @@ function authorize(tx: Transaction, b: Binding, ask: Ask, cleanup: Host): Decisi
 }
 
 const Dispatch = Schema.Struct({ ...CleanupHosts.Owned.fields, project: ProjectId });
-const Outcome = Schema.TaggedUnion({
+/** What became of one try to delete a branch. */
+export const Outcome = Schema.TaggedUnion({
   Deleted: {},
   RefMoved: { at: Schema.NullOr(CommitId) },
   Refused: { reason: Schema.String },

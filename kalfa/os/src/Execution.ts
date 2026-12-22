@@ -2,6 +2,7 @@ import type { ProjectId } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
 import type { RoomDoor, TreeRefused } from "@kalfa/kernel";
 import {
+  BadRow,
   child,
   EntryId,
   EntryName,
@@ -10,12 +11,29 @@ import {
   type Refusal,
   type Revision,
   RevisionConflict,
+  StorageFailed,
   type Transaction,
+  Unreachable,
 } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Deferred, Effect, Equal, Option, Result, Schedule, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Equal,
+  ErrorReporter,
+  FiberMap,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 
+import { endings, pending } from "./Ending.ts";
+import { indexChild } from "./Job.ts";
 import { pauses, registration, waiting } from "./Pause.ts";
 import { access } from "./Read.ts";
 import { scriptStart } from "./Script.ts";
@@ -27,18 +45,22 @@ import {
   evidence,
   failure,
   keyOf,
+  refusals,
   type SendFailed,
   stamp,
 } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { projectOf } from "./Writers.ts";
 
 type Id = typeof Process.Id.Type;
 type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
 type Job = Guard["owner"];
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
-const refusal = "os/refusals";
+/** The longest wait between two runs of a step whose result cannot be saved. */
+const longest = Duration.hours(1);
 const handoffs = "os/handoffs";
+const lives = "os/lives";
 const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
 
 // An unreadable entry must keep its place. Never advance the cursor on a failed proof.
@@ -49,6 +71,19 @@ const checked = <A, E>(read: Effect.Effect<A, E>) =>
     Effect.retry(Schedule.spaced(recheck)),
     Effect.orDie,
   );
+
+/** What failed in a cause, with the Ledger's own reason in place of a wrapper around it. */
+const reasons = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.flatMap((reason) => {
+    const error = Cause.isFailReason(reason)
+      ? reason.error
+      : Cause.isDieReason(reason)
+        ? reason.defect
+        : undefined;
+    return error instanceof Object && "reason" in error ? [error, error.reason] : [error];
+  });
+const outage = (cause: Cause.Cause<unknown>) =>
+  reasons(cause).some((error) => Schema.is(Unreachable)(error) || Schema.is(StorageFailed)(error));
 
 export const wake = (ledger: Ledger["Service"], after: Revision) =>
   Effect.andThen(
@@ -76,18 +111,28 @@ export function standaloneDoors() {
   };
 }
 
-/** The wait happens after the transaction. Only the retry decides whether the job can proceed. */
+/**
+ * The wait happens after the transaction. Only the retry decides whether the job can proceed. `starts` says whether a process is one its
+ * project's start file started: nobody stands behind such a process, so the saved start line is what lets it work.
+ */
 export function guardFor(
   ledger: Ledger["Service"],
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   root: Id,
   installed?: SendDoor["Service"],
   doors = standaloneDoors(),
+  operations: ReadonlyMap<string, "stop" | "kill"> = new Map(),
+  starts?: (tx: Transaction, job: Job) => boolean,
 ): ProcessLedger.InstallationGuard {
   const scope = { project: computer.project, computer: computer.place };
+  const byProject = (metadata: Program.Metadata) =>
+    Option.exists(projectOf(metadata), ({ project }) => project === computer.project);
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
+    // The stamp alone proves no start line. A host that cannot read the start file leaves the work for one that can.
+    if (byProject(metadata))
+      return starts ? starts(tx, job) : { wake: wake(ledger, tx.head(pauses).revision) };
     const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
     if (!senders) return false;
     // Earlier standalone mail carries the runner stamp and sender chain but no
@@ -163,7 +208,7 @@ export function guardFor(
       origin.pipe(
         Effect.flatMap((source) => (source === "init" ? initial(job) : Effect.succeed(source))),
         Effect.flatMap((source) =>
-          source && Option.isSome(stamp(source.identity))
+          source && (byProject(source) || Option.isSome(stamp(source.identity)))
             ? Effect.succeed(source)
             : Effect.fail(failure("unavailable", new Error("missing timer authority"))),
         ),
@@ -183,7 +228,11 @@ export function guardFor(
         }
       }
     });
-    const input: Guard["input"] = Effect.fnUntraced(function* (message, outstanding) {
+    const receiveInput = Effect.fnUntraced(function* (
+      message: Parameters<Guard["input"]>[0],
+      outstanding: Parameters<Guard["input"]>[1],
+      reply = false,
+    ) {
       const { id, inbox, metadata, due } = message;
       const stream = InboxLedger.streamOf(job.name);
       const receive =
@@ -224,7 +273,7 @@ export function guardFor(
       const check = (attempt: (tx: Transaction) => boolean | Wait) => loop(attempt, receive);
       // Only a timer has no inbox row, and it carries no authority. For a sender who lost access the host still ends a wait
       // when the program it runs here is an installed script runner and that runner's saved wait is over: only on this wait's own timer.
-      if (inbox === undefined) {
+      if (inbox === undefined && !reply) {
         const over = scripted && !!due && endsWait(due, yield* Clock.currentTimeMillis);
         return yield* check(
           (tx) => waiting(tx, job, scope, root) ?? (over || allowed(tx, job, metadata)),
@@ -251,14 +300,14 @@ export function guardFor(
           to.id !== job.id ||
           to.name !== job.name ||
           decision._tag !== "accepted" ||
-          decision.revision !== inbox ||
+          decision.revision !== (inbox ?? mail.revision) ||
           !Equal.equals(current, mail) ||
           !Equal.equals(current.metadata, metadata) ||
           !Equal.equals(current.metadata.writer, { _tag: "runner" })
         )
           throw new Error("invalid input receipt");
-        const refused = Option.getOrUndefined(tx.get(refusal, receipt));
-        const body = { send, to, entry: key, revision: inbox, reason: "denied" };
+        const refused = Option.getOrUndefined(tx.get(refusals, receipt));
+        const body = { send, to, entry: key, revision: mail.revision, reason: "denied" };
         if (refused) {
           if (
             refused.type !== "refused" ||
@@ -269,13 +318,33 @@ export function guardFor(
           return false;
         }
         const after = waiting(tx, job, scope, root);
-        if (typeof after === "number") return after;
-        const permit = after !== false && allowed(tx, job, metadata);
+        if (!reply && typeof after === "number") return after;
+        if (after === false) return false;
+        const permit = allowed(tx, job, metadata);
+        if (permit === true)
+          Result.getOrThrow(
+            tx.append("os/takes", receipt, {
+              type: "taken",
+              body: { send, to, entry: key, revision: mail.revision },
+            }),
+          );
         if (permit !== false) return permit;
-        Result.getOrThrow(tx.append(refusal, receipt, { type: "refused", body }));
+        // A crash can leave the take without its run. It stays the only record, so the sender hears "interrupted".
+        if (Option.isSome(tx.get("os/takes", receipt))) return false;
+        Result.getOrThrow(tx.append(refusals, receipt, { type: "refused", body }));
         return false;
       });
     });
+    // Said once for each wait, so a disk that stays full is heard. The next input ends the wait.
+    let told = false;
+    const input: Guard["input"] = (message, outstanding) =>
+      Effect.tap(receiveInput(message, outstanding), () =>
+        Effect.sync(() => {
+          told = false;
+        }),
+      );
+    const reply: Guard["reply"] = (message) =>
+      receiveInput(message, undefined, true).pipe(Effect.map((value) => value === true));
     const handoff: Guard["handoff"] = (work, metadata) =>
       loop((tx) => {
         const key = child(EntryName.make(job.id), EntryId.make(work.key));
@@ -314,7 +383,56 @@ export function guardFor(
       });
     const retry: Guard["retry"] = (metadata) =>
       loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
-    return { owner: job, timer, input, handoff, retry, parked };
+    const unreadable = (cause: unknown) => {
+      const text = `job ${job.id} waits: its record on ${ProcessLedger.streamOf(job.name)} cannot be read`;
+      return ErrorReporter.report(Cause.die(new Error(text, { cause })));
+    };
+    const storageOut = (cause: Cause.Cause<unknown>) =>
+      Effect.suspend(() => {
+        if (told) return Effect.void;
+        told = true;
+        const text = `job ${job.id} waits for storage to write ${ProcessLedger.streamOf(job.name)}`;
+        return ErrorReporter.report(Cause.die(new Error(text, { cause: Cause.squash(cause) })));
+      });
+    // The one point where a life is admitted. A final decision marks the job on its own draft,
+    // so either it finds this life already saved, or this life finds the mark and never runs.
+    const begin: Guard["begin"] = (pid, patient) => {
+      const admit = ledger.transaction((tx) => {
+        const { holder, life } = registration(tx, job);
+        if (holder?.id !== job.id || life.stopping) return false;
+        const body = { job: { ...job }, pid };
+        Result.getOrThrow(tx.append(lives, EntryId.make(pid), { type: "admitted", body }));
+        return true;
+      });
+      if (!patient) return Effect.orDie(admit);
+      return admit.pipe(
+        // An outage passes by itself. Anything else holds the job back, so say it.
+        Effect.tapCause((cause) =>
+          outage(cause) ? storageOut(cause) : unreadable(Cause.squash(cause)),
+        ),
+        Effect.catchDefect((cause) => Effect.fail(cause)),
+        Effect.retry(Schedule.spaced(recheck)),
+        Effect.orDie,
+      );
+    };
+    const unsaved: Guard["unsaved"] = Effect.fnUntraced(function* (cause, patient, repeats = 0) {
+      const ended = yield* ledger
+        .transaction((tx) => {
+          const { holder, life } = registration(tx, job);
+          return holder?.id === job.id && life.stopping !== undefined;
+        })
+        .pipe(
+          Effect.orElseSucceed(() => false),
+          Effect.catchDefect(() => Effect.succeed(false)),
+        );
+      if (ended) return "ended";
+      const bad = reasons(cause).some(Schema.is(BadRow));
+      if (!patient || !(bad || outage(cause))) return "failed";
+      yield* bad ? unreadable(Cause.squash(cause)) : storageOut(cause);
+      yield* Effect.sleep(Duration.min(Duration.times(recheck, 2 ** repeats), longest));
+      return "again";
+    });
+    return { owner: job, begin, unsaved, timer, input, reply, handoff, retry, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
     job,
@@ -334,14 +452,102 @@ export function guardFor(
         if (after === false) return Result.succeed("denied");
         if (after !== undefined)
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
-        const permit = metadata && allowed(tx, job, metadata);
+        // No start line can say yet that its process may start another.
+        const permit = metadata && !byProject(metadata) && allowed(tx, job, metadata);
         if (!permit) return Result.succeed("denied");
         if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
-        return tx.append(stream, key, {
+        const placed = tx.append(stream, key, {
           ...entry,
           metadata: { ...entry.metadata, initiator: metadata },
         });
+        if (Result.isSuccess(placed))
+          indexChild(
+            tx,
+            Schema.decodeUnknownSync(ProcessLedger.Starting, strict)(entry.body),
+            placed.success.position,
+          );
+        return placed;
       })
       .pipe(Effect.flatMap(Effect.fromResult));
-  return { forJob, claim };
+  const consume: NonNullable<ProcessLedger.InstallationGuard["consume"]> = (finish) =>
+    Effect.gen(function* () {
+      const running = yield* FiberMap.make<string, void, never>();
+      const recover = (error: { readonly _tag: string }, reason = error) =>
+        reason._tag === "Unreachable" ||
+        reason._tag === "StorageFailed" ||
+        reason._tag === "RevisionConflict"
+          ? Effect.sleep(recheck)
+          : Effect.die(error);
+      // One defect must not end the work for every other job. Report it, then the next read tries again.
+      const retry = (defect: unknown) =>
+        Effect.andThen(ErrorReporter.report(Cause.die(defect)), Effect.sleep(recheck));
+      const chosen = (tx: Transaction, job: Job) => {
+        const { original, effective } = registration(tx, job);
+        return effective(original!);
+      };
+      const item = (tx: Transaction, { choice }: ReturnType<typeof pending>[number]) => ({
+        start: chosen(tx, choice.target),
+        operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
+        action: choice.claim.request.action,
+      });
+      // One transaction reads them all. A row that cannot be read spoils that whole transaction, so
+      // then each ending is read alone, and only the ones that fail are left out and reported.
+      const readEndings = ledger
+        .transaction((tx) => ({
+          work: pending(tx).map((ending) => item(tx, ending)),
+          revision: tx.head(endings).revision,
+        }))
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.gen(function* () {
+              if (outage(cause)) return yield* Effect.failCause(cause);
+              const { all, revision } = yield* ledger.transaction((tx) => ({
+                all: Result.getOrThrow(rows(tx, endings)),
+                revision: tx.head(endings).revision,
+              }));
+              let named = false;
+              const work = yield* Effect.forEach(all, (row) =>
+                ledger
+                  .transaction((tx) => pending(tx, [row]).map((ending) => item(tx, ending)))
+                  .pipe(
+                    Effect.catchCause((cause) => {
+                      if (outage(cause)) return Effect.failCause(cause);
+                      named = true;
+                      const text = `the ending of job ${row.id} on ${endings}, or a record it names, cannot be read`;
+                      const error = new Error(text, { cause: Cause.squash(cause) });
+                      return Effect.as(ErrorReporter.report(Cause.die(error)), []);
+                    }),
+                  ),
+              );
+              if (!named) yield* ErrorReporter.report(cause);
+              return { work: work.flat(), revision };
+            }),
+          ),
+        );
+      return yield* Effect.gen(function* () {
+        const { work, revision } = yield* readEndings;
+        for (const { start, operation, action } of work) {
+          yield* FiberMap.run(
+            running,
+            operation,
+            finish(start, operation, action).pipe(
+              Effect.catch((error) => recover(error, error.reason)),
+              Effect.catchDefect(retry),
+            ),
+            { onlyIfMissing: true },
+          );
+        }
+        yield* ledger.wait(endings, revision).pipe(Effect.timeoutOption(recheck));
+      }).pipe(
+        Effect.catch((error) => recover(error)),
+        Effect.catchDefect(retry),
+        Effect.forever,
+      );
+    }).pipe(Effect.scoped);
+  return {
+    forJob,
+    claim,
+    consume,
+    endedBy: (operation, start) => operations.get(operation + ":" + start.id),
+  };
 }

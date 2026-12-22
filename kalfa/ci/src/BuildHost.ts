@@ -19,11 +19,11 @@ import {
 } from "effect";
 
 import { BuildId, type JobName, Report } from "./Build.ts";
-import type { HostError } from "./Errors.ts";
+import type { HostError, NoBranch } from "./Errors.ts";
 import type { Start } from "./Slots.ts";
 
 /**
- * The host holds a build at a gate. `at` is the host's last update while waiting.
+ * The host holds a build that does not run yet: at a gate, or in the host's own queue. `at` is the host's last update while waiting.
  *
  * @category models
  */
@@ -79,7 +79,7 @@ export class HostCanceled extends Schema.TaggedClass<
 }) {}
 
 /**
- * Schema for what the host says about one build now: waiting at a gate, running, ended with each job's verdict, or canceled.
+ * Schema for what the host says about one build now: waiting at a gate or in its queue, running, ended with each job's verdict, or canceled.
  *
  * @category models
  */
@@ -97,8 +97,11 @@ export type HostBuild = typeof HostBuild.Type;
 export class BuildHost extends Context.Service<
   BuildHost,
   {
-    /** Whether the host holds this commit, so a build of it can run. */
-    readonly holds: (commit: CommitId) => Effect.Effect<boolean, HostError>;
+    /**
+     * Whether the host holds this commit, so a build of it can run. A host that builds only what a branch or a candidate ref holds fails with `NoBranch`
+     * for a commit it knows and found on none.
+     */
+    readonly holds: (commit: CommitId) => Effect.Effect<boolean, HostError | NoBranch>;
     /**
      * Starts a build of a commit with these jobs, or finds the one started before under this build id. A build id is started under one commit only: a
      * start of it under another commit is outside the contract, and the memory host dies on it.
@@ -108,6 +111,12 @@ export class BuildHost extends Context.Service<
       commit: CommitId,
       jobs: Arr.NonEmptyReadonlyArray<JobName>,
     ) => Effect.Effect<void, HostError>;
+    /**
+     * Keeps that this build was asked for, and answers its place among every build the host heard of: a later one is higher, and a repeat answers
+     * the first place. It starts nothing: `lookup` and `list` do not know the build until its `start`. CI calls it before the request is on its
+     * own record, so nobody who acts on the host's builds can take an older one for the newest. A host whose builds only CI reads leaves it out.
+     */
+    readonly ask?: (work: Start) => Effect.Effect<number, HostError>;
     /** Read this exact seat regardless of clocks. Only a proven absence gives None. */
     readonly lookup?: (work: Start) => Effect.Effect<Option.Option<HostBuild>, HostError>;
     /** Cancels a build. */

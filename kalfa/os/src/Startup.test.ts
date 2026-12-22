@@ -7,10 +7,12 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { job as jobOf, line as command } from "./Confirmation.test-support.ts";
 import { Script } from "./index.ts";
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
+import { quiet, until } from "./StartActs.test-support.ts";
 import {
   both,
   contract,
@@ -353,7 +355,7 @@ it.effect.prop(
   draws,
   ({ id, word }) =>
     Effect.gen(function* () {
-      const { open, ledger, root, state, raw, project, host } = yield* lab(
+      const { open, ledger, root, state, member, project, host } = yield* lab(
         id,
         1 + (word % 2),
         "imports",
@@ -363,12 +365,7 @@ it.effect.prop(
         Effect.gen(function* () {
           const p = yield* open;
           const [r] = yield* p.deploy(file("first", both("x" + id)));
-          const client = Sender.cases.command.make({
-            actsFor: HumanId.make("member"),
-            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
-          });
-          const human = yield* stamped(raw, [client]);
-          yield* human.runner.append("inbox/" + changes, key("crash"), {
+          yield* member.append("inbox/" + changes, key("crash"), {
             type: "message",
             body: { _tag: "crash", data: id },
           });
@@ -640,7 +637,7 @@ it.effect.prop(
   draws,
   ({ id, order }) =>
     Effect.gen(function* () {
-      const { open, ledger, raw, calls } = yield* lab(id, 0, "script", order);
+      const { open, ledger, member, calls } = yield* lab(id, 0, "script", order);
       const tracker = name("tracker");
       const starts = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -668,12 +665,7 @@ it.effect.prop(
               borrowed: [{ role: "provider", name: board, id: provider.id, room: provider.room }],
             },
           });
-          const client = Sender.cases.command.make({
-            actsFor: HumanId.make("member"),
-            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
-          });
-          const human = yield* stamped(raw, [client]);
-          yield* human.runner.append("inbox/" + tracker, key("wake"), {
+          yield* member.append("inbox/" + tracker, key("wake"), {
             type: "message",
             body: { _tag: "@wake" },
           });
@@ -683,13 +675,13 @@ it.effect.prop(
           const child = Effect.fnUntraced(function* (name: typeof Process.Name.Type) {
             return { name, id: Option.getOrThrow(yield* p.registry.whereis(name)).id };
           });
-          yield* human.runner.append("inbox/" + parent.name, key("start-parent"), {
+          yield* member.append("inbox/" + parent.name, key("start-parent"), {
             type: "message",
             body: { _tag: "@wake" },
           });
           yield* waitFor(() => calls.includes(nested));
           const inner = yield* child(nested);
-          yield* human.runner.append("inbox/" + nested, key("start-inner"), {
+          yield* member.append("inbox/" + nested, key("start-inner"), {
             type: "message",
             body: { _tag: "@wake" },
           });
@@ -815,7 +807,7 @@ it.effect.prop(
   draws,
   ({ id }) =>
     Effect.gen(function* () {
-      const { open, ledger, raw } = yield* lab(id, 0, "relay");
+      const { open, ledger, member } = yield* lab(id, 0, "relay");
       const p = yield* open;
       const [, relay] = yield* p.deploy(
         file(
@@ -823,15 +815,10 @@ it.effect.prop(
           "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\nsummon relay with { provider: @board } as relay",
         ),
       );
-      const client = Sender.cases.command.make({
-        actsFor: HumanId.make("member"),
-        key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+      yield* member.append("inbox/" + relay!.actual!.name, key("wake"), {
+        type: "message",
+        body: { _tag: "@wake" },
       });
-      yield* (yield* stamped(raw, [client])).runner.append(
-        "inbox/" + relay!.actual!.name,
-        key("wake"),
-        { type: "message", body: { _tag: "@wake" } },
-      );
       const leaf = Script.childName(relay!.actual!.id, 0);
       // Real time, for a step that should have started and did not.
       const pause = Effect.promise(() => new Promise((done) => setTimeout(done, 20)));
@@ -856,7 +843,7 @@ it.effect.prop(
       ["script", "unmapped"],
       (mode) =>
         Effect.gen(function* () {
-          const { open, raw, calls } = yield* lab(id, 0, mode, order);
+          const { open, member, calls } = yield* lab(id, 0, mode, order);
           const p = yield* open;
           const board =
             "from . use config\nfrom /packs/fabrika use sync_tickets\nsummon config as board\n";
@@ -866,11 +853,7 @@ it.effect.prop(
             file("with", board + "summon sync_tickets with { provider: @board } as mine"),
           );
           expect(mine, mode).toMatchObject({ name: name("mine"), status: "started" });
-          const client = Sender.cases.command.make({
-            actsFor: HumanId.make("member"),
-            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
-          });
-          yield* (yield* stamped(raw, [client])).runner.append("inbox/mine", key("wake"), {
+          yield* member.append("inbox/mine", key("wake"), {
             type: "message",
             body: { _tag: "@wake" },
           });
@@ -879,5 +862,114 @@ it.effect.prop(
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+  depth,
+);
+
+// Plant: read the starter only from a person's stamp, and it is red: the question fails as unavailable.
+it.effect.prop(
+  "S8 a person is asked about, and can stop or kill, a job no person started, and the question names the start file",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw.id);
+      const p = yield* f.open;
+      const [report] = yield* p.deploy(deployed("repo"));
+      const { id: job, room } = report!.actual!;
+      const { submit } = yield* f.controller;
+      const to = { name: changes, id: job, room, computer: f.host.computer.place };
+      const action = draw.order ? "stop" : "kill";
+      const ask = jobOf(to, action, "ask", { _tag: "ask" });
+      expect(yield* submit(command(ask), "prompt", ask)).toMatchObject({
+        _tag: "confirmationRequired",
+        question: {
+          details: expect.arrayContaining([action + " @changes · started by the start file"]),
+        },
+      });
+      const yes = jobOf(to, action, "yes");
+      expect((yield* submit(command(yes), "prompt", yes))._tag).toBe("ending");
+      const rows = yield* read(f.ledger, "os/endings");
+      expect(rows).toMatchObject([{ body: { choice: { target: { id: job } } } }]);
+      expect(JSON.stringify(rows)).not.toContain('"starter"');
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S-A a start-file script's own wait ends at its deadline for somebody who lost access meanwhile, and starts nothing",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, ledger, root, member, revoke, calls } = yield* lab(id, 0, "imports");
+      const p = yield* open;
+      const [, board, tracker] = yield* p.deploy(
+        file(
+          "wait",
+          both("x" + id) +
+            "\nfrom /packs/fabrika use sync_tickets\nsummon sync_tickets with { provider: @board } as tracker",
+        ),
+      );
+      expect(tracker).toMatchObject({ name: name("tracker"), status: "started" });
+      const stream = ProcessLedger.streamOf(name("tracker"));
+      const types = Effect.map(read(ledger, stream), (rows) => rows.map((e) => e.type));
+      yield* stop(p, root, board!.actual!);
+      yield* member.append("inbox/tracker", key("wake"), {
+        type: "message",
+        body: { _tag: "@wake" },
+      });
+      yield* until(Effect.map(read(ledger, "os/binding-deadlines"), (rows) => rows.length > 0));
+      yield* revoke;
+      yield* TestClock.adjust("14 minutes");
+      yield* quiet;
+      expect(yield* types).toEqual(["starting", "started"]);
+      yield* TestClock.adjust("1 minute");
+      yield* until(Effect.map(types, (all) => all.length > 2));
+      expect(yield* types).toContain("exited");
+      expect(calls).not.toContain("tick");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Nobody stands behind a line of the start file, so there is nobody to send a start message as.
+it.effect.prop(
+  "ST4 a start line for a program that only works for its starter is refused, and the others start with no message",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, calls, ledger } = yield* lab(id, 0, "message", order);
+      const summons = ["summon once as alone", "summon both as mixed", "summon config as board"];
+      const deployed = file(
+        "message",
+        [
+          "from /packs/fabrika use once, both",
+          "from . use config",
+          ...(order ? summons.toReversed() : summons),
+        ].join("\n"),
+      );
+      for (let life = 0; life < 2; life++)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* open;
+            const reports = yield* p.deploy(deployed);
+            expect(reports).toHaveLength(3);
+            for (const [alias, said] of [
+              ["alone", { status: "refused", reason: expect.stringContaining("person") }],
+              ["mixed", { status: "started" }],
+              ["board", { status: "started" }],
+            ] as const)
+              expect(
+                reports.find((r) => r.name === alias),
+                alias,
+              ).toMatchObject(said);
+            expect(yield* p.registry.whereis(name("alone"))).toEqual(Option.none());
+          }),
+        );
+      const inits = calls.filter((c) => JSON.stringify(c).includes("init"));
+      expect(new Set(inits.map((c) => JSON.stringify(c)))).toEqual(
+        new Set(['["init","both"]', '["init","config"]']),
+      );
+      expect(calls.filter((c) => JSON.stringify(c).includes("@wake"))).toEqual([]);
+      for (const alias of ["alone", "mixed", "board"])
+        expect(yield* read(ledger, "inbox/" + alias)).toEqual([]);
+    }),
   depth,
 );

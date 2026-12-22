@@ -1,12 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import { Membership, readOrigin } from "@kalfa/identity";
-import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { Effect, Option, Result, Schema, Stream } from "effect";
+import { Arbitrary, Context, Effect, Option, Result, Schema, Stream } from "effect";
 
 import { depth, draws, fixture } from "./Host.test-support.ts";
 import { Host } from "./index.ts";
-import { provider, writer } from "./Writers.ts";
+import { joined } from "./Startup.test-support.ts";
+import { fixture as projectFixture } from "./Tree.test-support.ts";
+import { projectWriter, provider, writer } from "./Writers.ts";
 
 const refresh = { _tag: "refresh" };
 const watch = Program.make("watch").pipe(
@@ -195,6 +197,43 @@ it.effect.prop(
           }
         }
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S-W a project's own runner writes hand-offs, refusals and what a stop needs to find its jobs again, and no message, send, step, pause or stop",
+  { ...draws, down: Arbitrary.schema(Schema.Boolean) },
+  (draw) =>
+    Effect.gen(function* () {
+      const { project, ledger } = yield* projectFixture({
+        id: draw.id,
+        word: draw.room,
+        order: draw.down,
+      });
+      const raw = Context.get(yield* joined([watch], ledger), Ledger);
+      const runner = yield* projectWriter(raw, project, { build: draw.id });
+      const id = EntryId.make("e" + draw.id);
+      const entry = { type: "admitted", body: refresh };
+      for (const stream of ["os/handoffs", "os/refusals", "os/children", "os/lives", "os/takes"])
+        yield* runner.append(stream, id, entry);
+      const [saved] = yield* rows(raw, "os/handoffs");
+      const refused = [
+        "inbox/watch",
+        "inbox/rooms/7075626c6963",
+        "os/sends",
+        "os/steps",
+        "os/pauses",
+        "os/endings",
+        "os/confirmations",
+      ].filter((stream) =>
+        ["message", "addressed"].every((type) =>
+          Result.isFailure(
+            writer({ stream, id, type, body: refresh, metadata: saved!.metadata }, draw.down),
+          ),
+        ),
+      );
+      expect(refused).toHaveLength(7);
     }).pipe(Effect.scoped),
   depth,
 );

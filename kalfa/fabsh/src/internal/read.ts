@@ -50,12 +50,17 @@ export function parse(
   const cursor = new Cursor(scanned.tokens, source.length, handle, position);
   const { faults } = scanned;
   const nodes: Array<Line> = [];
+  const place = ({ code, range }: Fault) => range.start + " " + code;
+  const known = new Set(faults.map(place));
 
   while (cursor.peek().kind !== "end") {
     const token = cursor.peek();
     if (token.kind === "break") {
-      if (entry !== "script")
-        faults.push(fault("newline", "Submit one line at a time.", token.range));
+      if (entry !== "script") {
+        const problem = fault("newline", "Submit one line at a time.", token.range);
+        faults.push(problem);
+        known.add(place(problem));
+      }
       cursor.take();
       continue;
     }
@@ -73,12 +78,9 @@ export function parse(
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       const problem = error.fault;
-      if (
-        !faults.some(
-          (known) => known.code === problem.code && known.range.start === problem.range.start,
-        )
-      ) {
+      if (!known.has(place(problem))) {
         faults.push(problem);
+        known.add(place(problem));
       }
       while (!cursor.lineEnd()) cursor.take();
     }
@@ -130,6 +132,14 @@ export function read(source: string, entry: Entry, handle?: SourceHandle): Readi
     submissions.set(start, { source, entry, handle: origin, offset: start.range.start });
   }
   return reading;
+}
+
+/** Only a complete stop or kill answer can match a question. Keep the submitted text for retries. */
+export function answerLine({ nodes, faults, source }: Reading) {
+  const node = nodes[0];
+  return !faults.length && nodes.length === 1 && node?._tag === "control" && node.yes
+    ? node.action + " @" + node.actor.text + " --yes"
+    : source;
 }
 
 export function submittedStart(start: UnnamedStart): Result.Result<UnnamedStart, Fault> {

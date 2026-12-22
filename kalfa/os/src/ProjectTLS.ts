@@ -5,6 +5,7 @@ import { BlockList } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
+import { NodeHttpServer } from "@effect/platform-node";
 import type { KeyId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import { Cause, Duration, Effect, Exit, Predicate, Schema, Scope, Stream } from "effect";
@@ -12,9 +13,11 @@ import { Socket } from "effect/socket";
 import { generate } from "selfsigned";
 import { WebSocket, WebSocketServer } from "ws";
 
+import { approvalPage, untraced } from "./ApprovalPage.ts";
 import { gateway } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { type HostSettings, settings } from "./HostSettings.ts";
+import { type PageOptions, withPage } from "./Passkey.ts";
 import { directory } from "./Personal.ts";
 import {
   certificate,
@@ -101,6 +104,11 @@ export const validate = Effect.fnUntraced(function* ({ hostname, bind, port, nam
     address: `wss://${hostname}:${port || 1}/`,
   }).pipe(Effect.mapError(trust));
 });
+/** What Node's server runs for each request that is no connection: the page's door, and no span that keeps its answers. */
+export const mounted = Effect.fnUntraced(function* (door: Parameters<typeof approvalPage>[0]) {
+  const scope = yield* Effect.scope;
+  return yield* untraced(NodeHttpServer.makeHandler(approvalPage(door), { scope }));
+});
 const listen = Effect.fnUntraced(function* (
   host: ProjectHost,
   ca: typeof Private.Type,
@@ -133,10 +141,17 @@ const listen = Effect.fnUntraced(function* (
       }),
   );
   const scope = yield* Effect.scope;
+  const { page } = config;
+  let served = host;
+  if (page) {
+    const opened = yield* withPage(host, { ...page, name, ledger: host.ledger });
+    served = opened.host;
+    server.on("request", yield* mounted({ ...page, pages: opened.pages }));
+  }
   const accept = Effect.fnUntraced(
     function* (ws: WebSocket) {
       const connection = yield* socket(() => ws, config.connectWait);
-      return yield* gateway(host, connection, config.ping);
+      return yield* gateway(served, connection, config.ping);
     },
     Effect.scoped,
     (effect) => Effect.ignore(effect),
@@ -334,6 +349,10 @@ export function projectService(
   const start = Effect.fnUntraced(function* (action: Action, options: Endpoint) {
     yield* validate(options);
     const config = yield* settings;
+    const at = new URL(`https://${options.hostname}:${options.port}`).origin;
+    // A laptop opens only a page at the address that it connects to.
+    if (config.page && config.page.policy.origin !== at)
+      return yield* storage(new Error("a page's address has the name and port it listens on"));
     const { ca, publish } = yield* authority(action, config);
     const scope = yield* Scope.fork(yield* Effect.scope);
     return yield* listen(host, ca, config, options, publish).pipe(
@@ -347,10 +366,12 @@ export function projectService(
     return yield* handoff(host, key, previous, ca.cert);
   });
   return {
+    root: host.root,
     register: host.register,
     setup: (options: Endpoint) => start("setup", options),
     listen: (options: Endpoint) => start("start", options),
     replace: (options: Endpoint, previous: string) => start({ previous }, options),
     confirm,
+    page: (options: PageOptions) => withPage(host, options),
   };
 }

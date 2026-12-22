@@ -1,5 +1,6 @@
+import { read as parse, type Reply } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
-import { Ledger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
 import { type Array, Context, type Duration, Effect, Equal, Fiber, Result, Schema } from "effect";
 
@@ -14,6 +15,8 @@ import { localItem, Query, type Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   RoomOutcome,
+  type Outcome,
+  Operation,
   type Binding,
   Call,
   fingerprint,
@@ -24,7 +27,7 @@ import {
 } from "./RoutingLedger.ts";
 import { commands, Decision, failure, keyOf, SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
-import { changes, layout, strict } from "./TreeLedger.ts";
+import { changes, layout, rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
 const State = Schema.TaggedUnion({
@@ -57,6 +60,9 @@ interface Settings {
 const reason = (cause: SendFailed) =>
   cause.reason === "unavailable" ? storage(cause) : access(cause);
 const unavailable = (cause: unknown) => failure("unavailable", cause);
+// The project could not read its own storage, which says nothing about access.
+const unanswered = (answer: { readonly reason: string }) =>
+  answer.reason === "unavailable" ? storage() : access();
 // Project membership was checked on the project. The receiving computer
 // applies its own current tree and grants to the original contributors.
 export const localDoor = (project: Binding["project"], place: To["computer"], chain: Chain) =>
@@ -209,13 +215,13 @@ export function routing(settings: Settings) {
             },
           },
     );
-    if (answer._tag === "failed")
-      return yield* answer.reason === "unavailable" ? storage() : access();
+    if (answer._tag === "failed") return yield* unanswered(answer);
     if (answer._tag === "pending") return state(call);
     if (!Schema.is(Decision)(answer) || !validDecision(call, answer)) return yield* trust();
     yield* (yield* writer).put("answers", { call, decision: answer }).pipe(Effect.mapError(reason));
     return state(call, answer);
   });
+  const sending = new Set<string>();
   const posts = (link: Link) =>
     postClient(
       ledger,
@@ -240,11 +246,81 @@ export function routing(settings: Settings) {
         }),
       Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
       settings.computer.messageBytes,
+      sending,
     );
+  const outgoingControls = "os/outgoing-controls";
+  const Remote = Schema.Struct({ reference: EntryId, line: Operation.cases.prepareControl });
+  const restore = Schema.decodeUnknownSync(Remote, strict);
+  const remember = Effect.fnUntraced(function* (
+    r: typeof Remote.Type,
+    type: "control" | "offered" | "finished",
+  ) {
+    const { runner } = yield* Effect.scoped(stamped(raw, senders, settings.build));
+    const key = type === "control" ? r.reference : child(EntryName.make(type), r.reference);
+    yield* runner.append(outgoingControls, key, { type, body: r }).pipe(Effect.mapError(storage));
+  });
+  const readOutstanding = (tx: Transaction) => {
+    const found = new Map<EntryId, { item: typeof Remote.Type; offered: boolean }>();
+    const finished = new Map<EntryId, typeof Remote.Type>();
+    for (const row of Result.getOrThrow(rows(tx, outgoingControls))) {
+      const item = restore(row.body);
+      if (!Equal.equals(row.metadata.identity, { _tag: "stamped", senders })) continue;
+      const { reference } = item;
+      if (row.type === "control" && reference === row.id) {
+        found.set(reference, { item, offered: false });
+        continue;
+      }
+      if (
+        (row.type !== "offered" && row.type !== "finished") ||
+        row.id !== child(EntryName.make(row.type), reference)
+      )
+        throw new Error("invalid outgoing control");
+      // A background read may have started before the foreground returned the question.
+      if (row.type === "offered" && Equal.equals(finished.get(reference), item)) continue;
+      const pending = found.get(reference);
+      if (!pending || !Equal.equals(pending.item, item))
+        throw new Error("unmatched outgoing control");
+      if (row.type === "offered") pending.offered = true;
+      else {
+        found.delete(reference);
+        finished.set(reference, pending.item);
+      }
+    }
+    return [...found.values()];
+  };
+  const outstanding = ledger
+    .transaction((tx) => Result.try(() => readOutstanding(tx)))
+    .pipe(Effect.flatMap(Effect.fromResult), Effect.mapError(storage));
+  const resume = Effect.fnUntraced(function* (link: Link) {
+    for (const { item, offered } of yield* outstanding) {
+      const known = yield* link.exchange({
+        _tag: "readControl",
+        reference: item.reference,
+        ...agent,
+      });
+      const answer =
+        known._tag !== "controlPrepared"
+          ? known
+          : yield* link.exchange({
+              _tag: "decideControl",
+              reference: item.reference,
+              ...agent,
+            });
+      if (answer._tag !== "controlReply") continue;
+      if (answer.reply._tag === "confirmationRequired" && answer.reply.question) {
+        if (!offered) yield* remember(item, "offered");
+      } else if (offered || answer.reply._tag === "ended") {
+        // An earlier question has been consumed or superseded. A missing
+        // question is not a second refusal of the line that answered it.
+        yield* remember(item, "finished");
+      }
+    }
+  });
   const sync = Effect.fnUntraced(
     function* (link: Link) {
       if (!verify(link)) return yield* trust();
       stopped = undefined;
+      yield* resume(link);
       yield* posts(link).sync.pipe(Effect.mapError((cause) => cause.connection ?? reason(cause)));
       const outgoing = yield* saved.pending("outgoing");
       for (const { call, decision, source } of outgoing.values()) {
@@ -258,7 +334,7 @@ export function routing(settings: Settings) {
       }
       if (settings.outgoingOnly) return;
       const incoming = yield* link.exchange({ _tag: "receive" });
-      if (incoming._tag === "failed") return yield* access();
+      if (incoming._tag === "failed") return yield* unanswered(incoming);
       if (incoming._tag !== "deliver") return yield* trust();
       for (const call of incoming.calls) {
         if (
@@ -280,7 +356,7 @@ export function routing(settings: Settings) {
         const decision = yield* admit(call, local(call.senders), exposed);
         if (decision._tag === "pending") continue;
         const ack = yield* link.exchange({ _tag: "complete", call, decision });
-        if (ack._tag === "failed") return yield* access();
+        if (ack._tag === "failed") return yield* unanswered(ack);
         if (!Equal.equals(ack, decision)) return yield* trust();
       }
     },
@@ -335,6 +411,50 @@ export function routing(settings: Settings) {
         explanation: "The project could not accept this line.",
       },
     } as const;
+    const show = (value: Outcome): Reply => {
+      if (value._tag === "failed" && value.reason === "unavailable") return { _tag: "pending" };
+      if (value._tag !== "controlReply" || value.reply._tag === "accepted") return fault;
+      const answer = value.reply;
+      return answer._tag === "refused"
+        ? {
+            ...fault,
+            fault: {
+              ...fault.fault,
+              code: answer.reason,
+              explanation:
+                answer.reason === "NoProcess"
+                  ? "No such job in this room. Check the name and try again."
+                  : fault.fault.explanation,
+            },
+          }
+        : answer;
+    };
+    const recovered = Effect.fnUntraced(function* (
+      pin: (typeof Remote.Type)["line"]["pin"],
+      questions: boolean,
+    ) {
+      if (!verify(link)) return yield* failure("denied");
+      const replies: { item: typeof Remote.Type; reply: Reply }[] = [];
+      const pending = yield* outstanding.pipe(Effect.mapError(unavailable));
+      for (const { item, offered } of pending) {
+        if (offered !== questions) continue;
+        if (!Equal.equals(item.line.pin, pin)) continue;
+        const current = yield* link
+          .exchange({
+            _tag: "readControl",
+            reference: item.reference,
+            ...agent,
+          })
+          .pipe(
+            Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })),
+          );
+        if (current._tag !== "controlReply") continue;
+        const reply = show(current);
+        replies.push({ item, reply });
+      }
+      return replies;
+    });
+    const uncertain = new Set<Program.DeliveryId>();
     return {
       posts: posts(link),
       inspect: Effect.fnUntraced(function* (input): Effect.fn.Return<Snapshot, SendFailed> {
@@ -368,9 +488,99 @@ export function routing(settings: Settings) {
         if (reply._tag !== "requests") return yield* failure("invalid");
         return { ...reply.snapshot, local };
       }),
-      prepare: (prompt, path, line) =>
+      confirmations: (pin) =>
+        recovered(pin, true).pipe(
+          Effect.map((items) =>
+            items.flatMap(({ reply }) =>
+              reply._tag === "confirmationRequired" && reply.question ? [reply.question] : [],
+            ),
+          ),
+        ),
+      notices: (pin) =>
+        Effect.gen(function* () {
+          if (!verify(link)) return yield* failure("denied");
+          const result = yield* link
+            .exchange({ _tag: "readNotices", pin, ...agent })
+            .pipe(
+              Effect.mapError(
+                (connection) => new SendFailed({ reason: "unavailable", connection }),
+              ),
+            );
+          if (result._tag !== "notices")
+            return yield* failure(result._tag === "failed" ? result.reason : "invalid");
+          const items = [...result.items];
+          for (const { item, reply } of yield* recovered(pin, false)) {
+            const lines =
+              reply._tag === "refused"
+                ? [item.line.source + " · " + reply.fault.explanation]
+                : reply._tag === "ending"
+                  ? ["Ending @" + reply.name + "."]
+                  : [];
+            for (const text of lines)
+              items.push({
+                id: JSON.stringify([item.reference, text]),
+                actor: readersOf(senders)[0].id,
+                text,
+              });
+          }
+          return items;
+        }),
+      starts: Effect.fnUntraced(function* (read, keys) {
+        if (!verify(link)) return yield* failure("unauthenticated");
+        const reply = yield* link.exchange({ _tag: "starts", read, keys, ...agent }).pipe(
+          Effect.mapError(
+            (connection) =>
+              new SendFailed({
+                reason: connection.reason === "temporary" ? "unavailable" : "unauthenticated",
+                connection,
+              }),
+          ),
+        );
+        if (reply._tag === "failed") return yield* failure(reply.reason);
+        // The reply must answer this read and these sends, in this order.
+        if (
+          reply._tag !== "starts" ||
+          !Equal.equals(reply.read, read) ||
+          !Equal.equals(
+            reply.reports.map(({ send }) => send),
+            keys,
+          )
+        )
+          return yield* failure("invalid");
+        return reply.reports;
+      }),
+      prepare: (prompt, path, line, pin) =>
         Effect.gen(function* () {
           if (!verify(link)) return fault;
+          const { nodes } = parse(line.source, line.entry);
+          const node = nodes[0];
+          if (node?._tag === "control" && (node.action === "stop" || node.action === "kill")) {
+            if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
+            if (!pin) return fault;
+            const request = Operation.cases.prepareControl.make({
+              pin,
+              path,
+              prompt,
+              local: line.id,
+              source: line.source,
+              entry: line.entry,
+              ...agent,
+              ...(line.question ? { question: line.question } : {}),
+            });
+            uncertain.add(line.id);
+            const answer = yield* link.exchange(request);
+            if (answer._tag !== "failed") uncertain.delete(line.id);
+            if (answer._tag !== "controlPrepared") return show(answer);
+            if (
+              answer.reference !==
+              child(EntryName.make(prompt), keyOf({ issuer: root, local: line.id }))
+            )
+              return fault;
+            return {
+              _tag: "dispatch",
+              request: { routed: { reference: answer.reference, line: request } },
+            } as const;
+          }
           const result = yield* link.exchange({
             _tag: "prepare",
             keep: true,
@@ -409,6 +619,24 @@ export function routing(settings: Settings) {
         ),
       admit: (local, request) =>
         Effect.gen(function* () {
+          if (Schema.is(Remote)(request)) {
+            const item = restore(request);
+            if (
+              !verify(link) ||
+              item.line.local !== local ||
+              item.reference !==
+                child(EntryName.make(item.line.prompt), keyOf({ issuer: root, local }))
+            )
+              return fault;
+            yield* remember(item, "control");
+            const answer = yield* link.exchange({
+              _tag: "decideControl",
+              reference: item.reference,
+              ...agent,
+            });
+            if (answer._tag === "controlReply") yield* remember(item, "finished");
+            return show(answer);
+          }
           const { call, source } = yield* Schema.decodeUnknownEffect(
             Schema.Struct({ call: Call, source: Schema.String }),
             strict,
@@ -435,5 +663,18 @@ export function routing(settings: Settings) {
         ),
     };
   };
-  return { send, status, mount, sync, serve, remote, stop, door };
+  const result = Effect.fnUntraced(function* (link: Link, local: Program.DeliveryId) {
+    yield* authenticate;
+    if (!verify(link)) return yield* failure("denied");
+    const send = { issuer: root, local };
+    const item = yield* get(send);
+    if (!Owner.guards.project(item.call.owner)) return yield* failure("denied");
+    const answer = yield* link
+      .exchange({ _tag: "readResult", send, ...agent })
+      .pipe(Effect.mapError((connection) => new SendFailed({ reason: "unavailable", connection })));
+    if (answer._tag !== "sendResult")
+      return yield* failure(answer._tag === "failed" ? answer.reason : "invalid");
+    return answer.result;
+  });
+  return { result, send, status, mount, sync, serve, remote, stop, door };
 }

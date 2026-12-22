@@ -2,6 +2,7 @@ import { NodeTerminal } from "@effect/platform-node";
 import { read as readLine } from "@kalfa/fabsh";
 import {
   runWithCompletion,
+  type Reminder,
   type RoomFrame,
   type Row,
   type Preferences,
@@ -23,6 +24,7 @@ import {
   Stream,
   Terminal,
 } from "effect";
+import { TerminalCapabilities } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
@@ -33,6 +35,7 @@ import type { Read } from "./Read.ts";
 import type { Snapshot } from "./Requests.ts";
 import { saveHistory } from "./RoomExport.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
+import { startRow } from "./ScriptStarts.ts";
 import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
 
@@ -49,13 +52,29 @@ type Description = Pick<Step, "senders" | "at" | "text"> &
   );
 type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
 type Display = Effect.Success<Prompt["display"]>;
-// The runner supplies refresh. Existing bound prompts can still display and submit without it.
+// Legacy hosts supply an explicit snapshot and an ordinary line caller.
+type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
+  Partial<
+    Pick<
+      Display,
+      | "notices"
+      | "questions"
+      | "confirmations"
+      | "refresh"
+      | "membership"
+      | "change"
+      | "page"
+      | "unread"
+      | "inspect"
+      | "resolve"
+      | "starts"
+    >
+  >;
 type Bound = Pick<Prompt, "line" | "postId"> &
-  Partial<Pick<Prompt, "exportHistory" | "canExport">> & {
-    readonly display: Effect.Effect<
-      Omit<Display, "refresh" | "resolve"> & Partial<Pick<Display, "refresh" | "resolve">>,
-      SendFailed
-    >;
+  Partial<Pick<Prompt, "submit" | "exportHistory" | "canExport">> & {
+    /** Where a typed file name points, when the person's folder is not this process's. */
+    readonly locate?: (path: string) => string;
+    readonly display: Effect.Effect<View, SendFailed>;
   };
 interface Shell {
   readonly prompt: (path: string) => Effect.Effect<Bound, never, Scope.Scope | SendDoor>;
@@ -246,6 +265,50 @@ function next(
   return { _tag: "updates", read, join: state.join, after, head };
 }
 
+type Unread = NonNullable<Display["unread"]>;
+type Action = NonNullable<Parameters<Unread>[0]>;
+// A choice waits here, unchanged, until the project confirms or refuses it.
+const remind = Effect.fnUntraced(function* (unread: Unread, wake: Effect.Effect<unknown>) {
+  const shown = yield* Queue.unbounded<Reminder | undefined>();
+  const actions: Action[] = [];
+  let recovering = false;
+  let last: Reminder | undefined;
+  const ask = Effect.fnUntraced(function* () {
+    const action = actions[0];
+    const now = yield* unread(action, recovering);
+    recovering = false;
+    if (action) actions.shift();
+    if (!now) actions.length = 0;
+    last = now && {
+      unread: now.unread,
+      mentions: now.mentions,
+      mode: now.mode,
+      flagged: now.flags.length > 0,
+      alert: now.alerts > 0,
+      waiting: actions.length > 0,
+      gap: now.missed,
+    };
+    yield* Queue.offer(shown, last);
+  });
+  return {
+    changes: Stream.fromQueue(shown),
+    act: (action: Action) =>
+      Effect.suspend(() => {
+        if (!Equal.equals(actions.at(-1), action)) actions.push(action);
+        return Effect.asVoid(wake);
+      }),
+    /** Part of each checked refresh, so this never adds a second request to a slow line. */
+    check: Effect.gen(function* () {
+      do yield* ask();
+      while (actions.length);
+    }),
+    /** What a lost connection missed is catch-up, not news. */
+    lost: Effect.sync(() => {
+      recovering = true;
+    }),
+  };
+});
+
 export const inTerminal = Effect.fnUntraced(function* (
   shell: Shell,
   path: string,
@@ -259,17 +322,41 @@ export const inTerminal = Effect.fnUntraced(function* (
     membership,
     change,
     page,
+    unread,
     read,
+    notices = Effect.succeed([]),
+    confirmations = Effect.succeed([]),
     resolve,
     answered,
     issuer,
     inspect,
+    starts,
     refresh: project,
   } = yield* prompt.display;
-  const refresh = yield* Queue.unbounded<void>();
+  const refresh = yield* Queue.unbounded<boolean>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
   const questionChanges = yield* Queue.sliding<void>(1);
-  const signals = Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry));
+  // Each merge can hold one more update back, so the updates pass only one.
+  const signals = Stream.merge(
+    Stream.map(updates, (update) => ({ update, recheck: true })),
+    Stream.merge(
+      Stream.map(retry, () => ({ update: undefined, recheck: true })),
+      Stream.fromQueue(refresh).pipe(Stream.map((recheck) => ({ update: undefined, recheck }))),
+    ),
+  );
+  const privateRows = Effect.gen(function* () {
+    const at = yield* Clock.currentTimeMillis;
+    return (yield* notices).map(({ id, actor, text }): Row => ({
+      _tag: "notice",
+      transient: true,
+      id,
+      room: pin.room,
+      project: pin.project,
+      at,
+      senders: [human(actor)],
+      text,
+    }));
+  });
   const wakes = questions
     ? signals.pipe(Stream.tap(() => Queue.offer(questionChanges, undefined)))
     : signals;
@@ -300,11 +387,19 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
+  const { starter } = senders[0]!;
+  const readStarts = Effect.fnUntraced(function* (closing: boolean) {
+    const started = starts ? yield* starts.read(closing) : [];
+    return {
+      rows: started.map((start) => startRow(pin, starter, start)),
+      shown: Effect.sync(() => starts?.shown(started)),
+    };
+  });
   const { exportHistory } = prompt;
   const save: Parameters<typeof runWithCompletion>[0]["saveHistory"] =
     prompt.canExport && exportHistory
       ? (path, format, includeMine, published) =>
-          saveHistory(path, exportHistory(format, includeMine), published)
+          saveHistory(prompt.locate?.(path) ?? path, exportHistory(format, includeMine), published)
       : undefined;
   // A room read by id alone cannot distinguish revocation followed by a regrant.
   const readPosts = Effect.gen(function* () {
@@ -328,37 +423,67 @@ export const inTerminal = Effect.fnUntraced(function* (
     ...(inspect ? { inspect: (job?: string) => Effect.map(inspect(job), requests) } : {}),
     readPosts,
     senders: [senders[0]!, ...senders.slice(1)],
-    submit: (source, id) =>
-      prompt.line(source, id).pipe(
+    readNotices: notices.pipe(
+      Effect.catchTag("SendFailed", (cause) =>
+        temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
+      ),
+    ),
+    recovered: confirmations.pipe(
+      Effect.catchTag("SendFailed", (cause) =>
+        cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
+      ),
+    ),
+    refresh: (source, id) => prompt.line(source, id),
+    submit: (source, id, question) =>
+      (question
+        ? prompt.submit
+          ? prompt.submit({ source, question }, id)
+          : Effect.succeed<Effect.Success<ReturnType<Prompt["line"]>>>({
+              _tag: "confirmationRequired",
+            })
+        : prompt.line(source, id)
+      ).pipe(
         Effect.map((reply) => {
           const local = prompt.postId(id);
           if (project && !local && reply._tag === "accepted") observeStart(source);
           return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
         }),
-        Effect.tap(() => Queue.offer(refresh, undefined)),
+        // Wake the rows after every submission. The reply itself already
+        // supplies a current question, so keep it available for Tab.
+        Effect.tap((reply) =>
+          Queue.offer(refresh, !(reply._tag === "confirmationRequired" && reply.question)),
+        ),
       ),
-  } satisfies Parameters<typeof runWithCompletion>[0];
+  } satisfies Parameters<typeof runWithCompletion<SendFailed, SendDoor>>[0];
   if (!membership || !change || !page) {
     // A snapshot grants history once, never a subscription. Recheck access for
     // removals, private outcomes and this reader's process updates.
     const display = (row: PostRow) => posts(pin, row, answered(row.send.issuer, row.send.local));
     let opening = true;
     const delayed: Update[] = [];
-    const refreshRows = Effect.fnUntraced(function* (update: Update) {
+    const refreshRows = Effect.fnUntraced(function* (update: Update, closing: boolean) {
       if (update && Equal.equals(update.read, pin)) delayed.push(update);
       const visible = (yield* read).flatMap((row) => {
         const rows = display(row);
         if (opening || Equal.equals(pin.readers[0], readersOf([row.author])[0])) return rows;
         return rows.filter((item) => item._tag === "removed" || item._tag === "mention");
       });
+      const own = yield* privateRows;
       opening = false;
-      const rows = [...visible, ...delayed.flatMap((item) => occurrences(pin, item))];
+      const started = yield* readStarts(closing);
+      const rows = [
+        ...visible,
+        ...started.rows,
+        ...own,
+        ...delayed.flatMap((item) => occurrences(pin, item)),
+      ];
       if (project) observe(rows, delayed);
       delayed.length = 0;
+      yield* started.shown;
       return rows;
     });
     const attempt = (update: Update) =>
-      refreshRows(update).pipe(
+      refreshRows(update, false).pipe(
         Effect.map((rows) =>
           project ? [{ refresh: project([...actors, ...aliases]) }, ...rows] : rows,
         ),
@@ -368,15 +493,15 @@ export const inTerminal = Effect.fnUntraced(function* (
       );
     const initial = yield* attempt(undefined);
     const personal = wakes.pipe(
-      Stream.flatMap((update) =>
+      Stream.flatMap(({ update, recheck }) =>
         Stream.concat(
-          Stream.succeed({ invalidate: true } as const),
+          Stream.succeed({ invalidate: true, recheck } as const),
           Stream.fromEffect(attempt(update)).pipe(Stream.flattenIterable),
         ),
       ),
     );
     return yield* runWithCompletion(
-      { ...options, finalRead: refreshRows(undefined) },
+      { ...options, finalRead: refreshRows(undefined, true) },
       Stream.concat(Stream.fromIterable(initial), personal),
     );
   }
@@ -387,8 +512,14 @@ export const inTerminal = Effect.fnUntraced(function* (
       temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
     ),
   );
+  const { canPrompt } = yield* TerminalCapabilities.TerminalCapabilities;
+  // Piped output shows no count and must not use up an alert.
+  const reminders =
+    unread && canPrompt ? yield* remind(unread, Queue.offer(refresh, false)) : undefined;
   type Frame = RoomFrame<SendFailed, SendDoor>;
-  type Completion = { invalidate: true } | { refresh: ReturnType<Display["refresh"]> };
+  type Completion =
+    | { invalidate: true; recheck: boolean }
+    | { refresh: ReturnType<Display["refresh"]> };
   const frames = yield* Queue.unbounded<Frame | Completion>();
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const changes: Parameters<typeof change>[0][] = [];
@@ -447,7 +578,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         // A different prompt may have left mid-pull. A lost read still fails here.
         const now = yield* serial(membership(pin));
         if (now.state.revision === state.revision) return yield* result.failure;
-        if (!closing) yield* Queue.offer(refresh, undefined);
+        if (!closing) yield* Queue.offer(refresh, true);
         return;
       }
       const part = result.success;
@@ -466,7 +597,11 @@ export const inTerminal = Effect.fnUntraced(function* (
             reader: identity(pin),
           });
       }
+      let started: Effect.Success<ReturnType<typeof readStarts>> | undefined;
       if (part.through === current.head) {
+        started = yield* readStarts(closing);
+        rows.push(...started.rows);
+        rows.push(...(yield* privateRows));
         for (const item of delayed) rows.push(...occurrences(pin, item));
       }
       const peers = new Set<string>();
@@ -508,7 +643,7 @@ export const inTerminal = Effect.fnUntraced(function* (
           membership: status(state),
           peers,
           current: valid.pipe(
-            Effect.tap((ok) => (ok ? Effect.void : Queue.offer(refresh, undefined))),
+            Effect.tap((ok) => (ok ? Effect.void : Queue.offer(refresh, true))),
             Effect.catchTag("SendFailed", (cause) =>
               temporary(cause) ? Effect.succeed(false) : Effect.fail(cause),
             ),
@@ -517,6 +652,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         });
         const outcome = yield* Deferred.await(applied);
         if (outcome === "stale") return;
+        if (started) yield* started.shown;
         if (project && peers.size) {
           if (outcome === "covered")
             observe(
@@ -533,18 +669,22 @@ export const inTerminal = Effect.fnUntraced(function* (
       if (after === current.head) {
         if (checkFinal && !(yield* checkFinal)) return;
         delayed.length = 0;
-        if (!closing && part.current > current.head) yield* Queue.offer(refresh, undefined);
+        if (!closing && part.current > current.head) yield* Queue.offer(refresh, true);
         return final;
       }
     }
   });
-  const producer = Stream.concat(Stream.succeed<Update>(undefined), wakes).pipe(
-    Stream.mapEffect((update) =>
-      Queue.offer(frames, { invalidate: true }).pipe(
+  const producer = Stream.concat(Stream.succeed({ update: undefined, recheck: false }), wakes).pipe(
+    Stream.mapEffect(({ update, recheck }) =>
+      Queue.offer(frames, { invalidate: true, recheck }).pipe(
         Effect.andThen(refreshRows(update, false)),
-        Effect.catchTag("SendFailed", (cause) =>
-          temporary(cause) ? Effect.void : Effect.fail(cause),
-        ),
+        // A join or leave is settled by now, so the count follows it.
+        Effect.andThen(reminders?.check ?? Effect.void),
+        Effect.catchTag("SendFailed", (cause) => {
+          if (!temporary(cause)) return Effect.fail(cause);
+          // Losing a race to another prompt is no break in the connection.
+          return cause.connection && reminders ? reminders.lost : Effect.void;
+        }),
       ),
     ),
     Stream.drain,
@@ -553,6 +693,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     {
       ...options,
       frames: Stream.fromQueue(frames),
+      ...(reminders ? { reminders } : {}),
       ...(opened ? { membership: status(opened.state) } : {}),
       roomAction: Effect.fnUntraced(function* (action, revision) {
         if (action === "history") requested = true;
@@ -564,7 +705,7 @@ export const inTerminal = Effect.fnUntraced(function* (
             local: Program.DeliveryId.make(SecureRandom.uuidV4Unsafe()),
             sentAt: yield* Clock.currentTimeMillis,
           });
-        yield* Queue.offer(refresh, undefined);
+        yield* Queue.offer(refresh, true);
       }),
       // EOF paints all pages together. If the join changed while collecting
       // them, discard the buffer and recover only personal outcomes.

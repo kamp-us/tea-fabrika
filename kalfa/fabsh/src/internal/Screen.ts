@@ -5,10 +5,11 @@ import type { Preferences } from "./Completion.ts";
 import { type Edit, graphemes } from "./Editor.ts";
 import type { ExportControls } from "./Export.ts";
 import { lookBack, type Selection } from "./LookBack.ts";
+import { controls as reminders, type Reminder, skipped } from "./Reminders.ts";
 import { safe, stuck, style } from "./Rows.ts";
 
 const width = CliOutput.displayWidth;
-function fit(parts: readonly string[], room: number, backwards = false) {
+export function fit(parts: readonly string[], room: number, backwards = false) {
   let result = "";
   for (const part of parts) {
     const n = width(part);
@@ -70,8 +71,11 @@ function prompt(
 
 // Reflow may have moved the old caret below the first row of the edit.
 // Nothing below that row belongs to the log.
-function erase({ caret, under, above }: typeof blank, columns: number) {
-  let row = Math.ceil(width(above) / columns),
+function erase({ caret, under, above }: typeof blank, columns: number, held: readonly string[]) {
+  let row = held.reduce(
+      (n, line) => n + Math.max(1, Math.ceil(width(line) / columns)),
+      Math.ceil(width(above) / columns),
+    ),
     x = 0;
   for (const ch of graphemes(caret)) {
     const n = width(ch);
@@ -89,20 +93,22 @@ function erase({ caret, under, above }: typeof blank, columns: number) {
 const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
 export function screen(label: string, interactive: boolean, color: boolean, destination = "") {
-  const log: { display: string; question: boolean; selection?: Selection }[] = [];
+  const log: { display: string; transient: boolean; question: boolean; selection?: Selection }[] =
+    [];
   const look = lookBack(log);
-  const held: typeof log = [];
+  let held: readonly string[] = [];
+  const deferred: typeof log = [];
   let shown = 0;
   let last = blank;
   let columns = 0;
   let history = false;
-  let notes: string[] = [];
-  const eraseNotes = () => {
-    const n = notes.reduce((sum, line) => sum + Math.max(1, Math.ceil(width(line) / columns)), 0);
-    return n ? "\x1b[" + n + "A\r\x1b[J" : "";
-  };
   let started = false;
-  function header({ rows, columns }: Edit, joined?: boolean, files?: ExportControls) {
+  function header(
+    { rows, columns }: Edit,
+    joined?: boolean,
+    files?: ExportControls,
+    reminder?: Reminder,
+  ) {
     const lines =
       joined === undefined
         ? []
@@ -124,7 +130,13 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       "r reuse",
     ];
     if (files || joined !== undefined) lines.push(fit(graphemes(actions.join("  ")), columns));
-    const notice = files?.dialogue ?? (files?.message ? [files.message] : []);
+    // A low window drops the end, so these come after the controls that were here first.
+    if (joined !== undefined && reminder)
+      lines.push(...reminders(reminder).map((line) => fit(graphemes(line), columns)));
+    const notice = files?.dialogue ?? [
+      ...(files?.message ? [files.message] : []),
+      ...(reminder?.gap ? [skipped[reminder.gap]] : []),
+    ];
     const controls = notice.flatMap((text) => {
       const wrapped: string[] = [];
       let line = "";
@@ -146,6 +158,15 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     return [...lines.slice(0, Math.max(0, space - controls.length)), ...controls].slice(0, space);
   }
   let adopted: string | undefined;
+  // A local edit can leave the checked lines where they are. Any change
+  // to their layout or the log requires a fresh display from the writer.
+  const retains = (edit: Edit, lines: readonly string[]) =>
+    !history &&
+    edit.columns === columns &&
+    shown === log.length &&
+    !deferred.length &&
+    held.length === lines.length &&
+    held.every((line, i) => lines[i] === line);
   function paint(
     edit: Edit,
     failed: boolean,
@@ -153,11 +174,14 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     closing: boolean,
     place: (typeof Preferences.Type)["place"],
     list: string,
+    questions: readonly string[],
     guess?: { suffix: string; label: string },
     joined?: boolean,
+    retain = false,
+    detail?: string | undefined,
     warning?: string,
-    privateView?: { detail?: string; notes?: string[] },
     files?: ExportControls,
+    reminder?: Reminder,
   ) {
     adopted = undefined;
     if (!interactive) {
@@ -171,39 +195,38 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     columns = edit.columns;
     let bytes = started ? "" : "\x1b[?2004h";
     started = true;
-    if (privateView?.detail && !closing) {
+    if (detail && !closing) {
       bytes += history ? "" : enter;
       history = true;
-      return bytes + "\x1b[H\x1b[J" + privateView.detail;
+      return bytes + "\x1b[H\x1b[J" + detail;
     }
     if ("offset" in edit.focus) {
       if (!history) look.open(shown);
       bytes += history ? "" : enter;
       history = true;
-      const controls = header(edit, joined, files);
+      const controls = header(edit, joined, files, reminder);
       const view = files?.dialogue ? controls.join("\r\n") : look.view(edit, controls);
       return bytes + "\x1b[H\x1b[J" + view;
     }
     if (history) bytes += leave;
     history = false;
-    bytes += erase(last, columns) + eraseNotes();
-    notes = [];
+    bytes += erase(last, columns, retain ? [] : held);
     const over = place === "over" && list && !closing;
-    if (!over) for (const row of held.splice(0)) if (row.display) bytes += row.display + "\r\n";
-    for (const row of log.slice(shown)) {
-      if (over && row.question) held.push(row);
-      else if (row.display) bytes += row.display + "\r\n";
+    if (!over) for (const row of deferred.splice(0)) if (row.display) bytes += row.display + "\r\n";
+    for (const row of log.splice(shown)) {
+      if (over && row.question) {
+        if (!row.transient) deferred.push(row);
+      } else if (row.display) bytes += row.display + "\r\n";
+      // A private result leaves neither text nor a selection for look-back.
+      if (!row.transient) log.push(row);
     }
     shown = log.length;
     if (closing) {
       started = false;
       return bytes + "\x1b[?2004l";
     }
-    if (!over && privateView?.notes) {
-      const spare = edit.rows - (list && place !== "inline" ? 2 : 1);
-      notes = privateView.notes.slice(0, Math.max(0, spare));
-      for (const line of notes) bytes += line + "\r\n";
-    }
+    held = questions;
+    if (!retain) for (const line of held) bytes += line + "\r\n";
     last = prompt(label, destination, edit, color && failed, pending, warning);
     let space = edit.columns - 1 - width(last.text);
     const after = (value: string) => {
@@ -233,11 +256,11 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
   }
   return {
     paint,
+    retains,
     look,
-    append: (selection: Selection, display: string, question = false) =>
-      log.push({ selection, display, question }),
-    historyRows: (edit: Edit, joined?: boolean, files?: ExportControls) =>
-      edit.rows - header(edit, joined, files).length,
+    append: (selection: Selection, display: string, question = false, transient = false) =>
+      log.push({ selection, display, question, transient }),
+    historyRows: (...args: Parameters<typeof header>) => args[0].rows - header(...args).length,
     shownGuess: () => adopted,
     remove: (id: string) => {
       for (const row of log)
@@ -247,6 +270,6 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
         }
     },
     close: () =>
-      started ? (history ? leave : "") + erase(last, columns) + eraseNotes() + "\x1b[?2004l" : "",
+      started ? (history ? leave : "") + erase(last, columns, held) + "\x1b[?2004l" : "",
   };
 }
