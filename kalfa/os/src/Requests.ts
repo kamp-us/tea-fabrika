@@ -161,7 +161,7 @@ function collect(
   const denied = new Set<string>();
   const add = (job: typeof to.Type, room?: typeof to.Type) => {
     if (targets.has(job.id) || hidden.has(job.id)) return;
-    const { original, holder } = registration(tx, job);
+    const { original, holder, effective } = registration(tx, job);
     if (!original || original.room !== read.room || original.place !== place)
       throw failure("unavailable");
     if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
@@ -198,10 +198,10 @@ function collect(
         ...(args === undefined ? {} : { args }),
       });
     } catch (cause) {
-      // Access is checked before the program version is looked up. With access but
-      // no installed version, the reader's lines stay with no job to describe.
+      // Access is checked before the program version is looked up. With access but not
+      // its current version installed, the reader's lines stay with no job to describe.
       if (cause instanceof Revoked) hidden.add(job.id);
-      else if (executable?.(original)) throw cause;
+      else if (executable?.(effective(original))) throw cause;
     }
   };
   for (const row of Result.getOrThrow(rows(tx, "os/sends"))) {
