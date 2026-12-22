@@ -12,6 +12,7 @@ import {
   Queue,
   Result,
   Schema,
+  type Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -522,7 +523,41 @@ it.effect.prop(
   times,
 );
 
-/** How long before its limit a wait looks for its provider a last time. */
+/**
+ * A running job that waits with one input held: for a provider that left, or for one this host has not finished opening after a restart.
+ * `opens` brings the provider there.
+ */
+const blocked = Effect.fnUntraced(function* (
+  draw: Parameters<typeof world>[0],
+  kind: "back" | "opens",
+  options: Parameters<typeof world>[1],
+) {
+  const { f, gate, runs, program } = yield* slow(draw, options);
+  const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+  const slowly = kind === "opens";
+  const svc = yield* f.start("svc", slowly ? program : true);
+  const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+  for (const slot of [slots.i1, slots.i2]) {
+    const inner = yield* f.child(job.step(slot));
+    yield* f.child(Script.childName(inner.id!, 0));
+  }
+  let opens: Effect.Effect<unknown, unknown> = f.start("svc");
+  if (slowly) {
+    yield* f.tell(svc, { _tag: "probe", data: "x" });
+    yield* Queue.take(runs);
+    yield* f.down;
+    yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
+    const up = yield* Effect.forkScoped(f.up);
+    yield* Queue.take(runs);
+    opens = Effect.andThen(Deferred.succeed(gate, undefined), Fiber.join(up));
+  } else {
+    yield* f.stop(svc.name);
+    yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
+  }
+  return { f, leaf, job, opens };
+});
+
+/** How long before its limit a wait looks for its provider once more. */
 const last = 100;
 
 /** Past the wait's limit the job still runs, and it answered its held input once. */
@@ -575,32 +610,11 @@ for (const [kind, provider] of [
         ({ long, every, when, at }) =>
           Effect.gen(function* () {
             const name = JSON.stringify({ long, every, kind, when, at });
-            const { f, gate, runs, program } = yield* slow(draw, {
+            const { f, leaf, job, opens } = yield* blocked(draw, kind, {
               wait: Duration.millis(long),
               recheck: Duration.millis(every),
               guarded: when === "paused",
             });
-            const leaf = draw.order ? ("i1" as const) : ("i2" as const);
-            const slowly = kind === "opens";
-            const svc = yield* f.start("svc", slowly ? program : true);
-            const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
-            for (const slot of [slots.i1, slots.i2]) {
-              const inner = yield* f.child(job.step(slot));
-              yield* f.child(Script.childName(inner.id!, 0));
-            }
-            let opens: Effect.Effect<unknown, unknown> = f.start("svc");
-            if (slowly) {
-              yield* f.tell(svc, { _tag: "probe", data: "x" });
-              yield* Queue.take(runs);
-              yield* f.down;
-              yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
-              const up = yield* Effect.forkScoped(f.up);
-              yield* Queue.take(runs);
-              opens = Effect.andThen(Deferred.succeed(gate, undefined), Fiber.join(up));
-            } else {
-              yield* f.stop(svc.name);
-              yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
-            }
             expect(yield* f.blocked(job.to, 1), name).toBe((yield* Clock.currentTimeMillis) + long);
             let now = 0;
             const to = (time: number) =>
@@ -646,4 +660,193 @@ for (const [kind, provider] of [
         { discard: true },
       ),
     { ...times, timeout: 600_000 },
+  );
+
+/** A time the job cannot look: its host is down, or a person paused it. */
+interface Away {
+  readonly how: "down" | "pause";
+  readonly from: number;
+  readonly to: number;
+}
+/** One wait: how long it may take, how often it looks, when its provider is ready again, and one time it could not look. */
+interface Case {
+  readonly name: string;
+  readonly long: number;
+  readonly every: number;
+  readonly ready: number;
+  /** The provider never left: this host has not finished opening it yet. */
+  readonly opening?: true;
+  readonly away?: Away | undefined;
+}
+/** When a check due at `at` runs: at once, or when the job is back. */
+const runsAt = (at: number, away?: Away) =>
+  away && away.from <= at && at < away.to ? away.to : at;
+/** The regular checks of a wait up to `end`: one each `every`, counted on from the one before it, as it really ran. */
+const regular = (every: number, end: number, away?: Away) => {
+  const all: number[] = [];
+  for (let at = runsAt(every, away); at < end; at = runsAt(at + every, away)) all.push(at);
+  return all;
+};
+
+/** Run one wait and hold it to what its checks promise. */
+const promised = Effect.fnUntraced(function* (
+  draw: Parameters<typeof world>[0],
+  { name, long, every, ready, opening, away }: Case,
+) {
+  const why = JSON.stringify({ name, long, every, ready, opening, away });
+  const { f, leaf, job, opens } = yield* blocked(draw, opening ? "opens" : "back", {
+    wait: Duration.millis(long),
+    recheck: Duration.millis(every),
+    guarded: away?.how === "pause",
+  });
+  expect(yield* f.blocked(job.to, 1), why).toBe((yield* Clock.currentTimeMillis) + long);
+  const checks = regular(every, long, away);
+  const extra = runsAt(long - last, away);
+  const inTime = [...checks, ...(long > last ? [extra] : [])].some((at) => ready < at && at < long);
+  const steps: Array<readonly [number, Effect.Effect<unknown, unknown, Scope.Scope>]> = [
+    [ready, opens],
+    ...(away
+      ? [
+          [away.from, away.how === "down" ? f.down : f.hold(job.to, "pause")] as const,
+          [away.to, away.how === "down" ? f.up : f.hold(job.to, "resume")] as const,
+        ]
+      : []),
+    ...[...checks, extra]
+      .filter((at) => at > 0 && at < long)
+      .map((at) => [at, Effect.void] as const),
+    [long, Effect.void],
+  ];
+  // From ten seconds on, a nested script's own timer starts a wait of its own, with its own checks. Only the held input is followed then.
+  const exactly =
+    long < 10_000
+      ? once(f, job.submit, leaf, long)
+      : Effect.gen(function* () {
+          yield* TestClock.adjust(long);
+          yield* pause(200);
+          expect(
+            f.calls.map((c) => c.n),
+            why,
+          ).toEqual([1]);
+        });
+  let now = 0;
+  for (const [at, act] of steps.toSorted(([a], [b]) => a - b)) {
+    // Every check up to here is over, whatever the runner looks like, before the clock may reach the limit.
+    if (at >= long && inTime && f.calls.length === 0)
+      expect(yield* answered(f, 1), why).toBe("answered");
+    yield* TestClock.adjust(at - now);
+    now = at;
+    yield* act;
+    const gone = away && away.from <= at && at < away.to;
+    if (!gone && at < long) yield* f.quiet(job.to);
+  }
+  if (inTime) {
+    yield* exactly;
+    return;
+  }
+  const answer = yield* answered(f, 1);
+  // A script's own timer may see it too, before the limit. Nothing is promised then but one call at the most.
+  if (answer === "answered") {
+    expect(ready, why).toBeLessThan(long);
+    if (away && away.from <= ready) expect(away.to, why).toBeLessThan(long);
+    yield* exactly;
+    return;
+  }
+  expect(answer, why).toBe("ended");
+  expect(yield* endedAs(f, job.to, "BindingExpired"), why).toBe(true);
+  expect(f.calls, why).toEqual([]);
+});
+
+const within = (minimum: number, maximum: number) =>
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
+/** The time `part` percent of the way between two, both left out. */
+const amid = (from: number, to: number, part: number) =>
+  from + 1 + Math.floor(((to - from - 2) * part) / 100);
+
+// O46. Plants: let the last look take the place of the regular check behind it; or let the last look of a wait set nothing after it.
+it.effect.prop(
+  "O46 property: the last look of a wait takes no regular check away: a provider that is ready at a regular check before the limit, or 100 ms before it, is answered once, and one that is not ready until the limit is never called, with a restart or a pause anywhere in the wait",
+  {
+    ...draws,
+    short: within(15, 99),
+    long: within(200, 3000),
+    count: within(2, 5),
+    rest: within(3, 95),
+    part: within(0, 100),
+    other: within(0, 100),
+  },
+  ({ short, long, count, rest, part, other, ...draw }) =>
+    Effect.forEach(
+      [short, long].flatMap((every): Case[] => {
+        const down = { how: "down" as const, from: amid(0, every, part), to: 0 };
+        const restarted = { ...down, to: amid(every, every * 2, other) };
+        // The wait ends less than 100 ms after its last regular check, so that check comes after the last look, or near it.
+        const plain = every * count + rest;
+        const after = restarted.to + every * (count - 1) + rest;
+        const final = every * count;
+        const late = Math.max(final - every, plain - last);
+        const gap = amid(late, final, part);
+        const before = Math.max(plain - last - 1, final - every + 1);
+        const paused = amid(before, final - 1, part);
+        const pause = (from: number, to: number) => ({ how: "pause" as const, from, to });
+        return [
+          { name: "last regular check", long: plain, every, ready: gap },
+          { name: "last regular check, opening", long: plain, every, ready: gap, opening: true },
+          { name: "too late, opening", long: plain, every, ready: plain + other, opening: true },
+          {
+            name: "last regular check after a restart",
+            long: after,
+            every,
+            ready: amid(Math.max(after - rest - every, after - last), after - rest, part),
+            away: restarted,
+          },
+          { name: "any time", long: plain, every, ready: amid(0, plain, other) },
+          { name: "too late", long: plain, every, ready: plain + other },
+          {
+            name: "paused over the last look",
+            long: plain,
+            every,
+            ready: paused,
+            away: pause(before, amid(paused, final, other)),
+          },
+          {
+            name: "paused over the last regular check",
+            long: plain,
+            every,
+            ready: gap,
+            away: pause(final - 1, amid(final, plain, other)),
+          },
+          {
+            name: "paused over the limit",
+            long: plain,
+            every,
+            ready: gap,
+            away: pause(gap, plain + other),
+          },
+        ];
+      }),
+      (one) => Effect.scoped(promised(draw, one)),
+      { discard: true },
+    ),
+  { ...times, timeout: 600_000 },
+);
+
+// O47. Plants: the same as O46's.
+for (const one of [
+  {
+    name: "a restart before the first recheck, with the default recheck",
+    long: 30_000,
+    every: 5000,
+    ready: 29_925,
+    away: { how: "down", from: 4000, to: 9950 },
+  },
+  { name: "a regular check just before the limit", long: 5001, every: 5000, ready: 4999 },
+  { name: "a provider back with one recheck to go", long: 30_000, every: 5000, ready: 24_999 },
+  { name: "a wait as short as the last look", long: 100, every: 20, ready: 50 },
+  { name: "a short wait with short rechecks", long: 150, every: 20, ready: 70 },
+] satisfies Case[])
+  it.effect.prop(
+    `O47 property: a measured wait is answered once: ${one.name}`,
+    draws,
+    (draw) => Effect.scoped(promised(draw, one)),
+    times,
   );

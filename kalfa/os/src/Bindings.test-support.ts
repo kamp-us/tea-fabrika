@@ -6,6 +6,7 @@ import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   Cause,
+  Clock,
   Context,
   Duration,
   Effect,
@@ -496,6 +497,20 @@ export const world = Effect.fnUntraced(function* (
       const fired = tags.flatMap((tag, i) => (tag === "fired" ? [i] : []));
       return fired.length >= count && tags.slice(fired[count - 1]!).includes("step_ok");
     });
+  /** Wait until a runner has no timer that is due and its last step is saved, however many timers that took. */
+  const quiet = (to: { readonly name: string; readonly id: string }) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      observe(journal(to), records(to), (all) => {
+        const tags = all.map((r) => (r["msg"] as { _tag?: string } | undefined)?._tag);
+        const state = all.at(-1)?.["state"] as
+          | { readonly timers?: ReadonlyArray<{ readonly at: number }> }
+          | undefined;
+        return (
+          tags.lastIndexOf("step_ok") > tags.lastIndexOf("fired") &&
+          !state?.timers?.some((t) => t.at <= now)
+        );
+      }),
+    );
   /** Wait until some runner of the job has saved the job's deadline: its first block. */
   const stalled = observe(
     "os/binding-deadlines",
@@ -562,6 +577,7 @@ export const world = Effect.fnUntraced(function* (
     fail,
     failed,
     handled,
+    quiet,
     hold,
     restart,
     down,
