@@ -216,6 +216,11 @@ export const inTerminal = Effect.fnUntraced(function* (
     reader: identity(pin),
     destination: pin.room,
     senders: [senders[0]!, ...senders.slice(1)],
+    readNotices: notices.pipe(
+      Effect.catchTag("SendFailed", (cause) =>
+        temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
+      ),
+    ),
     recovered: questions.pipe(
       Effect.catchTag("SendFailed", (cause) =>
         cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),

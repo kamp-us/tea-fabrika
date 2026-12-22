@@ -103,6 +103,15 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     ].slice(0, Math.max(0, rows - 1));
   }
   let adopted: string | undefined;
+  // A local edit can leave the checked lines where they are. Any change
+  // to their layout or the log requires a fresh display from the writer.
+  const retains = (edit: Edit, lines: readonly string[]) =>
+    !history &&
+    edit.columns === columns &&
+    shown === log.length &&
+    !deferred.length &&
+    held.length === lines.length &&
+    held.every((line, i) => lines[i] === line);
   function paint(
     edit: Edit,
     failed: boolean,
@@ -113,6 +122,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     questions: readonly string[],
     guess?: { suffix: string; label: string },
     joined?: boolean,
+    retain = false,
   ) {
     adopted = undefined;
     if (!interactive) {
@@ -139,7 +149,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     }
     if (history) bytes += leave;
     history = false;
-    bytes += erase(last, columns, held);
+    bytes += erase(last, columns, retain ? [] : held);
     const over = place === "over" && list && !closing;
     if (!over) for (const row of deferred.splice(0)) if (row.text) bytes += row.text + "\r\n";
     for (const row of log.slice(shown)) {
@@ -153,7 +163,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       return bytes + "\x1b[?2004l";
     }
     held = questions;
-    for (const line of held) bytes += line + "\r\n";
+    if (!retain) for (const line of held) bytes += line + "\r\n";
     last = prompt(label, destination, edit, color && failed, pending);
     let space = edit.columns - 1 - width(last.text);
     const after = (value: string) => {
@@ -183,6 +193,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
   }
   return {
     paint,
+    retains,
     historyRows: (edit: Edit, joined?: boolean) => edit.rows - header(edit, joined).length,
     shownGuess: () => adopted,
     append: (id: string, text: string, question = false, transient = false) =>

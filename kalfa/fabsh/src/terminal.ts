@@ -31,6 +31,8 @@ export interface RoomFrame<E, R> {
 type Completion<R> =
   | { refresh: Effect.Effect<Visible | undefined, never, R> }
   | { invalidate: true; recheck?: boolean };
+type Notice = typeof Row.cases.notice.Type;
+type Checked = readonly { id: string; actor: string; text: string }[];
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
   readonly destination?: string;
@@ -43,6 +45,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly reader: string;
   readonly submit: Submit;
   readonly refresh?: Submit;
+  readonly readNotices?: Effect.Effect<Checked | undefined, E, R>;
   readonly recovered?: Effect.Effect<readonly Offer[] | undefined, E, R>;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
@@ -62,7 +65,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
 ) {
   const terminal = yield* Terminal.Terminal;
   const { canPrompt, canColor } = yield* TerminalCapabilities.TerminalCapabilities;
-  const { label, reader, room, project, senders, submit } = options;
+  const { label, reader, room, project, senders, submit, readNotices } = options;
   const output = screen(label, canPrompt, canColor, options.destination);
   let membership = options.membership;
   let deferred = false;
@@ -75,10 +78,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   yield* Effect.addFinalizer(() => display(output.close()).pipe(Effect.ignore({ log: "Debug" })));
   const commands = yield* Queue.unbounded<Entry>();
   const replies = Stream.fromQueue(commands).pipe(
-    Stream.mapEffect((entry) =>
-      submit(entry.source, entry.id, entry.question).pipe(
-        Effect.map((reply) => ({ entry, reply })),
-      ),
+    Stream.mapEffect(
+      Effect.fnUntraced(function* (entry: Entry) {
+        let reply = yield* submit(entry.source, entry.id, entry.question);
+        if (
+          readNotices &&
+          (reply._tag === "ending" || reply._tag === "ended") &&
+          !(yield* readNotices)
+        )
+          reply = { _tag: "pending" };
+        return { entry, reply };
+      }),
     ),
   );
   const keyboardInput = Stream.fromQueue(keys).pipe(
@@ -105,9 +115,15 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const offers = new Map<string, Offer>();
   const sourceOf = new Map<string, Entry>();
   const displayQuestion = ({ id, at }: Entry, offer: Offer) => {
+    if (readNotices && canPrompt) return;
     output.remove(id);
     for (const text of [...offer.details, offer.line])
-      output.append(id, render({ project, room, id, at, senders, _tag: "question", text }), true);
+      output.append(
+        id,
+        render({ project, room, id, at, senders, _tag: "question", text }),
+        true,
+        true,
+      );
   };
   // The binding belongs to the draft, including an undo of that draft.
   // Its display and authority always come from the current offers.
@@ -231,7 +247,24 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     return event;
   };
   let latest: Program.DeliveryId | undefined;
-  const show = (row: Row) => {
+  // Check just one printable outcome at a time. The next check starts
+  // after the write, even when output is slower than the room reader.
+  const queued = new Map<string, Notice>();
+  const check = yield* Queue.unbounded<Notice>();
+  const checks = Stream.fromQueue(check).pipe(
+    Stream.mapEffect((notice) =>
+      Effect.map(readNotices ?? Effect.succeed(undefined), (items) => ({ notice, items })),
+    ),
+  );
+  const current = (row: Notice, items: Checked | undefined) =>
+    items?.some(
+      ({ id, actor, text }) =>
+        id === row.id &&
+        row.senders.length === 1 &&
+        actor === row.senders[0].id &&
+        text === row.text,
+    );
+  const show = (row: Row, approved = false) => {
     if (row.room !== room || row.project !== project || ("reader" in row && row.reader !== reader))
       return false;
     if (Row.guards.mention(row)) {
@@ -255,7 +288,16 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       pending.add(row.id);
     } else {
       const transient = Row.guards.notice(row) && row.transient;
-      if (transient && "offset" in edit.focus) return false;
+      if (transient) {
+        if ("offset" in edit.focus || (canPrompt && (!edit.columns || !edit.rows))) return false;
+        if (readNotices && !approved) {
+          if (!ended && !queued.has(row.id)) {
+            queued.set(row.id, row);
+            if (queued.size === 1) Queue.offerUnsafe(check, row);
+          }
+          return false;
+        }
+      }
       pending.delete(row.id);
       seen.add(row.id);
       if ("senders" in row) speakers.set(row.id, { senders: row.senders, at: row.at });
@@ -271,7 +313,9 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   let version = 0;
   let checked = true;
   const inspect = Effect.fnUntraced(function* (direct: Map<string, Entry>) {
-    const recovered = options.recovered ? yield* options.recovered : [];
+    let recovered = options.recovered ? yield* options.recovered : [];
+    // An offer may have changed in transit, even when the room is still readable.
+    if (recovered?.length && readNotices && options.recovered) recovered = yield* options.recovered;
     if (!recovered) return;
     const current = new Map(recovered.map((offer) => [offer.id, offer]));
     for (const [id, source] of direct) {
@@ -286,6 +330,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       if (fresh._tag === "confirmationRequired" && fresh.question?.id === id)
         current.set(id, fresh.question);
     }
+    // A delayed control reply can arrive after the original read ended.
+    if (current.size && readNotices && !(yield* readNotices)) return;
     return current;
   });
   const apply = Effect.fnUntraced(function* (current: Effect.Success<ReturnType<typeof inspect>>) {
@@ -297,7 +343,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     for (const [id, offer] of offers) if (!current.has(id)) yield* remove(offer);
     for (const [id, offer] of current) {
       const source = sourceOf.get(id);
-      if (source && !Equal.equals(offers.get(id), offer)) displayQuestion(source, offer);
+      if (source && (!canPrompt || !Equal.equals(offers.get(id), offer)))
+        displayQuestion(source, offer);
       offers.set(id, offer);
     }
   });
@@ -324,7 +371,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const ready = canPrompt && options.recovered ? yield* Deferred.make<void>() : undefined;
   const events = Stream.merge(
     Stream.merge(
-      Stream.merge(changes, replies),
+      Stream.merge(Stream.merge(changes, replies), checks),
       Stream.merge(results, Stream.fromQueue(snapshots)),
     ),
     ready ? Stream.unwrap(Effect.as(Deferred.await(ready), incoming)) : incoming,
@@ -333,7 +380,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   let paintedPrompt = false;
   let waiting = 0;
   let ended = false;
-  const paint = (drained: boolean, refreshing = false, previous: Offer[] = []) => {
+  let redrawing = false;
+  const paint = (drained: boolean, refreshing = false, previous: Offer[] = [], fresh = false) => {
     advice = visible
       ? complete(
           edit,
@@ -374,6 +422,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     if (
       paintedPrompt &&
       refreshing &&
+      !redrawing &&
       !showingAdvice &&
       !menu &&
       !faint &&
@@ -384,6 +433,16 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     paintedPrompt = edit.columns > 0 && edit.rows > 0;
     showingAdvice = !!menu || !!faint;
     const label = faint?.senders ? "  " + faint.senders.map(actor).join(" + ") : "";
+    let lines = held(menu);
+    const retain = !!readNotices && !drained && lines.length > 0 && output.retains(edit, lines);
+    let redraw = false;
+    if (readNotices && painted && !fresh && !retain && !drained) {
+      lines = [];
+      painted = undefined;
+      redraw = !redrawing;
+      redrawing = true;
+    }
+    if (fresh) redrawing = false;
     const write = display(
       output.paint(
         edit,
@@ -392,19 +451,30 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         drained,
         place,
         menu,
-        held(menu),
+        lines,
         faint ? { suffix: faint.suffix, label } : undefined,
         membership?.joined,
+        retain,
       ),
     );
-    return ready && first && paintedPrompt
-      ? Effect.tap(write, () => Deferred.succeed(ready, undefined))
-      : write;
+    const written =
+      ready && first && paintedPrompt
+        ? Effect.tap(write, () => Deferred.succeed(ready, undefined))
+        : write;
+    return redraw ? Effect.andThen(written, recheck(false)) : written;
   };
   yield* recheck();
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
+        if ("notice" in event) {
+          const { notice, items } = event;
+          if (!ended && current(notice, items) && show(notice, true)) yield* paint(false);
+          queued.delete(notice.id);
+          const next = queued.values().next().value;
+          if (next) yield* Queue.offer(check, next);
+          return true;
+        }
         if ("frame" in event) {
           const frame = event.frame;
           const changed = membership?.revision !== frame.membership.revision;
@@ -433,9 +503,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         const previous = checked ? [...offers.values()] : [];
         const refreshing =
           "version" in event || "generation" in event || ("row" in event && !("_tag" in event.row));
+        let fresh = false;
         if ("version" in event) {
           if (event.version !== version || ended) return true;
           recovering = false;
+          fresh = true;
           yield* apply(event.current);
         } else if ("generation" in event) {
           if (event.generation !== generation || ended) return true;
@@ -492,7 +564,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               if (old) output.remove(old.id);
               offers.set(question.id, question);
               sourceOf.set(question.id, event.entry);
-              displayQuestion(event.entry, question);
+              if (!readNotices) displayQuestion(event.entry, question);
               return undefined;
             },
             ending: ({ name }) => {
@@ -507,6 +579,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                   _tag: "notice",
                   text: "Ending @" + name + ".",
                 }),
+                false,
+                true,
               );
             },
             ended: ({ name, actor, entry }) => {
@@ -523,6 +597,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                   _tag: "notice",
                   text: (actor ? actor + " ended @" : "Ended @") + name + ". The name is free.",
                 }),
+                false,
+                true,
               );
             },
             refused: ({ fault }) => {
@@ -543,7 +619,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 : why;
             },
           });
-          if (reply._tag === "confirmationRequired" && reply.question && !checked) yield* recheck();
+          if (
+            reply._tag === "confirmationRequired" &&
+            reply.question &&
+            (!checked || readNotices)
+          ) {
+            if (ended) yield* apply(yield* inspect(new Map(sourceOf)));
+            else yield* recheck();
+          }
           if ("fault" in reply || "entry" in reply) {
             pending.delete(occurrence);
             answered.add(occurrence);
@@ -608,6 +691,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             // that began before this answer.
             version++;
             yield* apply(yield* inspect(new Map(sourceOf)));
+            fresh = true;
           }
           const offered = confirming ? answer() : undefined;
           if (
@@ -691,8 +775,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         }
         const drained = ended && waiting === 0;
         if (ended && !drained) return true;
-        if (drained && options.finalRead) for (const row of yield* options.finalRead) show(row);
-        yield* paint(drained, refreshing, previous);
+        if (drained && options.finalRead) {
+          const final = yield* options.finalRead;
+          const items =
+            readNotices && final.some((row) => Row.guards.notice(row) && row.transient)
+              ? yield* readNotices
+              : undefined;
+          for (const row of final) {
+            if (readNotices && Row.guards.notice(row) && row.transient && !current(row, items))
+              continue;
+            show(row, true);
+          }
+        }
+        yield* paint(drained, refreshing, previous, fresh);
         return !drained;
       }),
     ),
