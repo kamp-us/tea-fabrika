@@ -211,5 +211,30 @@ export const recoverable = Effect.fnUntraced(function* (
       ),
     );
   for (const stop of release.toReversed()) yield* finish(stop);
-  return { saved, installed };
+  // A missing build left this subtree with no local fibers. Use the same
+  // checked close as on reopen, without touching any other running tree.
+  const finishMissing = Effect.fnUntraced(function* (
+    start: Starting,
+    receipt: string,
+    action: "stop" | "kill",
+  ) {
+    const tree = new Map<Id, Closing>();
+    for (const { holder, life, first, answers } of yield* registrationsOn(ledger)) {
+      if (!holder || life.stopping !== receipt) continue;
+      const parent = holder.parent?.id && tree.get(holder.parent.id);
+      if (!installation?.waiting.has(holder.id) || (!parent && !Equal.equals(start, holder)))
+        return yield* invalid("changed waiting tree");
+      const member: Closing = {
+        start: holder,
+        pending: first === undefined && !answers.has(holder.request),
+        operation: parent ? "stop" : action,
+        children: [],
+      };
+      if (parent) parent.children.push(member);
+      tree.set(holder.id, member);
+    }
+    const root = tree.get(start.id);
+    if (root) yield* finish(root);
+  });
+  return { saved, installed, finishMissing };
 });

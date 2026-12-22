@@ -61,7 +61,7 @@ const Child = Schema.Struct({
   parent: Process.Id,
   position: Position,
 });
-export const childIndex = "os/children";
+const childIndex = "os/children";
 export const jobClaim = Schema.Struct({ ...Claim.fields, request: JobRequest });
 export type JobClaim = typeof jobClaim.Type;
 export const Choice = Schema.Struct({

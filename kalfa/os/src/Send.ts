@@ -679,6 +679,8 @@ export function commands(
       Send,
       strict,
     )(send).pipe(Effect.mapError(invalid));
+    const recipient = yield* ProcessLedger.Recipient;
+    if (recipient && recipient !== key.issuer) return yield* failure("denied");
     return (yield* read(undefined, key, true))[0]?.outcome;
   });
   const lookup = Effect.fnUntraced(function* (

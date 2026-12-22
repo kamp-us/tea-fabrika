@@ -321,7 +321,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       answer: yield* setting("answer", defaults.answer),
     };
     const claims = registrations(ledger, journalDefaults.conflicts, options.guard?.claim);
-    const { saved, installed } = yield* recoverable(
+    const { saved, installed, finishMissing } = yield* recoverable(
       ledger,
       claims,
       options.place,
@@ -383,16 +383,18 @@ export const recoverOn = <const P extends readonly Any[]>(
     );
     if (options.guard?.consume) {
       const consume = options.guard.consume((start, operation, action) =>
-        registry.finish(
-          start,
-          readFacts(ledger, start.process).pipe(
-            Effect.map(
-              ({ holder, life }) => holder?.id === start.id && life.stopping === operation,
+        options.installation?.waiting.has(start.id)
+          ? finishMissing(start, operation, action)
+          : registry.finish(
+              start,
+              readFacts(ledger, start.process).pipe(
+                Effect.map(
+                  ({ holder, life }) => holder?.id === start.id && life.stopping === operation,
+                ),
+                Effect.orDie,
+              ),
+              action,
             ),
-            Effect.orDie,
-          ),
-          action,
-        ),
       );
       yield* Effect.forkIn(consume, scope);
     }
