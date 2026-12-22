@@ -1,6 +1,6 @@
-import type { AgentId } from "@kalfa/identity";
+import { type AgentId, Sender } from "@kalfa/identity";
 import { Ledger } from "@kalfa/ledger";
-import { type Program, Tool } from "@kalfa/program";
+import { Program, Tool } from "@kalfa/program";
 import * as ProgramMcp from "@kalfa/program/mcp";
 import {
   Cause,
@@ -44,6 +44,7 @@ type Delivery = {
 type Required<A> = Effect.Effect<A, NoSession | AgentsUnavailable>;
 type Message = { readonly _tag: "ended"; readonly data: typeof Prompt.answer.Type };
 interface Host<D extends Program.Declaration, S> {
+  readonly contributors?: (origin: Origin) => Required<readonly Sender[]>;
   /** Authenticate the original delivery, including on an empty wake. */
   readonly lookup: (input: Delivery) => Required<Delivery & Origin>;
   /** Recheck current authority for this action. Start also checks spend. */
@@ -68,6 +69,8 @@ interface Live {
   readonly questions: Set<RequestId>;
   session?: SessionId;
   turn?: TurnId;
+  receiving?: TurnId;
+  request?: string;
   closed: boolean;
 }
 const same = Schema.toEquivalence(Work);
@@ -159,11 +162,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     return request;
   });
-  const history = (origin: Origin, scope: Scope.Closeable) =>
+  const history = (origin: Origin, scope: Scope.Closeable, client = agents) =>
     makeHistory(
       book,
       checkWork((r) => verify(origin, r.operation)),
-    ).pipe(Scope.provide(scope), Effect.provideService(Agents, agents));
+    ).pipe(Scope.provide(scope), Effect.provideService(Agents, client));
   const state = Effect.fnUntraced(function* (reference: string) {
     const origin = yield* log.issued(reference);
     yield* verify(origin, "state");
@@ -187,6 +190,84 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     if (!live.session) return { _tag: "opening" } as const;
     if (!live.turn) return { _tag: "idle" } as const;
     return live.questions.size ? ({ _tag: "asking" } as const) : ({ _tag: "turn" } as const);
+  }, hidden);
+
+  // A private copy belongs to one admitted, still pending turn. The receiver
+  // rechecks the live handle in its synchronous commit after the book reads.
+  const recipient = Effect.fnUntraced(
+    function* (reference: string) {
+      if (!host.contributors) return;
+      const issued = yield* log.issued(reference);
+      const b = yield* log.binding(issued.start, reference);
+      if (
+        b._tag !== "prompt" ||
+        b.request._tag !== "prompt" ||
+        !b.request.script ||
+        !(yield* log.dispatched(reference)) ||
+        (yield* log.savedReply(reference))
+      )
+        return;
+      const args = yield* checked(b);
+      const { script } = b.request;
+      const { start, work, caller, turn, delivery } = b;
+      const live = starts.get(start)?.workers.get(key(b));
+      const session = yield* log.session(b);
+      if (!session || !live) return;
+      const { pending } = yield* read(book, session);
+      const expected = yield* checkWork(() => verify(b, "turn"))({
+        operation: "session",
+        id: session,
+      });
+      if (
+        !pending ||
+        pending.turn !== turn ||
+        pending.caller !== expected.caller ||
+        pending.job !== expected.job ||
+        pending.text !== b.request.text ||
+        !Equal.equals(script.senders, yield* host.contributors(b)) ||
+        (yield* agents.closed(session))
+      )
+        return;
+      const active = () =>
+        !retired.has(start) && !live.closed && live.session === session && live.receiving === turn;
+      if (!active()) return;
+      const agent = Sender.cases.agent.make({
+        id: work.agent,
+        actsFor: args.human,
+        name: args.name,
+      });
+      return {
+        active,
+        value: {
+          ...script,
+          agent,
+          requester: work.starter,
+          project: args.project,
+          room: work.room,
+          role: work.role,
+          job: work.job,
+          start,
+          reference,
+          delivery,
+          session,
+          turn,
+          caller,
+        },
+      };
+    },
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(undefined),
+    ),
+    hidden,
+  );
+
+  const take = Effect.fnUntraced(function* <A, E>(
+    reference: string,
+    inbox: (reference: string, session: string, turn: string) => Effect.Effect<A, E>,
+  ) {
+    const current = yield* recipient(reference);
+    if (!current?.active()) return;
+    return yield* inbox(reference, current.value.session, current.value.turn);
   }, hidden);
 
   const ended = Effect.fnUntraced(function* (b: Binding) {
@@ -263,12 +344,61 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       live.closed = true;
       return Scope.close(live.scope, Exit.failCause(cause));
     };
+  type Copy = { readonly text: string; readonly name: string; readonly receipt: string };
+  type Pickup = (reference: string) => Effect.Effect<Copy | undefined>;
+  let pickup: Pickup | undefined;
+  const bindPickup = (receive: Pickup) => {
+    if (pickup) throw new Error("worker pickup already installed");
+    pickup = receive;
+  };
+  const pending = () =>
+    Array.from(starts.values()).flatMap(({ workers }) =>
+      Array.from(workers.values()).flatMap((w) => (!w.closed && w.request ? [w.request] : [])),
+    );
+  // This server belongs to exactly one worker. A tool call never names a
+  // file or a recipient. Each prompt supplies its own short-lived reference.
   const tools = Effect.fnUntraced(function* (
     { declaration, caller }: ReturnType<typeof host.open>,
-    scope: Scope.Closeable,
+    live: Live,
   ) {
     const server = yield* ProgramMcp.server(declaration, caller);
-    return yield* host.transport(server).pipe(Scope.provide(scope));
+    const transport = (endpoint: ProgramMcp.Server) =>
+      host.transport(endpoint).pipe(Scope.provide(live.scope));
+    const ordinary = yield* transport(server);
+    const receive = pickup;
+    if (!receive) return ordinary;
+    // The harness opens its transports once. Keep the program's declaration
+    // intact, even when the first prompt has no edit or the same tool name.
+    const output = Schema.Union([
+      Schema.Struct({ available: Schema.Literal(false) }),
+      Schema.Struct({
+        available: Schema.Literal(true),
+        name: Schema.String,
+        text: Schema.String,
+        receipt: Schema.String,
+      }),
+    ]);
+    const inbox = Program.make(server.name === "kalfa_share" ? "kalfa_pickup" : "kalfa_share", {
+      args: {},
+      inputs: {},
+      events: {},
+      outputs: { script: output },
+      startup: { actions: [] },
+      needs: [],
+    });
+    const reader = yield* ProgramMcp.server(inbox, {
+      sender: live,
+      check: (worker, action) => Effect.succeed(worker === live && action._tag === "read"),
+      send: () => Effect.fail("not_allowed" as const),
+      read: Effect.fnUntraced(function* (
+        worker: Live,
+      ): Effect.fn.Return<{ script: typeof output.Type }> {
+        const copy = worker.request && !worker.closed ? yield* receive(worker.request) : undefined;
+        return { script: copy ? { ...copy, available: true } : { available: false } };
+      }, hidden),
+    });
+    const endpoint = yield* transport(reader);
+    return [...ordinary, ...endpoint];
   });
   const open = Effect.fnUntraced(function* (
     b: Binding,
@@ -278,7 +408,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const args = yield* checked(b);
     const options = host.open(b);
     const { folder, permissions } = options;
-    const servers = yield* tools(options, live.scope);
+    const servers = yield* tools(options, live);
     const h = yield* history(b, live.scope);
     const session = yield* Effect.acquireRelease(
       h.open({
@@ -352,7 +482,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const live: Live = { scope, questions: new Set(), closed: false };
     state.workers.set(name, live);
     return yield* Effect.gen(function* () {
-      const servers = yield* tools(options, scope);
+      const servers = yield* tools(options, live);
       const h = yield* history(b, scope);
       yield* Effect.acquireRelease(
         h.reopen(id, { servers }),
@@ -380,8 +510,30 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     );
   }, hidden);
   const prompt = Effect.fnUntraced(function* (b: Binding, live: Live, id: SessionId, text: string) {
-    const h = yield* history(b, live.scope);
+    // History can still be authorizing a reader after recording the end.
+    // Withdraw the recipient at the source, before either of those waits.
+    const stop = () => {
+      delete live.receiving;
+      delete live.request;
+    };
+    const h = yield* history(
+      b,
+      live.scope,
+      Agents.of({
+        ...agents,
+        turn: (session, input) =>
+          agents.turn(session, input).pipe(
+            Stream.tap((item) =>
+              Effect.sync(() => {
+                if (item._tag === "ended") stop();
+              }),
+            ),
+          ),
+      }),
+    );
     live.turn = b.turn;
+    live.receiving = b.turn;
+    if (b.request._tag === "prompt" && b.request.script) live.request = b.reference;
     yield* h.turn(id, { id: b.turn, text }).pipe(
       Stream.runForEach((item) =>
         Effect.sync(() => {
@@ -389,6 +541,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
           if (item._tag === "permission_answered") live.questions.delete(item.request);
         }),
       ),
+      Effect.ensuring(Effect.sync(stop)),
     );
     const end = yield* ended(b);
     delete live.turn;
@@ -576,5 +729,15 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       );
     }),
   });
-  return { provider, state, reopen, deliver, issue: log.issue };
+  return {
+    provider,
+    state,
+    recipient,
+    take,
+    reopen,
+    deliver,
+    issue: log.issue,
+    bindPickup,
+    pending,
+  };
 });
