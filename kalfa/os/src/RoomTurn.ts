@@ -1,9 +1,9 @@
 import type { Sender } from "@kalfa/identity";
 import { STREAM as members } from "@kalfa/identity/ledger";
-import { EntryId, type Failure, type Refusal, type Transaction } from "@kalfa/ledger";
+import { type Failure, type Refusal, type Transaction } from "@kalfa/ledger";
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { Process, Program, Tool } from "@kalfa/program";
-import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import {
   type Array,
   type Context,
@@ -139,12 +139,11 @@ function unproved(tx: Transaction, { start }: End): Word[] {
 /**
  * The oldest event a live connection of this room has not taken, and what the room still owes: a review that waits for earlier results, and
  * sends whose recipient was not there. It only reads the Ledger. A step it cannot read now holds the connections that name it, and no
- * others. Events from `until` on wait for a later look: a line the flow has not answered yet can stand before them.
+ * others.
  */
 export const oldest = Effect.fnUntraced(function* (
   room: Room,
   flow: To,
-  until = Number.MAX_SAFE_INTEGER,
 ): Effect.fn.Return<Found, Failure | Refusal> {
   // Nothing may read with `tx` once its transaction is over: each read is taken here, and only worked out below.
   const seen = yield* room.ledger.transaction((tx) => {
@@ -199,11 +198,7 @@ export const oldest = Effect.fnUntraced(function* (
   const held = live.filter((item) => !ready.includes(item));
   // What is past a connection's own place is worked out above, so no source has one here.
   const next = oldestUnhandled(
-    [...views.values()]
-      .flat()
-      .filter(
-        (event) => event.position < until && ready.some((item) => takes(item, wordOf(event))),
-      ),
+    [...views.values()].flat().filter((event) => ready.some((item) => takes(item, wordOf(event)))),
     [],
   );
   const rest = yield* room.ledger.transaction((tx) => ({
@@ -286,9 +281,9 @@ const together = (senders: readonly Sender[], more: Array.NonEmptyReadonlyArray<
 /** Take at most one event. Everything it starts is on the journal before anything is sent, so a turn run again sends the same. */
 const decide = (room: Room, flow: To) =>
   Tool.make("room-look", {
-    parameters: Schema.Struct({ until: Schema.Int }),
+    parameters: Schema.Struct({}),
     success: Decided,
-    execute: Effect.fnUntraced(function* ({ until }) {
+    execute: Effect.fnUntraced(function* () {
       const {
         state: found,
         live,
@@ -296,7 +291,7 @@ const decide = (room: Room, flow: To) =>
         event,
         taken,
         review,
-      } = yield* oldest(room, flow, until).pipe(Effect.orDie);
+      } = yield* oldest(room, flow).pipe(Effect.orDie);
       const state: Saved = { ...found, actions: [] };
       if (review) {
         const reviews = state.reviews.filter(({ action }) => action.local !== review.local);
@@ -394,16 +389,15 @@ export const look = Effect.fnUntraced(function* (room: Room, { offer, setAside }
   const id = yield* ProcessLedger.Recipient;
   if (!delivery || !id) return yield* Effect.die("missing room flow");
   const { name } = delivery;
-  const { flow, until } = yield* room.ledger
+  const flow = yield* room.ledger
     .transaction((tx) => {
       const { original } = registration(tx, { name, id });
-      const mail = Option.getOrThrow(tx.get(InboxLedger.streamOf(name), EntryId.make(delivery.id)));
       const { place: computer, room: at } = original!;
-      return { flow: { name, id, computer, room: at! }, until: mail.position };
+      return { name, id, computer, room: at! };
     })
     .pipe(Effect.orDie);
   const prior = yield* Current;
-  const decision = yield* Effect.result(decide(room, flow)({ until }));
+  const decision = yield* Effect.result(decide(room, flow)({}));
   // Whoever asks may lose use during this turn. It is set aside then, so the host can ask again in another name.
   if (Result.isFailure(decision))
     return lostAccess(decision.failure)

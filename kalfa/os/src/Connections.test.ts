@@ -63,7 +63,7 @@ it.effect.prop(
       expect(yield* f.told("ada", send)).toBe(
         `connected @a: said -> @${first[1]}.check · starts with the next said`,
       );
-      // A look stands before a line that stands before a word. The look leaves that word, or the line's connection would lose it.
+      // A look stands before a line that stands before a word. The look may take that word, and the line's own connection still gets it.
       const queue = yield* f.pause(flowSaves);
       const early = yield* f.post({ _tag: "look" });
       const next = yield* f.type("noor", `@a: said -> @${first[1]}.note { why: commit }`);
