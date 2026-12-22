@@ -1,0 +1,536 @@
+// A program gets what it declared, whichever way it starts. One project in memory, with its real rooms, guard and start file: programs of a
+// pack, a program of the host with a declaration, and one with none.
+import { expect, it } from "@effect/vitest";
+import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import * as Memory from "@kalfa/ledger/memory";
+import { Process, Program } from "@kalfa/program";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Arbitrary, Context, Effect, Exit, Layer, Result, Schedule, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import { KnownPrograms } from "./Bindings.ts";
+import { Script, SendDoor, Tree } from "./index.ts";
+import { InspectDeps, InspectHelp, inspector } from "./Inspect.ts";
+import { bin } from "./InspectHost.ts";
+import { build, native, script, version } from "./Pack.test-support.ts";
+import { FlowSteps } from "./programs/Flow.ts";
+import { depth, lab, nameOf } from "./ProjectStart.test-support.ts";
+import { read } from "./Send.test-support.ts";
+import { ScriptHost } from "./Send.ts";
+import { draws, fixture } from "./Tree.test-support.ts";
+
+const roles = ["a", "b", "c"] as const;
+type Role = (typeof roles)[number];
+type Held = Readonly<Record<Role, boolean>>;
+const held = Arbitrary.schema(Schema.Record(Schema.Literals(roles), Schema.Boolean));
+const contractOf = (role: Role) => ({
+  role,
+  operation: "ask",
+  path: [],
+  version: "1",
+  input: Schema.Int,
+  answer: Schema.Int,
+  events: {},
+});
+interface Provided {
+  readonly contract: ReturnType<typeof contractOf>;
+  readonly call: (n: number) => Effect.Effect<number>;
+}
+interface Offered {
+  readonly Offered: unique symbol;
+}
+/** A service for each role, which any program may declare. */
+const offered = roles.map((role) => ({
+  service: Context.Service<Offered, Provided>("test/given/" + role),
+  contract: contractOf(role),
+}));
+const needsOf = (own: Held) => offered.filter(({ contract }) => own[contract.role]);
+const keysOf = (own: Held) => needsOf(own).map(({ service }) => service.key);
+/** What the installer returned: every service above, and one of its own that no declaration names. */
+const Own = Context.Service<"own", string>("test/given/own");
+const installer = offered.reduce(
+  (context, { service, contract }) =>
+    Context.add(context, service, { contract, call: (n) => Effect.succeed(n + 1) }),
+  Context.make(Own, "own") as Context.Context<never>,
+);
+/** What a person, or whoever opens the project, has around them. */
+const Around = Context.Service<"around", string>("test/given/around");
+const Setting = Context.Reference<string>("test/given/setting", { defaultValue: () => "none" });
+const around =
+  (who: string) =>
+  <A, E, R>(use: Effect.Effect<A, E, R>) =>
+    use.pipe(Effect.provideService(Around, who), Effect.provideService(Setting, who));
+
+const works = { look: 0, fall: 1, child: 2 } as const;
+type At = "init" | "step" | "output";
+interface Look {
+  readonly who: string;
+  readonly at: At;
+  readonly process: typeof Process.Id.Type | undefined;
+  readonly keys: readonly string[];
+}
+/** Programs that note what they hold each time they run. */
+const watched = () => {
+  const looks: Look[] = [];
+  const fallen = new Set<unknown>();
+  const child: { spec?: ProcessLedger.ChildSpec<Program.Any> } = {};
+  /** The service of a role, as the last program that held it was given it. */
+  const lent = new Map<string, Provided>();
+  const answers: { readonly role: string; readonly who: string; readonly ok: boolean }[] = [];
+  const look = (who: string, at: At) =>
+    Effect.contextWith((context: Context.Context<never>) =>
+      Effect.sync(() => {
+        const process = Context.get(context, ProcessLedger.Recipient);
+        looks.push({ who, at, process, keys: [...context.mapUnsafe.keys()].toSorted() });
+      }),
+    );
+  const pair = (who: string, name: string, own: Held) => {
+    const declaration = Program.make(name, {
+      args: {},
+      inputs: { work: Schema.Struct({ n: Schema.Int }).annotate({ actions: [] }) },
+      outputs: { n: Schema.Int },
+      events: {},
+      startup: { actions: [] },
+      needs: needsOf(own),
+    });
+    const implementation = Program.implement(declaration, {
+      init: () => look(who, "init"),
+      inputs: {
+        work: ({ n }) =>
+          Effect.gen(function* () {
+            yield* look(who, "step");
+            const id = yield* ProcessLedger.Recipient;
+            if (n === works.fall && !fallen.has(id)) {
+              fallen.add(id);
+              return yield* Effect.die("fell");
+            }
+            // A declaration has no word for the runtime's own parts, which every process holds.
+            if (n === works.child) yield* Process.startChild(child.spec!);
+            // What one program was given, in the hands of this one.
+            for (const [role, service] of lent)
+              answers.push({ role, who, ok: Exit.isSuccess(yield* Effect.exit(service.call(n))) });
+          }) as Effect.Effect<void>,
+      },
+      outputs: () => Effect.as(look(who, "output"), { n: 1 }),
+    });
+    return { declaration, implementation };
+  };
+  const lend = (role: string, service: Provided) => lent.set(role, service);
+  return { looks, pair, look, child, lend, lent, answers };
+};
+type Watched = ReturnType<typeof watched>;
+const nobody: Held = { a: false, b: false, c: false };
+
+/** A program that asks for its first service once, and leaves it for others to try. */
+const lender = (w: Watched, name: string, own: Held) => {
+  const { declaration } = w.pair(name, name, own);
+  const implementation = Program.implement(declaration, {
+    inputs: {
+      work: () =>
+        Effect.gen(function* () {
+          for (const { service, contract } of needsOf(own)) w.lend(contract.role, yield* service);
+        }) as Effect.Effect<void>,
+    },
+    outputs: () => Effect.succeed({ n: 1 }),
+  });
+  return { declaration, implementation };
+};
+
+const until = (done: () => boolean, what: string) =>
+  Effect.repeat(
+    Effect.andThen(
+      TestClock.adjust(1),
+      Effect.promise(() => new Promise((next) => setImmediate(next))),
+    ),
+    { until: done, times: 2000 },
+  ).pipe(Effect.tap(() => (done() ? Effect.void : Effect.die(new Error("not seen: " + what)))));
+
+/** What the runtime gives a program that declares nothing, on `@kalfa/program` alone: the one place this file reads it from. */
+const runtimeOn = Effect.fnUntraced(function* (
+  around: (ledger: Ledger["Service"]) => Ledger["Service"] = (ledger) => ledger,
+) {
+  const w = watched();
+  const program = Program.supervise(
+    Result.getOrThrow(Program.bind(w.pair("bare", "bare", nobody))),
+    { restart: ProcessLedger.restartAfter([0]) },
+  );
+  const ledger = around(yield* Ledger.pipe(Effect.provide(Memory.layer())));
+  const place = Process.Place.make("bare");
+  const all = Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
+    Layer.provide(Layer.succeed(RemoteLedger, ledger)),
+  );
+  // SAFETY: this program declares nothing, so no call here can ask for an offered service.
+  const parts = (yield* Layer.build(all)) as Context.Context<Layer.Success<typeof all> | Offered>;
+  const service = yield* ProcessLedger.recoverOn(ledger, {
+    place,
+    programs: [program],
+    installation: {
+      contextOf: () => Context.empty(),
+      waiting: new Set(),
+      resolve: () => program,
+      accepts: () => true,
+      build: () => "bare",
+    },
+  }).pipe(Effect.provideContext(parts));
+  yield* service
+    .startChild({ name: nameOf("bare"), program }, { id: "start" })
+    .pipe(Effect.provideContext(parts));
+  w.child.spec = { name: nameOf("kid"), program };
+  yield* service.send(nameOf("bare"), { _tag: "work", data: { n: works.child } }, { id: "work" });
+  yield* until(() => w.looks.some(({ at }) => at === "output"), "the bare program");
+  return (at: At) => w.looks.findLast((look) => look.at === at)!.keys;
+});
+
+/** Each program that looked held exactly the runtime's parts and what it declared. */
+const exact = (
+  w: Watched,
+  base: Effect.Success<ReturnType<typeof runtimeOn>>,
+  declared: Readonly<Record<string, readonly string[]>>,
+  reader?: string,
+) => {
+  for (const { who, at, keys, process } of w.looks)
+    // Only what a process runs itself counts here.
+    if (process !== reader)
+      expect(keys, who + " " + at).toEqual([...base(at), ...declared[who]!].toSorted());
+};
+
+// Plants: answer with more than was declared; take out one way of starting; let the version before a change speak for the one after.
+it.effect.prop(
+  "C1 property: each program holds the runtime's parts and what it declared: from the start file, a room, another program or the host, after a fall, a change of version and a reopen",
+  { ...draws, first: held, other: held, kept: held, hosted: held },
+  Effect.fnUntraced(function* ({ first, other, kept, hosted, ...draw }) {
+    const w = watched();
+    const next: Held = { a: first.a && kept.a, b: first.b && kept.b, c: first.c && kept.c };
+    const bound = (who: string, name: string, own: Held) =>
+      Program.supervise(Result.getOrThrow(Program.bind(w.pair(who, name, own))), {
+        restart: ProcessLedger.restartAfter([0]),
+      });
+    const mine = bound("hosted", "hosted", hosted);
+    const plain = Program.make("plain").pipe(
+      Program.init(() => w.look("plain", "init")),
+      Program.inputs(Schema.Unknown, () => w.look("plain", "step")),
+    );
+    const release = version(50);
+    const f = yield* lab(draw, {
+      names: ["first", "other"],
+      serving: ["good"],
+      limited: true,
+      pack: [
+        native("first", w.pair("first", "first", first), version(1)),
+        native("other", w.pair("other", "other", other), version(2)),
+        native("good", w.pair("good", "good", nobody), version(3)),
+      ],
+      later: [native("first", w.pair("next", "first", next), version(4))],
+      programs: new Map<Program.Any, string>([
+        [mine, release],
+        [plain, release],
+      ]),
+      installer,
+    });
+    const entry = (name: string) => f.installation.entries.get("/packs/sample/" + name)!;
+    w.child.spec = {
+      name: nameOf("child"),
+      program: entry("first").program,
+      version: version(1),
+      room: "public",
+    };
+    const declared = {
+      first: keysOf(first),
+      next: keysOf(next),
+      other: keysOf(other),
+      good: [],
+      hosted: keysOf(hosted),
+      plain: [...installer.mapUnsafe.keys(), Program.Follow.key],
+    };
+    const base = yield* runtimeOn();
+    const seen = (id: string, who: string, count = 1) =>
+      until(
+        () =>
+          w.looks.filter((l) => l.process === id && l.who === who && l.at === "step").length >=
+          count,
+        who + " " + id,
+      );
+    type P = Effect.Success<ReturnType<typeof f.open>>;
+    const caller = { name: "root", pid: Process.Pid.make("root") };
+    const begin = (p: P, name: string, program: Program.Any) =>
+      p.registry.start({ name: nameOf(name), program, version: release, room: "public" } as never, {
+        id: name,
+        root: f.root,
+        caller,
+      });
+    const bindings = needsOf(first).map(({ contract }) => contract.role + ": @good");
+    const jobs = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const p = yield* f.open([f.host]).pipe(around("opener"));
+        const reports = yield* p
+          .deploy({
+            request: EntryId.make("one"),
+            deploy: "one",
+            source: [
+              "from /packs/sample use first, other, good",
+              "summon good as good",
+              "summon other as line",
+              "summon first" +
+                (bindings.length ? " with { " + bindings.join(", ") + " }" : "") +
+                " as moved",
+            ].join("\n"),
+          })
+          .pipe(around("deployer"));
+        expect(reports.map(({ status }) => status)).toEqual(["started", "started", "started"]);
+        const [, line, moved] = reports.map(({ actual }) => actual!);
+        const typed = yield* p.job("other", "typed").pipe(around("typist"));
+        const work = Effect.fnUntraced(function* (
+          to: Parameters<P["work"]>[0],
+          n: number,
+          key: string,
+        ) {
+          expect(yield* p.work(to, n, key).pipe(around("sender")), key).toMatchObject({
+            _tag: "accepted",
+          });
+        });
+        yield* work(typed, works.child, "child");
+        yield* seen(typed.id, "other");
+        yield* until(
+          () => w.looks.some(({ who, process }) => who === "first" && process !== moved!.id),
+          "the child",
+        );
+        yield* work(typed, works.fall, "fall");
+        yield* seen(typed.id, "other", 3);
+        yield* work(line!, works.fall, "line-falls");
+        yield* seen(line!.id, "other", 2);
+        const own = [];
+        for (const [name, program] of [
+          ["mine", mine],
+          ["plain", plain],
+        ] as const) {
+          const answer = yield* begin(p, name, program).pipe(around("host"));
+          if (answer._tag !== "started") return yield* Effect.die(answer);
+          own.push({ name: nameOf(name), id: answer.id!, room: "public" });
+          yield* work({ ...typed, ...own.at(-1)! }, works.look, name);
+          yield* seen(answer.id!, name === "mine" ? "hosted" : "plain");
+        }
+        const change = yield* p
+          .changeService({
+            request: EntryId.make("change"),
+            name: nameOf("moved"),
+            id: moved!.id,
+            registration: entry("first").source.registration,
+            from: version(1),
+            to: version(4),
+          })
+          .pipe(around("changer"));
+        expect(change._tag).toBe("selected");
+        yield* work(moved!, works.look, "moved");
+        yield* seen(moved!.id, "next");
+        return [
+          ["other", typed],
+          ["other", line!],
+          ["next", moved!],
+          ["hosted", { ...typed, ...own[0]! }],
+          ["plain", { ...typed, ...own[1]! }],
+        ] as const;
+      }),
+    );
+    exact(w, base, declared);
+    w.looks.length = 0;
+    const p = yield* f.open([f.host]).pipe(around("second opener"));
+    for (const [who, to] of jobs) {
+      yield* p.work(to, works.look, "again-" + to.id).pipe(around("sender"));
+      yield* seen(to.id, who);
+    }
+    exact(w, base, declared);
+  }, Effect.scoped),
+  depth,
+);
+
+/** Who a saved row's sender chain names. */
+const chainOf = (row: { readonly body: unknown; readonly metadata: unknown }) =>
+  row as {
+    readonly body: {
+      readonly to: { readonly id: string };
+      readonly senders: readonly unknown[];
+      readonly result: { readonly to?: { readonly id: string } };
+    };
+    readonly metadata: { readonly identity: { readonly senders: readonly unknown[] } };
+  };
+
+// Plant: take the room's own process out.
+it.effect.prop(
+  "C2 property: of two people in one room each has a program that holds what it declared, and its rows name the person who started it",
+  { ...draws, first: held, other: held },
+  Effect.fnUntraced(function* ({ first, other, ...draw }) {
+    const w = watched();
+    const f = yield* lab(draw, {
+      names: ["first", "other"],
+      pack: [
+        native("first", w.pair("first", "first", first), version(1)),
+        native("other", w.pair("other", "other", other), version(2)),
+      ],
+      installer,
+    });
+    const base = yield* runtimeOn();
+    const p = yield* f.open([f.host]).pipe(around("opener"));
+    const people = [
+      ["first", f.guest],
+      ["other", f.host],
+    ] as const;
+    for (const [i, [program, person]] of people.entries()) {
+      const own = yield* p.connect([person]);
+      const to = yield* p.job(program, "job" + i, [person], own).pipe(around(program));
+      expect(yield* own.work(to, works.look, "look" + i).pipe(around(program))).toMatchObject({
+        _tag: "accepted",
+      });
+      yield* until(
+        () => w.looks.some(({ who, at }) => who === program && at === "output"),
+        program,
+      );
+      const decisions = (yield* read(f.ledger, "os/steps")).map(chainOf);
+      const { body, metadata } = decisions.find((row) => row.body.result.to?.id === to.id)!;
+      expect([body.senders, metadata.identity.senders]).toEqual([[person], [person]]);
+      const mail = (yield* read(f.ledger, "inbox/" + to.name)).map(chainOf);
+      for (const row of mail) expect(row.metadata.identity.senders).toEqual([person]);
+    }
+    exact(w, base, { first: keysOf(first), other: keysOf(other) });
+  }, Effect.scoped),
+  depth,
+);
+
+/** A Ledger that notes what each process holds as it reads or writes there, by the process. */
+const noted = () => {
+  const held = new Map<string, Set<string>>();
+  const note = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+    Effect.contextWith((context: Context.Context<never>) => {
+      const id = Context.get(context, ProcessLedger.Recipient);
+      if (id) {
+        const keys = held.get(id) ?? new Set<string>();
+        for (const key of context.mapUnsafe.keys()) keys.add(key);
+        held.set(id, keys);
+      }
+      return use;
+    });
+  const over = (ledger: Ledger["Service"]) =>
+    Ledger.of({
+      ...ledger,
+      append: (...given) => note(ledger.append(...given)),
+      transaction: (body) => note(ledger.transaction(body)),
+    });
+  return { held, over };
+};
+
+// Plants: give the runner the room's service; give the room's process the runner's; give `help` the service of `deps`.
+it.effect.prop(
+  "C3 property: a script's runner, the room's own process, help and deps each hold the runtime's parts and their own row",
+  { ...draws, worker: held },
+  Effect.fnUntraced(function* ({ worker, ...draw }) {
+    const w = watched();
+    const pack = yield* build([
+      native("worker", w.pair("worker", "worker", worker), version(1)),
+      script("task", "from . use worker\nworker as only"),
+    ]);
+    const view = yield* fixture(draw);
+    for (const change of pack.changes) yield* view.change(change);
+    const tree = yield* view.browser();
+    const plan = yield* Script.prepare(pack, "/packs/sample", "task").pipe(
+      Effect.provideService(Tree, tree),
+    );
+    const f = yield* lab(draw, {
+      names: ["other"],
+      pack: [native("other", w.pair("other", "other", nobody), version(2))],
+      programs: new Map([...plan.versions, ...bin.versions]),
+      installer: Context.add(installer, Tree, tree),
+      inspector: inspector({ read: () => Effect.die("no look") }),
+    });
+    for (const change of pack.changes) if (change.entry.kind === "program") yield* f.change(change);
+    const bare = noted();
+    const base = yield* runtimeOn(bare.over);
+    const runtime = new Set([
+      // What Effect puts around a call that it may try again.
+      Schedule.CurrentMetadata.key,
+      ...(["init", "step", "output"] as const).flatMap(base),
+      ...[...bare.held.values()].flatMap((keys) => [...keys]),
+    ]);
+    const book = noted();
+    const p = yield* f.open([f.guest], book.over(f.ledger)).pipe(around("opener"));
+    yield* p.job("other", "typed").pipe(around("typist"));
+    const [decision] = (yield* read(f.ledger, "os/steps")).map(chainOf);
+    const caller = { name: "root", pid: Process.Pid.make("root") };
+    const start = Effect.fnUntraced(function* (name: string, spec: object) {
+      const answer = yield* p.registry
+        .start({ name: nameOf(name), room: "public", ...spec } as never, {
+          id: name,
+          root: f.root,
+          caller,
+        })
+        .pipe(around("host"));
+      if (answer._tag !== "started") return yield* Effect.die(answer);
+      return answer.id!;
+    });
+    const [deps, help] = bin.programs;
+    const asked = (program: Program.Any) => ({
+      program,
+      version: bin.versions.get(program),
+      args: { process: nameOf("typed") },
+    });
+    const job = yield* start("job", Result.getOrThrow(plan.spec(nameOf("job"), "public", {}, [])));
+    const { sendDoor } = yield* f.bind([f.guest]);
+    const to = { name: nameOf("job"), id: job, room: "public", computer: f.computer };
+    expect(
+      yield* p.p
+        .submit(to, Program.DeliveryId.make("wake"), { _tag: "@wake" })
+        .pipe(Effect.provideService(SendDoor, sendDoor), around("sender")),
+    ).toMatchObject({ _tag: "accepted" });
+    yield* until(() => w.looks.some(({ who }) => who === "worker"), "the script's step");
+    const rows: Record<string, readonly [string, readonly string[]]> = {
+      runner: [job, [ScriptHost.key, KnownPrograms.key, Tree.key, ...keysOf(worker)]],
+      room: [decision!.body.to.id, [FlowSteps.key]],
+      deps: [yield* start("deps", asked(deps!)), [InspectDeps.key]],
+      help: [yield* start("help", asked(help!)), [InspectHelp.key]],
+    };
+    for (const [who, [id, own]] of Object.entries(rows))
+      expect([...book.held.get(id)!].filter((key) => !runtime.has(key)).toSorted(), who).toEqual(
+        own.toSorted(),
+      );
+    exact(w, base, { worker: keysOf(worker), other: [] }, job);
+  }, Effect.scoped),
+  depth,
+);
+
+// Plants: leave out the look at the declaration; answer with more than was declared.
+it.effect.prop(
+  "C4 property: a program finds only the services it declared, and one it was handed answers it only when it declared that one: from a room as from the start file",
+  { ...draws, all: Arbitrary.schema(Schema.Boolean), other: held },
+  Effect.fnUntraced(function* ({ all, other, ...draw }) {
+    const w = watched();
+    const lends: Held = { a: true, b: all, c: true };
+    const f = yield* lab(draw, {
+      names: ["lender", "other"],
+      limited: true,
+      pack: [
+        native("lender", lender(w, "lender", lends), version(1)),
+        native("other", w.pair("other", "other", other), version(2)),
+      ],
+      installer,
+    });
+    const base = yield* runtimeOn();
+    const p = yield* f.open([f.host]);
+    const [line] = yield* p.deploy({
+      request: EntryId.make("one"),
+      deploy: "one",
+      source: "from /packs/sample use other\nsummon other as line",
+    });
+    const from = yield* p.job("lender", "lender");
+    const typed = yield* p.job("other", "typed");
+    yield* p.work(from, works.look, "lend");
+    const roles = needsOf(lends).map(({ contract }) => contract.role);
+    yield* until(() => w.lent.size === roles.length, "the services");
+    for (const [i, to] of [line!.actual!, typed].entries()) {
+      yield* p.work(to, works.look, "ask" + i);
+      yield* until(() => w.answers.length >= roles.length, to.name);
+      expect(w.answers.splice(0)).toEqual(
+        roles.map((role) => ({ role, who: "other", ok: other[role as Role] })),
+      );
+    }
+    exact(w, base, { other: keysOf(other) });
+  }, Effect.scoped),
+  depth,
+);
