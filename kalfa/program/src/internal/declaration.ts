@@ -566,6 +566,15 @@ export const matchesProvider = (provider: unknown, need: CheckedNeed): boolean =
 
 export const isFinal = (field: Field) => Schema.resolveAnnotations(field)?.final === true;
 
+/**
+ * Whether a program answers once: it declares events, and every one of them ends it. Such a program has no other way to say that it is
+ * over, so the run ends it when a step of it fails. This reads the declaration alone: there is nothing for an author to switch on.
+ */
+export const answersOnce = (declaration: Declaration | undefined) => {
+  const events = Object.values(declaration?.events ?? {});
+  return events.length > 0 && events.every(isFinal);
+};
+
 /** A checked script derives its maps from selected declarations at runtime. */
 export const derive = (name: string, options: Options) =>
   Result.map(checkedOf(declare(name, options)), (checked) => checked.declaration);

@@ -125,6 +125,7 @@ it.effect.prop(
         assignee,
         ticket: value.ticket,
         revision: value.revision,
+        brief: value,
       } as const;
       const direct = Program.deliver(
         { _tag: "assign", data: { ...fields, assignee } } as const,
