@@ -417,20 +417,24 @@ export function runner(
         const waking = timer || message._tag === wake._tag;
         let held = blocked?.held ?? [];
         let kept = false;
-        /** Go on waiting, with the inputs held so far and one recheck timer set. */
-        const stay = Effect.fnUntraced(function* (wait: Waiting, again: boolean) {
-          if (again) yield* Process.cancelTimer(wait.recheck);
-          const recheck = again ? yield* Process.startTimer(yield* BindingRecheck) : wait.recheck;
+        /**
+         * Go on waiting, with the inputs held so far and one recheck timer set. Only the recheck itself sets the next one: a timer
+         * keeps the authority of the step that set it, and the wait acts for its first sender.
+         */
+        const stay = Effect.fnUntraced(function* (wait: Waiting) {
+          const rechecked = timer && message.ref === wait.recheck;
+          const recheck = rechecked
+            ? yield* Process.startTimer(yield* BindingRecheck)
+            : wait.recheck;
           yield* Wait.set({ ...wait, held, recheck });
         });
-        const rechecking = timer && message.ref === paused?.recheck;
         const run = Effect.gen(function* () {
           // A timer acts for the sender who started the wait, else for the oldest input held back, else for the script's starter.
           const metadata = timer
             ? (paused?.asker ?? held[0]?.metadata ?? prior!.activation)
             : step.metadata;
           if (!(yield* host.verify(metadata, args.room))) {
-            if (paused) return yield* stay(paused, rechecking);
+            if (paused) return yield* stay(paused);
             if (timer)
               return yield* save(
                 { ...continuing(prior!), waiting: { source: id, reason: "access" } },
@@ -459,7 +463,7 @@ export function runner(
             if ((paused || (prior && waking)) && passing(cause)) return yield* Effect.fail(cause);
             if (paused && shut(cause)) {
               held = paused.held;
-              return yield* stay(paused, rechecking);
+              return yield* stay(paused);
             }
             return yield* Process.finish;
           }
@@ -475,7 +479,7 @@ export function runner(
             // Access can come back during a wait. The sender's own input is not kept.
             if (paused && cause === "access") {
               held = paused.held;
-              return yield* stay(paused, rechecking);
+              return yield* stay(paused);
             }
             yield* Effect.logWarning("Refused a borrowed service").pipe(
               Effect.annotateLogs({ role, cause }),
@@ -483,7 +487,7 @@ export function runner(
             return yield* ProcessLedger.propagate(BindingRefused);
           }
           if (verdict._tag === "waiting") {
-            if (paused) return yield* stay(paused, rechecking);
+            if (paused) return yield* stay(paused);
             const now = yield* clock({});
             // The first block anywhere in the job saves its one deadline. Every later block reads it.
             const deadline =
@@ -494,16 +498,19 @@ export function runner(
                 now + Duration.toMillis(yield* BindingWait),
               ));
             if (now >= deadline) return yield* ProcessLedger.propagate(BindingExpired);
+            if (blocked) yield* Process.cancelTimer(blocked.ends);
+            // The last turn's actions are sent. Kept here, each step of the wait would send them again, for a sender who may have lost access.
+            if (prior) yield* Current.set(continuing(prior));
             return yield* Wait.set({
               waiting: true,
               deadline,
-              ends: blocked?.ends ?? (yield* Process.startTimer(DateTime.makeUnsafe(deadline))),
+              // A timer keeps the authority of the step that set it, so each wait's sender gets its own.
+              ends: yield* Process.startTimer(DateTime.makeUnsafe(deadline)),
               recheck: yield* Process.startTimer(yield* BindingRecheck),
               asker: metadata,
               held: input && !kept ? [input] : held,
             });
           }
-          if (paused) yield* Process.cancelTimer(paused.recheck);
           if (blocked) yield* Wait.set({ ...blocked, waiting: false, held });
           let state: Saved;
           if (!prior) {
@@ -527,11 +534,17 @@ export function runner(
           return yield* forward(id, state, contract, String(message._tag), message.data!);
         });
         return yield* run.pipe(
+          // Only a step that ended the wait clears its recheck. A failed read keeps it, under the first sender's authority.
+          Effect.andThen(
+            Effect.gen(function* () {
+              if (paused && !(yield* Wait)?.waiting) yield* Process.cancelTimer(paused.recheck);
+            }),
+          ),
           Effect.catchIf(
             (cause) => passing(cause) && (paused ? waking || kept : waking && !!prior),
             Effect.fnUntraced(function* (cause) {
               yield* Effect.logWarning("Waiting for script sources", cause);
-              if (paused) return yield* stay(paused, true);
+              if (paused) return yield* stay(paused);
               yield* save(
                 { ...continuing(prior!), waiting: { source: id, reason: "unavailable" } },
                 "idle",
