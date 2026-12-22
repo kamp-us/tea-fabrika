@@ -3,7 +3,7 @@
     {
       "name": "kalfa-os",
       "layer": 6,
-      "paths": ["kalfa/os/src/*.ts"],
+      "paths": ["kalfa/os/src/*.ts", "kalfa/os/src/fixtures/**"],
       "imports": [
         "kalfa-codehost",
         "kalfa-config",
