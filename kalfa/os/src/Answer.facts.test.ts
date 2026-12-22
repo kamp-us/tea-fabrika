@@ -105,11 +105,12 @@ it.effect.prop(
   depth,
 );
 
-// A drawn script: each node acts or not, and says two words that go on to a later node, a notice, a question or a capped line.
+// A drawn script: each node acts or not, and says two words and that it ended. Each goes on to a later node, a notice, a question or a capped line.
 const Node = Schema.Struct({
   acts: Schema.Boolean,
   nested: Schema.Boolean,
-  lines: Schema.Tuple([Schema.Natural, Schema.Natural]),
+  hears: Schema.Boolean,
+  lines: Schema.Tuple([Schema.Natural, Schema.Natural, Schema.Natural]),
 });
 const nodes = Arbitrary.schema(
   Schema.Array(Node).check(Schema.isMinLength(3), Schema.isMaxLength(5)),
@@ -142,19 +143,22 @@ it.effect.prop(
       for (const [i, node] of nodes.entries())
         reach.push(
           node.lines.map((draw, w) => {
-            const word = w ? "b" : "a";
-            const kind = draw % 5;
+            const word = ["a", "b", "ended"][w]!;
+            // A script inside that hears its step end says `a` for it, and nobody around it hears an end.
+            const told = w < 2 || !node.nested || !node.hears;
+            // An ended step takes nothing more, so its end goes only to a later one.
+            const kind = w < 2 ? draw % 5 : draw % 3;
             const later = i + 1 + (Math.floor(draw / 5) % 3);
             const from = `@s${i}: ${word} -> `;
             if (kind < 3 && later < nodes.length) {
               lines.push(from + `@s${later}.go`);
-              return { to: later, word };
+              return told ? { to: later, word } : { word };
             }
             if (kind === 3) {
               const cap = 1 + (draw % 4);
               const back = draw % (i + 1);
               lines.push(from + `@s${back}.go max ${cap} then -> note${i}${word}`);
-              return { to: back, cap, word };
+              return told ? { to: back, cap, word } : { word };
             }
             lines.push(from + (kind === 4 ? "? -> @s0.go" : `note${i}${word}`));
             return { word };
@@ -174,6 +178,7 @@ it.effect.prop(
                   `${node.acts ? "doer" : "quiet"} as in${i}`,
                   `@in${i}: a -> a`,
                   `@in${i}: b -> b`,
+                  ...(node.hears ? [`@in${i}: ended -> a`] : []),
                 ].join("\n"),
               ),
             ]
