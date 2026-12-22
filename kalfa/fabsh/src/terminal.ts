@@ -8,12 +8,14 @@ import { exportMenu, type Save } from "./internal/Export.ts";
 import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { answerLine, parse, read } from "./internal/read.ts";
+import { after, counts, type Reminder, type Reminders } from "./internal/Reminders.ts";
 import { safe, format, Row, type Spoken } from "./internal/Rows.ts";
-import { screen } from "./internal/Screen.ts";
+import { fit, screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 import { Line } from "./Syntax.ts";
 
 export type { Question, Questions } from "./internal/Questions.ts";
+export type { Reminder, Reminders } from "./internal/Reminders.ts";
 export { Row, Preferences, type Visible };
 export type Action = typeof Action.Type;
 /** A post reply carries the occurrence id of its authorized echo. */
@@ -55,6 +57,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly refresh?: Submit;
   readonly readNotices?: Effect.Effect<Checked | undefined, E, R>;
   readonly recovered?: Effect.Effect<readonly Offer[] | undefined, E, R>;
+  readonly reminders?: Reminders | undefined;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
@@ -126,6 +129,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       Stream.concat(questions.changes),
       Stream.mapEffect(() => questions.read.pipe(Effect.map((shares) => ({ shares })))),
     );
+  const reminders = canPrompt ? options.reminders : undefined;
+  let reminder: Reminder | undefined;
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
   const seen = new Set<string>();
   const mentions = new Map<string, string>();
@@ -466,7 +471,18 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const events = Stream.merge(
     Stream.merge(
       Stream.merge(updates ? Stream.merge(updates, input) : input, checks),
-      Stream.merge(results, Stream.merge(Stream.fromQueue(snapshots), files.replies)),
+      Stream.merge(
+        results,
+        Stream.merge(
+          Stream.fromQueue(snapshots),
+          reminders
+            ? Stream.merge(
+                files.replies,
+                reminders.changes.pipe(Stream.map((reminder) => ({ reminder }))),
+              )
+            : files.replies,
+        ),
+      ),
     ),
     ready ? Stream.unwrap(Effect.as(Deferred.await(ready), incoming)) : incoming,
   );
@@ -485,7 +501,10 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     deferred = false;
     return options.roomAction("resume", membership.revision);
   };
+  const reminding = () => (membership?.joined ? reminder : undefined);
   let redrawing = false;
+  // An alert can arrive while the first prompt waits for its questions. It rings with the next display.
+  let ringing = false;
   const paint = (drained: boolean, refreshing = false, previous: Offer[] = [], fresh = false) => {
     advice = visible
       ? complete(
@@ -545,8 +564,13 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         ? 0
         : Math.max(0, edit.rows - controls.length - (menu && place !== "inline" ? 2 : 1));
     const notes = "notes" in privateView ? privateView.notes.slice(0, spare) : [];
+    const asking = controls.length + notes.length > 0;
+    // A waiting question keeps its rows. The count takes one only when there is room.
+    const now = reminding();
+    if (now?.flagged && notes.length < spare)
+      notes.unshift(fit(graphemes(counts(now)), edit.columns - 1));
     let lines = [...controls, ...notes];
-    const retain = !!readNotices && !drained && lines.length > 0 && output.retains(edit, lines);
+    const retain = !!readNotices && !drained && asking && output.retains(edit, lines);
     let redraw = false;
     if (readNotices && painted && !fresh && !retain && !drained) {
       lines = notes;
@@ -555,22 +579,26 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       redrawing = true;
     }
     if (fresh) redrawing = false;
-    const write = display(
-      output.paint(
-        edit,
-        failed,
-        pending.size > 0,
-        drained,
-        place,
-        menu,
-        lines,
-        faint ? { suffix: faint.suffix, label } : undefined,
-        membership?.joined,
-        retain,
-        "detail" in privateView ? privateView.detail : undefined,
-        warning,
-        files.controls(),
-      ),
+    const bytes = output.paint(
+      edit,
+      failed,
+      pending.size > 0,
+      drained,
+      place,
+      menu,
+      lines,
+      faint ? { suffix: faint.suffix, label } : undefined,
+      membership?.joined,
+      retain,
+      "detail" in privateView ? privateView.detail : undefined,
+      warning,
+      files.controls(),
+      now,
+    );
+    const ring = ringing ? "\x07" : "";
+    ringing = false;
+    const write = display(ring + bytes).pipe(
+      Effect.tap(() => Effect.sync(() => look.painted(bytes))),
     );
     const written =
       ready && first && paintedPrompt
@@ -622,6 +650,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
           if (changed && !ended && "offset" in edit.focus) yield* paint(false);
           yield* frame.applied(held ? "held" : "covered");
+          return true;
+        }
+        if ("reminder" in event) {
+          const old = reminder;
+          // The reason stays until the next key, whatever the count does meanwhile.
+          reminder = event.reminder && {
+            ...event.reminder,
+            gap: event.reminder.gap ?? old?.gap,
+          };
+          if (!ended && reminder?.alert) ringing = true;
+          if (!ended && (reminder?.alert || !Equal.equals(old, reminder))) yield* paint(false);
           return true;
         }
         const previous = checked ? [...offers.values()] : [];
@@ -789,6 +828,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
+          if (reminder?.gap && !Change.guards.resize(event))
+            reminder = { ...reminder, gap: undefined };
           if (
             "offset" in edit.focus &&
             !look.filtering() &&
@@ -846,6 +887,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 yield* options.roomAction(joined ? "leave" : "join", revision);
                 return true;
               }
+              const now = reminding();
+              if (reminders && now && (event.text === "A" || event.text === "M")) {
+                const choice = look.choice();
+                const mode = event.text === "A" ? after(now.mode) : now.mode;
+                if (event.text === "A") yield* reminders.act({ mode });
+                else if (choice) yield* reminders.act({ ...choice, revision });
+                else return true;
+                reminder = { ...now, mode, alert: false, waiting: true, gap: undefined };
+                yield* paint(false);
+                return true;
+              }
             }
           }
           if (
@@ -855,7 +907,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           ) {
             const action = look.move(
               event,
-              output.historyRows(edit, membership?.joined, files.controls()),
+              output.historyRows(edit, membership?.joined, files.controls(), reminding()),
             );
             if (action === "inspect")
               look.show(
@@ -968,7 +1020,15 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           } else
             input = next(
               Change.guards.history(event)
-                ? { ...event, rows: output.historyRows(edit, membership?.joined, files.controls()) }
+                ? {
+                    ...event,
+                    rows: output.historyRows(
+                      edit,
+                      membership?.joined,
+                      files.controls(),
+                      reminding(),
+                    ),
+                  }
                 : event,
             );
           const frame = yield* change(input);

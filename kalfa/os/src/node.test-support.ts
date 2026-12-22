@@ -19,15 +19,21 @@ export const disk = Effect.fnUntraced(function* (file: string) {
   return yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
 });
 
-export const seed = Effect.fnUntraced(function* (file: string, source: Ledger["Service"]) {
-  const ledger = yield* disk(file);
+/** Every row of one ledger, on another. A row that is there already stays as it is. */
+export const copy = Effect.fnUntraced(function* (
+  source: Ledger["Service"],
+  target: Ledger["Service"],
+) {
   for (const stream of yield* Stream.runCollect(source.streams("")))
     for (const row of yield* Stream.runCollect(source.read(stream, Revision.make(0))))
-      yield* ledger.append(stream, row.id, {
+      yield* target.append(stream, row.id, {
         type: row.type,
         body: row.body,
         metadata: row.metadata,
       });
+});
+export const seed = Effect.fnUntraced(function* (file: string, source: Ledger["Service"]) {
+  yield* copy(source, yield* disk(file));
 }, Effect.scoped);
 export const delivery = Program.DeliveryId.make;
 export const started = Schema.decodeUnknownSync(

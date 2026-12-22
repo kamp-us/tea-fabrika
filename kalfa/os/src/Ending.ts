@@ -240,3 +240,18 @@ export function pending(tx: Transaction) {
     .map((row) => validate(tx, row))
     .filter((e) => e.remaining.length > 0);
 }
+
+/** What each job with a saved stop or kill still owes, for the guard of a registry that opens. A child of a killed job is only stopped. */
+export function operations(tx: Transaction): ReadonlyMap<string, "stop" | "kill"> {
+  return new Map(
+    pending(tx).flatMap(({ choice, remaining, decision }) =>
+      remaining.map(
+        (job) =>
+          [
+            decision.entry + ":" + job.id,
+            job.id === choice.target.id ? choice.claim.request.action : "stop",
+          ] as const,
+      ),
+    ),
+  );
+}

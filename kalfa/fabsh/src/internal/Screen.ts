@@ -5,10 +5,11 @@ import type { Preferences } from "./Completion.ts";
 import { type Edit, graphemes } from "./Editor.ts";
 import type { ExportControls } from "./Export.ts";
 import { lookBack, type Selection } from "./LookBack.ts";
+import { controls as reminders, type Reminder, skipped } from "./Reminders.ts";
 import { safe, stuck, style } from "./Rows.ts";
 
 const width = CliOutput.displayWidth;
-function fit(parts: readonly string[], room: number, backwards = false) {
+export function fit(parts: readonly string[], room: number, backwards = false) {
   let result = "";
   for (const part of parts) {
     const n = width(part);
@@ -102,7 +103,12 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
   let columns = 0;
   let history = false;
   let started = false;
-  function header({ rows, columns }: Edit, joined?: boolean, files?: ExportControls) {
+  function header(
+    { rows, columns }: Edit,
+    joined?: boolean,
+    files?: ExportControls,
+    reminder?: Reminder,
+  ) {
     const lines =
       joined === undefined
         ? []
@@ -124,7 +130,13 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       "r reuse",
     ];
     if (files || joined !== undefined) lines.push(fit(graphemes(actions.join("  ")), columns));
-    const notice = files?.dialogue ?? (files?.message ? [files.message] : []);
+    // A low window drops the end, so these come after the controls that were here first.
+    if (joined !== undefined && reminder)
+      lines.push(...reminders(reminder).map((line) => fit(graphemes(line), columns)));
+    const notice = files?.dialogue ?? [
+      ...(files?.message ? [files.message] : []),
+      ...(reminder?.gap ? [skipped[reminder.gap]] : []),
+    ];
     const controls = notice.flatMap((text) => {
       const wrapped: string[] = [];
       let line = "";
@@ -169,6 +181,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     detail?: string | undefined,
     warning?: string,
     files?: ExportControls,
+    reminder?: Reminder,
   ) {
     adopted = undefined;
     if (!interactive) {
@@ -191,7 +204,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       if (!history) look.open(shown);
       bytes += history ? "" : enter;
       history = true;
-      const controls = header(edit, joined, files);
+      const controls = header(edit, joined, files, reminder);
       const view = files?.dialogue ? controls.join("\r\n") : look.view(edit, controls);
       return bytes + "\x1b[H\x1b[J" + view;
     }
@@ -247,8 +260,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     look,
     append: (selection: Selection, display: string, question = false, transient = false) =>
       log.push({ selection, display, question, transient }),
-    historyRows: (edit: Edit, joined?: boolean, files?: ExportControls) =>
-      edit.rows - header(edit, joined, files).length,
+    historyRows: (...args: Parameters<typeof header>) => args[0].rows - header(...args).length,
     shownGuess: () => adopted,
     remove: (id: string) => {
       for (const row of log)

@@ -31,6 +31,7 @@ const service = (
       | Errors.UnknownJob
       | Errors.NothingCounts
       | Errors.NoSuchCommit
+      | Errors.NoBranch
       | Errors.CiRefused
       | Errors.CiUnavailable,
       CI.CI
@@ -90,6 +91,7 @@ const calls = (
       | Errors.UnknownJob
       | Errors.NothingCounts
       | Errors.NoSuchCommit
+      | Errors.NoBranch
       | Errors.CiRefused
       | Errors.CiUnavailable,
       CI.CI

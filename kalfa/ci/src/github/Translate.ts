@@ -68,6 +68,17 @@ const failedBeforeCancel = (job: Job): boolean => {
   );
 };
 
+/**
+ * Whether a job failed: it or a step of it did, or it ran past its time limit. One stopped by another's hand did not.
+ *
+ * @category predicates
+ */
+export const failed = (job: Job, late: ReadonlySet<number>): boolean =>
+  job.conclusion === "failure" ||
+  job.conclusion === "timed_out" ||
+  late.has(job.id) ||
+  (job.conclusion === "cancelled" && failedBeforeCancel(job));
+
 /** Whether a canceled run was red before it was canceled, so it is an ending (the plan's D3). */
 const endedRed = (jobs: ReadonlyArray<Job>, late: ReadonlySet<number>): boolean => {
   const canceled = jobs.filter((job) => job.conclusion === "cancelled");
@@ -88,7 +99,7 @@ const endedRed = (jobs: ReadonlyArray<Job>, late: ReadonlySet<number>): boolean 
     }),
   );
 
-  return failedFirst || canceled.some((job) => late.has(job.id) || failedBeforeCancel(job));
+  return failedFirst || canceled.some((job) => failed(job, late));
 };
 
 /**
