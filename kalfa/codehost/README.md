@@ -24,11 +24,11 @@ const program = Effect.gen(function* () {
 
 ```sh
 npm install @kalfa/codehost effect
-npm install @kalfa/github # only for @kalfa/codehost/github
+npm install @kalfa/github # only for @kalfa/codehost/github and @kalfa/codehost/github/webhook
 ```
 
 The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/git`, `@kalfa/config` and
-`@kalfa/diagnostics`. The `/github` entry point also needs `@kalfa/github`, an optional peer that only `/github` uses.
+`@kalfa/diagnostics`. The `/github` and `/github/webhook` entry points also need `@kalfa/github`, an optional peer that only they use.
 If your own code imports from `@kalfa/git` or `@kalfa/config`, as the docs' examples do, install that package too.
 The package imports no Node module, and its build checks that.
 
@@ -36,12 +36,13 @@ The archive holds the built JavaScript, its types, and the source its maps point
 
 ## Entry points meant for outside use
 
-| Import                   | What it gives                                                                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@kalfa/codehost`        | The services (`CodeHost` and one writer for each kind of write), `Read` and `Write`, `AccessGrant`, `ChangeRequests`, the values, the errors and the settings. |
-| `@kalfa/codehost/memory` | A host held in memory, with controls to seed and change it, for your tests.                                                                                    |
-| `@kalfa/codehost/github` | The host over `@kalfa/github`'s client: with the client's own login, or with one access grant.                                                                 |
-| `@kalfa/codehost/local`  | A host kept on one computer: branches and patch sets in Git, change requests, reviews and checks in one SQLite file the app hands it.                          |
+| Import                           | What it gives                                                                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/codehost`                | The services (`CodeHost` and one writer for each kind of write), `Read` and `Write`, `AccessGrant`, `ChangeRequests`, the values, the errors and the settings. |
+| `@kalfa/codehost/memory`         | A host held in memory, with controls to seed and change it, for your tests.                                                                                    |
+| `@kalfa/codehost/github`         | The host over `@kalfa/github`'s client: with the client's own login, or with one access grant.                                                                 |
+| `@kalfa/codehost/github/webhook` | For an app that receives GitHub's webhooks: the events a watch wakes on, and what one checked delivery describes. No layer and no grant.                       |
+| `@kalfa/codehost/local`          | A host kept on one computer: branches and patch sets in Git, change requests, reviews and checks in one SQLite file the app hands it.                          |
 
 `internal/` and test files are private. `@kalfa/codehost/package.json` is exported for tools that read the manifest.
 
