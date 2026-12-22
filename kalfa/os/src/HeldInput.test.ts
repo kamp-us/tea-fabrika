@@ -96,7 +96,6 @@ const world = Effect.fnUntraced(function* (
   const prompt = yield* f.prompt({ chosen: svc });
   expect(yield* prompt.line(line(f.role, "chosen"))).toMatchObject({ _tag: "accepted" });
   const to = yield* f.job(1);
-  const step = Script.childName(to.id, 0);
   const ready = (job: typeof to) =>
     until(read(f.ledger, ProcessLedger.streamOf(Script.childName(job.id, 0))), (rows) =>
       rows.some((row) => row.type === "started"),
