@@ -18,7 +18,7 @@ import { inMemoryState } from "alchemy/State/InMemoryState";
 import { Cause, Effect, Layer } from "effect";
 
 /** One Worker of the evaluated stack: its name, what binds a Durable Object in its env, what it exports, and what its built entry file exports. */
-export interface LoadedWorker {
+interface LoadedWorker {
   readonly name: string;
   readonly objects: ReadonlyArray<{ readonly name: string; readonly className: string }>;
   readonly exports: ReadonlyArray<string>;
