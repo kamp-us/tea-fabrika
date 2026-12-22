@@ -450,7 +450,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const registration = Program.binding(program).name;
     services.set("svc", { to, declaration, version, registration } as never);
   });
-  const unserve = registry.terminateChild(svc, own());
+  const unserve = Effect.suspend(() => registry.terminateChild(svc, own()));
   if (options.service && options.service !== "public") {
     yield* f.add("public", options.service, options.service, "own");
     yield* f.setup(options.service);

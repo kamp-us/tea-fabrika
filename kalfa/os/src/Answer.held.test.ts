@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Schema } from "effect";
 
 import { answers, around, asks, borrows, land } from "./Answer.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -114,10 +114,10 @@ for (const [at, name] of names.entries())
             ask._tag === "confirmationRequired" ? ask.question : (ask as Several).questions?.[0];
           return question ?? (yield* Effect.die("not asked: " + JSON.stringify(ask)));
         });
-        const taken = (who: string, notes: string) => {
+        const taken = (who: string, notes: string, arrives = true) => {
           open--;
           answered++;
-          expected.push([who, notes]);
+          if (arrives) expected.push([who, notes]);
           if (open) return;
           expected.push(...held);
           held = [];
@@ -142,8 +142,8 @@ for (const [at, name] of names.entries())
         });
         // Every run reaches a question with a message behind it, whatever the drawn events do.
         const first = rules.includes(review)
-          ? ["changes", "changes", "changes", "failed", "refused"]
-          : ["failed", "refused"];
+          ? ["changes", "changes", "changes", "failed", "cut", "refused", "refused"]
+          : ["failed", "refused", "cut"];
         for (const [n, event] of [...first, ...draw.events, "answer"].entries()) {
           if (event === "outside" && !depth) continue;
           if (event === "reopen") {
@@ -171,16 +171,27 @@ for (const [at, name] of names.entries())
             const { id } = yield* said(line);
             const by = yield* f.device;
             const gone = event === "refused" || n % 2 === 0;
+            // Once the script that asked has decided, its question is closed, also when the step then refuses the answer.
+            const decided = event === "refused" && (n >> 1) % 2 === 1;
+            const late = decided && n % way.length === depth;
+            const replied = yield* Deferred.make<void>();
             const answer = Effect.gen(function* () {
               expect((yield* by.answer(line, id))._tag).toBe("accepted");
+              yield* Deferred.succeed(replied, undefined);
             });
             if (event === "refused") {
-              // Once the script that asked has decided, the answer has gone in. A script around it can still lose it then.
-              const at = (n >> 1) % 2 && way.length > 1 ? "decided" : "saved";
-              const last = way.length - (at === "decided" ? 1 : 0);
-              yield* f.between(way[n % last]!, answer, by.revoke, at);
+              yield* f.between(
+                way[n % way.length]!,
+                answer,
+                by.revoke,
+                decided ? "decided" : "saved",
+              );
             } else if (event === "cut") {
-              const stop = Effect.andThen(f.close, gone ? by.revoke : Effect.void);
+              const stop = Effect.gen(function* () {
+                yield* Deferred.await(replied);
+                yield* f.close;
+                if (gone) yield* by.revoke;
+              });
               yield* f.between(way[(n >> 1) % way.length]!, answer, stop, "taken");
               yield* f.reopen;
             } else {
@@ -199,8 +210,8 @@ for (const [at, name] of names.entries())
                 yield* ada.submit(f.to, "awake" + n, { _tag: "@wake" });
               }
             }
-            if (gone) lost++;
-            else taken(f.member, "answer" + n);
+            if (gone && !late) lost++;
+            else taken(f.member, "answer" + n, !late);
             yield* f.quiet;
           } else yield* say(event, n);
           yield* f.quiet;
