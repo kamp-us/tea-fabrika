@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Effect, Queue, Stream } from "effect";
+import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 
 import { from, identifier } from "./Line.test-support.ts";
 import { back, enter, escape, key, large, open, strip, type } from "./terminal.test-support.ts";
@@ -142,6 +142,44 @@ it.effect.prop(
       expect(yield* t.press(enter)).toContain("Closed");
       expect(answers).toEqual([asked.offer + " share"]);
       expect(t.saves).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E14 a save that ends any way but success says so, unless its link was already published",
+  choice,
+  ({ name, format }) =>
+    Effect.gen(function* () {
+      for (const ending of ["closed", "failed", "broken", "escape"] as const)
+        for (const linked of [false, true]) {
+          const end = yield* Deferred.make<string, string>();
+          const connection = yield* Effect.forkScoped(Deferred.await(end));
+          const t = yield* open(undefined, { label: "room", size: large }, {}, undefined, {
+            saveHistory: (_path, _format, _mine, published) =>
+              Effect.suspend(() => {
+                if (linked) published(name);
+                return Fiber.join(connection);
+              }),
+          });
+          const settle = Effect.repeat(Effect.yieldNow, { times: 200 });
+          const last = () => strip(t.output.at(-1)!);
+          yield* t.send(back, type("e"), type(format), type(name), enter);
+          yield* settle;
+          expect(last()).toContain("Saving history");
+          if (ending === "closed") yield* Fiber.interrupt(connection);
+          else if (ending === "failed") yield* Deferred.fail(end, "failed");
+          else if (ending === "broken") yield* Deferred.die(end, "broken");
+          else yield* t.send(escape);
+          yield* settle;
+          expect(last(), ending).not.toContain("Saving history");
+          const notice = ending === "escape" ? "Canceled" : "Could not save history";
+          expect(last(), ending).toContain(linked ? "Saved through " + name : notice);
+          yield* Deferred.succeed(end, "late");
+          yield* t.send(type("e"));
+          yield* settle;
+          expect(last()).toContain("[ ] Include my private replies");
+        }
     }).pipe(Effect.scoped),
   depth,
 );

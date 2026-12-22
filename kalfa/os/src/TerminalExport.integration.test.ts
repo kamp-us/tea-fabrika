@@ -3,7 +3,18 @@ import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { type Cause, Effect, Fiber, FileSystem, Option, Queue, Stream, Terminal } from "effect";
+import {
+  type Cause,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Option,
+  Queue,
+  Scope,
+  Stream,
+  Terminal,
+} from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
 import { connect } from "./Connection.ts";
@@ -32,7 +43,7 @@ it.effect.prop(
       const waiting = yield* Queue.unbounded<void>();
       const release = yield* Queue.unbounded<void>();
       let held = false;
-      const socket = yield* wire({
+      const watched = {
         ...host,
         exchange: (binding, op) =>
           Effect.gen(function* () {
@@ -45,9 +56,11 @@ it.effect.prop(
             }
             return yield* host.exchange(binding, op);
           }),
-      });
+      } satisfies typeof host;
       const prepared = yield* a.home.saved;
-      const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
+      const signer = yield* a.home.signer(prepared);
+      const link = yield* connect(yield* wire(watched), prepared, signer);
+      let live = link;
       const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
       const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
       const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
@@ -79,7 +92,7 @@ it.effect.prop(
         exchange: (op) =>
           Effect.gen(function* () {
             if (op._tag === "exportRoom" && held) yield* Queue.offer(started, undefined);
-            return yield* (offline ? lost.link : link).exchange(op);
+            return yield* (offline ? lost.link : live).exchange(op);
           }).pipe(
             Effect.tap(() =>
               op._tag === "exportRoom" && hold
@@ -222,6 +235,22 @@ it.effect.prop(
         expect(existsSync(out)).toBe(false);
         expect(sent.slice(first)).toEqual([true, false]);
       }
+      // The client's end closes while the host is still reading.
+      const client = yield* Scope.make();
+      live = yield* connect(yield* wire(watched), prepared, signer).pipe(Scope.provide(client));
+      held = true;
+      yield* choose("jsonl");
+      yield* send(type(join(dir, "lost")), enter);
+      yield* see("Saving history");
+      yield* Queue.take(waiting);
+      yield* Scope.close(client, Exit.void);
+      yield* Effect.repeat(Effect.yieldNow, {
+        until: () => !readdirSync(dir).some((name) => name.startsWith(".history-")),
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 200 });
+      expect((yield* Queue.clear(frames)).join("")).toContain("Could not save history");
+      held = false;
+      live = link;
       expect(yield* history(f.ledger)).toEqual(before);
       yield* send(escape, type("X"));
       yield* see(draft.slice(0, -1) + "X" + draft.slice(-1));
