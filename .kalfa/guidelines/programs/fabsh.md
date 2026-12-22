@@ -318,8 +318,15 @@ watch_request --request 42 as normal
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
 - If a running script finds a role that can never be served (its process never held the name, was started as another
-  program than the one chosen, or is in a room the sender may not use), it ends with `BindingRefused`. The log names the
-  role and the cause. The room sees only that the job ended ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)).
+  program than the one chosen, or, at the script's first start, is in a room its sender may not use), it ends with
+  `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
+  ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)). Once the script runs, an input whose sender may not use
+  that room is dropped alone, and the script goes on for everyone else.
+- If a service a running script uses goes away, or has not finished opening after a restart, the script waits with its
+  inputs held. It looks again every few seconds, and a last time 100 ms before its limit (`scripts.binding-wait`,
+  15 minutes by default). The script has to see the service open by that last look. Then it answers its inputs in order.
+  A service that opens later than that may be missed. At the limit the script ends with `BindingExpired`, and it does
+  not look again, after a pause or a restart too.
 - Two valid edges can [form an uncapped loop](https://github.com/kamp-us/tea-fabrika/issues/3511#issuecomment-7863821371)
   when different names resolve to the same processes. Check the combined edges and caps across flows by process id
   before paid work and again in the same action that saves a connection or commits a first use after replacement.

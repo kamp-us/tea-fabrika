@@ -95,8 +95,8 @@ const Waiting = Schema.Struct({
   /** The provider never left: this host has not opened it again yet. The deadline is this wait's own then, not the job's. */
   opening: Schema.optionalKey(Schema.Literal(true)),
   ends: Process.Ref,
-  /** The timer of the next recheck. A waiting runner always has one set. */
-  recheck: Process.Ref,
+  /** The timer of the next recheck, until the last look just before the deadline. After it only the deadline is left. */
+  recheck: Schema.optionalKey(Process.Ref),
   /** Who the wait acts for: the sender of the message that started it, checked again on every recheck. */
   asker: Program.Metadata,
   /** The inputs that arrived while the job waited, in order, each with its own delivery and sender. */
@@ -113,6 +113,15 @@ type Waiting = typeof Waiting.Type;
 const Wait = State.make("binding-wait", {
   schema: Schema.NullOr(Waiting),
   defaultValue: () => null,
+});
+/** How long before its deadline a wait looks for its provider a last time. */
+const LAST_LOOK = Duration.toMillis("100 millis");
+/** Set the wait's next recheck: a recheck from now, or the last look if that comes first. None once the last look is due. */
+const nextRecheck = Effect.fnUntraced(function* (now: number, deadline: number) {
+  const last = deadline - LAST_LOOK;
+  if (now >= last) return {};
+  const next = Math.min(now + Duration.toMillis(yield* BindingRecheck), last);
+  return { recheck: yield* Process.startTimer(DateTime.makeUnsafe(next)) };
 });
 const saved = Schema.decodeUnknownOption(Waiting);
 /** Whether the wait a runner has saved now is over at `now`, and this is its own deadline timer: not an earlier wait's, not a recheck. */
@@ -440,15 +449,16 @@ export function runner(
         let held = blocked?.held ?? [];
         let kept = false;
         /**
-         * Go on waiting, with the inputs held so far and one recheck timer set. Only the recheck itself sets the next one: a timer
+         * Go on waiting, with the inputs held so far. Only the recheck itself sets the next one: a timer
          * keeps the authority of the step that set it, and the wait acts for its first sender.
          */
         const stay = Effect.fnUntraced(function* (wait: Waiting) {
-          const rechecked = timer && message.ref === wait.recheck;
-          const recheck = rechecked
-            ? yield* Process.startTimer(yield* BindingRecheck)
-            : wait.recheck;
-          yield* Wait.set({ ...wait, held, recheck });
+          const { recheck, ...rest } = wait;
+          const next =
+            timer && message.ref === recheck
+              ? yield* nextRecheck(yield* clock({}), wait.deadline)
+              : { ...(recheck && { recheck }) };
+          yield* Wait.set({ ...rest, ...next, held });
         });
         /** This step's sender may not go on. A wait goes on, a running job loses this one input or waits for the access, and nothing else. */
         const without = Effect.fnUntraced(function* () {
@@ -538,7 +548,7 @@ export function runner(
               ...(opening ? { opening } : {}),
               // A timer keeps the authority of the step that set it, so each wait's sender gets its own.
               ends: yield* Process.startTimer(DateTime.makeUnsafe(deadline)),
-              recheck: yield* Process.startTimer(yield* BindingRecheck),
+              ...(yield* nextRecheck(now, deadline)),
               asker: metadata,
               held: input && !kept ? [input] : held,
             });
@@ -570,7 +580,7 @@ export function runner(
           Effect.andThen(
             Effect.gen(function* () {
               if (!paused || (yield* Wait)?.waiting) return;
-              yield* Process.cancelTimer(paused.recheck);
+              if (paused.recheck) yield* Process.cancelTimer(paused.recheck);
               yield* Process.cancelTimer(paused.ends);
             }),
           ),

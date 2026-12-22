@@ -320,7 +320,7 @@ it.effect.prop(
 // Short, because every runner also wakes on its own ten-second timer, and the clock moves to three times the deadline.
 const wait = Duration.seconds(30);
 const deadline = Duration.toMillis(wait);
-/** The first recheck lands 1ms before the deadline, so a replacement can be seen at `deadline - 1ms` and next at `deadline`. */
+/** Longer than the time to the last look, so a wait looks once, just before the deadline. */
 const recheck = Duration.millis(deadline - 1);
 /** Whether a runner's journal saved its end with `BindingExpired`. */
 const ended = (
