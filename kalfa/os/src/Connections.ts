@@ -157,7 +157,8 @@ export function endOf(
   return {
     to: { ...flow, name, id },
     start: original,
-    gone: holder?.id !== id || !!life.closing,
+    // A step between two lives is not gone. One that no life follows is.
+    gone: holder?.id !== id || !!life.closing || (!!life.started && life.fate._tag === "gone"),
     ...(program && declaration && original.version
       ? { found: { program, declaration, version: original.version } }
       : {}),
@@ -206,7 +207,7 @@ export function inspect(edges: readonly Edge[], ends: Ends, counts: Counts = [])
 }
 
 type Seen<A> = Effect.Effect<Option.Option<A>>;
-/** The newest state a script or a room's flow saved. */
+/** The newest state a script or a room's flow saved, and the turn that saved it. */
 export function savedOf(tx: Transaction, start: ProcessLedger.Starting, program: Program.Any) {
   const { process: name, id, version, parent } = start;
   const source = { name, id, version: version!, program, owner: parent!.id! };
@@ -214,7 +215,9 @@ export function savedOf(tx: Transaction, start: ProcessLedger.Starting, program:
     ProcessLedger.observation(tx, source, undefined, "history"),
     Option.map(({ turns }) => {
       const last = turns.findLast((turn) => turn.answer.value.writes.script);
-      return last && Schema.decodeUnknownSync(Saved, strict)(last.answer.value.writes.script);
+      if (!last) return;
+      const { cmd, value } = last.answer;
+      return { turn: cmd.id, state: Schema.decodeUnknownSync(Saved, strict)(value.writes.script) };
     }),
   ) satisfies Seen<unknown>;
 }
@@ -230,7 +233,7 @@ function countsIn(
   if (!script) return [];
   const own = Effect.map(
     savedOf(tx, start, program),
-    Option.map((state) => (state?.counts ?? []).map((count) => ({ ...count, path }))),
+    Option.map((saved) => (saved?.state.counts ?? []).map((count) => ({ ...count, path }))),
   );
   const nested = script.children.flatMap((_, slot) => {
     const name = childName(start.id, slot);
@@ -309,8 +312,8 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge) {
     reads.push(
       Effect.map(
         savedOf(tx, original, program),
-        Option.map((state) =>
-          (state?.counts ?? []).flatMap(({ line, remaining }) => {
+        Option.map((saved) =>
+          (saved?.state.counts ?? []).flatMap(({ line, remaining }) => {
             const at = group.findIndex((item) => item.number === line);
             return at < 0 ? [] : [{ path: [], line: at, remaining }];
           }),

@@ -1,6 +1,6 @@
 import type { Sender } from "@kalfa/identity";
 import { STREAM as members } from "@kalfa/identity/ledger";
-import { EntryId, type Failure, type Refusal } from "@kalfa/ledger";
+import { EntryId, type Failure, type Refusal, type Transaction } from "@kalfa/ledger";
 import { STREAM as grants } from "@kalfa/permissions/ledger";
 import { Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -21,9 +21,9 @@ import {
 } from "./Connections.ts";
 import type { Edge } from "./ConnectionWords.ts";
 import { registration } from "./Pause.ts";
-import { Current, type Occurrence, pick, Saved, ScriptAction } from "./ScriptDecision.ts";
+import { Current, local, type Occurrence, pick, Saved, ScriptAction } from "./ScriptDecision.ts";
 import type { ScriptHost } from "./ScriptRunner.ts";
-import { stamp } from "./Send.ts";
+import { current, stamp } from "./Send.ts";
 import { stream as tree } from "./TreeLedger.ts";
 
 type Id = typeof Process.Id.Type;
@@ -39,7 +39,9 @@ const empty: Saved = {
 interface Found {
   /** The streams this answer rests on. While none of them grows, "nothing" stays true. */
   readonly streams: readonly string[];
-  /** Why to look again even when no stream grows: something could not be read now, or a send is still owed. */
+  /** There is work for a look. This names it: the same work at the same saved state, whoever asks. */
+  readonly id?: Program.DeliveryId;
+  /** Why to look again even when no stream grows: something could not be read now, or a send waits for its step to be back. */
   readonly blocked?: string;
   readonly state: Saved;
   readonly live: readonly Live[];
@@ -55,6 +57,20 @@ const before = (
   b: Pick<Occurrence, "position" | "index">,
 ) => a.position < b.position || (a.position === b.position && a.index < b.index);
 
+/** Whether an owed send can be settled now: its step takes it, or is gone and the send is refused. A step between two lives keeps it waiting. */
+function settles(
+  tx: Transaction,
+  { executable }: Room,
+  { to, local: key }: Saved["actions"][number],
+) {
+  const there = current(tx, to);
+  if (!there) return local("owed-gone", key);
+  const { fate, started } = there.life;
+  // Each life of the step is news of its own: the one before may have broken off again before the room could look.
+  return fate._tag === "down" || !executable(there.holder)
+    ? undefined
+    : local("owed-" + started!.pid, key);
+}
 /**
  * The oldest event a live connection of this room has not taken, and what the room still owes: a review that waits for earlier results, and
  * sends whose recipient was not there. It only reads the Ledger. Events from `until` on wait for a later look: a line the flow has not
@@ -102,7 +118,7 @@ export const oldest = Effect.fnUntraced(function* (
   const read = yield* seen.state;
   if (Option.isNone(read))
     return { blocked: "unverified " + flow.id, streams, state: empty, live, ends };
-  const state: Saved = read.value ?? empty;
+  const { state, turn } = read.value ?? { state: empty, turn: Program.DeliveryId.make(flow.id) };
   const [request] = state.reviews;
   const asked = request && (yield* seen.steps(request.step));
   let blocked = asked && Option.isNone(asked) ? "request " + flow.id : undefined;
@@ -120,9 +136,18 @@ export const oldest = Effect.fnUntraced(function* (
   const early = asked && Option.isSome(asked) && next && next.position >= asked.value;
   const event = early ? undefined : next;
   const review = !event && !blocked && request ? request.action : undefined;
-  const [owed] = state.actions;
-  blocked ??= owed && "owed " + owed.to.id;
+  const owed = yield* room.ledger.transaction((tx) =>
+    state.actions.map((action) => ({ to: action.to.id, ready: settles(tx, room, action) })),
+  );
+  const waits = owed.find(({ ready }) => !ready);
+  blocked ??= waits && "owed " + waits.to;
+  const id = event
+    ? local(`news-${event.source}-${event.revision}-${event.index}`, turn)
+    : review
+      ? local("review", turn)
+      : owed.find(({ ready }) => ready)?.ready;
   return {
+    ...(id && { id }),
     ...(blocked && { blocked }),
     streams,
     state,
