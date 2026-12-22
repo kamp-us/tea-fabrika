@@ -24,6 +24,7 @@ import { requests, picture } from "./Follow.test-support.ts";
 import { projectHost } from "./Gateway.ts";
 import * as HostSettings from "./HostSettings.ts";
 import { SendDoor, type SendFailed } from "./index.ts";
+import { setup as setupJobs } from "./JobRows.test-support.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { terminal } from "./node.ts";
@@ -35,6 +36,7 @@ import { missingReply } from "./Requests.test-support.ts";
 import { decisions } from "./RoomFlow.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
+import { send as sinkRoute } from "./ScriptOrder.test-support.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
 import { inTerminal, type Update } from "./Terminal.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -1874,4 +1876,122 @@ for (const held of ["page", "membership", "preparePost", "post"] as const)
       }).pipe(Effect.scoped),
     // Each run walks a whole joined session, and the draw only changes its words.
     { arbitrary: { runs: 2 } },
+  );
+
+it.effect.prop(
+  "F8 job rows print among posts in order and once, with the draft kept, and again after a reopen",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupJobs(draw, [sinkRoute]);
+      const reader = yield* f.reader();
+      const author = yield* f.install([f.host]);
+      const post = (text: string) => author.run(author.p.fabsh({}).exec("/public", "#" + text));
+      const { shell } = reader;
+      yield* post("before");
+      yield* f.save(f.to);
+      yield* f.publish(0, "one", "a");
+      yield* post("middle");
+      const first = yield* screen(reader, shell);
+      yield* first.see("left: passed");
+      yield* first.see("middle");
+      yield* first.latest;
+      const opening = [...first.log];
+      yield* joinRoom(first);
+      // The look-back screen draws the same rows again. Only the log is read here.
+      first.log.length = 0;
+      const draft = "# draft" + draw.word;
+      yield* first.send(type(draft));
+      yield* first.see(draft);
+      yield* post("after");
+      yield* f.publish(1, "two", "b");
+      yield* post("end");
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* first.see("end")).toContain(draft);
+      yield* TestClock.adjust("11 seconds");
+      yield* first.latest;
+      yield* first.send(key("c", undefined, true));
+      yield* first.end;
+      yield* Fiber.join(first.fiber);
+      // Missed while the prompt is closed.
+      yield* f.publish(1, "three", "c");
+      const again = yield* screen(reader, shell);
+      yield* again.see("end");
+      yield* again.end;
+      yield* Fiber.join(again.fiber);
+      const words = ["before", "middle", "after", "end", "left: running", "left: passed"];
+      words.push("right: running", "right: passed", "sink: running");
+      const shown = (log: readonly string[]) =>
+        log.flatMap((line) => words.filter((word) => line.includes(word)));
+      const { rows } = yield* reader.all();
+      const posts = (yield* history(f.ledger))
+        .filter((row) => row.type === "posted")
+        .map((row, i) => ({ position: row.position, text: words[i]! }));
+      const saved = [...rows, ...posts]
+        .toSorted((a, b) => a.position - b.position)
+        .map((row) => row.text);
+      expect(shown(again.log)).toEqual(saved);
+      expect(shown([...opening, ...first.log])).toEqual(saved.slice(0, -1));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const leaves of [false, true])
+  it.effect.prop(
+    leaves
+      ? "F8 another person's job row held behind a choice is dropped by a leave"
+      : "F8 another person's job row held behind a choice prints after it, once",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setupJobs(draw, [sinkRoute]);
+        yield* f.save(f.to, [f.host]);
+        const reader = yield* f.reader();
+        const prompt = yield* reader.run(reader.shell.prompt("/public"));
+        const view = yield* reader.run(prompt.display);
+        let active = false;
+        const question = {
+          offer: "offer" + draw.id,
+          reference: "reference" + draw.word,
+          requester: "me",
+          agent: "scout",
+          path: "~/bin/land.fab",
+          revision: "v1",
+          session: "pending",
+          text: "private-body",
+        };
+        const display = Effect.succeed({
+          ...view,
+          questions: {
+            read: Effect.sync(() => (active ? [question] : [])),
+            answer: () => Effect.die("unexpected answer"),
+          },
+        });
+        const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+        yield* tab.resize(100, 24);
+        yield* joinRoom(tab);
+        yield* tab.send(type("draft"));
+        yield* tab.see("> draft");
+        active = true;
+        yield* tab.wake();
+        yield* tab.see("<tab>");
+        yield* tab.send(key("c", undefined, true), key("tab"));
+        yield* tab.see("private-body");
+        yield* f.publish(0, "one", "a");
+        yield* tab.wake();
+        yield* tab.latest;
+        const row = "left: passed";
+        expect(tab.log.join("")).not.toContain(row);
+        if (leaves) yield* reader.leave;
+        active = false;
+        yield* tab.wake();
+        yield* tab.see("> ");
+        yield* TestClock.adjust("11 seconds");
+        if (!leaves) yield* tab.see(row);
+        yield* tab.latest;
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+        expect(tab.log.filter((line) => line.includes(row))).toHaveLength(leaves ? 0 : 1);
+      }).pipe(Effect.scoped),
+    depth,
   );
