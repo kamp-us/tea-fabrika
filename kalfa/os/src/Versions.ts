@@ -216,7 +216,8 @@ export function installation(
           return yield* readable(start);
         }
         if (version === undefined) {
-          if (!resolve(start)) return yield* Effect.die("missing unversioned program");
+          // There is no version to name as missing, but its program may come back all the same.
+          if (!resolve(start)) blocked.add(id);
           return yield* readable(start);
         }
         const root = Selection.make({
