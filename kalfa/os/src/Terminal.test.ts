@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
-import { Revision } from "@kalfa/ledger";
+import { Position, Revision } from "@kalfa/ledger";
 import {
   type Cause,
   Deferred,
@@ -2070,6 +2070,50 @@ it.effect.prop(
       expect(tab.log.at(-1)).toContain("after");
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F2 a job's question and its result keep their signs on the screen",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupJobs(draw, [sinkRoute]);
+      const reader = yield* f.reader();
+      const prompt = yield* reader.run(reader.shell.prompt("/public"));
+      const view = yield* reader.run(prompt.display);
+      const base = { source: f.to.id, at: 0, job: { id: f.to.id, name: "t7", starter: "ada" } };
+      const rows = [
+        { ...base, text: "plain" },
+        { ...base, text: "Proceed?", question: true },
+        { ...base, text: "broke", result: "failed" },
+      ] as const;
+      const after = { through: Position.make(1), jobs: [] };
+      const display = Effect.succeed({
+        ...view,
+        followJobs: () =>
+          Effect.succeed({
+            rows: rows.map((row, i) => ({
+              ...row,
+              occurrence: "row" + i,
+              position: Position.make(i + 1),
+            })),
+            after,
+            more: false,
+          }),
+      });
+      const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+      yield* tab.see("broke");
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+      const lines = rows.map(({ text }) => tab.log.find((line) => line.includes(text))!.trim());
+      // A result says its word too, for a reader without color.
+      expect(lines.map((line) => line.split("t7")[1]!.trim().split(/ +/u))).toEqual([
+        ["·", "plain"],
+        ["?", "Proceed?"],
+        ["!", "failed", "broke"],
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );

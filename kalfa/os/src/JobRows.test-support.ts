@@ -1,7 +1,7 @@
-import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, StorageFailed, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Result, Schema } from "effect";
+import { Context, Effect, Redacted, Result, Schema } from "effect";
 
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -102,9 +102,11 @@ export const setup = Effect.fnUntraced(function* (
       readonly alter?: (tx: Transaction) => Transaction;
       /** Runs after each transaction, with the streams read so far. */
       readonly between?: Between;
+      /** Says which transactions the store loses. */
+      readonly lose?: () => boolean;
     } = {},
   ) {
-    const { alter = (tx) => tx, between } = options;
+    const { alter = (tx) => tx, between, lose } = options;
     const host = yield* f.install(senders);
     const selected = installation(f.plan.programs, f.plan.versions);
     const seen = new Set<string>();
@@ -121,9 +123,11 @@ export const setup = Effect.fnUntraced(function* (
     const ledger = Ledger.of({
       ...base,
       transaction: (step) =>
-        base
-          .transaction(step)
-          .pipe(Effect.tap(() => (between ? Effect.orDie(between(seen)) : Effect.void))),
+        Effect.suspend(() =>
+          lose?.()
+            ? Effect.fail(new StorageFailed({ cause: Redacted.make("offline") }))
+            : base.transaction(step),
+        ).pipe(Effect.tap(() => (between ? Effect.orDie(between(seen)) : Effect.void))),
     });
     const raw = Context.make(Ledger, f.ledger);
     const rooms = {

@@ -11,7 +11,7 @@ import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
 import { type Rooms, shared } from "./RoomFlow.ts";
 import type { JobQuery } from "./RoutingLedger.ts";
 import { review, send, stream } from "./ScriptOrder.test-support.ts";
-import { id, read } from "./Send.test-support.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -53,13 +53,13 @@ const never =
     },
   });
 const spoiled =
-  (name: string) =>
+  (name: string, damage: Partial<Entry> = { body: "spoiled" }) =>
   (tx: Transaction): Transaction => ({
     ...tx,
     read: (stream, after, options) => {
       const page = tx.read(stream, after, options);
       return stream === name
-        ? { ...page, entries: page.entries.map((row) => ({ ...row, body: "spoiled" })) }
+        ? { ...page, entries: page.entries.map((row) => ({ ...row, ...damage })) }
         : page;
     },
   });
@@ -256,6 +256,141 @@ it.effect.prop(
       left = 1;
       expect((yield* guest.ask({ history: true, ...(after ? { after } : {}) })).rows).toEqual([]);
       expect(left).toBeLessThan(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F3 a reader who lost a job learns nothing of a hole in it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.save(f.to);
+      yield* f.publish(0, "one", "a");
+      const guest = yield* f.reader();
+      const { follow } = guest;
+      const { after } = yield* guest.all();
+      const query = { follow, history: true, after: after! } as const;
+      const holed = yield* f.reader([f.guest], {
+        alter: without("processes/" + f.to.name, (row) => row.revision === 2),
+      });
+      // In half the draws the hole was already told while the reader had access.
+      if (draw.order)
+        expect((yield* holed.ask(query)).rows.map((row) => row.text)).toEqual([missing]);
+      const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
+      yield* f.change({ _tag: "restricted", room });
+      expect(yield* holed.ask(query)).toMatchObject({
+        rows: [],
+        after: { jobs: [] },
+        more: false,
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F3 work that says nothing to a reader changes nothing in the reply",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const more = yield* Effect.forEach(
+        Array.from({ length: 7 }, (_, i) => "h" + i),
+        f.launch,
+      );
+      const jobs = [f, ...more];
+      for (const job of jobs) yield* f.save(job.to);
+      const work = Effect.fnUntraced(function* (key: string) {
+        for (const job of jobs) {
+          const name = key + job.to.name;
+          // Only the script saves this step. A route to a step that is hidden looks the same.
+          yield* job.submit(name);
+          yield* job.ready(name);
+        }
+      });
+      yield* work("one");
+      yield* settle;
+      const guest = yield* f.reader();
+      const { after } = yield* guest.all();
+      const query = { history: true, after: after! } as const;
+      const quiet = yield* guest.ask(query);
+      expect(quiet).toEqual({ rows: [], after, more: false });
+      yield* work("two");
+      expect(yield* guest.ask(query)).toEqual(quiet);
+      // What a step they may read says next still arrives, once.
+      yield* f.publish(0, "told", "a");
+      expect((yield* guest.all(query)).rows.map((row) => row.text)).toEqual([
+        "left: running",
+        "left: passed",
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F4 a store that fails at any point costs no job its rows",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      const two = yield* f.launch("two");
+      for (const job of [f, two]) {
+        yield* f.save(job.to);
+        yield* job.publish(0, "say" + job.to.name, "a");
+      }
+      const whole = (yield* (yield* f.reader()).all()).rows;
+      expect(whole).toHaveLength(4);
+      let left = -1;
+      let used = 0;
+      const guest = yield* f.reader([f.guest], { lose: () => (used++, left-- === 0) });
+      used = 0;
+      yield* guest.ask({ follow: delivery("count"), history: true });
+      const calls = used;
+      for (let at = 0; at < calls; at++) {
+        const rows: unknown[] = [];
+        let after: JobQuery["after"];
+        left = at;
+        for (let i = 0; i < 3; i++) {
+          const query = { follow: delivery("f" + at), history: true, ...(after ? { after } : {}) };
+          const reply = yield* Effect.option(guest.ask({ ...query, history: true }));
+          left = -1;
+          if (Option.isNone(reply)) continue;
+          rows.push(...reply.value.rows);
+          after = reply.value.after;
+        }
+        expect(rows, "lost call " + at).toEqual(whole);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F9 opening a job reads each step's history once to look and once to release",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.save(f.to);
+      yield* f.publish(0, "one", "a");
+      const reads = new Map<string, number>();
+      const guest = yield* f.reader([f.guest], {
+        alter: (tx) => ({
+          ...tx,
+          read: (name, after, options) => {
+            if (name.startsWith("journal/") && (after as number) === 0)
+              reads.set(name, (reads.get(name) ?? 0) + 1);
+            return tx.read(name, after, options);
+          },
+        }),
+      });
+      const { after } = yield* guest.ask();
+      expect(reads.get(stream(f.to))).toBe(2);
+      expect(new Set(reads.values())).toEqual(new Set([2]));
+      reads.clear();
+      // A job with nothing new is looked at once.
+      yield* guest.ask({ after });
+      expect(new Set(reads.values())).toEqual(new Set([1]));
     }).pipe(Effect.scoped),
   depth,
 );
@@ -485,8 +620,9 @@ it.effect.prop(
       for (const job of jobs) yield* f.save(job.to);
       const guest = yield* f.reader();
       let { after } = yield* guest.all();
-      // The last one would wait for all the others each time.
-      const quiet = jobs.at(-1)!;
+      // The one asked last would wait for all the others each time.
+      const last = after!.jobs.at(-1)!.target;
+      const quiet = jobs.find((job) => job.to.id === last)!;
       yield* quiet.publish(1, "once", "once");
       const rows: string[] = [];
       for (let turn = 0; turn < 2; turn++) {
@@ -506,41 +642,51 @@ it.effect.prop(
 const lost =
   "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
 
+/** A room whose flow started real jobs, read by hosts that hold different versions. */
+const world = Effect.fnUntraced(function* (draw: Parameters<typeof jobs>[0], names: string[]) {
+  const f = yield* jobs(draw, Effect.void, shared, "vault");
+  yield* f.grant("vault", "reader");
+  const memory = yield* f.memory(undefined, undefined, [f.host]);
+  const owner = yield* memory.connect([f.host]);
+  const prompt = yield* owner.prompt();
+  yield* prompt.line("from /public/vault use ci");
+  const tos = [];
+  for (const [i, name] of names.entries()) {
+    expect((yield* prompt.line(f.line(draw.id + i, name)))._tag).toBe("accepted");
+    yield* decisions(f.ledger, i + 1);
+    tos.push((yield* memory.rooms.local(f.room, name))!.to);
+    expect((yield* owner.exec("@" + name + " check --commit publish"))._tag).toBe("accepted");
+    yield* f.received(i + 1);
+  }
+  const reader = yield* memory.connect([f.guest]);
+  const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.guest]);
+  const origin = { _tag: "project", project: f.project, root: f.root } as const;
+  const posts = (rooms: Rooms = memory.rooms, ledger = runner) =>
+    projectPosts(ledger, f.computer, origin, [f.guest], memoryContent(), {}, rooms).client;
+  const pin = yield* reader.run(posts().open(f.path));
+  const ask = (rooms: Rooms | undefined, after?: JobQuery["after"], ledger = runner) =>
+    reader.run(
+      posts(rooms, ledger).followJobs({
+        read: pin,
+        follow: delivery("rows"),
+        history: true,
+        ...(after ? { after } : {}),
+      }),
+    );
+  const told = (reply: Effect.Success<ReturnType<typeof ask>>) =>
+    reply.rows.map(({ text, result, job }) => ({ text, result, name: job.name }));
+  return { ...f, memory, owner, tos, runner, ask, told, hosts: builds(f, memory, tos[0]!.id) };
+});
+
 it.effect.prop(
   "F7 a job whose version is gone says so to a reader who may open it, and goes on when it is back",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* jobs(draw, Effect.void, shared, "vault");
-      yield* f.grant("vault", "reader");
-      const memory = yield* f.memory(undefined, undefined, [f.host]);
-      const owner = yield* memory.connect([f.host]);
-      const prompt = yield* owner.prompt();
-      yield* prompt.line("from /public/vault use ci");
-      expect((yield* prompt.line(f.first))._tag).toBe("accepted");
-      yield* decisions(f.ledger, 1);
-      const { to } = (yield* memory.rooms.local(f.room, "after"))!;
-      expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
-      yield* f.received(1);
-      const reader = yield* memory.connect([f.guest]);
-      const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.guest]);
-      const hosts = builds(f, memory, to.id);
-      const origin = { _tag: "project", project: f.project, root: f.root } as const;
-      const posts = (rooms: Rooms = memory.rooms) =>
-        projectPosts(runner, f.computer, origin, [f.guest], memoryContent(), {}, rooms).client;
-      const pin = yield* reader.run(posts().open(f.path));
-      const follow = delivery("rows");
-      const ask = (build: string, after?: JobQuery["after"]) =>
-        reader.run(
-          posts(hosts[build]).followJobs({
-            read: pin,
-            follow,
-            history: true,
-            ...(after ? { after } : {}),
-          }),
-        );
-      const told = (reply: Effect.Success<ReturnType<typeof ask>>) =>
-        reply.rows.map(({ text, result, job }) => ({ text, result, name: job.name }));
+      const f = yield* world(draw, ["after"]);
+      const { memory, owner, told } = f;
+      const to = f.tos[0]!;
+      const ask = (build: string, after?: JobQuery["after"]) => f.ask(f.hosts[build], after);
       const first = yield* ask("installed");
       // The program's own words and result stand in place of the event's name.
       expect(told(first)).toEqual([
@@ -565,6 +711,59 @@ it.effect.prop(
           after: { jobs: [] },
           more: false,
         });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F7 a job that cannot be read yet is told whole later, and holds back no other",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after", "next"]);
+      const words = (name: string) => [
+        { text: "running", name },
+        { text: "job-words", result: "failed", name },
+      ];
+      // The version is there, and the runner still holds the job back.
+      const { executable } = f.memory.rooms;
+      const held: Rooms = {
+        ...f.memory.rooms,
+        executable: (start, options) =>
+          !options?.waiting && start.id === f.tos[0]!.id ? undefined : executable(start),
+      };
+      const waits = yield* f.ask(held);
+      expect(f.told(waits)).toEqual(words("next"));
+      expect(f.told(yield* f.ask(f.hosts.installed, waits.after))).toEqual(words("after"));
+      // A missing version and a damaged inbox at once. Only that job says nothing.
+      const inbox = "inbox/" + f.tos[0]!.name;
+      for (const damage of [{ body: "spoiled" }, { metadata: {} }]) {
+        const broken = wrap(f.runner, spoiled(inbox, damage));
+        const damaged = yield* f.ask(f.hosts.missing, undefined, broken);
+        expect(f.told(damaged)).toEqual([{ text: lost, name: "next" }]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F2 a program's own words keep their sign, an answer names who gave it, and an echo is not said twice",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after"]);
+      const { after } = yield* f.ask(undefined);
+      for (const [i, word] of ["note", "ask", "echo", "answer"].entries()) {
+        expect((yield* f.owner.exec("@after check --commit " + word))._tag).toBe("accepted");
+        yield* f.received(i + 2);
+      }
+      const last = f.host.actsFor + ": Yes";
+      const reply = yield* f.ask(undefined, after);
+      expect(reply.rows.map(({ text, question }) => ({ text, question }))).toEqual([
+        { text: "noted" },
+        { text: "Proceed?", question: true },
+        { text: last },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
