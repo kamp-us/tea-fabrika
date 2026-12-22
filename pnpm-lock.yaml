@@ -471,12 +471,6 @@ importers:
       '@kalfa/fabsh':
         specifier: workspace:*
         version: link:../../kalfa/fabsh
-      '@kalfa/identity':
-        specifier: workspace:*
-        version: link:../../kalfa/identity
-      '@kalfa/ledger':
-        specifier: workspace:*
-        version: link:../../kalfa/ledger
       '@kalfa/os':
         specifier: workspace:*
         version: link:../../kalfa/os

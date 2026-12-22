@@ -20,8 +20,6 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@kalfa/fabsh": "workspace:*",
-    "@kalfa/identity": "workspace:*",
-    "@kalfa/ledger": "workspace:*",
     "@kalfa/os": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",

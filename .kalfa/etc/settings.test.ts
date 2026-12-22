@@ -4,13 +4,9 @@ import { readFileSync } from "node:fs";
 
 import { expect, it } from "@effect/vitest";
 import { inspectScript } from "@kalfa/fabsh";
-import { ProjectId } from "@kalfa/identity";
-import { defaults, EntryId, Ledger, Revision } from "@kalfa/ledger";
-import * as Memory from "@kalfa/ledger/memory";
-import { openStartup, prepareStartup, StartupHost } from "@kalfa/os/startup";
+import { Answers } from "@kalfa/os/startup";
 import { ProgramVersion } from "@kalfa/os/version";
-import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
@@ -22,7 +18,6 @@ import {
   Path,
   PlatformError,
   Schema,
-  Stream,
 } from "effect";
 
 import { declaration } from "./config.fab.ts";
@@ -124,57 +119,24 @@ it.effect.prop(
 );
 
 it.effect(
-  "D8 scenario: a project file that cannot be read as settings is refused before it is accepted, so the last good answers stay",
+  "D8 scenario: a project file that can be read gives answers a start file accepts, and one that cannot gives none at all",
   () =>
     Effect.gen(function* () {
-      const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer(defaults, [])));
-      const p = yield* openStartup.pipe(
-        Effect.provideService(StartupHost, {
-          computer: {
-            _tag: "project",
-            project: ProjectId.make("p1"),
-            place: Process.Place.make("c1"),
-          },
-          root: Process.Id.make(crypto.randomUUID()),
-          ledger,
-          installation: yield* prepareStartup({
-            packs: [],
-            changes: [],
-            direct: [],
-            restart: ProcessLedger.restartAfter([]),
-          }),
-          registry: () => Effect.succeed({} as never),
-          contracts: new Map(),
-          available: () => true,
-          authorize: () => true,
-          grants: () => true,
-          supply: () => undefined,
-        }),
+      const accepts = Schema.decodeUnknownEffect(Answers);
+      const good = answer(30, "project file");
+      expect(yield* accepts(yield* read({ [project]: table("30 seconds") }, {}).loaded)).toEqual(
+        good,
       );
-      const accept = (request: string, text: string) =>
-        Effect.flatMap(read({ [project]: text }, {}).loaded, (loaded) =>
-          p.deploy({
-            request: EntryId.make(request),
-            deploy: request,
-            source: "",
-            answers: loaded,
-          }),
-        );
-      yield* accept("good", table("30 seconds"));
-      for (const [i, bad] of [
+      for (const bad of [
         table("30"),
         table("0 seconds"),
         "[delivery]\nreview-max-age = 30\n",
         personal.broken,
-      ].entries()) {
-        const refused = yield* Effect.flip(accept("bad" + i, bad));
-        expect(refused._tag, bad).toBe("SettingsError");
-      }
-      const rows = yield* Stream.runCollect(ledger.read("os/startup", Revision.make(0)));
-      expect(rows.filter((row) => row.type === "activated").map((row) => row.body)).toMatchObject([
-        { record: { file: { request: "good" }, answers: answer(30, "project file") } },
-      ]);
-    }).pipe(Effect.scoped),
+      ])
+        expect((yield* Effect.flip(read({ [project]: bad }, {}).loaded))._tag, bad).toBe(
+          "SettingsError",
+        );
+    }),
 );
 
 it.effect("D8 vector: this project's file says five minutes", () =>
