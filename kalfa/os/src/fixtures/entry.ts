@@ -8,7 +8,7 @@ import { Setting, SettingGroup } from "@kalfa/config";
 import { packs, type ProjectPlace, type ProjectPrograms, runCommand, settingsRefused } from "@kalfa/os/command";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { work, Work } from "./sample/worker.fab.ts";
+import * as worker from "./sample/worker.fab.ts";
 
 const group = SettingGroup.make(
   "kalfa",
@@ -29,8 +29,8 @@ const programs: ProjectPrograms<ProjectPlace> = {
       ),
       Effect.mapError(settingsRefused),
       Effect.map(({ jobs }) =>
-        Context.make(Work, {
-          contract: work,
+        Context.make(worker.Work, {
+          contract: worker.work,
           call: (what) =>
             Effect.sync(() =>
               appendFileSync(

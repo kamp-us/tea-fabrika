@@ -50,8 +50,7 @@ export const placesOf = (shift: number, more: readonly (typeof Kind.Type)[]) => 
   };
 };
 export const nameOf = Process.Name.make;
-export const packed = "/packs/sample/";
-export const leafName = nameOf("leaf-child");
+const packed = "/packs/sample/";
 const Work = Schema.Struct({ n: Schema.Int });
 
 /** What a program does without being asked. */
@@ -93,7 +92,7 @@ type Need = (typeof needs)[number];
 
 type Id = typeof Process.Id.Type;
 /** What the programs did, across every open. */
-export interface Seen {
+interface Seen {
   readonly inits: string[];
   /** Each use of a need: who answered it, the role, the process that asked and its number. */
   readonly calls: Array<{ by: string; role: string; process: Id | undefined; n: number }>;
@@ -106,12 +105,7 @@ const outcome = (exit: Exit.Exit<unknown, unknown>) =>
 const common = { args: {}, events: {}, startup: { actions: [] }, needs: [] };
 
 /** The files of one pack. Only the first of `names` has the drawn needs and acts on its own. */
-export const files = (
-  seen: Seen,
-  names: readonly string[],
-  mine: readonly Need[] = [],
-  own?: Own,
-) => {
+const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [], own?: Own) => {
   const installed: { leaf?: Program.Any } = {};
   const act = Effect.gen(function* () {
     if (!own) return;
