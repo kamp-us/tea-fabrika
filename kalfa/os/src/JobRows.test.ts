@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -12,7 +13,7 @@ import { type Rooms, shared, stepDecision } from "./RoomFlow.ts";
 import { type JobQuery, JobReply } from "./RoutingLedger.ts";
 import { review, send, stream } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
-import { digest } from "./Send.ts";
+import { digest, keyOf } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -973,21 +974,29 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* world(draw, ["after"]);
       expect((yield* f.ask(undefined)).after.jobs).toHaveLength(1);
-      // Its program's folder can still be read, but its own records name a path that led nowhere.
+      // Its program's folder can still be read, but its start names a line from before that folder was there.
       const own = "processes/" + f.tos[0]!.name;
       const object = Schema.decodeUnknownSync(Schema.JsonObject);
+      const start = (yield* read(f.ledger, own)).find((row) => row.type === "starting")!;
+      const initiator = object(start.metadata.initiator);
+      const flow = object(initiator.flow);
+      const earlier = { ...object(flow.send), local: "earlier" };
+      const key = keyOf(Schema.decodeUnknownSync(ProcessLedger.Addressed.fields.send)(earlier));
+      const line = { ...start, stream: "os/sends", id: key, position: Position.make(1) };
+      const metadata = {
+        ...start.metadata,
+        initiator: { ...initiator, flow: { ...flow, send: earlier } },
+      };
+      const carry = (row: Entry) => (row.id === start.id ? { ...row, metadata } : row);
       const elsewhere = wrap(f.runner, (tx) => ({
         ...tx,
+        get: (stream, id) =>
+          stream === "os/sends" && id === key
+            ? Option.some(line)
+            : Option.map(tx.get(stream, id), carry),
         read: (stream, after, options) => {
           const page = tx.read(stream, after, options);
-          if (stream !== own) return page;
-          const entries = page.entries.map((row) => {
-            const body = object(row.body);
-            return "program" in body
-              ? { ...row, body: { ...body, program: "/public/nowhere/ci" } }
-              : row;
-          });
-          return { ...page, entries };
+          return { ...page, entries: page.entries.map(carry) };
         },
       }));
       for (const build of ["installed", "missing"]) {
