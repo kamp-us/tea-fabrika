@@ -62,7 +62,7 @@ const refusal = (declaration: unknown) => {
 };
 
 it.prop(
-  "P1 provides is checked, frozen and described, and absent gives none",
+  "P1 provides is checked, frozen and described, and absent leaves none behind",
   { draw: Arbitrary.schema(Draw) },
   ({ draw }) => {
     const offers = draw.operations.map(offer);
@@ -78,7 +78,7 @@ it.prop(
       })),
     );
     expect(Object.isFrozen(declaration.provides)).toBe(true);
-    for (const [i, kept] of declaration.provides.entries()) {
+    for (const [i, kept] of declaration.provides!.entries()) {
       expect(Object.isFrozen(kept)).toBe(true);
       expect(kept.input).toBe(offers[i]!.input);
       expect(kept.answer).toBe(offers[i]!.answer);
@@ -86,15 +86,15 @@ it.prop(
     }
 
     const absent = Program.make(draw.name, blank);
-    expect(Result.getOrThrow(Program.inspect(absent)).provides).toEqual([]);
-    expect((absent as unknown as { provides: unknown }).provides).toEqual([]);
+    expect(Object.hasOwn(Result.getOrThrow(Program.inspect(absent)), "provides")).toBe(false);
+    expect(Object.hasOwn(absent, "provides")).toBe(false);
 
     // A need's contract object, with its role, path and age, is an offer as it is.
     const shared = Program.make(draw.name, { ...blank, provides: [watch] });
     expect(Result.getOrThrow(Program.inspect(shared)).provides).toEqual([
       expect.objectContaining({ operation: watch.operation, version: watch.version }),
     ]);
-    expect(Object.keys(shared.provides[0]!).sort()).toEqual([
+    expect(Object.keys(shared.provides![0]!).sort()).toEqual([
       "answer",
       "events",
       "input",
@@ -131,6 +131,11 @@ it("P1 type: a need's contract object is an offer as it is", () => {
   expectTypeOf(read).toExtend<Offer>();
   expectTypeOf(watch).toExtend<Offer>();
   expectTypeOf(Program.make("both", { ...blank, provides: [watch] }).provides).toExtend<
-    ReadonlyArray<Offer>
+    ReadonlyArray<Offer> | undefined
   >();
+  // A declaration or a description written by hand needs no `provides`.
+  const name = "hand";
+  const declaration: Program.Declaration = { name, ...blank };
+  const description: Program.Description = { name, ...blank };
+  expect([declaration.provides, description.provides]).toEqual([undefined, undefined]);
 });

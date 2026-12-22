@@ -1,7 +1,6 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Cause, Context, Duration, Effect, Exit, Fiber, Result, Schema, Stream } from "effect";
+import { Context, Duration, Effect, Exit, Result, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { TestClock } from "effect/testing";
 
 import { read, Reads, success, watch, Watches, WrongKey } from "./Declaration.test-support.ts";
 import { Journal, Program, Tool } from "./index.ts";
@@ -318,103 +317,6 @@ it.effect.prop(
         }
         expect(calls).toEqual([n, n]);
         expect(record.attempts).toEqual(Array(2).fill(at(record.attempts, 0)));
-      }),
-    ),
-  check,
-);
-
-const Away = Schema.TaggedStruct("BindingUnavailable", { role: Schema.String });
-
-// Plant: treat the failure as a hand-off, as any unlisted failure is, and the first half is red.
-it.effect.prop(
-  "D8 property: a hand-off whose provider is away asks again with the same token until the provider answers, can be interrupted and picked up by a later life, and a tool that lists the failure answers with it at once",
-  { ...draw, misses: between(1, 5) },
-  ({ n, value, misses }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const record = book();
-        const heard: Array<unknown> = [];
-        const made = mapped(record, heard);
-        const opened = yield* Journal.use((journal) => journal.open("desk")).pipe(
-          Effect.provide(Journal.layerMemory),
-        );
-        let asked = 0;
-        const service = (times: number) =>
-          Watches.of({
-            contract: watch,
-            call: ({ ticket }) =>
-              Effect.suspend(() => {
-                asked++;
-                return asked <= times
-                  ? Effect.fail(Away.make({ role: "changes" }))
-                  : Effect.succeed({ count: ticket });
-              }),
-          });
-        const life = (times: number, ...values: ReadonlyArray<unknown>) =>
-          Stream.fromIterable(values as ReadonlyArray<{ _tag: "ask"; data: number }>).pipe(
-            made.program(),
-            Stream.runDrain,
-            Effect.provide(on(opened)),
-            Effect.provideService(made.Receiver, service(times)),
-          );
-        const first = yield* Effect.forkChild(life(Infinity, { _tag: "ask", data: n }));
-        for (let i = 0; i < 40 && asked < 3; i++) yield* TestClock.adjust("5 seconds");
-        expect(asked).toBeGreaterThanOrEqual(3);
-        expect(first.pollUnsafe()).toBeUndefined();
-        yield* Fiber.interrupt(first);
-        const stopped = yield* Fiber.await(first);
-        expect(Exit.isFailure(stopped) && Cause.hasInterruptsOnly(stopped.cause)).toBe(true);
-        expect(record.attempts).toEqual([]);
-        asked = 0;
-        const next = yield* Effect.forkChild(life(misses));
-        for (let i = 0; i < 40 && !next.pollUnsafe(); i++) yield* TestClock.adjust("5 seconds");
-        expect(next.pollUnsafe()).toEqual(Exit.void);
-        expect(asked).toBe(misses + 1);
-        expect(record.attempts).toHaveLength(1);
-        const { token, n: sent } = at(record.attempts, 0);
-        expect(sent).toBe(n);
-        const reply = Tool.succeed(Schema.decodeUnknownSync(made.Check.token)(token), value);
-        yield* life(0, { _tag: "checked", data: reply });
-        expect(heard).toEqual([reply]);
-
-        const listed = Tool.deferred("listed", {
-          parameters: Schema.Int,
-          error: Away,
-          execute: (ticket) => Effect.asVoid(Watches.use((w) => w.call({ ticket }))),
-        });
-        const answers: Array<unknown> = [];
-        const declaration = Program.make("listed", {
-          ...base,
-          inputs: {
-            ask: Schema.Int.annotate({ actions: [] }),
-            done: listed.answer.annotate({ actions: [] }),
-          },
-        });
-        const program = success(
-          Program.bind({
-            declaration,
-            implementation: Program.implement(declaration, {
-              inputs: {
-                ask: (ticket) => listed(ticket),
-                done: ({ result }) =>
-                  Effect.sync(() => {
-                    answers.push(result);
-                  }),
-              },
-            }),
-          }),
-        );
-        asked = 0;
-        yield* Stream.make({ _tag: "ask", data: n } as const).pipe(
-          program(),
-          Stream.runDrain,
-          Effect.provide(Journal.layerMemory),
-          Effect.provideService(Watches, service(misses)),
-        );
-        expect(asked).toBe(1);
-        expect(answers).toEqual([
-          { _tag: "failure", error: { _tag: "BindingUnavailable", role: "changes" } },
-        ]);
       }),
     ),
   check,

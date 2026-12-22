@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { AgentId, HumanId } from "@kalfa/identity";
-import { Effect, Option, Queue, Schema } from "effect";
+import { Effect, Option, Queue } from "effect";
 import { TestClock } from "effect/testing";
 
 import { RequestId, TurnId } from "./index.ts";
@@ -405,47 +405,6 @@ it.effect.prop(
       expect(f.replies).toMatchObject([{ reference, outcome: "refused" }]);
       expect(f.clients).toHaveLength(0);
       expect(p.started).toHaveLength(0);
-    }).pipe(Effect.provide(services)),
-  runs,
-);
-
-// Plant: let the control tool call its provider once, without the wait, and the process ends on a defect.
-it.effect.prop(
-  "T9 a turn's hand-off, cancel and consume each wait for an absent provider, reach it once with one delivery, and leave the process running",
-  { ...inputs, away: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 4 })) },
-  ({ away, ...draw }) =>
-    Effect.gen(function* () {
-      const p = peer(draw.n, [...handshake(draw.n), normal]);
-      const f = yield* fixture(draw, p);
-      const live = Option.getOrThrow(yield* f.process.whereis(f.address));
-      f.cut.away = away;
-      /** Give the waits time, and stop when they are over or never will be. */
-      const passed = (ready: () => boolean) =>
-        Effect.gen(function* () {
-          // The hand-off also signs and stores in real time, so each turn of the loop gives that time too.
-          for (let i = 0; i < 400 && !ready(); i++) {
-            yield* TestClock.adjust("5 seconds");
-            yield* settle;
-            yield* Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
-          }
-          return ready();
-        });
-      const reference = yield* f.send();
-      const tags = (tag: string) => f.calls.filter((c) => c._tag === tag);
-      expect(
-        yield* passed(() => f.replies.length === 1 && tags("consume").length === away + 1),
-      ).toBe(true);
-      const turn = TurnId.make("tool-1:" + reference);
-      yield* f.send({ _tag: "cancel", turn });
-      expect(yield* passed(() => tags("cancel").length === away + 1)).toBe(true);
-      yield* settle;
-      for (const tag of ["prompt", "consume", "cancel"]) {
-        const all = tags(tag);
-        expect(all).toHaveLength(away + 1);
-        expect(new Set(all.map((c) => JSON.stringify(c))).size).toBe(1);
-      }
-      expect(f.prompts()).toHaveLength(1);
-      expect(yield* f.process.whereis(f.address)).toEqual(Option.some(live));
     }).pipe(Effect.provide(services)),
   runs,
 );

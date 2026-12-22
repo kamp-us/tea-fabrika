@@ -200,70 +200,107 @@ it.effect.prop(
   times,
 );
 
-// O24. Plant: ask the provider again without asking the guard first.
+/** A guarded job whose leaf waits inside its call: its provider left after the nested runner's check. */
+const inCall = Effect.fnUntraced(function* (
+  draw: Parameters<typeof world>[0],
+  leaf: "call" | "deferred",
+) {
+  let cut: (name: string) => Effect.Effect<void> = () => Effect.void;
+  const f = yield* world(draw, { ...guarded, leaf, beforeDispatch: (name) => cut(name) });
+  const { svc, job, runners } = yield* started(f);
+  const at = leafOf(draw);
+  const target = Script.childName(runners[at === "i1" ? 0 : 1]!.id as typeof Process.Id.Type, 0);
+  cut = (name) => {
+    if (name !== target) return Effect.void;
+    cut = () => Effect.void;
+    return Effect.orDie(f.stop(svc.name));
+  };
+  yield* job.submit({ _tag: inputs[at], data: { n: draw.word } });
+  /** Let the call look again until `ready`, or for `turns` tries' time. */
+  const pass = Effect.fnUntraced(function* (turns: number, ready: () => boolean = () => false) {
+    for (let i = 0; i < turns && !ready(); i++) {
+      yield* pause(10);
+      yield* TestClock.adjust("5 seconds");
+    }
+    yield* pause(50);
+  });
+  yield* pass(100, () => f.looks() >= 2);
+  expect(f.looks()).toBeGreaterThanOrEqual(2);
+  return { f, job, pass };
+});
+
+// O24. Plant: look for the provider again without asking the guard first.
 it.effect.prop(
-  "O24 property: a paused job whose provider is away makes no call until it is resumed, then exactly one that is accepted, from a deferred tool as from retryWhile",
+  "O24 property: a paused job whose provider is away looks for none and makes no call until it is resumed, then exactly one, from a deferred tool as from a plain call",
   draws,
   (draw) =>
     Effect.forEach(
-      [true, false],
-      (deferred) =>
+      ["call", "deferred"] as const,
+      (leaf) =>
         Effect.gen(function* () {
-          let serving = false;
-          let asked = 0;
-          let accepted = 0;
-          const call = Effect.suspend(() => {
-            asked++;
-            if (!serving)
-              return Effect.fail({ _tag: "BindingUnavailable", role: "changes" } as const);
-            accepted++;
-            return Effect.succeed(1);
-          });
-          const later = Tool.deferred("later", {
-            parameters: Schema.Int,
-            success: Schema.Int,
-            execute: () => Effect.asVoid(call),
-          });
-          const worker = Program.make("worker").pipe(
-            Program.inputs(Schema.Union([Schema.Int, later.answer]), (n) =>
-              typeof n !== "number"
-                ? Effect.void
-                : deferred
-                  ? later(n)
-                  : Effect.asVoid(
-                      Program.retryWhile(
-                        () => call,
-                        (n): n is never => n < 0,
-                      ),
-                    ),
-            ),
-          );
-          const f = yield* lab(draw, [worker]);
-          const to = yield* f.start(yield* f.open, Process.Name.make("worker"), worker);
-          yield* f.send(to, "go", draw.word);
-          for (let i = 0; i < 100 && asked < 2; i++) {
-            yield* pause(10);
-            yield* TestClock.adjust("1 second");
-          }
-          expect(asked).toBeGreaterThanOrEqual(2);
-          expect((yield* f.control(to, "pause"))._tag).toBe("accepted");
-          const before = asked;
-          serving = true;
-          for (let i = 0; i < 10; i++) {
-            yield* TestClock.adjust("5 seconds");
-            yield* pause(10);
-          }
-          expect({ deferred, asked }).toEqual({ deferred, asked: before });
-          expect((yield* f.control(to, "resume"))._tag).toBe("accepted");
-          for (let i = 0; i < 200 && !accepted; i++) {
-            yield* pause(10);
-            yield* TestClock.adjust("5 seconds");
-          }
+          const { f, job, pass } = yield* inCall(draw, leaf);
+          yield* f.hold(job.to, "pause");
           yield* pause(100);
-          expect({ asked, accepted }).toEqual({ asked: before + 1, accepted: 1 });
+          const before = f.looks();
+          yield* f.start("svc");
+          yield* pass(10);
+          expect({ leaf, looks: f.looks(), calls: f.calls }).toEqual({
+            leaf,
+            looks: before,
+            calls: [],
+          });
+          yield* f.hold(job.to, "resume");
+          yield* pass(200, () => f.calls.length > 0);
+          yield* pass(5);
+          expect({ looks: f.looks(), calls: f.calls.map((c) => c.n) }).toEqual({
+            looks: before + 1,
+            calls: [draw.word],
+          });
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+  times,
+);
+
+// O35. Plant: go on looking when the guard refuses, and the replacement is called for a sender who may not use the job.
+it.effect.prop(
+  "O35 property: a sender who lost access while a call waited for its provider is refused before the next try, and no call reaches the replacement",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      ["call", "deferred"] as const,
+      (leaf) =>
+        Effect.gen(function* () {
+          const { f, pass } = yield* inCall(draw, leaf);
+          yield* f.revoke;
+          yield* f.start("svc");
+          yield* pass(10);
+          expect(yield* Effect.raceFirst(f.failure, Effect.as(pause(), "no refusal"))).toBe(
+            "HandoffDenied",
+          );
+          expect(f.calls).toEqual([]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  times,
+);
+
+// O36. Plant: run a saved hand-off again without the delivery it belongs to, and the provider's check meets no sender.
+it.effect.prop(
+  "O36 property: a deferred hand-off sent again after a restart reaches its provider for the same sender",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { ...guarded, leaf: "deferred" });
+      const { svc, job } = yield* started(f);
+      yield* job.submit({ _tag: inputs[leafOf(draw)], data: { n: draw.word } });
+      yield* f.called(1);
+      yield* pause(200);
+      yield* f.restart;
+      expect(yield* outcome(f, 2)).toBe("answered");
+      const one = { to: svc.name, id: svc.id, n: draw.word };
+      expect(f.calls).toEqual([one, one]);
+    }).pipe(Effect.scoped),
   times,
 );
 

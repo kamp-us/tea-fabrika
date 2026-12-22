@@ -2,7 +2,7 @@ import type { ScriptFile } from "@kalfa/fabsh";
 import type { PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process, Program, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   Cause,
@@ -15,7 +15,6 @@ import {
   Queue,
   Redacted,
   Result,
-  Schedule,
   Schema,
   Scope,
 } from "effect";
@@ -94,8 +93,8 @@ interface Options {
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name. */
   readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
-  /** When set, a leaf tries its call again this often while it fails with `BindingUnavailable`. */
-  readonly retry?: Duration.Duration;
+  /** How a leaf reaches its provider: with a plain call, the default, or from a deferred tool. */
+  readonly leaf?: "call" | "deferred";
   /**
    * Scripts to install in place of `outer` and `inner`, and the one to launch. `actors` names the program behind each role a
    * script uses itself: the pack's own listener, the project's, an older version of it, or one of the extra programs by its place.
@@ -150,12 +149,23 @@ export const world = Effect.fnUntraced(function* (
   const arrivals = yield* Queue.unbounded<Call>();
   const access = { allowed: true };
   const denied = yield* Queue.unbounded<true>();
-  /** How each failed provider call ended for its leaf: the failure's tag, or `defect`. */
+  /** How each failed provider call ended for its leaf: the tag of its failure or defect. */
   const failures = yield* Queue.unbounded<string>();
   const listener = Program.make("listener", { ...blank, inputs: probe, provides: [watch] });
+  /** One leaf's call to its provider, watched for how it fails. */
+  const ask = (n: number) =>
+    Effect.flatMap(Watch, (w) => w.call(n)).pipe(
+      Effect.tapCause((cause) =>
+        Queue.offer(failures, String((Cause.squash(cause) as { _tag?: unknown })._tag)),
+      ),
+    );
+  const later = Tool.deferred("later", {
+    parameters: Schema.Int,
+    execute: (n) => Effect.asVoid(ask(n)),
+  });
   const push = Program.make("push", {
     ...blank,
-    inputs: go,
+    inputs: { ...go, done: later.answer.annotate({ actions: [] }) },
     needs: [{ service: Watch, contract: watch }] as const,
   });
   const {
@@ -176,30 +186,8 @@ export const world = Effect.fnUntraced(function* (
       declaration: push,
       implementation: Program.implement(push, {
         inputs: {
-          go: ({ n }) =>
-            Effect.asVoid(
-              Effect.flatMap(Watch, (w) => {
-                const call = w
-                  .call(n)
-                  .pipe(
-                    Effect.tapCause((cause) =>
-                      Queue.offer(
-                        failures,
-                        Cause.hasDies(cause)
-                          ? "defect"
-                          : String((Cause.squash(cause) as { _tag?: unknown })._tag),
-                      ),
-                    ),
-                  );
-                const every = options.retry;
-                return every === undefined
-                  ? call
-                  : Effect.retry(call, {
-                      while: (e) => e._tag === "BindingUnavailable",
-                      schedule: Schedule.spaced(every),
-                    });
-              }),
-            ),
+          go: ({ n }) => (options.leaf === "deferred" ? later(n) : Effect.asVoid(ask(n))),
+          done: () => Effect.void,
         },
       }),
     }),
@@ -250,7 +238,7 @@ export const world = Effect.fnUntraced(function* (
   ];
   const extra = options.extra?.programs ?? [];
   const programs = [...plan.programs, servingProgram, idleProgram, ...extra];
-  const versions = new Map([
+  const versions = new Map<Program.Any, string>([
     ...plan.versions,
     [servingProgram, version(7)],
     [idleProgram, version(8)],
@@ -276,11 +264,22 @@ export const world = Effect.fnUntraced(function* (
   );
   const declarations = (program: string, at: string) =>
     known.find(([name, , version]) => name === program && version === at)?.[1];
+  /** How many times a leaf's call looked for its provider. */
+  let looks = 0;
   const services = capabilities(
     {
-      ledger,
-      verify: () =>
-        Effect.as(access.allowed ? Effect.void : Queue.offer(denied, true), access.allowed),
+      ledger: {
+        transaction: (body) =>
+          Effect.suspend(() => {
+            looks++;
+            return ledger.transaction(body);
+          }),
+      },
+      // A call that names no sender is refused, as a real host's check refuses it.
+      verify: (metadata) => {
+        const good = access.allowed && Object.keys(metadata).length > 0;
+        return Effect.as(good ? Effect.void : Queue.offer(denied, true), good);
+      },
       supply: (to, contract) => ({
         contract,
         call: (n) =>
@@ -329,47 +328,49 @@ export const world = Effect.fnUntraced(function* (
     f.root,
   );
   const sources = yield* f.browser([opener.sender]);
-  const open = ProcessLedger.recover({
-    programs,
-    place: computer,
-    versions,
-    sendFrom: p.sendFrom,
-    ...installed.recovery,
-  }).pipe(
-    Effect.provideService(ScriptHost, {
-      ...p.scripts,
-      ledger: flaky,
-      verify: (metadata, at) => {
-        const answer = options.verify?.(metadata, at);
-        return answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer);
-      },
-      dispatch: (issuer, action) =>
-        Effect.andThen(
-          options.beforeDispatch?.(action.to.name) ?? Effect.void,
-          p.scripts.dispatch(issuer, action),
-        ),
-    }),
-    Effect.provideService(BindingWait, options.wait ?? (yield* BindingWait)),
-    Effect.provideService(BindingRecheck, options.recheck ?? Duration.minutes(4)),
-    Effect.provideService(KnownPrograms, declarations),
-    Effect.provideContext(Context.merge(services, options.extra?.services ?? Context.empty())),
-    Effect.provideService(Tree, {
-      ...sources,
-      resume: (saved) =>
-        Effect.suspend(() => {
-          const reason = options.refuses?.();
-          return reason ? Effect.fail(new TreeRefused({ reason })) : sources.resume(saved);
-        }),
-    }),
-    Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
-    Effect.provideService(RemoteLedger, runner),
-  );
+  const length = options.wait ?? (yield* BindingWait);
+  const open = (installs: ReadonlyArray<Program.Any>, at: typeof versions) =>
+    ProcessLedger.recover({
+      programs: installs,
+      place: computer,
+      versions: at,
+      sendFrom: p.sendFrom,
+      ...installed.recovery,
+    }).pipe(
+      Effect.provideService(ScriptHost, {
+        ...p.scripts,
+        ledger: flaky,
+        verify: (metadata, at) => {
+          const answer = options.verify?.(metadata, at);
+          return answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer);
+        },
+        dispatch: (issuer, action) =>
+          Effect.andThen(
+            options.beforeDispatch?.(action.to.name) ?? Effect.void,
+            p.scripts.dispatch(issuer, action),
+          ),
+      }),
+      Effect.provideService(BindingWait, length),
+      Effect.provideService(BindingRecheck, options.recheck ?? Duration.minutes(4)),
+      Effect.provideService(KnownPrograms, declarations),
+      Effect.provideContext(Context.merge(services, options.extra?.services ?? Context.empty())),
+      Effect.provideService(Tree, {
+        ...sources,
+        resume: (saved) =>
+          Effect.suspend(() => {
+            const reason = options.refuses?.();
+            return reason ? Effect.fail(new TreeRefused({ reason })) : sources.resume(saved);
+          }),
+      }),
+      Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+      Effect.provideService(RemoteLedger, runner),
+    );
   let scope = yield* Scope.fork(yield* Effect.scope);
-  let registry = yield* open.pipe(Scope.provide(scope));
+  let registry = yield* open(programs, versions).pipe(Scope.provide(scope));
   const restart = Effect.gen(function* () {
     yield* Scope.close(scope, Exit.void);
     scope = yield* Scope.fork(yield* Effect.scope);
-    registry = yield* open.pipe(Scope.provide(scope));
+    registry = yield* open(programs, versions).pipe(Scope.provide(scope));
   });
   let count = 0;
   /** Start a project process under a name: serving `changes`, not serving it, or an extra program. */
@@ -452,6 +453,30 @@ export const world = Effect.fnUntraced(function* (
     yield* submit(wake);
     return { to, submit, step: (slot: number) => Script.childName(id!, slot) };
   });
+  /** Start the job with these saved args, as an earlier build wrote them, then open the ledger again with this build. */
+  const launchSaved = Effect.fnUntraced(function* (borrowed: Schema.Json) {
+    const spec = Result.getOrThrow(plan.spec(job, room, {}, []));
+    const before = Program.make(plan.registration, { args: Schema.Json }).pipe(
+      Program.inputs(Schema.Json, () => Effect.void),
+    );
+    const earlier = yield* Scope.fork(yield* Effect.scope);
+    yield* Scope.close(scope, Exit.void);
+    const old = yield* open(
+      [before, servingProgram, idleProgram],
+      new Map([...versions, [before, spec.version!]]),
+    ).pipe(Scope.provide(earlier));
+    const args = { ...spec.args, borrowed } as Schema.Json;
+    const child = { name: job, room, program: before, version: spec.version!, args };
+    const { id } = started(yield* old.start(child, { ...installed.call, id: "launch" }));
+    yield* Scope.close(earlier, Exit.void);
+    scope = yield* Scope.fork(yield* Effect.scope);
+    registry = yield* open(programs, versions).pipe(Scope.provide(scope));
+    const to = { name: job, id: id!, room, computer };
+    const submit = (message: Schema.Json) =>
+      f.run((owned ? f.p : p).submit(to, delivery("send-" + sent++), message));
+    yield* submit(wake);
+    return { to, submit };
+  });
   const journal = (to: { readonly name: string; readonly id: string }) =>
     "journal/" + to.name + "#" + to.id;
   const records = (to: { readonly name: string; readonly id: string }) =>
@@ -515,6 +540,7 @@ export const world = Effect.fnUntraced(function* (
     declarations,
     calls,
     called,
+    looks: () => looks,
     access,
     /** Takes how one failed provider call ended for its leaf. */
     failure: Queue.take(failures),
@@ -544,6 +570,7 @@ export const world = Effect.fnUntraced(function* (
     hold,
     restart,
     launch,
+    launchSaved,
     job,
     registry: () => registry,
   };

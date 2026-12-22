@@ -463,15 +463,14 @@ it.effect.prop(
   depth,
 );
 
-// O9. Plant: make a call with no provider now die instead of failing with `BindingUnavailable`, and the leaf sees a defect.
+// O9. Plant: fail or die in the call while there is no provider, instead of waiting there, and the leaf sees it.
 it.effect.prop(
-  "O9 property: a leaf whose provider left after its runner checked sees BindingUnavailable in its call's error channel, keeps failing while only a non-serving process holds the name, and its retry reaches the serving replacement",
+  "O9 property: a leaf whose provider left after its runner checked waits inside its call and sees no failure, makes no call while only a non-serving process holds the name, and reaches the serving replacement once",
   { ...draws, idle: pick(2) },
   ({ idle, ...draw }) =>
     Effect.gen(function* () {
-      const every = Duration.minutes(1);
       let cut: (name: string) => Effect.Effect<void> = () => Effect.void;
-      const f = yield* world(draw, { retry: every, beforeDispatch: (name) => cut(name) });
+      const f = yield* world(draw, { beforeDispatch: (name) => cut(name) });
       const svc = yield* f.start("svc");
       const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
       const leaf = draw.order ? ("i1" as const) : ("i2" as const);
@@ -484,21 +483,46 @@ it.effect.prop(
         return Effect.orDie(f.stop(svc.name));
       };
       yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
-      expect(yield* f.failure).toBe("BindingUnavailable");
-      /** Move the clock a retry at a time until `until` answers. */
+      /** Move the clock until `until` answers, or the leaf's call ends without one. */
       const tick = <A, E, R>(until: Effect.Effect<A, E, R>) =>
         Effect.raceFirst(
-          until,
-          Effect.forever(Effect.andThen(TestClock.adjust(every), Effect.yieldNow)),
+          Effect.raceFirst(until, f.failure),
+          Effect.forever(Effect.andThen(TestClock.adjust("5 seconds"), Effect.yieldNow)),
         );
+      const looked = (more: number) =>
+        Effect.suspend(() => {
+          const past = f.looks() + more;
+          return Effect.as(
+            Effect.repeat(Effect.yieldNow, { until: () => f.looks() >= past }),
+            "waits",
+          );
+        });
+      expect(yield* tick(looked(2))).toBe("waits");
       for (let i = 0; i < idle; i++) {
         const other = yield* f.start("svc", false);
-        expect(yield* tick(f.failure)).toBe("BindingUnavailable");
+        expect(yield* tick(looked(2))).toBe("waits");
         yield* f.stop(other.name);
       }
       expect(f.calls).toEqual([]);
       const serving = yield* f.start("svc");
-      expect((yield* tick(f.called(1)))[0]).toEqual({ to: "svc", id: serving.id, n: 1 });
+      expect(yield* tick(f.called(1))).toEqual([{ to: "svc", id: serving.id, n: 1 }]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// O34. Plant: read a launch's borrowed list only in the shape this build writes, and the job never opens.
+it.effect.prop(
+  "O34 property: a launch saved before roles had their own entries opens again, and its one entry is the process its role chose, named by its role or by its own name",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const svc = yield* f.start(draw.order ? "svc" : "changes");
+      const job = yield* f.launchSaved([draw.order ? { ...svc, role: "changes" } : svc]);
+      yield* job.submit({ _tag: inputs.i1, data: { n: draw.word } });
+      expect(yield* Effect.raceFirst(f.called(1), f.released(f.job))).toEqual([
+        { to: svc.name, id: svc.id, n: draw.word },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );

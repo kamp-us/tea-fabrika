@@ -101,16 +101,7 @@ export const fixture = Effect.fnUntraced(function* (
   } = { rule: permissions, folder, servers };
   const identity = new Map<string, Key>();
   const starts = new Map<string, typeof Process.Id.Type>();
-  const cut = {
-    attached: false,
-    consume: false,
-    lookup: false,
-    admitted: false,
-    reply: false,
-    /** How many times the provider is away for each operation of a delivery before it answers. */
-    away: 0,
-  };
-  const missed = new Map<string, number>();
+  const cut = { attached: false, consume: false, lookup: false, admitted: false, reply: false };
   const outage = new StorageFailed({ cause: Redacted.make("private-" + draw.n) });
   const injected = Ledger.of({
     ...local,
@@ -204,12 +195,6 @@ export const fixture = Effect.fnUntraced(function* (
       call: (input) =>
         Effect.suspend(() => {
           calls.push(input);
-          const key = input._tag + ":" + input.delivery;
-          const misses = missed.get(key) ?? 0;
-          if (misses < cut.away) {
-            missed.set(key, misses + 1);
-            return Effect.fail({ _tag: "BindingUnavailable", role: "agents" } as const);
-          }
           if (input._tag === "consume" && cut.consume) {
             cut.consume = false;
             cut.lookup = true;
