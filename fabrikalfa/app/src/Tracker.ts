@@ -422,18 +422,20 @@ export function tracker() {
     const merge = yield* MergeCheck;
     const expected = { ...delivery(bound, _tag), args, commit };
     // The same for no access and for no such ticket, so it does not tell one from the other.
-    const refusal = reject("Request refused");
+    const refusal = reject(absent);
     return VerifyLanding.of({
       contract: verify,
       call: (input) => {
         if (!Equal.equals(expected, input)) return Effect.succeed(refusal);
-        return run(bound, (tx, { allow }) =>
+        return run(bound, (tx, { allow, seen }) =>
           Result.gen(function* () {
             const { ticket, criterion, opening } = args;
-            const found = (yield* history(tx, bound)).tickets.get(ticket);
-            yield* allow("read", found?.room);
-            const line = found?.brief.criteria.find(({ id }) => id === criterion);
-            if (!line) return refusal;
+            const state = yield* history(tx, bound);
+            yield* allow("read");
+            const found = yield* seen(state, ticket);
+            if (!found) return refusal;
+            const line = found.brief.criteria.find(({ id }) => id === criterion);
+            if (!line) return reject("Ticket or criterion changed");
             return yield* merge({ read: tx.read, head: tx.head }, bound.project, {
               ticket,
               line,
