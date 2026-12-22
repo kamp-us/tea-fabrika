@@ -1,6 +1,8 @@
 import { isName } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
+import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, type Transaction } from "@kalfa/ledger";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Result, Schema } from "effect";
@@ -13,7 +15,7 @@ import { transaction } from "./PostLedger.ts";
 import { Binding, fingerprint } from "./RoutingLedger.ts";
 import { failure, type SendFailed } from "./Send.ts";
 import { Offer, type Operation, type Outcome, Recipient, type Reply } from "./Share.ts";
-import { rows, strict } from "./TreeLedger.ts";
+import { stream as tree, rows, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
 
 const stream = "os/shares";
@@ -269,6 +271,62 @@ export function projectShares(
       }),
     );
   }, Effect.withTracerEnabled(false));
+  // Only proven loss can retire an unclaimed copy. Absence of the
+  // installer or the live handle is insufficient evidence.
+  const collect = Effect.fnUntraced(function* (
+    match: Pick<Delivery, "offer" | "binding">,
+    live?: Live,
+  ) {
+    const { runner } = yield* writer(match.binding);
+    return yield* transaction(runner, (tx) => {
+      const { offers, save } = book(tx, content);
+      const item = offers.find((o) => o.offer === match.offer);
+      if (
+        !item?.copy ||
+        item.result?._tag !== "delivered" ||
+        !Equal.equals(item.binding, match.binding)
+      )
+        return Result.succeed(undefined);
+      const { copy, ...kept } = item;
+      const allowed = verify(tx, item.recipient, item.target, item.since);
+      const pickup =
+        allowed === "allowed" &&
+        live?.active() &&
+        Equal.equals(item.recipient, live.value) &&
+        installed?.targets.some((t) => Equal.equals(t, item.target));
+      if (pickup || allowed === "denied") save(item.binding, "consumed", random(), () => kept);
+      return Result.succeed(
+        pickup
+          ? { text: copy.text, name: item.recipient.name, receipt: item.result.receipt }
+          : undefined,
+      );
+    });
+  });
+  // Rebuild from the sealed inbox on startup. Observe the same streams
+  // checked by verify, from the heads captured before rechecking each row.
+  const retry = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck;
+  const watch = Effect.gen(function* () {
+    const { pending, waits } = yield* transaction(ledger, (tx) => {
+      const streams = new Set([stream]);
+      const pending = book(tx, content)
+        .offers.filter((o) => o.copy)
+        .map(({ offer, binding, recipient: { agent } }) => {
+          for (const name of [tree, Identity.STREAM, Permissions.STREAM]) streams.add(name);
+          streams.add(ProcessLedger.streamOf(Process.Name.make(agent.actsFor + "/" + agent.name)));
+          return { offer, binding };
+        });
+      return Result.succeed({
+        pending,
+        waits: [...streams].map((name) => ledger.wait(name, tx.head(name).revision)),
+      });
+    });
+    for (const item of pending) yield* collect(item);
+    yield* Effect.raceAll(waits);
+  }).pipe(
+    Effect.catch(() => Effect.sleep(retry)),
+    Effect.forever,
+    Effect.withTracerEnabled(false),
+  );
   const bindShares = (provider: Provider, targets: readonly Target[]) => {
     if (installed) throw new Error("receiver already installed");
     installed = {
@@ -277,33 +335,19 @@ export function projectShares(
     };
     return Effect.fnUntraced(function* (reference: string, session: string, turn: string) {
       const live = yield* locate(reference);
-      if (!live || live.value.session !== session || live.value.turn !== turn) return;
-      const find = (o: Delivery) => o.copy && Equal.equals(o.recipient, live.value);
-      const match = yield* transaction(ledger, (tx) =>
-        Result.succeed(book(tx, content).offers.find(find)),
-      );
-      if (!match) return;
-      const { runner } = yield* writer(match.binding);
-      return yield* transaction(runner, (tx) => {
-        const { offers, save } = book(tx, content);
-        const item = offers.find((o) => o.offer === match.offer && find(o));
-        if (
-          !item?.copy ||
-          item.result?._tag !== "delivered" ||
-          !live.active() ||
-          !installed?.targets.some((t) => Equal.equals(t, item.target))
-        )
-          return Result.succeed(undefined);
-        const { copy, ...kept } = item;
-        const allowed = verify(tx, item.recipient, item.target, item.since);
-        if (allowed !== "waiting") save(item.binding, "consumed", random(), () => kept);
-        return Result.succeed(
-          allowed === "allowed"
-            ? { text: copy.text, name: item.recipient.name, receipt: item.result.receipt }
-            : undefined,
+      const match = yield* transaction(ledger, (tx) => {
+        const item = book(tx, content).offers.find(
+          ({ copy, recipient: r }) =>
+            copy &&
+            r.reference === reference &&
+            r.session === session &&
+            r.turn === turn &&
+            (!live || Equal.equals(r, live.value)),
         );
+        return Result.succeed(item && { offer: item.offer, binding: item.binding });
       });
+      if (match) return yield* collect(match, live);
     }, Effect.withTracerEnabled(false));
   };
-  return { bindShares, exchange };
+  return { bindShares, exchange, watch };
 }

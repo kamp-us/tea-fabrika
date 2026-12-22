@@ -18,6 +18,7 @@ import {
   current,
   load,
   type State,
+  verifyFiles,
 } from "./FileLedger.ts";
 import { personalScripts, type PersonalStart } from "./PersonalScript.ts";
 import type { PrivateRows } from "./PostContent.ts";
@@ -57,7 +58,7 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
   const scope = fingerprint([computer, issuer, sender]);
   const gate = homeGate(owner, readersOf(senders));
   const door = SendDoor.of(() => Result.succeed({ project, computer: place, senders, gate }));
-  const recover = (tx: Transaction) => {
+  const sealed = (tx: Transaction) => {
     const history = Result.getOrThrow(rows(tx, "computer"));
     const [first] = history;
     const setup = Result.getOrThrow(rows(tx, "os/preparation"));
@@ -87,6 +88,11 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
     )
       throw new Error("wrong personal authority");
     return load(tx, content, scope, sender);
+  };
+  const recover = (tx: Transaction) => {
+    const state = sealed(tx);
+    verifyFiles(state, content);
+    return state;
   };
   yield* transaction(ledger, (tx) => {
     recover(tx);
@@ -255,7 +261,7 @@ export const installFiles = Effect.fnUntraced(function* (host: Host) {
     return saved;
   });
   return {
-    ...installShares(host, recover),
+    ...installShares(host, sealed),
     files: { save, remove, read, diagnostics, offers, choose },
     door,
     select,

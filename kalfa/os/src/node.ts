@@ -259,6 +259,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Effect.provideContext(services),
     Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
   );
+  if (host) yield* Effect.forkScoped(host.watchShares);
   if (content)
     yield* Effect.forkScoped(
       recovery(Context.get(raw, Ledger), computer, root, content, rooms, senders, build).watch,

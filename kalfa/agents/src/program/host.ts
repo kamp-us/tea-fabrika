@@ -69,6 +69,7 @@ interface Live {
   readonly questions: Set<RequestId>;
   session?: SessionId;
   turn?: TurnId;
+  receiving?: TurnId;
   closed: boolean;
 }
 const same = Schema.toEquivalence(Work);
@@ -160,11 +161,11 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       return yield* new NoSession();
     return request;
   });
-  const history = (origin: Origin, scope: Scope.Closeable) =>
+  const history = (origin: Origin, scope: Scope.Closeable, client = agents) =>
     makeHistory(
       book,
       checkWork((r) => verify(origin, r.operation)),
-    ).pipe(Scope.provide(scope), Effect.provideService(Agents, agents));
+    ).pipe(Scope.provide(scope), Effect.provideService(Agents, client));
   const state = Effect.fnUntraced(function* (reference: string) {
     const origin = yield* log.issued(reference);
     yield* verify(origin, "state");
@@ -227,7 +228,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       )
         return;
       const active = () =>
-        !retired.has(start) && !live.closed && live.session === session && live.turn === turn;
+        !retired.has(start) && !live.closed && live.session === session && live.receiving === turn;
       if (!active()) return;
       const agent = Sender.cases.agent.make({
         id: work.agent,
@@ -459,8 +460,28 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     );
   }, hidden);
   const prompt = Effect.fnUntraced(function* (b: Binding, live: Live, id: SessionId, text: string) {
-    const h = yield* history(b, live.scope);
+    // History can still be authorizing a reader after recording the end.
+    // Withdraw the recipient at the source, before either of those waits.
+    const stop = () => {
+      delete live.receiving;
+    };
+    const h = yield* history(
+      b,
+      live.scope,
+      Agents.of({
+        ...agents,
+        turn: (session, input) =>
+          agents.turn(session, input).pipe(
+            Stream.tap((item) =>
+              Effect.sync(() => {
+                if (item._tag === "ended") stop();
+              }),
+            ),
+          ),
+      }),
+    );
     live.turn = b.turn;
+    live.receiving = b.turn;
     yield* h.turn(id, { id: b.turn, text }).pipe(
       Stream.runForEach((item) =>
         Effect.sync(() => {
@@ -468,6 +489,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
           if (item._tag === "permission_answered") live.questions.delete(item.request);
         }),
       ),
+      Effect.ensuring(Effect.sync(stop)),
     );
     const end = yield* ended(b);
     delete live.turn;

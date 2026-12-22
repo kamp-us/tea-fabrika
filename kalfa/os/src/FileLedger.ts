@@ -101,6 +101,12 @@ export function load(
     )
       throw new Error("wrong file writer");
   }
+  return state;
+}
+
+// A sealed decision can be recovered without opening today's files.
+// Before disclosure, check the current rows and their content proofs too.
+export function verifyFiles(state: State, content: Content) {
   const names = new Set<string>();
   for (const { kind, proof, ...file } of state.files) {
     const name = JSON.stringify([file.room, file.name]);
@@ -115,7 +121,6 @@ export function load(
       throw new Error("invalid current file");
     names.add(name);
   }
-  return state;
 }
 
 export const current = (state: State, content: Content, at: At): File | undefined => {

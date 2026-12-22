@@ -102,7 +102,7 @@ export const setup = Effect.fnUntraced(function* (
   const attach = (other = link, source = session) => source.shares(other, binding);
   const shares = attach();
   const saved = yield* local.save(create(bin(original.name), draw.text));
-  const preview = (key = reference, file = saved) => run(shares.preview(key, file));
+  const preview = (key: string = reference, file = saved) => run(shares.preview(key, file));
   const choose = (offer: string, client = shares) => run(client.choose({ _tag: "share", offer }));
   const cancel = (offer: string) => run(shares.choose({ _tag: "cancel", offer }));
   const lookup = (offer: string, client = shares) => run(client.lookup(offer));

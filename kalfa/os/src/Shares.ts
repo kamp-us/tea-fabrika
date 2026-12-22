@@ -5,7 +5,7 @@ import { Clock, Effect, Equal, Result, Schema } from "effect";
 
 import { homeGate, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
-import { Saved, commit, current, type State, type LocalOffer } from "./FileLedger.ts";
+import { Saved, commit, current, verifyFiles, type State, type LocalOffer } from "./FileLedger.ts";
 import type { Host } from "./Files.ts";
 import { transaction } from "./PostLedger.ts";
 import { fingerprint, type Binding } from "./RoutingLedger.ts";
@@ -32,7 +32,7 @@ type Step = {
   save: (item: LocalOffer) => void;
   read: (r: Recipient, file: Saved) => Result.Result<string, SendFailed>;
 };
-export function installShares(host: Host, recover: (tx: Transaction) => State) {
+export function installShares(host: Host, sealed: (tx: Transaction) => State) {
   const { ledger, content, computer, senders, issuer, prepared } = host;
   const local = <A>(step: (data: Step) => Result.Result<A, SendFailed>) =>
     Effect.gen(function* () {
@@ -42,7 +42,7 @@ export function installShares(host: Host, recover: (tx: Transaction) => State) {
       return yield* transaction(ledger, (tx) =>
         Result.gen(function* () {
           const verified = yield* authenticate(tx, proof, computer, senders);
-          const state = recover(tx);
+          const state = sealed(tx);
           const save = (item: LocalOffer) => {
             const shares = [...(state.shares ?? []).filter((o) => o.offer !== item.offer), item];
             commit(tx, content, { ...state, shares }, "share", sentAt);
@@ -69,6 +69,7 @@ export function installShares(host: Host, recover: (tx: Transaction) => State) {
               if (denied) return yield* Result.fail(failure("denied", denied.failure));
               if (refusals.length)
                 return yield* Result.fail(failure("unavailable", refusals[0]!.failure));
+              verifyFiles(state, content);
               const found = current(state, content, file);
               if (!found || !Equal.equals({ ...file, text: found.text }, found))
                 return yield* Result.fail(failure("conflict"));
@@ -181,13 +182,16 @@ export function installShares(host: Host, recover: (tx: Transaction) => State) {
               return Result.succeed(result);
             };
             if (reply?._tag === "shareResult") {
-              if (
-                reply.result._tag === "waiting" &&
-                operation === "transferShare" &&
-                status === "sending"
-              )
-                save({ ...item, status: "accepted" });
-              return finish(reply.result);
+              if (reply.result._tag !== "waiting") return finish(reply.result);
+              // An explicit wait proves that this attempt did not deliver. A
+              // lost transfer reply must stay in settlement.
+              if (status === "sending" && operation !== "transferShare")
+                return Result.succeed(waiting);
+              const local = read(recipient, file);
+              if (Result.isFailure(local) && local.failure.reason !== "unavailable")
+                return finish(ended);
+              if (status === "sending") save({ ...item, status: "accepted" });
+              return Result.succeed(waiting);
             }
             if (status === "sending")
               return Result.succeed(
@@ -219,7 +223,16 @@ export function installShares(host: Host, recover: (tx: Transaction) => State) {
           });
         let next = yield* step();
         while ("offer" in next) {
-          const reply = yield* exchange(next);
+          const attempt = exchange(next);
+          const reply = yield* next._tag === "verifyShare"
+            ? attempt.pipe(
+                Effect.catchTag("SendFailed", (e) =>
+                  e.reason === "unavailable"
+                    ? Effect.succeed(Reply.cases.shareResult.make({ result: waiting }))
+                    : Effect.fail(e),
+                ),
+              )
+            : attempt;
           if (next._tag !== "verifyShare" && reply._tag !== "shareResult")
             return yield* failure("invalid");
           next = yield* step(reply, next._tag);
