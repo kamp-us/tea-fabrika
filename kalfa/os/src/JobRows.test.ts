@@ -411,7 +411,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "F9 a post waits for no history of the room when it has no job of another person, and access is still checked",
+  "F9 a post waits for no history of the room unless another person's job has news, and access is still checked",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -441,7 +441,15 @@ it.effect.prop(
       });
       // Your own jobs show whether you joined or not.
       yield* f.save(f.to);
-      expect((yield* quick({})).after.jobs).toHaveLength(1);
+      yield* f.publish(0, "one", "a");
+      expect((yield* quick({})).rows).toHaveLength(2);
+      // Another person's job that says nothing new costs no more than yours, however old it is.
+      const two = yield* f.launch("two");
+      yield* f.save(two.to, [f.host]);
+      yield* two.publish(0, "two", "a");
+      const { after } = yield* guest.ask({});
+      expect(after.jobs).toHaveLength(2);
+      expect((yield* quick({ after })).rows).toEqual([]);
       const { pin } = guest;
       for (const read of [
         { ...pin, room: "secret" },
@@ -663,6 +671,47 @@ it.effect.prop(
       expect(new Set((yield* reopened.all()).rows.map((r) => r.job.id))).toEqual(
         new Set([f.to.id, two.to.id]),
       );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F8 a join from another prompt during a request loses no line that is said after it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.save(f.to, [f.host]);
+      const other = yield* f.reader();
+      let left = 0;
+      let landed = false;
+      const guest = yield* f.reader([f.guest], {
+        between: () =>
+          Effect.gen(function* () {
+            if (--left !== 0) return;
+            yield* other.join;
+            yield* f.publish(0, "cut" + cut, "a");
+            landed = true;
+          }),
+      });
+      let { after } = yield* guest.ask({});
+      let cut = 1;
+      for (; ; cut++) {
+        left = cut;
+        landed = false;
+        const during = yield* guest.ask({ after });
+        left = 0;
+        if (!landed) break;
+        const next = yield* guest.ask({ after: during.after });
+        const texts = [...during.rows, ...next.rows].map((row) => row.text);
+        expect({ cut, said: texts.filter((text) => text === "left: passed") }).toEqual({
+          cut,
+          said: ["left: passed"],
+        });
+        after = next.after;
+        yield* other.leave;
+      }
+      expect(cut).toBeGreaterThan(3);
     }).pipe(Effect.scoped),
   depth,
 );
