@@ -250,6 +250,7 @@ export function book(tx: Transaction, host: Host) {
     active,
     files,
     actual,
+    starts,
     pending,
     declined,
     reports,

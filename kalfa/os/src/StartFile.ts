@@ -6,7 +6,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
-import { installed, type mount, type PackRefused } from "./Pack.ts";
+import { installed, mount, type PackRefused } from "./Pack.ts";
 import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -134,7 +134,35 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     return linked;
   };
   for (const path of scripts.keys()) link(path);
-  return { entries, versions, programs: Array.from(versions.keys()), tree };
+  // A room selects from these packs, so it runs the very program the registry holds.
+  const registered = options.packs.map((pack, index) =>
+    mount(
+      pack.changes,
+      new Map(
+        Array.from(packs[index] ?? [], ([room, files]) => [
+          room,
+          new Map(
+            Array.from(files, ([name, file]) => {
+              const program = entries.get(file.path)?.program;
+              return [
+                name,
+                file.load && program
+                  ? { ...file, load: Effect.map(file.load, (loaded) => ({ ...loaded, program })) }
+                  : file,
+              ];
+            }),
+          ),
+        ]),
+      ),
+    ),
+  );
+  return {
+    entries,
+    versions,
+    programs: Array.from(versions.keys()),
+    tree,
+    packs: registered,
+  };
 });
 export type Installation = Effect.Success<ReturnType<typeof prepareStartup>>;
 export const File = Schema.Struct({

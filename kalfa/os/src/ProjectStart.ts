@@ -3,7 +3,7 @@ import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Equal, Result, Schema, Semaphore } from "effect";
+import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
@@ -11,6 +11,7 @@ import {
   type Choice,
   type Decision,
   fail,
+  LineClaim,
   type Start,
   StartupFailed,
   StartupHost,
@@ -26,6 +27,29 @@ type Host = StartupHost["Service"];
 type Book = ReturnType<typeof book>;
 const readOnly = ({ get, head, read }: Transaction) => ({ get, head, read });
 const refused = (name: Name, reason: string) => ({ _tag: "refused", name, reason }) as const;
+type Need = Program.Declaration["needs"][number];
+type Provider = Program.Provider<Program.Operation>;
+/** A declaration keeps its own copy of each contract, so an author's object is the same operation by its fields. */
+const serving = (value: unknown, { contract }: Need): value is Provider =>
+  Predicate.hasProperty(value, "call") &&
+  typeof value.call === "function" &&
+  Predicate.hasProperty(value, "contract") &&
+  Object.entries(contract).every(
+    ([field, wanted]) =>
+      Predicate.hasProperty(value.contract, field) && Equal.equals(value.contract[field], wanted),
+  );
+/** The project's own service for a need. */
+const supplied = ({ services }: Host, need: Need) => {
+  const own = services && Context.getOrUndefined(services, need.service);
+  return serving(own, need) ? own : undefined;
+};
+/** Who answers a need: the process the line chose, or the project. One never stands in for the other. */
+const providerOf = (host: Host, choice: Choice, need: Need) => {
+  const { role } = need.contract;
+  if (!choice.bindings.some((bound) => bound.role === role)) return supplied(host, need);
+  const provider = host.supply(choice, need.contract);
+  return provider?.contract === need.contract && serving(provider, need) ? provider : undefined;
+};
 const missing = (name: Name) =>
   refused(
     name,
@@ -52,10 +76,7 @@ function allowed(tx: Transaction, host: Host, c: Choice) {
       const { holder, life } = registration(tx, b.name);
       return holder?.id === b.id && life.fate._tag === "live";
     }) &&
-    entry.declaration.needs.every(({ contract }) => {
-      const provider = host.supply(c, contract);
-      return provider?.contract === contract && typeof provider.call === "function";
-    })
+    entry.declaration.needs.every((need) => providerOf(host, c, need))
   );
 }
 function status(tx: Transaction, start: Start) {
@@ -105,10 +126,12 @@ function capabilities(host: Host) {
   let context = Context.empty();
   const keys = new Set<string>();
   for (const { declaration } of host.installation.entries.values()) {
-    for (const { service } of declaration.needs) {
+    for (const declared of declaration.needs) {
+      const { service } = declared;
       if (keys.has(service.key)) continue;
       keys.add(service.key);
-      const contract = host.contracts.get(service.key);
+      const own = supplied(host, declared);
+      const contract = host.contracts.get(service.key) ?? own?.contract;
       if (!contract) continue;
       const call = Effect.fnUntraced(function* (input: unknown) {
         const id = yield* ProcessLedger.Recipient;
@@ -124,14 +147,21 @@ function capabilities(host: Host) {
               registration(tx, c.name).holder?.id === id &&
               (!("id" in c) || c.id === id),
           );
-          if (!current || !allowed(tx, host, current)) throw fail("invalid")();
+          if (!current) {
+            // Another process of this project, such as a room's copy, uses the project's service. A process the
+            // start file ever started never does, also when its line is stopped or replaced.
+            const started = Array.from(saved.starts.values()).some((start) => start.id === id);
+            if (id === undefined || started || !own) throw fail("invalid")();
+            return own;
+          }
+          if (!allowed(tx, host, current)) throw fail("invalid")();
           const need = host.installation.entries
             .get(current.program)
             ?.declaration.needs.find((n) => n.service.key === service.key);
           if (!need) throw fail("invalid")();
-          const supplied = host.supply(current, need.contract);
-          if (supplied?.contract !== need.contract) throw fail("invalid")();
-          return supplied;
+          const provider = providerOf(host, current, need);
+          if (!provider) throw fail("invalid")();
+          return provider;
         }).pipe(Effect.orDie);
         return yield* provider.call(input);
       });
@@ -192,7 +222,18 @@ function choose(
     const plan = host.installation.entries.get(def.program)?.plan;
     const borrowed = [];
     const chosen: string[] = [];
+    const declared = host.installation.entries.get(def.program)?.declaration.needs ?? [];
     for (const need of needs) {
+      const { role, chosen: named } = need;
+      if (!named) {
+        const own = declared.filter(({ contract }) => contract.role === role);
+        if (own.length && own.every((item) => supplied(host, item))) continue;
+        if (!definitions.has(need.name) || visiting.has(need.name))
+          return refused(
+            need.name,
+            `Nobody supplies the role "${role}". Add a summon line for @${role} or bind it with "with".`,
+          );
+      }
       const provider = resolve(need.name);
       if ("_tag" in provider) {
         if (provider._tag === "refused") return provider;
@@ -267,6 +308,9 @@ function choose(
       request: local,
       bindings,
     };
+    const unmet = declared.find((need) => !providerOf(host, choice, need))?.contract.role;
+    const bound = bindings.find(({ role }) => role === unmet);
+    if (bound) return refused(name, `@${bound.name} does not serve the role "${bound.role}".`);
     if (!allowed(tx, host, choice)) return refused(name, "Startup denied.");
     if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
     return { dispatch: choice };
@@ -350,9 +394,10 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       if (!Equal.equals(saved.pending.get(name)?.choice, choice) || !allowed(tx, host, choice))
         throw history();
     });
-    yield* registry
-      .start(Object.assign(child, args), { id: request, root, caller })
-      .pipe(Effect.catchDefect((cause) => Effect.fail(fail("unavailable")(cause))));
+    yield* registry.start(Object.assign(child, args), { id: request, root, caller }).pipe(
+      Effect.provideService(LineClaim, ProcessLedger.streamOf(name)),
+      Effect.catchDefect((cause) => Effect.fail(fail("unavailable")(cause))),
+    );
   });
   const deployments = yield* Semaphore.make(1);
   const deploy = Effect.fn("os.startup.deploy")(function* (input: File) {

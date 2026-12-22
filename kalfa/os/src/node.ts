@@ -16,7 +16,7 @@ import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
-import { command } from "./InstalledBindings.ts";
+import { command, project } from "./InstalledBindings.ts";
 import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
@@ -33,6 +33,7 @@ import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost } from "./Send.ts";
+import { StartupHost } from "./Start.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
@@ -43,6 +44,7 @@ export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
 const { roomHost, commands } = command;
 const installedCommand = command.install.pipe(Effect.mapError(failed("program")));
+const startupBuild = project.open.pipe(Effect.mapError(failed("program")));
 
 type Programs = readonly Program.Any[];
 type Required<P extends Programs> = Exclude<
@@ -64,6 +66,11 @@ interface Installation<P extends Programs> extends Local {
   readonly senders: Array.NonEmptyReadonlyArray<Sender>;
   readonly authority?: ControlAuthority;
   readonly versions?: ReadonlyMap<Program.Any, string>;
+  /** The programs of the project's start file. They join the one recovery, and the runner's `startup` deploys the file. */
+  readonly startup?: Omit<
+    StartupHost["Service"],
+    "computer" | "root" | "ledger" | "services" | "registry"
+  >;
 }
 
 export interface Runner<P extends Programs> extends Omit<
@@ -88,6 +95,7 @@ export interface Runner<P extends Programs> extends Omit<
     mounts?: readonly { path: string; binding: Binding }[],
   ) => Effect.Effect<ReturnType<typeof connection>, ConnectionFailed, Scope.Scope>;
   readonly whereis: Process["Service"]["whereis"];
+  readonly startup: Effect.Success<ReturnType<typeof project.startProject>> | undefined;
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
     child: ProcessLedger.ChildSpec<A>,
@@ -165,8 +173,14 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Schema.NonEmptyArray(Sender),
     strict,
   )(options.senders).pipe(Effect.mapError(failed("computer")));
-  const programs: ReadonlyArray<P[number]> = options.programs.slice();
-  const versions = new Map(options.versions);
+  const { startup } = options;
+  const programs: readonly Program.Any[] = [
+    ...new Set([...options.programs, ...(startup?.installation.programs ?? [])]),
+  ];
+  const versions = new Map([
+    ...(options.versions ?? []),
+    ...(startup?.installation.versions ?? []),
+  ]);
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
@@ -311,10 +325,26 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
     provided,
   );
-  const processes = yield* rooms.recover(sendFrom, scripts).pipe(
-    Effect.provideContext(services),
-    Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
-  );
+  const recover = (...joined: [Ledger["Service"], Context.Context<never>] | []) =>
+    rooms.recover(sendFrom, scripts, joined[0]).pipe(
+      Effect.provideContext(joined[1] ? Context.merge(services, joined[1]) : services),
+      Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
+    );
+  const started =
+    startup && Computer.guards.project(computer)
+      ? yield* project.startProject(yield* startupBuild).pipe(
+          Effect.provideService(StartupHost, {
+            ...startup,
+            computer,
+            root,
+            ledger,
+            services,
+            registry: ({ runner, services }) => recover(runner, services),
+          }),
+          Effect.mapError(failed("history")),
+        )
+      : undefined;
+  const processes = started?.registry ?? (yield* recover());
   if (host) yield* Effect.forkScoped(host.watchShares);
   if (content)
     yield* Effect.forkScoped(
@@ -424,6 +454,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       bound.inspect(runner, root, target),
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
+    startup: started,
   };
 });
 

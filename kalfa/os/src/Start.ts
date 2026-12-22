@@ -55,7 +55,9 @@ export class StartupHost extends Context.Service<
     readonly root: typeof Process.Id.Type;
     readonly ledger: Ledger["Service"];
     readonly installation: Installation;
-    /** Add startup to the project host's one recovery, with its other programs and services. */
+    /** What the project itself supplies to every program it runs. A line's `with` still chooses a process instead. */
+    readonly services?: Context.Context<never>;
+    /** Add startup to the project host's one recovery, with its other programs and services. `runner` writes as the project. */
     readonly registry: (input: {
       readonly runner: Ledger["Service"];
       readonly programs: readonly Program.Any[];
@@ -78,3 +80,10 @@ export class StartupHost extends Context.Service<
     ) => Program.Provider<Program.Operation> | undefined;
   }
 >()("@kalfa/os/StartupHost") {}
+/**
+ * The one process stream that a start file's line is claiming now. Only that claim is the project's own write. A child
+ * inherits the reference, never the stream.
+ */
+export const LineClaim = Context.Reference<string | undefined>("@kalfa/os/LineClaim", {
+  defaultValue: () => undefined,
+});
