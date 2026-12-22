@@ -20,6 +20,7 @@ import { vi } from "vitest";
 
 import { connect } from "./Connection.ts";
 import { setup as setupShell } from "./Fabsh.test-support.ts";
+import { requests, picture } from "./Follow.test-support.ts";
 import { projectHost } from "./Gateway.ts";
 import * as HostSettings from "./HostSettings.ts";
 import { SendDoor, type SendFailed } from "./index.ts";
@@ -30,6 +31,8 @@ import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
 import { storage } from "./ProjectFile.ts";
+import { missingReply } from "./Requests.test-support.ts";
+import { decisions } from "./RoomFlow.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
@@ -41,6 +44,7 @@ const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => 
   key: { name, ctrl, meta: false, shift: false },
 });
 const enter = key("return");
+const select = { ...key("right"), key: { ...key("right").key, shift: true } };
 const type = (text: string) => key("", text);
 const screen = Effect.fnUntraced(function* (
   f: Pick<Effect.Success<ReturnType<typeof network>>["f"], "run">,
@@ -55,6 +59,7 @@ const screen = Effect.fnUntraced(function* (
   const updates = yield* Queue.unbounded<Update>();
   const frames = yield* Queue.unbounded<string>();
   const log: string[] = [];
+  const output: string[] = [];
   let last = "";
   yield* Queue.offer(sizes, { columns: 100, rows: 6 });
   const terminal = Terminal.make({
@@ -65,6 +70,7 @@ const screen = Effect.fnUntraced(function* (
     readLine: Effect.die("line"),
     display: (frame) =>
       Effect.gen(function* () {
+        output.push(frame);
         last = frame;
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
@@ -93,6 +99,7 @@ const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
+    output,
     resize: (columns: number, rows = 6) => Queue.offer(sizes, { columns, rows }),
     latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
@@ -355,74 +362,166 @@ it.effect.prop(
   depth,
 );
 
+for (const copy of [false, true])
+  it.effect.prop(
+    copy
+      ? "T8 copying a post leaves missed outcomes for the next permitted typed line"
+      : "T8 a restored read shows missed outcomes before the next permitted typed line",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, a, A, open, third } = yield* network(draw);
+        const link = yield* open(a);
+        const outage = interrupt(link, "page", false);
+        const read = yield* A.remote(link).posts.open("/public");
+        const initial = yield* Deferred.make<void>();
+        const missed = yield* Deferred.make<void>();
+        let online = true;
+        const remote = A.remote({
+          ...link,
+          exchange: (op) =>
+            Effect.suspend(() => {
+              if (op._tag !== "page") return link.exchange(op);
+              return online
+                ? link.exchange(op).pipe(Effect.tap(() => Deferred.succeed(initial, undefined)))
+                : Deferred.succeed(missed, undefined).pipe(
+                    Effect.andThen(outage.link.exchange(op)),
+                  );
+            }),
+        });
+        const s = yield* screen(f, f.p.fabsh({ remote }));
+        yield* Deferred.await(initial);
+        const update = (occurrence: string, typed: boolean) => {
+          const fields = {
+            at: 0,
+            senders: [{ id: "job", name: "flow" }] as const,
+            text: occurrence,
+          };
+          return {
+            read,
+            reply: {
+              _tag: "updated",
+              id: f.local,
+              target: third.to.id,
+              through: f.local,
+              steps: [],
+              changes: [
+                {
+                  _tag: "event",
+                  source: third.to.id,
+                  occurrence,
+                  event: { _tag: "event", name: "passed", data: occurrence },
+                },
+              ],
+            },
+            describe: () => {
+              expect(online).toBe(true);
+              return typed
+                ? { ...fields, kind: "line" as const }
+                : { ...fields, result: "failed" as const };
+            },
+          } as const;
+        };
+        const failure = update("broken" + draw.id, false);
+        const line = update("again" + draw.word, true);
+        if (copy) {
+          yield* remote.posts.submit(read, f.local, " marker");
+          yield* s.wake();
+          yield* s.see("#   marker");
+          yield* s.send(key("pageup"), select);
+          yield* s.see("[#]");
+        }
+        const start = copy ? s.log.length : 0;
+        online = false;
+        yield* s.wake(failure);
+        yield* Deferred.await(missed);
+        expect(s.log.slice(start)).toEqual([]);
+        online = true;
+        if (copy) {
+          const before = s.output.length;
+          yield* s.send(type("c"), key("escape"));
+          yield* s.see("\x1b]52;c;");
+          const view = yield* s.see("[#]");
+          yield* s.see("> ");
+          expect(s.output.slice(before)).toHaveLength(3);
+          expect(s.log.slice(start)).toEqual(view.split(/\r?\n/u).slice(0, -1));
+          expect(view).not.toContain("broken" + draw.id);
+        }
+        const after = copy ? s.log.length : 0;
+        yield* s.wake(line);
+        yield* s.see("again");
+        expect(s.log.slice(after)).toHaveLength(2);
+        expect(s.log[after]).toContain("!  failed broken" + draw.id);
+        expect(s.log[after + 1]).toContain(">  again" + draw.word);
+        yield* s.wake(failure);
+        yield* s.wake(line);
+        yield* s.wake(update("end", true));
+        yield* s.see("end");
+        expect(s.log.slice(after)).toHaveLength(3);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
 it.effect.prop(
-  "T8 a restored read shows missed outcomes before the next permitted typed line",
+  "The replacement prompt finds a lost reply without resending",
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const { f, a, A, open, third } = yield* network(draw);
-      const link = yield* open(a);
-      const outage = interrupt(link, "page", false);
-      const read = yield* A.remote(link).posts.open("/public");
-      const initial = yield* Deferred.make<void>();
-      const missed = yield* Deferred.make<void>();
-      let online = true;
-      const remote = A.remote({
-        ...link,
-        exchange: (op) =>
-          Effect.suspend(() => {
-            if (op._tag !== "page") return link.exchange(op);
-            return online
-              ? link.exchange(op).pipe(Effect.tap(() => Deferred.succeed(initial, undefined)))
-              : Deferred.succeed(missed, undefined).pipe(Effect.andThen(outage.link.exchange(op)));
-          }),
-      });
-      const s = yield* screen(f, f.p.fabsh({ remote }));
-      yield* Deferred.await(initial);
-      const update = (occurrence: string, typed: boolean) => {
-        const fields = { at: 0, senders: [{ id: "job", name: "flow" }] as const, text: occurrence };
-        return {
-          read,
-          reply: {
-            _tag: "updated",
-            id: f.local,
-            target: third.to.id,
-            through: f.local,
-            steps: [],
-            changes: [
-              {
-                _tag: "event",
-                source: third.to.id,
-                occurrence,
-                event: { _tag: "event", name: "passed", data: occurrence },
-              },
-            ],
-          },
-          describe: () => {
-            expect(online).toBe(true);
-            return typed
-              ? { ...fields, kind: "line" as const }
-              : { ...fields, result: "failed" as const };
-          },
-        } as const;
-      };
-      const failure = update("broken" + draw.id, false);
-      const line = update("again" + draw.word, true);
-      online = false;
-      yield* s.wake(failure);
-      yield* Deferred.await(missed);
-      expect(s.log).toEqual([]);
-      online = true;
-      yield* s.wake(line);
-      yield* s.see("again");
-      expect(s.log).toHaveLength(2);
-      expect(s.log[0]).toContain("!  failed broken" + draw.id);
-      expect(s.log[1]).toContain(">  again" + draw.word);
-      yield* s.wake(failure);
-      yield* s.wake(line);
-      yield* s.wake(update("end", true));
-      yield* s.see("end");
-      expect(s.log).toHaveLength(3);
+      const { f, source, local, again } = yield* missingReply(draw);
+      const { recorded, remote } = yield* again;
+      const s = yield* screen(local, local.p.fabsh({ remote }), f.path);
+      const draft = "draft" + draw.word;
+      yield* s.send(type(draft), key("pageup"));
+      expect(yield* s.see("\x1b[?1049h")).toContain("My requests");
+      yield* s.resize(36, 12);
+      yield* s.send(type("m"), type("/"), type("after"), enter);
+      yield* s.see(source);
+      const pin = yield* remote.posts.open(f.path);
+      yield* remote.posts.submit(pin, f.key, draw.text);
+      yield* s.wake();
+      yield* s.resize(100, 6);
+      yield* s.send(key("escape"));
+      expect(yield* s.see("> " + draft)).toContain("> " + draft);
+      yield* s.send(key("pageup"), type("m"), type("r"));
+      const line = yield* s.see("> " + source);
+      expect(line).toContain("changed");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(recorded.sent.filter((op) => op._tag === "inspect").length).toBeGreaterThanOrEqual(4);
+      expect(
+        recorded.sent.filter((op) => ["prepare", "commit", "route", "receive"].includes(op._tag)),
+      ).toEqual([]);
+      expect(f.starts).toEqual([draw.id, draw.id + 1]);
+      expect(f.inputs).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Reusing by old id warns about a renamed target and checks again on Enter",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, source, local, again } = yield* missingReply(draw);
+      const { child, recorded, remote } = yield* again;
+      const s = yield* screen(local, local.p.fabsh({ remote }), f.path);
+      yield* s.send(key("pageup"), type("/"), type(child.to.id), enter, type("r"));
+      expect(yield* s.see("> " + source)).toContain("changed");
+      expect((yield* local.exec("@after finish"))._tag).toBe("accepted");
+      yield* Effect.repeat(local.registry.whereis(child.to.name), { until: Option.isNone });
+      expect((yield* local.exec(f.line(draw.id + 2)))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 3);
+      yield* s.send(enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(
+        s.output.filter((frame) => frame.includes("changed") && frame.includes("> " + source))
+          .length,
+      ).toBeGreaterThanOrEqual(2);
+      expect(
+        recorded.sent.filter((op) => ["prepare", "commit", "route", "receive"].includes(op._tag)),
+      ).toEqual([]);
+      expect(f.starts).toEqual([draw.id, draw.id + 1, draw.id + 2]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -1470,6 +1569,72 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "Ordinary history rechecks the selected occurrence, source and current job",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, local, again } = yield* missingReply(draw);
+      const { remote } = yield* again;
+      const to = (yield* local.rooms.local(f.room, "after"))!.to;
+      const read = yield* remote.posts.open(f.path);
+      const follow = requests(to);
+      const first = picture(yield* local.run(local.p.follow(follow.open)));
+      const text = "@after verify";
+      expect((yield* local.exec(text))._tag).toBe("accepted");
+      yield* Effect.repeat(local.registry.whereis(to.name), { until: Option.isNone });
+      const reply = picture(yield* local.run(local.p.follow(follow.next(first.through))));
+      expect((yield* local.exec(f.line(draw.id + 2)))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 3);
+      let visible = true;
+      const s = yield* screen(
+        local,
+        local.p.fabsh({
+          remote: {
+            ...remote,
+            inspect: (query) =>
+              remote
+                .inspect(query)
+                .pipe(
+                  Effect.map((snapshot) =>
+                    visible
+                      ? snapshot
+                      : { ...snapshot, team: snapshot.team.filter((item) => item.job !== to.id) },
+                  ),
+                ),
+          },
+        }),
+        f.path,
+      );
+      yield* s.wake({
+        read,
+        reply,
+        describe: () => ({
+          kind: "line",
+          at: 0,
+          senders: [{ id: "person", name: "person" }],
+          text,
+        }),
+      });
+      yield* s.see(">  " + text);
+      yield* s.send(key("pageup"), select, type("c"), type("r"));
+      expect(yield* s.see("> " + text)).toContain("changed");
+      expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
+      visible = false;
+      yield* s.send(enter);
+      expect(yield* s.see("unavailable")).toContain("> " + text);
+      yield* s.send(key("c", undefined, true), key("pageup"), select);
+      yield* s.see("[@]");
+      yield* s.send(type("c"), type("r"), key("escape"), type("# unrelated"), enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(s.log.filter((row) => row.includes("#   unrelated"))).toHaveLength(1);
+      expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
+      expect(s.output.filter((frame) => frame.includes("> " + text))).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "S10 peer posts held behind a private choice still need the current join",
   inputs,
   (draw) =>
@@ -1730,3 +1895,93 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const action of ["copy", "reuse", "enter"])
+  it.effect.prop(
+    "Post " + action + " needs continuous access to the pinned room",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, a, b, A, B, open } = yield* network(draw);
+        yield* f.add("public", f.room, f.path.slice(8), "own");
+        yield* f.setup(f.room);
+        yield* f.grant(f.room, "reader");
+        const probe = interrupt(yield* open(a), "receive", false);
+        const remote = A.remote(probe.link);
+        const other = B.remote(yield* open(b)).posts;
+        const second = yield* other.open(f.path);
+        const text = " marker" + draw.id;
+        yield* other.submit(second, f.local, text);
+        const s = yield* screen(f, f.p.fabsh({ remote }), f.path);
+        yield* s.see("#  " + text);
+        yield* s.send(key("pageup"), select);
+        yield* s.see("[#]");
+        if (action === "enter") {
+          yield* s.send(type("r"));
+          yield* s.see("> #" + text);
+        }
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        yield* f.grant(f.room, "reader");
+        yield* s.send(action === "enter" ? enter : type(action === "copy" ? "c" : "r"));
+        yield* s.end;
+        yield* Effect.result(Fiber.join(s.fiber));
+        expect(s.output.some((row) => row.includes("\x1b]52;c;"))).toBe(false);
+        if (action !== "enter")
+          expect(s.output.some((row) => row.includes("> #" + text))).toBe(false);
+        expect(probe.sent.filter((op) => op._tag === "preparePost" || op._tag === "post")).toEqual(
+          [],
+        );
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const outage of ["reuse", "enter", "none"])
+  it.effect.prop(
+    "Local pending checks the exact send and latest binding, outage at " + outage,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, local, old, source, again } = yield* missingReply(draw);
+        const { child } = yield* again;
+        const offline = interrupt(old.link, "inspect", false);
+        let online = true;
+        const recorded = interrupt(
+          {
+            ...old.link,
+            exchange: (op) =>
+              Effect.suspend(() => (online ? old.link.exchange(op) : offline.link.exchange(op))),
+          },
+          "receive",
+          false,
+        );
+        const remote = old.calls.remote(recorded.link);
+        const s = yield* screen(local, local.p.fabsh({ remote }), f.path);
+        yield* s.send(key("pageup"), type("/"), type("after"), enter);
+        expect(yield* s.see("Local pending")).toContain(source);
+        online = outage !== "reuse";
+        yield* s.send(type("r"));
+        if (online) {
+          expect(yield* s.see("> " + source)).toContain("changed");
+          if (outage === "enter") online = false;
+          else {
+            expect((yield* local.exec("@after finish"))._tag).toBe("accepted");
+            yield* Effect.repeat(local.registry.whereis(child.to.name), { until: Option.isNone });
+            expect((yield* local.exec(f.line(draw.id + 2)))._tag).toBe("accepted");
+            yield* decisions(f.ledger, 3);
+          }
+          yield* s.send(enter);
+        }
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        const lines = s.output.filter((row) => row.includes("> " + source));
+        if (outage === "reuse") expect(lines).toEqual([]);
+        else {
+          expect(lines.length).toBeGreaterThanOrEqual(2);
+          expect(lines.at(-1)).toContain(outage === "none" ? "changed" : "unavailable");
+        }
+        expect(
+          recorded.sent.filter((op) => ["prepare", "commit", "receive", "route"].includes(op._tag)),
+        ).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );

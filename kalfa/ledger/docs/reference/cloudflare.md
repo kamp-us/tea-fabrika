@@ -2,7 +2,8 @@
 
 `@kalfa/ledger/cloudflare` runs the Ledger in a Durable Object of its own, the Ledger object, and gives the stub every
 other object reaches it through. It reaches the platform through the platform's own module, `cloudflare:workers`, and
-the types of `@cloudflare/workers-types`, and nothing of Alchemy.
+the types of `@cloudflare/workers-types`, and nothing of Alchemy. Where that module does not load, as in Node, the entry
+point still loads, and making an object of a `LedgerObject` class throws an error with the load's failure as its cause.
 
 ```ts
 import { LedgerObject, ParkedWaits, Reader, stub, Waker } from "@kalfa/ledger/cloudflare";

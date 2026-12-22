@@ -14,6 +14,7 @@ import { SecureRandom } from "effect/crypto";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
 import { Read } from "./Read.ts";
+import type { Query, Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { descriptions, Evidence, selection } from "./Selection.ts";
 import { SendFailed } from "./Send.ts";
@@ -37,6 +38,7 @@ export interface Fabsh {
       Effect.Success<ReturnType<typeof import("./Files.ts").installFiles>>["questions"]
     >;
     readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
+    readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -77,6 +79,7 @@ const Work = Schema.Struct({
 export type Work = typeof Work.Type;
 export const Request = Schema.Struct({
   ...Work.fields,
+  source: Schema.optionalKey(Schema.String),
   to: To,
   shared: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -169,6 +172,7 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
+  readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
     issuer: typeof Process.Id.Type,
@@ -211,6 +215,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
+      const inspect = (options.remote ?? admission).inspect;
       const privateView = options.remote?.questions?.(pin.room);
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
@@ -219,6 +224,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       return {
         pin,
         read: check(posts.read(pin.room)),
+        ...(inspect
+          ? {
+              inspect: (job?: string) =>
+                inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
         ...(privateView
           ? {
               questions: {
@@ -478,7 +489,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           waiting.delete(line.id);
         }
         if (!to) return refuse("no-receiver", node.range);
-        const request = Request.make({ ...work, to, ...(shared ? { shared: true as const } : {}) });
+        const request = Request.make({
+          ...work,
+          source: line.source,
+          to,
+          ...(shared ? { shared: true as const } : {}),
+        });
         if (!shared && options.confirm && (yield* options.confirm({ ...to })) === "required")
           return { _tag: "confirmationRequired" } as const;
         return { _tag: "dispatch", request } as const;
