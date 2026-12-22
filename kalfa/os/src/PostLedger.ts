@@ -1,17 +1,25 @@
-import { EntryId, Revision, type Entry, type Ledger, type Transaction } from "@kalfa/ledger";
+import {
+  type Entry,
+  EntryId,
+  type Ledger,
+  type Prefix,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { kept } from "./Kept.ts";
 import { membership } from "./Membership.ts";
 import type { Content } from "./PostContent.ts";
 import { fingerprint, Owner, PostAttempt, PostDecision, type PostRow } from "./RoutingLedger.ts";
 import { failure, keyOf, type SendFailed, stamp } from "./Send.ts";
-import { rows, strict } from "./TreeLedger.ts";
+import { strict } from "./TreeLedger.ts";
 
 export const unavailable = (cause?: unknown) => failure("unavailable", cause);
 export const transaction = <A>(
   ledger: Ledger["Service"],
-  step: (tx: Transaction) => Result.Result<A, SendFailed>,
+  step: (tx: Transaction, prefix?: Prefix) => Result.Result<A, SendFailed>,
 ) =>
   ledger.transaction(step).pipe(
     Effect.mapError(unavailable),
@@ -26,6 +34,7 @@ const Saved = Schema.Struct({
   fingerprint: Schema.String,
 });
 const decode = Schema.decodeUnknownSync(Saved, strict);
+const readRemoval = Schema.decodeUnknownSync(Schema.Struct({ send: PostAttempt.fields.send }));
 const stamped = (entry: Entry, senders: PostAttempt["senders"]) =>
   Equal.equals(entry.metadata.writer, { _tag: "runner" }) &&
   Equal.equals(entry.metadata.identity, { _tag: "stamped", senders });
@@ -62,47 +71,83 @@ export function save(
   );
 }
 
-export function records(tx: Transaction, scope: Owner, personal = false) {
-  const entries = new Map<
-    string,
-    { request: PostAttempt; decision?: PostDecision; position: number }
-  >();
-  const load = (stream: Stream, final: boolean) => {
-    for (const entry of Result.getOrThrow(rows(tx, "os/" + stream))) {
-      const { fingerprint: hash, ...item } = decode(entry.body);
-      const { request, decision } = item;
-      const key = keyOf(request.send);
-      const prior = entries.get(key);
-      if (
-        !stamped(entry, request.senders) ||
-        entry.type !== stream ||
-        entry.id !== key ||
-        fingerprint(item) !== hash ||
-        !valid(request) ||
-        (!personal && request.mentions.some((m) => m.target._tag === "private")) ||
-        request.project !== scope.project ||
-        request.owner !== scope.root ||
-        !!decision !== final ||
-        (final
-          ? !prior ||
-            prior.decision ||
-            prior.position >= entry.position ||
-            !Equal.equals(request, prior.request)
-          : prior) ||
-        (decision?._tag === "posted" &&
-          (decision.entry !== key ||
-            decision.stream !== "os/rooms/" + request.room ||
-            (!personal &&
-              (decision.position >= entry.position ||
-                decision.position <= (prior?.position ?? 0)))))
-      )
-        throw new Error("invalid post history");
-      entries.set(key, { ...item, position: entry.position });
+interface Item {
+  readonly request: PostAttempt;
+  readonly decision?: PostDecision;
+  readonly position: number;
+}
+const history = kept(() => ({
+  items: new Map<string, Item>(),
+  open: new Map<string, Item>(),
+  unposted: new Map<string, Map<string, Item>>(),
+  posted: new Map<string, number>(),
+}));
+export interface Records {
+  readonly items: ReadonlyMap<string, Item>;
+  /** Every attempt that has no decision yet. */
+  readonly open: ReadonlyMap<string, Item>;
+  /** By room, every attempt that put no post there: open, refused or not posted. */
+  readonly unposted: ReadonlyMap<string, ReadonlyMap<string, Item>>;
+  /** By stream, how many posts the decisions put there. */
+  readonly posted: ReadonlyMap<string, number>;
+}
+
+/** Every post attempt of the project and its decision, each row checked once. The caller reads the answer inside its own step, since later rows join it. */
+export function records(
+  tx: Transaction,
+  prefix: Prefix | undefined,
+  scope: Owner,
+  personal = false,
+): Records {
+  const prepared: Stream = personal ? "post-attempts" : "post-prepared";
+  const decided: Stream = personal ? "post-answers" : "post-decisions";
+  const streams = ["os/" + prepared, "os/" + decided];
+  const key = JSON.stringify([scope.project, scope.root, personal]);
+  return history(tx, prefix, key, streams, ({ items, open, unposted, posted }, next) => {
+    for (const stream of [prepared, decided]) {
+      const final = stream === decided;
+      for (const entry of next("os/" + stream)) {
+        const { fingerprint: hash, ...item } = decode(entry.body);
+        const { request, decision } = item;
+        const key = keyOf(request.send);
+        const prior = items.get(key);
+        if (
+          !stamped(entry, request.senders) ||
+          entry.type !== stream ||
+          entry.id !== key ||
+          fingerprint(item) !== hash ||
+          !valid(request) ||
+          (!personal && request.mentions.some((m) => m.target._tag === "private")) ||
+          request.project !== scope.project ||
+          request.owner !== scope.root ||
+          !!decision !== final ||
+          (final
+            ? !prior ||
+              prior.decision ||
+              prior.position >= entry.position ||
+              !Equal.equals(request, prior.request)
+            : prior) ||
+          (decision?._tag === "posted" &&
+            (decision.entry !== key ||
+              decision.stream !== "os/rooms/" + request.room ||
+              (!personal &&
+                (decision.position >= entry.position ||
+                  decision.position <= (prior?.position ?? 0)))))
+        )
+          throw new Error("invalid post history");
+        const saved = { ...item, position: entry.position };
+        items.set(key, saved);
+        if (final) open.delete(key);
+        else open.set(key, saved);
+        const room = unposted.get(request.room) ?? new Map<string, Item>();
+        unposted.set(request.room, room);
+        if (decision?._tag === "posted") {
+          room.delete(key);
+          posted.set(decision.stream, (posted.get(decision.stream) ?? 0) + 1);
+        } else room.set(key, saved);
+      }
     }
-  };
-  load(personal ? "post-attempts" : "post-prepared", false);
-  load(personal ? "post-answers" : "post-decisions", true);
-  return entries;
+  });
 }
 export const bodyOf = ({ project, owner, room, send, senders, content, sentAt }: PostAttempt) => ({
   project,
@@ -125,77 +170,117 @@ export const postedIn = (entries: readonly Entry[]) =>
     }),
   );
 
+type Posted = Extract<PostRow, { _tag: "posted" }>;
+const rooms = kept(() => ({
+  visible: new Map<string, Posted>(),
+  occurrences: new Map<number, string>(),
+  mentioned: new Set<string>(),
+  posts: 0,
+  lastRemoval: Revision.make(0),
+  /** The posts whose words changed since `content` was last checked. */
+  unchecked: new Set<string>(),
+  content: undefined as Content | undefined,
+}));
+
+/** Does this row of the room still say what was kept of it? A page asks before it shows the row. */
+export const matches = (entry: Entry, request: PostAttempt | undefined) =>
+  !!request &&
+  entry.type === "posted" &&
+  stamped(entry, request.senders) &&
+  Equal.equals(entry.body, bodyOf(request));
+
 /** Validate both directions of the receipt link before disclosing any row. */
 export function projectRoom(
   tx: Transaction,
+  prefix: Prefix | undefined,
   stream: string,
-  items: ReturnType<typeof records>,
+  { items, posted }: Records,
   content: Content,
   scope: Owner,
-  wanted?: ReadonlySet<string>,
 ) {
-  const entries = Result.getOrThrow(rows(tx, stream));
-  const members = membership(tx, scope, stream, entries);
-  const occurrences = new Map<number, string>();
-  const visible = new Map<string, PostRow>();
-  const expected = new Map<string, PostAttempt>();
-  for (const [key, { request, decision }] of items) {
-    if (decision?._tag === "posted" && decision.stream === stream) expected.set(key, request);
-  }
-  const removals = new Map<string, PostAttempt>();
-  let lastRemoval = Revision.make(0);
-  for (const entry of entries) {
-    if (entry.type === "joined" || entry.type === "left") continue;
-    if (entry.type === "removed") {
-      const request = removals.get(entry.id);
-      const senders = Option.getOrThrow(stamp(entry.metadata.identity)).senders;
+  const members = membership(tx, prefix, scope, stream);
+  const key = JSON.stringify([scope.project, scope.root, stream]);
+  const room = rooms(tx, prefix, key, [stream], (room, next) => {
+    for (const entry of next(stream)) {
+      if (entry.type === "joined" || entry.type === "left") continue;
+      if (entry.type === "removed") {
+        const senders = Option.getOrThrow(stamp(entry.metadata.identity)).senders;
+        const { send } = readRemoval(entry.body);
+        const key = keyOf(send);
+        const prior = room.visible.get(key);
+        const request = items.get(key)?.request;
+        if (
+          !request ||
+          entry.id !== removalId(request) ||
+          !Equal.equals(entry.body, { send: request.send, senders }) ||
+          !Equal.equals(entry.metadata.writer, { _tag: "runner" })
+        )
+          throw new Error("bad removal");
+        if (!prior || prior.removed !== undefined) throw new Error("orphan removal");
+        room.lastRemoval = entry.revision;
+        room.occurrences.set(entry.revision, key);
+        room.visible.set(key, { ...prior, removed: entry.position });
+        room.unchecked.add(key);
+        continue;
+      }
+      const item = items.get(entry.id);
+      if (!item || !matches(entry, item.request)) throw new Error("bad room post");
+      const { request, decision } = item;
       if (
-        !request ||
-        !Equal.equals(entry.body, { send: request.send, senders }) ||
-        !Equal.equals(entry.metadata.writer, { _tag: "runner" })
+        decision?._tag !== "posted" ||
+        decision.stream !== stream ||
+        decision.position !== entry.position ||
+        decision.revision !== entry.revision
       )
-        throw new Error("bad removal");
-      const key = keyOf(request.send);
-      const prior = visible.get(key);
-      if (!prior || prior.removed !== undefined) throw new Error("orphan removal");
-      lastRemoval = entry.revision;
-      occurrences.set(entry.revision, key);
-      visible.set(key, { ...prior, removed: entry.position });
-      continue;
+        throw new Error("bad post receipt");
+      const { send, senders, sentAt } = request;
+      room.occurrences.set(entry.revision, entry.id);
+      room.visible.set(entry.id, {
+        ...decision,
+        room: request.room,
+        send,
+        author: senders[0],
+        sentAt,
+      });
+      room.unchecked.add(entry.id);
+      if (request.mentions.length) room.mentioned.add(entry.id);
+      room.posts++;
     }
-    const request = expected.get(entry.id);
-    if (
-      !request ||
-      entry.type !== "posted" ||
-      !stamped(entry, request.senders) ||
-      !Equal.equals(entry.body, bodyOf(request))
-    )
-      throw new Error("bad room post");
-    const decision = items.get(entry.id)?.decision;
-    if (
-      decision?._tag !== "posted" ||
-      decision.position !== entry.position ||
-      decision.revision !== entry.revision
-    )
-      throw new Error("bad post receipt");
-    const { room, send, senders, sentAt } = request;
-    occurrences.set(entry.revision, entry.id);
-    visible.set(entry.id, { ...decision, room, send, author: senders[0], sentAt });
-    removals.set(removalId(request), request);
-    expected.delete(entry.id);
-  }
-  if (expected.size) throw new Error("missing post");
-  for (const [key, row] of visible) {
-    const request = items.get(key)!.request;
-    if (wanted && !wanted.has(key)) continue;
-    const words = content.get(request.content);
+  });
+  // Each post in the room had its own decision above, so an equal count leaves no decision without its post.
+  if (room.posts !== (posted.get(stream) ?? 0)) throw new Error("missing post");
+  /** The post with its words, read now. */
+  const shown = (key: string): Posted | undefined => {
+    const row = room.visible.get(key);
+    if (!row) return;
+    const words = content.get(items.get(key)!.request.content);
     if (row.removed !== undefined) {
       if (words !== undefined) throw new Error("removed content");
-    } else {
-      if (words === undefined || fingerprint([row.send, words]) !== request.content)
-        throw new Error("missing content");
-      visible.set(key, { ...row, words });
+      return row;
     }
-  }
-  return { visible, members, entries, occurrences, lastRemoval };
+    if (words === undefined || fingerprint([row.send, words]) !== items.get(key)!.request.content)
+      throw new Error("missing content");
+    return { ...row, words };
+  };
+  /** Checks the words of every post that this host has not checked since they changed. */
+  const checkWords = () => {
+    if (room.content !== content) for (const key of room.visible.keys()) room.unchecked.add(key);
+    room.content = content;
+    for (const key of room.unchecked) {
+      shown(key);
+      room.unchecked.delete(key);
+    }
+  };
+  const { visible, occurrences, mentioned, lastRemoval } = room;
+  return {
+    members,
+    visible: visible as ReadonlyMap<string, Posted>,
+    occurrences: occurrences as ReadonlyMap<number, string>,
+    mentioned: mentioned as ReadonlySet<string>,
+    lastRemoval,
+    shown,
+    checkWords,
+    /** The whole room with its words. */
+    all: () => new Map<string, PostRow>([...visible.keys()].map((key) => [key, shown(key)!])),
+  };
 }

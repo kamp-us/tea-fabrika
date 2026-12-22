@@ -169,8 +169,16 @@ appends.
 
 ## `Step<A>`
 
-`(tx: Transaction) => A extends PromiseLike<unknown> ? never : A`. A step that answers a `Promise` is no step, so its
+`(tx: Transaction, prefix?: Prefix) => A extends PromiseLike<unknown> ? never : A`. A step that answers a `Promise` is no step, so its
 answer type is `never`. A helper that takes a step and hands it on to `transaction` types its parameter with this.
+
+## `Prefix`
+
+`prefix(stream)` returns `{ ledger, committed }`: a key for this one provider, and the stream's revision before this
+transaction, even after the step has appended. A step that works something out from a stream may keep it for the next
+transaction, under that key and up to that revision, and then read only what follows. Rows above `committed` are the
+step's own and are lost if it throws, so never keep them. The function expires when the step returns. A step called
+without it reads the whole stream. An admission gets the same one.
 
 ## `followByWaiting(ledger)`
 

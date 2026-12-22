@@ -1,7 +1,14 @@
 /** What one question about a room costs, however long the room is, and that a kept history always answers as a whole read does. */
 import { expect, it } from "@effect/vitest";
 import { Change } from "@kalfa/identity";
-import { BadEntry, EntryId, type Ledger, Revision } from "@kalfa/ledger";
+import {
+  BadEntry,
+  EntryId,
+  type Ledger,
+  type Prefix,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { Arbitrary, Effect, Exit, Result, Schema, Stream } from "effect";
 
 import { delivery } from "./node.test-support.ts";
@@ -350,19 +357,32 @@ it.effect.prop(
       );
       const before = yield* keys;
       expect(before).toHaveLength(1);
-      const exit = yield* Effect.exit(
+      const request = yield* transaction(runner, (tx, prefix) =>
+        Result.succeed([...records(tx, prefix, s.origin).items.values()][0]!.request),
+      );
+      const put = (tx: Transaction, name: string) =>
+        save(tx, "post-prepared", {
+          ...request,
+          send: { ...request.send, local: delivery(name) },
+        });
+      const lose = Effect.exit(
         transaction(runner, (tx, prefix) => {
-          const [item] = records(tx, prefix, s.origin).items.values();
-          const send = { ...item!.request.send, local: delivery("lost") };
-          save(tx, "post-prepared", { ...item!.request, send });
-          expect(records(tx, prefix, s.origin).items.size).toBe(2);
+          for (const name of ["lost", "again"]) put(tx, name);
+          expect(records(tx, prefix, s.origin).items.size).toBe(3);
           throw new Error("lost");
         }),
       );
-      expect(Exit.isFailure(exit)).toBe(true);
+      expect(Exit.isFailure(yield* lose)).toBe(true);
       expect(yield* keys).toEqual(before);
+      yield* lose;
+      // The last row is saved again as it was, in its old place. Only the row before it differs.
+      yield* transaction(runner, (tx) => {
+        for (const name of ["other", "again"]) put(tx, name);
+        return Result.void;
+      });
+      expect((yield* keys).slice(1).map((key) => key.split(":")[1])).toEqual(["other", "again"]);
       yield* run(client.submit(pin, delivery("next"), draw.text));
-      expect(yield* keys).toHaveLength(2);
+      expect(yield* keys).toHaveLength(4);
       const [row] = yield* read(ledger, "os/post-prepared");
       yield* runner.append("os/post-prepared", EntryId.make("damaged"), {
         type: "post-prepared",
@@ -423,4 +443,70 @@ it.effect.prop(
       expect(got.flatMap((p) => p.rows).map((r) => r.words)).toEqual(large);
     }).pipe(Effect.scoped),
   { ...depth, timeout: 60_000 },
+);
+
+// Plants: skip the look at the last kept row; show a kept row without reading it again.
+it.effect.prop(
+  "PC7 a file put back under a running host is read again whole, and an old row edited there is refused before it is shown",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* shared(draw);
+      const ledger = yield* s.reopen;
+      const { client, run } = yield* s.person(ledger, s.guest);
+      const pin = yield* run(client.open("/public"));
+      const read = (after = zero) =>
+        run(Stream.runCollect(client.pages({ _tag: "history", read: pin, after }))).pipe(
+          Effect.map((pages) => pages.flatMap((page) => page.rows).map((row) => row.words)),
+        );
+      const post = (name: string) =>
+        run(client.submit(pin, delivery(name), draw.text + " " + name));
+      const said = (...names: string[]) => names.map((name) => draw.text + " " + name);
+      yield* post("kept");
+      const cut = s.db.prepare("SELECT max(position) AS at FROM ledger_entries").get()!["at"]!;
+      for (const name of ["one", "two"]) yield* post(name);
+      expect(yield* read()).toEqual(said("kept", "one", "two"));
+      s.db.prepare("DELETE FROM ledger_entries WHERE position > ?").run(cut);
+      expect(yield* read()).toEqual(said("kept"));
+      // The new rows take the places of the lost ones.
+      for (const name of ["three", "four"]) yield* post(name);
+      expect(yield* read()).toEqual(said("kept", "three", "four"));
+      const edit = s.db.prepare(
+        "UPDATE ledger_entries SET body = json_set(body, '$.sentAt', ?) WHERE stream = 'os/rooms/public' AND revision = 1",
+      );
+      expect(edit.run(draw.id + 1).changes).toBe(1);
+      expect(yield* read(Revision.make(1))).toEqual(said("three", "four"));
+      expect(yield* Effect.flip(read())).toMatchObject({ reason: "unavailable" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: read a whole stream for each mention.
+it.effect.prop(
+  "PC8 each post that mentions someone adds the same few rows to a page, however many there are",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const { ledger, cost } = counted(f.ledger);
+      const { runner, run } = yield* f.install([f.guest], ledger);
+      const origin = { _tag: "project", project: f.project, root: f.root } as const;
+      const { client } = projectPosts(runner, f.computer, origin, [f.guest], f.postContent);
+      const pin = yield* run(client.open("/public"));
+      const rows = [];
+      for (let round = 0; round < 3; round++) {
+        for (let n = 0; n < 5; n++)
+          yield* run(client.submit(pin, delivery(round + "-" + n), "@nobody" + draw.text));
+        const { head } = yield* run(client.membership(pin));
+        cost.rows = 0;
+        const page = yield* run(
+          client.page({ _tag: "history", read: pin, after: Revision.make(head - 1) }),
+        );
+        expect(page.reports).toHaveLength(5 * (round + 1));
+        rows.push(cost.rows);
+      }
+      const [first, second, third] = rows;
+      expect(third! - second!).toBe(second! - first!);
+    }).pipe(Effect.scoped),
+  depth,
 );

@@ -1058,42 +1058,44 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
       { held: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))) },
       ({ held }) =>
         fresh(
-          Effect.gen(function* () {
-            const ledger = yield* Ledger;
-            const others = Context.get(
-              yield* Layer.build(subject.ledger(settingsWithLimit(ROOMY))),
-              Ledger,
-            );
-            for (let at = 0; at < held; at += 1) yield* send(ledger, FIRST, `h${at}`, PLAIN);
-            const kept: Array<LedgerAdmission.Prefix> = [];
-            const keys = new Set<object>();
-            const look = (fails: boolean) =>
-              ledger.transaction((tx, prefix) => {
-                if (prefix === undefined) throw new Error("no prefix");
-                kept.push(prefix);
-                const seen = [prefix(FIRST), prefix("never written")];
-                Result.getOrThrow(tx.append(FIRST, asId(`own${kept.length}`), PLAIN));
-                seen.push(prefix(FIRST));
-                for (const { ledger: key } of seen) keys.add(key);
-                expect(seen.map(({ committed }) => Number(committed))).toEqual([
-                  committed,
-                  0,
-                  committed,
-                ]);
-                if (fails) throw new Error("given up");
+          Effect.scoped(
+            Effect.gen(function* () {
+              const ledger = yield* Ledger;
+              const others = Context.get(
+                yield* Layer.build(subject.ledger(settingsWithLimit(ROOMY))),
+                Ledger,
+              );
+              for (let at = 0; at < held; at += 1) yield* send(ledger, FIRST, `h${at}`, PLAIN);
+              const kept: Array<LedgerAdmission.Prefix> = [];
+              const keys = new Set<object>();
+              const look = (fails: boolean) =>
+                ledger.transaction((tx, prefix) => {
+                  if (prefix === undefined) throw new Error("no prefix");
+                  kept.push(prefix);
+                  const seen = [prefix(FIRST), prefix("never written")];
+                  Result.getOrThrow(tx.append(FIRST, asId(`own${kept.length}`), PLAIN));
+                  seen.push(prefix(FIRST));
+                  for (const { ledger: key } of seen) keys.add(key);
+                  expect(seen.map(({ committed }) => Number(committed))).toEqual([
+                    committed,
+                    0,
+                    committed,
+                  ]);
+                  if (fails) throw new Error("given up");
+                });
+              let committed = held;
+              expect(Exit.isFailure(yield* Effect.exit(look(true)))).toBe(true);
+              yield* look(false);
+              committed += 1;
+              yield* look(false);
+              expect(keys.size, "one key for one ledger").toBe(1);
+              yield* others.transaction((_tx, prefix) => {
+                keys.add(prefix!(FIRST).ledger);
               });
-            let committed = held;
-            expect(Exit.isFailure(yield* Effect.exit(look(true)))).toBe(true);
-            yield* look(false);
-            committed += 1;
-            yield* look(false);
-            expect(keys.size, "one key for one ledger").toBe(1);
-            yield* others.transaction((_tx, prefix) => {
-              keys.add(prefix!(FIRST).ledger);
-            });
-            expect(keys.size, "another key for another ledger").toBe(2);
-            for (const prefix of kept) expect(() => prefix(FIRST)).toThrow(/prefix/u);
-          }),
+              expect(keys.size, "another key for another ledger").toBe(2);
+              for (const prefix of kept) expect(() => prefix(FIRST)).toThrow(/prefix/u);
+            }),
+          ),
         ),
       run,
     );

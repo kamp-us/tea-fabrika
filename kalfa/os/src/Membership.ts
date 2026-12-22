@@ -1,7 +1,15 @@
-import { EntryId, Position, Revision, type Entry, type Transaction } from "@kalfa/ledger";
+import {
+  type Entry,
+  EntryId,
+  Position,
+  type Prefix,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import { Equal, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { kept } from "./Kept.ts";
 import {
   Change,
   ChangeResult,
@@ -11,7 +19,7 @@ import {
   PostAttempt,
 } from "./RoutingLedger.ts";
 import { failure, keyOf } from "./Send.ts";
-import { rows, strict } from "./TreeLedger.ts";
+import { strict } from "./TreeLedger.ts";
 
 const receipts = "os/room-membership";
 const zero = Revision.make(0);
@@ -63,52 +71,61 @@ function decide(
   return { result: { _tag: "kept", state: next }, position } as const;
 }
 
+const membershipOf = kept(() => ({
+  states: new Map<string, Membership>(),
+  seen: new Map<string, typeof Receipt.Type>(),
+}));
+
 /** The receipt stream orders all requests. Only actual changes consume a room revision. */
 export function membership(
   tx: Transaction,
+  prefix: Prefix | undefined,
   scope: Owner,
   stream: string,
-  entries: readonly Entry[],
 ) {
-  const states = new Map<string, Membership>();
-  const current = (senders: Request["senders"]): Membership =>
-    states.get(key(senders)) ?? { _tag: "away", revision: zero };
-  const pending = entries.filter((e) => e.type === "joined" || e.type === "left");
-  const seen = new Map<string, typeof Receipt.Type>();
-  let index = 0;
-  for (const entry of Result.getOrThrow(rows(tx, receipts))) {
-    const { fingerprint: hash, ...saved } = decode(entry.body);
-    const { request, ...answer } = saved;
-    const { change, senders } = request;
-    if (
-      !valid(request, scope) ||
-      !stamped(entry, request) ||
-      entry.type !== "membership" ||
-      entry.id !== keyOf(change.send) ||
-      seen.has(entry.id) ||
-      hash !== fingerprint(saved)
-    )
-      throw new Error("bad membership receipt");
-    seen.set(entry.id, { ...saved, fingerprint: hash });
-    if (stream !== "os/rooms/" + change.read.room) continue;
-    const expected = decide(current(senders), change, () => {
-      const row = pending[index++];
-      const { type, body } = event(request);
+  const currentIn =
+    (states: ReadonlyMap<string, Membership>) =>
+    (senders: Request["senders"]): Membership =>
+      states.get(key(senders)) ?? { _tag: "away", revision: zero };
+  const id = JSON.stringify([scope.project, scope.root, stream]);
+  const { states, seen } = membershipOf(tx, prefix, id, [stream, receipts], (state, next) => {
+    const pending = next(stream).filter((e) => e.type === "joined" || e.type === "left");
+    let index = 0;
+    for (const entry of next(receipts)) {
+      const { fingerprint: hash, ...saved } = decode(entry.body);
+      const { request, ...answer } = saved;
+      const { change, senders } = request;
       if (
-        !row ||
-        row.id !== idOf(change) ||
-        row.position + 1 !== entry.position ||
-        row.type !== type ||
-        !stamped(row, request) ||
-        !Equal.equals(row.body, body)
+        !valid(request, scope) ||
+        !stamped(entry, request) ||
+        entry.type !== "membership" ||
+        entry.id !== keyOf(change.send) ||
+        state.seen.has(entry.id) ||
+        hash !== fingerprint(saved)
       )
-        throw new Error("bad membership change");
-      return row;
-    });
-    if (!Equal.equals(answer, expected)) throw new Error("incorrect membership result");
-    states.set(key(senders), answer.result.state);
-  }
-  if (index !== pending.length) throw new Error("unlinked membership change");
+        throw new Error("bad membership receipt");
+      state.seen.set(entry.id, { ...saved, fingerprint: hash });
+      if (stream !== "os/rooms/" + change.read.room) continue;
+      const expected = decide(currentIn(state.states)(senders), change, () => {
+        const row = pending[index++];
+        const { type, body } = event(request);
+        if (
+          !row ||
+          row.id !== idOf(change) ||
+          row.position + 1 !== entry.position ||
+          row.type !== type ||
+          !stamped(row, request) ||
+          !Equal.equals(row.body, body)
+        )
+          throw new Error("bad membership change");
+        return row;
+      });
+      if (!Equal.equals(answer, expected)) throw new Error("incorrect membership result");
+      state.states.set(key(senders), answer.result.state);
+    }
+    if (index !== pending.length) throw new Error("unlinked membership change");
+  });
+  const current = currentIn(states);
   const apply = (request: Request) => {
     const { change, senders } = request;
     const id = keyOf(change.send);

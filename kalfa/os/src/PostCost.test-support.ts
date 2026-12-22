@@ -1,10 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { Ledger, Revision, type Transaction } from "@kalfa/ledger";
+import { Ledger, type Transaction } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
@@ -83,5 +82,5 @@ export const shared = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[
       Effect.provideService(effect, SendDoor, door);
     return { runner, run, posts, client: posts.client };
   });
-  return { ...f, content, origin, reopen, follow, person, zero: Revision.make(0), delivery };
+  return { ...f, db, content, origin, reopen, follow, person };
 });
