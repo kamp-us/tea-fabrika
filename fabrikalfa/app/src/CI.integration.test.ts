@@ -1186,13 +1186,20 @@ const asked = Effect.fnUntraced(function* (
   return { app, asker, id, host };
 });
 
-for (const mismatch of ["operation", "commit", "delivery", "process", "entry type"] as const)
+for (const mismatch of [
+  "operation",
+  "commit",
+  "delivery",
+  "process",
+  "entry type",
+  "entry field",
+] as const)
   it.effect.prop(
     "EK3 a request that is not what its delivery holds is never bound, and its work ends (" +
       mismatch +
       ")",
-    { commit: CommitId, operation: Schema.Literals(OPERATIONS) },
-    ({ commit: drawn, operation }) => {
+    { commit: CommitId, operation: Schema.Literals(OPERATIONS), ...extra },
+    ({ commit: drawn, operation, key, value }) => {
       let warnings = 0;
       const logger = Logger.make(({ logLevel }) => {
         if (logLevel === "Warn") warnings++;
@@ -1206,8 +1213,11 @@ for (const mismatch of ["operation", "commit", "delivery", "process", "entry typ
         const ledger = inboxed(host.ledger, (got) =>
           Option.map(got, (entry) => {
             if (mismatch === "entry type") return { ...entry, type: "note" };
-            if (mismatch !== "process") return entry;
+            if (mismatch !== "process" && mismatch !== "entry field") return entry;
             const mail = Schema.decodeUnknownSync(ProcessLedger.Addressed)(entry.body);
+            // (beside the right message, under a name no field of the entry has)
+            if (mismatch === "entry field")
+              return { ...entry, body: { ...mail, ["x" + key]: value } };
             return { ...entry, body: { ...mail, to: { ...mail.to, id: crypto.randomUUID() } } };
           }),
         );
