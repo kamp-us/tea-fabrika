@@ -46,6 +46,23 @@ WebSocket.prototype.send=function(frame,...args){
   return send.call(this,frame,...args);
 };
 `;
+// Once the bundle is written, one input reads with EXTRA at its end. The checkout itself never
+// changes, because other files build from it at the same time. Both snapshot readers pass here.
+const change = `
+import fs from "node:fs";
+import {syncBuiltinESMExports} from "node:module";
+const {readFile,readFileSync}=fs;
+const after=(file,bytes)=>
+  String(file).endsWith("/src/mini-bin.ts") && fs.existsSync(process.argv[2]+"/kalfa")
+    ? Buffer.concat([bytes,Buffer.from(process.env.EXTRA)])
+    : bytes;
+fs.readFileSync=(file,...args)=>after(file,readFileSync(file,...args));
+fs.readFile=(file,...args)=>{
+  const done=args.pop();
+  readFile(file,...args,(error,bytes)=>error ? done(error) : done(null,after(file,bytes)));
+};
+syncBuiltinESMExports();
+`;
 const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -371,6 +388,38 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     listener.close();
     for (const child of children) child.stdin?.end();
     await Promise.all([...children].map((child) => once(child, "close")));
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+it("scenario: a mini build refuses an input that changes after its bundle is written", async () => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), "mini-change-")));
+  const build = async (name: string, extra: string) => {
+    const install = join(temp, name);
+    const child = spawn(
+      process.execPath,
+      ["--import", join(temp, "change.mjs"), "src/build-mini.ts", install],
+      {
+        cwd: join(import.meta.dirname, ".."),
+        env: { ...process.env, EXTRA: extra },
+        stdio: ["ignore", "inherit", "pipe"],
+      },
+    );
+    let errors = "";
+    child.stderr.on("data", (data) => {
+      errors += data;
+    });
+    const [code] = await once(child, "close");
+    expect((await lstat(join(install, "kalfa"))).isFile(), errors).toBe(true);
+    return { code, errors };
+  };
+  try {
+    await writeFile(join(temp, "change.mjs"), change);
+    const [same, changed] = await Promise.all([build("same", ""), build("changed", "\n")]);
+    expect(same.code, same.errors).toBe(0);
+    expect(changed.code, "a changed input must stop the build").toBe(1);
+    expect(changed.errors).toMatch(/_tag: 'BuildError',\s+reason: 'input'/u);
+  } finally {
     await rm(temp, { recursive: true, force: true });
   }
 });
