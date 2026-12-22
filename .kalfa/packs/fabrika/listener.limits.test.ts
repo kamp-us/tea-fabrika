@@ -1,6 +1,6 @@
-// LW21 to LW27: the limits that keep one saved entry of the listener under the Ledger's own limit, and what each costs: how large the saved
+// LW21 to LW27: the limits that keep a full listener's checkpoint within the Ledger's limit for one entry, and what each costs: how large the saved
 // state gets, how a large answer is compared and told, an answer too large to give, a full listener, canceled ids, and the changes told with no
-// name. All run `step` on recording ports, which leave out the journal that holds the state several times: LJ8 to LJ11 in `fabrikalfa/app`
+// name. All run `step` on recording ports, which leave out the journal that holds the state several times: LJ8, LJ9 and LJ11 in `fabrikalfa/app`
 // run the real listener on a project file.
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
@@ -400,11 +400,20 @@ it.effect.prop(
 /** The failures that are not about size. */
 const OTHERS = ["unavailable", "refused", "unreadable", "subject"] as const;
 
+/** What an answer holds beside its value, so that it is saved in each way. */
+const BESIDE = {
+  whole: {},
+  outlined: { text: "d".repeat(3000) },
+  hashed: { list: filled("x", 3000) },
+} as const;
+
 // LW23. Plants: tell it on every failure; keep the old answer, and an equal one is never told; or work out the deadline before the answer is
 // cleared, and a deadline still ahead stays.
+// Plant for the large answers: have `retried` treat a known answer as none, and a deadline still ahead moves.
 it.effect.prop(
-  "LW23 property: over any drawn run of answers and failures, an answer too large to give is told as `tooMany` once until an answer fits, whatever other failures come between, and leaves the watch unchecked and its next read a whole interval after the failure; the next answer that fits is always told, with no account, even when it equals the one from before",
+  "LW23 property: over any drawn run of answers and failures, an answer too large to give is told as `tooMany` once until an answer fits, whatever other failures come between, and leaves the watch unchecked and its next read a whole interval after the failure; the next answer that fits is always told, with no account, even when it equals the one from before; all this whether the answers that fit are saved whole, as an outline or as a hash alone",
   {
+    saved: pick(["whole", "outlined", "hashed"] as const),
     minimum: pick([0, 1, 10, 45]),
     longer: pick([0, 1, 20_000]),
     shared: flip,
@@ -421,8 +430,9 @@ it.effect.prop(
       { minLength: 3, maxLength: 16 },
     ),
   },
-  ({ minimum, longer, shared, turns }) =>
+  ({ minimum, longer, shared, saved: way, turns }) =>
     Effect.gen(function* () {
+      const beside = BESIDE[way];
       const least = minimum * SECOND;
       const every = Math.max(least, SECOND) + longer;
       const f = yield* started({
@@ -443,7 +453,7 @@ it.effect.prop(
         now += took;
         yield* f.send(
           how === "answer"
-            ? answer(read, { value }, now)
+            ? answer(read, { value, ...beside }, now)
             : failure(read, now, how === "tooMany" ? how : reason),
         );
         const calls = f.take();
@@ -456,7 +466,7 @@ it.effect.prop(
           for (const event of events) {
             expect(event).toMatchObject({
               _tag: "answered",
-              answer: { value },
+              answer: { value, ...beside },
               checked: at(asked),
             });
             if (first) expect(event, `turn ${n}: a first answer`).not.toHaveProperty("account");
@@ -564,6 +574,30 @@ it.effect(
       yield* quiet.send(watchMsg(w, reviews(1), 0), failure(readOf("w", w), 4 * SECOND, "tooMany"));
       const calls = quiet.take();
       expect([only(calls, "arm"), tags(calls)], "a shared watch").toEqual([[], ["tooMany"]]);
+    }),
+);
+
+// LW23. Plant: have `retried` treat a known answer as none, and the deadline of the two large ones moves.
+it.effect.each(["whole", "outlined", "hashed"] as const)(
+  "LW23 vector: an interval of 30 seconds, a minimum of 10 and an answer at 0 saved %s: a read asked at 11 that ends `unavailable` at 12 leaves the deadline at 30",
+  (way) =>
+    Effect.gen(function* () {
+      const w = id("w");
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.seconds(10),
+        catchUp: Duration.hours(1),
+      });
+      yield* f.send(
+        watchMsg(w, reviews(1), 0, Duration.seconds(30)),
+        answer(readOf("w", w), { value: 1, ...BESIDE[way] }),
+        deliver("d", about(reviews(1)), 11 * SECOND),
+      );
+      expect(f.model().watches[w]!.seen._tag).toBe(way === "whole" ? "seen" : "known");
+      f.take();
+      yield* f.send(failure(readOf("d", w), 12 * SECOND));
+      expect(deadlineOf(f.model(), w).due / SECOND).toBe(30);
+      expect(f.take(), "no timer is touched").toEqual([]);
     }),
 );
 
@@ -792,6 +826,30 @@ it.effect.prop(
       }
     }),
   check(80, 600),
+);
+
+// LW26. Plant: leave the closing watches out of the check in `watch`, and the first request opens its watch again.
+it.effect(
+  "LW26 scenario: after 21 watches are opened and canceled with no reply, the first one's request sent again asks no read and saves nothing, though 20 later cancels pushed its id out of the canceled ones",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.zero,
+        catchUp: Duration.minutes(5),
+      });
+      const first = watchMsg(id("w0"), reviews(1), 0);
+      for (let n = 0; n < 21; n += 1) {
+        const w = id(`w${n}`);
+        yield* f.send(n === 0 ? first : watchMsg(w, reviews(1), 0), cancel(w, `c${n}`, 0));
+      }
+      const before = f.model();
+      expect(before.ended, "pushed out").not.toContain("w0");
+      f.take();
+      yield* f.send(first);
+      expect(f.take(), "no read, and nothing else").toEqual([]);
+      expect(f.model(), "nothing saved").toEqual(before);
+    }),
 );
 
 // ---- LW27: a change told with no name

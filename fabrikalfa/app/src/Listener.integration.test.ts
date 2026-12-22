@@ -1,4 +1,4 @@
-// LJ1 to LJ11: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -626,20 +626,36 @@ const COPIES: Readonly<Record<string, readonly [state: number, message: number, 
   step_ok: [5, 2, 1],
 };
 const REST = 16_000;
-/** The most bytes one of each part has, at the longest ids. The state's own is worked out below. */
-const SIZES = { message: 202_000, event: 200_600, request: 2_113, return: 411, timer: 672 };
+/** The bytes of the event that tells an answer at the cap. */
+const eventAt = (watch: string, by: { readonly account?: Schema.Json } = {}) =>
+  bytes({
+    _tag: "event",
+    name: "answered",
+    data: { watch, answer: "x".repeat(CAP - 2), checked: new Date(0).toISOString(), ...by },
+  });
+/** The longest account an event can name: it comes from a watch's credit, beside a delivery's id. */
+const longestAccount = () => {
+  const of = (name: string) => ({
+    _tag: "Account",
+    account: { id: Number.MAX_SAFE_INTEGER, name },
+  });
+  const credit = { delivery: "d", account: of(""), shows: {} };
+  return of("x".repeat(listeners.most.credit - bytes(credit)));
+};
+/** The most bytes one of each part has, at the longest ids. The state's own is worked out below, and the event's above. */
+const SIZES = { message: 202_000, request: 2_113, return: 411, timer: 672 };
 /** The most bytes of the saved listener: its watches, its canceled ids and the frame. */
 const stateAt = ({ watches, answer, credit, ended }: typeof listeners.most) =>
   watches * (1_121 + 84 + answer + credit) + ended * 258 + 300;
 /** The largest entry: a checkpoint on a step's answer, with 31 reads and timers for 30 watches. */
 const largestAt = (most: typeof listeners.most) => {
   const reads = most.watches + 1;
-  const { message, event, request, return: returned, timer } = SIZES;
+  const { message, request, return: returned, timer } = SIZES;
   const [states, messages, events] = COPIES["answered"]!;
   return (
     states * stateAt(most) +
     messages * message +
-    events * event +
+    events * eventAt("w".repeat(255), { account: longestAccount() }) +
     reads * (3 * request + 2 * returned) +
     // (and the one that the last step and the running one each set: in the kept answers, their copy and the messages waiting)
     (2 * reads + 6) * timer +
@@ -648,7 +664,7 @@ const largestAt = (most: typeof listeners.most) => {
 };
 
 // LJ9. Plants: hold every entry to three states and one message, the bound first thought right; raise the limit to 50 watches; or leave the
-// padding out, and no checkpoint falls where it is wanted.
+// padding out, and no checkpoint falls where it is wanted. Plant for the event's size: publish one more field with an answer.
 it.effect(
   "LJ9 scenario: with 12 early watches and a changed answer at the largest size, a checkpoint falls on a reply taken in and on its step's answer, each holds what the rows before it say, and no record's would hold more than five states, two messages and one event, so the largest entry of a full listener is at most 1,650,000 bytes",
   () => {
@@ -728,7 +744,7 @@ it.effect(
             expect(parts.request.count, `${tag}: requests`).toBeLessThanOrEqual(3 * reads);
             expect(parts.return.count, `${tag}: returns`).toBeLessThanOrEqual(2 * reads);
             expect(parts.timer.count, `${tag}: timers`).toBeLessThanOrEqual(2 * reads + 6);
-            for (const part of ["message", "event", "request", "return", "timer"] as const)
+            for (const part of ["message", "request", "return", "timer"] as const)
               expect(parts[part].bytes, `${tag}: one ${part}`).toBeLessThanOrEqual(SIZES[part]);
             const counted = Object.values(parts).reduce(
               (sum, { count, bytes: each }) => sum + count * each,
@@ -736,6 +752,10 @@ it.effect(
             );
             expect(size, `${tag}: and little else`).toBeLessThanOrEqual(counted + REST);
           }
+          expect(
+            Math.max(...all.map(({ parts }) => parts.event.bytes)),
+            "the largest event is the one the sum counts, but for the account and the longest id",
+          ).toBe(eventAt(first!));
           expect(
             all.some(({ parts }) => parts.state.count === 5 && parts.message.count === 2),
             "the largest kind was there",
@@ -745,45 +765,6 @@ it.effect(
       { host: large.host, readTimeout: Setting.DurationText.make("30 seconds") },
     );
   },
-);
-
-// LJ10. Plant: send the same request under an id of its own each time, and it is a new watch.
-it.effect(
-  "LJ10 scenario: the request of a canceled watch sent again under its own id, before and after a restart, adds no record to the listener's journal and asks no read",
-  () =>
-    lab((f) =>
-      Effect.gen(function* () {
-        const request = watchOf({ ...f.local.subjects.checks });
-        const nobody = { _tag: "cancel", data: { watch: "nobody" } };
-        const { listener, watch, rest } = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const app = yield* f.open();
-            const listener = yield* app.start("10min");
-            const watch = yield* app.send(listener, "w", request);
-            yield* told(app, listener, watch, 1);
-            yield* app.send(listener, "cancel", { _tag: "cancel", data: { watch } });
-            yield* app.event(listener, "canceled");
-            const rest = resting(listener);
-            const before = (yield* rest(app, 2)).length;
-            expect(yield* app.send(listener, "w", request), "the same entry").toBe(watch);
-            // (a later message, whose two records show that all before it was taken in)
-            yield* app.send(listener, "one", nobody);
-            expect((yield* rest(app, 3)).length, "only the later message's").toBe(before + 2);
-            return { listener, watch, rest };
-          }),
-        );
-        const app = yield* f.open();
-        const before = (yield* rest(app, 3)).length;
-        expect(yield* app.send(listener, "w", request), "the same entry").toBe(watch);
-        yield* app.send(listener, "two", nobody);
-        expect((yield* rest(app, 4)).length, "only the later message's").toBe(before + 2);
-        expect(f.reads.length, "the one read").toBe(1);
-        expect(yield* app.events(listener)).toMatchObject([
-          { name: "answered", watch },
-          { name: "canceled", watch },
-        ]);
-      }),
-    ),
 );
 
 // LJ11. Plants: tell `tooMany` without saving that it was told; or keep the old answer, and the one that comes back is never told.
