@@ -16,11 +16,12 @@ import {
 import { TestClock } from "effect/testing";
 
 import { between, HEX, LOWER, pick, text } from "../BuildHost.test-support.ts";
-import { BuildHost, type HostBuild } from "../BuildHost.ts";
+import type { BuildHost, HostBuild } from "../BuildHost.ts";
 import {
   ask,
   ASKED,
   endings,
+  hostOver,
   logged,
   lookup,
   PASSING,
@@ -36,14 +37,11 @@ import {
   buildAt,
   ciBranch,
   commitAt,
-  hostSettings,
-  REPOSITORY,
   sentTo,
   StandIn,
   standInLayer,
   WORKFLOW,
 } from "./GitHubBuildHost.test-support.ts";
-import * as GitHubBuildHost from "./index.ts";
 import * as Routes from "./Routes.ts";
 
 const RUNS = { arbitrary: { runs: runsFor({ fast: 40, full: 200 }) }, timeout: 60_000 };
@@ -441,14 +439,7 @@ it.effect.prop(
         const before = lines().length;
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const host = Context.get(
-              yield* Layer.build(
-                GitHubBuildHost.layer({ repository: REPOSITORY, settings: hostSettings() }).pipe(
-                  Layer.provide(Layer.succeedContext(world)),
-                ),
-              ),
-              BuildHost,
-            );
+            const host = yield* hostOver(world);
             for (const [index, work] of works.entries()) {
               if (open === 0) {
                 if (drawn.builds[index] !== "in time")

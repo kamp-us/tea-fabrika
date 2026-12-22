@@ -1,15 +1,15 @@
-// GL11 and GL12: a build is made only for a commit that a branch of this repository holds, and it is asked once, before the build is accepted.
+// GL11 and GL12: a build is made only for a commit that a branch or a candidate ref of this repository holds, and it is asked once, before the build is accepted.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Context, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 
 import { between, HEX, LOWER, pick, text, toCommit } from "../BuildHost.test-support.ts";
-import { BuildHost } from "../BuildHost.ts";
 import { Read } from "../Read.ts";
 import {
   ask,
   endings,
+  hostOver,
   PASSING,
   POLL,
   project,
@@ -21,12 +21,9 @@ import {
   buildAt,
   ciBranch,
   commitAt,
-  hostSettings,
-  REPOSITORY,
   StandIn,
   standInLayer,
 } from "./GitHubBuildHost.test-support.ts";
-import * as GitHubBuildHost from "./index.ts";
 import * as Routes from "./Routes.ts";
 
 const names = { pool: text(HEX, 40, 40), word: text(LOWER, 1, 12) };
@@ -34,7 +31,7 @@ const names = { pool: text(HEX, 40, 40), word: text(LOWER, 1, 12) };
 const BRANCHES = "GET /repos/{owner}/{repo}/commits/{commit_sha}/branches-where-head";
 const HERE = "kamp-us/tea-fabrika";
 
-/** Where a commit is, and whether a branch of this repository is known to hold it. */
+/** Where a commit is, and whether a branch or a candidate ref of this repository is known to hold it. */
 const PLACES = {
   "the newest of a branch": true,
   "older on a branch with a pull request": true,
@@ -49,18 +46,21 @@ const PLACES = {
   "on a pull request whose fork is gone": false,
   "on no branch": false,
   "in a pull request whose branch moved off it": false,
+  "only on a candidate ref": true,
+  "older on a candidate ref": false,
+  "only on a ref just outside the candidates": false,
 } as const;
 
 type Place = keyof typeof PLACES;
 
 it.effect.prop(
-  "GL11 the host holds a commit that main or another normal branch of this repository holds, refuses a known one that none was found for as NoBranch, says no for one GitHub does not know, and says neither when a read fails",
+  "GL11 the host holds a commit that main, another normal branch or a candidate ref of this repository holds, refuses a known one that none was found for as NoBranch, says no for one GitHub does not know, and says neither when a read or one page of it fails",
   {
     ...names,
     place: pick(Object.keys(PLACES) as ReadonlyArray<Place>),
     others: between(0, 5),
     mostPerPage: between(1, 3),
-    // The order GitHub lists the pull requests in.
+    // The order GitHub lists the pull requests and the refs in.
     last: pick([true, false]),
     trouble: pick(READ_TROUBLES),
   },
@@ -78,14 +78,7 @@ it.effect.prop(
         }),
       );
       const standIn = Context.get(world, StandIn);
-      const host = Context.get(
-        yield* Layer.build(
-          GitHubBuildHost.layer({ repository: REPOSITORY, settings: hostSettings() }).pipe(
-            Layer.provide(Layer.succeedContext(world)),
-          ),
-        ),
-        BuildHost,
-      );
+      const host = yield* hostOver(world);
       for (const each of [root, older, commit, newer, aside])
         yield* standIn.hold(each, `refs/kalfa/kept/${each}`);
       yield* standIn.ref("refs/heads/main", older);
@@ -97,6 +90,7 @@ it.effect.prop(
         for (let index = 0; index < drawn.others; index += 1) {
           yield* branch(`other-${index}`, aside);
           yield* pull(`other-${index}`);
+          yield* standIn.ref(`refs/kalfa/candidates/other-${index}`, aside);
         }
       });
       const put: Record<Place, Effect.Effect<unknown>> = {
@@ -126,6 +120,12 @@ it.effect.prop(
           branch(drawn.word, aside),
           pull(drawn.word),
         ),
+        "only on a candidate ref": standIn.ref(`refs/kalfa/candidates/${drawn.word}`, commit),
+        "older on a candidate ref": standIn.ref(`refs/kalfa/candidates/${drawn.word}`, newer),
+        "only on a ref just outside the candidates": standIn.ref(
+          `refs/kalfa/candidates-${drawn.word}/1`,
+          commit,
+        ),
       };
       if (drawn.last) yield* others;
       yield* put[drawn.place];
@@ -146,12 +146,14 @@ it.effect.prop(
       const counted = (yield* standIn.sent).length;
       yield* said;
       const sent = (yield* standIn.sent).slice(counted);
-      // Each read in turn fails: the answer never becomes a refusal or a yes it was not.
-      for (const { route } of new Map(sent.map((each) => [each.route, each])).values()) {
+      // Each read in turn fails, every page too: the answer never becomes a refusal or a yes it was not.
+      for (const [index, { route }] of sent.entries()) {
+        const earlier = sent.slice(0, index).filter((each) => each.route === route).length;
+        yield* standIn.fail(route, { kind: "none" }, earlier);
         yield* standIn.fail(route, drawn.trouble);
         const now = yield* said;
         yield* standIn.mend;
-        expect(now, `${drawn.place}: ${route} fails`).toBe("HostError");
+        expect(now, `${drawn.place}: ${route} fails after ${earlier}`).toBe("HostError");
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 150, full: 500 }) }, timeout: 60_000 },

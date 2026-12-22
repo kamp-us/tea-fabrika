@@ -316,6 +316,7 @@ it.effect.prop(
   draw,
   (input) =>
     Effect.gen(function* () {
+      const watch = yield* watching;
       const s = yield* StandIn;
       const commit = toCommit(input.drawn.pool);
       yield* s.hold(commit);
@@ -336,20 +337,33 @@ it.effect.prop(
         yield* settle;
         expect((yield* current.get(Read.build(build)))._tag).toBe("Running");
         return build;
-      }).pipe(Effect.provide(ci));
+      }).pipe(Effect.provide(ci), Effect.withTracer(watch.tracer));
       yield* TestClock.adjust(2000);
       const before = (yield* s.sent).length;
+      const starts = watch.spans.filter((span) => span.name === "ci.github.start").length;
       yield* Effect.gen(function* () {
         const fresh = yield* CI.CI;
         yield* settle;
         const next = yield* fresh.request(request, toRequest(input.drawn.word + ".next"));
         expect((yield* fresh.get(Read.build(build)))._tag).toBe("Running");
         expect((yield* fresh.get(Read.build(next)))._tag).toBe("Waiting");
-        const reads = (yield* s.sent)
-          .slice(before)
-          .filter((r) => r.route === Host.Routes.ListRuns.route);
-        expect(reads.some((r) => r.query["created"] !== undefined)).toBe(true);
-        expect(reads.filter((r) => r.query["branch"] !== undefined)).toEqual([]);
+        for (let wakes = 0; wakes <= input.run % 3; wakes += 1) {
+          yield* wake;
+          yield* settle;
+        }
+        const sent = (yield* s.sent).slice(before);
+        expect(sent.filter((r) => r.route === Host.Routes.CreateRef.route)).toEqual([]);
+        expect(watch.spans.filter((span) => span.name === "ci.github.start")).toHaveLength(starts);
+        // One held build is looked up once, when CI opens: its branch, then the runs of that branch. No wake adds a read by branch.
+        expect(
+          sent
+            .filter(
+              (r) =>
+                r.route === Host.Routes.GetRef.route ||
+                (r.route === Host.Routes.ListRuns.route && r.query["branch"] !== undefined),
+            )
+            .map((r) => r.route),
+        ).toEqual([Host.Routes.GetRef.route, Host.Routes.ListRuns.route]);
         yield* s.cancel(ciBranch(build));
         yield* wake;
         yield* settle;
@@ -357,7 +371,7 @@ it.effect.prop(
           Effect.map(fresh.get(Read.build(next)), (b) => Schema.is(Running)(b)),
           "the cancel frees the next seat",
         );
-      }).pipe(Effect.provide(ci));
+      }).pipe(Effect.provide(ci), Effect.withTracer(watch.tracer));
     }).pipe(Effect.provide(Layer.merge(deliveryWorld(input), MemoryLedger.layer()))),
   RUNS,
 );

@@ -1,14 +1,11 @@
 // GL7 and GL9, and the repository's own runs: what the GitHub host proves of a build, by the build's own run, commit and jobs, over the stand-in GitHub.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, DateTime, Effect, Layer, Option } from "effect";
+import { Arbitrary, DateTime, Effect, Option } from "effect";
 
 import { between, HEX, LOWER, pick, text, toCommit } from "../BuildHost.test-support.ts";
-import { BuildHost } from "../BuildHost.ts";
-import { Builds } from "../index.ts";
 import {
   ASKED,
-  POLL,
   proof,
   READ_TROUBLES,
   refusal,
@@ -19,10 +16,8 @@ import {
   buildAt,
   ciBranch,
   commitAt,
-  StandIn,
   type StandInOptions,
   type StandJob,
-  standInLayer,
   WORKFLOW,
 } from "./GitHubBuildHost.test-support.ts";
 import * as Routes from "./Routes.ts";
@@ -32,17 +27,13 @@ const RUNS = { arbitrary: { runs: runsFor({ fast: 60, full: 300 }) }, timeout: 6
 const names = { pool: text(HEX, 40, 40), word: text(LOWER, 1, 12) };
 
 const scene = Effect.fnUntraced(function* (options: StandInOptions, pageSize = 100) {
-  const world = yield* Layer.build(
-    standInLayer({ poll: POLL, startAs: "in_progress", ...options }),
-  );
-  const standIn = Context.get(world, StandIn);
-  const context = yield* proof(standIn.github, { pageSize });
+  const { standIn, host, builds } = yield* proof({ ...options, pageSize });
   const at = DateTime.toEpochMillis(yield* DateTime.now);
 
   return {
     standIn,
-    host: Context.get(context, BuildHost),
-    builds: Context.get(context, Builds.Builds),
+    host,
+    builds,
     run: (
       branch: string,
       sha: string,

@@ -1,26 +1,11 @@
 // GL6: why a build of GitHub's failed, as the host keeps it: each failed job, its failed step, and GitHub's notes or the end of the job's log.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, Effect, Layer, Option } from "effect";
+import { Arbitrary, Effect, Option } from "effect";
 
 import { between, HEX, LOWER, pick, text } from "../BuildHost.test-support.ts";
-import { BuildHost } from "../BuildHost.ts";
-import { Builds } from "../index.ts";
-import {
-  ASKED,
-  POLL,
-  proof,
-  READ_TROUBLES,
-  seatOf,
-} from "./GitHubBuildHost.project.test-support.ts";
-import {
-  buildAt,
-  ciBranch,
-  commitAt,
-  StandIn,
-  standInLayer,
-  type StandJob,
-} from "./GitHubBuildHost.test-support.ts";
+import { ASKED, proof, READ_TROUBLES, seatOf } from "./GitHubBuildHost.project.test-support.ts";
+import { buildAt, ciBranch, commitAt, type StandJob } from "./GitHubBuildHost.test-support.ts";
 import * as Routes from "./Routes.ts";
 
 const GENERIC = "Process completed with exit code 1.";
@@ -50,13 +35,9 @@ it.effect.prop(
   (drawn) =>
     Effect.gen(function* () {
       const commit = commitAt(drawn.pool, 1);
-      const world = yield* Layer.build(
-        standInLayer({ held: [commit], poll: POLL, startAs: "in_progress" }),
-      );
-      const standIn = Context.get(world, StandIn);
-      const context = yield* proof(standIn.github, { logBytes: drawn.bound });
+      const { standIn, host, builds } = yield* proof({ held: [commit], logBytes: drawn.bound });
       const work = seatOf(buildAt(drawn.word, 1), commit);
-      yield* Context.get(context, BuildHost).start(work.build, work.commit, work.jobs);
+      yield* host.start(work.build, work.commit, work.jobs);
 
       const lines = { none: 0, short: 2, long: 400 } as const;
       const made = drawn.jobs.map((each, index) => {
@@ -102,7 +83,6 @@ it.effect.prop(
         yield* standIn.fail(Routes.ListAnnotations.route, drawn.trouble, 1000);
       if (drawn.broken === "logs") yield* standIn.fail(Routes.JobLog.route, drawn.trouble, 1000);
 
-      const builds = Context.get(context, Builds.Builds);
       const proved = Option.getOrThrow(yield* builds.read(work));
       expect(proved.outcomes, "the outcomes say what GitHub said, whatever else is lost").toEqual({
         "ci-required": { _tag: "Concluded", conclusion: drawn.required },

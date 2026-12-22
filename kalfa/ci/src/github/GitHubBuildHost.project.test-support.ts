@@ -17,6 +17,7 @@ import {
 import { BuildRequest, type BuildId, type JobName } from "../Build.ts";
 import { toCommit, toJob } from "../BuildHost.test-support.ts";
 import { BuildHost } from "../BuildHost.ts";
+import * as Builds from "../Builds.ts";
 import { memoryLedger, toRepository } from "../CI.test-support.ts";
 import * as CI from "../CI.ts";
 import { Read } from "../Read.ts";
@@ -60,8 +61,8 @@ interface ProjectOptions extends StandInOptions {
   readonly slots?: number;
 }
 
-/** One project over one stand-in GitHub, each commit held on a branch of its own: each `open` is a new CI and a new host on the same Ledger, until its `close`. */
-export const project = Effect.fnUntraced(function* ({ held = [], ...options }: ProjectOptions) {
+/** One project over one stand-in GitHub: each `open` is a new CI and a new host on the same Ledger, until its `close`. */
+export const project = Effect.fnUntraced(function* (options: ProjectOptions) {
   const world = yield* Layer.build(
     standInLayer({ poll: POLL, startAs: "in_progress", ...options }),
   );
@@ -75,11 +76,7 @@ export const project = Effect.fnUntraced(function* ({ held = [], ...options }: P
     conflicts: 3,
   });
   const standIn = Context.get(world, StandIn);
-  for (const [index, commit] of held.entries())
-    yield* standIn.hold(commit, `refs/heads/held-${index}`);
-  const settings = hostSettings(
-    options.pageSize === undefined ? {} : { pageSize: options.pageSize },
-  );
+  const settings = hostSettings({ pageSize: options.pageSize ?? 100 });
   const ledger = () => Layer.build(memoryLedger());
   let kept = yield* ledger();
 
@@ -172,15 +169,31 @@ export const logged = () => {
   return { lines, layer: Logger.layer([logger]) };
 };
 
-/** A new host over a GitHub that is already there, with its proof of builds, as a project opens it again. */
-export const proof = (
-  github: GitHub.GitHub["Service"],
-  given: { readonly pageSize?: number; readonly logBytes?: number } = {},
-) =>
+/** A new host over a stand-in GitHub that is already there. */
+export const hostOver = (world: Context.Context<GitHub.GitHub>) =>
   Layer.build(
+    GitHubBuildHost.layer({ repository: REPOSITORY, settings: hostSettings() }).pipe(
+      Layer.provide(Layer.succeedContext(world)),
+    ),
+  ).pipe(Effect.map((context) => Context.get(context, BuildHost)));
+
+/** A stand-in GitHub, and a host over it with its proof of builds. */
+export const proof = Effect.fnUntraced(function* ({
+  pageSize = 100,
+  logBytes = 8192,
+  ...options
+}: StandInOptions & { readonly pageSize?: number; readonly logBytes?: number }) {
+  const context = yield* Layer.build(
     GitHubBuildHost.layerWithBuilds({
       repository: REPOSITORY,
-      settings: hostSettings(given.pageSize === undefined ? {} : { pageSize: given.pageSize }),
-      logBytes: given.logBytes ?? 8192,
-    }).pipe(Layer.provide(Layer.succeed(GitHub.GitHub, github))),
+      settings: hostSettings({ pageSize }),
+      logBytes,
+    }).pipe(Layer.provideMerge(standInLayer({ poll: POLL, startAs: "in_progress", ...options }))),
   );
+
+  return {
+    standIn: Context.get(context, StandIn),
+    host: Context.get(context, BuildHost),
+    builds: Context.get(context, Builds.Builds),
+  };
+});

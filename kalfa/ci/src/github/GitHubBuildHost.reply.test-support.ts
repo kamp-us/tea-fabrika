@@ -10,6 +10,8 @@ import type { Schema } from "effect";
 export type Trouble =
   | { readonly kind: "status"; readonly status: number; readonly message?: string }
   | { readonly kind: "garbled" }
+  /** No trouble: the request is answered, so the next trouble meets a later one. */
+  | { readonly kind: "none" }
   | {
       readonly kind: "limit";
       readonly until: number;
