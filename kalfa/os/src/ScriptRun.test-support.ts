@@ -8,7 +8,7 @@ import { TestClock } from "effect/testing";
 import { Script, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
-import { saves, stream } from "./ScriptOrder.test-support.ts";
+import { comes, saves, stream } from "./ScriptOrder.test-support.ts";
 import {
   declarationOf,
   type Draft,
@@ -103,15 +103,8 @@ export const runOf = Effect.fnUntraced(function* (
     Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
     Effect.provideService(RemoteLedger, runner),
   );
-  const until = Effect.fnUntraced(function* <A, E, R>(look: Effect.Effect<Option.Option<A>, E, R>) {
-    for (let turn = 0; turn < 100; turn++) {
-      const found = yield* look;
-      if (Option.isSome(found)) return found.value;
-      yield* TestClock.adjust(recheck);
-      yield* Effect.repeat(Effect.yieldNow, { times: 200 });
-    }
-    return yield* Effect.die("the run never settled");
-  });
+  const until = <A, E, R>(what: string, look: Effect.Effect<Option.Option<A>, E, R>) =>
+    comes(what, look, TestClock.adjust(recheck));
   const room = "public";
   const name = Process.Name.make("job");
   const spec = Result.getOrThrow(plan.spec(name, room, {}, []));
@@ -130,6 +123,7 @@ export const runOf = Effect.fnUntraced(function* (
       for (const [slot, step] of draft.slots.entries()) {
         const name = Script.childName(parent.id, slot);
         const id = yield* until(
+          `step ${slot} of ${parent.name}`,
           registry.whereis(name).pipe(Effect.map(Option.flatMapNullishOr((found) => found.id))),
         );
         homes.set([...path, slot].join("/"), { name, id });
@@ -156,6 +150,7 @@ export const runOf = Effect.fnUntraced(function* (
       const at = heard.get(key) ?? 0;
       heard.set(key, at + 1);
       const { state, value } = yield* until(
+        `choice ${at} of script ${path.join("/") || "0"}`,
         choices(path).pipe(Effect.map((all) => Option.fromNullishOr(all[at]))),
       );
       const { trigger, branches, sends } = state.choice!;

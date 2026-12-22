@@ -1,20 +1,13 @@
 import { check } from "@kalfa/fabsh";
 import { type ProjectId, type Sender } from "@kalfa/identity";
 import { control, ControlDoor, ControlFailed, ControlOutcome, ProcessControl } from "@kalfa/kernel";
-import { type Entry, type Ledger, type Transaction } from "@kalfa/ledger";
+import { type Entry, type Ledger, type Prefix, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { type Array, Effect, Equal, Option, Redacted, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import {
-  endedJobs,
-  sendRisks,
-  submitJob,
-  prepareJob,
-  bindJob,
-  type Binding,
-} from "./Confirmation.ts";
+import { consequences, submitJob, prepareJob, bindJob, type Binding } from "./Confirmation.ts";
 import {
   admission,
   buildOf,
@@ -238,11 +231,10 @@ export const controls = Effect.fnUntraced(function* (
     root: Claim["issuer"],
     input: Parameters<typeof prepareJob>[4],
   ) => prepareJob(ledger, host, issuer, root, input);
-  const ended = (tx: Transaction, room: string) => endedJobs(tx, host, room);
-  const risks = (tx: Transaction, id: Claim["issuer"]) => sendRisks(tx, host, id);
+  const after = (tx: Transaction, prefix?: Prefix) => consequences(tx, host, prefix);
   return {
-    ended,
-    risks,
+    consequences: after,
+    risks: (tx: Transaction, id: Claim["issuer"]) => after(tx).risks(id),
     bind,
     prepare,
     inspect: inspection(host),

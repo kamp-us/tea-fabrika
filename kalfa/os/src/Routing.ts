@@ -1,4 +1,4 @@
-import { type LineHost, read as parse, type Reply } from "@kalfa/fabsh";
+import { type LineHost, type Range, read as parse, type Reply } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
@@ -12,10 +12,12 @@ import { oversize } from "./MessageSize.ts";
 import { pauses } from "./Pause.ts";
 import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
+import type { Read } from "./Read.ts";
 import { localItem, Query, type Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   RoomOutcome,
+  Chosen,
   type Outcome,
   Operation,
   type Binding,
@@ -23,12 +25,21 @@ import {
   fingerprint,
   mail,
   Owner,
+  type Picked,
   validDecision,
   type Submission,
 } from "./RoutingLedger.ts";
 import { commands, Decision, failure, keyOf, SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { changes, layout, rows, strict } from "./TreeLedger.ts";
+import {
+  type Ending,
+  type Launch,
+  programsOf,
+  type Requests,
+  type Waiting,
+  waitingRequests,
+} from "./Waiting.ts";
 import { stamped } from "./Writers.ts";
 
 const State = Schema.TaggedUnion({
@@ -94,6 +105,12 @@ export function routing(settings: Settings) {
   const saved = mail(ledger);
   const writer = Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) =>
     mail(runner),
+  );
+  const waits = waitingRequests(
+    ledger,
+    Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
+    root,
+    senders,
   );
   let stopped: ConnectionFailed["reason"] | undefined;
   const mount = Effect.fnUntraced(function* (path: string) {
@@ -261,6 +278,24 @@ export function routing(settings: Settings) {
   };
   // Lines whose own prompt waits for the reply, or has a pause or a resume answered. It hears that answer itself.
   const answering = new Set<EntryId>();
+  const requests: Requests = {
+    list: waits.list,
+    cancel: waits.cancel,
+    lines: waits.lines,
+    /** The launches of this prompt that waited and have left since, so it can say how they started. */
+    sent: (prompt) =>
+      Effect.gen(function* () {
+        const left = (yield* waits.list).flatMap(({ prompt: from, ending }) =>
+          from === prompt && ending?._tag === "dispatched" ? [keyOf(ending.send)] : [],
+        );
+        if (!left.length) return [];
+        const outgoing = yield* saved.pending("outgoing");
+        return left.flatMap((key) => {
+          const call = outgoing.get(key)?.call;
+          return call?.checked ? [{ send: call.send, checked: call.checked }] : [];
+        });
+      }),
+  };
   const outgoingControls = "os/outgoing-controls";
   const Remote = Schema.Struct({ reference: EntryId, line: Operation.cases.prepareControl });
   const restore = Schema.decodeUnknownSync(Remote, strict);
@@ -329,12 +364,100 @@ export function routing(settings: Settings) {
       }
     }
   });
+  const ask = (link: Link, { prompt, path, line }: Pick<Launch, "prompt" | "path" | "line">) =>
+    link.exchange({
+      _tag: "prepare",
+      keep: true,
+      reasons: true,
+      waits: true,
+      prompt,
+      path,
+      line,
+      ...agent,
+    });
+  /** The checked call the project prepared for this very line, or nothing when the answer is not one. */
+  const preparedCall = (result: Outcome, line: Launch["line"]) =>
+    result._tag === "prepared" &&
+    own(result.call) &&
+    result.call.checked &&
+    Owner.guards.project(result.call.owner) &&
+    result.call.owner.root === self.root &&
+    result.call.owner.project === project &&
+    Equal.equals(result.call.checked.to, result.call.to) &&
+    Equal.equals(result.call.checked.message, result.call.message) &&
+    result.call.sourceHash === fingerprint(line.source) &&
+    result.call.send.local === line.id
+      ? { call: result.call, checked: result.call.checked }
+      : undefined;
+  /**
+   * Asks the project about a launch that waits. A launch goes only to the room, with the access and on the versions its asker had when
+   * they typed it. Anything else ends it here, and typing the line again is the new consent.
+   */
+  const ready = Effect.fnUntraced(function* (link: Link, item: Waiting) {
+    const { reference, room, selections, line } = item;
+    const end = (ending: Ending) => waits.end(reference, ending);
+    if (item.ending) return item;
+    if (room === "unknown" || selections === "unknown") return yield* end({ _tag: "uncertain" });
+    const result = yield* ask(link, item).pipe(
+      Effect.tapError(() => Effect.sync(() => waits.roomless.delete(reference))),
+    );
+    if (result._tag === "pending") {
+      waits.roomless.add(reference);
+      return item;
+    }
+    if (result._tag === "failed") {
+      if (result.reason === "unavailable") return item;
+      return yield* end(
+        result.reason === "conflict"
+          ? { _tag: "changed" }
+          : { _tag: "refused", why: result.reason === "invalid" ? "invalid" : "denied" },
+      );
+    }
+    if (result._tag === "launchRefused") {
+      if ("lacking" in result) return yield* end({ _tag: "refused", why: result.lacking });
+      const { reason } = result;
+      return yield* end(
+        reason === "changed" ? { _tag: "changed" } : { _tag: "refused", why: reason },
+      );
+    }
+    const prepared = preparedCall(result, line);
+    if (!prepared) return yield* trust();
+    const { call, checked } = prepared;
+    if (!Equal.equals(checked.room, room)) return yield* end({ _tag: "changed" });
+    for (const { source } of checked.selections) {
+      const { registration, version } = source;
+      const saved = selections.find((s) => s.registration === registration);
+      if (!saved) return yield* end({ _tag: "uncertain" });
+      if (saved.version !== version || saved.room !== source.room)
+        return yield* end({ _tag: "changed", program: source.name });
+    }
+    return { reference, call };
+  });
+  /** Saves that the launch left, and only then lets it leave. A cancel that was first stands. */
+  const leave = Effect.fnUntraced(function* (reference: EntryId, call: Call, source: string) {
+    const { check, with: beside } = waits.dispatch(reference);
+    yield* (yield* writer).put("outgoing", { call, source }, check, beside);
+  });
+  const settle = Effect.fnUntraced(function* (link: Link) {
+    for (const item of yield* waits.list) {
+      if (item.ending) continue;
+      const next = yield* ready(link, item);
+      if (!("call" in next)) continue;
+      yield* leave(next.reference, next.call, item.line.source).pipe(
+        Effect.catchIf(
+          (cause) => cause.reason === "conflict",
+          () => Effect.void,
+        ),
+      );
+    }
+  });
   const sync = Effect.fnUntraced(
     function* (link: Link) {
       if (!verify(link)) return yield* trust();
       stopped = undefined;
       yield* resume(link);
       yield* posts(link).sync.pipe(Effect.mapError((cause) => cause.connection ?? reason(cause)));
+      yield* settle(link);
       const outgoing = yield* saved.pending("outgoing");
       for (const { call, decision, source } of outgoing.values()) {
         if (decision || !own(call)) continue;
@@ -404,7 +527,9 @@ export function routing(settings: Settings) {
         }
       }),
     );
-    return yield* Effect.raceFirst(Fiber.join(work), link.serve);
+    return yield* Effect.raceFirst(Fiber.join(work), link.serve).pipe(
+      Effect.ensuring(Effect.sync(() => waits.roomless.clear())),
+    );
   });
   const stop = (error: ConnectionFailed) => {
     stopped = error.reason;
@@ -413,6 +538,7 @@ export function routing(settings: Settings) {
     link: Link,
   ): NonNullable<Fabsh["remote"]> & {
     readonly inspect: NonNullable<NonNullable<Fabsh["remote"]>["inspect"]>;
+    readonly requests: Requests;
     readonly posts: ReturnType<typeof posts>;
   } => {
     const fault = {
@@ -437,6 +563,15 @@ export function routing(settings: Settings) {
       ...fault,
       fault: { ...fault.fault, code: "offline", explanation: "Offline · nothing sent" },
     } as const;
+    const another = (range: Range): Reply => ({
+      _tag: "refused",
+      fault: {
+        code: "conflict",
+        range,
+        related: [],
+        explanation: "This request already has another line.",
+      },
+    });
     const show = (value: Outcome): Reply => {
       if (value._tag === "failed" && value.reason === "unavailable") return { _tag: "pending" };
       if (value._tag === "lineRefused") {
@@ -481,7 +616,86 @@ export function routing(settings: Settings) {
     const uncertain = new Set<Program.DeliveryId>();
     // What a pause or a resume came to, for as long as this prompt is open. One whose line was refused at once is not here.
     const settled = new Map<EntryId, { item: typeof Remote.Type; reply: Reply }>();
+    // What the project said each name a prompt imported stands for, for the launch that finds no connection.
+    const known = new Map<string, Picked>();
+    const picking = (...key: readonly [prompt: string, room: string, name: string]) =>
+      JSON.stringify(key);
+    const knownFor = ({ prompt, line }: Pick<Launch, "prompt" | "line">) => {
+      const found = programsOf(line).map((name) => {
+        const choice = line.choices.find((c) => c.name === name);
+        return choice && known.get(picking(prompt, choice.room, name));
+      });
+      return found.every((one) => one !== undefined) ? found : ("unknown" as const);
+    };
+    const launch = Effect.fnUntraced(function* (
+      asked: Pick<Launch, "prompt" | "path" | "line">,
+      range: Range,
+      pin?: Read,
+    ): Effect.fn.Return<
+      Reply | { _tag: "dispatch"; request: Schema.Json },
+      ConnectionFailed | SendFailed
+    > {
+      const { line } = asked;
+      const before = yield* waits.find(asked);
+      if (before) {
+        if (before.path !== asked.path || !Equal.equals(before.line, line)) return another(range);
+        const next = yield* ready(link, before).pipe(
+          Effect.catchTag("ConnectionFailed", (cause) =>
+            cause.reason === "temporary" ? Effect.succeed(before) : Effect.fail(cause),
+          ),
+        );
+        const { reference } = next;
+        // A launch that left is asked about again under its own send, which gets the saved receipt or refusal.
+        const send =
+          "ending" in next && next.ending?._tag === "dispatched" ? next.ending.send : undefined;
+        const call = "call" in next ? next.call : send && (yield* get(send)).call;
+        if (!call) return "call" in next ? fault : waits.reply(next, range);
+        return {
+          _tag: "dispatch",
+          request: { routed: { call, source: line.source, waited: reference } },
+        };
+      }
+      const result = yield* ask(link, asked).pipe(
+        Effect.catchTag("ConnectionFailed", (cause) =>
+          cause.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
+        ),
+      );
+      if (!result || result._tag === "pending") {
+        // A line that left before it had to wait is asked about again. It never waits, so nobody can cancel it.
+        const left = [...(yield* saved.pending("outgoing")).values()].find(
+          ({ call }) => own(call) && !!call.checked && call.send.local === line.id,
+        );
+        if (left)
+          return left.source === line.source
+            ? {
+                _tag: "dispatch",
+                request: { routed: { call: left.call, source: line.source } },
+              }
+            : another(range);
+        const kept = yield* waits.save({
+          ...asked,
+          room: pin ?? "unknown",
+          selections: result && Schema.is(Chosen)(result) ? result.selections : knownFor(asked),
+        });
+        if (result) waits.roomless.add(kept.reference);
+        return waits.reply(kept, range);
+      }
+      if (result._tag === "confirmationRequired") return result;
+      if (result._tag === "launchRefused")
+        return "lacking" in result
+          ? lacks(result.lacking, range)
+          : result.reason === "changed"
+            ? { _tag: "confirmationRequired" }
+            : fault;
+      const prepared = preparedCall(result, line);
+      if (!prepared) return fault;
+      return {
+        _tag: "dispatch",
+        request: { routed: { call: prepared.call, source: line.source } },
+      };
+    });
     return {
+      requests,
       posts: posts(link),
       inspect: Effect.fnUntraced(function* (input): Effect.fn.Return<Snapshot, SendFailed> {
         const query = yield* Schema.decodeUnknownEffect(
@@ -500,19 +714,20 @@ export function routing(settings: Settings) {
             ? localItem(query, call, source)
             : [],
         );
+        const unsent = yield* waits.unsent(query.read, query.job);
         const result = yield* link
           .exchange({ _tag: "inspect", ...query, ...agent })
           .pipe(Effect.result);
         if (Result.isFailure(result)) {
           const connection = result.failure;
           if (connection.reason === "temporary")
-            return { local, team: [], jobs: [], available: false };
+            return { local, team: [], jobs: [], available: false, unsent };
           return yield* new SendFailed({ reason: "unauthenticated", connection });
         }
         const reply = result.success;
         if (reply._tag === "failed") return yield* failure(reply.reason);
         if (reply._tag !== "requests") return yield* failure("invalid");
-        return { ...reply.snapshot, local };
+        return { ...reply.snapshot, local, unsent };
       }),
       confirmations: (pin) =>
         recovered(pin, true).pipe(
@@ -621,40 +836,44 @@ export function routing(settings: Settings) {
               request: { routed: { reference: answer.reference, line: request } },
             } as const;
           }
-          const result = yield* link.exchange({
-            _tag: "prepare",
-            keep: true,
-            reasons: true,
-            prompt,
-            path,
-            line,
-            ...agent,
-          });
-          if (
-            result._tag === "local" ||
-            result._tag === "pending" ||
-            result._tag === "confirmationRequired"
-          )
-            return result;
-          if (result._tag === "lineRefused") return show(result);
-          if (result._tag === "launchRefused" && node) return lacks(result.lacking, node.range);
-          if (
-            result._tag !== "prepared" ||
-            !own(result.call) ||
-            !result.call.checked ||
-            !Owner.guards.project(result.call.owner) ||
-            result.call.owner.root !== self.root ||
-            result.call.owner.project !== project ||
-            !Equal.equals(result.call.checked.to, result.call.to) ||
-            !Equal.equals(result.call.checked.message, result.call.message) ||
-            result.call.sourceHash !== fingerprint(line.source) ||
-            result.call.send.local !== line.id
-          )
-            return fault;
-          return {
-            _tag: "dispatch",
-            request: { routed: { call: result.call, source: line.source } },
-          } as const;
+          if (node?._tag === "input" || node?._tag === "edge") {
+            // These never wait on this computer, so they do not ask the way a launch does.
+            const result = yield* link.exchange({
+              _tag: "prepare",
+              keep: true,
+              prompt,
+              path,
+              line,
+              ...agent,
+            });
+            if (result._tag === "pending" || result._tag === "confirmationRequired")
+              return { _tag: result._tag };
+            if (result._tag === "lineRefused") return show(result);
+            const prepared = preparedCall(result, line);
+            if (!prepared) return fault;
+            return {
+              _tag: "dispatch",
+              request: { routed: { call: prepared.call, source: line.source } },
+            } as const;
+          }
+          if (node?._tag === "start") return yield* launch({ prompt, path, line }, node.range, pin);
+          const names =
+            node?._tag === "imports"
+              ? node.names.map(({ text }) => [text, picking(prompt, node.room.text, text)] as const)
+              : [];
+          // An import with no answer leaves its names unknown, also when an earlier one was answered.
+          for (const [, key] of names) known.delete(key);
+          const result = yield* ask(link, { prompt, path, line });
+          if (result._tag !== "local")
+            return result._tag === "pending" || result._tag === "confirmationRequired"
+              ? { _tag: result._tag }
+              : fault;
+          if (Schema.is(Chosen)(result))
+            for (const [name, key] of names) {
+              const one = result.selections.find((s) => s.registration.split("/").at(-1) === name);
+              if (one) known.set(key, one);
+            }
+          return { _tag: "local" } as const;
         }).pipe(
           Effect.catchTag("ConnectionFailed", (cause) =>
             Effect.succeed(
@@ -665,6 +884,8 @@ export function routing(settings: Settings) {
                   : ({ _tag: "pending" } as const),
             ),
           ),
+          // A launch this computer could not save is not kept, so nothing says that it waits.
+          Effect.catchTag("SendFailed", () => Effect.succeed(fault)),
         ),
       admit: (local, request) =>
         Effect.gen(function* () {
@@ -702,13 +923,24 @@ export function routing(settings: Settings) {
               ),
             );
           }
-          const { call, source } = yield* Schema.decodeUnknownEffect(
-            Schema.Struct({ call: Call, source: Schema.String }),
+          const { call, source, waited } = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({
+              call: Call,
+              source: Schema.String,
+              waited: Schema.optionalKey(EntryId),
+            }),
             strict,
           )(request);
           if (!verify(link) || !own(call) || !call.checked || call.send.local !== local)
             return fault;
-          yield* (yield* writer).put("outgoing", { call, source });
+          if (waited) {
+            const left = yield* Effect.result(leave(waited, call, source));
+            if (left._tag === "Failure") {
+              const item = (yield* waits.list).find((one) => one.reference === waited);
+              if (left.failure.reason !== "conflict" || !item?.ending) return yield* left.failure;
+              return waits.reply(item, { start: 0, end: source.length });
+            }
+          } else yield* (yield* writer).put("outgoing", { call, source });
           const old = yield* get(call.send);
           const answer = old.decision
             ? state(call, old.decision)
@@ -741,5 +973,5 @@ export function routing(settings: Settings) {
       return yield* failure(answer._tag === "failed" ? answer.reason : "invalid");
     return answer.result;
   });
-  return { result, send, status, mount, sync, serve, remote, stop, door };
+  return { result, send, status, mount, sync, serve, remote, stop, door, requests };
 }

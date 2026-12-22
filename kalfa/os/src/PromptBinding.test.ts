@@ -5,6 +5,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Effect, Exit, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
+import { accepting, wire } from "./Defaults.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { Request } from "./Fabsh.ts";
 import { Script } from "./index.ts";
@@ -174,6 +175,89 @@ it.effect.prop(
         expect(read).toMatchObject({ start: { bindings: [binding] } });
       }
     }),
+  depth,
+);
+
+// D15 at the prompt. Plants: leave the check out; ask it of the project's own program too; ask it although the line, or the calling script, gives a value;
+// answer it before the sender's access to the chosen service; name no called script.
+it.effect.prop(
+  "D15 property: a prompt line whose `with` chooses a program with no accepted answer is refused at that `with` and saves nothing, unless a value is given or an answer accepted",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const inner = `use @config
+from . use pull
+args --age = @config.maxAge
+pull --age $age as p`;
+      const own = "so --age cannot ask it. Supply --age.";
+      for (const [source, called, value, ending] of [
+        [inner, {}, " --age 45sec", own],
+        // The line has no such argument, so it names the called script that left it out, as its line does.
+        ["from . use inner\ninner as i", { inner }, undefined, "so --age of i cannot ask it."],
+        ["from . use inner\ninner", { inner }, undefined, "so --age of inner cannot ask it."],
+        ["from . use inner\ninner --age 45sec as i", { inner }, "", own],
+      ] as const) {
+        const f = yield* lab(draw, { source, called, roles: ["config"], ages: true });
+        const accept = yield* accepting(f);
+        const at = "closed" + draw.id;
+        yield* f.add("public", at, at, "own");
+        yield* f.setup(at);
+        const p = yield* f.prompt({
+          config: yield* f.serve("config"),
+          spare: yield* f.serve("spare", "urgent"),
+          hidden: yield* f.serve("hidden", "urgent", at),
+        });
+        const line = (actor: string, given = "") =>
+          `named${given} with { config: @${actor} } as job`;
+        const answer = (program: string, at: number) => ({
+          program,
+          operation: "maxAge",
+          version: version(at),
+          answer: wire(30),
+          source: "project file" as const,
+        });
+        const before = (yield* facts(f.ledger)).length;
+        // To a sender who may neither read nor use that service's room, it is a name that nobody holds.
+        const hidden = yield* p.line(line("hidden"));
+        expect(hidden).toMatchObject({ _tag: "refused", fault: { code: "unknown-actor" } });
+        expect(hidden).toEqual(yield* p.line(line("nobody")));
+        if (value !== "")
+          for (const [i, answers] of [
+            undefined,
+            [answer("listener", 7)],
+            [answer("urgent", 8)],
+          ].entries()) {
+            if (i) yield* accept("a" + i, answers);
+            const reply = yield* p.line(line("spare"));
+            expect(reply).toMatchObject({
+              _tag: "refused",
+              fault: {
+                code: "binding",
+                explanation: "@spare has no accepted answer for maxAge, " + ending,
+              },
+            });
+            const { start, end } = (reply as { fault: { range: { start: number; end: number } } })
+              .fault.range;
+            expect(line("spare").slice(start, end)).toBe("@spare");
+          }
+        expect(yield* f.sends).toEqual([]);
+        expect(yield* read(f.ledger, "os/steps")).toEqual([]);
+        expect((yield* facts(f.ledger)).length).toBe(before);
+        if (value !== undefined) status(yield* p.line(line("spare", value)), "accepted");
+        else if (draw.order) status(yield* p.line(line("config")), "accepted");
+        else {
+          yield* accept("last", [answer("urgent", 9)]);
+          status(yield* p.line(line("spare")), "accepted");
+          yield* f.appended("os/defaults");
+          const [row] = yield* read(f.ledger, "os/defaults");
+          expect(row!.body).toMatchObject({
+            request: { program: "urgent", version: version(9) },
+            answer: wire(30),
+            activation: "last",
+          });
+        }
+      }
+    }).pipe(Effect.scoped),
   depth,
 );
 
