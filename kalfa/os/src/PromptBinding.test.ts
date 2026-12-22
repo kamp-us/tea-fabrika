@@ -41,14 +41,18 @@ class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
 const scripts = {
   changes: "from . use push\ninputs go p.go\npush as p",
   own: "from . use push\nuse @own\ninputs go p.go\npush with { changes: @own } as p",
+  both: "from . use push\nuse @own\ninputs go p.go\npush with { changes: @own } as p\npush as q",
 } as const;
 
 /** A room host with a script, its native step, a service that serves the step and one that does not. */
-const lab = Effect.fnUntraced(function* (draw: { id: number; word: number; order: boolean }) {
+const lab = Effect.fnUntraced(function* (
+  draw: { id: number; word: number; order: boolean },
+  open?: "both",
+) {
   const role = draw.order ? "changes" : "own";
   const push = Program.make("push", { ...blank, needs: [{ service: Watch, contract: watch }] });
   const { pack, tree } = yield* install(draw, [
-    script("task", scripts[role]),
+    script("task", scripts[open ?? role]),
     native("push", {
       declaration: push,
       implementation: Program.implement(push, { inputs: { go: () => Effect.void } }),
@@ -164,6 +168,35 @@ it.effect.prop(
   depth,
 );
 
+// I4. Plants: give every role the first service, or keep only the first role, and this is red.
+it.effect.prop(
+  "I4 property: each role of one with keeps its own service, whatever the services are called",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, "both");
+      // Each service has the other role's name.
+      const actors = { changes: yield* f.serve("a"), own: yield* f.serve("b") };
+      const p = yield* f.prompt(actors);
+      const pairs = ["own: @changes", "changes: @own"];
+      if (draw.order) pairs.reverse();
+      status(yield* p.line(`task with { ${pairs.join(", ")} } as job`), "accepted");
+      yield* f.appended("os/steps");
+      const [decision] = (yield* decisions(f.ledger, 1)) as {
+        result: { to: typeof actors.own.to };
+      }[];
+      const [start] = yield* read(f.ledger, ProcessLedger.streamOf(decision!.result.to.name));
+      const { borrowed } = (start!.body as { args: { borrowed: { role: string }[] } }).args;
+      expect(new Map(borrowed.map(({ role, ...to }) => [role, to]))).toEqual(
+        new Map([
+          ["own", actors.changes.to],
+          ["changes", actors.own.to],
+        ]),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
 // I4. Plants: drop the lookup's refusal, the fit check or the refusal of a program that is no script, and this is red.
 it.effect.prop(
   "I4 property: an unknown or private actor, a role the script does not leave open, a service that does not fit and a native program each refuse and save nothing",
@@ -198,9 +231,9 @@ it.effect.prop(
   depth,
 );
 
-// I4. Plant: leave the service's room out of admission, and this is red.
+// I4. Plants: leave the service's room out of admission, or ask the same of an edge's ends, and this is red.
 it.effect.prop(
-  "I4 property: a sender who may not use the service's room is refused before anything is saved",
+  "I4 property: a sender who may not use the service's room is refused before anything is saved, and an edge needs no such use",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -215,6 +248,7 @@ it.effect.prop(
         fault: { code: "denied" },
       });
       expect(yield* f.sends).toEqual([]);
+      status(yield* p.line("@chosen: ready -> @chosen.go"), "accepted");
       yield* f.grant(at, "user");
       status(yield* p.line(line(f.role, "chosen")), "accepted");
     }).pipe(Effect.scoped),
