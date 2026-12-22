@@ -111,10 +111,8 @@ export const serveQueue = Effect.fn("fabrikalfa.queue.serve")(function* (options
       const merged = yield* Effect.result(turn());
       const failed = Result.isFailure(merged) ? merged.failure._tag : undefined;
       if (failed !== undefined && failed !== trouble)
-        yield* Effect.logWarning(
-          "The queue could not finish a turn. It merges nothing and tries again.",
-          failed,
-        );
+        // The tag alone: an error may hold text of a file or of Git.
+        yield* Effect.logWarning(`The queue hit an error and will try again: ${failed}.`);
       trouble = failed;
       // After a merge the next entry may be ready at once.
       if (Result.isFailure(merged) || Option.isNone(merged.success)) yield* Effect.sleep(poll);

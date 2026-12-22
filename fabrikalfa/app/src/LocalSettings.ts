@@ -48,12 +48,12 @@ export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: st
   const idle = jobs.filter((name) => !commands.has(name));
   if (idle.length > 0)
     return yield* refuse(
-      `These jobs have no command under [ci.local.commands] in ${file}: ${idle.join(", ")}.`,
+      `These jobs have no command: ${idle.join(", ")}. Add one for each under [ci.local.commands] in ${file}.`,
     );
   const unknown = [...commands.keys()].filter((name) => !jobs.includes(name));
   if (unknown.length > 0)
     return yield* refuse(
-      `These commands have no job under [ci.jobs] in ${file}: ${unknown.join(", ")}.`,
+      `These commands have no job: ${unknown.join(", ")}. Add the job under [ci.jobs] in ${file}, or remove the command.`,
     );
   const required = values.jobs.filter(({ counts }) => counts).map(({ name }) => name);
   if (!Arr.isReadonlyArrayNonEmpty(required)) return yield* Effect.die("the setting checks this");
@@ -70,16 +70,19 @@ export const readRows = Effect.fn("fabrikalfa.hosts.rows")(function* (folder: st
   return { required, commands, rules } satisfies ProjectRows;
 });
 
-const listed = (commands: Commands) =>
-  [...commands].map(([name, words]) => `${name} = ${JSON.stringify(words)}`).join(", ");
-
-/** Stops on a build host that runs something else than the file says. */
-export const checkCommands = (rows: Pick<ProjectRows, "commands">, runs: Commands) =>
-  Equal.equals(rows.commands, runs)
-    ? Effect.void
-    : refuse(
-        `The build host runs other commands than ${file} says. It runs ${listed(runs)}. The file says ${listed(rows.commands)}. Restart the build host.`,
-      );
+/** Stops on a build host that runs something else than the file says, and names the jobs it is about. */
+export const checkCommands = Effect.fnUntraced(function* (
+  { commands }: Pick<ProjectRows, "commands">,
+  runs: Commands,
+) {
+  const names = [...new Set([...commands.keys(), ...runs.keys()])].filter(
+    (name) => !Equal.equals(commands.get(name), runs.get(name)),
+  );
+  if (names.length > 0)
+    return yield* refuse(
+      `The build host does not run the commands in ${file}: ${names.join(", ")} ${names.length > 1 ? "differ" : "differs"}. Restart the build host.`,
+    );
+});
 
 /** Stops a project whose build host or queue still works by another file. A build host that never ran says nothing yet. */
 export const checkHosts = Effect.fnUntraced(function* (
@@ -92,17 +95,22 @@ export const checkHosts = Effect.fnUntraced(function* (
 ) {
   const runs = yield* hosts.commands;
   if (Option.isSome(runs)) yield* checkCommands(rows, runs.value);
+  // The queue process sets no rule before the build host has run, so the queue process alone would not help.
+  const queueAfter = (action: "Start" | "Restart") =>
+    Option.isSome(runs)
+      ? `${action} the queue process.`
+      : `Start the build host, then ${action.toLowerCase()} the queue process.`;
   for (const [branch, rule] of rows.rules) {
     const found = yield* hosts.rules.read(hosts.repository, branch);
     if (Option.isNone(found))
-      return yield* refuse(`There is no merge rule for ${branch} yet. Start the queue process.`);
+      return yield* refuse(`There is no merge rule for ${branch} yet. ${queueAfter("Start")}`);
     const parts = [
       ...(Equal.equals(found.value.checks, rule.checks) ? [] : ["checks"]),
       ...(Equal.equals(found.value.needs, rule.needs) ? [] : ["reviews"]),
     ];
     if (parts.length > 0)
       return yield* refuse(
-        `The merge rule for ${branch} is not the one in ${file}: its ${parts.join(" and ")} differ. Restart the queue process.`,
+        `The merge rule for ${branch} is not the one in ${file}: its ${parts.join(" and ")} differ. ${queueAfter("Restart")}`,
       );
   }
 });
