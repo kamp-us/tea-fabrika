@@ -264,7 +264,7 @@ export function projectPosts(
           yield* verify(tx, read);
           const items = records(tx, origin);
           if ("request" in op)
-            return yield* roomPage(tx, stream, items, content, origin, senders, op.request);
+            return yield* roomPage(tx, stream, items, content, origin, senders, op.request, gate);
           const { members, lastRemoval } = projectRoom(
             tx,
             stream,

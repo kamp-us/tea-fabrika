@@ -189,10 +189,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
-      const read = admission.open.pipe(Effect.andThen(posts.read(pin.room)));
+      const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
+        admission.open.pipe(Effect.andThen(action));
       return {
         pin,
-        read,
+        resolve: (target: string) =>
+          target === "."
+            ? Effect.succeed(pin)
+            : target.startsWith("/")
+              ? check(posts.open(target))
+              : Effect.fail(new SendFailed({ reason: "invalid" })),
+        membership: (read: Read) => check(posts.membership(read)),
+        change: (input: Parameters<typeof posts.change>[0]) => check(posts.change(input)),
+        page: (input: Parameters<typeof posts.page>[0]) => check(posts.page(input)),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),

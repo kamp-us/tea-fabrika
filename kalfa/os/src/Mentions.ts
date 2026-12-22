@@ -220,7 +220,7 @@ export function projectMentions(
   row: Posted,
   request: PostAttempt,
   after: number,
-): PostRow {
+): Posted {
   const readers = readersOf(senders);
   const authors = readersOf(request.senders);
   const author =

@@ -169,6 +169,7 @@ export const RoomOutcome = Schema.TaggedUnion({
     // A null covers a scanned revision that has no row for this reader.
     entries: Schema.Array(Schema.NullOr(PostRow.cases.posted)),
     privateRows: Schema.Array(PostRow),
+    reports: Schema.Array(PostRow.cases.posted),
   },
   openedRoom: { read: Read },
   preparedPost: { request: PostAttempt },

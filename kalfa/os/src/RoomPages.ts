@@ -1,7 +1,9 @@
+import type { RoomDoor } from "@kalfa/kernel";
 import type { Transaction } from "@kalfa/ledger";
 import { Effect, Equal, Option, Result, Stream } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { projectMentions } from "./Mentions.ts";
 import type { Content } from "./PostContent.ts";
 import { projectRoom, type records, unavailable } from "./PostLedger.ts";
 import type { Read } from "./Read.ts";
@@ -35,6 +37,7 @@ export function roomPage(
   origin: Owner,
   senders: Chain,
   request: Pull,
+  gate: RoomDoor["Service"],
 ) {
   const { read, after } = request;
   const current = tx.head(stream).revision;
@@ -57,16 +60,33 @@ export function roomPage(
     !Equal.equals(slice, room.entries.slice(after, through))
   )
     return Result.fail(unavailable());
+  const project = (row: typeof PostRow.cases.posted.Type) => {
+    const { request, position } = items.get(keyOf(row.send))!;
+    return projectMentions(tx, gate, senders, row, request, position);
+  };
   const entries = slice.map((entry) => {
     const key = room.occurrences.get(entry.revision);
     const row = key ? room.visible.get(key) : undefined;
     if (!row || !PostRow.guards.posted(row)) return null;
     return request._tag !== "personal" || row.removed !== undefined || mine(read, row.author)
-      ? row
+      ? project(row)
       : null;
   });
   const privateRows: PostRow[] = [];
+  const reports: (typeof PostRow.cases.posted.Type)[] = [];
   if (through === head) {
+    // A private mention decision can change without a new room revision.
+    for (const row of room.visible.values()) {
+      if (
+        !PostRow.guards.posted(row) ||
+        row.revision > head ||
+        !items.get(keyOf(row.send))!.request.mentions.length
+      )
+        continue;
+      const { words: _, ...bare } = row;
+      const report = project(bare);
+      if (report.mentions?.length) reports.push(report);
+    }
     for (const { request: r, decision } of items.values()) {
       if (r.room !== read.room || (decision && "entry" in decision)) continue;
       if (!Equal.equals(read.readers, readersOf(r.senders))) continue;
@@ -91,6 +111,7 @@ export function roomPage(
     through,
     entries,
     privateRows,
+    reports,
   });
 }
 
@@ -177,11 +198,30 @@ export function roomClient<R>(
       }
       rows.push(row);
     }
+    for (const row of answer.reports) {
+      if (
+        row.room !== read.room ||
+        row.words !== undefined ||
+        row.revision > head ||
+        row.entry !== keyOf(row.send) ||
+        row.stream !== "os/rooms/" + read.room
+      )
+        return yield* unavailable();
+    }
     const now = yield* membership(read);
     if (!follows(request, now.state) || now.head < head) return yield* failure("denied");
     // Even a removal past the frozen head can erase words in this page.
     if (answer.lastRemoval !== now.lastRemoval) return yield* unavailable();
-    return { read, after, state: now.state, head, through, rows };
+    return {
+      read,
+      after,
+      state: now.state,
+      head,
+      through,
+      rows,
+      reports: answer.reports,
+      current: now.head,
+    };
   });
   const pages = (request: Pull) =>
     Stream.paginate(request, (pull) =>

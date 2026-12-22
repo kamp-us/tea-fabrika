@@ -2,7 +2,7 @@ import type { Program } from "@kalfa/program";
 import { Clock, Effect, Match, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
-import { Action, type Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
+import { Action, Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
 import { format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
@@ -14,8 +14,22 @@ export type Submit = (
   source: string,
   id: Program.DeliveryId,
 ) => Effect.Effect<Reply & { readonly occurrence?: string }>;
+type Membership = { readonly joined: boolean; readonly revision: number };
+/** A checked page. Acknowledge only after the writer has applied the rows. */
+export interface RoomFrame {
+  readonly membership: Membership;
+  readonly rows: readonly Row[];
+  readonly automatic: boolean;
+  readonly applied: (accepted: boolean) => Effect.Effect<void>;
+}
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
+  readonly destination?: string;
+  readonly membership?: Membership;
+  readonly roomAction?: (
+    action: "join" | "leave" | "history" | "resume",
+    revision: number,
+  ) => Effect.Effect<void>;
   readonly reader: string;
   readonly submit: Submit;
   /** After input ends, read once more behind the last reply. */
@@ -25,12 +39,14 @@ type Entry = typeof Action.cases.entered.Type & { revision: number; at: number }
 
 export const run = Effect.fnUntraced(function* <E, R>(
   options: Options<E, R>,
-  rows: Stream.Stream<Row, E, R>,
+  rows: Stream.Stream<Row | RoomFrame, E, R>,
 ) {
   const terminal = yield* Terminal.Terminal;
   const { canPrompt, canColor } = yield* TerminalCapabilities.TerminalCapabilities;
   const { label, reader, room, project, senders, submit } = options;
-  const output = screen(label, canPrompt, canColor);
+  const output = screen(label, canPrompt, canColor, options.destination);
+  let membership = options.membership;
+  let deferred = false;
   const render = format(canPrompt && canColor);
   const display = (bytes: string) => (bytes ? terminal.display(bytes) : Effect.void);
   const change = yield* openEditor;
@@ -97,12 +113,26 @@ export const run = Effect.fnUntraced(function* <E, R>(
     }
     return true;
   };
+  const paint = (drained: boolean) =>
+    display(output.paint(edit, failed, pending.size > 0, drained, membership?.joined));
   let waiting = 0;
   let ended = false;
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
         if ("row" in event) {
+          if ("membership" in event.row) {
+            const frame = event.row;
+            const changed = membership?.revision !== frame.membership.revision;
+            membership = frame.membership;
+            const accepted = !frame.automatic || !("offset" in edit.focus);
+            if (!accepted) deferred = true;
+            if (accepted)
+              for (const row of frame.rows) if (show(row) && !ended) yield* paint(false);
+            if (changed && !ended && "offset" in edit.focus) yield* paint(false);
+            yield* frame.applied(accepted);
+            return true;
+          }
           if (!show(event.row)) return true;
         } else if ("reply" in event) {
           waiting--;
@@ -135,7 +165,29 @@ export const run = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
-          const frame = yield* change(event);
+          if ("offset" in edit.focus && options.roomAction && membership) {
+            if (Change.guards.escape(event) && deferred) {
+              deferred = false;
+              yield* options.roomAction("resume", membership.revision);
+            }
+            if (Change.guards.insert(event) && !event.pasted) {
+              const { joined, revision } = membership;
+              if (event.text === "h") {
+                deferred = false;
+                yield* options.roomAction("history", revision);
+                edit = (yield* change({ _tag: "escape" })).edit;
+                yield* paint(false);
+              }
+              if (event.text === (joined ? "l" : "j"))
+                yield* options.roomAction(joined ? "leave" : "join", revision);
+              return true;
+            }
+          }
+          const frame = yield* change(
+            Change.guards.history(event)
+              ? { ...event, rows: output.historyRows(edit, membership?.joined) }
+              : event,
+          );
           edit = frame.edit;
           if (Action.guards.closed(frame.action)) ended = true;
           if (Action.guards.entered(frame.action)) {
@@ -152,7 +204,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
         const drained = ended && waiting === 0;
         if (ended && !drained) return true;
         if (drained && options.finalRead) for (const row of yield* options.finalRead) show(row);
-        yield* display(output.paint(edit, failed, pending.size > 0, drained));
+        yield* paint(drained);
         return !drained;
       }),
     ),
