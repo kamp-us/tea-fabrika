@@ -59,8 +59,7 @@
         "!**/*.yaml",
         "!**/*.toml",
         "!**/*.txt",
-        "!.claude/skills/**",
-        "!frozen/**"
+        "!.claude/skills/**"
       ],
       "outputs": ["unreachable-ledger.json"]
     }

@@ -3,8 +3,8 @@
 // file and repeats the root's skip list, which oxlint reads only from the nearest config; it holds nothing else.
 // X1 (ticket 2667), O6 (ticket 3802), I1 (ticket 4082), B1 (ticket 2168), W10 (ticket 1960), P1 (ticket 3551),
 // H9 (ticket 2211) and the Program exit admission (ticket 3981) restrict imports that code-graph cannot see. Each rule
-// lives in the package it guards (decision 2563). The root extends the shared baseline, skips no part of frozen/, and
-// names no package. No oxlint rule reads a config file, so this law reads every tracked .tsx under fabrika/ and every
+// lives in the package it guards (decision 2563). The root extends the shared baseline and names no package.
+// No oxlint rule reads a config file, so this law reads every tracked .tsx under fabrika/ and every
 // tracked .oxlintrc.json.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -108,13 +108,12 @@ describe("L2: where oxlint's configs sit", () => {
     }
   });
 
-  it("scenario: the root extends the baseline, skips no part of frozen/, and names no package", () => {
+  it("scenario: the root extends the baseline and names no package", () => {
     const raw = read(".oxlintrc.json");
     const config = decode(raw);
 
     expect(Object.keys(Object(raw)).sort()).toEqual(["$schema", "extends", "ignorePatterns"]);
     expect(extendsOf(".oxlintrc.json", config)).toEqual(["kalfa/quality/src/oxlint/baseline.json"]);
-    expect((config.ignorePatterns ?? []).filter((p) => p.startsWith("frozen"))).toEqual([]);
   });
 
   for (const file of importGuards) {

@@ -6,10 +6,9 @@ import { expect, it } from "vitest";
 
 import { split } from "./split.ts";
 
-// Today's CI, serving both versions. Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2): the
-// plan job's input is turbo's own dry run, which no made-up graph can stand in for. Each law runs turbo's dry run, which
-// reads the workspace and starts no task. The files outside this package that decide their results are this package's
-// turbo.json inputs.
+// Covers split.ts on the real repo (ticket 3552, law W1; ticket 4115, law W2): the plan job's input is turbo's own dry
+// run, which no made-up graph can stand in for. Each law runs turbo's dry run, which reads the workspace and starts no
+// task. The files outside this package that decide their results are this package's turbo.json inputs.
 
 const repo = join(import.meta.dirname, "..", "..");
 
