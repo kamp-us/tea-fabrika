@@ -230,9 +230,30 @@ interface Disk {
   readonly fs: FileSystem.FileSystem;
   readonly runIn: (path: string, extra?: Record<string, string>) => Run;
   // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and its stderr kept as `keep` says.
-  readonly transfer: (path: string, fd3: Uint8Array | undefined, keep: Keep) => Run;
+  readonly transfer: (
+    path: string,
+    fd3: Uint8Array | undefined,
+    keep: Keep,
+    extra: Record<string, string>,
+  ) => Run;
   readonly kill: Duration.Duration;
 }
+
+// The most memory git may ask for at once in a strict fetch: it ends with a code that is not 0 when an object needs more. git does not document the variable,
+// so a law with real git holds that it is obeyed. A file over git's `core.bigFileThreshold` (512 MiB) is read in pieces, needs no such allocation and passes.
+const ALLOC_LIMIT = "256m";
+
+// How many threads git resolves an incoming pack with in a strict fetch: each holds objects of its own, so one keeps the memory from growing with the machine's cores.
+const PACK_THREADS = "1";
+
+// The two bound one allocation and how many threads make them, not the process: with both, git 2.43.0 was measured at up to 1.3 GiB in its check of packs of 250 MiB
+// objects, and 0.5 GiB in the transfer. So a caller bounds the memory of the process as well.
+
+// What git's environment holds beside the ordinary, for each command that can read what a strict fetch brought.
+const STRICT_ENV = { GIT_ALLOC_LIMIT: ALLOC_LIMIT };
+
+// What each command that indexes or checks the incoming pack is given in a strict fetch. `git fetch` hands a `-c` on to the `index-pack` it starts.
+const STRICT_PINS = ["-c", `pack.threads=${PACK_THREADS}`];
 
 // The prefix the transfer's refs are written under, in the git directory made for the call and nowhere else.
 const SCRATCH = "refs/fetched/";
@@ -344,6 +365,32 @@ const fetchedRefs = (
       ),
     );
   });
+
+// Fails when git's own checks refuse an object of a pack in the fresh directory, as `git fetch` does not: it takes a tree with a `.git` entry, and `fetch.fsckObjects`
+// does not reach a bundle on every git. `--verify` reads the pack and writes no file. A name that git's transfer left half-written is no pack, and `stow` never moves it.
+const checkPacks = Effect.fnUntraced(function* (
+  disk: Disk,
+  there: Run,
+  fresh: string,
+  url: Remote.Url,
+): Effect.fn.Return<void, Remote.FetchFailed | Repository.GitUnavailable> {
+  const packs = `${fresh}/objects/pack`;
+  const names = yield* Effect.mapError(disk.fs.readDirectory(packs), unreadable);
+
+  for (const name of names.filter((each) => /^pack-.+\.pack$/.test(each)).toSorted()) {
+    const output = yield* there([
+      ...STRICT_PINS,
+      "index-pack",
+      "--strict",
+      "--verify",
+      `${packs}/${name}`,
+    ]);
+
+    if (output.code !== 0) {
+      return yield* new Remote.FetchFailed({ url, code: output.code, stderr: output.stderr });
+    }
+  }
+});
 
 // The pack the transfer left in its own object folder moves into the repository's: its `.pack`, its `.rev` if git wrote one, and its `.idx` last,
 // since git finds a pack by its `.idx`, so a reader never sees half of one. A half-written `tmp_pack_*` is no pack, and stays to be removed.
@@ -976,12 +1023,13 @@ const calls = (
     }),
     // The transfer runs in a fresh git directory made for the call, with its own object folder that borrows the repository's, so no key of the
     // repository's config acts on it and nothing but a whole pack, renamed in by `make` after a good answer, ever lands in the repository.
-    fetch: ({ url, under, credential }) =>
+    fetch: ({ url, under, credential, strict }) =>
       Effect.gen(function* () {
         const { format, gitDir, objects } = yield* probed(run);
         const dir = yield* folder(gitDir);
         const fresh = `${dir}/fetch.git`;
-        const there = disk.runIn(fresh);
+        const extra: Record<string, string> = strict ? STRICT_ENV : {};
+        const there = disk.runIn(fresh, extra);
 
         yield* Effect.flatMap(
           there(["init", "--bare", "--quiet", "--template=", `--object-format=${format}`]),
@@ -1008,8 +1056,10 @@ const calls = (
                 onNone: () => firstText(limits.bytes),
                 onSome: (each) => each.keep,
               }),
+              extra,
             )([
               ...TRANSFER_PINS,
+              ...(strict ? STRICT_PINS : []),
               ...(Option.isSome(secret) ? HELPER_PINS : []),
               ...TRANSFER_FLAGS,
               "--",
@@ -1043,6 +1093,11 @@ const calls = (
 
         if (refs.length > limits.refs) {
           return yield* new Repository.TooMany({ limit: "refs", most: limits.refs });
+        }
+
+        // Last, so nothing is checked for a fetch that fails without strict: it also fails with it.
+        if (strict) {
+          yield* checkPacks(disk, there, fresh, url);
         }
 
         return { refs, stow: stow(disk.fs, fresh, objects) };
@@ -1247,8 +1302,8 @@ export const layer = (options: {
       const runIn = (path: string, extra: Record<string, string> = {}): Run =>
         runner(spawner, path, { ...env, ...extra }, options.settings, kill);
 
-      const transfer = (path: string, fd3: Uint8Array | undefined, keep: Keep): Run =>
-        exec(spawner, path, { ...env, GIT_ASKPASS: "" }, kill)(keep, fd3);
+      const transfer: Disk["transfer"] = (path, fd3, keep, extra) =>
+        exec(spawner, path, { ...env, GIT_ASKPASS: "", ...extra }, kill)(keep, fd3);
 
       return Repository.make(
         calls(run, list, options.settings, version, { fs, runIn, transfer, kill }, (extra) =>
