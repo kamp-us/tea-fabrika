@@ -1049,6 +1049,157 @@ for (const when of ["the first look", "the answer"] as const)
     depth,
   );
 
+it.effect.prop(
+  "A6 a sender who loses room use, and gets it back after the next job's request was taken, is still told once how its own ended",
+  {
+    first: chain,
+    second: chain,
+    job: Arbitrary.schema(word),
+    reopens: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ first, second, job, reopens }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const branch = "fabrikalfa/" + job;
+      const reached = yield* Deferred.make<void>();
+      const lost = yield* Deferred.make<void>();
+      const told = Effect.fnUntraced(function* (app: App, target: Parameters<App["events"]>[0]) {
+        yield* app.team.reopen;
+        const rows = yield* app.events(target, 2);
+        yield* Effect.sleep(Duration.times(poll, 8));
+        expect(yield* app.events(target, 2)).toHaveLength(2);
+        const [change] = yield* f.changesOf(branch);
+        for (const [n, set] of [change!.sets[0]!, change!.sets.at(-1)!].entries())
+          expect(rows.map(({ event }) => event)).toContainEqual({
+            _tag: "event",
+            name: "pushed",
+            data: expect.objectContaining({
+              job: job + (n + 1),
+              request: "d" + (n + 1),
+              patchSet: set.number,
+              commit: set.commit,
+            }),
+          });
+      });
+      const target = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const loses = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(lost));
+          const app = yield* f.open("caller", { answering: loses });
+          yield* app.team.add;
+          const { to, target } = yield* app.start("one", branch, { room: "/public/team" });
+          const proposed = { base: f.root, commits: commitsOf("first", first) };
+          const propose = { _tag: "propose", data: { job: job + 1, turn: "turn", ...proposed } };
+          expect((yield* app.submit(to, "d1", propose))._tag).toBe("accepted");
+          yield* Deferred.await(reached);
+          // The first request is over and its sender has not been told. The next one is taken in, and sent.
+          const parent = (yield* f.historyOf(branch, f.root)).at(-1)!.id;
+          const pushed = { parent, commits: commitsOf("second", second) };
+          const push = { _tag: "push", data: { job: job + 2, turn: "turn", ...pushed } };
+          expect((yield* app.submit(to, "d2", push))._tag).toBe("accepted");
+          yield* Effect.repeat(
+            Effect.andThen(Effect.sleep("5 millis"), app.outcomeOf(target, "d2")),
+            {
+              until: (answer) => answer !== null,
+            },
+          );
+          yield* app.team.close;
+          yield* Deferred.succeed(lost, undefined);
+          yield* looked(app);
+          expect(yield* app.events(target, 0)).toEqual([]);
+          if (!reopens) yield* told(app, target);
+          return target;
+        }),
+      );
+      if (reopens) yield* told(yield* f.open("caller"), target);
+      expect(f.writes()).toBe(first.length + 1 + second.length);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
+/** Where the two publishes are when one process goes down and the other's sender loses room use. */
+for (const when of ["the first look", "the answer"] as const)
+  it.effect.prop(
+    `A7 a held asker's request waits at ${when} and is answered once when its process is back, while the request of one without access ends`,
+    { first: chain, job: Arbitrary.schema(word) },
+    ({ first, job }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const early = when === "the first look";
+        const proposed = commitsOf("first", first);
+        const branches = ["held", "lost"].map((name) => `fabrikalfa/${name}-${job}`);
+        const each = proposed.length + 1;
+        const reached = yield* Deferred.make<void>();
+        const gate = yield* Deferred.make<void>();
+        let arrived = 0;
+        const stops = Effect.suspend(() =>
+          Effect.andThen(
+            ++arrived === 2 ? Deferred.succeed(reached, undefined) : Effect.void,
+            Deferred.await(gate),
+          ),
+        );
+        const app = yield* f.open(
+          "caller",
+          early
+            ? { handed: ({ input }, call) => Effect.andThen(stops, call(input)) }
+            : { answering: stops },
+        );
+        yield* app.team.add;
+        const held = yield* app.start("one", branches[0]!);
+        const lost = yield* app.start("two", branches[1]!, { room: "/public/team" });
+        const data = { job, turn: "turn", base: f.root, commits: proposed };
+        for (const [{ to }, id] of [
+          [held, "d1"],
+          [lost, "d2"],
+        ] as const)
+          expect((yield* app.submit(to, id, { _tag: "propose", data }))._tag).toBe("accepted");
+        yield* Deferred.await(reached);
+        yield* app.fall(held.target);
+        yield* app.team.close;
+        yield* Deferred.succeed(gate, undefined);
+        yield* looked(app);
+        const denied = { _tag: "refused", why: "denied", head: null };
+        const pushed = { _tag: "pushed", patchSet: 1 };
+        expect(f.writes()).toBe(early ? 0 : 2 * each);
+        const waits = yield* app.outcomeOf(held.target, "d1");
+        const ended = yield* app.outcomeOf(lost.target, "d2");
+        if (early) expect(waits).toBe(null);
+        else expect(waits).toMatchObject(pushed);
+        expect(ended).toMatchObject(early ? denied : pushed);
+        expect(yield* app.answersTo(held.target)).toEqual([]);
+        expect(yield* app.answersTo(lost.target)).toEqual([]);
+        yield* app.rise(held.target);
+        yield* Effect.repeat(Effect.andThen(Effect.sleep("5 millis"), app.answersTo(held.target)), {
+          until: (found) => found.length > 0,
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: "5 seconds",
+            orElse: () => Effect.die("the held one never got its answer"),
+          }),
+        );
+        yield* looked(app);
+        expect(yield* app.answersTo(held.target)).toMatchObject([
+          { request: "d1", answer: pushed },
+        ]);
+        expect(yield* app.answersTo(lost.target)).toEqual([]);
+        expect(f.writes()).toBe(early ? each : 2 * each);
+        expect(yield* app.outcomeOf(held.target, "d1"), "told").toBe(null);
+        expect(yield* app.outcomeOf(lost.target, "d2"), "not told").toEqual(ended);
+        // Closed for good, it is never told, so nothing is kept for it either.
+        yield* app.close(lost.target);
+        yield* Effect.sleep(Duration.times(poll, 8));
+        expect(yield* app.outcomeOf(lost.target, "d2"), "gone").toBe(null);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
+
 for (const why of ["closed", "never started", "name", "version"] as const)
   it.effect.prop(
     `A5 the work for a process that ended, or runs another program or version, stops (${why})`,
@@ -1090,13 +1241,13 @@ for (const why of ["closed", "never started", "name", "version"] as const)
   );
 
 for (const [at, how] of [
-  ["streams", "fails"],
-  ["streams", "dies"],
-  ["transaction", "fails"],
-  ["transaction", "dies"],
+  ["every", "fails"],
+  ["every", "dies"],
+  ["second", "fails"],
+  ["second", "dies"],
 ] as const)
   it.effect.prop(
-    `A5 a publish goes on once the Ledger can be read again (${at} ${how})`,
+    `A5 a publish goes on once the Ledger can be read again (${at} read ${how})`,
     { first: chain, job: Arbitrary.schema(word) },
     ({ first, job }) =>
       Effect.gen(function* () {

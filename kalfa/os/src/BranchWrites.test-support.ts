@@ -156,11 +156,24 @@ export const lab = Effect.fnUntraced(function* (
         registration,
       ]),
     });
-    yield* fact({ ...life, _tag: "started", pid: Process.Pid.make(crypto.randomUUID()) });
+    let pid = Process.Pid.make(crypto.randomUUID());
+    yield* fact({ ...life, _tag: "started", pid });
     return {
       name,
       id: registration,
       entry: selected,
+      /** Its restarts ran out: no pid is live, and it still holds its name. */
+      fall: Effect.suspend(() =>
+        Effect.andThen(
+          fact({ _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Stop" } }),
+          fact({ _tag: "ended", pid }),
+        ),
+      ),
+      /** The same process under a new pid, as an approved restart starts it. */
+      rise: Effect.suspend(() => {
+        pid = Process.Pid.make(crypto.randomUUID());
+        return fact({ ...life, _tag: "started", pid });
+      }),
       stop: fact({ _tag: "closing", process: name, id: registration }),
       release: fact({ _tag: "released", process: name, id: registration }),
     };

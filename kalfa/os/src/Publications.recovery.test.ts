@@ -637,6 +637,54 @@ it.effect.prop(
   depth,
 );
 
+it.effect.prop(
+  "P17 a process that goes down before any write leaves its publish unsettled, and it is published once when the process is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const count = chain.commits.length;
+      for (let landed = 0; landed <= count + 1; landed++) {
+        const at = yield* w.site();
+        const b = w.bindingOf(at, w.request());
+        const asked = w.propose(chain.commits);
+        const { fall, rise } = at.process;
+        if (landed === 0) yield* fall;
+        w.meet({
+          after: (name, nth) =>
+            (name === "write" && nth === landed) || (name === "open" && landed === count + 1)
+              ? Effect.orDie(Effect.asVoid(fall))
+              : Effect.void,
+        });
+        const first = yield* Effect.exit(w.publish(b, asked));
+        expect(w.sends()).toBe(landed);
+        // With every write done, only reads are left, and the answer is known at once.
+        expect(pending(first)).toBe(landed <= count);
+        w.meet({});
+        if (landed <= count)
+          for (let again = 0; again < 2; again++)
+            expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+        expect(w.sends()).toBe(0);
+        yield* rise;
+        yield* whole(w, at, chain, yield* w.settle(b, asked));
+        expect(yield* openings(w, b)).toHaveLength(1);
+      }
+      // Down and without access is still down. Access is judged when the process is back.
+      const at = yield* w.site();
+      const b = w.bindingOf(at, w.request());
+      const asked = w.propose(chain.commits);
+      yield* at.process.fall;
+      yield* w.grant(w.room, "user", w.them, "Delete");
+      w.meet({});
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      yield* at.process.rise;
+      expect(yield* w.publish(b, asked)).toEqual(refused("denied"));
+      expect(w.sends()).toBe(0);
+    }),
+  depth,
+);
+
 /** Every row a publish may write: its own, and those of its commits. */
 const written = (w: World) => Effect.all([w.rowsOf(attempts), w.rowsOf(outcomes)]);
 
