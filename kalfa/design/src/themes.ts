@@ -7,11 +7,11 @@
 // - focus is slate a9 in both looks, dark and light, a solid step used as a line: a8 reads 1.90 on
 //   the desk in light and 2.82 on a selected row in dark.
 // The sixteen colors come from tokens/color/<token>.toml, each step and bend with its reason
-// there: the token build writes them into theme-colors.ts and into tokens.css, so the stylesheet,
-// the terminal and the window's frame cannot drift. The terminal's palette is written here, and its
+// there: the token build writes them into theme-colors.ts and into tokens.css, so the stylesheet
+// and the terminal cannot drift. The terminal's palette is written here, and its
 // black (dark) and two whites (light) are fills, not text.
 //
-//   terminalTheme(fabrika).background   // "#111113", slate 1
+//   fabrika.terminal.background         // "#111113", slate 1
 //   fabrikaLight.colors.done            // "#203c25", grass 12
 import { dark, light } from "./theme-colors.ts";
 
@@ -156,71 +156,4 @@ export const fabrikaLight: Theme = {
       "#cdced6", // bright white: slate 7, a fill
     ],
   },
-};
-
-/** A theme's terminal colors by ghostty-web's names (its `ITheme`), the palette in ANSI order. */
-export const terminalTheme = ({ terminal: t }: Theme) => {
-  const [black, red, green, yellow, blue, magenta, cyan, white, ...b] = t.palette;
-  const [
-    brightBlack,
-    brightRed,
-    brightGreen,
-    brightYellow,
-    brightBlue,
-    brightMagenta,
-    brightCyan,
-    brightWhite,
-  ] = b;
-  return {
-    foreground: t.foreground,
-    background: t.background,
-    cursor: t.cursor,
-    selectionBackground: t.selection,
-    black,
-    red,
-    green,
-    yellow,
-    blue,
-    magenta,
-    cyan,
-    white,
-    brightBlack,
-    brightRed,
-    brightGreen,
-    brightYellow,
-    brightBlue,
-    brightMagenta,
-    brightCyan,
-    brightWhite,
-  };
-};
-
-/** The system's look, as Electron's nativeTheme says it. */
-interface Look {
-  readonly shouldUseDarkColors: boolean;
-}
-
-/** The window's frame, what shows before the page draws and behind it as the window resizes. */
-export const frameColor = (look: Look) =>
-  (look.shouldUseDarkColors ? fabrika : fabrikaLight).colors.desk;
-
-/**
- * Repaint a window's frame on each look change, as the page follows it with light-dark(), until the
- * window closes. Electron's nativeTheme and BrowserWindow fit these shapes, so this runs on Node.
- *
- *   followLook(nativeTheme, window);
- */
-export const followLook = (
-  look: Look & {
-    readonly on: (event: "updated", fn: () => void) => unknown;
-    readonly off: (event: "updated", fn: () => void) => unknown;
-  },
-  window: {
-    readonly setBackgroundColor: (color: string) => void;
-    readonly once: (event: "closed", fn: () => void) => unknown;
-  },
-) => {
-  const paint = () => window.setBackgroundColor(frameColor(look));
-  look.on("updated", paint);
-  window.once("closed", () => look.off("updated", paint));
 };

@@ -11,10 +11,10 @@ type Root = Parameters<ReturnType<stylelint.Rule>>[0];
 
 type Declaration = Extract<Root["nodes"][number], { type: "decl" }>;
 
-const TOKENS = "fabrika/packages/fabrika-design/src/tokens.css";
+const TOKENS = "kalfa/design/src/tokens.css";
 
 // Paths are read from the repo root, as the rule file names them, wherever the run started.
-const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
 export const tokens = new Map(Arr.map(names.tokens, ({ name, owner }) => [name, owner]));
 
