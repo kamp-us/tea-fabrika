@@ -56,15 +56,16 @@ export const answerRetry = Setting.make("listener.answer-retry", Setting.Duratio
 
 /**
  * The largest answer a watch gets. An entry of the listener's journal with a checkpoint can hold an answer three times, beside its saved state
- * five times, so the default, a tenth of the Ledger's limit for one entry, is also the most a setting may say.
+ * five times, so the default is also the most a setting may say. With the 2,000 bytes its message adds around it, it fits a project's default
+ * `project.message-bytes`.
  */
 export const answerBytes = Setting.make(
   "listener.answer-bytes",
-  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200_000 })),
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 198_000 })),
 ).pipe(
-  Setting.withDefault(200_000),
+  Setting.withDefault(198_000),
   Setting.withDescription(
-    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut. At most 200000.",
+    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut. At most 198000.",
   ),
 );
 

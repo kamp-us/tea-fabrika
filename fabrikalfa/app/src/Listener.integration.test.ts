@@ -74,7 +74,7 @@ const settle = Effect.fnUntraced(function* (f: Lab, app: App, listener: Started,
 });
 
 /** The largest answer a watch gets, in bytes of its JSON. */
-const CAP = 200_000;
+const CAP = 198_000;
 
 /**
  * A stand-in host for the laws of size: every commit has one check, whose name fills the answer up to `size` bytes and starts with `turn`, so
@@ -643,7 +643,7 @@ const longestAccount = () => {
   return of("x".repeat(listeners.most.credit - bytes(credit)));
 };
 /** The most bytes one of each part has, at the longest ids. The state's own is worked out below, and the event's above. */
-const SIZES = { message: 202_000, request: 2_113, return: 411, timer: 672 };
+const SIZES = { message: 200_000, request: 2_113, return: 411, timer: 672 };
 /** The most bytes of the saved listener: its watches, its canceled ids and the frame. */
 const stateAt = ({ watches, answer, credit, ended }: typeof listeners.most) =>
   watches * (1_121 + 84 + answer + credit) + ended * 258 + 300;

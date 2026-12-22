@@ -700,7 +700,7 @@ for (const [bound, why, printed, least, messageBytes] of [
 
 const LOG = "x".repeat(6_000) + "\nthe last line";
 /** One required job passes, and the other fails with a log longer than the lower limit below. */
-const failing = (code: number) =>
+const failsWith = (code: number) =>
   Trial.platform({
     host: { poll: quick, logBytes: 12_000 },
     job: (name) => ({
@@ -722,7 +722,7 @@ it.effect.prop(
           const after = yield* app.begin();
           expect((yield* after.send("check", commit, "saved"))._tag).toBe("accepted");
           yield* f.nextStart;
-          yield* failing(code).serve(f.db, jobs);
+          yield* failsWith(code).serve(f.db, jobs);
           expect(JSON.stringify(yield* app.resultsAt(1)).length).toBeGreaterThan(6_000);
           return after.target;
         }),
@@ -765,7 +765,7 @@ for (const [change, before, after] of [
             const a = yield* app.begin();
             expect((yield* a.send("check", commit, "taken"))._tag).toBe("accepted");
             yield* f.nextStart;
-            yield* failing(code).serve(f.db, jobs);
+            yield* failsWith(code).serve(f.db, jobs);
             yield* app.resultsAt(1);
             return a.target;
           }),
