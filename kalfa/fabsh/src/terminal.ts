@@ -3,15 +3,7 @@ import { Clock, Effect, Equal, Match, Queue, Stream, Terminal } from "effect";
 import { CliOutput, TerminalCapabilities } from "effect/cli";
 
 import { complete, Preferences, type Visible } from "./internal/Completion.ts";
-import {
-  Action,
-  Change,
-  type Edit,
-  graphemes,
-  initial,
-  keyboard,
-  openEditor,
-} from "./internal/Editor.ts";
+import { Action, Change, graphemes, initial, keyboard, openEditor } from "./internal/Editor.ts";
 import { answerLine, parse, read } from "./internal/read.ts";
 import { safe, format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
@@ -32,7 +24,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly reader: string;
   readonly submit: Submit;
   readonly refresh?: Submit;
-  readonly recovered?: Effect.Effect<readonly Offer[], E, R>;
+  readonly recovered?: Effect.Effect<readonly Offer[] | undefined, E, R>;
   readonly preferences?: Partial<typeof Preferences.Type>;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
@@ -48,7 +40,9 @@ type Entry = typeof Action.cases.entered.Type & {
 export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   options: Options<E, R>,
   rows: Stream.Stream<
-    Row | { refresh: Effect.Effect<Visible | undefined, never, R> } | { invalidate: true },
+    | Row
+    | { refresh: Effect.Effect<Visible | undefined, never, R> }
+    | { invalidate: true; recheck?: boolean },
     E,
     R
   >,
@@ -84,10 +78,6 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     ),
   );
   const snapshots = yield* Queue.unbounded<{ generation: number; visible: Visible | undefined }>();
-  const events = Stream.merge(
-    Stream.merge(changes, replies),
-    Stream.merge(rows.pipe(Stream.map((row) => ({ row }))), Stream.fromQueue(snapshots)),
-  );
   const seen = new Set<string>();
   const mentions = new Map<string, string>();
   const pending = new Set<string>();
@@ -115,6 +105,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     return [...offers.values()].find((offer) => offer.line === line);
   };
   const remove = Effect.fnUntraced(function* (offer: Offer) {
+    if (before?.question === offer.id) {
+      before = undefined;
+      list = false;
+      openedAt = undefined;
+    }
     const bound = answer()?.id === offer.id;
     offers.delete(offer.id);
     const source = sourceOf.get(offer.id);
@@ -144,7 +139,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     const rows = edit.rows - (menu && place !== "inline" ? 1 : 0);
     painted = undefined;
     const offer = selected ?? offers.values().next().value;
-    if (!offer || rows < 2 || (menu && place === "over")) return [];
+    if (!checked || !offer || rows < 2 || (menu && place === "over")) return [];
     if (!fits(offer, rows)) return edit.columns > 25 ? ["Enlarge to confirm."] : [];
     painted = offer;
     const list = [...offers.values()];
@@ -180,7 +175,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const history = new Map<string, Spoken>();
   const speakers = new Map<string, Pick<Spoken, "senders" | "at">>();
   const { guess = "room", place = "below", open = "tab" } = options.preferences ?? {};
-  let before: Edit | undefined;
+  const snapshot = () => ({ edit, question: selected?.id });
+  let before: ReturnType<typeof snapshot> | undefined;
   let openedAt: number | undefined;
   let list = false;
   let dismissed = false;
@@ -199,12 +195,13 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     if (!Change.guards.resize(event)) dismissed = false;
     if (Change.guards.tab(event) && !event.back && text.trim() && advice) {
       openedAt = undefined;
-      before ??= edit;
+      before ??= snapshot();
       list = !advice.replacement;
       return advice.replacement ? replace(advice.range, advice.replacement) : event;
     }
     if (Change.guards.escape(event) && before) {
-      const old = before;
+      const old = before.edit;
+      selected = before.question ? offers.get(before.question) : undefined;
       dismissed = true;
       before = undefined;
       openedAt = undefined;
@@ -257,45 +254,83 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     }
     return true;
   };
+  // Only the writer may change the offers. A wake starts a read alongside
+  // the keyboard. Discard a late result after a newer wake, reply or answer.
+  let version = 0;
+  let checked = true;
+  const inspect = Effect.fnUntraced(function* (direct: Map<string, Entry>) {
+    const recovered = options.recovered ? yield* options.recovered : [];
+    if (!recovered) return;
+    const current = new Map(recovered.map((offer) => [offer.id, offer]));
+    for (const [id, source] of direct) {
+      if (!options.refresh) {
+        const saved = offers.get(id);
+        if (saved) current.set(id, saved);
+        continue;
+      }
+      const fresh = yield* options.refresh(source.source, source.id);
+      if (fresh._tag === "pending" || (fresh._tag === "refused" && fresh.fault.code === "offline"))
+        return;
+      if (fresh._tag === "confirmationRequired" && fresh.question?.id === id)
+        current.set(id, fresh.question);
+    }
+    return current;
+  });
+  const apply = Effect.fnUntraced(function* (current: Effect.Success<ReturnType<typeof inspect>>) {
+    checked = !!current;
+    if (!current) {
+      for (const source of sourceOf.values()) output.remove(source.id);
+      return;
+    }
+    for (const [id, offer] of offers) if (!current.has(id)) yield* remove(offer);
+    for (const [id, offer] of current) {
+      const source = sourceOf.get(id);
+      if (source && !Equal.equals(offers.get(id), offer)) displayQuestion(source, offer);
+      offers.set(id, offer);
+      if (selected?.id === id) selected = offer;
+    }
+  });
+  const requests = yield* Queue.unbounded<{ version: number; direct: Map<string, Entry> }>();
+  const recheck = Effect.fnUntraced(function* (invalidate = true) {
+    if (!options.recovered && !sourceOf.size) return;
+    if (invalidate) yield* apply(undefined);
+    yield* Queue.offer(requests, { version: ++version, direct: new Map(sourceOf) });
+  });
+  const results = Stream.fromQueue(requests).pipe(
+    Stream.switchMap(({ version, direct }) =>
+      Stream.fromEffect(Effect.map(inspect(direct), (current) => ({ version, current }))),
+    ),
+  );
+  const events = Stream.merge(
+    Stream.merge(changes, replies),
+    Stream.merge(
+      rows.pipe(Stream.map((row) => ({ row }))),
+      Stream.merge(results, Stream.fromQueue(snapshots)),
+    ),
+  );
+  let recovering = !!options.recovered;
+  let paintedPrompt = false;
   let waiting = 0;
   let ended = false;
+  yield* recheck();
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
-        const previous = [...offers.values()];
-        if (options.recovered) {
-          const current = yield* options.recovered;
-          for (const [key, offer] of offers) {
-            if (sourceOf.has(key) || current.some((item) => item.id === key)) continue;
-            yield* remove(offer);
-          }
-          for (const offer of current) {
-            offers.set(offer.id, offer);
-            if (selected?.id === offer.id) selected = offer;
-          }
-        }
-        if (options.refresh) {
-          for (const [key, offer] of offers) {
-            const source = sourceOf.get(key);
-            if (!source) continue;
-            const fresh = yield* options.refresh(source.source, source.id);
-            if (fresh._tag === "confirmationRequired" && fresh.question?.id === key) {
-              if (!Equal.equals(fresh.question, offer)) displayQuestion(source, fresh.question);
-              offers.set(key, fresh.question);
-              if (selected?.id === key) selected = fresh.question;
-              continue;
-            }
-            yield* remove(offer);
-          }
-        }
-        const refreshing = "generation" in event || ("row" in event && !("_tag" in event.row));
-        if ("generation" in event) {
+        const previous = checked ? [...offers.values()] : [];
+        const refreshing =
+          "version" in event || "generation" in event || ("row" in event && !("_tag" in event.row));
+        if ("version" in event) {
+          if (event.version !== version || ended) return true;
+          recovering = false;
+          yield* apply(event.current);
+        } else if ("generation" in event) {
           if (event.generation !== generation || ended) return true;
           visible = event.visible;
         } else if ("row" in event) {
           if ("_tag" in event.row) {
             if (!show(event.row)) return true;
           } else {
+            if ("invalidate" in event.row && event.row.recheck !== false) yield* recheck();
             refresh = "refresh" in event.row ? event.row.refresh : undefined;
             yield* update();
           }
@@ -338,6 +373,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             },
             confirmationRequired: ({ question }) => {
               if (!question) return "Please confirm this command.";
+              version++;
               const old = sourceOf.get(question.id);
               if (old) output.remove(old.id);
               offers.set(question.id, question);
@@ -393,6 +429,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 : why;
             },
           });
+          if (reply._tag === "confirmationRequired" && reply.question && !checked) yield* recheck();
           if ("fault" in reply || "entry" in reply) {
             pending.delete(occurrence);
             answered.add(occurrence);
@@ -420,8 +457,17 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           if (ended) return true;
           if (event._tag !== "tab" && event._tag !== "resize") cycling = false;
           let input: Change = event;
-          const offered = event._tag === "enter" ? answer() : undefined;
+          const node = event._tag === "enter" ? read(edit.text, "prompt").nodes[0] : undefined;
+          const confirming = node?._tag === "control" && node.yes;
+          if (confirming && checked) {
+            // A synchronous authorization at Enter supersedes any observation
+            // that began before this answer.
+            version++;
+            yield* apply(yield* inspect(new Map(sourceOf)));
+          }
+          const offered = confirming ? answer() : undefined;
           if (
+            checked &&
             event._tag === "tab" &&
             !("offset" in edit.focus) &&
             (!edit.text || (cycling && selected))
@@ -432,6 +478,11 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             const index = selected ? items.indexOf(selected) : event.back ? items.length : -1;
             selected = items[index + (event.back ? -1 : 1)];
             input = { _tag: "restore", revision: edit.revision, text: selected?.line ?? "" };
+            // Tab only fills an already visible line. Its optional follow-up
+            // read must not keep the editor from processing the next key.
+            if (sourceOf.size && options.refresh) yield* recheck(false);
+          } else if (confirming && !checked) {
+            input = { _tag: "tab", back: false };
           } else if (event._tag === "escape" && !before && selected && !("offset" in edit.focus)) {
             selected = undefined;
             input = { _tag: "clear" };
@@ -512,7 +563,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         }
         if (automatic && matches.length && !before) {
           openedAt = advice?.range.start;
-          before = edit;
+          before = snapshot();
         }
         const menu =
           (list || automatic) && matches.length
@@ -523,14 +574,19 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         const faint = advice?.guess;
         // A refresh with nothing to change cannot repaint a blank prompt
         // ahead of the pending marker for the same submission.
+        // The initial empty frame must not advertise a fresh yes while
+        // recovery is deciding which answers need a visible question.
+        if (!paintedPrompt && recovering && !edit.text && !ended) return true;
         if (
+          paintedPrompt &&
           refreshing &&
           !showingAdvice &&
           !menu &&
           !faint &&
-          Equal.equals(previous, [...offers.values()])
+          Equal.equals(previous, checked ? [...offers.values()] : [])
         )
           return true;
+        paintedPrompt = edit.columns > 0 && edit.rows > 0;
         showingAdvice = !!menu || !!faint;
         const label = faint?.senders ? "  " + faint.senders.map(actor).join(" + ") : "";
         yield* display(

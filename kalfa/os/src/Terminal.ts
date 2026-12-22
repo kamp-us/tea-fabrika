@@ -122,12 +122,15 @@ export const inTerminal = Effect.fnUntraced(function* (
     answered,
     issuer,
   } = yield* prompt.display;
-  const refresh = yield* Queue.unbounded<void>();
+  const refresh = yield* Queue.unbounded<{ update: Update; recheck: boolean }>();
   // A contributor can see a later refusal without seeing a waiting row.
   // Keep checking the authorized view even if the last read failed.
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
-  const wakes = Stream.succeed<Update>(undefined).pipe(
-    Stream.concat(Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry))),
+  const changes = Stream.merge(updates, retry).pipe(
+    Stream.map((update) => ({ update, recheck: true })),
+  );
+  const wakes = Stream.succeed({ update: undefined, recheck: false }).pipe(
+    Stream.concat(Stream.merge(changes, Stream.fromQueue(refresh))),
   );
   const permitted = Effect.map(read, (snapshot) =>
     snapshot.flatMap((row) => posts(pin, row, answered(row.send.issuer, row.send.local))),
@@ -166,8 +169,8 @@ export const inTerminal = Effect.fnUntraced(function* (
     if ("alias" in start && start.alias) aliases.add(start.alias.text);
   };
   const rows = wakes.pipe(
-    Stream.flatMap((update) =>
-      Stream.succeed({ invalidate: true } as const).pipe(
+    Stream.flatMap(({ update, recheck }) =>
+      Stream.succeed({ invalidate: true, recheck } as const).pipe(
         Stream.concat(
           Stream.fromEffect(
             refreshRows(update).pipe(
@@ -209,7 +212,11 @@ export const inTerminal = Effect.fnUntraced(function* (
       reader: identity(pin),
       finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
-      recovered: questions,
+      recovered: questions.pipe(
+        Effect.catchTag("SendFailed", (cause) =>
+          cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
+        ),
+      ),
       refresh: (source, id) => prompt.line(source, id),
       submit: (source, id, question) =>
         (question ? prompt.submit({ source, question }, id) : prompt.line(source, id)).pipe(
@@ -218,7 +225,14 @@ export const inTerminal = Effect.fnUntraced(function* (
             if (project && !local && reply._tag === "accepted") observeStart(source);
             return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
           }),
-          Effect.tap(() => Queue.offer(refresh, undefined)),
+          // Wake the rows after every submission. The reply itself already
+          // supplies a current question, so keep it available for Tab.
+          Effect.tap((reply) =>
+            Queue.offer(refresh, {
+              update: undefined,
+              recheck: !(reply._tag === "confirmationRequired" && reply.question),
+            }),
+          ),
         ),
     },
     rows,
