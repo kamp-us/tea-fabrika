@@ -173,8 +173,16 @@ export const connect = Effect.fnUntraced(
     const running = yield* Effect.forkScoped(pump);
     const permit = yield* Semaphore.make(1);
     const scope = yield* Effect.scope;
+    let ended = false;
+    // A reply still owed to a canceled read would answer the next one.
+    // End the connection instead, so that its owner makes a fresh one.
+    const end = Effect.suspend(() => {
+      ended = true;
+      return writer.write(new Socket.CloseEvent(1000)).pipe(Effect.ignore);
+    });
     const request = Effect.fnUntraced(
-      function* (value: Operation) {
+      function* (value: Operation, canceled = () => false) {
+        if (ended) return yield* temporary();
         const op = yield* Schema.decodeUnknownEffect(
           Operation,
           strict,
@@ -189,7 +197,8 @@ export const connect = Effect.fnUntraced(
           : attempt.pipe(
               Effect.timeoutOrElse({
                 duration: timeout,
-                orElse: () => Effect.fail(temporary()),
+                orElse: () =>
+                  Effect.andThen(canceled() ? end : Effect.void, Effect.fail(temporary())),
               }),
             );
         if (reply.ref !== ref || !Equal.equals(reply.op, evidence(op))) return yield* trust();
@@ -200,9 +209,12 @@ export const connect = Effect.fnUntraced(
     const exchange = Effect.fnUntraced(function* (value: Operation) {
       if (value._tag !== "exportRoom") return yield* permit.withPermit(request(value));
       // A canceled export can leave the prompt open. Skip it if still queued.
-      // Once sent, drain its matching reply under the connection's permit.
+      // Once sent, drain its matching reply under the connection's permit, or
+      // end the connection if that reply does not come in time.
       let abandoned = false;
-      return yield* Effect.suspend(() => (abandoned ? Effect.interrupt : request(value))).pipe(
+      return yield* Effect.suspend(() =>
+        abandoned ? Effect.interrupt : request(value, () => abandoned),
+      ).pipe(
         permit.withPermit,
         Effect.forkIn(scope),
         Effect.flatMap(Fiber.join),
