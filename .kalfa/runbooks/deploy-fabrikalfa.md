@@ -213,14 +213,19 @@ If the reply goes missing, send the same body again with the same id. It never p
 
 An id is spent once a run takes its send permit, the last step before the write. Until then nothing was sent, and the same
 body under the same id runs again. That covers a 502 with a `GrantFailed` record, a 503 from before the permit, and a reply
-that went missing before it. Two answers are final though nothing was sent, and a new id is safe after either:
+that went missing before it. Two answers call for a new id though nothing was sent:
 
-- A 403 to the first send stays 403, also once access is given. A 403 to a retry can also mean that access went away after
-  an earlier send posted: check the issue before you use a new id.
+- A 403 to the first send. Once kept, it stays 403, also after access is given. You cannot see whether it was kept, and one
+  that was not runs again. A 403 to a retry can also mean that access went away after an earlier send posted: check the
+  issue before you use a new id.
 - A 409 whose `refused` is neither `request_unanswered` nor `request_changed`: the ledger refused the write's start, and
-  `refused` says why. The same id answers the same 409, so send again under a new id once the reason is gone.
+  `refused` says why. The same id does not send again, so use a new id once the reason is gone.
 
-After the permit the id never sends again, also when its run stopped before the write. A 502 with a `CommentWritten` record
-comes back as it was. If that record's reason is `write_may_have_applied`, the comment may be there: check the issue before
-sending under a new id. A 400 with `no_request_id`, a 503 with `no_digest_key` and a 409 with `request_changed` spend no
-id. While the Worker runs a build from before send permits, such as after a rollback, no id runs again.
+Once you move to a new id, never send the old one again, or both can post.
+
+After the permit the id never sends again, also when its run stopped before the write. A 502 with a `CommentWritten`
+record comes back as it was if it was kept. If not, it is read from the issue's records: the same status with the start
+and the result, without the decisions and the grant. If that record's reason is `write_may_have_applied`, the comment
+may be there: check the issue before sending under a new id. A 400 with `no_request_id`, a 503 with `no_digest_key` and
+a 409 with `request_changed` spend no id. While the Worker runs a build from before send permits, such as after a
+rollback, no id runs again.

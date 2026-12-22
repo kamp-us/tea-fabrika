@@ -336,6 +336,8 @@ const earlier = Effect.fnUntraced(function* (stream: string, request: Identified
   }
   if (Option.isSome(permitted)) {
     const { ask: holder, target } = permitted.value;
+    // No order of runs puts another ask's answer beside a permit: a refusal is kept only at the revision its run read, before any permit. This
+    // guards against a stream that breaks that rule: what another ask was told is never shown as the holder's outcome.
     const own = Option.filter(answered, ({ ask }) => ask === holder);
     return Opened.Same({
       state: State.Spent({ holder, target, reply: Option.map(own, ({ reply }) => reply) }),

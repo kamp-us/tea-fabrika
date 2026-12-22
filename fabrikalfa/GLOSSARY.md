@@ -108,7 +108,7 @@ The GitHub object a **bot write** changes: a numbered pull request or issue, a b
 _Avoid_: object (Permissions' word), resource
 
 **Bot write gate**:
-The check the Ledger runs inside each append to a **target**'s stream. It keeps a **write start** only when its request was kept first, by the same asker with the same **request digest**, the ask holds its **send permit** for this target, and the ask's grant allows it: same asker, the grant's repository id is the target's, the grant opens what the operation needs, the same build kept the grant, and the start's time is before the grant expires. It refuses a **held** start. A result is kept only on its own write start. A refused start is never kept, so its write is never sent.
+The check the Ledger runs inside each append to a **target**'s stream. It keeps a **write start** only when its request was kept first, by the same asker with the same **request digest**, the ask holds its **send permit** for this target (a request kept before permits needs none: it names the one ask that may start), and the ask's grant allows it: same asker, the grant's repository id is the target's, the grant opens what the operation needs, the same build kept the grant, and the start's time is before the grant expires. It refuses a **held** start. A result is kept only on its own write start. A refused start is never kept, so its write is never sent.
 _Avoid_: guard, middleware, firewall, lock
 
 **Held**:
