@@ -5,7 +5,7 @@ import { Arbitrary, Effect, Schema } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 
-import { answers, around, asks, costs, land } from "./Answer.test-support.ts";
+import { answers, around, asks, borrows, costs, land } from "./Answer.test-support.ts";
 import { native, script, version } from "./Pack.test-support.ts";
 import { wrap } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -702,6 +702,76 @@ it.effect.prop(
         expect(yield* h.rows).toEqual([]);
       }
     }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q2 a step that runs another version asks again, though every line reads the same",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const known = new Map([
+        [version(20), version(2)],
+        [version(30), version(3)],
+      ]);
+      const f = yield* answers(draw, { known });
+      yield* f.report(f.to, 1, "failed", "c4");
+      const before = yield* f.ada.question(fix);
+      for (const [slot, next] of [
+        [0, version(20)],
+        [2, version(30)],
+      ] as const) {
+        const { name } = yield* f.child(f.to, slot);
+        const later = yield* f.as(
+          [f.host],
+          wrap(f.ledger, (tx) => ({
+            ...tx,
+            read: (stream, after, options) => {
+              const page = tx.read(stream, after, options);
+              if (stream !== "processes/" + name) return page;
+              const entries = page.entries.map((row) => {
+                const body = Schema.decodeUnknownSync(Schema.JsonObject)(row.body);
+                return body.version === undefined
+                  ? row
+                  : { ...row, body: { ...body, version: next } };
+              });
+              return { ...page, entries };
+            },
+          })),
+        );
+        const reply = questionOf(yield* later.answer(fix, before.id));
+        expect(reply?.details).toEqual(before.details);
+        expect(reply?.id).not.toBe(before.id);
+      }
+      expect(yield* f.rows).toEqual([]);
+      expect((yield* f.ada.answer(fix, before.id))._tag).toBe("accepted");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q10 a service that a step borrows from a room its person cannot read blocks the answer",
+  draws,
+  Effect.fnUntraced(function* (draw) {
+    const line = "@builder: pushed -> @deliver.ready";
+    for (const service of ["public", "vault"]) {
+      const f = yield* answers(draw, {
+        files: { land: borrows(asks).replace(line, line + "\n@builder: pushed -> @watch.go") },
+        service,
+      });
+      yield* f.report(f.to, 1, "failed", "c4");
+      const shown = yield* f.noor.question(fix);
+      const hidden = ["This answer can do something you may not see, so you cannot give it."];
+      if (service === "vault") expect(shown.details).toEqual(hidden);
+      else expect(shown.details).toContain("builder may push a commit.");
+      expect((yield* f.noor.answer(fix, shown.id))._tag).toBe(
+        service === "vault" ? "confirmationRequired" : "accepted",
+      );
+      expect((yield* f.ada.ask(fix))._tag).toBe(
+        service === "vault" ? "confirmationRequired" : "accepted",
+      );
+    }
+  }, Effect.scoped),
   depth,
 );
 

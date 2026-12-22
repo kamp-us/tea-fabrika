@@ -285,3 +285,40 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "Q3 an answer that meets another question on its way waits behind it, in a script inside or one around",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw, {
+        files: { land: asks, outer: around(asks, "? -> @child.fix") },
+        start: "outer",
+      });
+      const { ada, noor, to } = f;
+      const inner = yield* f.child(to, 0);
+      yield* f.report(inner, 1, "failed", "c4");
+      const line = (by: string) => `@t7 repair --notes "from ${by}"`;
+      const first = yield* ada.question(line("ada"));
+      // The outer question opens before the outer script takes the answer to the inner one, or that answer comes later.
+      const again = f.report(to, 1, "failed", "c5");
+      const answer = Effect.gen(function* () {
+        expect((yield* ada.answer(line("ada"), first.id))._tag).toBe("accepted");
+      });
+      yield* draw.order ? f.between(to, again, answer) : again;
+      yield* f.quiet;
+      if (!draw.order) {
+        const outer = yield* ada.question(line("ada"));
+        expect(outer.id).not.toBe(first.id);
+        expect((yield* ada.answer(line("ada"), outer.id))._tag).toBe("accepted");
+        yield* f.quiet;
+      }
+      expect(f.calls).toEqual([]);
+      const second = yield* noor.question(line("noor"));
+      expect((yield* noor.answer(line("noor"), second.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(f.calls).toEqual(draw.order ? ["from ada", "from noor"] : ["from noor", "from ada"]);
+      expect((yield* ada.told).filter((t) => t.includes("Nothing was sent"))).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
