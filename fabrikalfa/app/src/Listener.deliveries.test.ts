@@ -193,6 +193,7 @@ it.effect.prop(
         const ports: listener.Ports<never> = {
           arm: () => Effect.succeed(Process.Ref.make("r")),
           disarm: () => Effect.void,
+          redeliver: Effect.void,
           read: (read) => Effect.sync(() => void (open = read)),
           emit: (event) =>
             Effect.sync(() => {

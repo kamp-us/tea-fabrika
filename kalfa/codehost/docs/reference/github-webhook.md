@@ -1,7 +1,7 @@
 # `@kalfa/codehost/github/webhook`
 
-What an app that receives GitHub's webhooks needs from Code hosting, and nothing more: no layer and no access grant.
-Those are in [`@kalfa/codehost/github`](github.md).
+What an app that receives GitHub's webhooks needs from Code hosting, and nothing more: no layer, no login and no access grant.
+The layer and the grants are in [`@kalfa/codehost/github`](github.md).
 
 ```ts
 import { describe, events } from "@kalfa/codehost/github/webhook";
@@ -11,12 +11,14 @@ It needs `@kalfa/github`, an optional peer.
 
 ## Exports
 
-| Export                            | Is                                                                                                   |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `events`                          | The six webhook events a watch wakes on, to hand `Webhook.verify`. The same value `/github` exports. |
-| `Delivery`                        | What `Webhook.verify(secret, delivery, events)` gives: `{ id, _tag, payload }`.                      |
-| `describe(asked, delivery, body)` | `Effect<Option<Described>>`: what one checked delivery describes.                                    |
-| `Described`                       | `{ touches, account?, shows? }`.                                                                     |
+| Export                            | Is                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `events`                          | The six webhook events a watch wakes on, to hand `Webhook.verify`. The same value `/github` exports.                |
+| `Delivery`                        | What `Webhook.verify(secret, delivery, events)` gives: `{ id, _tag, payload }`.                                     |
+| `redeliverer(options)`            | `Effect<{ pass }, never, GitHub>`: asks for the failed webhook deliveries again. See [Redeliveries](#redeliveries). |
+| `RedeliveryOptions`               | `{ window, overlap, pause, timeout }`, each a `Duration`.                                                           |
+| `describe(asked, delivery, body)` | `Effect<Option<Described>>`: what one checked delivery describes.                                                   |
+| `Described`                       | `{ touches, account?, shows? }`.                                                                                    |
 
 ## What a delivery describes
 
@@ -52,3 +54,24 @@ These actions give `shows`:
 
 A review's state is read in either letter case, since webhooks write it in lower case and the read's route in upper
 case. A number or commit id that no `Subject` can hold gives none too.
+
+## Redeliveries
+
+GitHub tries a webhook delivery once. `redeliverer(options)` makes `{ pass }`, an effect that asks GitHub to send each
+failed one again, under its own delivery id. It gives how many it asked for, or a [read's failure](github.md#read-failures).
+
+- **Login:** `GET /app/hook/deliveries`, 100 a page, and `POST /app/hook/deliveries/{delivery_id}/attempts` both go out
+  with the App's own JWT. The `GitHub` service must be logged in as the App or as an installation of it.
+- **What it asks for:** a delivery of one of the six `events`, inside the range, whose one listed attempt has a status
+  code outside 200 to 399, or none. One that was already tried again is left alone, whatever came of it. An id past
+  2^53 is skipped with a warning.
+- **How far it looks:** `window` back the first time, then from `overlap` before the last pass that ended well. That
+  mark is only in memory: keep one `redeliverer` for as long as the app runs.
+- **Failure:** a page or a request that fails, or takes longer than `timeout`, ends the pass, and the next one covers all
+  of it. One request is different: when GitHub refuses to send one delivery again, for any reason but `login`, that is
+  the delivery's answer. The pass logs a warning with the reason, goes on and ends well, and does not ask for it again
+  while the memory lasts. `requested` counts only what GitHub accepted. A refused list still fails the pass.
+- **Pace:** requests to send again are at least `pause` apart. Run one pass at a time.
+
+An App has one webhook URL, so a pass covers every repository the App is installed in. It can ask for a delivery about a
+repository nobody listens to here; the receiver answers that one as it always does.
