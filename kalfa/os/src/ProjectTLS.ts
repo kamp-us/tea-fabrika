@@ -14,6 +14,7 @@ import { generate } from "selfsigned";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { approvalPage, untraced } from "./ApprovalPage.ts";
+import { limit, makeAuthority } from "./Authority.ts";
 import { gateway } from "./Connection.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { type HostSettings, settings } from "./HostSettings.ts";
@@ -115,6 +116,7 @@ const listen = Effect.fnUntraced(function* (
   config: HostSettings,
   options: Endpoint,
   publish: Effect.Effect<void, ConnectionFailed>,
+  limited: boolean,
 ) {
   const { hostname, bind, port, name } = options;
   const root = yield* certificate(ca.cert);
@@ -143,7 +145,8 @@ const listen = Effect.fnUntraced(function* (
   const scope = yield* Effect.scope;
   const { page } = config;
   let served = host;
-  if (page) {
+  // Nobody is ever asked to trust an authority that could vouch for any site, so an old home has no page.
+  if (page && limited) {
     const opened = yield* withPage(host, { ...page, name, ledger: host.ledger });
     served = opened.host;
     server.on("request", yield* mounted({ ...page, pages: opened.pages }));
@@ -268,7 +271,11 @@ export function projectService(
     Effect.mapError(storage),
   );
   type Action = "setup" | "start" | { readonly previous: string };
-  const authority = Effect.fnUntraced(function* (action: Action, config: HostSettings) {
+  const authority = Effect.fnUntraced(function* (
+    action: Action,
+    config: HostSettings,
+    hostname?: string,
+  ) {
     const all = yield* entries;
     const prior = all.at(-1);
     const previous = all.at(-2)?.body;
@@ -301,21 +308,13 @@ export function projectService(
             strict,
           )(await readFile(path, "utf8"));
         }
-        if (!create) throw new Error("missing authority");
-        const fresh = await generate([{ name: "commonName", value: host.project }], {
-          keyType: "ec",
-          algorithm: "sha256",
-          notAfterDate: new Date(Date.now() + config.authority),
-          extensions: [
-            { name: "basicConstraints", cA: true, critical: true, pathLenConstraint: 0 },
-            { name: "keyUsage", keyCertSign: true, cRLSign: true, critical: true },
-          ],
-        });
+        if (!create || hostname === undefined) throw new Error("missing authority");
+        const { project } = host;
+        const expires = Date.now() + config.authority;
         const value = {
           root: host.root,
-          project: host.project,
-          key: fresh.private,
-          cert: fresh.cert,
+          project,
+          ...(await makeAuthority({ project, hostname, expires })),
         };
         await save(path, value);
         return value;
@@ -353,9 +352,13 @@ export function projectService(
     // A laptop opens only a page at the address that it connects to.
     if (config.page && config.page.policy.origin !== at)
       return yield* storage(new Error("a page's address has the name and port it listens on"));
-    const { ca, publish } = yield* authority(action, config);
+    const { ca, publish } = yield* authority(action, config, options.hostname);
+    const reach = limit(ca.cert, options.hostname);
+    // A browser would refuse every page of another name, so say it here.
+    if (reach === "other")
+      return yield* trust(new Error("the project's authority is limited to another name"));
     const scope = yield* Scope.fork(yield* Effect.scope);
-    return yield* listen(host, ca, config, options, publish).pipe(
+    return yield* listen(host, ca, config, options, publish, reach === "exact").pipe(
       Scope.provide(scope),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );

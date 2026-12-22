@@ -1,4 +1,4 @@
-/** The passkey commands of an installed laptop: each runs alone, and as a line in the running `kalfa up`. */
+/** The passkey and trust commands of an installed laptop: each runs alone, and as a line in the running `kalfa up`. */
 import { createInterface } from "node:readline";
 
 import type { Ledger } from "@kalfa/ledger";
@@ -11,7 +11,9 @@ import { terminal } from "./ApprovalWords.ts";
 import { Computer } from "./Computer.ts";
 import { settings } from "./HostSettings.ts";
 import { credential, folder, profile } from "./MiniHome.ts";
+import { macTrust } from "./MiniTrust.ts";
 import { openLink } from "./Opener.ts";
+import type { PageTrust } from "./PageTrust.ts";
 import { passkeyPrompt } from "./PasskeyPrompt.ts";
 import { attachPersonal } from "./Personal.ts";
 import type { Prepared } from "./Preparation.ts";
@@ -23,6 +25,7 @@ import { history, once } from "./Up.ts";
 const prompting = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   { project, human, issuer }: Pick<Prepared, "project" | "human" | "issuer">,
+  mac: PageTrust,
 ) {
   const computer = Computer.cases.personal.make({
     project,
@@ -53,33 +56,43 @@ const prompting = Effect.fnUntraced(function* (
     project,
     device,
     ledger,
+    trusted: process.platform === "darwin" ? mac.trusted : undefined,
   });
 });
 
 const refused = Effect.catch(() => Console.log(JSON.stringify({ state: "refused" })));
-/** Takes the passkey lines of the running `kalfa up`. What a page may still answer runs beside the other lines. */
+/** Takes the passkey and trust lines of the running `kalfa up`. What a page may still answer runs beside the other lines. */
 export const passkeyLines = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   prepared: Prepared,
 ) {
-  const prompt = yield* prompting(ledger, prepared);
+  const mac = macTrust(ledger);
+  const prompt = yield* prompting(ledger, prepared, mac);
   const scope = yield* Effect.scope;
   const beside = <A, E>(running: Effect.Effect<A, E>) =>
     Effect.asVoid(Effect.forkIn(refused(running), scope));
   // A project that is away now is asked again until it answers.
-  yield* prompt.setup.pipe(
+  const setup = prompt.setup.pipe(
     Effect.retry({ while: ({ reason }) => reason === "temporary" }),
     Effect.ignore,
     Effect.forkIn(scope),
   );
+  yield* Effect.ignore(mac.report);
+  yield* setup;
   return {
     leave: prompt.leave,
-    /** Whether this line was for a passkey. A word on its own is the page's code while one is asked for. */
+    /** True while the question about trust is open. It takes the next line, whatever that is. */
+    asking: mac.asking,
+    /** Whether this line was for the page. A word on its own is the page's code while one is asked for. */
     take: Effect.fnUntraced(function* (line: string) {
-      if (line === "passkey") {
+      if (mac.asking()) {
+        if (yield* mac.answer(line)) yield* setup;
+      } else if (line === "passkey") {
         yield* prompt.add;
         if (prompt.asking()) yield* beside(prompt.watch);
-      } else if (line === "passkey check") yield* beside(prompt.check);
+      } else if (line === "trust") yield* mac.trust;
+      else if (line === "trust stop") yield* mac.stop;
+      else if (line === "passkey check") yield* beside(prompt.check);
       else if (prompt.asking() && !line.includes(" ")) yield* prompt.code(line);
       else return false;
       return true;
@@ -95,7 +108,7 @@ export const passkeyCommand = Effect.fnUntraced(function* (checking: boolean) {
     yield* Console.log(terminal.noDevice);
     return yield* access();
   }
-  const prompt = yield* prompting(ledger, { project, human, issuer });
+  const prompt = yield* prompting(ledger, { project, human, issuer }, macTrust(ledger));
   if (checking) return yield* prompt.check;
   yield* prompt.add;
   if (!prompt.asking()) return;
