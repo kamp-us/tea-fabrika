@@ -93,6 +93,10 @@ const Reading = Schema.TaggedUnion({
 const Watch = Schema.Struct({ subject: Subject, pace: Pace, seen: Seen, read: Reading });
 type Watch = typeof Watch.Type;
 
+/** The request that opened a watch, from what the watch saved: every read carries it whole, whatever started the read. */
+const requested = ({ subject, pace }: Watch): WatchRequest =>
+  pace._tag === "early" ? { subject, every: pace.every } : { subject };
+
 /** The shared catch-up timer: none before the listener starts, then exactly one. */
 const CatchUp = Schema.TaggedUnion({
   unarmed: {},
@@ -135,7 +139,7 @@ export type Msg =
 export interface Ports<R> {
   readonly arm: (at: Utc) => Program.Effect<Ref, never, R>;
   readonly disarm: (ref: Ref) => Program.Effect<void, never, R>;
-  readonly read: (read: ReadId, subject: Subject) => Program.Effect<void, never, R>;
+  readonly read: (read: ReadId, request: WatchRequest) => Program.Effect<void, never, R>;
   readonly emit: (event: Event) => Program.Effect<void, never, R>;
 }
 
@@ -169,9 +173,10 @@ const watch = <R>(
   ports: Ports<R>,
   limits: Limits,
   model: Listening,
-  { id, request: { subject, every }, now }: Extract<Msg, { _tag: "Watch" }>,
+  { id, request, now }: Extract<Msg, { _tag: "Watch" }>,
 ) =>
   Program.gen(function* () {
+    const { subject, every } = request;
     if (Object.hasOwn(model.watches, id) || model.ended.includes(id)) return model;
     const minimum = limits.minimum;
     if (subject.repository !== limits.repo) {
@@ -182,7 +187,7 @@ const watch = <R>(
       yield* ports.emit({ _tag: "refused", watch: id, reason: "interval", minimum });
       return model;
     }
-    yield* ports.read({ step: id, watch: id }, subject);
+    yield* ports.read({ step: id, watch: id }, request);
     return withWatch(model, id, {
       subject,
       pace:
@@ -258,7 +263,7 @@ const readIdle = <R>(
     for (const id of ids) {
       const found = next.watches[id];
       if (found === undefined || found.read._tag === "reading") continue;
-      yield* ports.read({ step, watch: id }, found.subject);
+      yield* ports.read({ step, watch: id }, requested(found));
       next = withWatch(next, id, { ...found, read: { _tag: "reading", step, asked: now } });
     }
     return next;
@@ -371,11 +376,11 @@ export const show = (model: Listening): typeof Shown.Type =>
 
 // ---- the shell: the declared program, which runs `step` on its saved state with the real ports
 
-const Asked = Schema.Struct({ read: ReadId, subject: Subject });
+const Asked = Schema.Struct({ read: ReadId, request: WatchRequest });
 const Answer = Schema.Struct({ read: ReadId, answer: Schema.Json });
 const Unanswered = Schema.Struct({ read: ReadId, reason: Reason });
 
-/** One read of one watch's subject, handed to the host; its answer comes back later as `@read`. */
+/** One read of one watch, with the request that opened it, handed to the host; its answer comes back later as `@read`. */
 export const reading: Tool.Deferred<
   "listener.read",
   typeof Asked,
@@ -458,7 +463,7 @@ const arm = (at: Program.DateTime.Utc) => Process.startTimer(at);
 const ports: Ports<Needed> = {
   arm,
   disarm: Process.cancelTimer,
-  read: (read, subject) => reading({ read, subject }),
+  read: (read, request) => reading({ read, request }),
   emit,
 };
 

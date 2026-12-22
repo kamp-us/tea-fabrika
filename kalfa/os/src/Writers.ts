@@ -14,6 +14,17 @@ const ProjectStamp = Schema.TaggedStruct("project", {
   program: Schema.Literal("root"),
 });
 const isProject = Schema.decodeUnknownOption(ProjectStamp, { onExcessProperty: "error" });
+// Only the project can bind a post reference to an authenticated occurrence.
+export const isMention = Schema.is(
+  Schema.TaggedStruct("mention", {
+    data: Schema.Struct({
+      project: ProjectId,
+      room: Schema.String,
+      post: ProcessLedger.Addressed.fields.send,
+      content: Schema.String,
+    }),
+  }),
+);
 const isDown = Schema.is(Process.Down);
 const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error" });
 
@@ -39,15 +50,20 @@ export const writer = (
     !inbox &&
     stream !== "os/code" &&
     stream !== "os/sends" &&
+    stream !== "os/files" &&
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
+    stream !== "os/pauses" &&
+    stream !== "os/refusals" &&
+    stream !== "os/handoffs" &&
     stream !== "os/branch-writes" &&
     stream !== "os/branch-dispatches" &&
     stream !== "os/branch-outcomes" &&
     !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
     !stream.startsWith("os/rooms/") &&
     !stream.startsWith("os/post-") &&
+    stream !== "os/room-membership" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&
@@ -58,6 +74,7 @@ export const writer = (
     return Result.fail("a stamped sender is required");
   const role = Option.getOrUndefined(readWriter(metadata.writer));
   if (!role) return Result.fail("a writer is required");
+  if (inbox && isMention(body)) return Result.fail("a room mention requires a project receipt");
   if (stream.startsWith("inbox/rooms/") && type !== "addressed")
     return Result.fail("only checked flow input");
   return (inbox && type !== "addressed" && !down && !isDown(body)) || role._tag === "runner"

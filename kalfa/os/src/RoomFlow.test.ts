@@ -7,7 +7,7 @@ import { Deferred, Effect, Equal, Fiber, Option, Schedule, Schema } from "effect
 
 import { status } from "./Fabsh.test-support.ts";
 import { SendDoor } from "./index.ts";
-import { delivery, started, waitFor } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { checkInput, decisions, facts, mailOf, setup } from "./RoomFlow.test-support.ts";
@@ -450,16 +450,28 @@ it.effect.prop(
       const cut = yield* Deferred.make<void>();
       const source = Ledger.of({
         ...f.ledger,
-        append: (stream, id, entry, options) =>
-          f.ledger
-            .append(stream, id, entry, options)
-            .pipe(
-              Effect.tap(() =>
-                stream.startsWith("processes/steps/") && entry.type === "starting"
-                  ? Deferred.succeed(cut, undefined).pipe(Effect.andThen(Effect.never))
-                  : Effect.void,
-              ),
-            ),
+        transaction: (step) =>
+          Effect.suspend(() => {
+            let starting = false;
+            return f.ledger
+              .transaction((tx) =>
+                step({
+                  ...tx,
+                  append: (stream, id, entry) => {
+                    if (stream.startsWith("processes/steps/") && entry.type === "starting")
+                      starting = true;
+                    return tx.append(stream, id, entry);
+                  },
+                }),
+              )
+              .pipe(
+                Effect.tap(() =>
+                  starting
+                    ? Deferred.succeed(cut, undefined).pipe(Effect.andThen(Effect.never))
+                    : Effect.void,
+                ),
+              );
+          }),
       });
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -647,7 +659,7 @@ it.effect.prop(
           status(yield* q.line(input), "accepted");
           const direct = (yield* host.run(host.p.find()))[2]!;
           expect(winner).toMatchObject({ result: { _tag: "started", to: direct.to } });
-          yield* waitFor(() => f.inputs.length === 1);
+          yield* f.received(1);
           return direct.to;
         }),
       );

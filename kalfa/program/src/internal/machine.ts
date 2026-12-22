@@ -50,6 +50,7 @@ const Requested = Schema.TaggedStruct("requested", {
   params: Schema.Json,
   token: Schema.declare(Schema.is(Ticket)),
   key: Schema.declare(Schema.is(Key)),
+  source: Schema.optionalKey(Slots),
   link: Schema.optionalKey(Link),
 });
 export type Requested = typeof Requested.Type;
@@ -116,13 +117,20 @@ export const Handoff = Cmd.make("handoff", { input: Schema.Struct(Work), ok: Inp
  * A due timer, handed in by the life: its ref, its `Timeout` in its JSON form, and the delivery id of the step that handles it. The machine
  * takes the timer out and starts that step in one fold, so a timeout comes once, even when its step is cut and runs again.
  */
-export const Fired = Schema.TaggedStruct("fired", { ref: KeptRef, message: Schema.Json, id: Id });
+export const Fired = Schema.TaggedStruct("fired", {
+  ref: KeptRef,
+  message: Schema.Json,
+  id: Id,
+  source: Schema.optionalKey(Slots),
+  skip: Schema.optionalKey(Schema.Literal(true)),
+});
 
 /** What a step starts from: the message, its delivery id and metadata, the Model's states, and a timeout's link to its starter. */
 const StepFields = {
   message: Schema.Json,
   id: Id,
   metadata: Slots,
+  source: Schema.optionalKey(Slots),
   states: States,
   request: Schema.optionalKey(Link),
   link: Schema.optionalKey(Link),
@@ -281,6 +289,7 @@ export const machine = Machine.make({
         return [model, []];
       }
 
+      const source = timer.metadata ?? m.source;
       const link = timer.link === undefined ? {} : { link: timer.link };
 
       return [
@@ -288,7 +297,19 @@ export const machine = Machine.make({
           model,
           timers.filter((one) => one !== timer),
         ),
-        [Step({ message: m.message, id: m.id, metadata: {}, states: model.states, ...link })],
+        m.skip
+          ? []
+          : [
+              Step({
+                message: m.message,
+                id: m.id,
+                // A timeout is a system delivery. Only the driver sees who started the timer.
+                metadata: {},
+                ...(source ? { source } : {}),
+                states: model.states,
+                ...link,
+              }),
+            ],
       ];
     },
     step_ok: (model, m) => [applySuccess(model, m), []],

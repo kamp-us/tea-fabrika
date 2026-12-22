@@ -9,11 +9,12 @@ import { Effect, Equal, Option, Result, Schema } from "effect";
 import { readersOf } from "./Access.ts";
 import { formatHistory, jobRows, postRows } from "./ExportRows.ts";
 import { capture, Revoked, type Source } from "./FollowLedger.ts";
+import { roomName } from "./Pause.ts";
 import type { Content } from "./PostContent.ts";
 import { projectRoom, records, unavailable } from "./PostLedger.ts";
 import { Input } from "./programs/Flow.ts";
 import type { Read } from "./Read.ts";
-import { roomName, stepDecision, type Rooms } from "./RoomFlow.ts";
+import { stepDecision, type Rooms } from "./RoomFlow.ts";
 import type { ExportChoice, ExportFile, Owner, PostAttempt } from "./RoutingLedger.ts";
 import { Decision, evidence, failure, keyOf, type SendFailed, verify } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
@@ -159,7 +160,7 @@ function snapshot(
   )
     throw unavailable();
   const items = records(tx, host.origin);
-  const visible = projectRoom(tx, stream, items, host.content);
+  const visible = projectRoom(tx, stream, items, host.content, host.origin).visible;
   const bound = previous?.decisions ?? decisions;
   const trace = postRows(items, visible, read, choice.includeMine, bound.position);
   const selected = jobs(tx, gate, host, read, steps, previous);

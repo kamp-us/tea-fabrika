@@ -122,9 +122,14 @@ export const lab = Effect.fnUntraced(function* (
   yield* projects.grant(room, "user");
   // The runner records the decision under its own current identity, even for a revoked sender.
   const { runner, client } = yield* stamped(Context.make(Ledger, ledger), [host]);
+  const issuer = id();
   const start = Effect.fnUntraced(function* (
     name = Process.Name.make("worker" + draw.word),
     selected = entry,
+    owner: { readonly name: string; readonly id: typeof Process.Id.Type } = {
+      name: "root",
+      id: issuer,
+    },
   ) {
     const registration = id();
     const life = {
@@ -132,6 +137,7 @@ export const lab = Effect.fnUntraced(function* (
       id: registration,
       place: computer,
       program: selected.name,
+      parent: { process: owner.name, id: owner.id, pid: Process.Pid.make("root") },
       journal: name + "#" + registration,
     };
     const fact = (body: Schema.Json & { _tag: string }) =>
@@ -145,7 +151,10 @@ export const lab = Effect.fnUntraced(function* (
       room,
       version: selected.version,
       shutdown: 5,
-      request: JSON.stringify(["app", registration]),
+      request: JSON.stringify([
+        owner.id === issuer ? JSON.stringify(["root", issuer]) : owner.id,
+        registration,
+      ]),
     });
     yield* fact({ ...life, _tag: "started", pid: Process.Pid.make(crypto.randomUUID()) });
     return {
@@ -233,6 +242,7 @@ export const lab = Effect.fnUntraced(function* (
   ).pipe(Effect.provideContext(context));
   return {
     ...projects,
+    issuer,
     ask,
     base,
     winner,

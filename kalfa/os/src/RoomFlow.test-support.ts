@@ -3,10 +3,10 @@ import { type Sender } from "@kalfa/identity";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Layer, Result, Schema, Stream } from "effect";
+import { type Array, Context, Effect, Layer, Queue, Result, Schema, Stream } from "effect";
 
 import { type Fabsh, SendDoor } from "./index.ts";
-import { delivery, waitFor } from "./node.test-support.ts";
+import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { shared, roomHost } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -16,12 +16,18 @@ import { stamped } from "./Writers.ts";
 
 type Draw = Parameters<typeof fixture>[0];
 
-const programFor = (init: Effect.Effect<void>) => {
+const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
+  const delivered = yield* Queue.unbounded<void>();
+  const received = Effect.fnUntraced(function* (count: number) {
+    while (inputs.length < count) yield* Queue.take(delivered);
+    expect(inputs).toHaveLength(count);
+  });
   const declaration = Program.make("ci", {
     args: { ticket: Schema.NumberFromString },
     inputs: {
+      pause: Schema.Struct({}).annotate({ actions: [] }),
       finish: Schema.Struct({}).annotate({ actions: [] }),
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
     },
@@ -37,6 +43,11 @@ const programFor = (init: Effect.Effect<void>) => {
         yield* init;
       }),
     inputs: {
+      pause: () =>
+        Effect.gen(function* () {
+          inputs.push("ordinary pause");
+          yield* Queue.offer(delivered, undefined);
+        }),
       finish: () => Process.finish,
       check: (data, { args }) =>
         Effect.gen(function* () {
@@ -48,6 +59,7 @@ const programFor = (init: Effect.Effect<void>) => {
             identity: metadata.identity,
             child: yield* ProcessLedger.Recipient,
           });
+          yield* Queue.offer(delivered, undefined);
         }),
     },
   });
@@ -55,8 +67,8 @@ const programFor = (init: Effect.Effect<void>) => {
   const program = Result.getOrThrow(
     Program.bind({ declaration, implementation }, { name: registration }),
   );
-  return { program, declaration, implementation, registration, starts, inputs };
-};
+  return { program, declaration, implementation, registration, starts, received, inputs };
+});
 
 const install = Effect.fnUntraced(function* <
   const Chain extends Array.NonEmptyReadonlyArray<Sender>,
@@ -64,7 +76,7 @@ const install = Effect.fnUntraced(function* <
   draw: Draw,
   f: Effect.Success<ReturnType<typeof ownerFixture>>,
   chain: Chain,
-  testProgram: ReturnType<typeof programFor>,
+  testProgram: Effect.Success<ReturnType<typeof programFor>>,
   flow: typeof shared,
 ) {
   const { program, declaration, registration } = testProgram;
@@ -143,7 +155,7 @@ export const setup = Effect.fnUntraced(function* (
   init: Effect.Effect<void> = Effect.void,
   flow = shared,
 ) {
-  const testProgram = programFor(init);
+  const testProgram = yield* programFor(init);
   const f = yield* fixture(draw, [testProgram.program, flow.program]);
   const agent = yield* f.summon;
   const installed = yield* install(draw, f, [f.guest, agent, f.host, f.guest], testProgram, flow);
@@ -151,7 +163,7 @@ export const setup = Effect.fnUntraced(function* (
 });
 
 export const setupOwner = Effect.fnUntraced(function* (draw: Draw) {
-  const testProgram = programFor(Effect.void);
+  const testProgram = yield* programFor(Effect.void);
   const f = yield* ownerFixture(draw, [testProgram.program, shared.program]);
   const installed = yield* install(draw, f, [f.host], testProgram, shared);
   return { ...f, ...installed };
@@ -174,7 +186,7 @@ export const checkInput = Effect.fnUntraced(function* (
   child: typeof Process.Id.Type,
   ticket: number,
 ) {
-  yield* waitFor(() => f.inputs.length === 2);
+  yield* f.received(2);
   expect(f.inputs).toMatchObject(
     [f.chain, f.other].map((senders) => ({
       child,

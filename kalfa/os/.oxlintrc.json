@@ -19,6 +19,90 @@
           }
         ]
       }
+    },
+    {
+      "files": [
+        "src/build.ts",
+        "src/build-*.ts",
+        "src/BuildError.ts",
+        "src/Installed.ts",
+        "src/version.ts"
+      ],
+      "excludeFiles": ["**/*.test.ts", "**/*.test-support.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(fs|path|crypto)(/|$)",
+                "caseSensitive": true,
+                "message": "Build work uses Effect's FileSystem, Path and Digest."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/build-sync.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(fs|path|crypto)(/|$)",
+                "caseSensitive": true,
+                "allowImportNames": [
+                  "existsSync",
+                  "readFileSync",
+                  "readdirSync",
+                  "realpathSync",
+                  "statSync"
+                ],
+                "message": "Only the reads that must finish inside a synchronous require come from Node. Other build work uses Effect's FileSystem, Path and Digest."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/build-external.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(fs|path|crypto)(/|$)",
+                "caseSensitive": true,
+                "allowImportNames": ["statSync"],
+                "message": "Only statSync comes from Node, for change times in nanoseconds. Other build work uses Effect's FileSystem, Path and Digest."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/build-output.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(fs|path|crypto)(/|$)",
+                "caseSensitive": true,
+                "allowImportNames": ["cp"],
+                "message": "Only cp comes from Node, to copy the files behind links. Other build work uses Effect's FileSystem, Path and Digest."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

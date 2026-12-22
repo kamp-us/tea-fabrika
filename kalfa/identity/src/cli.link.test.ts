@@ -42,6 +42,20 @@ const GROUPS: Partial<Record<Reason, string>> = {
   NotHuman: "not human",
 };
 
+/** The reasons a site refuses our app with. */
+const APP_REFUSALS = ["switchedOff", "unknownApp", "unexpected"] as const;
+
+/** What ends each refusal of our app, as its hint must name it: a setting on the site, a setting of this kalfa, or a newer kalfa. */
+const FIXES: Record<(typeof APP_REFUSALS)[number], string> = {
+  switchedOff: "device flow",
+  unknownApp: "client id",
+  unexpected: "update",
+};
+
+/** The fixes a text names, whatever its case. */
+const fixesIn = (text: string): ReadonlyArray<string> =>
+  Object.values(FIXES).filter((fix) => text.toLowerCase().includes(fix));
+
 const runs = (count: number) => ({ arbitrary: { runs: count, seed: SEED }, timeout: 120_000 });
 
 /** A report without its words: its code, severity and place. */
@@ -148,9 +162,11 @@ it.effect.prop(
   runs(3),
 );
 
-// CL3. Plant: report `expired` as `identity/site-unavailable`.
+// CL3. Plants: report `expired` as `identity/site-unavailable`; report all three app refusals with the `unexpected` hint (the groups collide); report
+// `switchedOff` as `identity/site-unavailable`; leave `identity/app-refused` out of `codes`; exchange the messages and hints of `switchedOff` and
+// `unknownApp`, or the messages alone.
 it.effect.prop(
-  "CL3 each failure is exactly one error report at the whole repo with its own code, each code one of `codes`: the site's denied and expired are not-authorized, each with its own hint; unreachable and rateLimited are site-unavailable; (c1) to (c5), (d1) and (d2) are link-refused; (d3) is device-unavailable; (d4) and (d5) are unavailable; the run itself ends, and nothing is kept",
+  "CL3 each failure is exactly one error report at the whole repo with its own code, each code one of `codes`: the site's denied and expired are not-authorized, each with its own hint; unreachable and rateLimited are site-unavailable; a refuse of our app is app-refused, each reason, switchedOff, unknownApp and unexpected, with a hint of its own that names its own fix (device flow, the client id, an update), and neither its hint nor its message names another's; (c1) to (c5), (d1) and (d2) are link-refused; (d3) is device-unavailable; (d4) and (d5) are unavailable; the run itself ends, and nothing is kept",
   { drawn: linkRunTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -163,6 +179,7 @@ it.effect.prop(
         readonly one: CliCase;
         readonly code: string;
         readonly group?: string | undefined;
+        readonly fix?: string;
       }> = [
         {
           label: "deny",
@@ -184,6 +201,13 @@ it.effect.prop(
           one: { start: clear, site, answers: [{ _tag: "rateLimited" }] },
           code: "site-unavailable",
         },
+        ...APP_REFUSALS.map((reason) => ({
+          label: `refuse ${reason}`,
+          one: { start: clear, site, answers: [{ _tag: "refuse", reason } as const] },
+          code: "app-refused",
+          group: `app refused ${reason}`,
+          fix: FIXES[reason],
+        })),
         ...startsBefore(world, site).flatMap((begin) =>
           Option.match(begin.refused, {
             onNone: () => [],
@@ -227,7 +251,7 @@ it.effect.prop(
       // each report comes, so a shared hint fails at once.
       const groupOf = new Map<string, string>();
 
-      for (const { label, one, code, group } of cases) {
+      for (const { label, one, code, group, fix } of cases) {
         const ran = yield* runCli(one, ["link", site]);
 
         expect(Exit.isSuccess(ran.exit), `${label}: the run ends`).toBe(true);
@@ -245,10 +269,21 @@ it.effect.prop(
           expect(groupOf.get(hint) ?? group, `${label}: its hint is no other group's`).toBe(group);
           groupOf.set(hint, group);
         }
+
+        if (fix !== undefined) {
+          expect(fixesIn(hint), `${label}: its hint names its own fix and no other`).toEqual([fix]);
+          expect(
+            fixesIn(ran.reported[0]?.message ?? "").filter((named) => named !== fix),
+            `${label}: its message names no other fix`,
+          ).toEqual([]);
+        }
       }
 
       expect([...new Set(groupOf.values())].toSorted(), "every group is reached").toEqual([
         "account known",
+        "app refused switchedOff",
+        "app refused unexpected",
+        "app refused unknownApp",
         "device failed",
         "device missing",
         "not human",
@@ -294,9 +329,9 @@ it.effect.prop(
   runs(3),
 );
 
-// CL4. Plant: an expired hint that says the code ran out, naming the code.
+// CL4. Plants: an expired hint that says the code ran out, naming the code; print the show's line from a refused run's report.
 it.effect.prop(
-  "CL4 no token in the command's output, and the code once: for every kind of site answer on (c7), and for (d1), the drawn token, whole, encoded or any 12 characters of it, is in no line on standard output or standard error, no report, no span and no log line; the code is on standard output exactly once when shown, and in no report, span or log line",
+  "CL4 no token in the command's output, and the code once: for every kind of site answer on (c7), each refuse of our app among them, and for (d1), the drawn token, whole, encoded or any 12 characters of it, is in no line on standard output or standard error, no report, no span and no log line; the code is on standard output exactly once when shown, and in no report, span or log line",
   { drawn: linkRunTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -309,6 +344,10 @@ it.effect.prop(
         ...(["deny", "expire", "unreachable", "rateLimited"] as const).map((kind) => ({
           label: kind,
           one: { start: clear, site, answers: [{ _tag: kind }, held] },
+        })),
+        ...APP_REFUSALS.map((reason) => ({
+          label: `refuse ${reason}`,
+          one: { start: clear, site, answers: [{ _tag: "refuse", reason } as const, held] },
         })),
         { label: "(d1)", one: { start: startTaken(world, site), site, answers: [held] } },
       ];
@@ -333,8 +372,15 @@ it.effect.prop(
 
         const { code } = showOf(ran.shown);
 
-        // Every case but an unreachable site shows its code: a run that never got there tells nothing.
-        expect(code !== "", `${label}: the site showed its code`).toBe(label !== "unreachable");
+        // Every case but an unreachable site and a refuse of our app shows its code: the memory site refuses both before the show, and a run that never
+        // got there prints no code.
+        const before = label === "unreachable" || label.startsWith("refuse ");
+
+        expect(code !== "", `${label}: the site showed its code`).toBe(!before);
+
+        if (before) {
+          expect(ran.printed, `${label}: refused before the show, nothing printed`).toEqual([]);
+        }
 
         if (code !== "") {
           expect(times(ran.printed, code), `${label}: the code printed once`).toBe(1);

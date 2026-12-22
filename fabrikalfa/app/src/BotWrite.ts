@@ -18,16 +18,19 @@ import { Data, DateTime, Effect, type Layer, Option, Result, Schema } from "effe
 import {
   type AskId,
   keep,
+  onceMore,
   type Record,
   RecordJson,
   type WriteResult,
   WriteStarted,
 } from "./Record.ts";
+import type { Identified } from "./RequestId.ts";
 import type { AskerName } from "./Settings.ts";
 import * as Target from "./Target.ts";
 
 /**
- * Who a bot write is for: the asker, the ask (and so its `Granted`), and the repository the grant opened, by its GitHub repository id.
+ * Who a bot write is for: the asker, the ask (and so its `Granted`), the repository the grant opened, by its GitHub repository id, and the
+ * request it came in, by its id and digest.
  *
  * @category models
  */
@@ -35,6 +38,7 @@ export interface Asking {
   readonly asker: AskerName;
   readonly ask: AskId;
   readonly repository: Target.Repository;
+  readonly request: Identified;
 }
 
 /**
@@ -54,6 +58,7 @@ export const Refusal = Schema.Literals([
   "grant_expired",
   "target_held",
   "unreadable",
+  "no_request",
 ]);
 
 export type Refusal = typeof Refusal.Type;
@@ -168,16 +173,8 @@ export const Ran = Data.taggedEnum<RanDefinition>();
 const readRefusal = Schema.decodeUnknownSync(Refusal);
 
 /** Keeps a record on a stream, trying a failed append once more with the same id and body. */
-const keepOnce = (record: WriteStarted | WriteResult, stream: string) => {
-  const append = keep(record, 0, stream);
-  return append.pipe(
-    Effect.catchTags({
-      Unreachable: () => append,
-      BadRow: () => append,
-      StorageFailed: () => append,
-    }),
-  );
-};
+const keepOnce = (record: WriteStarted | WriteResult, stream: string) =>
+  onceMore(keep(record, 0, stream));
 
 /**
  * The one way a writer reaches GitHub: keep the start, then run the call with the host's layer, then keep the result.
@@ -214,6 +211,7 @@ export const run = <A, W, R>(options: {
         at: yield* DateTime.now,
         operation: options.operation,
         target: options.target,
+        request: options.asking.request,
       });
       const kept = yield* Effect.result(keepOnce(start, stream));
       if (Result.isFailure(kept)) {

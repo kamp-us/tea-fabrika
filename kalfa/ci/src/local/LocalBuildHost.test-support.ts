@@ -15,8 +15,13 @@ import * as Local from "./index.ts";
 const writer = new Signature({ name: "", email: "", at: { seconds: 1, offset: "+0000" } });
 export const poll = Duration.seconds(1);
 
-export const client = (database: Database, held: Set<CommitId>, broken?: CommitId) =>
-  Local.layer({ database, poll }).pipe(
+export const client = (
+  database: Database,
+  held: Set<CommitId>,
+  broken?: CommitId,
+  options: Partial<Pick<Local.ClientOptions, "account" | "poll">> = {},
+) =>
+  Local.layer({ database, poll, ...options }).pipe(
     Layer.provide(
       Layer.mock(Repository, {
         readCommit: (id) =>
@@ -55,14 +60,18 @@ export const platformFailure = PlatformError.systemError({
   pathOrDescriptor: "job",
 });
 
+type Output = Stream.Stream<Uint8Array, PlatformError.PlatformError>;
 type Answer = {
   readonly status: Effect.Effect<Process.ExitStatus, PlatformError.PlatformError>;
   readonly kill?: () => Effect.Effect<void>;
+  readonly stdout?: Output;
+  readonly stderr?: Output;
 };
 
 export const platform = (options: {
   readonly job: (job: JobName) => Answer | undefined;
   readonly checkout?: (commit: string) => string | undefined;
+  readonly host?: Partial<Pick<Local.HostOptions, "logBytes" | "logWait" | "poll">>;
 }) => {
   const trees = new Map<string, string>();
   const checkouts: string[] = [];
@@ -114,7 +123,14 @@ export const platform = (options: {
         if (!response) return yield* platformFailure;
         answer = response;
       }
-      const out = Stream.make(new TextEncoder().encode(text));
+      // As in a real process, output that is not piped is lost.
+      const { stdout, stderr } = command.options;
+      const out = text
+        ? Stream.make(new TextEncoder().encode(text))
+        : stdout === "pipe"
+          ? (answer.stdout ?? Stream.empty)
+          : Stream.empty;
+      const error = stderr === "pipe" ? (answer.stderr ?? Stream.empty) : Stream.empty;
       return Process.makeHandle({
         pid: Process.ProcessId(1),
         exitStatus: answer.status,
@@ -123,8 +139,8 @@ export const platform = (options: {
         isRunning: Effect.succeed(true),
         stdin: Sink.drain,
         stdout: out,
-        stderr: Stream.empty,
-        all: out,
+        stderr: error,
+        all: Stream.merge(out, error),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         unref: Effect.succeed(Effect.void),
@@ -149,6 +165,9 @@ export const platform = (options: {
         poll,
         gitDirectory: "/repo",
         commands: new Map(jobs.map((job) => [job, [job, "one argument"] as const])),
+        logBytes: 1024,
+        logWait: Duration.seconds(1),
+        ...options.host,
       }).pipe(Effect.provide(layer), Effect.forkScoped),
   };
 };

@@ -1,6 +1,6 @@
 // The laws every `Accounts` adapter passes, AC1 to AC5, exported by the `/test` entry point as `accounts`. A runner gives an `AccountsSubject`: a layer that
 // builds a new site for each run, the site's name, and how to script what the site answers next. Each law draws a token and an account id, and runs every
-// kind of answer (authorize, deny, expire, unreachable, rate limited) in each run, so every class is reached every time. It watches every span and log line
+// kind of answer (authorize, deny, expire, unreachable, rate limited, and each reason a site refuses our app with) in each run, so every class is reached every time. It watches every span and log line
 // a run makes, and looks for the token in each, in every form a careless line could write it.
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -24,6 +24,7 @@ import {
   tokenText,
 } from "./Accounts.test-support.ts";
 import { Accounts, type Authorizing } from "./Accounts.ts";
+import type { AppRefused } from "./Errors.ts";
 import { AccountId, type Site } from "./Ids.ts";
 import { SEED, watched } from "./Keys.test-support.ts";
 import type { SuiteOptions } from "./MembershipTest.ts";
@@ -42,7 +43,8 @@ export interface AccountsSubject<R, E> {
 
 /**
  * What a site answers its next authorize, as a runner scripts it: an authorize of an account (its number and the token the site hands out for it), or a
- * refusal.
+ * refusal: the person's no (`deny`, `expire`), the site unable to answer (`unreachable`, `rateLimited`), or the site saying no to our app itself (`refuse`,
+ * with the reason it gives).
  *
  * @category models
  */
@@ -51,7 +53,8 @@ export type Scripted =
   | { readonly _tag: "deny" }
   | { readonly _tag: "expire" }
   | { readonly _tag: "unreachable" }
-  | { readonly _tag: "rateLimited" };
+  | { readonly _tag: "rateLimited" }
+  | { readonly _tag: "refuse"; readonly reason: AppRefused["reason"] };
 
 /** What one run draws: two tokens and two account ids, never one id. */
 const runTexture = Arbitrary.all({
@@ -63,23 +66,45 @@ const runTexture = Arbitrary.all({
 
 type Run = typeof runTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
-/** The kinds of answer that end a run with no account, each with the failure and the reason it must give. */
-const REFUSALS = [
-  { kind: "deny", tag: "NotAuthorized", reason: "denied" },
-  { kind: "expire", tag: "NotAuthorized", reason: "expired" },
-  { kind: "unreachable", tag: "AccountsUnavailable", reason: "unreachable" },
-  { kind: "rateLimited", tag: "AccountsUnavailable", reason: "rateLimited" },
-] as const;
+/** The answers that end a run with no account, each with a label, the failure and the reason it must give. */
+const REFUSALS: ReadonlyArray<{
+  readonly label: string;
+  readonly answer: Scripted;
+  readonly tag: string;
+  readonly reason: string;
+}> = [
+  { label: "deny", answer: { _tag: "deny" }, tag: "NotAuthorized", reason: "denied" },
+  { label: "expire", answer: { _tag: "expire" }, tag: "NotAuthorized", reason: "expired" },
+  {
+    label: "unreachable",
+    answer: { _tag: "unreachable" },
+    tag: "AccountsUnavailable",
+    reason: "unreachable",
+  },
+  {
+    label: "rateLimited",
+    answer: { _tag: "rateLimited" },
+    tag: "AccountsUnavailable",
+    reason: "rateLimited",
+  },
+  ...(["switchedOff", "unknownApp", "unexpected"] as const).map((reason) => ({
+    label: `refuse ${reason}`,
+    answer: { _tag: "refuse", reason } as const,
+    tag: "AppRefused",
+    reason,
+  })),
+];
 
 /** Every scripted answer of a draw, the authorize first, each with the word the span's answer must hold. */
 const everyAnswer = (
   run: Run,
-): ReadonlyArray<{ readonly answer: Scripted; readonly word: string }> => [
+): ReadonlyArray<{ readonly label: string; readonly answer: Scripted; readonly word: string }> => [
   {
+    label: "authorize",
     answer: { _tag: "authorize", id: AccountId.make(run.id), token: run.token },
     word: "authorized",
   },
-  ...REFUSALS.map(({ kind, reason }) => ({ answer: { _tag: kind }, word: reason })),
+  ...REFUSALS.map(({ label, answer, reason }) => ({ label, answer, word: reason })),
 ];
 
 /** A second id that is never the first. */
@@ -184,23 +209,24 @@ export const accounts = <R, E>(
       run,
     );
 
-    // AC2. Plant: map `expire` to `AccountsUnavailable` (red).
+    // AC2. Plants: map `expire` to `AccountsUnavailable` (red); leave `AppRefused` out of `make`'s failures (the refusals die); in the memory adapter, fail
+    // every refuse as `unexpected`; in `make`, remake an `AppRefused` as an `AccountsUnavailable`.
     it.effect.prop(
-      "AC2 not authorized and unavailable: deny and expire fail NotAuthorized with reason denied and expired, unreachable and rateLimited fail AccountsUnavailable with reason unreachable and rateLimited, each with the subject's site and no authorized before",
+      "AC2 not authorized, unavailable and app refused: deny and expire fail NotAuthorized with reason denied and expired, unreachable and rateLimited fail AccountsUnavailable with reason unreachable and rateLimited, and a refuse of our app fails AppRefused with its reason, switchedOff, unknownApp or unexpected; each with the subject's site and no authorized before",
       { drawn: runTexture },
       () =>
         Effect.gen(function* () {
-          for (const { kind, tag, reason } of REFUSALS) {
-            const ran = yield* authorizeOnce([{ _tag: kind }]);
+          for (const { label, answer, tag, reason } of REFUSALS) {
+            const ran = yield* authorizeOnce([answer]);
 
-            expect(failureOf(ran.exit), `${kind}: the failure`).toEqual({
+            expect(failureOf(ran.exit), `${label}: the failure`).toEqual({
               _tag: tag,
               site: subject.site,
               reason,
             });
             expect(
               ran.values.filter((value) => value._tag === "authorized"),
-              `${kind}: no authorized`,
+              `${label}: no authorized`,
             ).toEqual([]);
           }
         }),
@@ -213,14 +239,14 @@ export const accounts = <R, E>(
       { drawn: runTexture },
       ({ drawn }) =>
         Effect.gen(function* () {
-          for (const { answer, word } of everyAnswer(drawn)) {
+          for (const { label, answer, word } of everyAnswer(drawn)) {
             const ran = yield* authorizeOnce([answer]);
             const spans = ran.authorizeSpans;
 
-            expect(spans.length, `${answer._tag}: one identity.authorize span`).toBe(1);
+            expect(spans.length, `${label}: one identity.authorize span`).toBe(1);
             expect(
               ["site", "answer", "account"].map((key) => spans[0]?.get(`kalfa.identity.${key}`)),
-              `${answer._tag}: its attributes`,
+              `${label}: its attributes`,
             ).toEqual([subject.site, word, answer._tag === "authorize" ? drawn.id : undefined]);
           }
         }),
@@ -267,7 +293,7 @@ export const accounts = <R, E>(
             token: drawn.token,
           };
 
-          for (const { answer } of everyAnswer(drawn)) {
+          for (const { label, answer } of everyAnswer(drawn)) {
             // A refusal is scripted ahead of an authorize of the drawn token, so the site holds the token while it refuses.
             const ran = yield* authorizeOnce(
               answer._tag === "authorize" ? [answer] : [answer, held],
@@ -280,7 +306,7 @@ export const accounts = <R, E>(
 
             expect(
               showsAny([...ran.spans, ...ran.logs, ...shown, ...failures], tokens),
-              `${answer._tag}: no token`,
+              `${label}: no token`,
             ).toEqual([]);
 
             for (const value of ran.values) {
@@ -293,16 +319,16 @@ export const accounts = <R, E>(
                 ? Redacted.value(value.code)
                 : String(value.code);
 
-              expect(code.length, `${answer._tag}: a code is shown`).toBeGreaterThan(0);
+              expect(code.length, `${label}: a code is shown`).toBeGreaterThan(0);
               expect(
                 showsAny([...ran.spans, ...ran.logs], [code, value.address]),
-                `${answer._tag}: no code or address`,
+                `${label}: no code or address`,
               ).toEqual([]);
               expect(
                 showsAny([...displays(value), ...failures], [code]),
-                `${answer._tag}: the show prints no code`,
+                `${label}: the show prints no code`,
               ).toEqual([]);
-              expect(String(value.code), `${answer._tag}: the code prints as redacted`).toBe(
+              expect(String(value.code), `${label}: the code prints as redacted`).toBe(
                 "<redacted>",
               );
             }

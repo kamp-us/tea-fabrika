@@ -13,7 +13,7 @@ import {
   tokenText,
 } from "./Accounts.test-support.ts";
 import { Accounts, type Authorizing, type OutsideAccount } from "./Accounts.ts";
-import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
+import { AccountsUnavailable, AppRefused, NotAuthorized } from "./Errors.ts";
 import { AccountId, Site } from "./Ids.ts";
 import { SEED, watched } from "./Keys.test-support.ts";
 
@@ -60,9 +60,10 @@ const died = (exit: Exit.Exit<void, unknown>): boolean =>
   Option.isNone(Cause.findErrorOption(exit.cause));
 
 // AC6. Plant: take the values as given (the order lines land); forward the adapter's account object (the token stays on it); drop the catch of the adapter's
-// defects (the token shows in the failure and the span); fail with the adapter's own error (the token shows, and the keys hold it).
+// defects (the token shows in the failure and the span); fail with the adapter's own error (the token shows, and the keys hold it); pass an `AppRefused`
+// through as given (the token stays on it); drop the site check for an `AppRefused`.
 it.effect.prop(
-  "AC6 make refuses a broken adapter: an authorized with no show, two shows, two authorized, a value after authorized, an account of another site, a failure naming another site, a failure after authorized, and an end before authorized each die, with no value past the fault reaching the caller; an account with a token hung on it comes out as exactly its site and id; an adapter that dies with the token in an Error or a plain object dies with no cause of its own; a NotAuthorized and an AccountsUnavailable with the token hung on them reach the caller with exactly _tag, site and reason; and in none of these does the token show in a value, the failure, a span or a log line",
+  "AC6 make refuses a broken adapter: an authorized with no show, two shows, two authorized, a value after authorized, an account of another site, a failure or an app refusal naming another site, a failure after authorized, and an end before authorized each die, with no value past the fault reaching the caller; an account with a token hung on it comes out as exactly its site and id; an adapter that dies with the token in an Error or a plain object dies with no cause of its own; a NotAuthorized, an AccountsUnavailable and an AppRefused of each reason with the token hung on them reach the caller with exactly _tag, site and reason; and in none of these does the token show in a value, the failure, a span or a log line",
   { drawn: texture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -107,6 +108,11 @@ it.effect.prop(
         {
           note: "an unavailability naming another site",
           authorize: Stream.fail(new AccountsUnavailable({ site: other, reason: "unreachable" })),
+          before: [],
+        },
+        {
+          note: "an app refusal naming another site",
+          authorize: Stream.fail(new AppRefused({ site: other, reason: "switchedOff" })),
           before: [],
         },
         {
@@ -194,6 +200,13 @@ it.effect.prop(
             token: drawn.token,
           }),
         ],
+        ...(["switchedOff", "unknownApp", "unexpected"] as const).map(
+          (reason) =>
+            [
+              `an AppRefused ${reason}`,
+              Object.assign(new AppRefused({ site, reason }), { token: drawn.token }),
+            ] as const,
+        ),
       ] as const) {
         const ran = yield* runWatched({
           site,

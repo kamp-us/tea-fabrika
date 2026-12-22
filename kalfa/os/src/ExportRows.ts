@@ -51,7 +51,7 @@ type Occurrence = { position: number; index: number; row: Row };
 const author = (s: Sender) =>
   Sender.guards.agent(s) ? s.name + " (" + s.id + ", for " + s.actsFor + ")" : s.actsFor;
 const opaque = (id: Schema.Json) => fingerprint(["room occurrence", id]);
-type Posts = ReturnType<typeof projectRoom>;
+type Posts = ReturnType<typeof projectRoom>["visible"];
 
 export function postRows(
   items: ReturnType<typeof records>,

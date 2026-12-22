@@ -9,7 +9,7 @@ import { Effect, Equal, Result, Schema } from "effect";
 
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
-import { canonical, Decision, failure, keyOf } from "./Send.ts";
+import { canonical, Decision, failure, keyOf, receipt } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 export const Binding = Schema.Struct({
@@ -53,11 +53,27 @@ export const Reply = Schema.Union([
 const Range = Schema.Struct({ start: Schema.Natural, end: Schema.Natural });
 const { send: Send, to: To } = ProcessLedger.Addressed.fields;
 const Target = Schema.TaggedUnion({
-  found: { to: To, addressee: Schema.optionalKey(HumanId) },
+  private: {},
+  found: {
+    to: To,
+    addressee: Schema.optionalKey(HumanId),
+    binding: Schema.optionalKey(Schema.String),
+  },
   missing: {},
   unavailable: {},
 });
 const Mention = Schema.Struct({ name: Schema.NonEmptyString, send: Send, target: Target });
+export type Mention = typeof Mention.Type;
+export const MentionResult = Schema.TaggedUnion({
+  waiting: {},
+  received: receipt,
+  refused: { reason: Schema.Literals(["NoProcess", "invalid", "denied", "removed"]) },
+});
+export type MentionResult = typeof MentionResult.Type;
+const Report = Schema.Union([
+  Schema.Struct({ ...Mention.fields, result: MentionResult }),
+  Schema.Struct({ send: Send, state: Schema.Literals(["waiting", "received", "refused"]) }),
+]);
 const Content = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 export const PostAttempt = Schema.Struct({
   project: ProjectId,
@@ -72,6 +88,7 @@ export const PostAttempt = Schema.Struct({
   version: Schema.Literal(1),
   content: Content,
   mentions: Schema.Array(Mention),
+  reserved: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PostAttempt = typeof PostAttempt.Type;
 export const PostDecision = Schema.TaggedUnion({
@@ -89,12 +106,36 @@ const fields = {
   removed: Schema.optionalKey(Position),
 };
 export const PostRow = Schema.TaggedUnion({
-  posted: { ...fields, ...PostDecision.cases.posted.fields },
+  posted: {
+    ...fields,
+    ...PostDecision.cases.posted.fields,
+    mentions: Schema.optionalKey(Schema.Array(Report)),
+    mentioned: Schema.optionalKey(Schema.Literal(true)),
+  },
   refused: { ...fields, reason: Schema.Literal("denied") },
   notPosted: fields,
   pending: fields,
 });
 export type PostRow = typeof PostRow.Type;
+export const Membership = Schema.TaggedUnion({
+  away: { revision: Revision },
+  joined: { revision: Revision, join: EntryId, start: Revision },
+});
+export type Membership = typeof Membership.Type;
+const attempt = { read: Read, expected: Revision, send: Send, sentAt: Schema.Int };
+export const Change = Schema.TaggedUnion({ join: attempt, leave: attempt });
+export type Change = typeof Change.Type;
+export const ChangeResult = Schema.TaggedUnion({
+  kept: { state: Membership },
+  obsolete: { state: Membership },
+});
+const range = { read: Read, after: Revision, head: Schema.optionalKey(Revision) };
+const Pull = Schema.TaggedUnion({
+  history: range,
+  personal: range,
+  updates: { ...range, join: EntryId },
+});
+export type Pull = typeof Pull.Type;
 const agent = Submission.fields.agent;
 export const ExportChoice = Schema.Struct({
   format: Schema.Literals(["text", "jsonl"]),
@@ -106,9 +147,12 @@ export const ExportFile = Schema.Struct({
   format: ExportChoice.fields.format,
   body: Schema.String,
 });
-const attempt = Schema.String.check(Schema.isUUID(4));
+const exportAttempt = Schema.String.check(Schema.isUUID(4));
 const roomOperations = {
-  exportRoom: { read: Read, choice: ExportChoice, attempt, agent },
+  exportRoom: { read: Read, choice: ExportChoice, attempt: exportAttempt, agent },
+  changeMembership: { change: Change, agent },
+  membership: { read: Read, agent },
+  page: { request: Pull, agent },
   openRoom: { path: Schema.NonEmptyString, agent },
   preparePost: {
     send: Send,
@@ -126,7 +170,20 @@ const roomOperations = {
 export const RoomOperation = Schema.TaggedUnion(roomOperations);
 export type RoomOperation = typeof RoomOperation.Type;
 export const RoomOutcome = Schema.TaggedUnion({
-  exported: { attempt, file: ExportFile },
+  exported: { attempt: exportAttempt, file: ExportFile },
+  changedMembership: { change: Change, result: ChangeResult },
+  membership: { read: Read, state: Membership, head: Revision, lastRemoval: Revision },
+  roomPage: {
+    request: Pull,
+    state: Membership,
+    head: Revision,
+    lastRemoval: Revision,
+    through: Revision,
+    // A null covers a scanned revision that has no row for this reader.
+    entries: Schema.Array(Schema.NullOr(PostRow.cases.posted)),
+    privateRows: Schema.Array(PostRow),
+    reports: Schema.Array(PostRow.cases.posted),
+  },
   openedRoom: { read: Read },
   preparedPost: { request: PostAttempt },
   postResult: { decision: PostDecision },

@@ -18,6 +18,7 @@ import * as Change from "./Change.ts";
 import { Device } from "./Device.ts";
 import {
   type AccountsUnavailable,
+  type AppRefused,
   ChangeRefused,
   type DeviceUnavailable,
   type IdentityUnavailable,
@@ -40,10 +41,11 @@ export const Linking = Schema.TaggedUnion({
 
 export type Linking = typeof Linking.Type;
 
-/** Why a run did not link: a site's refusal, the project's, or a port that could not answer. */
+/** Why a run did not link: the site's refusal of the person or of our app, the project's refusal, or a port that could not answer. */
 type Failure =
   | NotAuthorized
   | AccountsUnavailable
+  | AppRefused
   | ChangeRefused
   | IdentityUnavailable
   | DeviceUnavailable;
@@ -53,6 +55,7 @@ const answerOf = (failure: Failure): string => {
   switch (failure._tag) {
     case "NotAuthorized":
     case "AccountsUnavailable":
+    case "AppRefused":
     case "ChangeRefused":
       return failure.reason;
     case "DeviceUnavailable":

@@ -143,8 +143,10 @@ A human links an account on another site, such as GitHub, by authorizing our app
 
 `Accounts` is the port an adapter per site fills, one site per service. Its `authorize` is a stream: `show` (the code, hidden from
 every printed form, and the address to type it at), then `authorized` (the account), then the end. It fails `NotAuthorized` (the
-person said no, or the code ran out: run it again) or `AccountsUnavailable` (unreachable, or rate limited: a retry may help), each with
-the site and the reason.
+person said no, or the code ran out: run it again), `AccountsUnavailable` (unreachable, or rate limited: a retry may help) or
+`AppRefused` (the site said no to our app itself: device flow is off there, `switchedOff`; it does not know our client id, `unknownApp`;
+or it answered in a way we do not read, `unexpected`; no retry helps until whoever runs the app fixes it), each with the site and the
+reason.
 
 ```ts
 const accounts = yield * Accounts;
@@ -162,7 +164,7 @@ yield *
   adapter, and the stream dies; the defect names the fault, never the value. A defect of the adapter's own dies again with no cause
   kept, since what it died with may hold a token. An interrupt passes through.
 - `@kalfa/identity/memory` gives `accounts(site)`, a memory site, and `MemorySite`, whose `script` queues what it answers next: an
-  authorize of an account and its token, or `deny`, `expire`, `unreachable`, `rateLimited`. `@kalfa/identity/test` gives
+  authorize of an account and its token, or `deny`, `expire`, `unreachable`, `rateLimited`, or `refuse` with an `AppRefused` reason. `@kalfa/identity/test` gives
   `accounts(name, subject, options)`, the laws every adapter passes, beside `suite`.
 
 ### GitHub
@@ -175,17 +177,21 @@ that wires the command reads it from its own settings. It also exports `site` an
 2. Once the person says yes, it reads `GET /user` once with the user token, keeps only the account's numeric `id`, and answers
    `authorized`. The token goes no further than that one call; a refresh token is never read.
 
-| GitHub says                                                        | Identity answers                    |
-| ------------------------------------------------------------------ | ----------------------------------- |
-| `access_denied`                                                    | `NotAuthorized` `denied`            |
-| `expired_token`, or the code runs out                              | `NotAuthorized` `expired`           |
-| a rate limit, at any step                                          | `AccountsUnavailable` `rateLimited` |
-| a 5xx, or no answer, at any step                                   | `AccountsUnavailable` `unreachable` |
-| anything else: device flow off, a wrong client id, a 401, a bad id | the stream dies                     |
+| GitHub says                                                                                 | Identity answers                    |
+| ------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `access_denied`                                                                             | `NotAuthorized` `denied`            |
+| `expired_token`, or the code runs out                                                       | `NotAuthorized` `expired`           |
+| a rate limit, at any step                                                                   | `AccountsUnavailable` `rateLimited` |
+| a 5xx, or no answer, at any step                                                            | `AccountsUnavailable` `unreachable` |
+| `device_flow_disabled`                                                                      | `AppRefused` `switchedOff`          |
+| `incorrect_client_credentials`                                                              | `AppRefused` `unknownApp`           |
+| anything else: another OAuth code, a 4xx on `GET /user`, an answer or id that does not read | `AppRefused` `unexpected`           |
 
-The last row is GitHub saying no to our app itself, which none of Identity's reasons fits, so the person sees the adapter die with no
-hint. The App's settings page has an "Enable Device Flow" box: with it off, GitHub answers `device_flow_disabled` and every link
-dies. Nothing here can read or change that box.
+The last three rows are GitHub saying no to our app itself, so nothing GitHub answers makes the adapter die. The App's settings page has
+an "Enable Device Flow" box: with it off, GitHub answers `device_flow_disabled`, and the command's hint says to turn on device flow.
+Nothing here can read or change that box. On such a refusal the `identity.authorize` span holds `kalfa.github.refused`: GitHub's OAuth
+code when it is one plain word (`device_flow_disabled`), else the reason's tag (`ClientError`, `Undecodable`). GitHub's free text, its
+`error_description`, goes on no span.
 
 ## Link an outside account
 
@@ -201,7 +207,8 @@ code and address, passed on as the site gave them), then `linked` (the account a
 
 Nothing is retried, and no limit lives here: the code's expiry is the site's. An interrupt stops the site's wait, and nothing is signed.
 One `identity.link` span per run holds the site, the answer and, when linked, the account's number and the revision. It fails with
-`NotAuthorized`, `AccountsUnavailable`, `ChangeRefused`, `IdentityUnavailable` or `DeviceUnavailable`, the device could not sign.
+`NotAuthorized`, `AccountsUnavailable`, `AppRefused`, `ChangeRefused`, `IdentityUnavailable` or `DeviceUnavailable`, the device could
+not sign.
 `@kalfa/identity/test` gives `linkLaws(name, subject, options)`, the flow's laws over an adapter, with the subject `accounts` takes.
 
 ### The command
@@ -217,7 +224,8 @@ Linked github account 583231 to you.
 ```
 
 Each failure is one error report: `identity/unknown-site`, `identity/not-authorized`, `identity/site-unavailable`,
-`identity/link-refused`, `identity/device-unavailable` or `identity/unavailable`. A Ctrl-C is no failure and reports nothing.
+`identity/app-refused`, `identity/link-refused`, `identity/device-unavailable` or `identity/unavailable`. An `identity/app-refused`
+hint names what whoever runs the app fixes: turn on device flow, check the client id, or update kalfa and report it. A Ctrl-C is no failure and reports nothing.
 
 **Not in the `kalfa` command yet.** The command needs live layers that do not exist: a `Device` over the device's human key in
 Secrets (tickets 2124 and 2838) and a `Membership` that reaches the running app (decision 1853). GitHub's adapter exists, at

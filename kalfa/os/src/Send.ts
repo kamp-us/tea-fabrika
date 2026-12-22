@@ -1,5 +1,6 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId, Sender } from "@kalfa/identity";
+import { STREAM } from "@kalfa/identity/ledger";
 import { type RoomDoor, StartRefused } from "@kalfa/kernel";
 import {
   child,
@@ -27,9 +28,11 @@ import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
+import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
+import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
 import { access, proof, reader } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -37,7 +40,7 @@ import { ScriptHost } from "./ScriptRunner.ts";
 export { ScriptHost };
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
-import { stamped } from "./Writers.ts";
+import { isMention, stamped } from "./Writers.ts";
 
 const stream = "os/sends";
 const waiting = "os/pending";
@@ -51,13 +54,14 @@ const Destination = Schema.Struct({
   room: Schema.optionalKey(Schema.NonEmptyString),
 });
 type Destination = typeof Destination.Type;
+export const receipt = {
+  stream: Schema.NonEmptyString,
+  entry: EntryId,
+  revision: Revision,
+  position: Position,
+};
 export const Decision = Schema.TaggedUnion({
-  accepted: {
-    stream: Schema.NonEmptyString,
-    entry: EntryId,
-    revision: Revision,
-    position: Position,
-  },
+  accepted: receipt,
   refused: { reason: Schema.Literals(["NoProcess", "denied", "invalid"]) },
 });
 type Decision = typeof Decision.Type;
@@ -71,6 +75,7 @@ const Claim = Schema.Struct({
   requester: Reader,
   senders: Schema.NonEmptyArray(Reader),
   to: Destination,
+  post: Schema.optionalKey(Schema.String),
   fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
 });
 type Claim = typeof Claim.Type;
@@ -222,8 +227,14 @@ function decide(
   mode: Mode,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
 ) {
-  const { send, senders } = claim;
+  const { send } = claim;
   const key = keyOf(send);
+  if (
+    isMention(message) ||
+    Option.isSome(tx.get("os/post-intents", key)) ||
+    Option.isSome(tx.get("os/post-mentions", key))
+  )
+    return Result.fail(failure("invalid"));
   const previous = Option.getOrUndefined(tx.get(stream, key));
   if (previous) return Result.succeed(evidence(tx, previous));
   if (replay) return Result.fail(failure("unavailable"));
@@ -274,6 +285,24 @@ function decide(
     )
   )
     return refuse("invalid");
+  return save(
+    placeMail(
+      tx,
+      claim,
+      to,
+      message,
+      shared ? { flow: { send, to } } : tx.head(STREAM).revision === 0 ? { delegated: true } : {},
+    ),
+  );
+}
+
+export function placeMail(
+  tx: Transaction,
+  { send, senders }: Claim,
+  to: typeof To.Type,
+  message: Schema.Json,
+  metadata: Program.Metadata,
+) {
   const inbox = InboxLedger.streamOf(to.name);
   let entry = EntryId.make(send.local);
   while (Option.isSome(tx.get(inbox, entry))) entry = child(EntryName.make("message"), entry);
@@ -283,9 +312,9 @@ function decide(
     entry,
     "addressed",
     { send, to, senders, message },
-    shared ? { flow: { send, to } } : {},
+    metadata,
   );
-  return save({ _tag: "accepted", stream: inbox, entry, position, revision });
+  return Decision.cases.accepted.make({ stream: inbox, entry, position, revision });
 }
 
 const settings = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
@@ -305,6 +334,8 @@ export function commands(
   rooms?: Rooms,
   executable = rooms?.executable,
   posts?: (options: Fabsh) => PostClient<SendDoor>,
+  bound?: Effect.Success<ReturnType<typeof controls>>,
+  personal?: ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"],
 ) {
   const { place: home, project } = computer;
   const validWork = (tx: Transaction, source: Chain, checked: Work) => {
@@ -355,6 +386,7 @@ export function commands(
       checked?: Request,
       owned = false,
       mode: Mode = "normal",
+      origin?: typeof Process.Name.Type,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
         to: requested,
@@ -375,9 +407,20 @@ export function commands(
       ) =>
         writer
           .transaction((tx) =>
-            Result.flatMap(authenticate(tx, door, computer, source), (gate) => step(tx, gate)),
+            Result.map(authenticate(tx, door, computer, source), (gate) => ({
+              standalone: tx.head(STREAM).revision === 0,
+              answer: step(tx, gate),
+            })),
           )
-          .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
+          .pipe(
+            Effect.mapError(unavailable),
+            Effect.flatMap(Effect.fromResult),
+            Effect.flatMap(({ standalone, answer }) => {
+              // A waiting handler may run immediately. Let the SQLite transaction finish first.
+              if (standalone) rooms?.bindDoor(source, door);
+              return Effect.fromResult(answer);
+            }),
+          );
       const to = Schema.is(To)(requested)
         ? requested
         : yield* transact<Destination>((tx) => {
@@ -420,29 +463,59 @@ export function commands(
           }
         : undefined;
       const attempt = Effect.gen(function* (): Effect.fn.Return<Attempt, SendFailed> {
-        const answer = yield* transact<Attempt | Evidence>((tx, gate) =>
-          decide(
-            tx,
-            claim,
-            message,
-            programs,
-            gate,
-            replay,
-            !!checked?.shared,
-            owned,
-            rooms,
-            mode,
-            guard,
-          ),
-        );
-        if (!("saved" in answer)) return answer;
-        const { decision, ...first } = yield* verify(answer);
-        if (
-          !Equal.equals(claim, first) ||
-          (decision._tag === "accepted" && !Equal.equals(answer.message, message))
-        )
-          return yield* failure("conflict");
-        return decision;
+        for (;;) {
+          const answer = yield* transact<Attempt | Evidence | Revision>((tx, gate) => {
+            if (
+              rooms &&
+              (origin || owned) &&
+              !replay &&
+              Option.isNone(tx.get(stream, keyOf(send)))
+            ) {
+              const sourceName = origin ?? resolve(tx, to.name).holder?.parent?.process;
+              if (sourceName) {
+                const name = Process.Name.make(sourceName);
+                const holder = resolve(tx, name).holder;
+                if (
+                  !holder?.room ||
+                  holder.id !== issuer ||
+                  Result.isFailure(gate.check(holder.room, "use"))
+                )
+                  return Result.fail(failure("denied"));
+                const after = held(tx, { id: issuer, name }, { project, computer: home }, root);
+                if (after === false) return Result.fail(failure("denied"));
+                if (after !== undefined) return Result.succeed(after);
+              }
+            }
+            return decide(
+              tx,
+              claim,
+              message,
+              programs,
+              gate,
+              replay,
+              !!checked?.shared,
+              owned,
+              rooms,
+              mode,
+              guard,
+            );
+          });
+          if (typeof answer === "number") {
+            yield* ProcessLedger.parked;
+            yield* writer
+              .wait(pauses, answer)
+              .pipe(Effect.timeoutOption(settings.recheck), Effect.mapError(unavailable));
+            continue;
+          }
+          if (!("saved" in answer)) return answer;
+          const { decision, ...first } = yield* verify(answer);
+          if (
+            !Equal.equals(claim, first) ||
+            (decision._tag === "accepted" && !Equal.equals(answer.message, message))
+          )
+            return yield* failure("conflict");
+          return decision;
+        }
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
@@ -528,6 +601,7 @@ export function commands(
     message: unknown,
     metadata: Schema.Json,
     replay: boolean,
+    origin?: typeof Process.Name.Type,
   ) {
     const chain = Option.getOrUndefined(
       stamp(
@@ -544,6 +618,10 @@ export function commands(
         SendDoor.bound(project, home, chain),
         chain,
         replay,
+        undefined,
+        false,
+        "normal",
+        origin,
       ),
     );
     if (Result.isFailure(result)) {
@@ -578,6 +656,9 @@ export function commands(
               // Never borrow the read permission of a later registration.
               const original = saved.to.room;
               if (
+                saved.post !== undefined ||
+                isMention(record.message) ||
+                Option.isSome(tx.get("os/post-mentions", row.id)) ||
                 saved.project !== project ||
                 !mine ||
                 (original !== undefined && Result.isFailure(gate.check(original, "read")))
@@ -644,7 +725,15 @@ export function commands(
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       rooms,
+      control: rooms
+        ? (issuer, line, mode, ask) =>
+            Effect.flatMap(
+              bound ? Effect.succeed(bound) : controls(computer, senders),
+              (installed) => installed.forRunner(ledger, issuer, root)(line, mode, ask),
+            )
+        : undefined,
       posts: posts?.(options),
+      personal,
       resolve: Effect.fnUntraced(function* (work) {
         const door = yield* SendDoor;
         return yield* rooms!.resolve(
@@ -707,6 +796,9 @@ export function commands(
   });
   // A deferred use can wake without a Step. Recover the original receipt by
   // registration and inbox entry, never by the current command caller or name.
+  // `invalid`: the message is not the stored one, or the saved sender, place or project
+  // does not match. Trying it again cannot help. `unavailable`: the Ledger failed, or its
+  // entries are missing, malformed or do not match the receipt.
   const bind = Effect.fnUntraced(
     function* (program: string, version: string, id: Program.DeliveryId, input: Schema.Json) {
       const recipient = yield* ProcessLedger.Recipient;
@@ -735,7 +827,9 @@ export function commands(
         { id, metadata: source.metadata },
         input,
         computer,
-      ).pipe(Effect.mapError(unavailable));
+      ).pipe(
+        Effect.mapError((cause) => (Schema.is(SendFailed)(cause) ? cause : unavailable(cause))),
+      );
       const door = SendDoor.bound(project, home, chain);
       const { to } = source.route;
       yield* ledger

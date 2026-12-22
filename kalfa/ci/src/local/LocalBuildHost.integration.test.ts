@@ -3,13 +3,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import { CommitId } from "@kalfa/git/CommitId";
 import { Repository } from "@kalfa/git/Repository";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
-import { Duration, Effect, FileSystem, Layer, Option, Predicate } from "effect";
+import { Duration, Effect, FileSystem, Layer, Option, Predicate, Schedule } from "effect";
 import { ChildProcess } from "effect/process";
 
-import { buildFor, RequestId } from "../Build.ts";
+import { buildFor, JobName, RequestId } from "../Build.ts";
+import { BuildHost } from "../BuildHost.ts";
 import * as Local from "./index.ts";
 
 it.live(
@@ -87,5 +89,62 @@ it.live(
       );
       expect(readFileSync(`${repo}/tracked`, "utf8")).toBe("next");
       expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "O8 scenario: a loud job and a job that leaves a child behind both end with their own exit",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const git = (...args: string[]) =>
+        execFileSync(
+          "git",
+          ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args],
+          {
+            cwd: root,
+            encoding: "utf8",
+          },
+        ).trim();
+      git("init", "--quiet");
+      git("commit", "--quiet", "--allow-empty", "-m", "first");
+      const commit = CommitId.make(git("rev-parse", "HEAD"));
+      const jobs = [JobName.make("loud"), JobName.make("leave")] as const;
+      const options = {
+        database: fromNodeSqlite(yield* TestDatabase.open(`${root}/db`, { wait: "5 seconds" })),
+        poll: Duration.millis(20),
+      };
+      yield* Local.serve({
+        ...options,
+        gitDirectory: `${root}/.git`,
+        commands: new Map(
+          jobs.map((job) => [
+            job,
+            [process.execPath, `${import.meta.dirname}/process.test-support.ts`, job] as const,
+          ]),
+        ),
+        logBytes: 100,
+        logWait: Duration.millis(500),
+      }).pipe(Effect.forkScoped);
+      const build = buildFor(RequestId.make("loud"));
+      const saved = yield* Effect.gen(function* () {
+        yield* BuildHost.use((host) => host.start(build, commit, jobs));
+        const { read } = yield* Local.Builds;
+        return yield* Effect.repeat(read(build).pipe(Effect.map(Option.getOrThrow)), {
+          until: ({ state }) => Predicate.isTagged(state, "HostEnded"),
+          schedule: Schedule.spaced("20 millis"),
+        });
+      }).pipe(
+        Effect.provide(Local.layer(options).pipe(Layer.provide(Layer.mock(Repository, {})))),
+        // Well before the child that holds the pipes exits.
+        Effect.timeout("20 seconds"),
+      );
+      expect(saved.outcomes).toEqual({
+        loud: { _tag: "Exited", code: 5 },
+        leave: { _tag: "Exited", code: 0 },
+      });
+      // The two outputs are separate pipes, so only the size of the loud end is certain.
+      expect(saved.logs?.[jobs[0]]).toHaveLength(100);
+      expect(saved.logs?.[jobs[1]]).toBe("the end\n");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

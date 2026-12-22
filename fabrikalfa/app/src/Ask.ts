@@ -11,8 +11,14 @@
  * grant or a completed write, 403 for a refusal, 409 if the commit's branch tip does not match or the bot write gate refused a write's start
  * (then `{ records, refused }`, `refused` one of `BotWrite.Refusal`), 502 when the host or the login failed or a write did not apply,
  * and 503 when the key is missing or the ledger, the relationships or Secrets could not be used. The grant itself is never shown.
+ *
+ * A bot write names its request by an id its asker made, `request` in the body, and runs once for it (`Requests.ts`): the same request again
+ * gets the first answer, with nothing sent. A changed one answers 409 with `request_changed`, and one whose first run kept no answer 409 with
+ * `request_unanswered` and that run's `ask`. With no id the write answers 400 `{ reason: "no_request_id" }`. The digest that tells the two
+ * apart is keyed by the Worker secret `BOT_WRITE_DIGEST_KEY`, read here for each bot write: with it missing or malformed every bot write
+ * answers 503 `{ reason: "no_digest_key" }`, keeps nothing and sends nothing, and there is no comparison without it.
  */
-// oxlint-disable-next-line no-restricted-imports -- edge: the grant route reads the askers' token hashes from the Worker's env (X1)
+// oxlint-disable-next-line no-restricted-imports -- edge: the grant route reads the askers' token hashes and the digest key from the Worker's env (X1)
 import { WorkerVersion } from "@kalfa/secrets/cloudflare";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
@@ -28,6 +34,7 @@ import * as Grant from "./Grant.ts";
 import * as HostCommit from "./HostCommit.ts";
 import { AskId, Record, ResolveVariable } from "./Record.ts";
 import * as RepositoryVariable from "./RepositoryVariable.ts";
+import * as Requests from "./Requests.ts";
 import * as Settings from "./Settings.ts";
 
 /** A stored hash: the SHA-256 of a token, as 64 lowercase hex digits. Anything else lets nothing in. */
@@ -35,6 +42,9 @@ const STORED = /^[0-9a-f]{64}$/u;
 
 /** The token a request shows: `Bearer`, one space, and the token with no space in it. */
 const BEARER = /^Bearer (\S+)$/u;
+
+/** The Worker secret that holds the key of the request digests: 32 random bytes as base64 text. */
+const DIGEST_KEY = "BOT_WRITE_DIGEST_KEY";
 
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeWanted = Schema.decodeUnknownOption(Grant.Wanted);
@@ -44,13 +54,13 @@ const decodeCommit = Schema.decodeUnknownOption(HostCommit.Wanted, { onExcessPro
 const decodeSet = Schema.decodeUnknownOption(ConfigVariable.Set, { onExcessProperty: "error" });
 
 const encodeAnswer = Schema.encodeSync(
-  Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record) })),
-);
-const encodeRefused = Schema.encodeSync(
-  Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record), refused: BotWrite.Refusal })),
-);
-const encodeBlocked = Schema.encodeSync(
-  Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record), ask: AskId })),
+  Schema.toCodecJson(
+    Schema.Struct({
+      records: Schema.Array(Record),
+      refused: Schema.optionalKey(Schema.Union([BotWrite.Refusal, Requests.Refusal])),
+      ask: Schema.optionalKey(AskId),
+    }),
+  ),
 );
 
 const status = (code: number) => HttpServerResponse.empty({ status: code });
@@ -76,39 +86,44 @@ const signIn = Effect.fnUntraced(function* (shown: string) {
   return Option.fromNullishOr(matching[0]?.name);
 });
 
-const variableAnswer = (reply: RepositoryVariable.Response) =>
-  HttpServerResponse.jsonUnsafe("ask" in reply ? encodeBlocked(reply) : encodeAnswer(reply), {
-    status: reply.code,
-  });
+/** An answer: its status, its records as JSON, and why nothing was sent when a start or a request was refused. */
+const answer = (reply: Requests.Response | RepositoryVariable.Response) =>
+  HttpServerResponse.jsonUnsafe(encodeAnswer(reply), { status: reply.code });
 
-const grantAnswer = (code: number, records: ReadonlyArray<Record>) =>
-  HttpServerResponse.jsonUnsafe(encodeAnswer({ records }), { status: code });
+/** The answer of an outcome. A variable write that is blocked names the ask that blocks it. */
+const answerOutcome = (outcome: Grant.Outcome) =>
+  answer(outcome._tag === "Variable" ? outcome.reply : Grant.replyOf(outcome));
 
-/** The answer of a bot write: its records, and why when the gate refused its start. */
-const writeAnswer = (
-  reply:
-    | { readonly code: number; readonly records: ReadonlyArray<Record> }
-    | {
-        readonly code: 409;
-        readonly records: ReadonlyArray<Record>;
-        readonly refused: BotWrite.Refusal;
-      },
-) =>
-  "refused" in reply
-    ? HttpServerResponse.jsonUnsafe(encodeRefused(reply), { status: reply.code })
-    : grantAnswer(reply.code, reply.records);
+/** An answer with nothing but why: the ask went no further than the door. */
+const stopped = (code: number, reason: "no_request_id" | "no_digest_key" | "too_large") =>
+  HttpServerResponse.jsonUnsafe({ reason }, { status: code });
 
-/** The answer of an outcome: its status, and its records as JSON. */
-const answer = (outcome: Grant.Outcome) =>
-  Grant.Outcome.$match(outcome, {
-    Granted: ({ records }) => grantAnswer(200, records),
-    Refused: ({ records }) => grantAnswer(403, records),
-    Failed: ({ why, records }) => grantAnswer(why.reason === "key_missing" ? 503 : 502, records),
-    Variable: ({ reply }) => variableAnswer(reply),
-    Comment: ({ reply }) => writeAnswer(reply),
-    ChangeRequest: ({ reply }) => writeAnswer(reply),
-    Commit: ({ reply }) => writeAnswer(reply),
-  });
+/** A bot write's body, read by its own tag's schema: none when it does not read, and undefined when the tag names no bot write. */
+const readBotWrite = (input: unknown): Option.Option<Requests.Wanted> | undefined => {
+  if (Predicate.isTagged(input, "CommentOnIssue")) return decodeComment(input);
+  if (Predicate.isTagged(input, "CommitOnBranch")) return decodeCommit(input);
+  return Predicate.isTagged(input, "OpenChangeRequest") ||
+    Predicate.isTagged(input, "CloseChangeRequest")
+    ? ChangeRequest.decode(input)
+    : undefined;
+};
+
+/** Runs a bot write once for its request. With no usable key there is no comparison, so nothing is kept and nothing is sent. */
+const writeOnce = Effect.fnUntraced(function* (asker: Settings.AskerName, wanted: Requests.Wanted) {
+  const { env } = yield* WorkerVersion;
+  const key = yield* Requests.readKey(Reflect.get(env, DIGEST_KEY));
+
+  if (Option.isNone(key)) {
+    return stopped(503, "no_digest_key");
+  }
+
+  const digest = yield* Effect.orDie(Requests.digest(key.value, asker, wanted));
+
+  return yield* Grant.write(asker, { ...wanted, digest }).pipe(
+    Effect.catch(() => Effect.succeed<Requests.Response>({ code: 503, records: [] })),
+    Effect.map(answer),
+  );
+});
 
 /**
  * The grant route's handler. It answers every request: a stop of the ask is 503.
@@ -139,9 +154,7 @@ export const serve = Effect.gen(function* () {
   if (Predicate.isTagged(input, "ResolveRepositoryVariable")) {
     const wanted = decodeResolve(input);
     if (Option.isNone(wanted)) return status(400);
-    return yield* RepositoryVariable.resolve(asker.value, wanted.value).pipe(
-      Effect.map(variableAnswer),
-    );
+    return yield* RepositoryVariable.resolve(asker.value, wanted.value).pipe(Effect.map(answer));
   }
   if (Predicate.isTagged(input, "SetRepositoryVariable")) {
     const wanted = decodeSet(input);
@@ -149,42 +162,19 @@ export const serve = Effect.gen(function* () {
       return status(400);
     }
     if (!ConfigVariable.valid(Redacted.value(wanted.value.value))) {
-      return HttpServerResponse.jsonUnsafe({ reason: "too_large" }, { status: 422 });
+      return stopped(422, "too_large");
     }
     return yield* Grant.setRepositoryVariable(asker.value, wanted.value).pipe(
-      Effect.map(answer),
+      Effect.map(answerOutcome),
       Effect.catch(() => Effect.succeed(status(503))),
     );
   }
 
-  if (Predicate.isTagged(input, "CommentOnIssue")) {
-    const wanted = decodeComment(input);
-    if (Option.isNone(wanted)) return status(400);
-    return yield* Grant.commentOnIssue(asker.value, wanted.value).pipe(
-      Effect.map(answer),
-      Effect.catch(() => Effect.succeed(status(503))),
-    );
-  }
-
-  if (
-    Predicate.isTagged(input, "OpenChangeRequest") ||
-    Predicate.isTagged(input, "CloseChangeRequest")
-  ) {
-    const wanted = ChangeRequest.decode(input);
-    if (Option.isNone(wanted)) return status(400);
-    return yield* Grant.writeChangeRequest(asker.value, wanted.value).pipe(
-      Effect.map(answer),
-      Effect.catch(() => Effect.succeed(status(503))),
-    );
-  }
-
-  if (Predicate.isTagged(input, "CommitOnBranch")) {
-    const wanted = decodeCommit(input);
-    if (Option.isNone(wanted)) return status(400);
-    return yield* Grant.commitOnBranch(asker.value, wanted.value).pipe(
-      Effect.map(answer),
-      Effect.catch(() => Effect.succeed(status(503))),
-    );
+  const botWrite = readBotWrite(input);
+  if (botWrite !== undefined) {
+    if (!Predicate.hasProperty(input, "request")) return stopped(400, "no_request_id");
+    if (Option.isNone(botWrite)) return status(400);
+    return yield* writeOnce(asker.value, botWrite.value);
   }
 
   const wanted = decodeWanted(input);
@@ -193,7 +183,7 @@ export const serve = Effect.gen(function* () {
   }
 
   return yield* Grant.grant(asker.value, wanted.value).pipe(
-    Effect.map(answer),
+    Effect.map(answerOutcome),
     Effect.catch(() => Effect.succeed(status(503))),
   );
 });
