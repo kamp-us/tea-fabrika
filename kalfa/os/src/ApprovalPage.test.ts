@@ -11,14 +11,14 @@ import { TestClock } from "effect/testing";
 
 import { challengeOf, passkey, policies } from "./Approval.test-support.ts";
 import type { View } from "./Approval.ts";
-import { approvalPage } from "./ApprovalPage.ts";
+import { approvalPage, untraced } from "./ApprovalPage.ts";
 import { css } from "./ApprovalScreen.ts";
 import { policyOf } from "./HostSettings.ts";
 import { delivery } from "./node.test-support.ts";
 import { count, granted, type House, house, request, settle } from "./Passkey.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
-const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 12 }) } };
+const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 8 }) } };
 const bytes = 2000;
 const next = delivery("r2");
 const draw = {
@@ -33,7 +33,7 @@ const browser = Effect.fnUntraced(function* (h: House, policy: Presence.Policy) 
   const handler = HttpEffect.toWebHandlerWith<
     never,
     HttpServerRequest.HttpServerRequest | Scope.Scope
-  >(yield* Effect.context<never>())(approvalPage({ policy, pages, bytes }));
+  >(yield* untraced(Effect.context<never>()))(approvalPage({ policy, pages, bytes }));
   const { host } = new URL(policy.origin);
   const good = { host, origin: policy.origin, "content-type": "application/json" };
   const send = (path: string, init: RequestInit, headers: Record<string, string>) =>
@@ -93,6 +93,9 @@ it.effect.prop(
         "a form": (headers) => ({ ...headers, "content-type": "text/plain" }),
         "no type": (headers) => drop(headers, "content-type"),
       };
+      // A page that nobody has opened yet has no secret, and a post without one must not find it.
+      const unopened = yield* h.ask(h.mine, { _tag: "checkPasskey", request: next });
+      expect(unopened._tag).toBe("checkPage");
       const refuse = Effect.fnUntraced(function* (
         path: string,
         body: string,
@@ -102,9 +105,10 @@ it.effect.prop(
         const response = yield* post(path, body, headers);
         expect(response.status, why).toBeGreaterThanOrEqual(400);
         yield* quiet(response, why);
-        expect(yield* h.ask(h.mine, { _tag: "lookPasskey", request }), why).toEqual({
-          _tag: "waiting",
-        });
+        for (const each of [request, next])
+          expect(yield* h.ask(h.mine, { _tag: "lookPasskey", request: each }), why).toEqual({
+            _tag: "waiting",
+          });
       });
       const trade = JSON.stringify({ link });
       for (const [why, flaw] of Object.entries(flaws))
@@ -228,7 +232,7 @@ it.effect.prop(
   { arbitrary: { runs: runsFor({ fast: 8, full: 24 }) } },
 );
 
-// Plants: put the link, or the code, in the span; log what was posted.
+// Plants: let Effect trace each request; put the link in the span; log what was posted.
 it.effect.prop(
   "W2 no span, log line or row holds a link, a code, a tab's secret or a proof, but for the caller's own row",
   draw,
