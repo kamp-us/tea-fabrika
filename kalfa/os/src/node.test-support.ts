@@ -1,6 +1,6 @@
 import { AgentId, AgentName, HumanId, ProjectId, Sender } from "@kalfa/identity";
 import { Door, Target } from "@kalfa/kernel";
-import { Ledger, Revision } from "@kalfa/ledger";
+import { type Entry, Ledger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Process, Program, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -24,8 +24,10 @@ export const copy = Effect.fnUntraced(function* (
   source: Ledger["Service"],
   ledger: Ledger["Service"],
   last = Infinity,
+  /** What one row says on the other ledger. */
+  bodyOf = (row: Entry): Schema.Json => row.body,
 ) {
-  const rows = [];
+  const rows: Entry[] = [];
   for (const stream of yield* Stream.runCollect(source.streams("")))
     rows.push(...(yield* Stream.runCollect(source.read(stream, Revision.make(0)))));
   // Keep the order of the writes: a start is proven by the position of its claim.
@@ -33,7 +35,7 @@ export const copy = Effect.fnUntraced(function* (
     if (row.position > last) break;
     yield* ledger.append(row.stream, row.id, {
       type: row.type,
-      body: row.body,
+      body: bodyOf(row),
       metadata: row.metadata,
     });
   }
