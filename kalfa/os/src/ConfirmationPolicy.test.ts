@@ -339,6 +339,7 @@ it.effect.prop(
       const reopened = connected(n.A, retry);
       yield* reopened.sync;
       const notices = yield* reopened.remote.notices!(query.pin);
+      expect(yield* read(n.f.ledger, signals)).toEqual([]);
       if (draw.order) expect(JSON.stringify(notices)).toContain("No such job");
       else {
         const shell = n.f.p.fabsh({ remote: reopened.remote });
