@@ -13,7 +13,7 @@ export const budgets = "os/budgets";
 /** Every budget is in this currency. A cost in another one cannot be compared with it. */
 const currency = "USD";
 /** After this many turns with no cost in dollars the next one waits until the job's person looks. */
-export const unpricedLimit = 10;
+const unpricedLimit = 10;
 
 const Uuid = Schema.String.check(Schema.isUUID(4));
 const TurnId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u));

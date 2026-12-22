@@ -218,8 +218,17 @@ const play = Effect.fnUntraced(function* (
           f.binding(jobs[job]!.at[left % 2]!),
         );
         const quiet: Turn = {
-          ...{ ids: mine, job, work, version, foreign: false, attempts: new Map() },
-          ...{ yes: false, no: false, unknown: false, reports: new Set<number>(), euro: false },
+          ids: mine,
+          job,
+          work,
+          version,
+          foreign: false,
+          attempts: new Map(),
+          yes: false,
+          no: false,
+          unknown: false,
+          reports: new Set<number>(),
+          euro: false,
         };
         all.push(quiet);
         yield* admit(quiet, mine.attempt, fault % 12);

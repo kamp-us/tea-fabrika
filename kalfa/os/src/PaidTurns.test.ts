@@ -1015,8 +1015,12 @@ it.effect.prop(
       });
       const { missing, unpriced } = yield* f.facts(own.id);
       const yesOf = {
-        ...{ job: own.id, from: yield* last(f, own.id), amount: 20, mixed: 0 },
-        ...{ missing, unpriced: unpriced.at },
+        job: own.id,
+        from: yield* last(f, own.id),
+        amount: 20,
+        mixed: 0,
+        missing,
+        unpriced: unpriced.at,
       };
       expect(yield* Effect.flip(run(f.turns.raise(f.binding(deep), yesOf)))).toMatchObject(
         refused("denied"),

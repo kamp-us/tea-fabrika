@@ -580,8 +580,12 @@ it.live(
           worker: 0,
           version: 1,
           raise: () => ({
-            ...{ job: job.target.id, from: budget!.row, amount: 3 },
-            ...{ mixed: mixed.at, missing, unpriced: unpriced.at },
+            job: job.target.id,
+            from: budget!.row,
+            amount: 3,
+            mixed: mixed.at,
+            missing,
+            unpriced: unpriced.at,
           }),
         });
         const wire = yield* w.prompted();
