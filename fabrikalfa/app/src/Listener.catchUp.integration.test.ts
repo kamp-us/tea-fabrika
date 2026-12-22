@@ -1,4 +1,4 @@
-// RC1 to RC6 of ticket 3521: a dropped delivery and a listener that stops, on the real project host over an SQLite file, with the real listener,
+// RC1 to RC7 of ticket 3521: a dropped delivery and a listener that stops, on the real project host over an SQLite file, with the real listener,
 // the real receiver, the local code host and a scripted GitHub. The listener stops by a close and reopen of the project host in this process,
 // or by a real crash its supervisor restarts; a killed process of the operating system and a person who approves one more attempt are left
 // out. Deliveries and secrets are made up, and nothing reaches GitHub.
@@ -522,6 +522,82 @@ it.effect(
           expect(github.asked, "the missed delivery, once").toEqual(["d"]);
         }),
       // (the list is held open longer than the laws' own time limit for one request)
+      HELD,
+    ),
+);
+
+// RC7. Plant: let the scripted GitHub number an attempt before it waits for the receiver, without taking the number: the held redelivery and
+// the second dropped delivery get one id, which GitHub never gives twice.
+it.effect(
+  "RC7 scenario: two bursts of three `catch_up`, each while a pass waits for GitHub's list, and a second delivery dropped while the first is still on its way again: four passes with one last request, each delivery asked for once and taken, every attempt under its own id",
+  () =>
+    lab(
+      (f, github) =>
+        Effect.gen(function* () {
+          const change = changing(f.local);
+          const { app, listener, caughtUp } = yield* opened(f, github);
+          yield* caughtUp;
+          const passes = github.passes.length;
+          const send = (id: string) => app.send(listener, id, { _tag: "catch_up", data: {} });
+          /** The receiver keeps the first delivery's second attempt until the law lets it in. */
+          let entered = false;
+          let admitted = false;
+          const receiver = github.world.receiver!;
+          github.world.receiver = (id, telling) =>
+            Effect.suspend(() => {
+              if (id !== "d1") return receiver(id, telling);
+              entered = true;
+              return Effect.andThen(
+                when(() => admitted),
+                receiver(id, telling),
+              );
+            });
+          /** The first two requests for the list are each held until the law returns it. */
+          let requests = 0;
+          let returned = 0;
+          github.world.listing = Effect.suspend(() => {
+            const request = (requests += 1);
+            return request > 2 ? Effect.void : when(() => returned >= request).pipe(Effect.asVoid);
+          });
+          const burst = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
+            for (const id of ids) yield* send(id);
+            yield* settle(f, app, listener, "settle-" + ids[0]);
+          });
+
+          yield* github.drops("d1", yield* change("checks", 21));
+          yield* send("first");
+          yield* when(() => requests === 1);
+          yield* burst(["second", "third"]);
+          returned = 1;
+          yield* when(() => entered && requests === 2);
+          yield* burst(["fourth", "fifth", "sixth"]);
+          yield* github.drops("d2", yield* change("checks", 22));
+          admitted = true;
+          yield* when(() => github.rows.length === 3);
+          expect(
+            new Set(github.rows.map(({ id }) => id)).size,
+            "every attempt has its own id",
+          ).toBe(github.rows.length);
+
+          returned = 2;
+          yield* when(() => github.rows.length === 4);
+          yield* when(() => github.passes.length >= passes + 3);
+          yield* send("last");
+          yield* when(() => github.passes.length >= passes + 4);
+          yield* settle(f, app, listener, "settle-last");
+          expect(github.passes.length - passes, "two, one more, and the last one's").toBe(4);
+          expect(github.asked, "each delivery, once").toEqual(["d1", "d2"]);
+          expect(
+            github.rows
+              .filter(({ redelivery }) => redelivery)
+              .map(({ guid, code }) => [guid, code]),
+            "and both taken",
+          ).toEqual([
+            ["d1", 202],
+            ["d2", 202],
+          ]);
+          expect(new Set(github.rows.map(({ id }) => id)).size).toBe(4);
+        }),
       HELD,
     ),
 );
