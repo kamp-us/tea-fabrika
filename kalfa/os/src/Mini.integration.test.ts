@@ -27,16 +27,20 @@ import { Schema } from "effect";
 // Only the harness sees this file. The normal installed command has no fault controls.
 const preload = `
 import dns from "node:dns";
+import {existsSync} from "node:fs";
 import {WebSocket} from "ws";
 const lookup=dns.lookup;
 let dropped=false;
 dns.lookup=(host,...args)=>{
   if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
+  if(existsSync("broken")) return queueMicrotask(()=>args.at(-1)(Object.assign(Error(),{code:"EACCES"})));
   if(dropped) return queueMicrotask(()=>args.at(-1)(Object.assign(Error(),{code:"ENOTFOUND"})));
   return lookup("127.0.0.1",...args);
 };
 const send=WebSocket.prototype.send;
 WebSocket.prototype.send=function(frame,...args){
+  if(existsSync("broken")) return this.terminate();
+  if(existsSync("silent")) return;
   const body=JSON.parse(frame.toString());
   if(process.env.DROP && !dropped && body.params?.value?.op?._tag==="complete"){
     dropped=true;
@@ -76,6 +80,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
         cwd,
         env: {
           HOME: cwd,
+          KALFA_HOME: temp,
           NODE_COMPILE_CACHE: join(temp, "cache"),
           ...(drop ? { DROP: "yes" } : {}),
         },
@@ -290,6 +295,11 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     right = run(b, "up");
     expect(await right.ask("", "ready")).toEqual(second);
     await right.ask("sync", "synced");
+    // Short waits, so the faults below show soon.
+    await writeFile(
+      join(temp, "kalfa.toml"),
+      '[project]\nretry-after = "100 millis"\n[transport]\nconnect-wait = "2 seconds"\n',
+    );
     left = run(a, "up");
     expect(await left.ask("", "ready")).toEqual(first);
     await left.ask("sync", "synced");
@@ -333,16 +343,53 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     });
     expect(arrived.receipt).toEqual(receipt);
     expect(await inspect(right, "a r42")).toEqual(original);
+    // An error that is never retried ends A's connection with a call still waiting.
+    // Only a return that the project accepts lets A send again.
+    await right.ask("offline", "offline");
+    await left.ask("send r46 held", "waiting");
+    await writeFile(join(a, "broken"), "");
+    await left.until("status r46", "refused");
+    await left.ask("send r47 back", "refused");
+    await unlink(join(a, "broken"));
+    await left.ask("offline", "offline");
+    await left.ask("send r47 back", "refused");
+    await left.ask("online", "online");
+    await left.until("sync", "synced");
+    await left.ask("send r47 back", "waiting");
+    await right.ask("online", "online");
+    // A link that has gone silent keeps the call and sends it on the next one.
+    const settled = async (id: string) => {
+      const { receipt } = await left.until("status " + id, "accepted");
+      const seen = await inspect(right, "a " + id);
+      expect(seen).toMatchObject({ actions: 1, admissions: 1, issuer: first.issuer });
+      expect(seen.receipt).toEqual(receipt);
+    };
+    await settled("r46");
+    await settled("r47");
+    await writeFile(join(a, "silent"), "");
+    await left.ask("send r48 quiet", "waiting");
+    await unlink(join(a, "silent"));
+    await settled("r48");
+    await left.until("sync", "synced");
     await left.ask("revoke-self", "saved");
     await transfer(a, mini, "remove");
     await projectHost.ask("apply remove.json", "revoked");
     await left.ask("send r43 refused", "refused");
+    // Let A's own sync meet the removal too, then try to come back.
+    await setTimeout(1_000);
+    await left.ask("offline", "offline");
+    await left.ask("send r43 refused", "refused");
+    await left.ask("online", "online");
+    for (let tries = 0; tries < 10; tries++) {
+      await left.ask("send r43 refused", "refused");
+      await setTimeout(100);
+    }
     await projectHost.ask("forward a r43", "absent");
     await right.ask("sync", "synced");
     await left.stop();
     await step(a, "up", false);
     await right.close();
-    expect(names()).toEqual(["local", "remote", "newer", "away"]);
+    expect(names()).toEqual(["local", "remote", "newer", "away", "held", "back", "quiet"]);
     await projectHost.stop();
   } finally {
     listener.close();
