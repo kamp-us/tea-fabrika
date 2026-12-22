@@ -70,6 +70,7 @@ it.effect.prop(
       yield* s.take(jobs.both, yield* s.brief(others[2]));
       yield* s.take(jobs.translate, yield* s.brief(ticket));
       const proves = { own: [ticket], same: [ticket], other: [others[0]], both: others.slice(1) };
+      const since = new Map<string, number>();
       const pushes: { commit: string; tickets: readonly number[]; read: number | undefined }[] = [];
       for (const next of moves) {
         if (next.does === "reword") {
@@ -90,7 +91,13 @@ it.effect.prop(
           yield* s.push(change, commit, { job: job.owner.id, issuer: issuer[next.from] });
           const linked = next.from !== "prompt" && next.who !== "translate" && next.who !== "none";
           const holds = linked ? proves[next.who] : [];
-          pushes.push({ commit, tickets: holds, read: holds.length === 1 ? read : undefined });
+          // A commit is as old as its first push, whoever made it.
+          if (!since.has(commit)) since.set(commit, read);
+          pushes.push({
+            commit,
+            tickets: holds,
+            read: holds.length === 1 ? since.get(commit) : undefined,
+          });
         }
       }
       const named = lands === "by hand" ? undefined : pushes.at(-1 - lands)?.commit;
@@ -289,8 +296,8 @@ it.effect.prop(
       expect(yield* s.brief(ticket)).toEqual(open);
       // New work under the new opening counts.
       if (!reads) yield* s.take(job, open);
-      yield* s.push(change + 1, c1, own(job));
-      yield* s.deliver(change + 1, c1, m2);
+      yield* s.push(change + 1, c2, own(job));
+      yield* s.deliver(change + 1, c2, m2);
       expect(yield* s.check(now, m2)).toEqual({
         _tag: "checked",
         evidence: s.evidence(now, m2, version),
@@ -340,6 +347,69 @@ for (const rewords of [true, false])
           });
         }),
     );
+
+/** Each publishes c1 by the job after it read the line again, though the request or the commit is older than that. */
+const older: Record<
+  string,
+  (s: Scene, job: Job, again: Effect.Effect<unknown, unknown>) => Effect.Effect<unknown, unknown>
+> = {
+  "a push that waited for the host": (s, job, again) =>
+    Effect.gen(function* () {
+      const request = yield* s.send(change, own(job));
+      yield* again;
+      yield* s.push(change, c1, own(job), { request });
+    }),
+  "a commit first published at a prompt": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change, c1, { job: job.owner.id, issuer: prompt });
+      yield* again;
+      yield* s.push(change, c1, own(job));
+    }),
+  "a commit first published to another change": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change + 1, c1, own(job));
+      yield* again;
+      yield* s.push(change, c1, own(job));
+    }),
+};
+for (const [name, publish] of Object.entries(older))
+  // Plants: date a push by when the host took it; date a commit by the job's own push; date it by its own change alone.
+  it.effect(`V3 ${name} before the line was reworded is no evidence, and new work is`, () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const ticket = yield* s.file();
+      const job = yield* s.job();
+      yield* s.take(job, yield* s.brief(ticket));
+      const again = Effect.gen(function* () {
+        const words = { version: 1, words: "other code" };
+        yield* s.edit("reword", { _tag: "reword", ...code(ticket), ...words });
+        yield* s.take(job, yield* s.brief(ticket));
+      });
+      yield* publish(s, job, again);
+      yield* s.deliver(change, c1, m1);
+      const now = code(ticket, 2);
+      expect(yield* s.check(now, m1)).toEqual(changed);
+      expect(yield* s.meet(now, s.evidence(now, m1, 2))).toMatchObject({ _tag: "rejected" });
+      yield* s.push(change + 2, c2, own(job));
+      yield* s.deliver(change + 2, c2, m2);
+      const evidence = s.evidence(now, m2, 2);
+      expect(yield* s.check(now, m2)).toEqual({ _tag: "checked", evidence });
+    }),
+  );
+
+// Plant: date a commit by the job's own push.
+it.effect("V3 a commit the job published before it held the ticket is not made for it later", () =>
+  Effect.gen(function* () {
+    const s = yield* scene;
+    const ticket = yield* s.file();
+    const job = yield* s.job();
+    yield* s.push(change, c1, own(job));
+    yield* s.take(job, yield* s.brief(ticket));
+    yield* s.push(change, c1, own(job));
+    yield* s.deliver(change, c1, m1);
+    expect(yield* s.check(code(ticket), m1)).toEqual(unrelated);
+  }),
+);
 
 // Plant: say of it what is said of another ticket's merge.
 it.effect("V3 a criterion added after the work was read needs new evidence", () =>

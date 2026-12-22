@@ -61,37 +61,44 @@ export const scene = Effect.gen(function* () {
   });
   type Job = Effect.Success<ReturnType<typeof job>>;
   const take = (by: Job, value: Brief) => op.take("take" + ++serial, by, value);
-  /** One publish of a change, from the request in the writer's inbox to its answer. */
+  type From = { readonly job: string; readonly issuer: string };
+  /** The request of one publish, in the writer's inbox. `to` is the process it is addressed to, when that is not the writer. */
+  const send = Effect.fnUntraced(function* (change: number, from: From, to?: string) {
+    const name = "writer" + change;
+    const request = "push" + ++serial;
+    const { computer, room, senders } = origin;
+    yield* append("inbox/" + name, request, "addressed", {
+      to: { name, id: to ?? idOf(change), computer, room },
+      send: { issuer: from.issuer, local: request },
+      senders: senders.map((sender) => ({ ...sender })),
+      message: { _tag: "push" },
+    });
+    return request;
+  });
+  /** One publish of a change, from its request to its answer. */
   const push = Effect.fnUntraced(function* (
     change: number,
     commit: string,
-    from: { readonly job: string; readonly issuer: string },
+    from: From,
     other: {
       readonly repository?: string;
       readonly project?: string;
       readonly answer?: Schema.Json;
-      /** The process the saved request is addressed to, when it is not the writer. */
       readonly to?: string;
+      /** A request that was sent before and waited for the host until now. */
+      readonly request?: string;
     } = {},
   ) {
+    const request = other.request ?? (yield* send(change, from, other.to));
     const n = ++serial;
-    const name = "writer" + change;
-    const id = idOf(change);
     const at = {
       project: other.project ?? project,
       repository: other.repository ?? repository,
       branch: "work/" + change,
-      name,
-      id,
-      request: "push" + n,
+      name: "writer" + change,
+      id: idOf(change),
+      request,
     };
-    const { computer, room, senders } = origin;
-    yield* append("inbox/" + name, at.request, "addressed", {
-      to: { name, id: other.to ?? id, computer, room },
-      send: { issuer: from.issuer, local: at.request },
-      senders: senders.map((sender) => ({ ...sender })),
-      message: { _tag: "push" },
-    });
     yield* append("os/branch-outcomes", "asked" + n, "asked", {
       _tag: "asked",
       ...at,
@@ -169,7 +176,21 @@ export const scene = Effect.gen(function* () {
     api.meet(id, args, offered, source);
   /** Every row Tracker holds of its tickets. */
   const rows = Stream.runCollect(ledger.read("tracker/" + project, Revision.make(0)));
-  return { ...env, ...api, append, file, job, take, push, deliver, check, evidence, meet, rows };
+  return {
+    ...env,
+    ...api,
+    append,
+    file,
+    job,
+    take,
+    send,
+    push,
+    deliver,
+    check,
+    evidence,
+    meet,
+    rows,
+  };
 });
 export type Scene = Effect.Success<typeof scene>;
 
