@@ -232,7 +232,9 @@ export function capture(
       if (!binding && root && !Equal.equals(root.sources[0].reads, reads)) throw new Revoked();
       if (replay && (!bound || !Equal.equals(bound.reads, reads))) continue;
       const ready = facts.some((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);
-      if (!ready && facts.some((r) => r.type === "released" && r.revision > revision)) continue;
+      // Only its own release hides a job that never started. A late one names an earlier job.
+      const own = { _tag: "released", process: name, id };
+      if (!ready && facts.some((r) => r.revision > revision && Equal.equals(r.body, own))) continue;
       const journal = prefix(tx, "journal/" + start.journal, prior?.journal, bound?.journal);
       if (journal[0] && journal[0].position <= position) throw failure("unavailable");
       if (ready && !journal.length) throw new Lost();
