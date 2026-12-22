@@ -25,10 +25,10 @@ type Details = {
 };
 const unavailable = () => failure("unavailable");
 const Writer = Schema.Struct({ registration: Schema.String, version: Schema.String });
-const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
+export const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
   digest(["event", source, turn, index]);
 const StepState = Schema.Struct({ children: Saved.fields.children, choice: Saved.fields.choice });
-const see = Effect.fnUntraced(function* (source: Source) {
+const see = Effect.fnUntraced(function* (source: Source, mode: true | "history") {
   const { start, program, journal, facts } = source;
   const ready = facts.some(
     (r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === start.id,
@@ -44,7 +44,7 @@ const see = Effect.fnUntraced(function* (source: Source) {
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
     undefined,
-    true,
+    mode,
   );
   if (Option.isNone(checked)) return yield* unavailable();
   return {
@@ -56,7 +56,10 @@ const see = Effect.fnUntraced(function* (source: Source) {
 
 // Join the decision, exact inbox entry and original sender before considering a
 // delivery taken. A colliding local id can land under a different entry id.
-const receipts = Effect.fnUntraced(function* (details: Details, boundary: Boundary) {
+const receipts = Effect.fnUntraced(function* (
+  details: Details,
+  boundary: Pick<Boundary, "project" | "place">,
+) {
   const { source, view, taken } = details;
   const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
@@ -258,8 +261,9 @@ const routes = Effect.fnUntraced(function* (
 
 export const project = Effect.fnUntraced(function* (
   sources: readonly Source[],
-  boundary: Boundary,
+  boundary: Pick<Boundary, "project" | "place">,
   previous?: Boundary,
+  mode: true | "history" = true,
 ) {
   const trace: Trace[] = [];
   const steps: Picture["steps"][number][] = [];
@@ -275,7 +279,7 @@ export const project = Effect.fnUntraced(function* (
       version: start.version!,
       ...(point.owner ? { owner: point.owner } : {}),
     };
-    const details = yield* see(source);
+    const details = yield* see(source, mode);
     if (!details) {
       steps.push({ ...base, worked: false, activity: "starting", outputs: {} });
       finished = false;
@@ -321,5 +325,5 @@ export const project = Effect.fnUntraced(function* (
   }
   for (const one of all.values()) yield* routes(one, all, trace, previous);
   const changes = trace.sort((a, b) => a.position - b.position).map((t) => t.change);
-  return { steps, changes, finished };
+  return { steps, changes, finished, all };
 });

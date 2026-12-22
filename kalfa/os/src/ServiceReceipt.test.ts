@@ -5,7 +5,6 @@ import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Deferred, Effect, Exit, Result, Schema } from "effect";
 
-import { readersOf } from "./Access.ts";
 import { frozen, type Source } from "./FollowLedger.ts";
 import { project } from "./FollowSteps.ts";
 import { SendDoor } from "./index.ts";
@@ -85,18 +84,7 @@ const receipt = Effect.fnUntraced(function* (id: number, order: boolean, value: 
     } satisfies Source;
   });
   const show = (s: Source) =>
-    project([s], {
-      project: scope,
-      place,
-      readers: readersOf(chain),
-      follower: f.root,
-      id: delivery("open"),
-      name: change.name,
-      target: change.id,
-      through: delivery("through"),
-      sources: [s.point],
-      finished: false,
-    }).pipe(Effect.map((picture) => picture.steps[0]!));
+    project([s], { project: scope, place }).pipe(Effect.map((picture) => picture.steps[0]!));
   expect((yield* send(first, "checked", value))._tag).toBe("accepted");
   yield* waitFor(() => f.events.length === 3);
   const original = yield* source(first);

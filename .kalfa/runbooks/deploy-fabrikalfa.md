@@ -45,8 +45,8 @@ For a live bot rollout, use [the rollout handoff](#hand-off-a-live-bot-rollout) 
   uses to read the store's token. It is on this repo's environment.
 
   **The store may be updated.** When this Alchemy expects a newer store than the live one, a run with `--yes` updates
-  the store Worker in place, and the log says `Updating Cloudflare State Store`. The live store is at version 7 and
-  Alchemy `2.0.0-beta.85` expects 8, so the first deploy after this change updates it. That Worker serves every stack in
+  the store Worker in place, and the log says `Updating Cloudflare State Store`. The live store is at version 8,
+  which Alchemy `2.0.0-beta.85` expects, so a deploy with this Alchemy leaves it alone. That Worker serves every stack in
   the account that uses the default store, turbo-cache's too.
 
 - [ ] **3. Check.**

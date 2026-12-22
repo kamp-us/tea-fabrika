@@ -16,13 +16,13 @@ const Edit = Schema.Struct({
 export type Edit = typeof Edit.Type;
 export const Change = Schema.TaggedUnion({
   insert: { text: Schema.String, pasted: Schema.optionalKey(Schema.Literal(true)) },
-  left: {},
-  right: {},
-  tab: {},
+  left: { shift: Schema.optionalKey(Schema.Boolean) },
+  right: { shift: Schema.optionalKey(Schema.Boolean) },
   replace: { revision: Schema.Natural, cursor: Schema.Natural, range: Range, text: Schema.String },
   backspace: {},
   clear: {},
   escape: {},
+  tab: { back: Schema.Boolean },
   history: { rows: Schema.optionalKey(Schema.Natural) },
   up: {},
   down: {},
@@ -30,6 +30,7 @@ export const Change = Schema.TaggedUnion({
   close: {},
   enter: {},
   resize: size,
+  reuse: { revision: Schema.Natural, text: Schema.String },
   restore: {
     revision: Schema.Natural,
     text: Schema.String,
@@ -75,7 +76,6 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
   return Change.match(change, {
     insert: ({ text }) => (looking ? paint() : alter(0, text)),
     left: () => paint({ cursor: looking ? cursor : Math.max(0, cursor - 1) }),
-    tab: () => paint(),
     replace: (newer) => {
       if (looking || newer.revision !== revision || newer.cursor !== cursor) return paint();
       const prefix = text.slice(0, newer.range.start) + newer.text;
@@ -98,11 +98,21 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
       paint({ focus: history(looking ? offset + Math.max(1, rows - 1) : 0) }),
     up: () => (looking ? paint({ focus: history(offset + 1) }) : paint()),
     down: () => (looking ? paint({ focus: history(Math.max(0, offset - 1)) }) : paint()),
+    tab: () => paint(),
     escape: () => paint({ focus: line }),
     clear: () => paint({ ...empty, revision: revision + 1 }),
     eof: () => (text ? paint() : close()),
     close,
     resize: ({ columns, rows }) => paint({ columns, rows }),
+    reuse: (old) =>
+      looking && old.revision === revision
+        ? paint({
+            focus: line,
+            text: old.text,
+            cursor: graphemes(old.text).length,
+            revision: revision + 1,
+          })
+        : paint(),
     restore: (old) =>
       old.revision === revision
         ? paint({
@@ -167,17 +177,18 @@ export function keyboard() {
     if (meta && (name !== "escape" || key.shift)) return;
     if (ctrl) return name === "c" ? { _tag: "clear" } : name === "d" ? { _tag: "eof" } : undefined;
     switch (name) {
+      case "tab":
+        return { _tag: "tab", back: key.shift };
       case "return":
       case "enter":
         return { _tag: "enter" };
-      case "tab":
-        return key.shift ? undefined : { _tag: "tab" };
       case "pageup":
         return { _tag: "history" };
       case "up":
       case "down":
       case "left":
       case "right":
+        return { _tag: name, shift: key.shift };
       case "backspace":
       case "escape":
         return { _tag: name };

@@ -371,7 +371,7 @@ export function observation(
   tx: Pick<Transaction, "read">,
   source: Source,
   before?: Position,
-  follow = false,
+  follow: boolean | "history" = false,
 ) {
   return project(source, (stream) => rows(tx, stream), undefined, before, follow);
 }
@@ -381,7 +381,7 @@ function project(
   copy: Copy,
   selection?: string,
   before?: Position,
-  follow = false,
+  follow: boolean | "history" = false,
 ): Effect.Effect<
   Option.Option<
     View & {
@@ -461,7 +461,9 @@ function project(
       applied.push(saved);
     }
     if (exit && !terminal && (before === undefined || exit.position < before)) events.push(exit);
-    const outputs = yield* projection(parts, start, model?.states ?? {});
+    // Request history needs only saved events and turns. An output projection invokes user code.
+    const outputs =
+      follow === "history" ? {} : yield* projection(parts, start, model?.states ?? {});
     return Option.some({
       events,
       outputs,
