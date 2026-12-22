@@ -140,7 +140,7 @@ interface Sent {
   readonly at: number;
 }
 
-/** How a stand-in starts: the commits it holds, each on a candidate ref only, how a branch push's run starts, the jobs it lists, and its poll. */
+/** How a stand-in starts: the commits it holds, each in the default branch's history unless a ref is named, how a branch push's run starts, the jobs it lists, and its poll. */
 export interface StandInOptions {
   readonly held?: ReadonlyArray<string>;
   readonly startAs?: "queued" | "in_progress";
@@ -176,7 +176,7 @@ export class StandIn extends Context.Service<
   StandIn,
   {
     readonly github: GitHub.GitHub["Service"];
-    /** Holds a commit from now on, on this ref (a candidate ref when none is named). */
+    /** Holds a commit from now on, on this ref (in the default branch's history when none is named). */
     readonly hold: (commit: string, ref?: string) => Effect.Effect<void>;
     /** Points a ref at a commit, starting no run, or deletes it with `undefined`. */
     readonly ref: (name: string, sha: string | undefined) => Effect.Effect<void>;
@@ -294,7 +294,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     const clock = yield* Clock.Clock;
     let refused = false;
     let sendsStart = options.sendsStart ?? true;
-    let candidates = 0;
+    const onDefault = new Set<string>();
     let nextRun = 900;
     const { skew = 0, network = 0 } = options;
     // The time of the request being answered on GitHub's clock, written by the wrapper before the fake asks the model.
@@ -302,7 +302,11 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
     const holdNow = (commit: string, ref?: string) => {
       commits.add(commit);
-      refs.set(ref ?? `refs/kalfa/candidates/${candidates++}`, commit);
+      if (ref === undefined) {
+        onDefault.add(commit);
+      } else {
+        refs.set(ref, commit);
+      }
     };
 
     for (const commit of options.held ?? []) {
@@ -627,14 +631,18 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           : reply(422, { message: `No commit found for SHA: ${commit}` });
       },
       compare: ({ params }) => {
-        const [base, head] = (params["basehead"] ?? "").split("...").map(revision);
+        const names = (params["basehead"] ?? "").split("...");
+        const [base, head] = names.map(revision);
 
         if (base === undefined || head === undefined) {
           return reply(404, { message: "Not Found" });
         }
 
         const [from, to] = [history(base), history(head)];
-        const common = to.find((each) => from.includes(each)) ?? ROOT;
+        const common =
+          names[0] === "HEAD" && onDefault.has(head)
+            ? head
+            : (to.find((each) => from.includes(each)) ?? ROOT);
 
         return reply(200, {
           status:

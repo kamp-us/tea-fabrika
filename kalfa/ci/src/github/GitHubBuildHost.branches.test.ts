@@ -242,7 +242,11 @@ it.effect.prop(
       expect((yield* endings(again.ci)).map((each) => [each.build, each.tag])).toEqual([
         [build, "Passed"],
       ]);
-      expect(yield* pushes, "still one push").toBe(1);
+      // A new host with no record of the push may ask for the branch again, and GitHub refuses the name: no second run is made.
+      expect(
+        (yield* standIn.runs).filter((run) => run.head_branch === branch),
+        "still one build",
+      ).toHaveLength(1);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 60, full: 300 }) }, timeout: 60_000 },
 );
