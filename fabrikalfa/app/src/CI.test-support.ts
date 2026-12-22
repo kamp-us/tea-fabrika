@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { Agents } from "@kalfa/agents";
-import { Build, Settings } from "@kalfa/ci";
+import { Build, type BuildHost, Settings } from "@kalfa/ci";
+import type * as Local from "@kalfa/ci/local";
 import * as ci from "@kalfa/fabrika/ci";
 import {
   Change,
@@ -178,15 +179,20 @@ export const prepare = Effect.fnUntraced(function* (
         return yield* effect.pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
       }),
     );
-  const selected = yield* onTree(installCI(pack, repository, settings, poll, why));
-  const { program, version } = selected;
+  const { version } = yield* onTree(pack.inspect("/packs/fabrika", "ci"));
+  /** A fresh start of the app: it installs the program on these hosts, then opens the runner without them. */
   const open = Effect.fnUntraced(function* (
+    hosts: Context.Context<Local.Builds | BuildHost.BuildHost>,
     different = false,
     hold = false,
     wrap: (host: Node.ProjectHost) => Node.ProjectHost = (host) => host,
     messageBytes?: number,
     beside: Beside = { programs: [], versions: new Map() },
   ) {
+    const selected = yield* onTree(
+      installCI(pack, repository, settings, poll, why).pipe(Effect.provideContext(hosts)),
+    );
+    const { program } = selected;
     let trusted: Node.ProjectHost | undefined;
     let provider: ci.Check["Service"] | undefined;
     const asked: Parameters<ci.Check["Service"]["call"]>[0][] = [];

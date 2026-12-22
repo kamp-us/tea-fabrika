@@ -208,20 +208,17 @@ const scene = Effect.fnUntraced(function* (
     const ctx = yield* Layer.build(host);
     const local = Context.get(ctx, BuildHost.BuildHost);
     const builds = Context.get(ctx, Local.Builds);
-    const app = yield* install.open(different, hold, wrap, messageBytes, beside).pipe(
-      Effect.provideContext(
-        ctx.pipe(
-          Context.add(Local.Builds, asked ? asked(builds) : builds),
-          Context.add(BuildHost.BuildHost, {
-            ...local,
-            start: (id, head, jobs) => {
-              starts.push(id);
-              return local.start(id, head, jobs).pipe(Effect.tap(() => Queue.offer(accepted, id)));
-            },
-          }),
-        ),
-      ),
+    const hosts = ctx.pipe(
+      Context.add(Local.Builds, asked ? asked(builds) : builds),
+      Context.add(BuildHost.BuildHost, {
+        ...local,
+        start: (id, head, jobs) => {
+          starts.push(id);
+          return local.start(id, head, jobs).pipe(Effect.tap(() => Queue.offer(accepted, id)));
+        },
+      }),
     );
+    const app = yield* install.open(hosts, different, hold, wrap, messageBytes, beside);
     const begin = (alias = "after") =>
       start(app, alias).pipe(Effect.provideService(SendDoor, installation.door));
     return { ...app, local, builds, begin };
@@ -1252,6 +1249,7 @@ const provider = Effect.fnUntraced(function* (
     return { ...loaded, ...(other === "name" ? { name } : { version }) };
   });
   const tree = Tree.layer({ project, computer: place, senders: [f.caller] });
+  const hosts = yield* Layer.build(f.as());
   const installed = yield* Effect.scoped(
     Effect.gen(function* () {
       const db = fromNodeSqlite(yield* database(f.file));
@@ -1269,13 +1267,14 @@ const provider = Effect.fnUntraced(function* (
         },
         quick,
         8192,
-      ).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+      ).pipe(
+        Effect.provideContext(hosts),
+        Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))),
+      );
     }),
   );
   return Effect.fnUntraced(function* (host: ProjectHost) {
-    const services = yield* installed
-      .services(host)
-      .pipe(Effect.provideContext(yield* Layer.build(f.as())));
+    const services = yield* installed.services(host);
     /** Hands one request over, as the project host does on a wake. The same token is the same request. */
     return (
       to: typeof Process.Id.Type,

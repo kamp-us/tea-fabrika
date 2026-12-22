@@ -180,6 +180,7 @@ export const prepare = Effect.fnUntraced(function* (
   installed: Pack,
   initial: boolean,
   poll: Duration.Duration,
+  hosts: Context.Context<BranchHosts | ChangeHosts>,
 ) {
   const { caller, alternate, device } = yield* mounted(file, installed, initial);
   const people = { caller, alternate };
@@ -205,7 +206,7 @@ export const prepare = Effect.fnUntraced(function* (
           },
         ],
         poll,
-      }),
+      }).pipe(Effect.provideContext(hosts)),
     );
   const selected = yield* select(installed);
   const others = {

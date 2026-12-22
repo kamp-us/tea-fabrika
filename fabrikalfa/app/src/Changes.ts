@@ -61,11 +61,12 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
   if (!Pack.matches(loaded, changerequest)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
+  // Taken now, as `installDelivery` does, so that whoever opens the runner need not hold them.
+  const hosts = Context.make(BranchHosts, yield* BranchHosts).pipe(
+    Context.add(ChangeHosts, yield* ChangeHosts),
+  );
   const services = Effect.fnUntraced(function* (host: PublishingHost) {
     const scope = yield* Effect.scope;
-    const hosts = Context.make(BranchHosts, yield* BranchHosts).pipe(
-      Context.add(ChangeHosts, yield* ChangeHosts),
-    );
     const waiting = new Set<string>();
     /** How each request ended whose asker has not been told yet. A new runner is handed them again, and finds the same answers. */
     const ended = new Map<string, changerequest.Answer>();

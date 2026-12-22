@@ -125,7 +125,7 @@ const sceneOf = Effect.fnUntraced(function* (from: typeof pack) {
       return answer;
     }),
   });
-  const installation = yield* prepare(dir + "/project.db", yield* from, true, poll);
+  const installation = yield* prepare(dir + "/project.db", yield* from, true, poll, host.context);
   return {
     ...installation,
     ...host,
@@ -148,8 +148,6 @@ const sceneOf = Effect.fnUntraced(function* (from: typeof pack) {
     }),
     /** Waits until a publish met the failing host. */
     met: Effect.repeat(Effect.sleep("5 millis"), { until: () => refusals > 0 }),
-    open: (...args: Parameters<typeof installation.open>) =>
-      installation.open(...args).pipe(Effect.provideContext(host.context)),
     text: (at: CommitId, path: string) =>
       Effect.map(git.readText(at, Path.make(path)), Option.getOrUndefined),
     /** Moves a branch with plain Git, as another person would. */
