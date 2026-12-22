@@ -39,7 +39,9 @@ export const scriptedGitHub = Effect.gen(function* () {
     receiver?: Deliver;
     /** Stands before each request to send one again. */
     before: Effect.Effect<void>;
-  } = { before: Effect.void };
+    /** Stands before each request for the list. */
+    listing: Effect.Effect<void>;
+  } = { before: Effect.void, listing: Effect.void };
 
   const attempt = Effect.fnUntraced(function* (guid: string, redelivery: boolean, reach: boolean) {
     const telling = tellings.get(guid)!;
@@ -84,7 +86,7 @@ export const scriptedGitHub = Effect.gen(function* () {
     ...fake,
     send: (request) =>
       request.route !== ATTEMPT
-        ? fake.send(request)
+        ? Effect.andThen(request.route === LIST ? world.listing : Effect.void, fake.send(request))
         : Effect.gen(function* () {
             yield* world.before;
             const row = rows.find(({ id }) => String(id) === request.params["delivery_id"])!;

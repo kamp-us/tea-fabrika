@@ -313,6 +313,54 @@ it.effect.prop(
   check(100, 800),
 );
 
+// CU3. Plant: keep a deadline that is still ahead for a watch with no answer too, and a later failure moves nothing.
+it.effect.prop(
+  "CU3 property: a watch that never had an answer waits its whole `every` from each failure, before its deadline as at or after it",
+  {
+    minimum: pick([0, 0, 1, 10, 45]),
+    longer: pick([0, 1, 20_000, 3_600_000]),
+    failures: Arbitrary.array(Failure, { minLength: 1, maxLength: 7 }),
+  },
+  ({ minimum, longer, failures }) =>
+    Effect.gen(function* () {
+      const least = minimum * SECOND;
+      const every = Math.max(least, 500) + longer;
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.millis(least),
+        catchUp: Duration.hours(24),
+      });
+      const w = id("w");
+      yield* f.send(
+        watchMsg(w, reviews(41), 0, Duration.millis(every)),
+        failure(readOf(w, w), 250),
+      );
+      f.take();
+      let now = 250;
+      let due = now + every;
+      for (const [n, { by, part, late, took }] of failures.entries()) {
+        const { ref } = deadlineOf(f.model(), w);
+        expect(deadlineOf(f.model(), w).due, `before failure ${n}`).toBe(due);
+        if (by === "a delivery") {
+          now += Math.floor(((due - now) * part) / 100);
+          yield* f.send(deliver(`d${n}`, about(reviews(41)), now));
+        } else {
+          now = due + late;
+          yield* f.send(fired(ref, `t${n}`, now));
+        }
+        const [asked] = only(f.take(), "read");
+        now += took;
+        yield* f.send(failure(asked!.read, now));
+        due = now + every;
+        expect(
+          only(f.take(), "arm").map((call) => call.at),
+          `failure ${n}`,
+        ).toEqual([due]);
+      }
+    }),
+  check(100, 800),
+);
+
 // CU3. Plant: put back `now + every`.
 it.effect(
   "CU3 vector: a minimum of 10 seconds and an interval of 30: reads that fail at once are tried again after 10, 10, 20, 30 and 30 seconds",

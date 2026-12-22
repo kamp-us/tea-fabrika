@@ -1,4 +1,4 @@
-// RC1 to RC5 of ticket 3521: a dropped delivery and a listener that stops, on the real project host over an SQLite file, with the real listener,
+// RC1 to RC6 of ticket 3521: a dropped delivery and a listener that stops, on the real project host over an SQLite file, with the real listener,
 // the real receiver, the local code host and a scripted GitHub. The listener stops by a close and reopen of the project host in this process,
 // or by a real crash its supervisor restarts; a killed process of the operating system and a person who approves one more attempt are left
 // out. Deliveries and secrets are made up, and nothing reaches GitHub.
@@ -478,6 +478,50 @@ it.effect(
           expect([...readsOf(app, w41), ...readsOf(app, w42)], "and reads nothing").toEqual([]);
           expect(github.passes.length).toBe(passes);
         }),
+      HELD,
+    ),
+);
+
+// RC6. Plants: run a pass without waiting for its turn, and the list is asked for again while the first request is open; let every request
+// wait its own turn, and three more passes run where one is enough.
+it.effect(
+  "RC6 scenario: three `catch_up` that arrive while a pass waits for GitHub's list make one more pass between them: no second request for the list while the first is open, and the missed delivery is asked for once",
+  () =>
+    lab(
+      (f, github) =>
+        Effect.gen(function* () {
+          const change = changing(f.local);
+          const { app, listener, caughtUp } = yield* opened(f, github);
+          yield* caughtUp;
+          yield* github.drops("d", yield* change("checks", 21));
+          const passes = github.passes.length;
+          const send = (id: string) => app.send(listener, id, { _tag: "catch_up", data: {} });
+          let holding = true;
+          let requests = 0;
+          github.world.listing = Effect.suspend(() => {
+            requests += 1;
+            return when(() => !holding).pipe(Effect.asVoid);
+          });
+          yield* send("first");
+          yield* when(() => requests === 1);
+          for (const id of ["second", "third", "fourth"]) yield* send(id);
+          yield* settle(f, app, listener, "settle");
+          yield* settle(f, app, listener, "settle-again");
+          expect(requests, "one request for the list while it is open").toBe(1);
+
+          holding = false;
+          yield* when(() => github.rows.length === 2);
+          yield* when(() => github.passes.length >= passes + 2);
+          // (a later request's own pass comes after every pass that already waited)
+          yield* send("last");
+          yield* when(() => github.passes.length >= passes + 3);
+          yield* settle(f, app, listener, "settle-last");
+          expect(github.passes.length - passes, "the held pass, one more, and the last one's").toBe(
+            3,
+          );
+          expect(github.asked, "the missed delivery, once").toEqual(["d"]);
+        }),
+      // (the list is held open longer than the laws' own time limit for one request)
       HELD,
     ),
 );
