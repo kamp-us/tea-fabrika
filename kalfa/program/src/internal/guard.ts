@@ -1,4 +1,4 @@
-import { Context, Effect, type Schema } from "effect";
+import { type Cause, Context, Effect, type Schema } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { Ticket } from "./deferred.ts";
@@ -22,10 +22,15 @@ interface Handoff {
 export interface Guard {
   readonly timer: (origin: Effect.Effect<Metadata | "init" | undefined>) => Effect.Effect<Metadata>;
   readonly parked: Effect.Effect<void>;
-  /** Save one new life before it runs anything, or refuse it once the job's end is decided. */
-  readonly begin: (pid: Pid) => Effect.Effect<boolean>;
-  /** Whether the job's end is decided, read once. A failed read answers no, so the caller keeps its own failure. */
-  readonly ending: Effect.Effect<boolean>;
+  /** Save one new life before it runs anything, or refuse it once the job's end is decided. A
+   * patient life waits for storage. Otherwise someone waits for this start, and a failure dies. */
+  readonly begin: (pid: Pid, patient: boolean) => Effect.Effect<boolean>;
+  /** What a failed write of a life's facts means. `ended`: the job's end is decided. `again`: a patient life has
+   * waited for storage and can write once more. `failed`: the failure stands. */
+  readonly unsaved: (
+    cause: Cause.Cause<unknown>,
+    patient: boolean,
+  ) => Effect.Effect<"ended" | "again" | "failed">;
   readonly reply?: (message: Parameters<Guard["input"]>[0]) => Effect.Effect<boolean>;
   readonly input: (
     message: {

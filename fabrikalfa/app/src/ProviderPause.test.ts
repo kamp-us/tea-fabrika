@@ -39,7 +39,7 @@ it.effect.prop(
           owner,
           parked,
           begin: () => Effect.succeed(true),
-          ending: Effect.succeed(false),
+          unsaved: () => Effect.succeed("failed"),
           timer: () => Effect.die("unexpected timer"),
           input: () => Effect.succeed(true),
           retry: () =>

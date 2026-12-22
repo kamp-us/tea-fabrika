@@ -2,6 +2,7 @@ import type { ProjectId } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
 import type { RoomDoor, TreeRefused } from "@kalfa/kernel";
 import {
+  BadRow,
   child,
   EntryId,
   EntryName,
@@ -10,7 +11,9 @@ import {
   type Refusal,
   type Revision,
   RevisionConflict,
+  StorageFailed,
   type Transaction,
+  Unreachable,
 } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -61,6 +64,19 @@ const checked = <A, E>(read: Effect.Effect<A, E>) =>
     Effect.retry(Schedule.spaced(recheck)),
     Effect.orDie,
   );
+
+/** What failed in a cause, with the Ledger's own reason in place of a wrapper around it. */
+const reasons = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.flatMap((reason) => {
+    const error = Cause.isFailReason(reason)
+      ? reason.error
+      : Cause.isDieReason(reason)
+        ? reason.defect
+        : undefined;
+    return error instanceof Object && "reason" in error ? [error, error.reason] : [error];
+  });
+const outage = (cause: Cause.Cause<unknown>) =>
+  reasons(cause).some((error) => Schema.is(Unreachable)(error) || Schema.is(StorageFailed)(error));
 
 export const wake = (ledger: Ledger["Service"], after: Revision) =>
   Effect.andThen(
@@ -336,32 +352,47 @@ export function guardFor(
       });
     const retry: Guard["retry"] = (metadata) =>
       loop((tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, metadata));
+    const unreadable = (cause: unknown) => {
+      const text = `job ${job.id} waits: its record on ${ProcessLedger.streamOf(job.name)} cannot be read`;
+      return ErrorReporter.report(Cause.die(new Error(text, { cause })));
+    };
     // The one point where a life is admitted. A final decision marks the job on its own draft,
     // so either it finds this life already saved, or this life finds the mark and never runs.
-    const begin: Guard["begin"] = (pid) =>
-      ledger
+    const begin: Guard["begin"] = (pid, patient) => {
+      const admit = ledger.transaction((tx) => {
+        const { holder, life } = registration(tx, job);
+        if (holder?.id !== job.id || life.stopping) return false;
+        const body = { job: { ...job }, pid };
+        Result.getOrThrow(tx.append(lives, EntryId.make(pid), { type: "admitted", body }));
+        return true;
+      });
+      if (!patient) return Effect.orDie(admit);
+      return admit.pipe(
+        // An outage passes by itself. Anything else holds the job back, so say it.
+        Effect.tapCause((cause) => (outage(cause) ? Effect.void : unreadable(Cause.squash(cause)))),
+        Effect.catchDefect((cause) => Effect.fail(cause)),
+        Effect.retry(Schedule.spaced(recheck)),
+        Effect.orDie,
+      );
+    };
+    const unsaved: Guard["unsaved"] = Effect.fnUntraced(function* (cause, patient) {
+      const ended = yield* ledger
         .transaction((tx) => {
           const { holder, life } = registration(tx, job);
-          if (holder?.id !== job.id || life.stopping) return false;
-          const body = { job: { ...job }, pid };
-          Result.getOrThrow(tx.append(lives, EntryId.make(pid), { type: "admitted", body }));
-          return true;
+          return holder?.id === job.id && life.stopping !== undefined;
         })
         .pipe(
-          // An outage passes by itself. Anything else holds the job back, so say it.
-          Effect.tapDefect((defect) => ErrorReporter.report(Cause.die(defect))),
-          checked,
+          Effect.orElseSucceed(() => false),
+          Effect.catchDefect(() => Effect.succeed(false)),
         );
-    const ending: Guard["ending"] = ledger
-      .transaction((tx) => {
-        const { holder, life } = registration(tx, job);
-        return holder?.id === job.id && life.stopping !== undefined;
-      })
-      .pipe(
-        Effect.orElseSucceed(() => false),
-        Effect.catchDefect(() => Effect.succeed(false)),
-      );
-    return { owner: job, begin, ending, timer, input, reply, handoff, retry, parked };
+      if (ended) return "ended";
+      const bad = reasons(cause).some(Schema.is(BadRow));
+      if (!patient || !(bad || outage(cause))) return "failed";
+      if (bad) yield* unreadable(Cause.squash(cause));
+      yield* Effect.sleep(recheck);
+      return "again";
+    });
+    return { owner: job, begin, unsaved, timer, input, reply, handoff, retry, parked };
   };
   const claim: ProcessLedger.InstallationGuard["claim"] = (
     job,
@@ -409,20 +440,47 @@ export function guardFor(
       // One defect must not end the work for every other job. Report it, then the next read tries again.
       const retry = (defect: unknown) =>
         Effect.andThen(ErrorReporter.report(Cause.die(defect)), Effect.sleep(recheck));
+      const item = (tx: Transaction, { choice }: ReturnType<typeof pending>[number]) => ({
+        start: registration(tx, choice.target).original!,
+        operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
+        action: choice.claim.request.action,
+      });
+      // One transaction reads them all. A row that cannot be read spoils that whole transaction, so
+      // then each ending is read alone, and only the ones that fail are left out and reported.
+      const readEndings = ledger
+        .transaction((tx) => ({
+          work: pending(tx).map((ending) => item(tx, ending)),
+          revision: tx.head(endings).revision,
+        }))
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.gen(function* () {
+              if (outage(cause)) return yield* Effect.failCause(cause);
+              const { all, revision } = yield* ledger.transaction((tx) => ({
+                all: Result.getOrThrow(rows(tx, endings)),
+                revision: tx.head(endings).revision,
+              }));
+              let named = false;
+              const work = yield* Effect.forEach(all, (row) =>
+                ledger
+                  .transaction((tx) => pending(tx, [row]).map((ending) => item(tx, ending)))
+                  .pipe(
+                    Effect.catchCause((cause) => {
+                      if (outage(cause)) return Effect.failCause(cause);
+                      named = true;
+                      const text = `the ending of job ${row.id} on ${endings}, or a record it names, cannot be read`;
+                      const error = new Error(text, { cause: Cause.squash(cause) });
+                      return Effect.as(ErrorReporter.report(Cause.die(error)), []);
+                    }),
+                  ),
+              );
+              if (!named) yield* ErrorReporter.report(cause);
+              return { work: work.flat(), revision };
+            }),
+          ),
+        );
       return yield* Effect.gen(function* () {
-        const { work, revision, broken } = yield* ledger.transaction((tx) => {
-          const broken: unknown[] = [];
-          return {
-            work: pending(tx, (cause) => broken.push(cause)).map(({ choice }) => ({
-              start: registration(tx, choice.target).original!,
-              operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
-              action: choice.claim.request.action,
-            })),
-            revision: tx.head(endings).revision,
-            broken,
-          };
-        });
-        for (const cause of broken) yield* ErrorReporter.report(Cause.die(cause));
+        const { work, revision } = yield* readEndings;
         for (const { start, operation, action } of work) {
           yield* FiberMap.run(
             running,
