@@ -6,7 +6,7 @@ import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/l
 import { type Array, Context, Effect, Layer, Queue, Result, Schema, Stream } from "effect";
 
 import { RoomPublication } from "./ExportRows.ts";
-import { none } from "./Given.test-support.ts";
+import { none, bare } from "./Given.test-support.ts";
 import { type Fabsh, SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -340,8 +340,9 @@ export const builds = (
     missing: other({ programs: [], versions: new Map() }),
     waiting: {
       ...rooms,
-      executable: (start: ProcessLedger.Starting) =>
+      executable: bare((start: ProcessLedger.Starting) =>
         start.id === job ? undefined : rooms.executable(start),
+      ),
     },
     "room updated": other({ flow: { ...shared, version: version(1) } }),
   };

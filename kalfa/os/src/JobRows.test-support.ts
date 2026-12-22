@@ -3,6 +3,7 @@ import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Redacted, Result, Schema } from "effect";
 
+import { bare } from "./Given.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
 import { projectPosts } from "./Posts.ts";
@@ -142,8 +143,9 @@ export const setup = Effect.fnUntraced(function* (
         f.root,
         raw,
       ),
-      executable: (start: Parameters<typeof selected.executable>[0]) =>
+      executable: bare((start: Parameters<typeof selected.executable>[0]) =>
         start.program === "/public/secret/tool" ? tool : selected.executable(start),
+      ),
     };
     const posts = (settings?: Parameters<typeof projectPosts>[5]) =>
       projectPosts(

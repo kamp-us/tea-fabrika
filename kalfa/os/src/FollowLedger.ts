@@ -3,7 +3,7 @@ import { type RoomDoor } from "@kalfa/kernel";
 import { type Entry, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { type Array as Arrays, Equal, Option, Result, Schema } from "effect";
+import { type Array as Arrays, type Context, Equal, Option, Result, Schema } from "effect";
 
 import { Reader } from "./Access.ts";
 import { access, proof, Read } from "./Read.ts";
@@ -54,13 +54,15 @@ export type Source = {
   start: ProcessLedger.Starting;
   label: string;
   program: Program.Any;
+  /** What the program is given. Its outputs run with this. */
+  given: Context.Context<never>;
   previous?: Point;
   facts: readonly Entry[];
   journal: readonly Entry[];
   inbox: ReadonlyMap<string, Delivery>;
 };
 /** A permitted job whose recorded version is not installed. Damage never makes one. */
-export type Gap = Omit<Source, "program" | "previous">;
+export type Gap = Omit<Source, "program" | "given" | "previous">;
 export class Lost extends Error {}
 export class Revoked extends Error {}
 
@@ -329,7 +331,12 @@ export function capture(
         gaps.push(found);
         continue;
       }
-      sources.push({ ...found, program, ...(from ? { previous: from } : {}) });
+      sources.push({
+        ...found,
+        program,
+        given: executable!.given(program),
+        ...(from ? { previous: from } : {}),
+      });
       if (!script) continue;
       for (const [slot, child] of script.children.entries()) {
         const chosen = script.selections.find((s) => s.registration === child.registration);

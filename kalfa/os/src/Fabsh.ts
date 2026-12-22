@@ -18,7 +18,7 @@ import {
 } from "@kalfa/kernel";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Console, Effect, Equal, Match, Result, Schema } from "effect";
+import { Console, Context, Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
@@ -159,11 +159,15 @@ const trouble = (
 ): Reply => (cause.reason === "unavailable" ? { _tag: "pending" } : refuse(cause.reason, range));
 // A pending reply may have lost the receipt for a start the project already accepted.
 const dispatched = ({ _tag }: Reply) => _tag === "accepted" || _tag === "pending";
+/** A program's own code writes this value, with nothing of the call around it. */
 const encode = Effect.fnUntraced(function* (
   schema: Schema.Codec<unknown, unknown>,
   value: unknown,
 ) {
-  return yield* Schema.encodeUnknownEffect(Schema.toCodecJson(schema), strict)(value);
+  return yield* Schema.encodeUnknownEffect(
+    Schema.toCodecJson(schema),
+    strict,
+  )(value).pipe(Effect.updateContext((_: Context.Context<never>) => Context.empty()));
 });
 type Programs = ReturnType<typeof selection>["programs"];
 type StartedScript = NonNullable<ReturnType<typeof scriptStart>>;

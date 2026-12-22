@@ -372,6 +372,11 @@ export interface Installation {
    * started it: its first start, each restart, a reopen, another version of it and its arguments all use this one answer.
    */
   readonly contextOf?: (program: object) => Context.Context<never>;
+  /**
+   * Called once, before any process starts, with what each program is given: the answer above and the runtime's parts. A host that shows a
+   * process keeps it, for `ProcessLedger.observation` to run the program's outputs with. It can be asked once the registry is open.
+   */
+  readonly opened?: (given: (program: object) => Context.Context<never>) => void;
   readonly resolve: (start: Starting) => object | undefined;
   readonly waiting: ReadonlySet<Id>;
   readonly accepts: (start: Starting, program: object) => boolean;
@@ -419,6 +424,11 @@ export const makeRegistry = (
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
     const runtime = runtimeOf(yield* Effect.context());
+    if (installation?.contextOf)
+      installation.opened?.(
+        (program) =>
+          startsFrom(installation, runtime, program)(Context.empty()) as Context.Context<never>,
+      );
     const workers = exclusive ? yield* Scope.make() : undefined;
     const scope = workers ?? (yield* Effect.scope);
     let detaching = false;

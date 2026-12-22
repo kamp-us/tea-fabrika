@@ -29,7 +29,7 @@ export const eventKey = (source: Id, turn: Program.DeliveryId, index: number) =>
   digest(["event", source, turn, index]);
 const StepState = Schema.Struct({ children: Saved.fields.children, choice: Saved.fields.choice });
 const see = Effect.fnUntraced(function* (source: Source, mode: true | "history") {
-  const { start, program, journal, facts } = source;
+  const { start, program, given, journal, facts } = source;
   const ready = facts.some(
     (r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === start.id,
   );
@@ -40,6 +40,7 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
       id: start.id,
       name: start.process,
       program,
+      given,
       version: start.version!,
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
