@@ -118,9 +118,13 @@ use @${to}
             };
           }),
         );
-      expect(Result.isSuccess(bind(3))).toBe(true);
-      const bad = bind(1);
-      expect(Result.isFailure(bad) && bad.failure.code).toBe("cycle");
+      const code = (end: number) => {
+        const answer = bind(end);
+        return Result.isFailure(answer) ? answer.failure.code : "opens";
+      };
+      // Separate processes make no loop. What stops this start is the arrow in a called script, which the runner cannot deliver.
+      expect(code(3)).toBe("unsupported");
+      expect(code(1)).toBe("cycle");
       expect(log).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
