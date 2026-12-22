@@ -12,10 +12,11 @@ export class Refused extends Schema.TaggedError<Refused>()("Refused", {
   waited: Private.fields.waited,
 }) {}
 
-/** The refusal a step ended with, as the journal keeps it for whoever asked. None for any other typed error. */
+/** The refusal a step ended with, as the journal keeps it for whoever asked. None for any other typed error,
+ * a program's own that is also named `Refused` included. */
 export const refusalIn = (cause: Cause.Cause<unknown>): Option.Option<Private> =>
   Option.map(
-    Option.filter(Cause.findErrorOption(cause), Schema.is(Refused)),
+    Option.filter(Cause.findErrorOption(cause), (error) => error instanceof Refused),
     ({ reason, waited }) => ({ reason, ...(waited === undefined ? {} : { waited }) }),
   );
 
