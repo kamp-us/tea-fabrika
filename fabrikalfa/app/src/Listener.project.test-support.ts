@@ -39,6 +39,7 @@ import {
 import { gated, LARGEST, localHost, REPO } from "./Listener.test-support.ts";
 import { installListener } from "./Listener.ts";
 import type { buildPacks } from "./Packs.ts";
+import { livesOn } from "./Runner.test-support.ts";
 
 type Asked = typeof listener.read.input.Type;
 type JointAsked = typeof listener.readAll.input.Type;
@@ -343,7 +344,7 @@ export const scene = Effect.fnUntraced(function* (
 
     /** Starts the listener for the host's repository, by the line a person types. */
     const start = Effect.fnUntraced(
-      function* (catchUp: "1sec" | "2sec" | "10min") {
+      function* (catchUp: "1sec" | "2sec" | "10min", alias = "changes") {
         const typed: typeof pack =
           supervised === undefined
             ? pack
@@ -367,7 +368,8 @@ export const scene = Effect.fnUntraced(function* (
             REPO +
             " --min-watch-interval 0sec --catch-up-every " +
             catchUp +
-            " as changes",
+            " as " +
+            alias,
         );
         if (line._tag !== "accepted") return yield* Effect.die(line);
         const accepted = (yield* runner.find()).find(
@@ -523,22 +525,7 @@ export const scene = Effect.fnUntraced(function* (
       return { sender: Sender.cases.command.make({ key: command.key, actsFor: human }), revoke };
     });
 
-    /** Closes the listener for good, by the fact the project host's own runner writes when it stops a process. */
-    const close = Effect.fnUntraced(function* ({ target: { name, id } }: Started) {
-      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-        Effect.provide(Identity.stamp),
-        Effect.provideService(Identity.Senders, Effect.succeed(senders)),
-      );
-      yield* ledger.append(
-        ProcessLedger.streamOf(name),
-        EntryId.make("closing:" + id),
-        stamp({
-          type: "closing",
-          body: { _tag: "closing", process: name, id },
-          metadata: { writer: { _tag: "runner" } },
-        }),
-      );
-    });
+    const { close, fall, rise } = livesOn(ledger, senders);
 
     return {
       offers,
@@ -563,7 +550,12 @@ export const scene = Effect.fnUntraced(function* (
       journal,
       hand,
       handAll,
-      close,
+      /** Closes the listener for good, by the fact the project host's own runner writes when it stops a process. */
+      close: ({ target }: Started) => close(target),
+      /** Its last restart went wrong: no life of it runs, and it keeps its name. */
+      fall: ({ target }: Started) => fall(target),
+      /** The same process under a new pid, as an approved restart starts it. */
+      rise: ({ target }: Started) => rise(target),
     };
   });
   return { open, local, reads: host.reads, gate: host.gate, door, senders, device, file };

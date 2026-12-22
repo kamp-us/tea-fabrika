@@ -36,6 +36,7 @@ import {
   Context,
   Deferred,
   Duration,
+  Equal,
   Effect,
   FileSystem,
   Layer,
@@ -3318,6 +3319,148 @@ it.effect.prop(
     ),
   whole,
 );
+
+/** The process of a check goes down with no restart left, by the facts its runner writes, and `rise` is its next life. */
+const falling = Effect.fnUntraced(function* (f: Scene, app: SceneApp, asker: Asker) {
+  const stream = ProcessLedger.streamOf(asker.target.name);
+  const rows = yield* Stream.runCollect(app.ledger.read(stream, Revision.make(0)));
+  const life = rows.map(({ body }) => body).find(Schema.is(ProcessLedger.Started));
+  if (!life) return yield* Effect.die("missing start");
+  const { pid } = life;
+  const reason = { _tag: "defect", class: "Stop" };
+  return {
+    fall: Effect.andThen(
+      fact(f, app, asker, { _tag: "exited", pid, down: true, reason }),
+      fact(f, app, asker, { _tag: "ended", pid }),
+    ),
+    rise: fact(f, app, asker, {
+      ...Schema.decodeUnknownSync(Schema.JsonObject)(life),
+      _tag: "started",
+      pid: crypto.randomUUID(),
+    }),
+  };
+});
+/** Counts how often the installer looks where a process stands. */
+const standing = () => {
+  const seen = new Map<string, number>();
+  const wrap = (host: ProjectHost): ProjectHost => ({
+    ...host,
+    ledger: {
+      ...host.ledger,
+      transaction: (step) =>
+        host.ledger.transaction((tx) =>
+          step({
+            ...tx,
+            head: (stream) => {
+              seen.set(stream, (seen.get(stream) ?? 0) + 1);
+              return tx.head(stream);
+            },
+          }),
+        ),
+    },
+  });
+  return {
+    wrap,
+    of: ({ target: { name } }: Asker) => seen.get(ProcessLedger.streamOf(name)) ?? 0,
+  };
+};
+
+// Plants: read held as gone, and the first one's work ends while it is down; look again each poll while it is held.
+it.effect.prop(
+  "AC12 while one check's process is down another check is answered, the first is looked at no more as time goes by, and is answered once when it is back, though it is handed over again around the restart",
+  { commit: CommitId, again: Schema.Literals(["while down", "once back", "both"]) },
+  ({ commit: drawn, again }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const [commit, other] = commitsFrom(drawn, 2);
+        const f = yield* scene(commit!, quick, [other!]);
+        const standings = standing();
+        const app = yield* f.openProject(false, false, false, standings.wrap);
+        const first = yield* app.begin("first");
+        const second = yield* app.begin("second");
+        const { fall, rise } = yield* falling(f, app, first);
+        const mail = Effect.map(
+          Stream.runCollect(
+            app.ledger.read(InboxLedger.streamOf(first.target.name), Revision.make(0)),
+          ),
+          (rows) => rows.length,
+        );
+        yield* ask(f, app, first, "check", commit!);
+        yield* f.nextStart;
+        const saved = yield* mail;
+        const resend = app.hand(first.target.id, app.asked[0]!);
+        yield* fall;
+        yield* passing.serve(f.db, jobs);
+        yield* ask(f, app, second, "check", other!);
+        expect(yield* answersOf(app, second, 1)).toEqual(only(f, "passed", other!));
+        if (again !== "once back") yield* resend;
+        const held = { _tag: "Held", process: first.target.name };
+        yield* until(() => log.whys("check").some((why) => Equal.equals(why, held)));
+        yield* settled;
+        expect(log.whys("check"), "it says whom it waits for").toContainEqual(held);
+        const looks = standings.of(first);
+        expect(looks).toBeGreaterThan(0);
+        yield* settled;
+        yield* settled;
+        expect(standings.of(first), "a longer hold costs no more looks").toBe(looks);
+        expect(yield* mail, "nothing while it is down").toBe(saved);
+        yield* rise;
+        if (again !== "while down") yield* resend;
+        yield* mail.pipe(
+          Effect.repeat({
+            until: (count) => count > saved,
+            schedule: Schedule.spaced(quick),
+          }),
+          Effect.timeoutOption("10 seconds"),
+        );
+        yield* settled;
+        expect(yield* mail, "one answer").toBe(saved + 1);
+        expect(new Set(f.starts).size, "one build each").toBe(2);
+      }),
+    ),
+  whole,
+);
+
+// Plant: wait for the next look alone, and the answer comes a minute late.
+for (const end of ["closing", "released"] as const)
+  it.effect.prop(
+    "AC13 stopping the held process of a check ends an observe's wait at once, long before its next look (" +
+      end +
+      ")",
+    { commit: CommitId },
+    ({ commit }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, Duration.minutes(1));
+          const hand = handover();
+          const app = yield* f.openProject(
+            false,
+            false,
+            false,
+            undefined,
+            undefined,
+            undefined,
+            hand.wrap,
+          );
+          yield* hand.dropAtClose;
+          const asker = yield* app.begin();
+          const { fall } = yield* falling(f, app, asker);
+          yield* ask(f, app, asker, "check", commit);
+          yield* hand.reached;
+          yield* fall;
+          const watcher = yield* app.begin("watcher");
+          yield* ask(f, app, watcher, "observe", commit);
+          yield* until(() => log.whys("observe").length > 0);
+          yield* settled;
+          expect(log.whys("observe")).toEqual([coming([asker, "held"])]);
+          expect(yield* app.events(watcher.target), "no answer yet").toEqual([]);
+          yield* endLife(f, app, asker, end);
+          expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+          expect(f.starts).toEqual([]);
+        }),
+      ),
+    whole,
+  );
 
 for (const end of ["its process is stopped", "its sender loses access"] as const)
   for (const stage of ["never handed over", "at work", "saved"] as const)
