@@ -139,7 +139,7 @@ function lineOf(why: Held, asked: Asked, spent: number, amount: number | undefin
 /** The outermost job a step works for, and the person who started it: none for a job of the start file. */
 function ownerOf(tx: Transaction, { root, computer }: Scope, step: Pick<Binding, "name" | "id">) {
   const seen = new Set<string>();
-  let current = step;
+  let current = { name: step.name, id: step.id };
   for (;;) {
     if (seen.has(current.id)) throw new Error("cyclic process owner");
     seen.add(current.id);

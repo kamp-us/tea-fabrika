@@ -1,0 +1,635 @@
+// A paid turn from a job's step to its cost, over real files: the project's own, and the private book of the computer that pays.
+// A crash closes both at once, and the next life has only what they saved. The harness is a stand-in, so nothing here costs money.
+import { join } from "node:path";
+
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { NoSession } from "@kalfa/agents";
+import { AgentsUnavailable, UnknownTurn } from "@kalfa/agents/ledger";
+import * as Mac from "@kalfa/agents/mac";
+import * as Agent from "@kalfa/agents/program";
+import { handshake, type hold, peer } from "@kalfa/agents/test/peer";
+import * as ci from "@kalfa/fabrika/ci";
+import { AgentId, AgentName, Membership, Sender } from "@kalfa/identity";
+import * as Identity from "@kalfa/identity/ledger";
+import { EntryId, Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import * as Sqlite from "@kalfa/ledger/sqlite";
+import { type ControlAuthority, PaidTurns, Tree, type TurnHosts } from "@kalfa/os";
+import { assemble } from "@kalfa/os/build";
+import * as Node from "@kalfa/os/node";
+import { ProgramVersion } from "@kalfa/os/version";
+import { Process, Program } from "@kalfa/program";
+import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Result,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect";
+import { Digest } from "effect/crypto";
+
+import { agentTurns } from "./AgentTurns.ts";
+import { computer, database, mounted, project, read } from "./CI.test-support.ts";
+import { handsOn } from "./Runner.test-support.ts";
+
+// The reviewed program itself, under a fixed version, so every life installs the same one.
+const version = ProgramVersion.make("c".repeat(64));
+
+type Wire = Effect.Success<ReturnType<typeof hold>["wire"]>;
+const program = Agent.supervise(Schedule.spaced("50 millis"));
+const place = Process.Place.make("payer");
+const folder = (n: number) => ({ device: "1", inode: String(n), path: "/worker-" + n });
+const authority: ControlAuthority = {
+  verify: () => Result.fail("denied"),
+  policy: () => ({ project: "allow" }),
+  outside: PaidTurns.outside,
+};
+const Row = Schema.Struct({ _tag: Schema.String, reference: Schema.optional(Schema.String) });
+const Told = Schema.Struct({
+  _tag: Schema.Literal("told"),
+  report: Schema.Struct({
+    _tag: Schema.String,
+    reference: Schema.String,
+    cost: Schema.optional(Schema.NullOr(Schema.Struct({ amount: Schema.Finite }))),
+  }),
+});
+
+/** One project and one paying computer with `names` prepared workers, across any number of lives. */
+const world = Effect.fnUntraced(function* (names: readonly string[], dollars: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const home = yield* fs.makeTempDirectoryScoped();
+  const file = join(home, "project.db");
+  const pack = yield* assemble("fabrika", [
+    { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
+  ]);
+  const { caller, alternate, device } = yield* mounted(file, pack, true);
+  if (!device) return yield* Effect.die("no device");
+  const { program: step, name: named } = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const saved = Sqlite.layer(Sqlite.fromNodeSqlite(yield* database(file)));
+      const tree = Tree.layer({ project, computer: computer.place, senders: [caller] });
+      return yield* Effect.flatMap(pack.inspect("/packs/fabrika", "ci"), pack.resolve).pipe(
+        Effect.provide(tree.pipe(Layer.provide(saved))),
+      );
+    }),
+  );
+  const workers = names.map((name, i) => {
+    const n = 10 + i * 10;
+    const prompts = Effect.runSync(Queue.unbounded<Wire>());
+    const agent = Sender.cases.agent.make({
+      id: AgentId.make(name),
+      name: AgentName.make(name),
+      actsFor: caller.actsFor,
+    });
+    const where: Mac.Place = {
+      project,
+      owner: caller.actsFor,
+      harness: "first",
+      uid: 501 + n,
+      setup: name,
+      folder: folder(n),
+      objects: folder(n + 1),
+      home: folder(n + 2),
+    };
+    const p = peer(n, [
+      { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
+      handshake(n)[1]!,
+      ...Array.from({ length: 9 }, () => (wire: Wire) => {
+        Queue.offerUnsafe(prompts, wire);
+      }),
+    ]);
+    return { agent, place: where, p, prompts };
+  });
+  const nameOf = (name: string) => Process.Name.make(caller.actsFor + "/" + name);
+  /** What the tickets would say. The test moves it by hand, since no installed project holds tickets yet. */
+  const work = { holder: "" as string, version: 1 };
+  const hosts: TurnHosts = {
+    current: (_tx, asked) =>
+      Result.succeed({
+        reservation: { holder: Process.Id.make(work.holder), version: work.version },
+        about: "brief 1",
+        same: asked.about === "brief 1",
+      }),
+    budget: () => Result.succeed(dollars),
+  };
+  /** What each saved request of a step is for. Its commit is only a name here. */
+  const orders = new Map<
+    string,
+    { worker: number; version: number; reference?: string; raise?: (id: string) => object }
+  >();
+  const origins = new Map<string, Parameters<Mac.Workers["current"]>[0]>();
+  const refused: unknown[] = [];
+  const soon = <A>(what: string, look: Effect.Effect<A | undefined, unknown>) =>
+    Effect.repeat(look, {
+      until: (found) => found !== undefined,
+      schedule: Schedule.spaced("10 millis"),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: "12 seconds",
+        orElse: () => Effect.die(["never: " + what, ...refused]),
+      }),
+      Effect.map((found) => found!),
+    );
+  /** Lose this many of the project's next yeses on their way to the worker. */
+  const lose = { yes: 0 };
+  let heldYes = 0;
+
+  const life = Effect.gen(function* () {
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const up = yield* Deferred.make<{
+      issue: (worker: number, job: string) => Effect.Effect<string, unknown>;
+      send: (worker: number, reference: string) => Effect.Effect<unknown, unknown>;
+    }>();
+    const opened = Effect.gen(function* () {
+      let host: Node.PayingHost | undefined;
+      const runner = yield* Node.openWith(
+        {
+          file,
+          computer,
+          programs: [step],
+          versions: new Map([[step, version]]),
+          senders: [caller],
+          authority,
+        },
+        (given) => {
+          host = given;
+          const turns = given.turns(hosts);
+          return Effect.succeed(
+            Context.make(ci.Observe, { contract: ci.observe, call: () => Effect.void }).pipe(
+              Context.add(ci.Check, {
+                contract: ci.check,
+                call: ({ commit, id }) =>
+                  Effect.gen(function* () {
+                    const order = orders.get(commit)!;
+                    const request: Parameters<ReturnType<Node.PayingHost["turns"]>["ask"]>[0] = [
+                      named,
+                      version,
+                      id,
+                      { _tag: "check", data: { commit } },
+                    ];
+                    if (order.raise) return yield* turns.raise(request, order.raise(id));
+                    const { issue, send } = yield* Deferred.await(up);
+                    const job = yield* ProcessLedger.Recipient;
+                    order.reference ??= yield* issue(order.worker, String(job));
+                    yield* turns.ask(request, {
+                      reference: order.reference,
+                      agent: workers[order.worker]!.agent,
+                      work: "work",
+                      reservation: order.version,
+                      about: "brief 1",
+                    });
+                    return yield* send(order.worker, order.reference);
+                  }).pipe(
+                    Effect.catchCause((cause) => Effect.sync(() => refused.push(cause))),
+                    Effect.asVoid,
+                  ),
+              }),
+            ),
+          );
+        },
+      );
+      const { turns } = host!;
+      // The paying computer has two files of its own: its processes, and what it may not show the project.
+      const own = (name: string) =>
+        Effect.flatMap(database(join(home, name)), (db) =>
+          Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db)))),
+        );
+      const ledger = yield* own("computer.db");
+      const members = yield* Membership.make.pipe(
+        Effect.provide(Identity.layer),
+        Effect.provideService(RemoteLedger, host!.ledger),
+      );
+      const book = yield* own("book.db");
+      let mac: Effect.Success<typeof make>;
+      const ready = yield* Deferred.make<void>();
+      const provider = Agent.Turns.of({
+        contract: Agent.operation,
+        call: (op) =>
+          Effect.andThen(
+            Deferred.await(ready),
+            Effect.suspend(() => mac.provider.call(op)),
+          ),
+        retire: (id, how) => mac.provider.retire(id, how),
+      });
+      const context = yield* Layer.build(
+        Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
+          Layer.provide(Layer.succeed(RemoteLedger, ledger)),
+        ),
+      );
+      const registry = yield* ProcessLedger.recoverOn(ledger, { programs: [program], place }).pipe(
+        Effect.provideContext(context),
+        Effect.provideService(Agent.Turns, provider),
+      );
+      const services = context.pipe(
+        Context.add(Ledger, ledger),
+        Context.add(Process, registry),
+        Context.add(Membership, members),
+        Context.add(Agent.Turns, provider),
+      );
+      const paid = agentTurns(
+        turns(hosts),
+        caller,
+        (cause) =>
+          new AgentsUnavailable({ reason: new StorageFailed({ cause: Redacted.make(cause) }) }),
+      );
+      const make = Mac.make(
+        book,
+        {
+          lookup: (input) => {
+            const origin = origins.get(input.reference);
+            return origin ? Effect.succeed({ ...input, ...origin }) : new NoSession();
+          },
+          authorize: (origin) => Effect.succeed(origin.work),
+          open: (origin) => ({
+            folder: workers.find((w) => w.agent.id === origin.work.agent)!.place.folder.path,
+            permissions: { _tag: "reject" },
+            declaration: Program.make(origin.work.role, {
+              args: {},
+              inputs: {},
+              outputs: {},
+              events: {},
+              startup: { actions: [] },
+              needs: [],
+            }),
+            caller: {
+              sender: origin.work.agent,
+              check: () => Effect.succeed(true),
+              send: () => Effect.void,
+            },
+          }),
+          transport: () => Effect.succeed([]),
+          send: (receipt, message) =>
+            Effect.isSuccess(
+              registry.send(nameOf(receipt.work.role), message, { id: receipt.token.id }),
+            ),
+          // The whole computer went down, so nothing it started can still run.
+          exited: () => Effect.succeed(true),
+          waits: { cancel: "50 millis", cost: "50 millis" },
+          failure: (cause) =>
+            Effect.sync(() => {
+              // After a crash the worker says once that it does not know a turn. Then it finds out.
+              if (!Option.exists(Cause.findErrorOption(cause), Schema.is(UnknownTurn)))
+                refused.push(cause);
+            }),
+          project: {
+            ...paid,
+            admit: (ask) =>
+              Effect.tap(paid.admit(ask), (decision) => {
+                if (decision._tag !== "yes" || lose.yes === 0) return Effect.void;
+                lose.yes--;
+                heldYes++;
+                return Effect.never;
+              }),
+          },
+        },
+        {
+          rows: workers.map(({ place, p }) => ({
+            place,
+            harness: p.row,
+            inspect: () => Effect.succeed({ place, clean: true }),
+          })),
+          storage: Effect.succeed({ service: folder(1), book: folder(2) }),
+          current: (origin) =>
+            Effect.succeed({
+              origin,
+              owner: caller.actsFor,
+              payer: caller.actsFor,
+              place: workers.find((w) => w.agent.id === origin.work.agent)!.place,
+              senders: [caller],
+              refuse: () => Effect.void,
+            }),
+          mayUse: () => Effect.succeed(true),
+        },
+      );
+      mac = yield* make.pipe(Effect.provideContext(services));
+      yield* Deferred.succeed(ready, undefined);
+      const calls = Agent.make({ signer: device, error: Schema.Never, program });
+      const starts = yield* Effect.forEach(workers, ({ agent }) =>
+        calls
+          .summon(
+            {
+              name: agent.name,
+              project,
+              harness: "first",
+              model: { typed: null, resolved: null },
+              effort: { typed: null, resolved: null },
+            },
+            agent.id,
+          )
+          .pipe(Effect.provideContext(services)),
+      );
+      yield* Deferred.succeed(up, {
+        issue: Effect.fnUntraced(function* (index, job) {
+          const { agent } = workers[index]!;
+          const origin = {
+            start: starts[index]!.id,
+            work: { agent: agent.id, starter: caller.actsFor, room: "team", role: agent.name, job },
+            caller: "signed",
+          };
+          const { reference } = yield* mac.issue(origin, { _tag: "prompt", text: "work" });
+          origins.set(reference, origin);
+          return reference;
+        }),
+        send: (index, reference) =>
+          registry.send(
+            nameOf(workers[index]!.agent.name),
+            { _tag: "prompt", data: { reference } },
+            { id: reference },
+          ),
+      });
+      const hands = handsOn({
+        runner,
+        ledger: host!.ledger,
+        pack,
+        name: "ci",
+        program: step,
+        version,
+        sender: caller,
+        alternate,
+        device,
+      });
+      return { runner, ledger: host!.ledger, own: ledger, hands, turns: turns(hosts) };
+    });
+    const now = yield* opened.pipe(Scope.provide(scope));
+    return { ...now, crash: Scope.close(scope, Exit.void) };
+  });
+  type Life = Effect.Success<typeof life>;
+  type Job = Effect.Success<ReturnType<Life["hands"]["start"]>>;
+
+  let serial = 0;
+  const put = Effect.fnUntraced(function* (
+    at: Life,
+    job: Job,
+    order: NonNullable<ReturnType<typeof orders.get>>,
+  ) {
+    const commit = String(++serial).padStart(40, "0");
+    orders.set(commit, order);
+    yield* at.hands.submit(job.to, "order-" + serial, { _tag: "check", data: { commit } });
+    return commit;
+  });
+  /** The step asks for one turn of a worker. */
+  const ask = Effect.fnUntraced(function* (at: Life, job: Job, worker = 0) {
+    const commit = yield* put(at, job, { worker, version: work.version });
+    const asked = yield* rowsUntil(at, "a saved request", (rows) =>
+      rows.find(
+        ({ _tag, reference }) => _tag === "job" && reference === orders.get(commit)!.reference,
+      ),
+    );
+    return asked.reference!;
+  });
+  const rowsOf = (at: Life) =>
+    Effect.map(read(at.ledger, "os/turns"), (rows) =>
+      rows.map(({ body }) => Schema.decodeUnknownSync(Row)(body)),
+    );
+  const rowsUntil = <A>(
+    at: Life,
+    what: string,
+    find: (rows: readonly (typeof Row.Type)[]) => A | undefined,
+  ) => soon(what, Effect.map(rowsOf(at), find));
+  /** How each turn went, as the project saved it. */
+  const told = (at: Life, reference: string) =>
+    Effect.map(read(at.ledger, "os/turns"), (rows) =>
+      rows
+        .map(({ body }) => body)
+        .filter(Schema.is(Told))
+        .map(({ report }) => report)
+        .filter((report) => report.reference === reference),
+    );
+  const costOf = (at: Life, reference: string) =>
+    Effect.map(told(at, reference), (all) =>
+      Math.max(-1, ...all.flatMap((r) => (r.cost ? [r.cost.amount] : []))),
+    );
+  const over = (at: Life, reference: string, tag = "ended") =>
+    soon(
+      `${tag} and its cost`,
+      Effect.map(told(at, reference), (all) =>
+        all.some((r) => r._tag === tag) && all.some((r) => r._tag === "cost") ? all : undefined,
+      ),
+    );
+  const wait = (at: Life, reference: string, why: string) =>
+    soon(
+      "waits because " + why,
+      Effect.map(at.turns.status(reference), (now) =>
+        now?._tag === "wait" && now.why === why ? now : undefined,
+      ),
+    );
+  /** The harness has the prompt. */
+  const prompted = (worker = 0) =>
+    Queue.take(workers[worker]!.prompts).pipe(
+      Effect.timeoutOrElse({
+        duration: "12 seconds",
+        orElse: () => Effect.die(["no prompt", ...refused]),
+      }),
+    );
+  const spend = (wire: Wire, amount: number) =>
+    wire.notify({
+      sessionUpdate: "usage_update",
+      used: 1,
+      size: 2,
+      cost: { amount, currency: "USD" },
+    });
+  const finish = (wire: Wire, amount: number) => {
+    spend(wire, amount);
+    wire.respond({ stopReason: "end_turn" });
+  };
+  const sent = () =>
+    workers.map(({ p }) => p.calls.filter((c) => c.method === "session/prompt").length);
+  /** The answers the step's agent was sent about one turn, once there is one. */
+  const answers = (at: Life, reference: string, worker = 0) =>
+    soon(
+      "the step's answer",
+      Effect.map(
+        read(at.own, InboxLedger.streamOf(nameOf(workers[worker]!.agent.name))),
+        (rows) => {
+          const found = rows.filter(
+            ({ type, body }) =>
+              type !== "prompt" &&
+              JSON.stringify(body).includes('"ended"') &&
+              JSON.stringify(body).includes(reference),
+          );
+          return found.length ? found.length : undefined;
+        },
+      ),
+    );
+  const start = Effect.fnUntraced(function* (at: Life, alias: string) {
+    const job = yield* at.hands.start("ci as " + alias, "/public/team");
+    work.holder ||= job.target.id;
+    return job;
+  });
+  return {
+    soon,
+    life,
+    start,
+    ask,
+    put,
+    over,
+    wait,
+    prompted,
+    spend,
+    finish,
+    sent,
+    answers,
+    costOf,
+    rowsOf,
+    work,
+    lose,
+    refused,
+    heldYes: () => heldYes,
+  };
+});
+
+const run = <A, E>(
+  law: Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof NodeServices.layer> | Digest.Digest>,
+) =>
+  law.pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)));
+
+// Plants: answer yes to every turn; keep an answer in memory alone; drop a report when the job has lost its room.
+it.live(
+  "C1 a crash after the yes or in the middle of a turn sends no second prompt, and loses no cost and no answer",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const w = yield* world(["scout", "forge"], 20);
+        let at = yield* w.life;
+        yield* at.hands.team.add;
+        const job = yield* w.start(at, "after");
+        // The project's yes is lost on its way, and both sides go down.
+        w.lose.yes = 1;
+        const first = yield* w.ask(at, job);
+        yield* w.soon(
+          "a lost yes",
+          Effect.sync(() => w.heldYes() || undefined),
+        );
+        expect(w.sent()).toEqual([0, 0]);
+        yield* at.crash;
+        at = yield* w.life;
+        const wire = yield* w.prompted();
+        w.finish(wire, 1.25);
+        yield* w.over(at, first);
+        expect(yield* w.costOf(at, first)).toBe(1.25);
+        expect(yield* w.answers(at, first)).toBe(1);
+        // The next one is cut while it runs. Nobody can say what it cost, and that is not nothing.
+        const second = yield* w.ask(at, job);
+        w.spend(yield* w.prompted(), 1.75);
+        yield* at.crash;
+        at = yield* w.life;
+        yield* w.over(at, second, "stuck");
+        expect(yield* w.costOf(at, second)).toBe(-1);
+        expect(yield* w.answers(at, second)).toBe(1);
+        // The room closes while the last one runs. What it cost is still a fact.
+        const third = yield* w.ask(at, job, 1);
+        const last = yield* w.prompted(1);
+        yield* at.hands.team.close;
+        w.finish(last, 0.75);
+        yield* w.over(at, third);
+        expect(yield* w.costOf(at, third)).toBe(0.75);
+        expect(yield* w.answers(at, third, 1)).toBe(1);
+        expect(w.sent()).toEqual([2, 1]);
+        const yeses = (yield* read(at.ledger, "os/turns")).filter(({ type }) => type === "yes");
+        // The worker asked again under a new attempt after it lost the first yes. Only one of the two sent a prompt.
+        expect(yeses.map(({ body }) => body)).toMatchObject([
+          { reference: first, evidence: { spend: { known: 0, missing: 0 } } },
+          { reference: first, evidence: { spend: { known: 0, missing: 0 } } },
+          { reference: second, evidence: { spend: { known: 1.25, missing: 0 } } },
+          { reference: third, evidence: { spend: { known: 1.25, missing: 1 } } },
+        ]);
+        expect(w.refused).toEqual([]);
+      }),
+    ),
+  60_000,
+);
+
+// Plants: leave `outside` out of the authority; start with the spent budget; let the raise change nothing.
+it.live(
+  "C2 a spent budget holds the next turn until its person raises it, and a stop shows the open turn",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const w = yield* world(["scout"], 1);
+        const at = yield* w.life;
+        yield* at.hands.team.add;
+        const job = yield* w.start(at, "after");
+        const first = yield* w.ask(at, job);
+        w.finish(yield* w.prompted(), 1.5);
+        yield* w.over(at, first);
+        const second = yield* w.ask(at, job);
+        const held = yield* w.wait(at, second, "spent");
+        expect(held.line).toBe(
+          "$1.50 of $1 is spent. No further turn starts until member raises the budget, or someone stops the job.",
+        );
+        expect(w.sent()).toEqual([1]);
+        const [budget] = yield* read(at.ledger, "os/budgets");
+        yield* w.put(at, job, {
+          worker: 0,
+          version: 1,
+          raise: () => ({ job: job.target.id, from: budget!.id, amount: 3 }),
+        });
+        const wire = yield* w.prompted();
+        const asked = yield* at.runner.control("stop @after", "prompt", {
+          _tag: "job",
+          action: "stop",
+          name: Process.Name.make("after"),
+          to: job.to,
+          local: Program.DeliveryId.make("stop"),
+          choice: { _tag: "ask" },
+        });
+        expect(asked).toMatchObject({
+          _tag: "confirmationRequired",
+          question: {
+            details: expect.arrayContaining([
+              `Turn ${second} · member · not reported · a later charge is possible`,
+            ]),
+          },
+        });
+        w.finish(wire, 0.25);
+        yield* w.over(at, second);
+        expect(w.sent()).toEqual([2]);
+        expect(w.refused).toEqual([]);
+      }),
+    ),
+  60_000,
+);
+
+// Plants: `current` always says the job still holds the work; hold a new turn by its budget alone.
+it.live(
+  "C3 when the work moves, the old job's waiting turn never starts, and the new job's waits for the old one's end",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const w = yield* world(["scout", "forge", "smith"], 20);
+        const at = yield* w.life;
+        yield* at.hands.team.add;
+        const old = yield* w.start(at, "after");
+        const next = yield* w.start(at, "second");
+        const open = yield* w.ask(at, old, 0);
+        const wire = yield* w.prompted(0);
+        const waiting = yield* w.ask(at, old, 1);
+        yield* w.wait(at, waiting, "running");
+        Object.assign(w.work, { holder: next.target.id, version: 2 });
+        const taken = yield* w.ask(at, next, 2);
+        yield* w.wait(at, taken, "running");
+        expect(yield* w.answers(at, waiting, 1)).toBe(1);
+        expect(w.sent()).toEqual([1, 0, 0]);
+        w.finish(wire, 2);
+        yield* w.over(at, open);
+        w.finish(yield* w.prompted(2), 1);
+        yield* w.over(at, taken);
+        expect(w.sent()).toEqual([1, 0, 1]);
+        const rows = yield* w.rowsOf(at);
+        expect(rows.filter((r) => r.reference === waiting).map((r) => r._tag)).toContain("no");
+        expect(yield* w.costOf(at, waiting)).toBe(-1);
+        expect(w.refused).toEqual([]);
+      }),
+    ),
+  60_000,
+);
