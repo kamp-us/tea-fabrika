@@ -47,17 +47,17 @@ The trusted operator transfers only the named files into the recipient's test ho
 
 Type one line at a time on the named computer. Each line gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
 
-| Computer     | Input                                          | Expected result                                                                                                                           |
-| ------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Both laptops | `export`                                       | `saved`. Give `a.json` and `b.json` to the project computer.                                                                              |
-| Project      | `pair a.json b.json`                           | `saved`. Give `for-a.json` to A and `for-b.json` to B.                                                                                    |
-| A, then B    | `peer for-a.json` on A, `peer for-b.json` on B | Each saves the other receiver.                                                                                                            |
-| B            | `offline`                                      | `offline`. Only B's project connection stops.                                                                                             |
-| A            | `send r42 remote`, `sync`, `status r42`        | `waiting`, `synced`, `waiting`.                                                                                                           |
-| Project      | `forward a r42`                                | `waiting`. The project computer has saved A's call.                                                                                       |
-| B            | `edit r42 local`, `inspect b r42`              | `accepted`. Repeat inspection until both admissions and actions equal 1.                                                                  |
-| B            | `online`, `sync`, `inspect a r42`              | A's issuer, B's target, one admission and one action.                                                                                     |
-| A            | `sync`, `status r42`                           | Once accepted, compare the receipt's stream, entry, position and revision with B's inspection and the project computer's `forward a r42`. |
+| Computer         | Input                                          | Expected result                                                                                                                           |
+| ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Both laptops     | `export`                                       | `saved`. Give `a.json` and `b.json` to the project computer.                                                                              |
+| Project computer | `pair a.json b.json`                           | `saved`. Give `for-a.json` to A and `for-b.json` to B.                                                                                    |
+| A, then B        | `peer for-a.json` on A, `peer for-b.json` on B | Each saves the other receiver.                                                                                                            |
+| B                | `offline`                                      | `offline`. Only B's project connection stops.                                                                                             |
+| A                | `send r42 remote`, `sync`, `status r42`        | `waiting`, `synced`, `waiting`.                                                                                                           |
+| Project computer | `forward a r42`                                | `waiting`. The project computer has saved A's call.                                                                                       |
+| B                | `edit r42 local`, `inspect b r42`              | `accepted`. Repeat inspection until both admissions and actions equal 1.                                                                  |
+| B                | `online`, `sync`, `inspect a r42`              | A's issuer, B's target, one admission and one action.                                                                                     |
+| A                | `sync`, `status r42`                           | Once accepted, compare the receipt's stream, entry, position and revision with B's inspection and the project computer's `forward a r42`. |
 
 An accepted receipt proves admission. Zero actions means the journal has yet to confirm one successful step. Continue inspecting while it catches up. B has two records for `r42`. On B use `inspect b r42` for B's edit and `inspect a r42` for A's call. Compare the two distinct receipts. The short form `inspect r42` is refused when both match.
 

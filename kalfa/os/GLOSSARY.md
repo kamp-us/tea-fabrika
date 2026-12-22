@@ -14,20 +14,20 @@ _Avoid_: fabOS (its first name), `@kalfa/fabos` (a package name that was never m
 **Project computer**:
 The always-on **computer** ([Program's](../program/GLOSSARY.md) word) that keeps a project's state and runs its
 programs. Laptops connect to it, and `kalfa project` sets it up and serves it. It is made of a **brain** and
-**hands**.
-_Avoid_: mini (one owner's hardware), server, host
+**hands**. On a hosted project the hands are not its own: they connect from somewhere else.
+_Avoid_: mini (one owner's hardware), team computer, server, host
 
 **Brain**:
 The part of a **computer** that keeps the record and decides: its work can be redone from the journal with the same
 result. On an installed project it is the project's process, its database, the local code host's files and the queue.
-A hosted project is a brain with no hands of its own, and hands connect to it from somewhere else. A word for the
-docs, not for commands.
+A hosted project is a brain with no hands of its own, and hands connect to it from somewhere else. In the first
+version a word for the docs, not for commands.
 _Avoid_: project computer (the whole), a kind of computer
 
 **Hands**:
 The part of a **computer** that touches files, a shell or a model, so its work cannot simply be redone. On an installed
-project it is the containers of agent sessions and of build jobs. Hands may not read or write the brain's files. A word
-for the docs, not for commands.
+project it is the containers of agent sessions and of build jobs. Hands cannot read or write the brain's files. In the
+first version a word for the docs, not for commands.
 _Avoid_: worker, a kind of computer
 
 **Kernel**:

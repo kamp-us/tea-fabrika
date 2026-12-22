@@ -50,6 +50,7 @@ const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       state: Schema.String,
+      role: Schema.optionalKey(Schema.String),
       receipt: Schema.optionalKey(Schema.Json),
       issuer: Schema.optionalKey(Schema.String),
       target: Schema.optionalKey(Schema.String),
@@ -187,11 +188,10 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await transfer(a, mini, "members");
     const serve = "project serve invitation.json answer.json members.json";
     await step(mini, serve, false);
-    await step(mini, "mini serve", false);
     listener.close();
     await once(listener, "close");
     let projectHost = run(mini, serve);
-    await projectHost.ask("", "ready");
+    expect((await projectHost.ask("", "ready")).role).toBe("project");
 
     expect(await readFile(join(mini, "connection.json"), "utf8")).toContain('"name":"project"');
     for (const home of [a, b, copy]) await transfer(mini, home, "connection");
@@ -287,6 +287,27 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     expect(await inspect(cold, "b r42")).toEqual(local);
     await cold.stop();
     expect(names()).toEqual(["local", "remote", "newer"]);
+    // The project is stopped and whole here, so only the word itself can refuse the old one.
+    await step(mini, "mini serve", false);
+    // A project installed before the rename saved the name mini. It opens with that name and keeps its file.
+    const file = join(mini, "connection.json");
+    const rename = async (from: string, to: string) => {
+      const swap = (text: string) => text.replace(`"name":"${from}"`, `"name":"${to}"`);
+      await writeFile(file, swap(await readFile(file, "utf8")));
+      const db = new DatabaseSync(join(mini, ".kalfa-mini", "history.db"));
+      db.prepare(
+        "UPDATE ledger_entries SET body = replace(body, ?, ?) WHERE stream = 'os/mini/published'",
+      ).run(`"name":"${from}"`, `"name":"${to}"`);
+      db.close();
+    };
+    await rename("project", "mini");
+    const kept = await readFile(file, "utf8");
+    expect(kept).toContain('"name":"mini"');
+    projectHost = run(mini, "project serve");
+    await projectHost.ask("", "ready");
+    expect(await readFile(file, "utf8")).toBe(kept);
+    await projectHost.stop();
+    await rename("mini", "project");
     projectHost = run(mini, "project serve");
     await projectHost.ask("", "ready");
     right = run(b, "up");

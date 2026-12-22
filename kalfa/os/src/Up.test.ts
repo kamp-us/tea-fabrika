@@ -182,6 +182,16 @@ it.effect.prop(
   depth,
 );
 
+it("the lines that point at the project computer name it", () => {
+  expect(
+    (["trust", "file", "access"] as const).map((reason) => diagnostic(failed(reason)(), "sample")),
+  ).toEqual([
+    "Couldn’t verify sample. Get a fresh file from the project computer. [os.trust]",
+    "Get a valid project file from the project computer. [os.file]",
+    "Check this laptop’s access on the project computer. [os.access]",
+  ]);
+});
+
 // Let the real Transport pinger observe one lost pong after a successful hello.
 const silent = (host: ProjectHost) =>
   Effect.gen(function* () {
