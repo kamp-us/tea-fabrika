@@ -16,8 +16,8 @@ export function scan(file: string, source: string) {
   const exported = new Set<string>();
   const imports = new Set<string>();
   let rejected = false;
-  let declaration = false;
-  let pair = false;
+  let declaration: number | undefined;
+  let implementation: number | undefined;
   for (const statement of program.body) {
     if (statement.type === "ImportDeclaration") {
       if (statement.source.value !== "@kalfa/program" || statement.importKind === "type") return;
@@ -60,19 +60,19 @@ export function scan(file: string, source: string) {
           isExport &&
           property.name === "make"
         )
-          declaration = true;
+          declaration = object.start;
         if (
           object.name === "Program" &&
           decl.id.name === "implementation" &&
           isExport &&
           property.name === "implement" &&
-          declaration &&
+          declaration !== undefined &&
           key?.type === "Identifier" &&
           key.name === "declaration" &&
           init.arguments.length === 2 &&
           options?.type === "ObjectExpression"
         )
-          pair = true;
+          implementation = object.start;
         if (object.name === "State") {
           if (
             property.name !== "make" ||
@@ -113,6 +113,16 @@ export function scan(file: string, source: string) {
       if (n.name === "State" && !declared.has(n.start)) rejected = true;
       if (n.name === "require") rejected = true;
     },
+    MemberExpression({ object, property, computed }) {
+      if (object.type !== "Identifier" || object.name !== "Program") return;
+      if (
+        computed ||
+        property.type !== "Identifier" ||
+        (property.name === "make" && object.start !== declaration) ||
+        (property.name === "implement" && object.start !== implementation)
+      )
+        rejected = true;
+    },
     ImportExpression() {
       rejected = true;
     },
@@ -120,7 +130,8 @@ export function scan(file: string, source: string) {
       rejected = true;
     },
   }).visit(program);
-  if (rejected || !pair || !imports.has("State") || !imports.has("Program")) return;
+  if (rejected || implementation === undefined || !imports.has("State") || !imports.has("Program"))
+    return;
   return names;
 }
 
@@ -155,9 +166,7 @@ export function companion(
   return (
     reexportFrom(entry) +
     versionExport(version) +
-    `import { ${fields.map((f) => f.name + " as " + f.local).join(",")} } from ${JSON.stringify(entry)};
-` +
-    `export const states = [${fields.map((f) => "[" + f.key + "," + f.local + "]").join(",")}];
-`
+    `import { ${fields.map((f) => f.name + " as " + f.local).join(",")} } from ${JSON.stringify(entry)};\n` +
+    `export const states = [${fields.map((f) => "[" + f.key + "," + f.local + "]").join(",")}];\n`
   );
 }
