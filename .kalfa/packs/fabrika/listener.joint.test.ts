@@ -818,7 +818,7 @@ it.effect.prop(
         "the single reads",
       ).toEqual(host === "can" ? [] : watches.map((w) => readOf("c", id(w))));
       expect(
-        joint.map(({ token: _, ...asked }) => asked),
+        joint.map(({ token: _token, ...asked }) => asked),
         "the joint one",
       ).toEqual(
         host === "can"

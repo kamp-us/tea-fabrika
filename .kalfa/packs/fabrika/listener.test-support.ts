@@ -203,7 +203,10 @@ export const recording = (refOf = (n: number) => `r${n}`) => {
           step,
           joint: true,
           ...(asker === undefined ? {} : { asker }),
-          watches: watches.map(({ request: _, ...one }) => one),
+          watches: watches.map(({ watch, hash }) => ({
+            watch,
+            ...(hash === undefined ? {} : { hash }),
+          })),
         });
       }),
     emit: (event) =>
