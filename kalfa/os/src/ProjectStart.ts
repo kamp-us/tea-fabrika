@@ -33,18 +33,21 @@ const missing = (name: Name) =>
     name,
     "Add a summon line for @" + name + " in /etc/start.fab or supply it with a binding.",
   );
-function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
-  const entry = host.installation.entries.get(c.program);
+/** The installed program, while the project may still start it with the actions its start asks for. */
+function permitted(tx: Transaction, host: Host, program: string) {
+  const entry = host.installation.entries.get(program);
   const scope = host.computer.project;
   const view = readOnly(tx);
   return (
     entry &&
-    entry.version === c.version &&
-    entry.source.room === c.room &&
     host.grants(view, scope, "root", ["start"]) === true &&
-    host.grants(view, scope, c.program, entry.declaration.startup.actions) === true &&
+    host.grants(view, scope, program, entry.declaration.startup.actions) === true &&
     entry
   );
+}
+function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
+  const entry = permitted(tx, host, c.program);
+  return entry && entry.version === c.version && entry.source.room === c.room && entry;
 }
 function allowed(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
@@ -67,7 +70,7 @@ function status(tx: Transaction, start: Start) {
 }
 /**
  * Whether this exact process is a start-file process: the start book names its id, it has not ended, and its program still has the grants its
- * start needs. Only this function says so. A line that is only reserved names no process, so it counts once its own registration is there.
+ * start needs. A process that keeps an older version or room than the installed one still counts. Only this function says so. A line that is only reserved names no process, so it counts once its own registration is there.
  */
 function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" | "id">) {
   const { holder, life } = registration(tx, name);
@@ -79,11 +82,13 @@ function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" |
   if (holder?.id !== id || life.closing || !open) return false;
   const saved = book(tx, host);
   const known = saved.actual.get(name);
-  if (known?.id === id) return !!granted(tx, host, known);
+  if (known?.id === id) return !!permitted(tx, host, known.program);
   const claim = saved.pending.get(name);
   const proof = claim && evidence(tx, host, claim.choice, claim.position);
   if (!claim || !proof || proof === "refused") return false;
-  return (proof === "starting" || proof.start.id === id) && !!granted(tx, host, claim.choice);
+  return (
+    (proof === "starting" || proof.start.id === id) && !!permitted(tx, host, claim.choice.program)
+  );
 }
 function gate(
   tx: Transaction,
