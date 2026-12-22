@@ -195,9 +195,10 @@ it.effect.prop(
   times,
 );
 
-// B12. Plant: let a first look without access wait, and one sender ends the job for everyone.
+// B12. Plant: let a first look without access wait, and one sender ends the job for everyone. A refused message stays set aside for good. A
+// refused timer may come back once its sender may use the room again (ticket 4174), so for a timer the law only says when, and how often.
 it.effect.prop(
-  "B12 property: a sender who may not use the job's room or the provider's when the call first looks loses that one input and no more: no call, no wait and no deadline, also after a restart with access back, and the next sender is answered",
+  "B12 property: a sender who may not use the job's room or the provider's when the call first looks loses that one input and no more: no call, no wait and no deadline, and the next sender is answered. After a restart with access back a refused message still makes none, and a refused timer makes one at most",
   draws,
   (draw) =>
     each(
@@ -227,9 +228,14 @@ it.effect.prop(
           ).toEqual([2]);
           if (room === "job") return;
           yield* s.regain;
+          expect(s.f.calls, why).toHaveLength(1);
           yield* s.f.restart;
           yield* until(every * 3);
-          expect(new Set(s.f.calls.map((call) => call.n)), why).toEqual(new Set([2]));
+          const numbers = s.f.calls.map((call) => call.n);
+          if (way !== "timer") return expect(new Set(numbers), why).toEqual(new Set([2]));
+          // The leaf's timer asks for the number it holds by then: its own, or the next sender's.
+          expect(numbers.length, why).toBeLessThanOrEqual(2);
+          expect([1, 2], why).toContain(numbers.at(-1));
         }),
     ),
   times,

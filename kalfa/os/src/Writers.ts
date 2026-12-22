@@ -29,6 +29,9 @@ export const isMention = Schema.is(
 );
 const isDown = Schema.is(Process.Down);
 const readWriter = Schema.decodeUnknownOption(Writer, { onExcessProperty: "error" });
+/** The stamp of a project's own runner, which only `projectWriter` can write. It says who wrote a row, never that a start line asked for it. */
+export const projectOf = ({ identity, writer }: Program.Metadata) =>
+  Option.filter(isProject(identity), () => Option.exists(readWriter(writer), Writer.guards.runner));
 
 export const writer = (
   { stream, body, metadata, type }: LedgerAdmission.Incoming,
@@ -37,10 +40,13 @@ export const writer = (
   const internal =
     stream === startup || stream === startup + "/etc" || stream === startup + "/deploy";
   if (
-    Option.isSome(isProject(metadata.identity)) &&
-    Option.exists(readWriter(metadata.writer), Writer.guards.runner) &&
+    Option.isSome(projectOf(metadata)) &&
     (internal ||
       stream === "os/code" ||
+      stream === "os/handoffs" ||
+      stream === "os/refusals" ||
+      stream === DEADLINES ||
+      stream.startsWith(CALLS) ||
       stream.startsWith("processes/") ||
       stream.startsWith("outputs/") ||
       stream.startsWith("supervisor/"))

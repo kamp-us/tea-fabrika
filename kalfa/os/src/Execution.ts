@@ -33,6 +33,7 @@ import {
 } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { projectOf } from "./Writers.ts";
 
 type Id = typeof Process.Id.Type;
 type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
@@ -76,19 +77,31 @@ export function standaloneDoors() {
   };
 }
 
-/** The wait happens after the transaction. Only the retry decides whether the job can proceed. */
+/**
+ * The wait happens after the transaction. Only the retry decides whether the job can proceed. `starts` says whether a process is one its
+ * project's start file started: nobody stands behind such a process, so the saved start line is what lets it work.
+ */
 export function guardFor(
   ledger: Ledger["Service"],
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   root: Id,
   installed?: SendDoor["Service"],
   doors = standaloneDoors(),
+  starts?: (tx: Transaction, job: Job) => boolean,
 ) {
   const scope = { project: computer.project, computer: computer.place };
+  const byProject = (metadata: Program.Metadata) =>
+    Option.exists(projectOf(metadata), ({ project }) => project === computer.project);
   /** Whether the sender may use the job's room, or `at`, another one, for the job. */
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata, at?: string) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
+    // The stamp alone proves no start line. A host that cannot read the start file leaves the work for one that can.
+    if (byProject(metadata)) {
+      // A start line puts its process in one room, and nothing saved lets it use another.
+      if (at !== undefined && at !== holder.room) return false;
+      return starts ? starts(tx, job) : { wake: wake(ledger, tx.head(pauses).revision) };
+    }
     const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
     if (!senders) return false;
     // Earlier standalone mail carries the runner stamp and sender chain but no
@@ -164,7 +177,7 @@ export function guardFor(
       origin.pipe(
         Effect.flatMap((source) => (source === "init" ? initial(job) : Effect.succeed(source))),
         Effect.flatMap((source) =>
-          source && Option.isSome(stamp(source.identity))
+          source && (byProject(source) || Option.isSome(stamp(source.identity)))
             ? Effect.succeed(source)
             : Effect.fail(failure("unavailable", new Error("missing timer authority"))),
         ),
@@ -335,7 +348,8 @@ export function guardFor(
         if (after === false) return Result.succeed("denied");
         if (after !== undefined)
           return Result.succeed({ _tag: "waiting", wake: wake(ledger, after) });
-        const permit = metadata && allowed(tx, job, metadata);
+        // No start line can say yet that its process may start another.
+        const permit = metadata && !byProject(metadata) && allowed(tx, job, metadata);
         if (!permit) return Result.succeed("denied");
         if (permit !== true) return Result.succeed({ _tag: "waiting", wake: permit.wake });
         return tx.append(stream, key, {
