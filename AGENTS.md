@@ -15,9 +15,10 @@ git). Custom tooling is added only as a kalfa package or part of one, and only w
 tests ([2563](./.kalfa/decisions/2563-each-package-owns-its-own-parts.md)).
 
 **Kalfa and the Fabrika pack.** Read [`kalfa/AGENTS.md`](./kalfa/AGENTS.md) for library and OS work.
-Project programs live in [`.kalfa/packs/fabrika/`](./.kalfa/packs/fabrika/). [`fabrikalfa/app`](./fabrikalfa/GLOSSARY.md)
-runs this repo's bot and loads the pack. See the [pinned sources](./README.md#retired-app-and-pipeline) for the retired
-`frozen/` and `fabrika/` apps. Earlier records call the latter `next/`.
+Project programs live in [`.kalfa/packs/fabrika/`](./.kalfa/packs/fabrika/). The service in `fabrikalfa/app` loads the pack.
+Its programs act on GitHub as the [fabrikalfa bot](./fabrikalfa/GLOSSARY.md). See the
+[pinned sources](./README.md#retired-app-and-pipeline) for the retired `frozen/` and `fabrika/` apps. Earlier records
+call the latter `next/`.
 
 ## Finish your task
 

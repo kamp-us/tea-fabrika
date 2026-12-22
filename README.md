@@ -1,13 +1,13 @@
 # tea-fabrika
 
-Kalfa provides the operating system and reusable libraries. The Fabrika project pack supplies this repo's workflow,
-and fabrikalfa runs its bot and services.
+Kalfa provides the operating system and reusable libraries. The Fabrika project pack supplies this repo's workflow.
+The service in `fabrikalfa/app` runs the pack. Its programs act on GitHub as the [fabrikalfa bot](./fabrikalfa/GLOSSARY.md).
 
 | Folder                                             | What it holds                                                                |
 | -------------------------------------------------- | ---------------------------------------------------------------------------- |
 | [`kalfa/`](./kalfa/AGENTS.md)                      | `@kalfa/*` libraries, small and usable alone, and the `kalfa` command's host |
 | [`.kalfa/packs/fabrika/`](./.kalfa/packs/fabrika/) | The reviewed Fabrika pack and its programs                                   |
-| [`fabrikalfa/`](./fabrikalfa/GLOSSARY.md)          | Packages for this repo, including the app on Cloudflare                      |
+| [`fabrikalfa/`](./fabrikalfa/GLOSSARY.md)          | Packages for this repo, including the service on Cloudflare                  |
 | `.agents/`, `.github/`, `scripts/`, `patches/`     | Tooling                                                                      |
 | [`.kalfa/`](./.kalfa/kalfa.toml)                   | The repo's settings and records                                              |
 

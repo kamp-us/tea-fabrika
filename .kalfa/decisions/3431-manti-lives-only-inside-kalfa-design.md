@@ -18,7 +18,8 @@ words. The design talk is https://github.com/kamp-us/tea-fabrika/issues/3313.
 - This narrows 0046's rejected "wrapper of our own over Manti". `@kalfa/design` isolates Manti and names its parts in
   our words; it never works around a gap. A gap still gets a `pnpm patch` and an upstream fix, as 0046 says.
 - `@kalfa/design` also holds the token tooling, in Effect: one TOML file per token, the build that writes the
-  `--manti-*` CSS and the themes' colors, the contrast and theme checks, and a `kalfa design` subcommand.
+  `--manti-*` CSS and the themes' colors, and the contrast and theme checks.
 - Window and Keys stay headless, with no look and no Manti. An app with a design system of its own uses Window and
   Keys and skips `@kalfa/design`.
-- A boundaries rule fails an `@manti-ui` import outside `@kalfa/design`.
+- [3432](https://github.com/kamp-us/tea-fabrika/issues/3432) tracks the remaining work, including a
+  `kalfa design` subcommand and a boundaries rule that fails an `@manti-ui` import outside `@kalfa/design`.
