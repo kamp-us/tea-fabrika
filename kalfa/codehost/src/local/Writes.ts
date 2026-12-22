@@ -8,6 +8,9 @@
  * next read records it. Git failing before the move changed nothing (`HostUnavailable`); Git failing in the move may have moved it
  * (`WriteMayHaveApplied`). The local host has no rule of its own that refuses a write, so `HostRefused` means a repository it does not
  * hold (`missing`), a source in another repository, a file or commit too large, or stored data it cannot read (`denied`).
+ *
+ * An open makes patch set 1 in Git first and saves the change request second. There is no change request until it is saved, so an open cut
+ * off between the two leaves only a ref that no change request names, and one cut off after leaves a change request that reads.
  */
 import * as Commit from "@kalfa/git/Commit";
 import * as CommitEdit from "@kalfa/git/CommitEdit";
@@ -33,7 +36,7 @@ import type * as HostCommit from "../HostCommit.ts";
 import type { Ask } from "../internal/write.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Review from "../Review.ts";
-import { catchUp, headOf } from "./PatchSets.ts";
+import { catchUp, headOf, recordFirst } from "./PatchSets.ts";
 import { isLive, type Row, type Store } from "./Store.ts";
 
 type Git = Repository["Service"];
@@ -152,10 +155,10 @@ export const writes = (held: Held) => {
       Effect.mapError(denied),
     );
 
-    for (const head of yield* branches) {
-      if (Option.isNone(head)) {
-        return yield* new NoSuchBranch({});
-      }
+    const [head, target] = yield* branches;
+
+    if (Option.isNone(head) || Option.isNone(target)) {
+      return yield* new NoSuchBranch({});
     }
 
     const fields = {
@@ -168,23 +171,56 @@ export const writes = (held: Held) => {
       description: ask.description,
       author: new Author.Account({ account: held.writer }),
     };
-    const decided = yield* held.store
-      .open(repository, (rows, number): Result.Result<Row, AlreadyOpen> => {
-        const taken = rows.some(
-          (row) =>
-            isLive(row) &&
-            row.target === ask.target &&
-            row.source.name === ask.source.name &&
-            Option.contains(row.source.repository, repository),
-        );
-        const id = new ChangeRequest.ChangeRequestId({ repository, number });
+    const isTaken = (rows: ReadonlyArray<Row>) =>
+      rows.some(
+        (each) =>
+          isLive(each) &&
+          each.target === ask.target &&
+          each.source.name === ask.source.name &&
+          Option.contains(each.source.repository, repository),
+      );
 
-        return taken
-          ? Result.fail(new AlreadyOpen({}))
-          : Result.succeed({ _tag: ask.draft ? "Draft" : "Open", id, ...fields });
-      })
-      .pipe(Effect.mapError(denied));
-    const row = yield* Effect.fromResult(decided);
+    /** Saves the change request with patch set 1 already made: again under a later number each time another open took this one. */
+    const save = Effect.gen(function* () {
+      const rows = yield* held.store.changes(repository);
+      let saved = Option.none<Row>();
+      let last = rows.reduce((most, each) => Math.max(most, each.id.number), 0);
+
+      if (isTaken(rows)) {
+        return yield* new AlreadyOpen({});
+      }
+
+      while (Option.isNone(saved)) {
+        const number = yield* recordFirst(
+          git,
+          ChangeRequest.ChangeNumber.make(last + 1),
+          head.value,
+        );
+        const row: Row = {
+          _tag: ask.draft ? "Draft" : "Open",
+          id: new ChangeRequest.ChangeRequestId({ repository, number }),
+          ...fields,
+        };
+        const decided = yield* held.store.open(repository, (now) =>
+          isTaken(now)
+            ? Result.fail(new AlreadyOpen({}))
+            : Result.succeed(
+                now.some((each) => each.id.number === number) ? Option.none() : Option.some(row),
+              ),
+        );
+
+        saved = yield* Effect.fromResult(decided);
+        last = number;
+      }
+
+      return saved.value;
+    });
+    const row = yield* save.pipe(
+      Effect.catchTags({
+        HostUnavailable: (error) => Effect.fail(denied(error)),
+        HostUnreadable: (error) => Effect.fail(denied(error)),
+      }),
+    );
 
     // The change request is open from here: a failure says only that its newest commit is not known yet.
     const { sets } = yield* catchUp(git, row).pipe(

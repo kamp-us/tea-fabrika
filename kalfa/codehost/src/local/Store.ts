@@ -193,29 +193,22 @@ export const open = (database: Database) => {
     /** Every change request of a repository, by number. */
     changes: (repository: RepositoryPath) => sql(() => changesIn(repository)),
     /**
-     * Opens a change request in one transaction: `decide` reads every change request of the repository and gives the row to add with
-     * the next number, or `AlreadyOpen`, and only a row is written.
+     * Opens a change request in one transaction: `decide` reads every change request of the repository and gives the row to add, none
+     * when the number it would have is taken, or `AlreadyOpen`, and only a row is written.
      */
     open: (
       repository: RepositoryPath,
-      decide: (
-        held: ReadonlyArray<Row>,
-        number: ChangeRequest.ChangeNumber,
-      ) => Result.Result<Row, AlreadyOpen>,
+      decide: (held: ReadonlyArray<Row>) => Result.Result<Option.Option<Row>, AlreadyOpen>,
     ) =>
       sql(() =>
         transaction(() => {
-          const held = changesIn(repository);
-          const number = ChangeRequest.ChangeNumber.make(
-            held.reduce((most, each) => Math.max(most, each.id.number), 0) + 1,
-          );
-          const decided = decide(held, number);
+          const decided = decide(changesIn(repository));
 
-          if (Result.isSuccess(decided)) {
+          if (Result.isSuccess(decided) && Option.isSome(decided.success)) {
             run("INSERT INTO changes(repository, number, row) VALUES(?, ?, ?)", [
               repository,
-              number,
-              rows.encode(decided.success),
+              decided.success.value.id.number,
+              rows.encode(decided.success.value),
             ]);
           }
 
