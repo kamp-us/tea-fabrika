@@ -5,7 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Redacted, Schema } from "effect";
 
 import { delivery } from "./node.test-support.ts";
-import { id, lab, wrap } from "./Send.test-support.ts";
+import { id, lab, read, wrap } from "./Send.test-support.ts";
 import { Decision } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -158,6 +158,58 @@ it.effect.prop(
       expect((yield* bind(host, stored)).senders).toEqual(senders);
       yield* revoke;
       expect((yield* Effect.flip(bind(host, stored))).reason).toBe("unauthenticated");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+/** One accepted send by the guest to a job in a room of its own, which the guest may use until `lose`. */
+const teamed = Effect.fnUntraced(function* (draw: Draw) {
+  const f = yield* lab(draw);
+  const room = "team" + draw.word;
+  yield* f.add("public", room, room, "own");
+  yield* f.setup(room);
+  yield* f.grant(room, "reader");
+  yield* f.grant(room, "user");
+  const { to } = yield* f.start(room, "text", "version");
+  const stored = { _tag: "work", id: draw.id };
+  const sender = yield* f.install([f.guest]);
+  const answer = yield* sender.run(sender.p.submit(to, f.local, stored));
+  if (!Decision.guards.accepted(answer)) return yield* Effect.die(new Error("not accepted"));
+  const { p } = yield* f.install([yield* f.neighbor]);
+  const bind = p
+    .bind("text", "version", delivery(answer.entry), stored)
+    .pipe(Effect.provideService(ProcessLedger.Recipient, to.id));
+  const lose = f.grant(room, "user", f.them, "Delete");
+  return { ...f, bind, lose, regain: f.grant(room, "user") };
+});
+
+it.effect.prop(
+  "SB4 bind says denied when its sender's key still works but its use of a private room is gone, and binds again once it is back",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { guest, bind, lose, regain } = yield* teamed(draw);
+      expect((yield* bind).senders).toEqual([guest]);
+      yield* lose;
+      expect((yield* Effect.flip(bind)).reason).toBe("denied");
+      yield* regain;
+      expect((yield* bind).senders).toEqual([guest]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "SB5 an answer whose sender lost use of the room after bind fails denied and saves nothing, so it can be sent again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, bind, lose } = yield* teamed(draw);
+      const { answer } = yield* bind;
+      const before = yield* read(ledger);
+      yield* lose;
+      for (const _again of [1, 2])
+        expect((yield* Effect.flip(answer("token" + draw.word, null))).reason).toBe("denied");
+      expect(yield* read(ledger)).toEqual(before);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -14,13 +14,15 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
+import { Change, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, type Ledger, LedgerMiddleware, StorageFailed } from "@kalfa/ledger";
+import { EntryId, type Ledger, LedgerMiddleware, RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, type ControlAuthority, SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import {
@@ -182,7 +184,7 @@ export const prepare = Effect.fnUntraced(function* (
   initial: boolean,
   poll: Duration.Duration,
 ) {
-  const { caller, alternate } = yield* mounted(file, installed, initial);
+  const { caller, alternate, device } = yield* mounted(file, installed, initial);
   const people = { caller, alternate };
   const tree = Tree.layer({ project, computer: place, senders: [people.caller] });
   /** What the app's installer makes of a pack. */
@@ -385,7 +387,35 @@ export const prepare = Effect.fnUntraced(function* (
       }),
       /** From now on nobody may use the room, though all stay members. */
       close: change({ _tag: "restricted", room: "team" }),
+      /** Every member may use the closed room again. */
+      reopen: Effect.gen(function* () {
+        const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+          Effect.provide(Identity.stamp),
+          Effect.provideService(Identity.Senders, Effect.succeed(senders)),
+        );
+        const subject = "human:" + sender.actsFor;
+        for (const relation of ["owner", "reader", "user"])
+          yield* ledger.append(
+            Permissions.STREAM,
+            EntryId.make(crypto.randomUUID()),
+            stamp({
+              type: relation === "owner" ? "First" : "Write",
+              body: { object: "room:team", relation, subject },
+              metadata: { tree: { project, sentAt: 1 } },
+            }),
+          );
+      }),
     };
+    /** Takes the alternate sender's key away for good. The caller stays a member. */
+    const revoke = Effect.gen(function* () {
+      if (!device || !Sender.guards.command(alternate)) return yield* Effect.die("no device");
+      const members = yield* Membership.make.pipe(
+        Effect.provide(Identity.layer),
+        Effect.provideService(RemoteLedger, ledger),
+      );
+      const change = Change.Revoked.make({ project, key: alternate.key });
+      yield* members.submit(yield* Signed.make(change, device));
+    });
     /** Closes a process for good, by the fact the runner itself writes when it stops one. */
     const close = Effect.fnUntraced(function* (
       { name, id }: typeof Target.Type,
@@ -413,6 +443,7 @@ export const prepare = Effect.fnUntraced(function* (
       ledger,
       close,
       team,
+      revoke,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
       /** The installer reads its processes as they were before their life was saved as started. */
