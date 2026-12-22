@@ -808,20 +808,22 @@ export function commands(
   });
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  const permits: ScriptHost["Service"]["permits"] = (tx, metadata, room) => {
+    const chain = chainOf(metadata);
+    return (
+      !!chain &&
+      Result.match(access(tx, project, chain), {
+        onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
+        onFailure: () => false,
+      })
+    );
+  };
   const scripts = ScriptHost.of({
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
-    verify: (metadata, room) => {
-      const chain = chainOf(metadata);
-      if (!chain) return Effect.succeed(false);
-      return ledger.transaction((tx) =>
-        Result.match(access(tx, project, chain), {
-          onSuccess: ({ gate }) => Result.isSuccess(gate.check(room, "use")),
-          onFailure: () => false,
-        }),
-      );
-    },
+    permits,
+    verify: (metadata, room) => ledger.transaction((tx) => permits(tx, metadata, room)),
     wasSetAside: (tx, job, id) => {
       const mail = addressed(tx, job, id);
       return !!mail && Option.isSome(tx.get(refusals, keyOf(mail.send)));

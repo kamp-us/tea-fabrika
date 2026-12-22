@@ -4,13 +4,14 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
+import { Answers, latestActivation, startup } from "./Defaults.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { Choice, Decision, fail, Start, StartupFailed, type StartupHost } from "./Start.ts";
 import { File, Line } from "./StartFile.ts";
 import { rows, strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
-import { startup } from "./Writers.ts";
 
+export { Answers, latestActivation };
 type Host = StartupHost["Service"];
 type Name = typeof Process.Name.Type;
 export const Report = Schema.Struct({
@@ -32,7 +33,8 @@ export const Report = Schema.Struct({
 export type Report = typeof Report.Type;
 const Use = Schema.Struct({ request: EntryId, names: Schema.Array(Process.Name) });
 const Record = Schema.TaggedUnion({
-  activated: { file: File },
+  /** A start file the project accepted, and what its programs answer with it. */
+  activated: { file: File, answers: Schema.optionalKey(Answers) },
   requested: { choice: Choice },
   confirmed: { start: Start },
   refused: { request: EntryId },
@@ -145,6 +147,7 @@ const runnerBuild = Schema.decodeUnknownSync(
 export function book(tx: Transaction, host: Host) {
   const { project, place } = host.computer;
   const files = new Map<EntryId, File>();
+  const accepted = new Map<EntryId, Answers | undefined>();
   const pending = new Map<Name, { choice: Choice; position: number }>();
   const actual = new Map<Name, Start>();
   const starts = new Map<EntryId, Start>();
@@ -170,8 +173,9 @@ export function book(tx: Transaction, host: Host) {
     )
       throw history();
     Record.match(r, {
-      activated: ({ file }) => {
+      activated: ({ file, answers }) => {
         if (files.has(file.request)) throw history();
+        accepted.set(file.request, answers);
         files.set(file.request, file);
         active = file;
       },
@@ -249,6 +253,8 @@ export function book(tx: Transaction, host: Host) {
   return {
     active,
     files,
+    /** The answers accepted with each file, by its request. */
+    accepted,
     actual,
     pending,
     declined,

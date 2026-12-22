@@ -1,4 +1,4 @@
-import { serves, unserved } from "@kalfa/fabsh";
+import { cannotAnswer, serves, unserved } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -18,7 +18,15 @@ import {
   StartupHost,
 } from "./Start.ts";
 import { type Definition, File, type Installation, review } from "./StartFile.ts";
-import { book, evidence, history, registration, type Report, transaction } from "./StartLedger.ts";
+import {
+  Answers,
+  book,
+  evidence,
+  history,
+  registration,
+  type Report,
+  transaction,
+} from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
 import { installation as installed } from "./Versions.ts";
 import { projectWriter } from "./Writers.ts";
@@ -321,6 +329,12 @@ function choose(
       const { program: registration, version } = target;
       const declaration = host.installation.entries.get(registration)?.declaration;
       for (const use of plan?.uses ?? []) {
+        // The project's own program was checked with the script.
+        if (differs && "defaults" in use && use.role === need.role)
+          for (const asked of use.defaults ?? []) {
+            const why = cannotAnswer(asked, need.name, declaration);
+            if (why) return refused(name, why);
+          }
         if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
           continue;
         const served = serves(use, { declaration, registration, version });
@@ -379,6 +393,8 @@ function reserve(saved: Book, choice: Choice) {
   if (!saved.pending.has(choice.name)) saved.write({ _tag: "requested", choice });
   return { dispatch: choice };
 }
+/** A start file to accept, with what the project's programs answer from now on. */
+const Deployment = Schema.Struct({ ...File.fields, answers: Schema.optionalKey(Answers) });
 const Computer = Schema.Struct({
   _tag: Schema.Literal("project"),
   project: ProjectId,
@@ -470,17 +486,18 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       .pipe(Effect.catchDefect((cause) => Effect.fail(fail("unavailable")(cause))));
   });
   const deployments = yield* Semaphore.make(1);
-  const deploy = Effect.fn("os.startup.deploy")(function* (input: File) {
-    const file = yield* Schema.decodeUnknownEffect(
-      File,
+  const deploy = Effect.fn("os.startup.deploy")(function* (input: typeof Deployment.Type) {
+    const { answers, ...file } = yield* Schema.decodeUnknownEffect(
+      Deployment,
       strict,
     )(input).pipe(Effect.mapError(fail("invalid")));
     const { request } = file;
     const replay = yield* run((tx) => {
       const saved = recover(tx, host);
       const old = saved.files.get(request);
-      if (old && !Equal.equals(old, file)) throw fail("conflict")();
-      if (!old) saved.write({ _tag: "activated", file });
+      if (old && !Equal.equals([old, saved.accepted.get(request)], [file, answers]))
+        throw fail("conflict")();
+      if (!old) saved.write({ _tag: "activated", file, ...(answers && { answers }) });
       return saved.reports.get(request);
     });
     if (replay) return replay;
