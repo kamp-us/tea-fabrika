@@ -32,7 +32,7 @@ import {
   transaction,
 } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
-import { installation as installed } from "./Versions.ts";
+import { choiceOf, installation as installed } from "./Versions.ts";
 import { projectWriter } from "./Writers.ts";
 
 type Name = typeof Process.Name.Type;
@@ -74,6 +74,9 @@ const entriesOf = (host: Host) => [
 ];
 const entryOf = (host: Host, c: { readonly program: string; readonly version?: string }) =>
   entriesOf(host).find((e) => e.source.registration === c.program && e.version === c.version);
+/** Whether every program inside a saved script start is here in the version it was saved with. */
+const hasSteps = (host: Host, { program, version, launch }: Choice) =>
+  !launch || !!host.catalog?.select(program, version, choiceOf(launch));
 /** Whether the start file starts this version, and not a replacement that only a change may take. */
 const isInstalled = (host: Host, entry: ReturnType<typeof entriesOf>[number]) =>
   host.installation.entries.get(entry.source.registration) === entry;
@@ -155,6 +158,7 @@ function permits(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
   return (
     entry &&
+    hasSteps(host, c) &&
     c.bindings.every((b) => {
       const { holder, life } = registration(tx, b.name);
       return holder?.id === b.id && life.fate._tag === "live" && !!entryOf(host, holder);
@@ -193,9 +197,7 @@ function lacks(tx: Transaction, host: Host, saved: Book, name: Name): Absent | u
   if (!choice) return undefined;
   if (!entryOf(host, choice))
     return host.installation.entries.has(choice.program) ? "version" : "gone";
-  // Its own version is here. What holds it is a program of its script.
-  const { holder } = registration(tx, name);
-  return holder && isHeld(host, holder.id) && allowed(tx, host, choice) ? "part" : undefined;
+  return hasSteps(host, choice) ? undefined : "part";
 }
 /** Why a saved start is not allowed now: the project lost the right to it, or what it was started with is not there. */
 function barred(tx: Transaction, host: Host, saved: Book, name: Name, choice: Choice) {
@@ -596,6 +598,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       // What is missing may come back, and then the same start goes on.
       const over =
         !!entryOf(host, choice) &&
+        hasSteps(host, choice) &&
         (choice.bindings.some((b) => isOver(tx, b)) ||
           (permits(tx, host, choice) && !!unfit(host, choice)));
       if (!over) {
