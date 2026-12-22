@@ -164,22 +164,37 @@ it.effect.prop(
       // The names come from the code, so the law first shows that it found the ones it is about.
       expect(streams).toEqual(expect.arrayContaining(["os/connections", "os/sends", "os/steps"]));
       expect([...named]).toEqual(expect.arrayContaining(open));
+      const rule = "@kalfa/program/view/InboxAdmission";
       for (const name of [...streams, "os/new" + draw.id])
         for (const stream of [name, `${name}/a${draw.name}`]) {
           const key = EntryId.make(stream.replaceAll("/", ":"));
           for (const type of ["decision", "removed"]) {
             const entry = { type, body: null, metadata: { writer: { _tag: "runner" } } };
             const answer = yield* Effect.result(client.append(stream, key, entry));
-            expect([stream, answer._tag]).toEqual([stream, "Failure"]);
+            expect([stream, answer]).toMatchObject([
+              stream,
+              { _tag: "Failure", failure: { admission: rule } },
+            ]);
             const inside = yield* Effect.result(
               client.transaction((tx) => Result.getOrThrow(tx.append(stream, key, entry))),
             );
-            expect([stream, inside._tag]).toEqual([stream, "Failure"]);
+            expect([stream, inside]).toMatchObject([
+              stream,
+              { _tag: "Failure", failure: { admission: rule } },
+            ]);
           }
           expect(yield* rows(client, stream)).toEqual([]);
           if (stream.startsWith("os/startup")) continue;
-          yield* runner.append(stream, key, { type: "decision", body: null });
-          expect(yield* rows(client, stream)).toHaveLength(1);
+          const own = yield* Effect.result(
+            runner.append(stream, key, { type: "decision", body: null }),
+          );
+          // One of these also proves what it holds. That is a second check, after who may write.
+          if (own._tag === "Failure")
+            expect([stream, own.failure]).toMatchObject([
+              "os/endings",
+              { admission: "@kalfa/os/JobAdmission" },
+            ]);
+          expect(yield* rows(client, stream)).toHaveLength(own._tag === "Failure" ? 0 : 1);
         }
     }).pipe(Effect.scoped),
   depth,
