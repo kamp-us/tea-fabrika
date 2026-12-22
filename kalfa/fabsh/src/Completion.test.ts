@@ -880,3 +880,23 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const via of ["reuse", "guess"])
+  it.effect.prop(
+    "C6 F15 a line without a question cannot supply a final answer through " + via,
+    { name: identifier, action: from("stop", "kill"), gap },
+    ({ name, action, gap }) =>
+      Effect.gen(function* () {
+        const source = action + " @" + name;
+        const yes = source + gap + "--yes";
+        const s = yield* session(visible([name]));
+        yield* s.show(line("earlier", yes));
+        yield* s.until(name);
+        if (via === "reuse") yield* s.press(back, type("r"), enter);
+        else yield* s.press(type(source), right, enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(s.sent).toEqual(via === "reuse" ? [] : [source]);
+      }).pipe(Effect.scoped),
+    depth,
+  );

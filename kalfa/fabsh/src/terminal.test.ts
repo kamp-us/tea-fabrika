@@ -1090,3 +1090,44 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "F15 reuse of a refused answer keeps its question even when another has the same line",
+  { name: identifier, action: from("stop", "kill") },
+  ({ name, action }) =>
+    Effect.gen(function* () {
+      const line = action + " @" + name + " --yes";
+      const original = { id: "original", line, details: ["original cost"] } as const;
+      const other = { id: "other", line, details: ["other cost"] } as const;
+      for (const live of [true, false]) {
+        const answers: (string | undefined)[] = [];
+        const s = yield* open(
+          (_source, _id, question) =>
+            Effect.sync(() => {
+              answers.push(question);
+              return {
+                _tag: "refused",
+                fault: {
+                  code: "refused",
+                  range: { start: 0, end: 0 },
+                  related: [],
+                  explanation: "denied",
+                },
+              } as const;
+            }),
+          { size: large },
+          undefined,
+          Effect.sync(() => (!answers.length ? [original] : live ? [other, original] : [other])),
+        );
+        yield* s.send(key("tab"), type(" "), enter);
+        yield* s.until("denied");
+        yield* s.show({ invalidate: true });
+        yield* s.until("other cost");
+        yield* s.send(back, key("up"), type("r"), enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(answers).toEqual(live ? [original.id, original.id] : [original.id]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
