@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Exit, Schedule, Schema, Scope } from "effect";
+import { Context, Effect, ErrorReporter, Exit, Schedule, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { guardFor } from "./Execution.ts";
@@ -182,12 +182,14 @@ for (const whose of faults)
     depth,
   );
 
-// Plants: end the flow, or give it a restart, before it is ready; or keep the open waiting for it.
+// Plants: end the flow, or give it a restart, before it is ready; keep the open waiting for it; or report nothing.
 it.effect.prop(
-  "M13 a flow whose state is too large to save keeps its room's jobs over an open, and goes on at one where it fits",
+  "M13 a flow whose state is too large to save keeps its room's jobs over an open that reports it, and goes on at one where it fits",
   draws,
-  (draw) =>
-    Effect.gen(function* () {
+  (draw) => {
+    const heard: string[] = [];
+    const reporter = ErrorReporter.make(({ error }) => void heard.push(error.name));
+    return Effect.gen(function* () {
       const f = yield* world(draw, false, "its state's");
       const [job] = (yield* read(f.ledger, "os/lives")).flatMap(({ body }) => {
         const { name } = (body as { readonly job: { readonly name: string } }).job;
@@ -198,10 +200,12 @@ it.effect.prop(
       );
       yield* f.host.close;
       for (const trips of [3, 4]) {
+        heard.length = 0;
         const host = yield* f.open(build(0));
         yield* TestClock.adjust("1 hour");
         yield* quiet;
         expect(f.state.trips).toBe(trips);
+        expect(heard).toEqual(["TooBig"]);
         expect((yield* f.facts).at(-1)?.type).toBe("ended");
         expect(yield* jobs).not.toContain("closing");
         yield* host.close;
@@ -212,7 +216,8 @@ it.effect.prop(
       status(yield* (yield* host.prompt()).line(f.line(draw.id, "later")), "accepted");
       yield* decisions(f.ledger, 3);
       expect(yield* jobs).not.toContain("closing");
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
+  },
   depth,
 );
 

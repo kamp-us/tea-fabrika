@@ -1016,9 +1016,11 @@ export const makeRegistry = (
               yield* stopReceiver;
               if (entry.current !== undefined) pids.delete(entry.current);
               const failure = Exit.isFailure(exit) ? Cause.die(exit.cause) : Cause.interrupt();
-              // The open goes on beside a flow that is at fault itself.
-              if (kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause))
+              // The open goes on beside a flow that is at fault itself, and its fault is reported.
+              if (kept() && Exit.isFailure(exit) && isOwnFault(saves, broke, exit.cause)) {
+                yield* ErrorReporter.report(exit.cause);
                 yield* Deferred.succeed(saved!.parked, undefined);
+              }
               yield* Deferred.failCause(answer, failure);
               yield* Deferred.failCause(entry.ended, failure);
               if (!detaching)
