@@ -16,7 +16,7 @@
 // `force` too: the fifth differs, red; take a folder that holds anything away: the second differs, red.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, FileSystem } from "effect";
 
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";

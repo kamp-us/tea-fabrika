@@ -26,6 +26,7 @@ import { projectPosts } from "./Posts.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
+import { Publications } from "./Publications.ts";
 import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
@@ -96,7 +97,11 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
-/** Private to the installer. No capability here enters the runner or a program's context. */
+const publisher =
+  (runner: Ledger["Service"]) => (binding: Parameters<typeof Publications.bind>[0], ask: unknown) =>
+    Publications.bind(binding).publish(ask).pipe(Effect.provideService(Ledger, runner));
+
+/** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
   /** A summoned worker must write through the project's stamped process ledger
    * so the project can verify its start. Only project installers receive it. */
@@ -111,8 +116,16 @@ export interface ProjectHost {
 export interface RootedHost extends ProjectHost {
   readonly root: typeof Process.Id.Type;
 }
+/** The same host, which can also publish. */
+export interface PublishingHost extends RootedHost {
+  /**
+   * `Publications` on the runner's Ledger, which the installer's own host services run with in their context. The sender
+   * and the request in the binding are believed, so they must come from `bind`.
+   */
+  readonly publish: ReturnType<typeof publisher>;
+}
 type Services<P extends Programs, R> = (
-  host: RootedHost,
+  host: PublishingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
@@ -253,6 +266,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         root,
         ledger,
         bind,
+        publish: publisher(runner),
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }
           : {}),

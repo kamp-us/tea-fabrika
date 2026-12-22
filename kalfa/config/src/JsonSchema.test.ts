@@ -9,7 +9,7 @@
 // - A rule on a node of another type than its own is refused too (X8).
 // They run in memory on every pull request; ajv stands for the editor, as ci's A11 does.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 
 import { Setting, SettingGroup } from "./index.ts";

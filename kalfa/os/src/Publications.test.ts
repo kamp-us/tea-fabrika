@@ -156,6 +156,35 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "P2 a path that is a special object key arrives as a path, and `absent` removes a file and is never written as its content",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      for (const path of ["__proto__", "constructor", "toString", "absent"]) {
+        const at = yield* w.site();
+        const b = w.bindingOf(at, w.request());
+        const commits = [
+          { message: "both", edit: { ...write(path, "absent"), ...remove("run.sh") } },
+          { message: "gone", edit: remove(path) },
+          { message: "back", edit: write(path, "last") },
+        ];
+        const asked = w.propose(commits);
+        expect(yield* w.publish(b, asked), path).toMatchObject({ _tag: "pushed" });
+        const made = (yield* w.history(at.branch, w.root)).map(({ files }) => files);
+        expect(made.map((held) => held.get(path)?.text)).toEqual(["absent", undefined, "last"]);
+        expect(made.map((held) => held.has("run.sh"))).toEqual([false, false, false]);
+        // The same request with other bytes for that one path is another request.
+        const other = [...commits.slice(0, 2), { message: "back", edit: write(path, "other") }];
+        expect(yield* Effect.flip(w.publish(b, { ...asked, commits: other }))).toMatchObject(
+          duplicate,
+        );
+      }
+    }),
+  depth,
+);
+
+it.effect.prop(
   "P3 a chain Git would refuse at any place, or a change that exists, moves no branch",
   draws,
   (draw) =>
@@ -178,15 +207,15 @@ it.effect.prop(
         "the same content": ["empty", "NoChange", write("plain", "plain")],
         "nothing to remove": ["empty", "NoChange", remove("absent")],
       } as const;
-      for (const [name, [why, tag, edit, path = edit.path]] of Object.entries(bad))
+      for (const [name, [why, tag, edit, path = Object.keys(edit)[0]]] of Object.entries(bad))
         for (const start of ["propose", "push"] as const)
           for (let place = 0; place <= draw.steps.length; place++) {
             const { commits } = w.chain(start === "push" ? good.after.at(-1) : undefined);
-            const made: NewCommit = { message: "made", edits: [write("made", "x")] };
+            const made: NewCommit = { message: "made", edit: write("made", "x") };
             const chain = [
               ...commits.slice(0, place),
               ...(name.endsWith("this chain") ? [made] : []),
-              { message: "bad", edits: [edit] },
+              { message: "bad", edit },
               ...commits.slice(place),
             ];
             const at = start === "push" ? held : yield* w.site();
@@ -210,9 +239,9 @@ it.effect.prop(
           }
       // Text no commit or change gives back as it was asked: a NUL, or half of a surrogate pair.
       const lost = ["a\0b", draw.word + "\ud83d", "\ude00" + draw.word, "\ude00\ud83d"];
-      const edits = [write("made", "x")];
+      const edit = write("made", "x");
       for (const [tag, chain, extra] of [
-        ...["", ...lost].map((message) => ["BadMessage", [{ message, edits }], {}] as const),
+        ...["", ...lost].map((message) => ["BadMessage", [{ message, edit }], {}] as const),
         ...lost.map((title) => ["BadTitle", [], { title }] as const),
       ]) {
         const at = yield* w.site();
@@ -226,7 +255,7 @@ it.effect.prop(
         expect(w.sends()).toBe(0);
       }
       // A whole pair is one character, and Git keeps it.
-      const pair = { message: "whole \u{1f600}", edits };
+      const pair = { message: "whole \u{1f600}", edit };
       expect(
         yield* w.publish(
           w.bindingOf(yield* w.site(), w.request()),
@@ -252,11 +281,14 @@ it.effect.prop(
       for (const [kind, change] of Object.entries(shown)) {
         w.meet({ change });
         const { commits } = w.chain(good.after.at(-1));
-        const exit = yield* Effect.exit(
-          w.publish(w.bindingOf(held, w.request()), w.push(commits, number, head)),
-        );
+        const b = w.bindingOf(held, w.request());
+        const exit = yield* Effect.exit(w.publish(b, w.push(commits, number, head)));
         if (kind === "number") expect(pending(exit)).toBe(true);
-        else expect(Exit.isSuccess(exit) && exit.value, kind).toEqual(refused("host", head));
+        else {
+          expect(Exit.isSuccess(exit) && exit.value, kind).toEqual(refused("host", head));
+          const tag = kind === "source" ? "OtherBranch" : "EndedChange";
+          expect(yield* w.causeOf(b), kind).toEqual({ tag, path: null });
+        }
         expect(w.sends()).toBe(0);
         expect(w.movesOf(held.branch)).toEqual(moves);
       }
@@ -399,18 +431,18 @@ it.effect.prop(
         expect(answer).toEqual(refused("host", head));
         yield* owns(head);
       }
-      const theirs = yield* w.foreign([head], [write("made", "x")], "theirs");
+      const theirs = yield* w.foreign([head], write("made", "x"), "theirs");
       yield* w.point(at.branch, theirs);
       const push = (parent: CommitId, commits: readonly NewCommit[]) =>
         w.publish(w.bindingOf(at, w.request()), w.push(commits, number, parent));
       expect(yield* push(head, w.chain(files).commits)).toMatchObject({ _tag: "moved" });
       yield* owns(undefined);
-      expect(yield* push(head, [{ message: "bad", edits: [remove("absent")] }])).toMatchObject({
+      expect(yield* push(head, [{ message: "bad", edit: remove("absent") }])).toMatchObject({
         why: "empty",
       });
       yield* owns(undefined);
       // Once somebody accepts their commit, ours on top of it is the confirmed one.
-      expect(yield* push(theirs, [{ message: "on top", edits: [remove("made")] }])).toMatchObject({
+      expect(yield* push(theirs, [{ message: "on top", edit: remove("made") }])).toMatchObject({
         _tag: "pushed",
       });
       yield* owns(yield* w.headOf(at.branch));
@@ -433,12 +465,12 @@ it.effect.prop(
       yield* w.publish(w.bindingOf(other, w.request()), w.propose(chain.commits));
       const { number } = (yield* w.changesOf(other.branch))[0]!.id;
       const [head, ...rest] = chain.commits;
-      const extra = { message: "more", edits: [write("made", "x")] };
+      const extra = { message: "more", edit: write("made", "x") };
       const changed = {
         job: "another",
         turn: "another",
         target: "another",
-        base: yield* w.foreign([w.root], [write("made", "x")], "x"),
+        base: yield* w.foreign([w.root], write("made", "x"), "x"),
         title: "another",
         description: "another",
         commits: [...chain.commits, extra],
@@ -456,15 +488,15 @@ it.effect.prop(
           ...Object.entries(changed).map(([key, value]) => ({ ...asked, [key]: value })),
           { ...asked, commits: rest },
           { ...asked, commits: [{ ...head, message: "another" }, ...rest] },
-          { ...asked, commits: [{ ...head, edits: [write("made", "x")] }, ...rest] },
+          { ...asked, commits: [{ ...head, edit: write("made", "x") }, ...rest] },
           w.push(chain.commits, number, w.root, { job: asked.job, turn: asked.turn }),
         ])
           expect(yield* Effect.flip(w.publish(b, input))).toMatchObject(duplicate);
         for (const input of [
           { ...asked, extra: true },
           { ...asked, base: "bad" },
-          { ...asked, commits: [{ message: "x", edits: [] }] },
-          { ...asked, commits: [{ message: "x", edits: [remove("a"), write("a", "x")] }] },
+          { ...asked, commits: [{ message: "x", edit: {} }] },
+          { ...asked, commits: [{ message: "x", edit: { a: "absent " } }] },
         ])
           expect(yield* Effect.flip(w.publish(b, input))).toMatchObject({ reason: "invalid" });
         expect(new Set(w.calls())).toEqual(new Set(["ledger"]));
@@ -539,7 +571,7 @@ it.effect.prop(
           let theirs: CommitId | undefined;
           const move = Effect.gen(function* () {
             const head = (yield* w.headOf(at.branch))!;
-            theirs = yield* w.foreign([head], [write("made", "x")], "theirs");
+            theirs = yield* w.foreign([head], write("made", "x"), "theirs");
             yield* w.point(at.branch, theirs);
           });
           let last: CommitId | undefined;
@@ -589,6 +621,9 @@ it.effect.prop(
               ? { _tag: "moved", expected: last, found: theirs, head: last }
               : refused("host", last),
           );
+          const tags: Record<string, string> = { source: "OtherBranch", ended: "EndedAfterPush" };
+          const tag = tags[kind];
+          expect(yield* w.causeOf(b), `${start} ${kind}`).toEqual(tag ? { tag, path: null } : null);
         }
     }),
   depth,

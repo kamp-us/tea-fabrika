@@ -15,7 +15,7 @@ import { inspect } from "node:util";
  * block's last line in place of the plain `\n`.
  */
 import { expect } from "@effect/vitest";
-import { Recorder } from "@kampus/vitest";
+import { Recorder } from "@kalfa/quality/vitest";
 import {
   Cause,
   ConfigProvider,

@@ -33,18 +33,12 @@ import {
 import { digest } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
-const File = Schema.TaggedUnion({
-  write: { path: Schema.String, base64: Schema.String.check(Schema.isBase64()) },
-  remove: { path: Schema.String },
-});
+/** New bytes as base64 text, or `"absent"`, which is never valid base64. */
+const File = Schema.Union([Schema.String.check(Schema.isBase64()), Schema.Literal("absent")]);
 const NewCommit = Schema.Struct({
   message: Schema.String,
-  // One commit says one thing about a path: a second edit of it would silently win.
-  edits: Schema.NonEmptyArray(File).check(
-    Schema.makeFilter((edits) => new Set(edits.map((edit) => edit.path)).size === edits.length, {
-      title: "each path once",
-    }),
-  ),
+  /** Each path the commit changes. */
+  edit: Schema.Record(Schema.String, File).check(Schema.isMinProperties(1)),
 });
 const from = { job: Schema.NonEmptyString, turn: Schema.NonEmptyString, target: Ref.BranchName };
 /** One accepted request of the change writer. A propose with no commits only opens the change. */
@@ -152,19 +146,15 @@ const isKept = Schema.is(
 const chainOf = (ask: Ask, head: CommitId | null) =>
   Effect.fromResult(
     Result.all(
-      ask.commits.map(({ message, edits }) =>
+      ask.commits.map(({ message, edit }) =>
         Result.gen(function* () {
           if (!isKept(message))
             return yield* Result.fail(refuse("host", head, { _tag: "BadMessage" }));
           const changes = new Map<Path, Uint8Array | "absent">();
-          for (const edit of edits) {
-            if (!Schema.is(Path)(edit.path))
-              return yield* Result.fail(refuse("path", head, { _tag: "BadPath", path: edit.path }));
-            const bytes = File.match(edit, {
-              write: ({ base64 }) => Result.getOrThrow(Base64.decode(base64)),
-              remove: () => "absent" as const,
-            });
-            changes.set(edit.path, bytes);
+          for (const [path, file] of Object.entries(edit)) {
+            if (!Schema.is(Path)(path))
+              return yield* Result.fail(refuse("path", head, { _tag: "BadPath", path }));
+            changes.set(path, file === "absent" ? file : Result.getOrThrow(Base64.decode(file)));
           }
           return { message, changes } satisfies Step;
         }),
@@ -201,7 +191,7 @@ const ourChange = (
   if (Option.isNone(found) || found.value.id.number !== number) return Effect.fail(new Pending({}));
   return Equal.equals(found.value.source, sourceOf(b))
     ? Effect.succeed(found.value)
-    : Effect.fail(refuse("host", head));
+    : Effect.fail(refuse("host", head, { _tag: "OtherBranch" }));
 };
 const isLive = Schema.is(Schema.Union([ChangeRequest.Open, ChangeRequest.Draft]));
 /** The change this propose asks for, when it is open and the only one the branch has. */
@@ -245,7 +235,7 @@ const accept = Effect.fnUntraced(function* (run: Run) {
   } else {
     const change = yield* asking(readChange(b, ask.change));
     if (!isLive(yield* ourChange(b, ask.change, change, start)))
-      return yield* refuse("host", start);
+      return yield* refuse("host", start, { _tag: "EndedChange" });
   }
   const chain = yield* chainOf(ask, head);
   const trees = yield* hosts.trees(b.repository, start, chain).pipe(
@@ -383,7 +373,7 @@ const behind = Effect.fnUntraced(function* (b: Binding, change: Change, head: Co
   const at = yield* headOf(b).pipe(Effect.mapError(wait));
   if (!Option.contains(at, head)) return yield* movedTo(Option.some(head), at, head);
   // A live change catches up, an ended one never will.
-  return yield* isLive(change) ? new Pending({}) : refuse("host", head);
+  return yield* isLive(change) ? new Pending({}) : refuse("host", head, { _tag: "EndedAfterPush" });
 });
 
 /** The change request we asked for, or none while the branch has no change at all. Any other ends the request. */

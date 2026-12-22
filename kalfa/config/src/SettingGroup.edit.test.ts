@@ -21,7 +21,7 @@
 // when one is missing. E1 is the one scenario, as the plan says. Each law names its plant: break one thing in the code,
 // run the law, see it red, undo it.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 
 import { Setting, SettingGroup } from "./index.ts";
