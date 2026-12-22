@@ -36,9 +36,10 @@ const Code = Schema.TaggedUnion({
   "code.refused": { ...Required.fields, reason: Schema.NonEmptyString },
 });
 const launchOf = Schema.decodeUnknownOption(Launch, strict);
-const choiceOf = Schema.decodeUnknownSync(Choice);
+export const choiceOf = Schema.decodeUnknownSync(Choice);
 const key = (name: string, version?: string) => JSON.stringify([name, version]);
-const readChoice = (start: Start) => {
+/** The choices a script saved at its start. They need no installed version. */
+export const readChoice = (start: Start) => {
   const launch = Option.getOrUndefined(launchOf(start.args));
   return launch &&
     launch.name === start.process &&
@@ -127,7 +128,9 @@ export function installation(
     const script = scriptStart(exact);
     return !script || Equal.equals(script.selections, readChoice(start)?.selections);
   };
-  const executable = (start: Start) => (waiting.has(start.id) ? undefined : resolve(start));
+  // A job waits when any version in it is missing. Its own build can still be read.
+  const executable = (start: Start, options?: { readonly waiting: true }) =>
+    !options?.waiting && waiting.has(start.id) ? undefined : resolve(start);
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
   const inspect = Effect.fnUntraced(
     function* (ledger: Ledger["Service"]) {
