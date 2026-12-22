@@ -37,7 +37,7 @@ import {
 } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
-import { Stored, storedMessages, unavailable } from "./StoredMessage.ts";
+import { Stored, storedMessages } from "./StoredMessage.ts";
 import { Judged, judge, select, shorten, size } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
@@ -199,7 +199,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       // A check goes from its inbox through the project's door and onto CI's record. Reading in that order never misses one on
       // its way. One past the door needs its process no more, so `waiting` is read after who can ask, never before.
       const checks = yield* able(commit);
-      for (const { operation, commit: head, door } of [...waiting.values()]) {
+      for (const { operation, commit: head, door } of waiting.values()) {
         if (operation !== "check" || head !== commit || !door) continue;
         const { process, id, passed } = door;
         if (checks.some((check) => check.id === id)) continue;

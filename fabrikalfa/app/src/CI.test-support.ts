@@ -14,10 +14,9 @@ import {
   SignIn,
 } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { Door } from "@kalfa/kernel";
 import { EntryId, Ledger, LedgerMiddleware, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { SendDoor, Tree, treeAdmissions } from "@kalfa/os";
+import { Door, SendDoor, Tree, treeAdmissions } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";

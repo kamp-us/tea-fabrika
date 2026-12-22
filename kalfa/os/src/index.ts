@@ -145,7 +145,7 @@ export class Host extends Context.Service<
   };
 }
 
-export { Access, TreeRefused } from "@kalfa/kernel";
+export { Access, Door, TreeRefused } from "@kalfa/kernel";
 export { Listing, Read } from "./Read.ts";
 export { Tree, SendDoor } from "./Tree.ts";
 export { treeAdmissions } from "./TreeAdmission.ts";
