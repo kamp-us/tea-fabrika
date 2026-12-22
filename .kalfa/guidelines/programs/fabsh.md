@@ -375,7 +375,8 @@ one value for both passes it.
 - `land with { config: @other }` asks the program of `@other` for this job alone. The project must have accepted an answer
   of that program. Without one the line is refused before anything starts: `@other has no accepted answer for
   reviewMaxAge, so --reviewMaxAge cannot ask it. Supply --reviewMaxAge.` A line that gives the value is not refused
-  for this.
+  for this. When a called script left the argument out, the line names that step instead: `so --reviewMaxAge of land cannot
+  ask it.`
 - If the project has accepted no answer, or none for the version the script was checked with, the job ends with
   `DefaultRefused` before any step starts. It never fills in a value of its own. The log says to supply the argument.
 - If `/etc/config` changes version while it runs, a job that has not asked yet still asks for the version its script was

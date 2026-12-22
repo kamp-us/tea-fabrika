@@ -180,6 +180,7 @@ export function unaccepted(
   for (const use of uses) {
     if ("need" in use || use.role !== role || use.choice._tag !== "outstanding") continue;
     if (use.requirement.program === registration) continue;
+    const step = use.path.at(-1);
     for (const { arg, operation, given } of use.defaults ?? []) {
       if (given || (use.path.length === 0 && Object.hasOwn(args, arg))) continue;
       const accepted = Result.getOrThrow(latestActivation(tx))?.answers ?? [];
@@ -188,7 +189,13 @@ export function unaccepted(
           (a) => a.program === registration && a.version === version && a.operation === operation,
         )
       )
-        return `@${by} has no accepted answer for ${operation}, so --${arg} cannot ask it. Supply --${arg}.`;
+        // A line can give only its own arguments, so a called script's is named with its step.
+        return (
+          `@${by} has no accepted answer for ${operation}, so ` +
+          (step
+            ? `--${arg} of ${step.step ?? step.program.split("/").at(-1)} cannot ask it.`
+            : `--${arg} cannot ask it. Supply --${arg}.`)
+        );
     }
   }
   return undefined;
