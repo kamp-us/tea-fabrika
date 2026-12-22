@@ -6,7 +6,7 @@ import { Effect, Equal, Option, Schema } from "effect";
 import { readersOf } from "./Access.ts";
 import { frozen, type Source, type Boundary } from "./FollowLedger.ts";
 import { scriptStart } from "./Script.ts";
-import { Saved } from "./ScriptDecision.ts";
+import { local, Saved } from "./ScriptDecision.ts";
 import { childName } from "./ScriptRunner.ts";
 import { digest, evidence, failure, keyOf, stamp, verify } from "./Send.ts";
 
@@ -230,16 +230,16 @@ const routes = Effect.fnUntraced(function* (
       )
         return yield* unavailable();
     } else {
-      // An input held behind a wait is sent on by a later turn of the script's own timer, and names the turn that took it.
+      // An input held behind a wait is sent on by a later turn, and names the turn that took it. So does the message it sent.
       const input =
         trigger.turn === answer.cmd.id
           ? answer.cmd
-          : answer.cmd.id.startsWith("timer:")
-            ? view.inputs.find((i) => i.input.id === trigger.turn && i.revision < revision)?.input
-            : undefined;
+          : view.inputs.find((i) => i.input.id === trigger.turn)?.input;
+      const slot = script.contract.inputs.get(trigger.input)?.slot;
       if (
         !Schema.is(Schema.JsonObject)(input?.message) ||
         input.message._tag !== trigger.input ||
+        (input !== answer.cmd && choice.sends[0]?.local !== local("input-" + slot, trigger.turn)) ||
         passed.has(trigger.turn)
       )
         return yield* unavailable();
