@@ -803,10 +803,23 @@ it.effect.prop(
       yield* f.grant(room, "user", f.me, "Write", f.guest);
       expect(yield* f.settle(yield* say(theirs))).toMatchObject([received]);
       expect(yield* read(f.ledger, inbox)).toHaveLength(2);
+      // The other one also posts in the room itself, by its path.
+      const home = (yield* mine.run(mine.client.open("/users/" + agent.actsFor))).room;
+      for (const [at, relation] of [
+        [home, "reader"],
+        [room, "reader"],
+        [room, "writer"],
+      ] as const)
+        yield* f.grant(at, relation, f.me, "Write", f.guest);
+      const inside = yield* theirs.post(
+        "hello",
+        "/users/" + agent.actsFor + "/agents/" + agent.name,
+      );
       // The person loses their last device while a mention from another waits, and one device brings them back.
       const [during, after] = [yield* say(theirs), yield* say(theirs)];
       yield* f.submit(Change.Revoked.make({ project: f.project, key: f.other.key }));
       expect(yield* f.settle(during)).toMatchObject([refused("denied")]);
+      expect(yield* Effect.flip(inside.remove)).toMatchObject({ reason: "denied" });
       const [device, link, sheet] = yield* Effect.forEach(["again", "link", "page"], f.key);
       yield* f.submit(
         Change.Invited.make({
