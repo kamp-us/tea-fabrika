@@ -20,7 +20,7 @@ const settled = Effect.repeat(Effect.yieldNow, { times: 500 });
 /** Two signed-in laptops. Every frame the project writes to one is kept as it was sent. */
 const laptops = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
   const net = yield* network(draw);
-  const { f, a, b, A, B } = net;
+  const { f, a, A, B } = net;
   const attach = Effect.fnUntraced(function* (which: typeof a, asks = true, host = net.host) {
     const frames: string[] = [];
     const rooms: string[] = [];
