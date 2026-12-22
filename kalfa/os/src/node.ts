@@ -64,7 +64,7 @@ interface Installation<P extends Programs> extends Local {
 
 export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
-  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer"
+  "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer" | "inspect"
 > {
   readonly files: Effect.Success<ReturnType<typeof installFiles>>["files"] | undefined;
   readonly fileDoor: Effect.Success<ReturnType<typeof installFiles>>["door"] | undefined;
@@ -107,8 +107,12 @@ export interface ProjectHost {
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
 }
+/** The host an installer is given: with the id the project itself sends as. */
+export interface RootedHost extends ProjectHost {
+  readonly root: typeof Process.Id.Type;
+}
 type Services<P extends Programs, R> = (
-  host: ProjectHost,
+  host: RootedHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
@@ -246,6 +250,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
       yield* provide({
+        root,
         ledger,
         bind,
         ...(host

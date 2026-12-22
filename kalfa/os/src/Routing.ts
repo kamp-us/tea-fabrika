@@ -9,6 +9,7 @@ import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
 import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
+import { localItem, Query, type Snapshot } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
   RoomOutcome,
@@ -178,11 +179,17 @@ export function routing(settings: Settings) {
     Equal.equals(self, Owner.cases.personal.make(link.binding)) &&
     root === link.binding.issuer &&
     project === link.binding.project;
-  const submit = Effect.fnUntraced(function* (link: Link, call: Call) {
+  const submit = Effect.fnUntraced(function* (link: Link, call: Call, source?: string) {
     const { to, message, send, owner } = call;
     const answer = yield* link.exchange(
       call.checked
-        ? { _tag: "commit", send, fingerprint: fingerprint(call), ...agent }
+        ? {
+            _tag: "commit",
+            send,
+            fingerprint: fingerprint(call),
+            ...(source !== undefined ? { source } : {}),
+            ...agent,
+          }
         : {
             _tag: "route",
             owner,
@@ -231,14 +238,14 @@ export function routing(settings: Settings) {
       stopped = undefined;
       yield* posts(link).sync.pipe(Effect.mapError((cause) => cause.connection ?? reason(cause)));
       const outgoing = yield* saved.pending("outgoing");
-      for (const { call, decision } of outgoing.values()) {
+      for (const { call, decision, source } of outgoing.values()) {
         if (decision || !own(call)) continue;
         if (Equal.equals(call.owner, self)) {
           if (settings.outgoingOnly) continue;
           const result = yield* admit(call, door);
           if (result._tag !== "pending")
             yield* (yield* writer).put("answers", { call, decision: result });
-        } else yield* submit(link, call);
+        } else yield* submit(link, call, source);
       }
       if (settings.outgoingOnly) return;
       const incoming = yield* link.exchange({ _tag: "receive" });
@@ -306,7 +313,10 @@ export function routing(settings: Settings) {
   };
   const remote = (
     link: Link,
-  ): NonNullable<Fabsh["remote"]> & { readonly posts: ReturnType<typeof posts> } => {
+  ): NonNullable<Fabsh["remote"]> & {
+    readonly inspect: NonNullable<NonNullable<Fabsh["remote"]>["inspect"]>;
+    readonly posts: ReturnType<typeof posts>;
+  } => {
     const fault = {
       _tag: "refused",
       fault: {
@@ -318,10 +328,48 @@ export function routing(settings: Settings) {
     } as const;
     return {
       posts: posts(link),
+      inspect: Effect.fnUntraced(function* (input): Effect.fn.Return<Snapshot, SendFailed> {
+        const query = yield* Schema.decodeUnknownEffect(
+          Query,
+          strict,
+        )(input).pipe(Effect.mapError((cause) => failure("invalid", cause)));
+        if (
+          !verify(link) ||
+          query.read.project !== project ||
+          !Equal.equals(query.read.readers, readersOf(senders))
+        )
+          return yield* failure("unauthenticated");
+        const outgoing = yield* saved.pending("outgoing");
+        const local = [...outgoing.values()].flatMap(({ call, decision, source }) =>
+          !decision && own(call) && Owner.guards.project(call.owner)
+            ? localItem(query, call, source)
+            : [],
+        );
+        const result = yield* link
+          .exchange({ _tag: "inspect", ...query, ...agent })
+          .pipe(Effect.result);
+        if (Result.isFailure(result)) {
+          const connection = result.failure;
+          if (connection.reason === "temporary")
+            return { local, team: [], jobs: [], available: false };
+          return yield* new SendFailed({ reason: "unauthenticated", connection });
+        }
+        const reply = result.success;
+        if (reply._tag === "failed") return yield* failure(reply.reason);
+        if (reply._tag !== "requests") return yield* failure("invalid");
+        return { ...reply.snapshot, local };
+      }),
       prepare: (prompt, path, line) =>
         Effect.gen(function* () {
           if (!verify(link)) return fault;
-          const result = yield* link.exchange({ _tag: "prepare", prompt, path, line, ...agent });
+          const result = yield* link.exchange({
+            _tag: "prepare",
+            keep: true,
+            prompt,
+            path,
+            line,
+            ...agent,
+          });
           if (
             result._tag === "local" ||
             result._tag === "pending" ||
@@ -337,10 +385,14 @@ export function routing(settings: Settings) {
             result.call.owner.project !== project ||
             !Equal.equals(result.call.checked.to, result.call.to) ||
             !Equal.equals(result.call.checked.message, result.call.message) ||
+            result.call.sourceHash !== fingerprint(line.source) ||
             result.call.send.local !== line.id
           )
             return fault;
-          return { _tag: "dispatch", request: { routed: result.call } } as const;
+          return {
+            _tag: "dispatch",
+            request: { routed: { call: result.call, source: line.source } },
+          } as const;
         }).pipe(
           Effect.catchTag("ConnectionFailed", (cause) =>
             Effect.succeed(cause.reason === "temporary" ? ({ _tag: "pending" } as const) : fault),
@@ -348,12 +400,17 @@ export function routing(settings: Settings) {
         ),
       admit: (local, request) =>
         Effect.gen(function* () {
-          const call = yield* Schema.decodeUnknownEffect(Call, strict)(request);
+          const { call, source } = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ call: Call, source: Schema.String }),
+            strict,
+          )(request);
           if (!verify(link) || !own(call) || !call.checked || call.send.local !== local)
             return fault;
-          yield* (yield* writer).put("outgoing", { call });
+          yield* (yield* writer).put("outgoing", { call, source });
           const old = yield* get(call.send);
-          const answer = old.decision ? state(call, old.decision) : yield* submit(link, call);
+          const answer = old.decision
+            ? state(call, old.decision)
+            : yield* submit(link, call, source);
           if (answer._tag === "waiting") return { _tag: "pending" } as const;
           if (answer._tag === "decided" && answer.decision._tag === "accepted")
             return answer.decision;

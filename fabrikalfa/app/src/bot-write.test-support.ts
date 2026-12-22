@@ -124,11 +124,15 @@ export interface Asked {
 /** The request of a law's start: its id and digest follow from its ask, so each ask has its own. */
 export const requestOf = (ask: string) => ({ id: `request-${ask}`, digest: Law.sha256(ask) });
 
-/** Keeps a request's `Requested` by hand, as `asked` says it, on the stream of `on`'s asker and id. */
+/**
+ * Keeps a request's `Requested` by hand, as `asked` says it, on the stream of `on`'s asker and id. `sends` is how a request whose runs take a
+ * send permit is kept; left out, it is a row main's code kept before permits.
+ */
 export const putRequested = (
   asked: Asked,
   on: Pick<Asked, "asker" | "id"> = asked,
   build?: string,
+  sends?: "by_permit",
 ) =>
   putEntry(
     {
@@ -142,20 +146,40 @@ export const putRequested = (
         request: asked.id,
         digest: asked.digest,
         for: "CommentOnIssue",
+        ...(sends === undefined ? {} : { sends }),
       },
     },
     `fabrikalfa/requests/${on.asker}/${on.id}`,
     build,
   );
 
-/** Appends one record by hand, as `putAlone`, and first, for a start, the `Requested` its request needs. */
-export const put = (record: Record, stream: string, build?: string) =>
-  record._tag === "WriteStarted"
-    ? Effect.andThen(
-        putRequested({ asker: record.asker, ask: record.ask, ...requestOf(record.ask) }),
-        putAlone(record, stream, build),
-      )
-    : putAlone(record, stream, build);
+/** Keeps a request's send permit by hand, for `asked`'s ask and `target`. */
+export const putPermitted = (asked: Asked, target: Target.Target) =>
+  putEntry(
+    {
+      id: EntryId.make("permitted"),
+      type: "Permitted",
+      body: {
+        _tag: "Permitted",
+        asker: asked.asker,
+        ask: asked.ask,
+        at: "2026-12-21T00:00:01.000Z",
+        request: asked.id,
+        target: encodeTarget(target),
+      },
+    },
+    `fabrikalfa/requests/${asked.asker}/${asked.id}`,
+  );
+
+/** Appends one record by hand, as `putAlone`, and first, for a start, the `Requested` and the send permit its request needs. */
+export const put = (record: Record, stream: string, build?: string) => {
+  if (record._tag !== "WriteStarted") return putAlone(record, stream, build);
+  const asked = { asker: record.asker, ask: record.ask, ...requestOf(record.ask) };
+  return putRequested(asked, asked, undefined, "by_permit").pipe(
+    Effect.andThen(putPermitted(asked, record.target)),
+    Effect.andThen(putAlone(record, stream, build)),
+  );
+};
 
 /** Every entry of a stream. */
 export const entriesOf = (stream: string) =>

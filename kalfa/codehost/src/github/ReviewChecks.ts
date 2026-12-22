@@ -94,7 +94,8 @@ export const checkFromRun = (row: {
     ),
   );
 
-const statusState = {
+/** What each state of a commit status comes to. */
+export const statusState = {
   pending: "Pending",
   success: "Passed",
   failure: "Failed",
