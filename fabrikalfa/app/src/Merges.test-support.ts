@@ -90,6 +90,8 @@ export const scene = Effect.gen(function* () {
       readonly request?: string;
       /** Whether the request only found the commit, as an empty propose does, and made none. */
       readonly found?: boolean;
+      /** Whether the request saved the commit as its own again, as the same push sent twice does. */
+      readonly settled?: boolean;
       /** Whether the request opened the change, whatever its answer was then. */
       readonly opened?: boolean;
     } = {},
@@ -120,7 +122,7 @@ export const scene = Effect.gen(function* () {
       commits: [],
     });
     // A commit is made once. Whoever publishes it again, or publishes one from elsewhere, makes nothing.
-    if (!other.found && !made.has(commit)) {
+    if (other.settled || (!other.found && !made.has(commit))) {
       made.add(commit);
       yield* append("os/branch-outcomes", "settled" + n, "settled", {
         _tag: "settled",

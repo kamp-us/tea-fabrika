@@ -42,10 +42,9 @@ const move = Arbitrary.schema(
     from: Schema.Literals(["job", "deep", "prompt"]),
   }),
 );
-// Plants: leave out the job, the asking process, the kind of work or the ticket, each in turn; let a later reading count for any commit;
-// let it count for none.
+// Plants: leave out the job, the asking process, the kind of work or the ticket, each in turn; take a reading from after the change began.
 it.effect.prop(
-  "V1 property: a merge is evidence exactly when the pushes up to the landed commit prove one ticket, for the opening read before the change or before the job made that commit",
+  "V1 property: a merge is evidence exactly when the pushes up to the landed commit prove one ticket, for the opening its job had read before the change was first published",
   {
     moves: Arbitrary.array(move, { minLength: 1, maxLength: 7 }),
     again: flag,
@@ -78,9 +77,8 @@ it.effect.prop(
       yield* s.take(jobs.both, yield* s.brief(others[2]));
       yield* s.take(jobs.translate, yield* s.brief(ticket));
       const proves = { own: [ticket], other: [others[0]], both: others.slice(1) };
-      // The opening our job had read when the change was first published, and when it made each commit itself.
+      // The opening our job had read when the change was first published.
       let began: number | undefined;
-      const madeAt = new Map<string, number | undefined>();
       const pushes: { commit: string; tickets: readonly number[] }[] = [];
       for (const next of moves) {
         if (next.does === "reword") {
@@ -103,24 +101,22 @@ it.effect.prop(
           const linked = next.from !== "prompt" && who !== "translate" && who !== "none";
           const holds = linked ? proves[who] : [];
           began ??= read;
-          if (!madeAt.has(commit)) madeAt.set(commit, holds[0] === ticket ? read : undefined);
           pushes.push({ commit, tickets: holds });
         }
       }
       const named = lands === "by hand" ? undefined : pushes.at(-1 - lands)?.commit;
       yield* s.deliver(change, named ?? commitOf(0xb1), m1);
-      const ages = [...madeAt.keys()];
+      const ages = pushes.map(({ commit }) => commit);
       const counted = named
         ? pushes.filter(({ commit }) => ages.indexOf(commit) <= ages.indexOf(named))
         : pushes;
       const tickets = new Set(counted.flatMap((push) => push.tickets));
-      const last = (named && madeAt.get(named)) ?? began;
       const target = code(ticket, opening);
       const evidence = s.evidence(target, m1, opening);
       const fits = tickets.size === 1 && tickets.has(ticket);
       const expected = !fits
         ? unrelated
-        : last === opening
+        : began === opening
           ? { _tag: "checked", evidence }
           : changed;
       expect(yield* s.check(target, m1)).toEqual(expected);
@@ -315,11 +311,11 @@ it.effect.prop(
   depth,
 );
 
-// Plants: let no later reading count; let it count for a commit that was only found.
+// Plant: let the reading before the landed commit count, though the change is older.
 for (const rewords of [true, false])
   for (const second of [true, false])
     it.effect(
-      `V3 of two pushes to one change, before and after the line was ${rewords ? "reworded" : "opened again"}, the ${second ? "second is" : "first is no"} evidence`,
+      `V3 of two pushes to one change, before and after the line was ${rewords ? "reworded" : "opened again"}, the ${second ? "second" : "first"} is no evidence`,
       () =>
         Effect.gen(function* () {
           const s = yield* scene;
@@ -345,11 +341,9 @@ for (const rewords of [true, false])
           yield* s.deliver(change, second ? c2 : c1, merged);
           const now = code(ticket, 2);
           const evidence = s.evidence(now, merged, rewords ? 2 : 1);
-          expect(yield* s.check(now, merged)).toEqual(
-            second ? { _tag: "checked", evidence } : changed,
-          );
+          expect(yield* s.check(now, merged)).toEqual(changed);
           expect(yield* s.meet(now, evidence)).toMatchObject({
-            _tag: second ? "remaining" : "rejected",
+            _tag: "rejected",
           });
         }),
     );
@@ -397,6 +391,12 @@ const older: Record<
       yield* again;
       yield* s.push(change, commitOf(0xc4), own(job));
       yield* s.push(change, c1, { job: job.owner.id, issuer: prompt });
+    }),
+  "the same push sent again, which finds its own commit": (s, job, again) =>
+    Effect.gen(function* () {
+      yield* s.push(change, c1, own(job));
+      yield* again;
+      yield* s.push(change, c1, own(job), { settled: true });
     }),
   "a commit made by hand that the job published after": (s, job, again) =>
     Effect.gen(function* () {

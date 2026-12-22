@@ -38,7 +38,7 @@ const move = Arbitrary.schema(
 
 // Plants: name no commit for one kind of row at a time; date by the row where the request is older; take the last row that names it.
 it.effect.prop(
-  "CD1 property: a commit is newer than exactly the readings before the project first asked for it, made it or found it, and its maker is the request that made it",
+  "CD1 property: a commit is newer than exactly the readings before the project first asked for it, made it or found it",
   {
     ...draws,
     moves: Arbitrary.array(move, { minLength: 3, maxLength: 9 }),
@@ -84,9 +84,6 @@ it.effect.prop(
         change: undefined as number | undefined,
       }));
       const handMade: CommitId[] = [];
-      // The model: when the request that made each commit was sent.
-      const makers = new Map<CommitId, number>();
-      const sentAt = new Map<number, number>();
       for (const next of moves) {
         if (next._tag === "read") yield* read;
         else if (next._tag === "byHand") {
@@ -103,20 +100,15 @@ it.effect.prop(
           const { at } = mine;
           const b = w.bindingOf(at, w.request());
           const sent = ++now;
-          const { position } = yield* w.runner.append(
-            asksOf(InboxLedger.streamOf(at.name)),
-            b.request,
-            {
-              type: "addressed",
-              body: {
-                to: { name: at.name, id: at.id, computer: w.computer, room: w.room },
-                send: { issuer: w.issuer, local: b.request },
-                senders: [{ _tag: "human", id: "author" }],
-                message: { _tag: "propose" },
-              },
+          yield* w.runner.append(asksOf(InboxLedger.streamOf(at.name)), b.request, {
+            type: "addressed",
+            body: {
+              to: { name: at.name, id: at.id, computer: w.computer, room: w.room },
+              send: { issuer: w.issuer, local: b.request },
+              senders: [{ _tag: "human", id: "author" }],
+              message: { _tag: "propose" },
             },
-          );
-          sentAt.set(position, sent);
+          });
           if (next.waits) yield* read;
           const moment = ++now;
           // Only a propose may ask for no commits: it opens the change for what is on the branch.
@@ -151,7 +143,6 @@ it.effect.prop(
           const answer = Exit.isSuccess(exit) ? exit.value : yield* w.settle(b, ask);
           const made = w.movesOf(at.branch).slice(before);
           cameUp(sent, ...made);
-          for (const commit of made) makers.set(commit, sent);
           // Every request names what it goes on from, but a first propose that is refused before anything is saved.
           if (own || (count && !bad)) cameUp(sent, base);
           if (answer._tag === "moved") cameUp(moment, stood);
@@ -167,14 +158,6 @@ it.effect.prop(
       for (const [commit, moment] of first)
         for (const reading of readings)
           expect(reading.position < dates.get(commit)!, commit).toBe(reading.moment < moment);
-      for (const commit of [...first.keys(), ...handMade]) {
-        const by = { project: w.project, repository: w.repository, commit };
-        const found = yield* w.runner
-          .transaction((tx) => Publications.makers(withMail(tx), by))
-          .pipe(Effect.flatMap(Effect.fromResult));
-        const maker = makers.get(commit);
-        expect(found.map((from) => sentAt.get(from.sent))).toEqual(maker ? [maker] : []);
-      }
       for (const commit of handMade) expect(dates.has(commit)).toBe(first.has(commit));
     }),
   { arbitrary: { seed: 3858, runs: runsFor({ fast: 30, full: 120 }) } },
