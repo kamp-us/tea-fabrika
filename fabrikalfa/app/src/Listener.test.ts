@@ -1,10 +1,11 @@
-// LA1 to LA7: one read of a watch's subject, over a host in memory. The provider's laws over a real project host are in
+// LA1 to LA8: one read of a watch's subject, over a host in memory. The provider's laws over a real project host are in
 // Listener.integration.test.ts.
 import { setImmediate } from "node:timers/promises";
 
 import { expect, it } from "@effect/vitest";
 import { Check, CodeHost, type Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
+import * as listener from "@kalfa/fabrika/listener";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Duration, Effect, Exit, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -22,7 +23,7 @@ import {
   SEED,
   sha256,
 } from "./Listener.test-support.ts";
-import { answerBytes, hashOf, reply, type Values } from "./Listener.ts";
+import { answerBytes, hashOf, messageOf, reply, type Values } from "./Listener.ts";
 
 const check = (fast: number, full: number) => ({
   arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
@@ -31,7 +32,7 @@ const check = (fast: number, full: number) => ({
 const LIMIT = 30_000;
 const values: Pick<Values, "readTimeout" | "answerBytes"> = {
   readTimeout: Setting.DurationText.make("30 seconds"),
-  answerBytes: 200_000,
+  answerBytes: 198_000,
 };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const checks = { subject: { _tag: "checks", repository: REPO, commit: COMMIT } } as const;
@@ -299,8 +300,35 @@ it.effect.prop(
 );
 
 // LA7. Plant: leave the upper bound out.
-it("LA7 type: `listener.answer-bytes` takes 200,000, its default, and any smaller size down to 1, and refuses 200,001, 0 and a part of a byte", () => {
+it("LA7 type: `listener.answer-bytes` takes 198,000, its default, and any smaller size down to 1, and refuses 198,001, 0 and a part of a byte", () => {
   const takes = Schema.is(answerBytes.schema);
-  expect([1, 1000, 200_000].map(takes)).toEqual([true, true, true]);
-  expect([200_001, 0, 1.5].map(takes)).toEqual([false, false, false]);
+  expect([1, 1000, 198_000].map(takes)).toEqual([true, true, true]);
+  expect([198_001, 0, 1.5].map(takes)).toEqual([false, false, false]);
 });
+
+// LA8. Plant: let `listener.answer-bytes` go up to 200,000 again.
+it.prop(
+  "LA8 property: the largest answer a setting allows fits in a message of a project's default size, 200,000 bytes, with the longest ids around it, whatever characters it holds",
+  { text: pick(["x", "\u011f", "\u540d", "\u0001", '"']) },
+  ({ text }) => {
+    const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+    const most = [200_000, 199_000, 198_000].find(Schema.is(answerBytes.schema))!;
+    const answer = text.repeat(Math.floor((most - 2) / (bytes(text) - 2)));
+    const filled = answer + "x".repeat(most - bytes(answer));
+    expect(bytes(filled)).toBe(most);
+    const id = "i".repeat(255);
+    const asked = Schema.decodeUnknownSync(listener.read.input)({
+      request: checks,
+      read: { step: id, watch: id },
+      token: { tool: "listener.read", id: crypto.randomUUID() },
+    });
+    const message = messageOf(asked, {
+      _tag: "answer",
+      answer: filled,
+      hash: sha256(canonical(filled)),
+    });
+    expect(bytes(message)).toBeGreaterThan(most);
+    expect(bytes(message)).toBeLessThanOrEqual(200_000);
+  },
+  check(5, 20),
+);

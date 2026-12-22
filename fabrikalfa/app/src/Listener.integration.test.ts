@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11 to LJ13: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -74,7 +74,7 @@ const settle = Effect.fnUntraced(function* (f: Lab, app: App, listener: Started,
 });
 
 /** The largest answer a watch gets, in bytes of its JSON. */
-const CAP = 200_000;
+const CAP = 198_000;
 
 /**
  * A stand-in host for the laws of size: every commit has one check, whose name fills the answer up to `size` bytes and starts with `turn`, so
@@ -643,7 +643,7 @@ const longestAccount = () => {
   return of("x".repeat(listeners.most.credit - bytes(credit)));
 };
 /** The most bytes one of each part has, at the longest ids. The state's own is worked out below, and the event's above. */
-const SIZES = { message: 202_000, request: 2_113, return: 411, timer: 672 };
+const SIZES = { message: 200_000, request: 2_113, return: 411, timer: 672 };
 /** The most bytes of the saved listener: its watches, its canceled ids and the frame. */
 const stateAt = ({ watches, answer, credit, ended }: typeof listeners.most) =>
   watches * (1_121 + 84 + answer + credit) + ended * 258 + 300;
@@ -821,4 +821,56 @@ it.effect.prop(
     );
   },
   depth,
+);
+
+// LJ12. Plant: offer the same answer again when the project refuses it for its size.
+it.effect(
+  "LJ12 scenario: an answer the listener may give but the project's message limit refuses is told once as tooMany, and is not offered again",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        for (let n = 0; n < 60; n++) yield* f.local.change("checks");
+        const app = yield* f.open(undefined, undefined, undefined, undefined, 2_000);
+        const listener = yield* app.start("10min");
+        const watch = yield* app.send(listener, "w", watchOf({ ...f.local.subjects.checks }));
+        expect((yield* app.due(listener, watch)).checked, "unchecked").toBeUndefined();
+        // (longer than many of the lab's retries, 20 milliseconds apart)
+        yield* Effect.sleep("500 millis");
+        const { token, read } = app.asked[0]!;
+        expect(app.offers.map(({ took }) => took)).toEqual(["failed", true]);
+        expect(app.offers[1]!.message).toEqual({
+          _tag: "@read",
+          data: {
+            _tag: "tool_answer",
+            token,
+            result: { _tag: "failure", error: { read, reason: "tooMany" } },
+          },
+        });
+        expect(yield* app.events(listener)).toEqual([{ name: "tooMany", watch }]);
+      }),
+    ),
+);
+
+// LJ13. Plant: raise the default limit, and it is red on the larger one.
+it.effect(
+  "LJ13 scenario: the listener answers the next watch after a message of exactly the size limit, and a larger one is refused and changes nothing",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const app = yield* f.open();
+        const listener = yield* app.start("10min");
+        const message = (size: number) => {
+          const make = (x: string) => ({
+            _tag: "delivered",
+            data: { touches: { _tag: "repository", repository: REPO }, shows: { x } },
+          });
+          return make("x".repeat(size - JSON.stringify(make("")).length));
+        };
+        yield* settle(f, app, listener, "before");
+        const large = yield* Effect.flip(app.send(listener, "large", message(200_001)));
+        expect(large.reason).toBe("too-large");
+        yield* app.send(listener, "fits", message(200_000));
+        yield* settle(f, app, listener, "after");
+      }),
+    ),
 );
