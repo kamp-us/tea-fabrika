@@ -606,7 +606,7 @@ it.effect.prop(
   times,
 );
 
-// O31. Plants: compare only the deadline, only the timer, or not whether the job still waits, and a timer the wait did not set, an early one
+// O31. Plants: compare only the deadline, only the timer, or not whether the job still waits, or trust the timer the message names, and a timer the wait did not set, an early one
 // or an earlier wait's is let through.
 it.effect.prop(
   "O31 property: for a revoked sender the guard lets through only the saved wait's own timer at or past its deadline: an early one, an earlier wait's, a recheck or a timer the wait did not set changes nothing",
@@ -642,13 +642,14 @@ it.effect.prop(
         states: Record<string, Schema.Json> | undefined,
         now = over,
         program = runner,
+        said = ref,
       ) =>
         f.guard
           .forJob(job.to, Effect.void, program)
           .input({
-            id: Program.DeliveryId.make("timer:" + ref),
+            id: Program.DeliveryId.make("timer:" + said),
             metadata,
-            message: { _tag: "timeout", ref, at: new Date(over).toISOString() },
+            message: { _tag: "timeout", ref: said, at: new Date(over).toISOString() },
             ...(states ? { due: { ref, states } } : {}),
           })
           .pipe(
@@ -669,10 +670,52 @@ it.effect.prop(
         // The same wait in a program the host did not install as a script, and the words of a message alone.
         other: ask(ends, second, over, other),
         words: ask(ends, undefined),
+        // The message names the wait's own timer, but the timer that is due is another one.
+        named: ask(again, second, over, runner, ends),
       };
       for (const [name, answer] of Object.entries(refused)) expect(yield* answer, name).toBe(false);
       // The guard answers and changes nothing: the job still waits for the same deadline.
       expect(yield* f.states(job.to)).toEqual(second);
     }).pipe(Effect.scoped),
+  times,
+);
+
+// O38. Plant: go on waiting when the wait's own timer comes before the deadline by the clock, and with that timer spent the job never ends.
+it.effect.prop(
+  "O38 property: when the clock falls back while a job is held at its deadline, the resumed job still ends at that deadline, not before it and with no call, also across a restart",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      [false, true],
+      (restart) =>
+        Effect.gen(function* () {
+          const f = yield* world(draw, guarded);
+          const { job } = yield* waiting(f, leafOf(draw));
+          const over = yield* f.blocked(job.to, 1);
+          yield* f.revoke;
+          yield* TestClock.setTime(over - 1);
+          yield* pause(200);
+          yield* f.hold(job.to, "pause");
+          // The wait's own timer comes at the deadline and is held by the pause. Then the clock is set back.
+          yield* TestClock.setTime(over);
+          yield* pause(200);
+          const back = over - 1000 * (1 + (draw.word % 5));
+          yield* TestClock.setTime(back);
+          yield* f.hold(job.to, "resume");
+          yield* pause(300);
+          if (restart) {
+            yield* f.restart;
+            yield* pause(300);
+          }
+          yield* TestClock.setTime(over - 1);
+          yield* pause(200);
+          expect(yield* expired(f, job.to), "before the deadline").toBe(false);
+          yield* TestClock.setTime(over);
+          expect(yield* outcome(f, 1)).toBe("ended");
+          expect(yield* expired(f, job.to)).toBe(true);
+          expect(f.calls).toEqual([]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
   times,
 );
