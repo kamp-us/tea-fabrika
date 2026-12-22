@@ -22,6 +22,10 @@ const REGISTER = new URL(
   pathToFileURL(createRequire(import.meta.url).resolve("alchemy/bin/alchemy.js")),
 ).href;
 
+// Never called: the thread starts by URL and loads the stack itself, so these are what tells Vitest that a change to either file, or to any file they load,
+// must run these laws.
+void [() => import("../alchemy.run.ts"), () => import("./stack.test-support.ts")];
+
 /** The thread ended without its message. It is a fault of the set-up, so the laws die with it. */
 class ThreadFailed extends Schema.TaggedError<ThreadFailed>()("ThreadFailed", {
   cause: Schema.Defect(),
