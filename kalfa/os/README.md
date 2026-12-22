@@ -42,10 +42,43 @@ The trusted operator transfers only the named files into the recipient's test ho
 5. On A run `kalfa mini finish answer.json`. Give `members.json` to the mini.
 6. On the mini run `kalfa mini serve invitation.json answer.json members.json`. Wait for `ready`. Give the identical public `connection.json` to A and B. In a fourth empty private home with only that file, `kalfa up connection.json` must print `refused` and exit.
 7. On A and B run `kalfa up connection.json`. Each reports `ready`, its role, issuer and target. Record the two distinct issuers and targets. A second runner in either home must be refused.
+8. Only for a project with an [approval page](#give-the-project-an-approval-page): `kalfa up` then says what setup still needs. On each laptop type `passkey`. Your browser opens a page. Add the passkey there, then type the code that the page shows. Kalfa says when the passkey was added, then `setup finished`. Every later `kalfa up` asks the project again, and says `setup finished` or what is missing. You can stop here and go on later: everything but approving works without a passkey.
+
+## Give the project an approval page
+
+Some things need a yes from one person, made with their own passkey. The project computer shows such a request on a page, and that person's browser signs exactly what the page shows. There is no page by default. To get one, set its full address on the project computer before you start it, with the same name and port that it listens on:
+
+```sh
+export KALFA_APPROVAL_ADDRESS="https://$HOSTNAME_LOCAL:$PORT"
+```
+
+- **The browser must trust the address.** The project makes its own certificate, and no command here makes a laptop trust it yet. A browser that shows a warning can't use a passkey, so leave the address empty until your laptops trust the page.
+- **A passkey belongs to the name in the address.** With another name, everyone's passkey here stops working, and nobody can add another yet.
+- **An address of numbers can't have a page.** Neither can plain http, or an address with a path. The project then refuses to start.
+
+These settings go in `~/.kalfa/kalfa.toml` or the environment, on the project computer:
+
+| Setting               | Default      | What it does                                                             |
+| --------------------- | ------------ | ------------------------------------------------------------------------ |
+| `approval.address`    | empty        | The page's address. Empty means no page, and nothing asks for a passkey. |
+| `approval.wait`       | `5 minutes`  | How long a page waits for an answer.                                     |
+| `approval.grace`      | `15 seconds` | How long a closed page may take to come back, so a reload is not a no.   |
+| `approval.body-bytes` | `65536`      | The most bytes a page may post.                                          |
+
+On a laptop, each command runs alone while `kalfa up` is stopped, and without `kalfa` as a line in the running `kalfa up`:
+
+| Command               | What it does                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `kalfa passkey`       | Adds your first passkey, or says when you added it. Only a laptop with your own key, from the steps above, can. |
+| `kalfa passkey check` | Asks you for one approval that changes nothing, so you know that your passkey works.                            |
+
+Kalfa opens the page itself and prints its link too. Over SSH it opens nothing: open the link on the computer you sit at. A link works once and for one person. For an approval, check that the page shows the same code as the terminal. These commands answer in plain sentences, not in JSON.
+
+If the project says it is too old for passkeys, update the project computer first.
 
 ## Use the running terminals
 
-Type one line at a time on the named computer. Each line gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
+Type one line at a time on the named computer. Each line but `passkey` and `passkey check` gets a JSON reply. Wait for the result before the next line. A temporary outage leaves the local program running. After `online`, wait for `sync` to report `synced` before relying on the connection.
 
 | Computer     | Input                                          | Expected result                                                                                                               |
 | ------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
