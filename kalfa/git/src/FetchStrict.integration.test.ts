@@ -75,9 +75,9 @@ interface Made {
 }
 
 // Plant (F27): drop the check, and the rows only strict refuses are red; run the check after the stow, and their files are red; map a refusal to `GitUnavailable`;
-// drop `--strict` from the check. The rows a plain fetch refuses hold with or without the check: they say strict changes nothing there.
+// drop `--strict` from the check; run it with `--strict=badFilemode=error`; run git with no `GIT_ALLOC_LIMIT`. The rows a plain fetch refuses hold with or without the check: they say strict changes nothing there.
 it.live(
-  "F27 scenario: a strict fetch of a bundle takes a good one, and refuses a tree with a .git entry, a commit with a broken author line, a bad .gitmodules, a missing base, a bundle cut short and a pack with a changed byte, moving nothing in, moving no ref and leaving no file; without strict each answers as git's own fetch does",
+  "F27 scenario: a strict fetch of a bundle takes a good one and one git only warns of, and refuses a tree with a .git entry, a commit with a broken author line, a bad .gitmodules, an object over its limit, a missing base, a bundle cut short and a pack with a changed byte, moving nothing in, moving no ref and leaving no file; without strict each answers as git's own fetch does",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -94,6 +94,19 @@ it.live(
       const modules = yield* write.blob(
         '[submodule "x"]\n\tpath = x\n\turl = --upload-pack=evil\n',
       );
+
+      // 256 MiB of zeros: a sparse file that git reads in pieces here, and about 250 KiB in a bundle.
+      const sparse = `${yield* fs.makeTempDirectoryScoped()}/zeros`;
+      yield* fs.writeFileString(sparse, "");
+      yield* fs.truncate(sparse, 256 * 1024 * 1024);
+      const zeros = (yield* git(guest, [
+        "-c",
+        "core.bigFileThreshold=1m",
+        "hash-object",
+        "-w",
+        "--no-filters",
+        sparse,
+      ])).trim();
 
       const rows: ReadonlyArray<Made> = [
         { label: "good", work: good, plain: "answers", strict: "answers" },
@@ -118,6 +131,20 @@ it.live(
           strict: "fails",
           says: "gitmodulesUrl",
         },
+        // git's INFO checks print a warning and pass, strict or not.
+        {
+          label: "a file mode git only warns of",
+          work: yield* write.commit(yield* write.tree("100666", "a", other), base),
+          plain: "answers",
+          strict: "answers",
+        },
+        {
+          label: "an object over the limit",
+          work: yield* write.commit(yield* write.tree("100644", "a", zeros), base),
+          plain: "answers",
+          strict: "fails",
+          says: "over limit",
+        },
         { label: "a missing base", work: good, empty: true, plain: "fails", strict: "fails" },
         {
           label: "cut short",
@@ -141,7 +168,15 @@ it.live(
       for (const [index, row] of rows.entries()) {
         const path = `${bundles}/${index}.bundle`;
         yield* git(guest, ["update-ref", WORK, row.work]);
-        yield* git(guest, ["bundle", "create", "--quiet", path, `${base}..${WORK}`]);
+        yield* git(guest, [
+          "-c",
+          "core.bigFileThreshold=1m",
+          "bundle",
+          "create",
+          "--quiet",
+          path,
+          `${base}..${WORK}`,
+        ]);
         const written = yield* fs.readFile(path);
         yield* fs.writeFile(path, row.change?.(written) ?? written);
 

@@ -3,7 +3,7 @@ import { Buffer } from "node:buffer";
 
 import { Arbitrary, Predicate, Schema } from "effect";
 
-const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
+export const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 
 const hexArb = (length: number): Arbitrary.Arbitrary<string> =>

@@ -1,9 +1,9 @@
-// The laws of the reader of a bundle's header (B1 to B5): what it accepts and answers, what it refuses and why, that it never reads past what it
+// The laws of the reader of a bundle's header (B1 to B5, B8): what it accepts and answers, that a long line makes no long text, what it refuses and why, that it never reads past what it
 // was given, that it never reads a header another way than git does, and what headers git itself wrote. Real git writes and reads the same headers in
 // Bundle.integration.test.ts.
 import { Buffer } from "node:buffer";
 
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import { Arbitrary, Result, Schema } from "effect";
 
 import {
@@ -13,6 +13,7 @@ import {
   gitReads,
   headerOf,
   idArb,
+  int,
   mutated,
   mutationArb,
 } from "./Bundle.test-support.ts";
@@ -284,3 +285,70 @@ it("B5 vector: the headers git 2.43.0 wrote are read", () => {
     expect(Bundle.header(start, refName(ref)), label).toEqual(Result.succeed(expected));
   }
 });
+
+/** Runs `read` and counts the characters it turned bytes into, by either way JavaScript has. */
+const converted = <A>(read: () => A): { readonly answer: A; readonly characters: number } => {
+  const { decode } = TextDecoder.prototype;
+  const { fromCharCode } = String;
+  let characters = 0;
+
+  const codes = vi.spyOn(String, "fromCharCode").mockImplementation((...units) => {
+    characters += units.length;
+
+    return fromCharCode(...units);
+  });
+  const decoded = vi.spyOn(TextDecoder.prototype, "decode").mockImplementation(function (
+    this: TextDecoder,
+    ...given
+  ) {
+    characters += given[0]?.byteLength ?? 0;
+
+    return decode.apply(this, given);
+  });
+
+  try {
+    return { answer: read(), characters };
+  } finally {
+    codes.mockRestore();
+    decoded.mockRestore();
+  }
+};
+
+// Plant (B8): turn a whole line into text before its length is checked: the comment's, the first, the object format's or the ref's.
+it.prop(
+  "B8 a line of any length is read or refused with no more text made than an ordinary header holds",
+  { part: partArb, needs: idArb, commit: idArb, extra: int(100_000, 110_000) },
+  ({ part, needs, commit, extra }) => {
+    const ref = refName(`refs/heads/${part}`);
+    const long = "x".repeat(extra);
+    const v3 = "# v3 git bundle\n@object-format=sha256";
+    const need = `-${needs.sha256} s`;
+    const tip = `${commit.sha256} ${ref}`;
+    const good = Result.succeed({ format: "sha256", needs: needs.sha256, commit: commit.sha256 });
+    const refused = (reason: Bundle.BadHeader["reason"]) =>
+      Result.fail(new Bundle.BadHeader({ reason }));
+
+    const rows = [
+      ["a comment", `${v3}\n${need}${long}\n${tip}\n\n`, good],
+      ["a comment with a NUL at its end", `${v3}\n${need}${long}\0\n${tip}\n\n`, refused("needs")],
+      ["a needed commit", `${v3}\n-${long}\n${tip}\n\n`, refused("needs")],
+      ["a first line", `# v3 git bundle${long}\n${need}\n${tip}\n\n`, refused("format")],
+      ["an object format", `${v3}${long}\n${need}\n${tip}\n\n`, refused("format")],
+      ["a ref", `${v3}\n${need}\n${tip}${long}\n\n`, refused("ref")],
+      ["a second needed commit", `${v3}\n${need}\n${need}${long}\n${tip}\n\n`, refused("needs")],
+      ["a line after the ref", `${v3}\n${need}\n${tip}\n${long}\n\n`, refused("ref")],
+      ["a line that does not end", `${v3}\n${need}${long}`, refused("unended")],
+    ] as const;
+
+    const most = bytesOf(`${v3}\n${need}\n${tip}\n\n`).length * 2;
+
+    for (const [label, text, expected] of rows) {
+      const start = bytesOf(text);
+      const { answer, characters } = converted(() => Bundle.header(start, ref));
+
+      expect(answer, `${label}: the answer`).toEqual(expected);
+      expect(characters, `${label}: the text made`).toBeLessThan(most);
+    }
+  },
+  { arbitrary: { runs: 5, seed: 119120 } },
+);

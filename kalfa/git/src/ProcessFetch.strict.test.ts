@@ -57,9 +57,9 @@ const LISTINGS: ReadonlyArray<readonly [ReadonlyArray<string>, ReadonlyArray<str
 ];
 
 // Plant (F22): drop `--strict`; run the check in the repository's own `--git-dir`; check only the first pack; check after the stow; check the `tmp_pack_*` too;
-// give the check the transfer's environment; run it when the call is not strict.
+// give the check the transfer's environment; run it when the call is not strict; leave the limit off the transfer, or off the check; set it on every fetch.
 it.effect.prop(
-  "F22 a strict fetch asks git, in the fresh directory and after everything else a fetch asks, to check each whole pack before any is renamed, and answers as one that is not strict; with strict false or not given no check runs",
+  "F22 a strict fetch asks git, in the fresh directory and after everything else a fetch asks, to check each whole pack before any is renamed, with GIT_ALLOC_LIMIT on each command there, and answers as one that is not strict; with strict false or not given no check runs and no command has the limit",
   {
     id: commitIdArb,
     part: partArb,
@@ -94,7 +94,6 @@ it.effect.prop(
 
         for (const call of checks(calls)) {
           expect(gitDirectory(call), `${label}: in the fresh directory`).toBe(fresh);
-          expect(call.env, `${label}: the ordinary environment`).toEqual(callAt(calls, 2).env);
           expect(call.extendEnv).toBe(false);
         }
 
@@ -108,7 +107,20 @@ it.effect.prop(
           const without = yield* ask(before.repo, named, branch, given);
           const was = yield* before.disk.events;
 
-          expect(verbs(yield* before.stand.calls), `${label}: no check`).toEqual(plain);
+          const others = yield* before.stand.calls;
+          expect(verbs(others), `${label}: no check`).toEqual(plain);
+
+          // Every command that can read what came in is under the limit; the rest, and a fetch that is not strict, have the ordinary environment.
+          for (const [index, call] of calls.entries()) {
+            const other = call.verb === "index-pack" ? callAt(others, 0) : callAt(others, index);
+            expect(other.env, `${label}, ${other.verb}: no limit`).not.toHaveProperty(
+              "GIT_ALLOC_LIMIT",
+            );
+            expect(call.env, `${label}, ${call.verb}: the strict environment`).toEqual(
+              gitDirectory(call) === fresh ? { ...other.env, GIT_ALLOC_LIMIT: "256m" } : other.env,
+            );
+          }
+
           expect(
             was.map((event) => event.op),
             `${label}: the file system, in order`,
