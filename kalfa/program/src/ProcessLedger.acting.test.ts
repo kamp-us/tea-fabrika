@@ -127,21 +127,25 @@ it.effect.prop(
   depth,
 );
 
-// PA2. Plants: give an init no authority; or give one authority with no host to say whose it is.
+// PA2. Plants: give an init no authority; give one authority with no host to say whose it is; or take any body without a sender for an init.
 it.effect.prop(
-  "PA2 property: an init acts for the sender whose message started it, whom only its host knows, and nobody acts where there is no body or no host",
+  "PA2 property: an init acts for the sender whose message started it, whom only its host knows, and nobody acts in an output, outside a body, or with no host",
   { drawn: goodNames, guarded: pick([true, false]) },
   ({ drawn, guarded }) =>
     run(
       Effect.gen(function* () {
         const seen: Who[] = [];
+        const shown: Who[] = [];
         const desk = Program.make("desk").pipe(
           Program.init(function* () {
             seen.push(yield* who("a", "b", "a"));
           }),
           Program.inputs(Schema.Int, () => Effect.void),
+          Program.outputs(Schema.Int, function* () {
+            return shown.push(yield* who("a"));
+          }),
         );
-        const { open } = yield* world([desk], guarded);
+        const { open, tell } = yield* world([desk], guarded);
         const { p } = yield* open;
         const name = nameOf(drawn);
         const { id } = ready(yield* p.startChild({ name, program: desk }, { id: "desk" }));
@@ -156,6 +160,13 @@ it.effect.prop(
               }
             : undefined,
         ]);
+        yield* tell(name, "one", 1);
+        yield* untilEffect(
+          Effect.sync(() => shown.length),
+          (n) => n > 0,
+          "it shows its output",
+        );
+        expect(new Set(shown), "in an output").toEqual(new Set([undefined]));
         expect(yield* who("a"), "outside a body").toBeUndefined();
       }),
     ),
