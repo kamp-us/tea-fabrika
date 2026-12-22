@@ -47,6 +47,12 @@ never stops, replaces or brings back a process. Nobody stands behind a process t
 lets it set timers and call tools for itself, but not send to another process or start one.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
+**Start message**:
+The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
+typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
+Nobody stands behind a line of the **start file**, so none is sent there.
+_Avoid_: wake (the program glossary's own word), init, activation
+
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
 _Avoid_: deployment policy, external installer
