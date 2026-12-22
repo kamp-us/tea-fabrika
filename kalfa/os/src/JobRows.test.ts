@@ -752,7 +752,7 @@ it.effect.prop(
       // The program's own words and result stand in place of the event's name.
       expect(told(first)).toEqual([
         { text: "running", name: "after" },
-        { text: "job-words", result: "failed", name: "after" },
+        { text: "failed job-words", result: "failed", name: "after" },
       ]);
       const gone = draw.order ? "missing" : "updated";
       for (const after of [undefined, first.after]) {
@@ -786,7 +786,7 @@ it.effect.prop(
       const f = yield* world(draw, ["after", "next"]);
       const words = (name: string) => [
         { text: "running", name },
-        { text: "job-words", result: "failed", name },
+        { text: "failed job-words", result: "failed", name },
       ];
       // The version is there, and the runner still holds the job back.
       const { executable } = f.memory.rooms;

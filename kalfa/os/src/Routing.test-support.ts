@@ -166,3 +166,33 @@ export const network = Effect.fnUntraced(function* (draw: Parameters<typeof room
     fact,
   };
 });
+
+/** A job the project started itself, in place of the raw one a network begins with. */
+export const register = Effect.fnUntraced(function* (
+  n: Effect.Success<ReturnType<typeof network>>,
+  room = "public",
+) {
+  const registration = id();
+  const life = {
+    process: n.f.name,
+    id: registration,
+    journal: n.f.name + "#" + registration,
+    program: "text",
+    place: n.f.computer,
+    parent: { id: n.f.root, process: "root", pid: "root" },
+  };
+  yield* n.f.fact({
+    ...life,
+    _tag: "starting",
+    room,
+    shutdown: 1,
+    request: JSON.stringify([JSON.stringify(["root", n.f.root]), registration]),
+  });
+  yield* n.f.runner.append("journal/" + life.journal, EntryId.make("opened:1"), {
+    type: "opened",
+    body: { record: { _tag: "opened", count: 1, id: "first" } },
+  });
+  const pid = id();
+  yield* n.f.fact({ ...life, _tag: "started", pid });
+  return { registration, pid };
+});

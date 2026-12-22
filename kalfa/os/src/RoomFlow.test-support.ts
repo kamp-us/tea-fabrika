@@ -17,6 +17,36 @@ import { stamped } from "./Writers.ts";
 
 type Draw = Parameters<typeof fixture>[0];
 
+/** An event of the test job: each kind stands for one way a program may speak of an event, or not. */
+export const Told = Schema.Struct({
+  kind: Schema.Literals([
+    "whole line",
+    "result apart",
+    "notice",
+    "question",
+    "quiet",
+    "throws",
+    "blank",
+    "unknown kind",
+    "extra key",
+  ]),
+  text: Schema.String,
+});
+/** The words for one event. The bad ones are past the types, as a program's own mistake would be. */
+const wordsOf = ({ kind, text }: typeof Told.Type): never => {
+  if (kind === "throws") throw new Error(text);
+  return {
+    "whole line": { _tag: "step", result: "failed", text: "failed to land: " + text },
+    "result apart": { _tag: "step", result: "passed", text },
+    notice: { _tag: "notice", text },
+    question: { _tag: "question", question: "q " + text, text },
+    quiet: "quiet",
+    blank: { _tag: "notice", text: " " },
+    "unknown kind": { _tag: "shout", text },
+    "extra key": { _tag: "notice", text: "told", path: text },
+  }[kind] as never;
+};
+
 export const programFor = Effect.fnUntraced(function* (
   init: Effect.Effect<void>,
   runtime: Pick<typeof import("@kalfa/program"), "Program" | "Process"> = { Program, Process },
@@ -26,6 +56,7 @@ export const programFor = Effect.fnUntraced(function* (
   const starts: number[] = [];
   const inputs: unknown[] = [];
   const outputs: number[] = [];
+  const telling: (typeof Told.Type | typeof RoomPublication.Type | "no words")[] = [];
   const delivered = yield* Queue.unbounded<void>();
   const received = Effect.fnUntraced(function* (count: number) {
     while (inputs.length < count) yield* Queue.take(delivered);
@@ -43,6 +74,7 @@ export const programFor = Effect.fnUntraced(function* (
     events: {
       progress: Schema.Struct({}),
       published: RoomPublication,
+      told: runtime.Program.say(Told, wordsOf),
       done: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }),
     },
     outputs: { current: Schema.Int },
@@ -86,7 +118,7 @@ export const programFor = Effect.fnUntraced(function* (
           yield* Queue.offer(delivered, undefined);
           const at = args.ticket;
           const spoken: Record<string, typeof RoomPublication.Type> = {
-            publish: { _tag: "step", at, result: "failed", text: "job-words" },
+            publish: { _tag: "step", at, result: "failed", text: "failed job-words" },
             note: { _tag: "notice", at, text: "noted" },
             ask: { _tag: "question", at, question: "q1", text: "Proceed?" },
             empty: { _tag: "step", at, text: "", result: "passed" },
@@ -99,6 +131,11 @@ export const programFor = Effect.fnUntraced(function* (
           };
           const words = spoken[data.commit];
           if (words) yield* runtime.Program.emit(declaration, "published", words);
+          if (data.commit === "tell")
+            for (const one of telling)
+              if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
+              else if ("_tag" in one) yield* runtime.Program.emit(declaration, "published", one);
+              else yield* runtime.Program.emit(declaration, "told", one);
         }),
     },
   });
@@ -108,7 +145,17 @@ export const programFor = Effect.fnUntraced(function* (
   const program = once
     ? runtime.Program.supervise(bound, { restart: ProcessLedger.restartAfter([]) })
     : bound;
-  return { program, declaration, implementation, registration, starts, received, inputs, outputs };
+  return {
+    program,
+    declaration,
+    implementation,
+    registration,
+    starts,
+    received,
+    inputs,
+    outputs,
+    telling,
+  };
 });
 
 const install = Effect.fnUntraced(function* <

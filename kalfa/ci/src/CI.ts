@@ -4,6 +4,9 @@
  *
  * **Details**
  *
+ * On a host that takes an `ask`, a request is told to it before it is kept, and the place the host answers is kept with it: that place is the order of the
+ * builds, for CI and for whoever reads the host.
+ *
  * CI keeps every fact on the Ledger stream `ci/<repository>` and folds `Slots` from it on every call, so a new layer over the same Ledger answers as the
  * old one did. A request is kept under its own id with no expected revision: it chooses nothing. A seat is a choice, so it is appended with the
  * expected revision of the head CI read, and a conflict reads again, at most `ci.conflicts` times in a row. The host starts a build only after its seat is
@@ -535,10 +538,14 @@ export const layer = (
               return yield* new NoSuchCommit({ commit: ask.commit });
             }
 
-            yield* append(toEntry(requested)).pipe(
-              Effect.catchTag("RevisionConflict", Effect.die),
-              owing,
-            );
+            // The host hears of the build first, so there is no moment when this is on record and the host still shows an older build as the newest.
+            const place = host.ask
+              ? yield* host.ask(work).pipe(Effect.mapError(unavailableHost))
+              : undefined;
+
+            yield* append(
+              toEntry(place === undefined ? requested : Requested.make({ ...requested, place })),
+            ).pipe(Effect.catchTag("RevisionConflict", Effect.die), owing);
             yield* rounds();
             yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
 

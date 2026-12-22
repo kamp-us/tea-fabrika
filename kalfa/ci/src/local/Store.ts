@@ -1,10 +1,10 @@
 /** A repository's host database. The caller owns the connection. No transaction crosses an Effect suspension. */
 import { CommitId } from "@kalfa/git/CommitId";
 import type { Database } from "@kalfa/ledger/sqlite";
-import { DateTime, Effect, Option, Predicate, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Predicate, Schedule, Schema } from "effect";
 
 import { BuildId, JobName, type JobVerdict, type Report } from "../Build.ts";
-import { HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
+import { HostCanceled, HostEnded, HostRunning, HostWaiting } from "../BuildHost.ts";
 import { Evidence as Proof } from "../Builds.ts";
 import { HostError } from "../Errors.ts";
 
@@ -24,7 +24,7 @@ const report = (jobs: Request["jobs"], outcomes: Outcomes): Report | undefined =
   return Object.fromEntries(entries);
 };
 
-/** The proof a local host can write: its jobs run in order, by their exits, and none waits at a gate. */
+/** The proof a local host can write: its jobs run in order, by their exits, and one that waits is only asked for. */
 export const Evidence = Proof.check(
   Schema.makeFilter(({ request, actual, outcomes, logs = {}, cancelAccount, state }) => {
     if (request.build !== state.build || (actual !== undefined && actual !== request.commit))
@@ -40,6 +40,9 @@ export const Evidence = Proof.check(
     if (!Object.keys(logs).every((name) => Object.hasOwn(outcomes, name))) return false;
     if (Predicate.isTagged(state, "HostCanceled")) return state.account === cancelAccount;
     if (Predicate.isTagged(state, "HostRunning")) return true;
+    // Only asked for: nothing of it can have happened.
+    if (Predicate.isTagged(state, "HostWaiting"))
+      return !actual && count === 0 && cancelAccount === undefined;
     if (!Predicate.isTagged(state, "HostEnded")) return false;
     const expected = report(request.jobs, outcomes);
     return (
@@ -69,11 +72,60 @@ const decodeCommands = Schema.decodeUnknownSync(commandsJson, { onExcessProperty
 export const failure = (reason: string) =>
   Effect.andThen(Effect.annotateCurrentSpan("error.type", reason), Effect.fail(new HostError()));
 
-const sql = <A>(body: () => A) =>
-  Effect.try({ try: body, catch: () => "StorageFailed" }).pipe(
-    Effect.catch(failure),
-    Effect.withSpan("ci.local.store"),
-  );
+// SQLite's own numbers for a fault that passes: busy, locked, I/O, disk full, cannot open and protocol.
+const PASSING = new Set([5, 6, 10, 13, 14, 15]);
+const isSqliteError = Schema.is(Schema.Struct({ errcode: Schema.Int, errstr: Schema.String }));
+// Busy: another connection holds the file.
+const HELD = 5;
+/** A fault that passes, with SQLite's words for it, or none. An extended number holds its plain one in the low byte. */
+const passing = (thrown: unknown) => {
+  if (!isSqliteError(thrown)) return undefined;
+  const code = thrown.errcode & 0xff;
+  return PASSING.has(code) ? { held: code === HELD, words: thrown.errstr } : undefined;
+};
+const attempt = <A>(body: () => A) => Effect.try({ try: body, catch: passing });
+type Trouble = NonNullable<ReturnType<typeof passing>>;
+type Attempt<A> = Effect.Effect<A, Trouble | undefined>;
+
+/** Tries each read or write of one connection again while its fault passes, and says each new trouble once. */
+const patient = (wait: Duration.Duration, line: (trouble: Trouble) => string) => {
+  const said = new Set<string>();
+  let waiting = 0;
+  return <A>(once: Attempt<A>): Attempt<A> =>
+    Effect.suspend(() => {
+      let waits = false;
+      return once.pipe(
+        Effect.tapError((trouble) => {
+          if (trouble === undefined) return Effect.void;
+          if (!waits) waiting++;
+          waits = true;
+          const words = line(trouble);
+          if (said.has(words)) return Effect.void;
+          said.add(words);
+          return Effect.logWarning(words);
+        }),
+        Effect.retry({
+          while: (trouble) => trouble !== undefined,
+          schedule: Schedule.spaced(wait),
+        }),
+        // While another still waits, the trouble is not over.
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (waiting === Number(waits)) said.clear();
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (waits) waiting--;
+          }),
+        ),
+      );
+    });
+};
+
+/** A row of `changes` that tells of a started build, or that cannot say. Any other only asks for one. */
+const TOLD =
+  "CASE WHEN json_valid(evidence) THEN json_extract(evidence, '$.state._tag') IS NOT 'HostWaiting' ELSE 1 END";
 
 const checked = (id: BuildId, raw: unknown) => {
   const data = decode(raw);
@@ -81,8 +133,27 @@ const checked = (id: BuildId, raw: unknown) => {
   return data;
 };
 
-export const open = Effect.fn("ci.local.open")(function* (database: Database) {
+/**
+ * With `wait`, a read or write whose fault passes, as of a file another process holds, is tried again after that long for as long as it
+ * fails. Without it, the first failure is the answer.
+ */
+export const open = Effect.fn("ci.local.open")(function* (
+  database: Database,
+  { wait }: { readonly wait?: Duration.Duration } = {},
+) {
   const { run, transaction } = database;
+  // SQLite names the file without reading it, so also while another holds it.
+  const line = ({ held, words }: Trouble) =>
+    held
+      ? `The build host waits: another process holds its file ${String(run("PRAGMA database_list", [])[0]?.["file"])}. It goes on by itself once the file is free.`
+      : `The build host hit an error and will try again: ${words}.`;
+  const again = wait ? patient(wait, line) : <A>(once: Attempt<A>) => once;
+  const settle = <A>(once: Attempt<A>) =>
+    again(once).pipe(
+      Effect.catch(() => failure("StorageFailed")),
+      Effect.withSpan("ci.local.store"),
+    );
+  const sql = <A>(body: () => A) => settle(attempt(body));
   yield* sql(() =>
     transaction(() => {
       // One row. A file from before the host saved its commands gains the table here.
@@ -119,6 +190,8 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     const data = checked(id, row["evidence"]);
     const claimed = flag(row["claimed"]) === 1;
     const canceling = flag(row["canceling"]) === 1;
+    // A build that is only asked for has a row in `changes` alone.
+    if (Predicate.isTagged(data.state, "HostWaiting")) throw new HostError();
     if (
       !claimed &&
       (data.actual !== undefined || canceling || !Predicate.isTagged(data.state, "HostRunning"))
@@ -129,7 +202,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
   const find = (id: BuildId) => {
     // Check both records in one snapshot so a concurrent start cannot look orphaned.
     const row = run(
-      `SELECT evidence, claimed, canceling, EXISTS(SELECT 1 FROM changes WHERE id=?) AS history
+      `SELECT evidence, claimed, canceling, EXISTS(SELECT 1 FROM changes WHERE id=? AND ${TOLD}) AS history
        FROM (SELECT ? AS id) LEFT JOIN builds USING(id)`,
       [id, id],
     )[0];
@@ -140,6 +213,8 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     }
     return current(id, row);
   };
+  const tell = (data: Proof) =>
+    run("INSERT INTO changes(id,evidence) VALUES(?,?)", [data.request.build, encode(data)]);
   const save = (data: Proof, now: DateTime.Utc, notify: boolean) => {
     const raw = encode(data);
     const id = data.request.build;
@@ -147,10 +222,11 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
       "INSERT INTO builds(id,evidence,changed) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET evidence=excluded.evidence,changed=excluded.changed",
       [id, raw, DateTime.toEpochMillis(now)],
     );
-    if (notify) run("INSERT INTO changes(id,evidence) VALUES(?,?)", [id, raw]);
+    if (notify) tell(data);
   };
+  // Each try takes its own time, so a late write is not listed as an old one.
   const write = <A>(body: (now: DateTime.Utc) => A) =>
-    Effect.flatMap(DateTime.now, (now) => sql(() => transaction(() => body(now))));
+    settle(Effect.flatMap(DateTime.now, (now) => attempt(() => transaction(() => body(now)))));
   const active = (request: Request) => {
     const row = find(request.build);
     if (
@@ -172,7 +248,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     ofCommit: (commit: CommitId) =>
       sql(() =>
         run(
-          `SELECT DISTINCT id FROM (SELECT id, evidence FROM builds UNION ALL SELECT id, evidence FROM changes)
+          `SELECT DISTINCT id FROM (SELECT id, evidence FROM builds UNION ALL SELECT id, evidence FROM changes WHERE ${TOLD})
            WHERE CASE
              WHEN NOT json_valid(evidence) THEN 1
              WHEN json_extract(evidence, '$.request.build') IS NOT id THEN 1
@@ -183,6 +259,22 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
           [commit, commit],
         ).map((row) => readId(row["id"])),
       ),
+    /** Writes the ask down once, and answers the position of the build's first row, which is its place. */
+    ask: (input: Request) =>
+      write((at) => {
+        const request = parseRequest(input);
+        const { build } = request;
+        const [known] = run(
+          "SELECT position,evidence FROM changes WHERE id=? ORDER BY position LIMIT 1",
+          [build],
+        );
+        if (known) {
+          if (!same(checked(build, known["evidence"]).request, request)) throw new HostError();
+          return position(known["position"]);
+        }
+        tell({ request, outcomes: {}, state: new HostWaiting({ build, at }) });
+        return position(run("SELECT max(position) AS last FROM changes", [])[0]?.["last"]);
+      }),
     start: (input: Request) =>
       write((at) => {
         const request = parseRequest(input);
@@ -192,6 +284,9 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
           if (!same(known.data.request, request)) throw new HostError();
           return;
         }
+        const [asked] = run("SELECT evidence FROM changes WHERE id=?", [build]);
+        if (asked && !same(checked(build, asked["evidence"]).request, request))
+          throw new HostError();
         save({ request, outcomes: {}, state: new HostRunning({ build, at }) }, at, true);
       }),
     // The first ask stands whole: a later one neither replaces its account nor fills in a missing one.

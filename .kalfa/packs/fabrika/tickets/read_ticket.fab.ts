@@ -72,9 +72,23 @@ export const brief = Schema.Struct({
 });
 
 const args = { ticket: Positive };
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([["No local ticket", "this project has no such ticket"]]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to find the ticket: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
 const events = {
-  found: Schema.Struct({ brief }).annotate({ final: true }),
-  missing: Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+  found: Program.say(Schema.Struct({ brief }).annotate({ final: true }), ({ brief }) => ({
+    _tag: "notice",
+    text: "found ticket " + brief.ticket,
+  })),
+  missing: Program.say(
+    Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+    failure,
+  ),
 };
 const results = { found: events.found.fields, missing: events.missing.fields };
 const Result = Schema.TaggedUnion(results);

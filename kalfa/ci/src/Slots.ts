@@ -4,7 +4,7 @@
  * **Details**
  *
  * `Slots` is a pure value: `apply` gives a new one and never changes the one it was called on, so two folds of the same facts are `Equal`. Builds are kept
- * in the order they were asked for, and endings in the order they were kept. A free slot seats the waiting build of the highest class, and the oldest of
+ * in the order they were asked for (by the host's place when it gives one, else by the record), and endings in the order they were kept. A free slot seats the waiting build of the highest class, and the oldest of
  * that class. A running build takes a slot; an ended or canceled one does not.
  */
 import { CommitId } from "@kalfa/git/CommitId";
@@ -72,6 +72,8 @@ interface Asked {
   readonly commit: CommitId;
   readonly class: PriorityClass;
   readonly rank: number;
+  /** Its place among the builds the host heard of. None from a host that gives no places: the record's order is the only one then. */
+  readonly place?: number;
   readonly jobs: Arr.NonEmptyReadonlyArray<Job>;
 }
 
@@ -133,6 +135,7 @@ export const isEnding = (build: Build): build is Ending =>
 export class Slots extends Data.Class<{
   readonly classes: Arr.NonEmptyReadonlyArray<PriorityClass>;
   readonly slots: Settings.SlotCount;
+  /** In the order they were asked for, so the last one of a commit is its newest. */
   readonly builds: ReadonlyArray<Tracked>;
   /** The build of each ending, in the order the endings were kept. */
   readonly endingOrder: ReadonlyArray<BuildId>;
@@ -213,11 +216,15 @@ export class Slots extends Data.Class<{
       commit: requested.commit,
       class: requested.class,
       rank,
+      ...(requested.place === undefined ? {} : { place: requested.place }),
       jobs: requested.jobs,
     };
+    // Two asks can come on record in the other order than the host heard them.
+    const { place = Infinity } = asked;
+    const at = this.builds.findLastIndex((each) => (each.asked.place ?? 0) <= place) + 1;
 
     return Result.succeed({
-      slots: this.with([...this.builds, Tracked.Waiting({ asked })]),
+      slots: this.with(this.builds.toSpliced(at, 0, Tracked.Waiting({ asked }))),
       work: [],
     });
   }

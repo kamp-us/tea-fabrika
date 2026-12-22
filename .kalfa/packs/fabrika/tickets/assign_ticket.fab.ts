@@ -78,10 +78,32 @@ export const field = {
 };
 export const numbers = { ticket: Positive, revision: Positive };
 const replacement = { ...field, assignee: Person };
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([
+  ["Request refused", "the request was refused"],
+  ["No local ticket", "this project has no such ticket"],
+  ["Assignment changed", "someone else changed the assignee"],
+  ["Invalid ticket brief", "the ticket's details do not match its record"],
+]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to assign the ticket: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
 const events = {
-  assigned: Schema.Struct({ brief }).annotate({ final: true }),
-  kept: Schema.Struct({ brief }).annotate({ final: true }),
-  failed: Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+  assigned: Program.say(Schema.Struct({ brief }).annotate({ final: true }), ({ brief }) => ({
+    _tag: "notice",
+    text: "assigned ticket " + brief.ticket,
+  })),
+  kept: Program.say(Schema.Struct({ brief }).annotate({ final: true }), ({ brief }) => ({
+    _tag: "notice",
+    text: "ticket " + brief.ticket + " keeps its assignee",
+  })),
+  failed: Program.say(
+    Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+    failure,
+  ),
 };
 const landing = Schema.TaggedUnion({
   assigned: events.assigned.fields,

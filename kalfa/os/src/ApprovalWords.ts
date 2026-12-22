@@ -1,0 +1,123 @@
+/**
+ * Every line the approval page and its commands show a person, in one place, so a change of words is one edit here.
+ * The browser runs `when` and `visible` too (`ApprovalScreen.ts`), so neither may use anything outside itself.
+ */
+
+/** A title, and the lines under it. */
+export interface Words {
+  readonly title: string;
+  readonly lines: readonly string[];
+}
+/** One answer, for the page and for the terminal. */
+export interface Told {
+  readonly page: Words & { readonly code?: string };
+  readonly line: string;
+}
+
+/** Shows each control, direction and other unseen character as a mark, so a name can't hide or reorder words. */
+export const visible = (text: string): string =>
+  text.replace(
+    /[\p{C}\p{Zl}\p{Zp}]/gu,
+    (char) => "⟨U+" + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0") + "⟩",
+  );
+/** A saved time, in the reader's own time zone: `22 December 2026 at 14:05`. */
+export const when = (at: number): string => {
+  const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const time = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  return date.format(at) + " at " + time.format(at);
+};
+const minutes = (wait: number) => {
+  const [count, unit] =
+    wait < 60_000 ? [Math.round(wait / 1000), "second"] : [Math.round(wait / 60_000), "minute"];
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+};
+
+const close = "You can close this page.";
+const told = (title: string, reason: string, line: string): Told => ({
+  page: { title, lines: [`${reason} ${close}`] },
+  line,
+});
+const ending = (approve: boolean, reason: string) =>
+  told(
+    approve ? "Not approved" : "Not added",
+    reason[0]!.toUpperCase() + reason.slice(1) + ".",
+    (approve ? "not approved · " : "nothing was added · ") + reason,
+  );
+/** How a request ends when nobody approved. `approve` is false on the page that adds a passkey. */
+export const endings = (approve: boolean, wait: number) => ({
+  declined: ending(approve, "you said no"),
+  closed: ending(approve, "the page was closed"),
+  expired: ending(approve, `nobody answered in ${minutes(wait)}`),
+  unknown: {
+    page: { title: "Can't tell yet", lines: ["Run the same line again in your terminal to see."] },
+    line: "can't tell yet · run the same line again to see",
+  },
+});
+
+/** The page's own words. `{when}` is a passkey's date, which the browser writes in its reader's time zone. */
+export const page = {
+  approve: "Approve with passkey",
+  decline: "Don't approve",
+  code: "Your terminal shows the same code:",
+  added: "Your passkey was added on {when}.",
+  exact: "Show exactly what you sign",
+  again: "Your browser gave no passkey. Try again.",
+  addTitle: "Add a passkey for {name}",
+  addLine: "You use it to approve things only you may approve.",
+  add: "Add passkey",
+  used: {
+    title: "This link was already opened",
+    lines: ["If that wasn't you, run the command again."],
+  },
+  nothing: { title: "Nothing to approve here", lines: ["Open the link your terminal shows."] },
+};
+export const typeCode: Words = { title: "Type this code in your terminal", lines: [] };
+/** The browser gave a passkey this project can't check later. */
+export const unusable = ending(false, "this passkey can't be used here");
+
+/** `kalfa passkey check`: an approval that changes nothing. */
+export const check = {
+  asking: (name: string) => `${visible(name)} · check your passkey`,
+  words: {
+    title: "Check your passkey?",
+    lines: ["This only checks that your passkey works. Nothing else happens."],
+  },
+  approved: told("Approved", "Your passkey works.", "approved · your passkey works"),
+  refused: ending(true, "this passkey can't approve it"),
+  notMember: ending(true, "this computer is no longer in the project"),
+};
+
+/** The lines of the terminal. */
+export const terminal = {
+  opening: (link: string, code: string) => `Opening ${link} · check that the page shows ${code}`,
+  open: (link: string, code: string) => `Open ${link} and check that it shows ${code}`,
+  uses: (added: number) => `It uses your passkey, added ${when(added)}`,
+  noPasskey: "you have no passkey here · add one with kalfa passkey",
+  noPage: "this project has no approval page",
+  tooOld: "this project is too old for passkeys · update it first",
+
+  addOpening: (link: string) => `Opening ${link} · add your passkey, then type the code it shows:`,
+  addOpen: (link: string) => `Open ${link} · add your passkey, then type the code it shows:`,
+  addFirst: "add your passkey on the page first · then type the code it shows:",
+  added: (human: string, at: number) => `passkey added for ${human} on ${when(at)}`,
+  keep: "Keep it: you can't add another yet.",
+  already: (name: string, added: number) =>
+    `you already have a passkey for ${visible(name)}, added ${when(added)}`,
+  removed: "your passkey here was removed · you can't add another yet",
+  wrongCode: "that is not the code · nothing was added",
+  notMember: "nothing was added · this computer is no longer in the project",
+  /** The laptop was refused, so it can't know how a page or a grant ended. */
+  cannotAsk: "can't tell if it was saved · this computer is no longer in the project",
+  badLink: "this project sent a link that is not an approval page · nothing was opened",
+  noDevice: "this computer can't add a passkey · use the one you set up first",
+
+  nextTrust: "setup isn't finished · next: let this Mac trust the page with trust",
+  nextPasskey: "setup isn't finished · next: add your passkey with passkey",
+  trustFirst: "trust the page first with trust · then add your passkey",
+  stopping: "setup isn't finished · you can work, but not approve · next time: passkey",
+  finished: "setup finished",
+};
