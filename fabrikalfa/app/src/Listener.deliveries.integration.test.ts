@@ -15,7 +15,7 @@ import type * as Support from "./Listener.deliveries.test-support.ts";
 import type * as Project from "./Listener.project.test-support.ts";
 
 const load = createRequire(import.meta.url);
-const { KINDS, pick, SEED }: typeof import("./Listener.test-support.ts") = load(
+const { KINDS, pick, REPO, SEED }: typeof import("./Listener.test-support.ts") = load(
   "./Listener.test-support.ts",
 );
 const { scene, until }: typeof Project = load("./Listener.project.test-support.ts");
@@ -412,36 +412,58 @@ it.effect.prop(
   depth,
 );
 
-// RL9. Plants: leave the origin out of what the app's installer gives; trust a missing origin.
+// RL9. Plants: leave the origin out of what the app's installer gives; trust a missing origin; drop the
+// installer's warning; name the delivery in it.
 it.effect.prop(
-  "RL9 property: the app's own installer gives the origin that makes a delivery count, and a host written before deliveries, with no `root` or with the Reader alone, still runs the listener, whose saved delivery asks no read and credits nobody until an app opens the project again",
+  "RL9 property: the app's own installer gives the origin that makes a delivery count, and a host written before deliveries, with no `root` or with the Reader alone, still runs the listener, whose saved delivery asks no read and credits nobody until an app opens the project again; with no `root` the installer warns once for each such delivery, and names nothing of it",
   { kind: pick(KINDS) },
   ({ kind }) =>
     Effect.forEach(["a host with no root", "a host with the Reader alone"] as const, (giving) =>
       lab((f) =>
         Effect.gen(function* () {
           const change = changing(f.local);
-          const { listener, watch, telling } = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const app = yield* f.open(undefined, undefined, undefined, giving);
-              const listener = yield* app.start("10min");
-              const watch = yield* watching(f, app, listener, kind);
-              const { deliver } = yield* receiving(f, app, listener.to.name);
-              const before = app.asked.length;
-              const telling = yield* change(kind, 92);
-              // (the same change, told by another sender)
-              const sender = { id: 91, login: "sender91", type: "User" };
-              const old = { ...telling, body: { ...telling.body, sender } };
-              expect(yield* deliver("old", old), giving).toBe(202);
-              // (a later watch's answer shows the delivery's step is past)
-              yield* watching(f, app, listener, "checks", "past");
-              expect(app.asked.slice(before).map(({ read }) => read.watch === watch)).toEqual([
-                false,
-              ]);
-              expect(app.checks, "nothing was asked where it came from").toEqual([]);
-              return { listener, watch, telling };
-            }),
+          const { value, lines } = yield* logged(
+            Effect.scoped(
+              Effect.gen(function* () {
+                const app = yield* f.open(undefined, undefined, undefined, giving);
+                const listener = yield* app.start("10min");
+                const watch = yield* watching(f, app, listener, kind, "watched-one");
+                const { deliver } = yield* receiving(f, app, listener.to.name);
+                const before = app.asked.length;
+                const telling = yield* change(kind, 92);
+                // (the same change, told by another sender)
+                const sender = { id: 91, login: "sender91", type: "User" };
+                const old = { ...telling, body: { ...telling.body, sender } };
+                for (const id of ["old-one", "old-two"])
+                  expect(yield* deliver(id, old), giving).toBe(202);
+                // (a later watch's answer shows the deliveries' steps are past)
+                yield* watching(f, app, listener, "checks", "past");
+                expect(app.asked.slice(before).map(({ read }) => read.watch === watch)).toEqual([
+                  false,
+                ]);
+                expect(app.checks, `${giving}: none counts`).toEqual(
+                  giving === "a host with no root" ? [false, false] : [],
+                );
+                return { listener, watch, telling };
+              }),
+            ),
           );
+          const { listener, watch, telling } = value;
+          const warnings = lines.filter((line) => line.includes('"level":"WARN"'));
+          expect(warnings, `${giving}: one warning for each`).toHaveLength(
+            giving === "a host with no root" ? 2 : 0,
+          );
+          for (const kept of [
+            "old-one",
+            "old-two",
+            "sender91",
+            watch,
+            listener.to.id,
+            REPO,
+            ...Object.values(telling.message.touches).map((part) => JSON.stringify(part)),
+            JSON.stringify(telling.message.shows),
+          ])
+            expect(warnings.join(), "and nothing of the delivery").not.toContain(kept);
           const app = yield* f.open();
           const { deliver } = yield* receiving(f, app, listener.to.name);
           expect(yield* deliver("new", telling)).toBe(202);
