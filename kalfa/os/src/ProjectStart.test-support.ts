@@ -26,7 +26,7 @@ import { start } from "./Project.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands, ScriptHost } from "./Send.ts";
-import { prepareStartup } from "./StartFile.ts";
+import { type Installation, prepareStartup } from "./StartFile.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { rules, stamped } from "./Writers.ts";
 
@@ -117,6 +117,8 @@ const files = (
   mine: readonly Need[] = [],
   own?: Own,
   apart = false,
+  /** The programs that have another version in this build. */
+  changed: readonly string[] = [],
 ) => {
   const installed: { leaf?: Program.Any } = {};
   const act = Effect.gen(function* () {
@@ -205,7 +207,11 @@ const files = (
             ...handlers,
             init: () => (acting ? Effect.andThen(began, act) : began),
           });
-    return native(name, { declaration, implementation }, version(index + 1));
+    return native(
+      name,
+      { declaration, implementation },
+      version(index + (changed.includes(name) ? 41 : 1)),
+    );
   });
   return { files: [...made, native("leaf", leaf, version(90))], installed };
 };
@@ -250,12 +256,14 @@ export const lab = Effect.fnUntraced(function* (
   // A project host opens a Ledger that holds its members already, with its own writing rules alone.
   const admitted = rules(all);
   /** A new Ledger with the first writes of `source`, up to and with `last`: what a cut there leaves. */
-  const cut = Effect.fnUntraced(function* (source: Ledger["Service"], last?: number) {
-    const base = yield* Layer.build(
-      Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
-    );
+  const cut = Effect.fnUntraced(function* (
+    source: Ledger["Service"],
+    last?: number,
+    by: ReturnType<typeof rules> = admitted,
+  ) {
+    const base = yield* Layer.build(Memory.layer(defaults, by.list).pipe(Layer.provide(by.layer)));
     const ledger = Context.get(base, Ledger);
-    admitted.install(ledger);
+    by.install(ledger);
     yield* copy(source, ledger, last);
     return ledger;
   });
@@ -278,19 +286,34 @@ export const lab = Effect.fnUntraced(function* (
         Context.add(context, service, { ...provider("project", contract.role), contract }),
       Context.empty() as Context.Context<never>,
     );
+  /** Another build of this kalfa, with these programs, some in another version. */
+  const another = Effect.fnUntraced(function* (
+    names: readonly string[],
+    changed: readonly string[],
+  ) {
+    const { files: made } = files(seen, names, mine, options.own, options.apart, changed);
+    const installation: Installation = yield* prepareStartup({
+      packs: [yield* build(made)],
+      changes: [],
+      direct: [],
+      restart: ProcessLedger.restartAfter([0, 0]),
+    });
+    return { installation, admitted: rules([...installation.programs, shared.program]) };
+  });
   const open = Effect.fnUntraced(function* (
     opener: Arrays.NonEmptyReadonlyArray<Sender> = [f.guest],
     source = ledger,
     /** Open as a host without the rooms' guard would, which saves a timer with nobody behind it. */
     unguarded = false,
+    installed: Installation = installation,
   ) {
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, opener);
     const rooms = roomHost(
       {
         computer: { place: f.computer, project: f.project },
-        programs: installation.programs,
-        versions: installation.versions,
+        programs: installed.programs,
+        versions: installed.versions,
       },
       runner,
       root,
@@ -312,6 +335,7 @@ export const lab = Effect.fnUntraced(function* (
       const { sendDoor } = yield* f.bind(senders, source);
       const allow = Effect.provideService(SendDoor, sendDoor);
       const line = Effect.fnUntraced(function* (text: string, key: string) {
+        const packs = new Map([["sample", installed.packs[0]!]]);
         const prompt = yield* p.fabsh({ packs }).prompt("/public").pipe(allow);
         for (const name of options.names)
           yield* prompt.line("from /packs/sample use " + name).pipe(allow);
@@ -341,7 +365,7 @@ export const lab = Effect.fnUntraced(function* (
     /** The services every process of this project is given. */
     let given = Context.empty() as Context.Context<never>;
     const startup = yield* start(
-      { installation },
+      { installation: installed },
       {
         build: { registration: "/bin/runner", version: version(91) },
         computer,
@@ -435,6 +459,7 @@ export const lab = Effect.fnUntraced(function* (
     ledger,
     history,
     cut,
+    another,
     room,
     installation,
     seen,
