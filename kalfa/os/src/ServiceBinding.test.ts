@@ -3,7 +3,7 @@ import type { Traced } from "@kalfa/fabsh";
 import { HumanId, Sender, Sheet } from "@kalfa/identity";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Exit, Option, Scope } from "effect";
+import { Effect, Exit, Option, Schema, Scope } from "effect";
 
 import { type Borrowed, chosen, resolve } from "./Bindings.ts";
 import { source, version } from "./Pack.test-support.ts";
@@ -15,6 +15,19 @@ import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
 type Job = NonNullable<Report["actual"]>;
+
+/** The end of one step, with what it saved. The row also holds the state it began with, which says nothing about its end. */
+const Ended = Schema.Struct({
+  record: Schema.Struct({
+    msg: Schema.Struct({
+      _tag: Schema.Literal("step_ok"),
+      cmd: Schema.Struct({ id: Schema.String }),
+      value: Schema.Struct({
+        writes: Schema.Struct({ "binding-wait": Schema.Struct({ waiting: Schema.Boolean }) }),
+      }),
+    }),
+  }),
+});
 
 /** A later build of the shared service, which answers the script's request or does not. */
 const build = Effect.fnUntraced(function* (n: number, serves: boolean) {
@@ -74,19 +87,16 @@ const drive = Effect.fnUntraced(function* (f: Effect.Success<ReturnType<typeof l
   const journal = (job: Job) => read(f.ledger, "journal/" + job.name + "#" + job.id);
   /** Wakes the job and says what it did with that wake: started its step, waits, or refused. */
   const woken = Effect.fnUntraced(function* (job: Job) {
-    const before = (yield* journal(job)).length;
-    yield* human.runner.append("inbox/mine", key("wake" + serial++), {
-      type: "message",
-      body: { _tag: "@wake" },
-    });
+    const wake = key("wake" + serial++);
+    yield* human.runner.append("inbox/mine", wake, { type: "message", body: { _tag: "@wake" } });
     const step = ProcessLedger.streamOf(name("flow/" + job.id + "/0"));
     const deadline = performance.now() + 20_000;
     while (performance.now() < deadline) {
-      const rows = (yield* journal(job)).slice(before).map(({ body }) => JSON.stringify(body));
-      if (rows.some((row) => row.includes("BindingRefused"))) return "refused";
       if ((yield* read(f.ledger, step)).length) return "started";
-      const saved = rows.findLast((row) => row.includes('"binding-wait"'));
-      if (saved?.includes('"waiting":true')) return "waits";
+      const rows = (yield* journal(job)).map(({ body }) => body);
+      if (rows.some((body) => JSON.stringify(body).includes("BindingRefused"))) return "refused";
+      const end = rows.filter(Schema.is(Ended)).find(({ record }) => record.msg.cmd.id === wake);
+      if (end?.record.msg.value.writes["binding-wait"].waiting) return "waits";
       yield* Effect.promise(() => new Promise((done) => setTimeout(done, 20)));
     }
     return "stuck";
