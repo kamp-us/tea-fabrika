@@ -1,7 +1,7 @@
 # @kalfa/container
 
-Run a program in an Apple container of its own, and only after a test shows that it cannot reach this computer. Words:
-[GLOSSARY.md](./GLOSSARY.md).
+Run a program in an Apple container of its own, and only after a test shows that it cannot reach this computer over
+the network. Words: [GLOSSARY.md](./GLOSSARY.md).
 
 It is private. It imports no other kalfa package and needs Effect's `ChildProcessSpawner`, such as `NodeServices.layer`
 gives. It was written for Apple's `container` 1.8.0 on macOS 26 or newer.

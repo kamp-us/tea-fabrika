@@ -506,7 +506,7 @@ it.effect(
     }),
 );
 
-const AWKWARD = ["--ssh", "/home/a:/b", "-v", "a=b", "$(id)", "'\";", "", "--publish=1:1", "ü ş"];
+const AWKWARD = ["--ssh", "/srv/a:/b", "-v", "a=b", "$(id)", "'\";", "", "--publish=1:1", "ü ş"];
 const words = Schema.Union([Schema.Literals(AWKWARD), Schema.String]);
 const SECRET = "s3cret-from-stdin";
 
