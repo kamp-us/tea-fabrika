@@ -113,14 +113,28 @@ const present = (field: Field): Field =>
     ? (field.schema as Field)
     : field;
 
+/** Every actor given to a step as a value, also to a step that is itself a value. Such a step may use it at any time. */
+function handed(starts: readonly UnnamedStart[]) {
+  const names: string[] = [];
+  const pending = [...starts];
+  for (let start = pending.pop(); start; start = pending.pop())
+    for (const { value } of start.args) {
+      if (hasStep(value)) {
+        pending.push(value.start);
+        for (const { value: actor } of value.start.bindings ?? []) names.push(actor.text);
+      } else if (Value.isAnyOf(["actor"])(value)) names.push(value.text);
+    }
+  return names;
+}
+
 /**
- * The script's uses, with what it asks each role for. A role that no edge names, and that no other use needs, is needed only until
+ * The script's uses, with what it asks each role for. A role that no edge names, no step was handed, and no other use needs, is needed only until
  * the defaults are read, here and in every script this one hands it to.
  */
 function asking(
   uses: ReadonlyArray<Traced>,
   defaults: ReadonlyArray<Default>,
-  heard: ReadonlySet<string>,
+  named: ReadonlySet<string>,
 ): ReadonlyArray<Traced> {
   const once = (use: Traced) => "once" in use && use.once === true;
   return uses.map((use) => {
@@ -129,7 +143,7 @@ function asking(
     const others = uses.filter(
       (other) => other !== use && other.role === use.role && other.choice._tag === "outstanding",
     );
-    const only = !heard.has(use.role) && own.length + others.length > 0 && others.every(once);
+    const only = !named.has(use.role) && own.length + others.length > 0 && others.every(once);
     return {
       ...use,
       ...(own.length > 0 && { defaults: own }),
@@ -213,19 +227,24 @@ function inspectFile(file: ScriptFile, range: Range, work: Work) {
     const defaults: Default[] = [];
     for (const { name, type: written, default: asked } of args) {
       const all = [...uses.get(name.text)!];
-      const distinct = [...new Map(all.map((x) => [x.ast, x])).values()];
       const candidates = written
         ? [get(programs.get(written.program.text)?.declaration.args, written.field.text)]
-        : distinct;
-      const valid = candidates.filter(
-        (type) => type && all.every((target) => fits(type, target, work)),
+        : all;
+      // A step that requires it, or a default, means that every step gets a value, so an optional one takes it as its own type.
+      const required = !!asked || all.some((type) => !SchemaAST.isOptional(type.ast));
+      const kind = required ? present : (type: Field) => type;
+      const kinds = new Map(
+        candidates.flatMap((type) => (type ? [[kind(type).ast, kind(type)]] : [])),
+      );
+      const valid = [...kinds.values()].filter((type) =>
+        all.every((target) => fits(type, kind(target), work)),
       );
       if (valid.length !== 1 || !valid[0]) return yield* invalid(name.range);
       if (!asked) {
         fields.set(name.text, valid[0]);
         continue;
       }
-      const answer = present(valid[0]);
+      const answer = valid[0];
       const role = asked.actor.text;
       const want = { arg: name.text, operation: asked.field.text, answer };
       const selected = actors.get(role);
@@ -265,16 +284,17 @@ function inspectFile(file: ScriptFile, range: Range, work: Work) {
       work,
     );
     spend(work, traced.length);
-    const heard = new Set(
-      nodes.flatMap((node) => {
+    const named = new Set([
+      ...handed(starts),
+      ...nodes.flatMap((node) => {
         if (!Line.isAnyOf(["edge"])(node)) return [];
         const { from, to, cap } = node;
         return [from, to, cap?.refill, cap?.otherwise].flatMap((end) =>
           end && "actor" in end ? [end.actor.text] : [],
         );
       }),
-    );
-    const found = asking(traced, defaults, heard);
+    ]);
+    const found = asking(traced, defaults, named);
     const needs = new Map<string, Program.Declaration["needs"][number]>();
     const exposed = new Map(actors);
     for (const use of found) {

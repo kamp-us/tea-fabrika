@@ -74,15 +74,7 @@
       "pure": true
     },
     "project-etc": {
-      "imports": [
-        "kalfa-config",
-        "kalfa-fabsh",
-        "kalfa-identity",
-        "kalfa-ledger",
-        "kalfa-os",
-        "kalfa-program",
-        "kalfa-quality"
-      ],
+      "imports": ["kalfa-config", "kalfa-fabsh", "kalfa-os", "kalfa-program", "kalfa-quality"],
       "pure": false
     },
     "kalfa-fabsh": {

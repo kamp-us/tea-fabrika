@@ -2,7 +2,7 @@ import type { Program } from "@kalfa/program";
 import { Result, Schema, SchemaAST } from "effect";
 
 import type { Selected } from "./Check.ts";
-import type { Field } from "./internal/fields.ts";
+import { type Field, typeText } from "./internal/fields.ts";
 import { fault } from "./internal/location.ts";
 import { described, once } from "./internal/programs.ts";
 import { fits } from "./internal/routes.ts";
@@ -102,11 +102,15 @@ export function cannotAnswer(
   if (offers.length > 1)
     return `@${by} answers ${operation} in more than one version, so --${arg} cannot choose one.`;
   if (!takesNothing(offer.input))
-    return `${operation} of @${by} needs an input, and --${arg} asks with none.`;
+    return `${operation} of @${by} needs an input, so --${arg} cannot ask for it.`;
   if (Object.keys(offer.events).length > 0)
-    return `${operation} of @${by} also sends events, and --${arg} takes one answer.`;
-  if (!fits(offer.answer, answer, work))
-    return `The answer of @${by} to ${operation} does not fit --${arg}.`;
+    return `${operation} of @${by} also sends events, so --${arg} cannot ask for it.`;
+  if (fits(offer.answer, answer, work)) return undefined;
+  const [has, needs] = [typeText(offer.answer), typeText(answer)];
+  // One word for both would not say what differs.
+  return has && needs && has !== needs
+    ? `@${by} answers ${operation} with ${has}, and --${arg} needs ${needs}.`
+    : `The answer of @${by} to ${operation} does not fit --${arg}.`;
 }
 
 export const outstanding = { _tag: "outstanding" } as const;
