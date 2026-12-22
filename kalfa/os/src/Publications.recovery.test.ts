@@ -148,7 +148,7 @@ it.effect.prop(
       const { commits } = chain;
       const count = commits.length;
       const heads = ["another", "tree", "message", "merge", "child", "gone"] as const;
-      const nothing = [write("made", "x")];
+      const nothing = write("made", "x");
       for (let step = 0; step < count; step++)
         for (const kind of heads)
           for (const lost of [true, false]) {
@@ -162,12 +162,12 @@ it.effect.prop(
               if (kind === "another") found = yield* w.foreign([w.root], nothing, "another");
               if (kind === "tree") found = yield* w.foreign([parent], nothing, want.message);
               if (kind === "message")
-                found = yield* w.foreign([parent], want.edits, want.message + "\n");
+                found = yield* w.foreign([parent], want.edit, want.message + "\n");
               if (kind === "merge")
-                found = yield* w.foreign([parent, w.other], want.edits, want.message);
+                found = yield* w.foreign([parent, w.other], want.edit, want.message);
               if (kind === "child")
                 found = yield* w.foreign(
-                  [yield* w.foreign([parent], want.edits, want.message)],
+                  [yield* w.foreign([parent], want.edit, want.message)],
                   nothing,
                   "on top",
                 );
@@ -379,7 +379,7 @@ it.effect.prop(
           let found: CommitId | undefined;
           const top = Effect.gen(function* () {
             head = (yield* w.headOf(at.branch))!;
-            found = yield* w.foreign([head], [write("made", "theirs")], "theirs");
+            found = yield* w.foreign([head], write("made", "theirs"), "theirs");
             yield* w.point(at.branch, found);
           });
           if (kind === "on top")
@@ -463,10 +463,10 @@ it.effect.prop(
           yield* w.publish(w.bindingOf(at, w.request()), w.propose(commits));
           const head = (yield* w.headOf(at.branch))!;
           const found =
-            kind === "gone" ? undefined : yield* w.foreign([head], [write("made", "x")], "theirs");
+            kind === "gone" ? undefined : yield* w.foreign([head], write("made", "x"), "theirs");
           yield* w.point(at.branch, found);
           w.meet({});
-          const more = rest.length ? [{ message: "more", edits: [remove("plain")] }] : [];
+          const more = rest.length ? [{ message: "more", edit: remove("plain") }] : [];
           expect(yield* w.publish(w.bindingOf(at, w.request()), w.propose(more, head))).toEqual({
             _tag: "moved",
             expected: head,

@@ -140,6 +140,8 @@ const scene = Effect.gen(function* () {
     met: Effect.repeat(Effect.sleep("5 millis"), { until: () => refusals > 0 }),
     open: (...args: Parameters<typeof installation.open>) =>
       installation.open(...args).pipe(Effect.provideContext(host.context)),
+    text: (at: CommitId, path: string) =>
+      Effect.map(git.readText(at, Path.make(path)), Option.getOrUndefined),
     /** Moves a branch with plain Git, as another person would. */
     foreign: Effect.fnUntraced(function* (branch: string, from: CommitId, text: string) {
       const tree = yield* git.editTree(
@@ -264,11 +266,11 @@ it.effect.prop(
 
           const bad =
             wrong === "empty"
-              ? write(proposed.at(-1)!.edits[0]!.path, `first ${first.length - 1}`)
+              ? write(Object.keys(proposed.at(-1)!.edit)[0]!, `first ${first.length - 1}`)
               : write("seed/below", "text");
           yield* send("d2", {
             _tag: "push",
-            data: { ...askerOf(2), parent: head, commits: [{ message: "bad", edits: [bad] }] },
+            data: { ...askerOf(2), parent: head, commits: [{ message: "bad", edit: bad }] },
           });
           wanted.push(stamped(b, "refused", { ...askerOf(2), request: "d2", why: wrong, head }));
           expect(yield* app.events(target, 2)).toEqual(wanted);
@@ -305,7 +307,7 @@ it.effect.prop(
               ...askerOf(4),
               parent: last,
               commits: pushed
-                .map((commit) => ({ ...commit, edits: [write("late", "late")] }))
+                .map((commit) => ({ ...commit, edit: write("late", "late") }))
                 .slice(0, 1),
             },
           });
@@ -562,7 +564,41 @@ it.effect.prop(
   depth,
 );
 
-for (const at of ["message", "data", "commit", "edit"] as const)
+it.effect.prop(
+  "A4 every path of an edit reaches Git as a path, a special object key too, and `absent` removes its file",
+  { job: Arbitrary.schema(word) },
+  ({ job }) =>
+    Effect.gen(function* () {
+      const f = yield* scene;
+      const app = yield* f.open("caller");
+      for (const [n, path] of ["__proto__", "constructor", "toString", "absent"].entries()) {
+        const branch = `fabrikalfa/${job}-${n}`;
+        const { to, target } = yield* app.start("one" + n, branch);
+        const commits = [
+          { message: "both", edit: { ...write(path, "absent"), seed: "absent" } },
+          { message: "gone", edit: { [path]: "absent" } },
+          { message: "back", edit: write(path, "last") },
+        ];
+        const data = { job, turn: "turn", base: f.root, title: "title", description: "", commits };
+        const answer = yield* app.submit(to, "d" + n, { _tag: "propose", data });
+        expect(answer._tag).toBe("accepted");
+        const [only] = yield* app.events(target, 1);
+        expect(only!.event, path).toMatchObject({ name: "pushed" });
+        const made = yield* f.historyOf(branch, f.root);
+        const held = yield* Effect.forEach(made, ({ id }) => f.text(id, path));
+        expect(held).toEqual(["absent", undefined, "last"]);
+        for (const { id } of made) expect(yield* f.text(id, "seed")).toBeUndefined();
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+      TestClock.withLive,
+    ),
+  depth,
+);
+
+// Every key of `edit` is a path, and a `needs` value is always refused `mode`, so neither has a place for an unknown key.
+for (const at of ["message", "data", "commit"] as const)
   it.effect.prop(
     `A4 a request with a key the program does not know is published once under its asker, and the next job after it (${at})`,
     {
@@ -587,9 +623,8 @@ for (const at of ["message", "data", "commit", "edit"] as const)
           data: object,
           drawn: typeof first,
         ) {
-          const commits = commitsOf("of " + n, drawn).map(({ message, edits }) => ({
-            message,
-            edits: edits.map((edit) => ({ ...edit, ...extra("edit") })),
+          const commits = commitsOf("of " + n, drawn).map((commit) => ({
+            ...commit,
             ...extra("commit"),
           }));
           const asker = { job: job + n, turn: "turn" + n };

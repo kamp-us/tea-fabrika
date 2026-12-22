@@ -384,14 +384,17 @@ export const prepare = Effect.fnUntraced(function* (
   return { open, select, ...people };
 });
 
-export const write = (path: string, text: string) =>
-  ({ _tag: "write", path, base64: Base64.encode(new TextEncoder().encode(text)) }) as const;
+export const write = (path: string, text: string) => ({
+  [path]: Base64.encode(new TextEncoder().encode(text)),
+});
 
 /** The drawn paths as commits that each surely change something. */
 export const commitsOf = (name: string, drawn: readonly (readonly string[])[]) =>
   drawn.map((paths, k) => ({
     message: `${name} commit ${k}`,
-    edits: [...new Set(paths)].map((path) => write("new/" + path, `${name} ${k}`)),
+    edit: Object.fromEntries(
+      paths.flatMap((path) => Object.entries(write("new/" + path, `${name} ${k}`))),
+    ),
   }));
 
 /** A3's one request: three commits, then the open. The messages have a body and a last line end, as Git's own tools write them. */
