@@ -17,3 +17,23 @@ Join `Settings.all` into your app's settings group; the group checks each value 
 | `Most`, `Lasts` | The Schemas of the values.                                                                                      |
 
 Outside a settings group, build `Values` by hand: `{ most: Settings.Most.make(500) }`.
+
+## `RefRuleSettings`
+
+`RefRuleSettings` is another module of the root. It holds one setting that a project writes its [ref rules](values.md#refrule)
+in. It is not in `Settings.all`, since only an app that puts rules on a host needs it.
+
+```toml
+[codehost.rules.main]
+qualified = [12]
+needs = []
+```
+
+| Export   | Is                                                                                                                                            |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rules`  | `codehost.rules`: a table for each target branch, at least one. It has no default, and only the project's own file may set it.                |
+| `Branch` | The Schema of one table: `qualified`, the account ids whose review a change to CI needs, and `needs`, a list of `Need`. Both are required.    |
+| `toRule` | `(branch, { checks, ci }) => RefRule`: these checks, one review of every `ci` path by a person of `qualified`, then the branch's own `needs`. |
+
+The file never names the checks or the CI paths. The app passes them from the settings that own them, so no list is
+written twice.

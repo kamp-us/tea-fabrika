@@ -57,7 +57,7 @@ export const main = Ref.BranchName.make("main");
 const job = Build.JobName.make;
 export const [lint, tests] = [job("lint"), job("tests")];
 /** The jobs that count. `review` runs too and does not count: it is also the name of an agent's own check. */
-export const required = [lint, tests] as const;
+const required = [lint, tests] as const;
 const review = job("review");
 /** What a build may be asked to run, and whether it covers what counts. */
 export const LISTS = {
@@ -67,7 +67,7 @@ export const LISTS = {
   other: [review],
 } as const;
 
-export const gitSettings = Schema.decodeUnknownSync(GitSettings.Settings)({
+const gitSettings = Schema.decodeUnknownSync(GitSettings.Settings)({
   limits: {
     commits: 100_000,
     refs: 100_000,
@@ -87,7 +87,7 @@ const seeder = new Commit.Signature({
   email: "seed@local.invalid",
   at: { seconds: 1_700_000_000, offset: "+0000" },
 });
-export const account = new HostAccount.HostAccount({
+const account = new HostAccount.HostAccount({
   id: HostAccount.AccountId.make(7),
   name: "bot",
 });
@@ -121,7 +121,7 @@ export interface Told {
 
 const verdictOf = (name: string, state: Ending) => (state === name + " red" ? "failed" : "passed");
 /** What each check of a commit must say after these rows: by the newest build, by its first row, that was asked for every job that counts. */
-export const modelOf = (told: ReadonlyArray<Told>, commit: number): Record<string, string> => {
+const modelOf = (told: ReadonlyArray<Told>, commit: number): Record<string, string> => {
   const builds = [...new Set(told.map(({ build }) => build))];
   const covering = builds.filter((build) => {
     const row = told.find((each) => each.build === build)!;
@@ -163,7 +163,9 @@ export const histories = Arbitrary.array(
           : [{ build, commit, list, state, at: 2 * (build + late) + 1 }]),
       ],
     );
-    const told = timed.toSorted((a, b) => a.at - b.at).map(({ at: _, ...row }): Told => row);
+    const told = timed
+      .toSorted((a, b) => a.at - b.at)
+      .map(({ build, commit, list, state }): Told => ({ build, commit, list, state }));
     const pieces: Told[][] = [];
     for (const { size } of drawn) if (told.length > 0) pieces.push(told.splice(0, size));
     if (told.length > 0) pieces.push(told);
@@ -443,7 +445,7 @@ export const world = Effect.gen(function* () {
     head: headOf(main),
     all,
     /** What every commit's checks must be now. */
-    expected: () => commits.map((_, commit) => modelOf(told, commit)),
+    expected: () => commits.map((_id, commit) => modelOf(told, commit)),
     /** What happened since the last ask. */
     take: () => {
       const taken = { calls, landed, logs };
@@ -456,5 +458,3 @@ export const world = Effect.gen(function* () {
     damage: () => buildFile.exec("UPDATE changes SET evidence='{}' WHERE position=1"),
   };
 }).pipe(Effect.provide(digest));
-
-export type World = Effect.Success<typeof world>;

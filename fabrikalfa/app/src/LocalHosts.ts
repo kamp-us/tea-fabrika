@@ -1,0 +1,170 @@
+/**
+ * The three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
+ * and the hosts the project itself gets. Each reads the project's own file at its start and stops when the others work by another one.
+ *
+ * After a change to the file, start them again in this order: build host, queue process, project.
+ */
+import { DatabaseSync } from "node:sqlite";
+
+import { BuildHost } from "@kalfa/ci";
+import * as Builds from "@kalfa/ci/local";
+import { CodeHost, HostAccount, RepositoryPath, Settings } from "@kalfa/codehost";
+import * as Changes from "@kalfa/codehost/local";
+import { SettingGroup } from "@kalfa/config";
+import * as Git from "@kalfa/git/process";
+import { Repository } from "@kalfa/git/Repository";
+import type { Settings as GitSettings } from "@kalfa/git/Settings";
+import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
+import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
+import { Context, Effect, Layer, Schema } from "effect";
+
+import { checkHosts, readRows } from "./LocalSettings.ts";
+import { serveQueue } from "./QueueProcess.ts";
+
+/** Where one project's local hosts are. The three processes get the same one. */
+export const Place = Schema.Struct({
+  /** The folder that holds `.kalfa/kalfa.toml`. No agent's work may change that file. */
+  settings: Schema.NonEmptyString,
+  /** The bare Git repository, as an absolute path. */
+  git: Schema.NonEmptyString,
+  /** The SQLite file of the build host. */
+  builds: Schema.NonEmptyString,
+  /** The SQLite file of the code host: its changes, reviews, checks, rules and queue. */
+  changes: Schema.NonEmptyString,
+  repository: RepositoryPath.RepositoryPath,
+  /** The account the project and the queue process write as. */
+  account: HostAccount.HostAccount,
+});
+export type Place = typeof Place.Type;
+
+const git: GitSettings = {
+  limits: {
+    commits: 100_000,
+    refs: 100_000,
+    bytes: 1_000_000,
+    files: 100_000,
+    diff: 100_000_000,
+    blob: 10_000_000,
+    time: "1 minute",
+    remote: "10 minutes",
+    kill: "5 seconds",
+    stale: "1 day",
+  },
+  committer: { name: "kalfa", email: "kalfa@localhost" },
+};
+
+const buildSettings = SettingGroup.make(
+  "kalfa",
+  Builds.pollInterval,
+  Builds.logBytes,
+  Builds.logWait,
+);
+const changeSettings = SettingGroup.make("kalfa", ...Settings.all, Changes.pollInterval);
+const duration = Schema.decodeSync(Schema.DurationFromString);
+const from = ({ settings }: Place) => ({ version: "0.0.0", repo: settings });
+
+// Another process has each file open too, so a writer waits for its turn.
+const open = (path: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(path, { timeout: 5_000 })),
+    (db) => Effect.sync(() => db.close()),
+  ).pipe(Effect.map(fromNodeSqlite));
+
+/** The local code host with everything it offers. Only this file sees it whole. */
+const changeHost = Effect.fnUntraced(function* (place: Place, repo: Repository["Service"]) {
+  const settings = yield* changeSettings.pipe(
+    Effect.provide(SettingGroup.layer(changeSettings, from(place))),
+  );
+  const context = yield* Layer.build(
+    Changes.layer({
+      database: yield* open(place.changes),
+      repositories: new Map([[place.repository, repo]]),
+      writer: place.account,
+      settings,
+    }),
+  );
+  return { context, poll: duration(settings.pollInterval) };
+});
+const repositoryAt = (place: Place) =>
+  Effect.map(Layer.build(Git.layer({ path: place.git, settings: git })), Context.get(Repository));
+const buildValues = (place: Place) =>
+  buildSettings.pipe(Effect.provide(SettingGroup.layer(buildSettings, from(place))));
+
+/** Runs the project's jobs for each build it is asked for, until it is stopped. */
+export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: Place) {
+  const { commands } = yield* readRows(place.settings);
+  const { pollInterval, logBytes, logWait } = yield* buildValues(place);
+  return yield* Builds.serve({
+    database: yield* open(place.builds),
+    gitDirectory: place.git,
+    commands,
+    poll: duration(pollInterval),
+    logBytes,
+    logWait: duration(logWait),
+  });
+}, Effect.scoped);
+
+/** Copies finished builds to the code host as checks and merges its queue, until it is stopped. */
+export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {
+  const rows = yield* readRows(place.settings);
+  const history = yield* Builds.history({ database: yield* open(place.builds) });
+  const { context, poll } = yield* changeHost(place, yield* repositoryAt(place));
+  return yield* serveQueue({ repository: place.repository, rows, history, poll }).pipe(
+    Effect.provideContext(context),
+  );
+}, Effect.scoped);
+
+/**
+ * The hosts the project's programs work through, to be given to their installers. It holds no way to write a check, set a rule, add a review
+ * or merge: those stay in here.
+ */
+export const projectHosts = (place: Place) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const rows = yield* readRows(place.settings);
+      const { repository, account } = place;
+      const repo = yield* repositoryAt(place);
+      const { context } = yield* changeHost(place, repo);
+      const builds = yield* open(place.builds);
+      const { commands } = yield* Builds.history({ database: builds });
+      const rules = Context.get(context, Changes.RefRules);
+      yield* checkHosts(rows, { repository, commands, rules });
+      const { pollInterval } = yield* buildValues(place);
+      const running = yield* Layer.build(
+        Builds.layer({
+          database: builds,
+          poll: duration(pollInterval),
+          account: account.name,
+        }).pipe(Layer.provide(Layer.succeed(Repository, repo))),
+      );
+      const host = Context.get(context, CodeHost.CodeHost);
+      const patchSets = Context.get(context, Changes.PatchSets);
+      const writer = <I, S>(service: Context.Service<I, S>) =>
+        Effect.succeed(Context.get(context as Context.Context<I>, service));
+      return Context.make(BuildHost.BuildHost, Context.get(running, BuildHost.BuildHost)).pipe(
+        Context.add(Builds.Builds, Context.get(running, Builds.Builds)),
+        Context.add(
+          BranchHosts,
+          BranchHosts.local(repository, repo, writer(CodeHost.CommitWriter)),
+        ),
+        Context.add(
+          ChangeHosts,
+          ChangeHosts.local(repository, repo, {
+            host,
+            patchSets,
+            opener: writer(CodeHost.OpenWriter),
+          }),
+        ),
+        Context.add(
+          QueueHosts,
+          QueueHosts.local(repository, repo, {
+            host,
+            patchSets,
+            queue: Context.get(context, Changes.Queue),
+            rules,
+            writer: writer(CodeHost.QueueWriter),
+          }),
+        ),
+      );
+    }),
+  );
