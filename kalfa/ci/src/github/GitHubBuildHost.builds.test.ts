@@ -47,20 +47,20 @@ const scene = Effect.fnUntraced(function* (options: StandInOptions, pageSize = 1
       branch: string,
       sha: string,
       event = "push",
-      jobs: ReadonlyArray<StandJob> | undefined = [],
+      jobs: ReadonlyArray<StandJob> | "going" = [],
     ) =>
       standIn.add({
         event,
         workflow: WORKFLOW,
         head_branch: branch,
         head_sha: sha,
-        status: jobs === undefined ? "in_progress" : "completed",
-        conclusion: jobs === undefined ? null : "success",
+        status: jobs === "going" ? "in_progress" : "completed",
+        conclusion: jobs === "going" ? null : "success",
         created: at,
         updated: at,
         started: at,
         attempt: 1,
-        jobs: jobs ?? [],
+        jobs: jobs === "going" ? [] : jobs,
       }),
   };
 });
@@ -238,7 +238,7 @@ it.effect.prop(
         whole: passedJobs(),
         skipped: passedJobs(ASKED[0]),
         missing: passedJobs(undefined, ASKED[0]),
-        going: undefined,
+        going: "going" as const,
       };
       let wanted = "none";
       for (const [index, each] of drawn.runs.entries()) {

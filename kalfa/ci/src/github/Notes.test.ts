@@ -43,7 +43,8 @@ it.effect.prop(
       { minLength: 0, maxLength: 4 },
     ),
     required: pick(["failure", "success"]),
-    trouble: pick(READ_TROUBLES),
+    // A log is plain text, so no log can be garbled.
+    trouble: pick(READ_TROUBLES.filter(({ kind }) => kind !== "garbled")),
     broken: pick(["nothing", "notes", "logs"]),
   },
   (drawn) =>
