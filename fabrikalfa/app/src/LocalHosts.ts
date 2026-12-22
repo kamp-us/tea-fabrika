@@ -6,6 +6,7 @@
  *
  * After a change to the file, start them again in this order: build host, queue process, project.
  */
+import { accessSync, constants } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { BuildHost } from "@kalfa/ci";
@@ -111,6 +112,8 @@ const onlyOne = Effect.fnUntraced(function* (path: string, kind: string, owner: 
         // One that was just killed may take a moment to be gone.
         const db = new DatabaseSync(path, { timeout: 5_000 });
         db.exec("BEGIN EXCLUSIVE");
+        // A lock file that this account may not write stops the process.
+        accessSync(path, constants.W_OK);
         return db;
       },
       catch: (error) =>
