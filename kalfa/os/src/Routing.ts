@@ -313,7 +313,10 @@ export function routing(settings: Settings) {
   };
   const remote = (
     link: Link,
-  ): Required<NonNullable<Fabsh["remote"]>> & { readonly posts: ReturnType<typeof posts> } => {
+  ): NonNullable<Fabsh["remote"]> & {
+    readonly inspect: NonNullable<NonNullable<Fabsh["remote"]>["inspect"]>;
+    readonly posts: ReturnType<typeof posts>;
+  } => {
     const fault = {
       _tag: "refused",
       fault: {

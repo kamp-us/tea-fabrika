@@ -32,6 +32,11 @@ type Paging = "membership" | "change" | "page" | "pages";
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
   readonly remote?: {
+    readonly questions?: (
+      room: string,
+    ) => ReturnType<
+      Effect.Success<ReturnType<typeof import("./Files.ts").installFiles>>["questions"]
+    >;
     readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     prepare: (
@@ -211,6 +216,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
       const inspect = (options.remote ?? admission).inspect;
+      const privateView = options.remote?.questions?.(pin.room);
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
       const { membership, change, page } = posts;
@@ -221,6 +227,15 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ? {
               inspect: (job?: string) =>
                 inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
+        ...(privateView
+          ? {
+              questions: {
+                read: privateView.read.pipe(Effect.provideContext(proof)),
+                answer: (offer: string, action: "cancel" | "share") =>
+                  privateView.answer(offer, action).pipe(Effect.provideContext(proof)),
+              },
             }
           : {}),
         resolve: (target: string) =>

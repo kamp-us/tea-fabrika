@@ -11,6 +11,7 @@ import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { Query, Snapshot } from "./Requests.ts";
 import { canonical, Decision, failure, keyOf, receipt } from "./Send.ts";
+import { operations, Reply as ShareReply } from "./Share.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 export const Binding = Schema.Struct({
@@ -184,6 +185,7 @@ export type RoomOutcome = typeof RoomOutcome.Type;
 export const Operation = Schema.TaggedUnion({
   ...roomOperations,
   inspect: { ...Query.fields, agent },
+  ...operations,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
@@ -212,6 +214,7 @@ export const Operation = Schema.TaggedUnion({
 export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
+  ShareReply,
   RoomOutcome,
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),

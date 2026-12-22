@@ -12,6 +12,7 @@ import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
+import { projectShares } from "./ProjectShares.ts";
 import { access as permissions } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
@@ -27,6 +28,7 @@ import {
   validDecision,
 } from "./RoutingLedger.ts";
 import { commands, type SendFailed, failure, keyOf } from "./Send.ts";
+import { Operation as Share } from "./Share.ts";
 import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
@@ -161,6 +163,7 @@ export const projectHost = Effect.fnUntraced(function* (
   const here = Owner.cases.project.make({ project, root });
   const raw = Context.make(Ledger, ledger);
   const saved = mail(ledger);
+  const shares = projectShares(ledger, computer.place, content, installed?.host);
   const storageFailure = (cause: unknown) => failure("unavailable", cause);
   const check = Effect.fnUntraced(function* (owner: Owner) {
     if (owner.project !== project || owner.root !== root) return yield* failure("denied");
@@ -220,6 +223,7 @@ export const projectHost = Effect.fnUntraced(function* (
       const { sender, issuer } = binding;
       if (op._tag === "submit") return yield* submit(binding, op.request);
       yield* check(origin);
+      if (Schema.is(Share)(op)) return yield* shares.exchange(binding, op);
       if (op._tag === "receive") {
         const calls: Call[] = [];
         const forwarded = yield* saved.pending("forward");
@@ -373,6 +377,18 @@ export const projectHost = Effect.fnUntraced(function* (
       Effect.succeed({ _tag: "failed", reason: error.reason } as const),
     ),
   );
-  return { root, project, register, current, authenticate, submit, exchange, forward };
+  return {
+    bindShares: shares.bindShares,
+    installShares: shares.installShares,
+    watchShares: shares.watch,
+    root,
+    project,
+    register,
+    current,
+    authenticate,
+    submit,
+    exchange,
+    forward,
+  };
 });
 export type ProjectHost = Effect.Success<ReturnType<typeof projectHost>>;
