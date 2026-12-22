@@ -166,8 +166,17 @@ export const lab = Effect.fnUntraced(function* (draw: Parameters<typeof paused>[
   });
   const rows = read(f.runner, "os/turns");
   const amounts = read(f.runner, "os/budgets");
-  const raise = (amount: number, from: EntryId, by = binding(), to = job.id) =>
-    on(turns.raise(by, { job: to, from, amount }));
+  /** `mixed` is what the person was shown: by default all there is now. */
+  const raise = Effect.fnUntraced(function* (
+    amount: number,
+    from: EntryId,
+    by = binding(),
+    to = job.id,
+    mixed?: number,
+  ) {
+    const at = mixed ?? (yield* on(turns.facts(to))).mixed.at;
+    return yield* on(turns.raise(by, { job: to, from, amount, mixed: at }));
+  });
   const shown = (of = job.id) => f.ledger.transaction((tx) => PaidTurns.outside(of, tx));
   return {
     ...f,

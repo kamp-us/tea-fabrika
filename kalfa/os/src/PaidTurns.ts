@@ -415,7 +415,7 @@ function make(scope: Scope, hosts: TurnHosts) {
     );
   });
 
-  /** The job's own person sets a new amount for the exact budget row they were shown. The same amount again
+  /** The job's own person sets a new amount for the exact budget row and costs they were shown. The same amount again
    * says they looked at a cost that cannot be compared. */
   const raise = Effect.fnUntraced(function* (binding: Binding, input: unknown) {
     const to = yield* Effect.fromResult(decode(Raise, input));
@@ -443,7 +443,9 @@ function make(scope: Scope, hosts: TurnHosts) {
         if (waiting(tx, binding, scope, scope.root) === false)
           return yield* Result.fail(refused("ended"));
         const newest = yield* budgetOf(tx, key);
-        if (newest?.row.id !== to.from || to.amount < newest.amount)
+        const { all } = yield* book(tx);
+        const { mixed } = spend(all.values(), key);
+        if (newest?.row.id !== to.from || mixed !== to.mixed || to.amount < newest.amount)
           return yield* Result.fail(refused("changed"));
         yield* put(tx, budgets, binding.request, body);
         return undefined;
@@ -478,7 +480,9 @@ function make(scope: Scope, hosts: TurnHosts) {
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const Raise = Schema.Struct({
   job: Process.Id,
+  /** The budget row, and the newest cost that cannot be compared, as `facts` showed them. */
   from: EntryId,
+  mixed: Schema.Natural,
   amount: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
 export const PaidTurns = { make, outside, facts };

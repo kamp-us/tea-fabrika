@@ -159,8 +159,13 @@ export interface Turn {
   known?: { readonly amount: number; readonly position: number };
   /** The most that was reported in each other currency, and where the first of them stands. */
   other?: { readonly most: Map<string, number>; readonly position: number };
-  /** The newest session total in a currency the turn's cost cannot be told in. */
-  foreign?: { readonly total: typeof Cost.Type; readonly position: number };
+  /** The newest session total in a currency the turn's cost cannot be told in, by the count of its report. */
+  foreign?: {
+    readonly total: typeof Cost.Type;
+    readonly count: number;
+    /** Where this amount was first said. */
+    readonly position: number;
+  };
 }
 /** Settled once nothing more is owed. A turn that never started has no cost to wait for. */
 const settled = ({ end, costs }: Turn) => end === "refused" || (!!end && costs > 0);
@@ -172,9 +177,18 @@ const take = (turn: Turn, report: Report, position: number) => {
   else {
     turn.costs++;
     const { cost, seen } = report;
-    const total = seen?.otherCurrency;
+    const said = seen?.otherCurrency;
     // Each later report says it again. Only a new amount asks a person to look again.
-    if (total && !Equal.equals(total, turn.foreign?.total)) turn.foreign = { total, position };
+    // One that comes after a later one is old news.
+    if (said && report.count > (turn.foreign?.count ?? -1)) {
+      const total = { amount: said.amount, currency: said.currency.toUpperCase() };
+      const again = Equal.equals(total, turn.foreign?.total);
+      turn.foreign = {
+        total,
+        count: report.count,
+        position: again && turn.foreign ? turn.foreign.position : position,
+      };
+    }
     if (!cost || cost.amount < 0) return;
     const unit = cost.currency.toUpperCase();
     if (unit !== currency) {
@@ -266,8 +280,14 @@ export function facts(job: typeof Process.Id.Type, tx: Pick<Transaction, "read" 
       /** The row a raise starts from. There is none before the first paid start. */
       budget: saved ? { row: saved.row.id, amount: saved.amount } : null,
       ...spent,
-      /** A turn told its cost in currencies that cannot be compared, and nobody looked since. */
-      mixed: mixed > (saved?.row.position ?? 0),
+      /** What cannot be compared with the budget: session totals, which nobody adds up, beside the costs in `others`. */
+      mixed: {
+        /** Where the newest of it stands. A raise sends it back, so it never covers what its person was not shown. */
+        at: mixed,
+        /** Nobody looked at it yet, so no paid turn starts. */
+        waits: mixed > (saved?.row.position ?? 0),
+        totals: own.flatMap(({ foreign }) => (foreign ? [foreign.total] : [])),
+      },
       open: own.filter(open).map(({ asked, unknown, end }) => ({
         reference: asked.reference,
         payer: asked.payer,

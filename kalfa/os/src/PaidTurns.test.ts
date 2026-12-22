@@ -258,7 +258,7 @@ it.effect.prop(
         known: 0,
         missing: 0,
         others: [],
-        mixed: false,
+        mixed: { at: 0, waits: false, totals: [] },
         open: [],
       });
       yield* f.run(null);
@@ -282,7 +282,7 @@ it.effect.prop(
         person: f.guest.actsFor,
         budget: { row: (yield* f.amounts)[0]!.id, amount: 20 },
         ...spent,
-        mixed: false,
+        mixed: { at: 0, waits: false, totals: [] },
       };
       const show = f.on(f.turns.facts(f.job.id));
       expect(yield* show).toEqual({
@@ -371,7 +371,7 @@ it.effect.prop(
       yield* f.end(mine);
       yield* f.cost(mine, 20);
       const third = (yield* f.amounts).at(-1)!.id;
-      const raise = { job: own.id, from: third, amount: 40 };
+      const raise = { job: own.id, from: third, amount: 40, mixed: 0 };
       expect(yield* Effect.flip(run(f.turns.raise(f.binding(deep), raise)))).toMatchObject(
         refused("denied"),
       );
@@ -662,6 +662,50 @@ it.effect.prop(
   depth,
 );
 
+// Plants: take any newer budget row as a look; show no totals; let the report that came last win; compare the letters of a currency.
+it.effect.prop(
+  "B8 a raise covers only the costs its person was shown, whichever report came last",
+  { ...draws, note: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const mine = yield* f.run(20);
+      const facts = f.on(f.turns.facts(f.job.id));
+      const euro = (total: number, count: number, currency = "EUR") =>
+        f.cost(mine, 20, count, "USD", { otherCurrency: { amount: total, currency } });
+      const next = yield* f.ask();
+      expect(yield* f.admit(next)).toMatchObject(wait("spent"));
+      const shown = yield* facts;
+      expect(shown.mixed).toEqual({ at: 0, waits: false, totals: [] });
+      // It comes while the person reads the question.
+      yield* draw.note ? euro(500, 2) : f.cost(mine, 500, 2, "EUR");
+      const late = f.raise(40, shown.budget!.row, f.binding(), f.job.id, shown.mixed.at);
+      expect(yield* Effect.flip(late)).toMatchObject(refused("changed"));
+      expect(yield* f.admit(next)).toMatchObject(wait("currency"));
+      const now = yield* facts;
+      const total = (amount: number) => ({ amount, currency: "EUR" });
+      expect(now).toMatchObject({
+        others: draw.note ? [] : [total(500)],
+        mixed: { waits: true, totals: draw.note ? [total(500)] : [] },
+      });
+      yield* f.raise(40, now.budget!.row, f.binding(), f.job.id, now.mixed.at);
+      const status = f.on(f.turns.status(next.reference));
+      expect(yield* status).toEqual({ _tag: "ready" });
+      expect((yield* facts).mixed.waits).toBe(false);
+      if (draw.note) {
+        // An old report overtaken by a newer one, and the same amount in other letters, are no news.
+        yield* euro(7, 1);
+        expect(yield* status).toEqual({ _tag: "ready" });
+        yield* euro(500, 3, "eur");
+        expect(yield* status).toEqual({ _tag: "ready" });
+        expect((yield* facts).mixed.totals).toEqual([total(500)]);
+        yield* euro(8, 4);
+        expect(yield* status).toMatchObject(wait("currency"));
+      }
+    }),
+  depth,
+);
+
 it.effect.prop(
   "B9 a stop question shows each unsettled turn of the job once, also of a step that ended",
   draws,
@@ -721,8 +765,8 @@ it.effect.prop(
           count: 0,
           cost: { amount: 1, currency: "x".repeat(33) },
         }),
-        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: 1, ...extra })),
-        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: -1 })),
+        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: 1, mixed: 0, ...extra })),
+        f.on(f.turns.raise(from, { job: f.job.id, from: "x", amount: -1, mixed: 0 })),
       ];
       for (const run of nothing) expect(yield* Effect.flip(run)).toMatchObject(refused("invalid"));
       for (const away of [

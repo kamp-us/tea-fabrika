@@ -51,6 +51,7 @@ const classes = [
   "raised",
   "raised to what is spent",
   "a raise from an old row",
+  "a raise that missed a newer cost",
   "the work moved",
 ];
 
@@ -65,7 +66,12 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
   let paused = false;
   let clock = 0;
   const mixed = new Map<Turn, number>();
-  const noted = new Map<Turn, { euros: number; at: number }>();
+  const noted = new Map<Turn, { euros: number; at: number; count: number }>();
+  const at = (o: Turn) => Math.max(mixed.get(o) ?? 0, noted.get(o)?.at ?? 0);
+  const incomparable = (job: number) =>
+    Math.max(0, ...all.filter((o) => o.job === job).map((o) => at(o)));
+  /** What each person was shown some moves ago. */
+  const shown = new Map<number, { mixed: number; model: number }>();
   const unsettled = (t: Turn) =>
     t.yes && t.end !== "refused" && !(t.end !== undefined && t.reports.size > 0);
   const spent = (job: number) =>
@@ -83,8 +89,7 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
     );
     if (open.length)
       return open.some((o) => o.unknown && o.end === undefined) ? "wait: unknown" : "wait: running";
-    const at = (o: Turn) => Math.max(mixed.get(o) ?? 0, noted.get(o)?.at ?? 0);
-    if (all.some((o) => o.job === t.job && at(o) > job.looked)) return "wait: currency";
+    if (incomparable(t.job) > job.looked) return "wait: currency";
     return spent(t.job) >= job.budget ? "wait: spent" : "yes";
   };
   /** The reply is lost, or the project dies before it saves. The caller asks again. */
@@ -212,8 +217,9 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
         euro ? "EUR" : "USD",
         euros === undefined ? undefined : { otherCurrency: { amount: euros, currency: "EUR" } },
       );
-      if (euros && noted.get(paid)?.euros !== euros) {
-        noted.set(paid, { euros, at: clock });
+      const note = noted.get(paid);
+      if (euros && (!note || count > note.count)) {
+        noted.set(paid, { euros, count, at: note?.euros === euros ? note.at : clock });
         reach("a total in another currency");
       }
       if (paid.end === undefined) reach("a cost before its ending");
@@ -245,6 +251,17 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
         const failed = yield* Effect.flip(f.raise(900, mine[0]!.id, by, key));
         expect(failed.reason).toBe("changed");
         reach("a raise from an old row");
+        continue;
+      }
+      const before = shown.get(t.job);
+      shown.set(t.job, {
+        mixed: (yield* f.on(f.turns.facts(key))).mixed.at,
+        model: incomparable(t.job),
+      });
+      if (before && before.model !== incomparable(t.job)) {
+        const failed = yield* Effect.flip(f.raise(900, mine.at(-1)!.id, by, key, before.mixed));
+        expect(failed.reason).toBe("changed");
+        reach("a raise that missed a newer cost");
         continue;
       }
       // Now and then to the very cent that is spent, which still covers nothing more.
@@ -283,6 +300,11 @@ const play = Effect.fnUntraced(function* (f: Lab, moves: readonly (readonly numb
       counted: Result.map(book(tx), ({ all }) => spend(all.values(), EntryId.make(job.id))),
     }));
     expect(Math.round(Result.getOrThrow(counted).known * 100)).toBe(spent(index));
+    const { mixed: held } = yield* f.on(f.turns.facts(job.id));
+    expect(held.waits).toBe(incomparable(index) > jobs[index]!.looked);
+    expect(held.totals.map(({ amount }) => amount)).toEqual(
+      all.flatMap((t) => (t.job === index && noted.has(t) ? [noted.get(t)!.euros] : [])),
+    );
     expect(
       (yield* f.shown(job.id)).map((turn) => [turn.id, "amount" in turn ? turn.amount : undefined]),
     ).toEqual(
