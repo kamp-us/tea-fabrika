@@ -188,8 +188,6 @@ export const world = Effect.fnUntraced(function* (
   const computer = { project: f.project, place: f.computer };
   const root = id();
   let store = f.ledger;
-  /** A step no message can reach now. It has not ended. */
-  let away: string | undefined;
   interface Pause {
     readonly match: (stream: string, type: string) => boolean;
     readonly reached: Deferred.Deferred<void>;
@@ -238,11 +236,7 @@ export const world = Effect.fnUntraced(function* (
   const raw = Context.make(Ledger, source);
   const connect = Effect.fnUntraced(function* (rooms: ReturnType<typeof roomHost>, chain: Chain) {
     const { runner } = yield* stamped(raw, chain);
-    const reachable: typeof rooms = {
-      ...rooms,
-      executable: (from) => (from.id === away ? undefined : rooms.executable(from)),
-    };
-    const p = commands(runner, computer, chain, rooms.programs, root, raw, reachable);
+    const p = commands(runner, computer, chain, rooms.programs, root, raw, rooms);
     const { sendDoor } = yield* f.bind(chain, source);
     return { p, runner, sendDoor };
   });
@@ -392,11 +386,14 @@ export const world = Effect.fnUntraced(function* (
   });
   let serial = 0;
   /** Put one message in the room's inbox as a host does, past every check of a prompt. */
-  const post = Effect.fnUntraced(function* (message: Schema.Json) {
+  const post = Effect.fnUntraced(function* (
+    message: Schema.Json,
+    local: string = "raw" + serial++,
+  ) {
     const to = yield* flow;
     const senders = people.noor;
     const readers = readersOf(senders);
-    const send = { issuer: root, local: delivery("raw" + serial++) };
+    const send = { issuer: root, local: delivery(local) };
     const request = {
       send,
       project: f.project,
@@ -421,19 +418,61 @@ export const world = Effect.fnUntraced(function* (
     yield* ended(step);
     return position;
   });
+  /** Save what the host of a step saves when its life breaks off, and when the next one is up. In between it holds its name. */
+  const fact = Effect.fnUntraced(function* (
+    step: { readonly name: typeof Process.Name.Type },
+    make: (pid: string) => Schema.JsonObject,
+  ) {
+    const stream = ProcessLedger.streamOf(step.name);
+    const last = (yield* read(store, stream)).findLast(({ type }) => type === "started")!;
+    const { runner } = yield* stamped(Context.make(Ledger, store), people.noor);
+    const started = Schema.decodeUnknownSync(Schema.JsonObject)(last.body);
+    const body = { ...make(String(started.pid)) };
+    const type = String(body._tag);
+    yield* runner.append(stream, EntryId.make("fact" + serial++), {
+      type,
+      body: type === "started" ? { ...started, ...body } : body,
+    });
+  });
+  const away = (step: { readonly name: typeof Process.Name.Type }) =>
+    fact(step, (pid) => ({
+      _tag: "exited",
+      pid,
+      reason: { _tag: "defect", class: "Error" },
+      down: true,
+    }));
+  const back = (step: { readonly name: typeof Process.Name.Type }) =>
+    Effect.suspend(() => fact(step, () => ({ _tag: "started", pid: id() })));
+  /** No life of the step follows the last one. It was never told to stop. */
+  const over = (step: { readonly name: typeof Process.Name.Type }) =>
+    fact(step, (pid) => ({ _tag: "ended", pid }));
   /** What the host's watcher will ask: the room's own answer, without a turn. */
   const peek = Effect.fnUntraced(function* () {
     const to = yield* flow;
     const { project } = f;
     const executable = (from: ProcessLedger.Starting) => rooms.executable(from);
-    const { blocked, event, review, streams } = yield* oldest(
-      { ledger: store, project, executable },
-      to,
-    );
+    const {
+      blocked,
+      id: news,
+      streams,
+    } = yield* oldest({ ledger: store, project, executable }, to);
     const heads = yield* store.transaction(
       (tx) => new Map(streams.map((stream) => [stream, tx.head(stream).revision])),
     );
-    return { said: event || review ? "work" : blocked ? "blocked" : "nothing", blocked, heads };
+    return { said: news ? "work" : blocked ? "blocked" : "nothing", news, blocked, heads };
+  });
+  /** The host's watcher by hand: a message only when there is work, and one message for one id however often it is asked. */
+  const watched = Effect.fnUntraced(function* () {
+    for (let round = 0; round < 40; round++) {
+      const { said, news } = yield* peek();
+      if (!news) return said;
+      const told = (yield* read(store, "os/sends")).some(
+        ({ id: key }) => key === keyOf({ issuer: root, local: news }),
+      );
+      if (told) return yield* Effect.die(new Error("the same news again: " + news));
+      yield* ended((yield* post({ _tag: "look" }, news)).step);
+    }
+    return yield* Effect.die(new Error("the room is never done"));
   });
   /** Wait until the room is done with one message. */
   const ended = Effect.fnUntraced(function* (step: Program.DeliveryId) {
@@ -545,9 +584,10 @@ export const world = Effect.fnUntraced(function* (
     post,
     look,
     peek,
-    away: (step?: string) => {
-      away = step;
-    },
+    away,
+    back,
+    over,
+    watched,
     ended,
     told,
     sends,
