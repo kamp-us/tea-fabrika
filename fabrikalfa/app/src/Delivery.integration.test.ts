@@ -366,21 +366,22 @@ it.effect.prop(
   depth,
 );
 
-// Plant: leave the app's own settings off the list.
+// Plants: leave the app's own settings off the list, or the project's file.
 it.effect.prop(
-  "R2 a change to the app's own settings waits until the host's rule asks a listed person for it, and that person says yes",
-  { first: flag },
-  ({ first }) =>
+  "R2 a change to the app's own settings or to the project's file waits until the host's rule asks a listed person for it, and that person says yes",
+  { first: flag, project: flag },
+  ({ first, project }) =>
     live(
       Effect.gen(function* () {
         const f = yield* scene();
-        const { change, c1 } = yield* f.change({ [settings]: "relationships = []\n" });
+        const path = project ? ".kalfa/kalfa.toml" : settings;
+        const { change, c1 } = yield* f.change({ [path]: "relationships = []\n" });
         yield* f.approve(change, c1, robot);
         const app = yield* f.open("caller");
         const { to, target } = yield* app.start("deliver as merger");
         yield* ask(app, to, "d1", c1);
-        yield* app.shows(target, waiting({ _tag: "rule", paths: [settings] }));
-        const paths = [".github/**", "fabrikalfa/app/.fabrikalfa/**"] as const;
+        yield* app.shows(target, waiting({ _tag: "rule", paths: [path] }));
+        const paths = [".github/**", ".kalfa/kalfa.toml", "fabrikalfa/app/.fabrikalfa/**"] as const;
         if (first) yield* f.setRule(...paths);
         if (first) yield* app.shows(target, waiting({ _tag: "review", paths, person: true }));
         yield* looked(app);
