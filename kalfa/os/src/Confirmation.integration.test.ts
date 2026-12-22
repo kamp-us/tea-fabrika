@@ -2,13 +2,15 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Door } from "@kalfa/kernel";
 import { Process, Program } from "@kalfa/program";
-import { Effect, Option, Schema } from "effect";
+import { Deferred, Effect, FileSystem, Option, Schema } from "effect";
 
+import { acquire } from "./Computer.ts";
 import { job, line } from "./Confirmation.test-support.ts";
 import { signals } from "./Control.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { Computer, open } from "./node.ts";
+import { facts } from "./RoomFlow.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 
@@ -94,6 +96,159 @@ it.effect.prop(
         yield* r.result(history[0]!.send).pipe(Effect.provideService(SendDoor, sendDoor)),
       ).toEqual(history[0]?.outcome);
       expect(yield* r.control(line(yes), "prompt", yes)).toEqual({ ...answer, _tag: "ended" });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "F13 SQLite resumes each parent and child cleanup cut with the original private send results",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* fileOf;
+      const room = "public";
+      const name = Process.Name.make("owner" + draw.id);
+      const step = Process.Name.make("child" + draw.word);
+      const busy = yield* Deferred.make<void>();
+      const child = Program.make("step").pipe(Program.inputs(Schema.String, () => Effect.void));
+      const program = Program.make("worker").pipe(
+        Program.inputs(Schema.String, function* (input) {
+          if (input === "launch")
+            started(yield* Process.startChild({ name: step, program: child, room }));
+          if (input === "block") {
+            yield* Deferred.succeed(busy, undefined);
+            yield* Effect.never;
+          }
+        }),
+      );
+      const options = {
+        file,
+        programs: [program, child],
+        senders: [f.guest],
+        computer: Computer.cases.project.make({ project: f.project, place: f.computer }),
+      } as const;
+      yield* Effect.scoped(open(options));
+      yield* seed(file, f.ledger);
+      const { door, sendDoor } = yield* f.bind(options.senders);
+      const host = (yield* f.bind([f.host])).sendDoor;
+      const { yes, answer, accepted } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const r = yield* open(options);
+          const { id } = started(
+            yield* r
+              .start({ name, room, id: delivery("start") }, { name, program, role: "flow" })
+              .pipe(Effect.provideService(Door, door)),
+          );
+          const to = { name, id, room, computer: f.computer };
+          const accepted = [];
+          for (const input of ["launch", "block", "waiting"]) {
+            const receipt = yield* r
+              .submit(to, delivery(input), input)
+              .pipe(Effect.provideService(SendDoor, sendDoor));
+            expect(receipt._tag).toBe("accepted");
+            accepted.push(receipt);
+            if (input === "block") yield* Deferred.await(busy);
+          }
+          const yes = job(to, "kill", "end");
+          const answer = yield* r.control(line(yes), "exec", yes);
+          expect(answer._tag).toBe("ending");
+          const complete = yield* Effect.repeat(
+            Effect.andThen(Effect.yieldNow, r.control(line(yes), "exec", yes)),
+            { until: (a) => a._tag === "ended", times: 2000 },
+          );
+          expect(complete).toEqual({ ...answer, _tag: "ended" });
+          return { yes, answer, accepted };
+        }),
+      );
+      const saved = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const db = yield* disk(file);
+          const committed = (yield* read(db, "os/controls")).at(-1)!;
+          const rows = yield* facts(db);
+          const cleanup = rows.filter((row) => row.position > committed.position);
+          expect(cleanup.filter((row) => row.type === "released").map((row) => row.stream)).toEqual(
+            ["processes/" + step, "processes/" + name],
+          );
+          expect(cleanup.filter((row) => row.type === "exited")).toHaveLength(2);
+          return {
+            committed,
+            starts: rows.filter((row) => row.type === "started"),
+            cleanup,
+            signals: yield* read(db, signals),
+            ending: yield* read(db, "os/endings"),
+          };
+        }),
+      );
+      expect(saved.starts).toHaveLength(2);
+      expect(saved.signals).toHaveLength(1);
+      expect(saved.ending).toHaveLength(1);
+      for (const cut of [saved.committed, ...saved.cleanup]) {
+        // Each cleanup append follows the committed control transaction. Keep its exact SQLite prefix.
+        const copy = yield* fileOf;
+        yield* fs.copyFile(file, copy);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* acquire(copy);
+            db.prepare("DELETE FROM ledger_entries WHERE position > ?").run(cut.position);
+          }),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const other = yield* open({ ...options, file: copy, senders: [f.host] });
+            expect(yield* other.find(room).pipe(Effect.provideService(SendDoor, host))).toEqual([]);
+            for (const target of [name, step])
+              expect(yield* other.whereis(target)).toEqual(Option.none());
+          }),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* disk(copy);
+            const rows = yield* facts(db);
+            expect(rows.filter((row) => row.type === "released").map((row) => row.stream)).toEqual([
+              "processes/" + step,
+              "processes/" + name,
+            ]);
+            expect(rows.filter((row) => row.type === "exited")).toHaveLength(2);
+            expect(rows.filter((row) => row.type === "started")).toEqual(saved.starts);
+            for (const start of saved.starts) {
+              const { pid } = Schema.decodeUnknownSync(Schema.Struct({ pid: Process.Pid }))(
+                start.body,
+              );
+              expect(
+                rows.filter((row) => row.stream === start.stream && row.type === "exited"),
+              ).toMatchObject([{ body: { pid } }]);
+            }
+            for (const fact of saved.cleanup.filter((row) => row.position <= cut.position))
+              expect(rows).toContainEqual(fact);
+            expect(yield* read(db, signals)).toEqual(saved.signals);
+            expect(yield* read(db, "os/endings")).toEqual(saved.ending);
+          }),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const original = yield* open({ ...options, file: copy });
+            const history = yield* original
+              .find(room)
+              .pipe(Effect.provideService(SendDoor, sendDoor));
+            expect(history.map((row) => row.decision)).toEqual(accepted);
+            expect(history.map((row) => row.outcome?._tag)).toEqual([
+              "answered",
+              "interrupted",
+              "untouched",
+            ]);
+            for (const row of history)
+              expect(
+                yield* original.result(row.send).pipe(Effect.provideService(SendDoor, sendDoor)),
+              ).toEqual(row.outcome);
+            expect(yield* original.control(line(yes), "exec", yes)).toEqual({
+              ...answer,
+              _tag: "ended",
+            });
+          }),
+        );
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );

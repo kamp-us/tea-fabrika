@@ -1,14 +1,21 @@
+import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { BadEntry, EntryId } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Option, Result } from "effect";
+import { Effect, Fiber, Option, Result } from "effect";
+import { Command } from "effect/cli";
+import { TestConsole } from "effect/testing";
 
 import { actions, job, line, released } from "./Confirmation.test-support.ts";
 import { decisions as receipts, denied, signals } from "./Control.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
+import { memoryContent } from "./PostContent.ts";
+import { projectPosts } from "./Posts.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
+import { screen, type, key, enter } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 it.effect.prop(
@@ -17,11 +24,12 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const f = yield* setup(draw);
-      const { prompt, exec } = yield* f.memory();
+      const { prompt, exec, p: installed, run } = yield* f.memory();
       const p = yield* prompt(f.path, { control: () => Effect.succeed({ _tag: "local" }) });
       let index = 0;
       for (const action of actions) {
-        for (const first of [true, false]) {
+        for (const route of ["prompt", "exec", "command"]) {
+          const first = route === "prompt";
           const alias = "job" + ++index;
           const source = action + " @" + alias;
           const yes = source + " --yes";
@@ -34,10 +42,30 @@ it.effect.prop(
           yield* decisions(f.ledger, index);
           for (const bad of [yes + " --yes", yes + "\nexit"])
             expect((yield* offer(bad))._tag).toBe("refused");
-          expect(yield* offer(source)).toMatchObject({
+          const before = (yield* TestConsole.logLines).length;
+          const reply =
+            route !== "command"
+              ? yield* offer(source)
+              : yield* Effect.flip(
+                  run(
+                    Command.runWith(installed.fabsh(f.options).command, {
+                      version: "0.0.0",
+                      renderErrors: false,
+                    })(["fabsh", "exec", "--room", f.path, source]),
+                  ).pipe(Effect.provide(NodeServices.layer)),
+                );
+          expect(reply).toMatchObject({
             _tag: "confirmationRequired",
             question: { line: yes, id: expect.any(String), details: expect.any(Array) },
           });
+          if (route === "command" && reply._tag === "confirmationRequired" && reply.question) {
+            expect(reply.question.details.length).toBeGreaterThan(0);
+            expect(
+              (yield* TestConsole.logLines)
+                .slice(before)
+                .flatMap((text) => String(text).split("\n")),
+            ).toEqual([...reply.question.details, yes]);
+          }
           expect(yield* read(f.ledger, signals)).toHaveLength(index - 1);
           const confirmation = yield* (first ? exec : p.line)(yes);
           expect(confirmation._tag).toBe("ending");
@@ -248,6 +276,60 @@ it.effect.prop(
         })),
       );
       expect((yield* Effect.flip(bad.submit(line(stop), "exec", stop))).reason).toBe("unavailable");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F3 editing a filled answer cannot end a replacement after another prompt confirms",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const { prompt, rooms, runner, run } = yield* f.memory();
+      const { computer, root } = f;
+      const p = commands(
+        runner,
+        f.installed.computer,
+        f.chain,
+        rooms.programs,
+        root,
+        undefined,
+        rooms,
+        rooms.executable,
+        (options) =>
+          projectPosts(
+            runner,
+            computer,
+            { ...f.installed.computer, root },
+            f.chain,
+            memoryContent(),
+            options,
+            rooms,
+          ).client,
+      );
+      const other = yield* prompt();
+      const command = (draw.order ? "stop" : "kill") + " @after";
+      const yes = command + " --yes";
+      yield* other.line(f.first);
+      yield* decisions(f.ledger, 1);
+      const original = (yield* rooms.local(f.room, "after"))!.to;
+      const term = yield* screen({ run }, p.fabsh(f.options), f.path, true, 16);
+      yield* term.send(type(command), enter);
+      yield* term.see("? Tab");
+      yield* term.send(key("tab"), type(" "));
+      yield* term.see("> " + yes + " ");
+      expect((yield* other.line(yes))._tag).toBe("ending");
+      yield* released(f.ledger, original.name);
+      yield* other.line(f.second);
+      yield* decisions(f.ledger, 2);
+      const next = (yield* rooms.local(f.room, "after"))!.to;
+      expect(next.id).not.toBe(original.id);
+      yield* term.send(enter);
+      yield* term.end;
+      yield* Fiber.join(term.fiber);
+      expect(yield* read(f.ledger, signals)).toHaveLength(1);
+      expect((yield* rooms.local(f.room, "after"))?.to).toEqual(next);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -3,7 +3,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Deferred, Effect, Fiber, Queue, type Terminal } from "effect";
 import { TestClock } from "effect/testing";
 
-import { identifier, integer, from } from "./Line.test-support.ts";
+import { identifier, integer, from, gap } from "./Line.test-support.ts";
 import {
   open,
   room,
@@ -712,6 +712,103 @@ it.effect.prop(
       expect(history).not.toContain("private-cost");
       expect(history).not.toContain("late-charge");
       yield* Fiber.interrupt(s.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 a typed answer needs a painted frame with that job's current consequences",
+  { name: identifier, gap, trailing: gap },
+  ({ name, gap, trailing }) =>
+    Effect.gen(function* () {
+      for (const action of ["stop", "kill"]) {
+        const first = { id: "a", line: action + " @first --yes", details: ["first cost"] } as const;
+        const second = {
+          id: "b",
+          line: action + " @" + name + " --yes",
+          details: ["second cost"],
+        } as const;
+        const calls: (string | undefined)[] = [];
+        const s = yield* open(
+          (_line, _id, question) =>
+            Effect.sync(() => {
+              calls.push(question);
+              return { _tag: "local" } as const;
+            }),
+          { size: large },
+          undefined,
+          Effect.succeed([first, second]),
+        );
+        const line = gap + action + gap + "@" + name + gap + "--yes" + trailing;
+        yield* s.send(type(line));
+        const frame = strip(yield* s.next);
+        yield* s.send(enter);
+        const next = strip(yield* s.next);
+        if (!frame.includes("second cost")) {
+          expect(next).toContain("second cost");
+          expect(calls).toEqual([]);
+          yield* s.send(enter);
+        }
+        yield* s.send(type(action + " @fresh --yes"), enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(calls).toEqual([second.id, undefined]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F15 a changed or removed selection needs a new visible answer after editing",
+  { name: identifier, gap, action: from("stop", "kill") },
+  ({ name, gap, action }) =>
+    Effect.gen(function* () {
+      for (const recovered of [true, false])
+        for (const removed of [false, true]) {
+          let changed = false;
+          const command = action + " @" + name;
+          const offer = () =>
+            ({
+              id: "one",
+              line: command + " --yes",
+              details: [changed ? "new cost" : "old cost"],
+            }) as const;
+          const answers: (string | undefined)[] = [];
+          const s = yield* open(
+            (source, _id, question) =>
+              Effect.sync(() => {
+                if (source === command)
+                  return { _tag: "confirmationRequired", question: offer() } as const;
+                answers.push(question);
+                return { _tag: "local" } as const;
+              }),
+            { size: large },
+            () =>
+              Effect.succeed({
+                _tag: "confirmationRequired",
+                ...(changed && removed ? {} : { question: offer() }),
+              }),
+            recovered ? Effect.sync(() => (changed && removed ? [] : [offer()])) : undefined,
+          );
+          if (!recovered) {
+            yield* s.send(type(command), enter);
+            yield* s.until("old cost");
+          }
+          yield* s.send(key("tab"), type(gap));
+          yield* s.until("> " + offer().line);
+          yield* s.next;
+          changed = true;
+          yield* s.send(enter);
+          const frame = strip(yield* s.next);
+          if (!removed) {
+            expect(frame).toContain("new cost");
+            expect(frame).toContain("> " + offer().line);
+            yield* s.send(enter);
+          }
+          yield* s.end;
+          yield* Fiber.join(s.fiber);
+          expect(answers).toEqual(removed ? [] : ["one"]);
+        }
     }).pipe(Effect.scoped),
   depth,
 );

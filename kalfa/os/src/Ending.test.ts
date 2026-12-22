@@ -135,6 +135,8 @@ it.effect.prop(
             pid: id(),
           });
         expect((yield* Effect.result(retry()))._tag).toBe("Failure");
+        const owed = fact({ _tag: "owed", pid });
+        expect((yield* Effect.result(owed))._tag).toBe("Failure");
         if (draw.order) yield* fact({ _tag: "closing", process: to.name, id: to.id });
         const other = yield* f.connect([f.host]);
         yield* Effect.scoped(other.open);
@@ -143,6 +145,10 @@ it.effect.prop(
         expect(end.filter((r) => r.type === "ended")).toMatchObject([{ body: { pid } }]);
         expect(end.at(-1)?.type).toBe("released");
         expect((yield* Effect.result(retry()))._tag).toBe("Failure");
+        expect((yield* Effect.result(owed))._tag).toBe("Failure");
+        yield* f.fake(to.name);
+        expect((yield* Effect.result(retry()))._tag).toBe("Failure");
+        expect((yield* Effect.result(owed))._tag).toBe("Failure");
         expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ended");
       }
     }).pipe(Effect.scoped),
@@ -154,9 +160,16 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
+      const probe = yield* Deferred.make<Effect.Effect<void>>();
+      const checked = yield* Deferred.make<void>();
       const busy = yield* Deferred.make<void>();
       const worker = Program.make("worker").pipe(
         Program.inputs(Schema.String, function* (s) {
+          if (s === "relay") {
+            yield* Process.send(nameOf("second"), "ok");
+            yield* Process.send(nameOf("second"), "history");
+          }
+          if (s === "history") yield* Deferred.into(yield* Deferred.await(probe), checked);
           if (s === "block") {
             yield* Deferred.succeed(busy, undefined);
             yield* Effect.never;
@@ -216,6 +229,28 @@ it.effect.prop(
         );
       expect((yield* Effect.flip(wrong)).reason).toBe("denied");
       expect(yield* read(f.ledger)).toHaveLength(3);
+      const second = yield* f.start(registry, nameOf("second"), worker);
+      yield* Deferred.succeed(
+        probe,
+        Effect.gen(function* () {
+          expect(yield* ProcessLedger.Recipient).toBe(second.id);
+          const old = history[0]!.send;
+          expect((yield* Effect.flip(sender.result(old))).reason).toBe("denied");
+          const own = yield* sender.find();
+          expect(own.map((row) => row.send.issuer)).toEqual([second.id, second.id]);
+          expect(yield* sender.find(room)).toEqual(own);
+          expect(own[0]?.outcome?._tag).toBe("answered");
+          expect(yield* sender.result(own[0]!.send)).toEqual(own[0]?.outcome);
+          expect((yield* sender.notices(pin.read)).map((n) => n.text)).not.toContain(
+            notices[0]!.text,
+          );
+        }).pipe(Effect.provideService(SendDoor, mine), Effect.orDie),
+      );
+      yield* f.send(second, "relay", "relay");
+      yield* Deferred.await(checked);
+      const all = yield* sender.find(room).pipe(Effect.provideService(SendDoor, mine));
+      expect(all.slice(0, 2)).toEqual(history);
+      expect(all.filter((row) => row.send.issuer === second.id)).toHaveLength(2);
     }).pipe(Effect.scoped),
   depth,
 );

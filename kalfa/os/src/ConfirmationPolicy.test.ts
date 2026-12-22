@@ -450,7 +450,14 @@ it.effect.prop(
         });
         const shell = n.f.p.fabsh({ remote: reopened.remote });
         const small = yield* screen(n.f, shell, query.path, true, 3);
-        yield* small.send(type(source + " --yes"), enter);
+        const clearLine = key("c", undefined, true);
+        yield* small.send(
+          type(source + "  --yes"),
+          enter,
+          clearLine,
+          type(source + " --yes"),
+          enter,
+        );
         yield* small.end;
         yield* Fiber.join(small.fiber);
         expect(yield* read(n.f.ledger, signals)).toEqual([]);
