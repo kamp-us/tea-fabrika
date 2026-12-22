@@ -366,9 +366,9 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     ).pipe(Context.add(ScriptHost, scripts), Context.add(Program.Follow, observer)),
     provided,
   );
-  const recover = (...joined: [Ledger["Service"], Context.Context<never>] | []) =>
-    rooms.recover(sendFrom, scripts, joined[0]).pipe(
-      Effect.provideContext(joined[1] ? Context.merge(services, joined[1]) : services),
+  const recover = (joined?: Parameters<StartHost["registry"]>[0]) =>
+    rooms.recover(sendFrom, scripts, joined).pipe(
+      Effect.provideContext(joined ? Context.merge(services, joined.services) : services),
       Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
     );
   const started =
@@ -380,7 +380,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           root,
           ledger,
           services,
-          registry: ({ runner, services }) => recover(runner, services),
+          registry: recover,
         }).pipe(Effect.mapError(failed("history")))
       : undefined;
   const processes = started?.registry ?? (yield* recover());

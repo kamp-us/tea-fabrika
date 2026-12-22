@@ -5,6 +5,7 @@ import { Process, type Program } from "@kalfa/program";
 import type { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Effect, Redacted, Schema, type Scope } from "effect";
 
+import type { Starts } from "./Execution.ts";
 import { Launch } from "./ScriptRunner.ts";
 import { Definition, type Installation } from "./StartFile.ts";
 
@@ -65,6 +66,8 @@ export class StartupHost extends Context.Service<
       readonly services: Context.Context<never>;
       /** What each process may do. Only startup knows which processes the start file started. */
       readonly guard: ProcessLedger.InstallationGuard;
+      /** The check inside `guard`, for a host whose one guard also covers other processes. */
+      readonly starts: Starts;
     }) => Effect.Effect<Registry, unknown, Scope.Scope>;
     /** The original operation object is shared by declarations using the same service key. */
     readonly contracts: ReadonlyMap<string, Program.Operation>;
