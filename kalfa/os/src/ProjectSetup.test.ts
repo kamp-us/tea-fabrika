@@ -216,11 +216,12 @@ it.effect.prop(
               yield* f.put(old);
               yield* f.set;
             }
-            const files = {
+            const files: Files = {
               ...next,
               owner: first.owner,
               name: first.name,
               text: first.text + "!",
+              more: first.more === "rows" ? "table" : "rows",
             };
             yield* f.put(files);
             const cut = stopping(at, after, f.ledger);
@@ -241,8 +242,13 @@ it.effect.prop(
               outcomes.add("nothing");
             } else {
               expect(rows.length).toBeGreaterThan(0);
-              const whole = [old, files].flatMap((one) => (one ? [shown(one, f.folder)] : []));
-              expect(whole).toContainEqual(seen.success);
+              // The start file comes with the settings it was given with, never with another setup's.
+              const { files: copies } = yield* f.held;
+              const settings = copies.find(([path]) => path === "/.kalfa/kalfa.toml")![1];
+              const whole = [old, files].flatMap((one) =>
+                one ? [{ ...shown(one, f.folder), settings: settingsOf(one) }] : [],
+              );
+              expect(whole).toContainEqual({ ...seen.success, settings });
               outcomes.add("whole");
             }
             yield* f.set;
