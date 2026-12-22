@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Deferred, Duration, Effect, Schema, Stream } from "effect";
+import { Arbitrary, Context, Deferred, Duration, Effect, Equal, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { blank, world } from "./Bindings.test-support.ts";
@@ -17,6 +17,8 @@ import { depth, draws } from "./Tree.test-support.ts";
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const pace = Duration.toMillis(recheck);
 const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
+/** A moment of real time. */
+const real = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 5)));
 const round = Effect.andThen(TestClock.adjust(recheck), settle);
 const rounds = (count: number) => Effect.repeat(round, { times: count - 1 });
 /** How many rows each stream of the whole Ledger holds. */
@@ -25,6 +27,17 @@ const sizes = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
   for (const name of yield* Stream.runCollect(ledger.streams("")))
     all[name] = (yield* read(ledger, name)).length;
   return all;
+});
+/** The sizes once nothing was saved for three rounds. The host signs in real time, so a round of the test clock may end before its work does. */
+const still = Effect.fnUntraced(function* (ledger: Ledger["Service"]) {
+  let last = yield* sizes(ledger);
+  for (let same = 0, tries = 0; same < 3 && tries < 60; tries++) {
+    yield* Effect.andThen(round, real);
+    const now = yield* sizes(ledger);
+    same = Equal.equals(now, last) ? same + 1 : 0;
+    last = now;
+  }
+  return last;
 });
 /** The wake-ups a job was sent: their receipts, and what is in its inbox. */
 const wakeUps = Effect.fnUntraced(function* (
@@ -47,7 +60,7 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* setup({ id: 1, word: 1, order: true }, [send, review]);
       yield* rounds(5);
-      const before = yield* sizes(f.ledger);
+      const before = yield* still(f.ledger);
       // Compare in parts, so a look that saves is told soon.
       for (let part = 0; part < 20; part++) {
         yield* rounds(50);
@@ -156,6 +169,7 @@ it.effect.prop(
         ).scripts.watch(f.to, start!.metadata, news);
       yield* Effect.all([host(), host()], { concurrency: 2 });
       yield* rounds(4);
+      yield* still(f.ledger);
       const { mail, sends } = yield* wakeUps(f.ledger, f.to);
       expect(mail.map((row) => row.id)).toEqual(["news"]);
       expect(sends).toHaveLength(1);
@@ -242,7 +256,22 @@ const talk = Effect.fnUntraced(function* (
     });
     yield* f.saved(to, before + 1);
   });
-  return { ...f, on: job, kept, says, service, lose: grant("Delete"), regain: grant("Write") };
+  /** Let time pass until this many words are kept, and then a while, in which none may come twice. */
+  const heard = Effect.fnUntraced(function* (count: number) {
+    for (let tries = 0; kept.length < count && tries < 60; tries++)
+      yield* Effect.andThen(round, real);
+    yield* still(f.ledger);
+  });
+  return {
+    ...f,
+    on: job,
+    kept,
+    heard,
+    says,
+    service,
+    lose: grant("Delete"),
+    regain: grant("Write"),
+  };
 });
 
 // I7. Plants: use the same id again after a refusal; send without reading the access first;set no watch in a life whose first step was
@@ -330,19 +359,19 @@ for (const [at, check] of [
             yield* f.up;
           }
           yield* rounds(3);
-          const lost = yield* sizes(f.ledger);
+          const lost = yield* still(f.ledger);
           yield* rounds(20);
           expect(yield* sizes(f.ledger), at).toEqual(lost);
           const told = [...f.kept];
           yield* f.regain;
-          yield* rounds(3);
+          yield* f.heard(words.length);
           // Access can go after the turn's last use of it. Then the event was handled already.
           expect(f.kept, at).toEqual(words);
           if (at === "event" || at === "taken" || at === "admitted")
             expect(told, at).toEqual(words.slice(0, -1));
         }
         yield* f.says(1, "last");
-        yield* rounds(3);
+        yield* f.heard([...words, "last"].length);
         expect(f.kept, at).toEqual([...words, "last"]);
       }).pipe(Effect.scoped),
     depth,
@@ -355,10 +384,10 @@ for (const when of ["before", "during"] as const)
     draws,
     (draw) =>
       Effect.gen(function* () {
-        const check = Duration.minutes(5);
-        const f = yield* talk(draw, { wait: Duration.hours(1), recheck: check }, true);
+        const check = Duration.minutes(30);
+        const f = yield* talk(draw, { wait: Duration.hours(3), recheck: check }, true);
         yield* f.says(0, "first");
-        yield* rounds(3);
+        yield* f.heard(["first"].length);
         expect(f.kept).toEqual(["first"]);
         yield* f.stop(Process.Name.make("svc"));
         if (when === "before") yield* f.says(1, "late");
@@ -366,23 +395,23 @@ for (const when of ["before", "during"] as const)
         yield* f.blocked(f.on.to);
         if (when === "during") yield* f.says(1, "late");
         yield* settle;
-        const before = yield* sizes(f.ledger);
+        const before = yield* still(f.ledger);
         yield* rounds(15);
         expect(yield* sizes(f.ledger)).toEqual(before);
         yield* f.service();
         yield* settle;
         // Its own check finds the service, not a look of its host.
-        const back = yield* sizes(f.ledger);
+        const back = yield* still(f.ledger);
         yield* rounds(3);
         expect(yield* sizes(f.ledger)).toEqual(back);
         yield* TestClock.adjust(check);
-        yield* rounds(3);
+        yield* f.heard(["first", "late"].length);
         expect(f.kept).toEqual(["first", "late"]);
-        const after = yield* sizes(f.ledger);
+        const after = yield* still(f.ledger);
         yield* rounds(15);
         expect(yield* sizes(f.ledger)).toEqual(after);
         yield* f.says(0, "next");
-        yield* rounds(2);
+        yield* f.heard(["first", "late", "next"].length);
         expect(f.kept).toEqual(["first", "late", "next"]);
       }).pipe(Effect.scoped),
     depth,
@@ -431,7 +460,7 @@ for (const closed of [true, false] as const)
         yield* f.received(2);
         expect(f.ordinary).toEqual(["c1", "c2"]);
         expect(saves(yield* f.rows).at(-1)!.state).not.toHaveProperty("timer");
-        const before = yield* sizes(f.ledger);
+        const before = yield* still(f.ledger);
         yield* rounds(20);
         expect(yield* sizes(f.ledger)).toEqual(before);
         yield* f.publish(0, "next", "c3");
@@ -457,15 +486,15 @@ it.effect.prop(
       const words = events.map((_, i) => "w" + i);
       for (const [i, slot] of events.entries()) yield* f.says(slot, words[i]!);
       yield* f.hold(f.on.to, "pause");
-      const before = yield* sizes(f.ledger);
+      const before = yield* still(f.ledger);
       yield* rounds(10);
       expect(yield* sizes(f.ledger)).toEqual(before);
       expect((yield* wakeUps(f.ledger, f.on.to)).mail).toEqual([]);
       yield* f.hold(f.on.to, "resume");
-      yield* rounds(3);
+      yield* f.heard(words.length);
       expect(f.kept).toEqual(words);
       yield* f.says(0, "next");
-      yield* rounds(3);
+      yield* f.heard([...words, "next"].length);
       expect(f.kept).toEqual([...words, "next"]);
     }).pipe(Effect.scoped),
   depth,
@@ -485,7 +514,7 @@ for (const action of ["stop", "kill"] as const)
         const told = yield* wakeUps(f.ledger, f.on.to);
         yield* Effect.raceFirst(f.released(f.on.to.name), Effect.forever(round));
         yield* rounds(3);
-        const before = yield* sizes(f.ledger);
+        const before = yield* still(f.ledger);
         yield* rounds(30);
         expect(yield* sizes(f.ledger)).toEqual(before);
         // Not even a refused one.
@@ -505,11 +534,11 @@ for (const reason of ["ended", "invalid"] as const)
         let refuses: typeof reason | undefined;
         const f = yield* talk(draw, { refuses: () => refuses });
         yield* f.says(0, "one");
-        yield* rounds(3);
+        yield* f.heard(["one"].length);
         expect(f.kept).toEqual(["one"]);
         refuses = reason;
         yield* f.says(1, "two");
-        yield* rounds(3);
+        yield* still(f.ledger);
         expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
         expect(f.kept).toEqual(["one"]);
       }).pipe(Effect.scoped),
