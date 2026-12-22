@@ -9,6 +9,7 @@ import * as MemoryRepository from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import * as Repository from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
+import type { Path } from "@kalfa/git/Tree";
 import { Context, Deferred, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 
@@ -146,7 +147,8 @@ interface Cut {
 
 /**
  * What the next calls meet: a trouble of the repositories, a pause after the next ref read, whether each repository call first lets other
- * fibers run, a cut between two of the calls counted since it was set, and whether every write of the database throws.
+ * fibers run, a cut between two of the calls counted since it was set, whether every write of the database throws, and a file every merge
+ * changes too.
  */
 interface Hooks {
   readonly cut: Option.Option<Cut>;
@@ -154,6 +156,7 @@ interface Hooks {
   readonly pause: Option.Option<Pause>;
   readonly turns: boolean;
   readonly storeFailing: boolean;
+  readonly alsoMerged: Option.Option<Path>;
 }
 
 /** The hooks as they are now: the database reads them while a statement runs, so they are a plain box and not an Effect cell. */
@@ -172,7 +175,7 @@ const unavailable = new Repository.GitUnavailable({
 /**
  * A repository that answers as `real` does, but for what the hooks say: `HostUnavailable` makes every commit read fail `GitUnavailable`,
  * `HostUnreadable` makes it fail `UnreadableCommit`, and `Unclear` makes a branch move fail `TimedOut`, moved or not as it says, while a
- * move the lease refuses still fails `RefMoved`. A pause answers the next ref read and then waits; `turns` lets other fibers run first.
+ * move the lease refuses still fails `RefMoved`. `alsoMerged` makes each merge change that file too, as Git does when it follows a rename. A pause answers the next ref read and then waits; `turns` lets other fibers run first.
  */
 const watched = (
   real: Repository.Repository["Service"],
@@ -233,6 +236,36 @@ const watched = (
 
         return refs;
       }),
+    mergeTrees: (merge) =>
+      Effect.gen(function* () {
+        const tree = yield* real.mergeTrees(merge);
+        const also = box.current.alsoMerged;
+
+        if (Option.isNone(also)) {
+          return tree;
+        }
+
+        const merged = yield* real.writeCommit({
+          tree,
+          parents: [],
+          author: SEEDER,
+          message: "merged\n",
+        });
+
+        return yield* real.editTree(
+          merged.id,
+          new Map([[also.value, new TextEncoder().encode("merged\n")]]),
+        );
+      }).pipe(
+        Effect.catchTags({
+          NoSuchTree: Effect.die,
+          NulInMessage: Effect.die,
+          TooLargeToWrite: Effect.die,
+          FileTooLarge: Effect.die,
+          NotAFile: Effect.die,
+          PathInTheWay: Effect.die,
+        }),
+      ),
     moveRef: (move) =>
       Effect.gen(function* () {
         yield* gate;
@@ -303,6 +336,7 @@ const NO_HOOKS: Hooks = {
   pause: Option.none(),
   turns: false,
   storeFailing: false,
+  alsoMerged: Option.none(),
 };
 
 /** A world of a seed: an SQLite database in memory, closed with the scope, and one memory repository for each seeded repository. */
