@@ -1265,7 +1265,8 @@ it.effect.prop(
         }),
       );
       const source = "child --ticket 7 as after";
-      const summon = "summon " + f.name + " as " + own;
+      const summonAs = "summon " + f.name + " as";
+      const summon = summonAs + " " + own;
       yield* s.wake({
         read: pin,
         reply: {
@@ -1292,20 +1293,37 @@ it.effect.prop(
       });
       yield* s.see(">  " + source);
       const clear = key("c", undefined, true);
-      yield* s.send(type(summon), enter, type("sum"));
-      yield* s.see("mon " + f.name);
-      yield* s.latest;
+      // The cursor escape bounds the suffix, including any speaker, at its painted end.
+      const seeGuess = (prefix: string, suffix: string, speaker = "") =>
+        s.see("public> " + prefix + " › " + suffix + speaker + "\x1b[");
+      yield* s.send(type(summon));
+      yield* s.see("public> " + summon);
+      expect(yield* f.mail("root")).toHaveLength(0);
+      yield* s.send(enter, type("sum"));
+      yield* seeGuess("sum", summonAs.slice(3));
       expect(yield* f.mail("root")).toHaveLength(1);
-      for (const taken of [true, false, true]) {
-        occupied = taken;
-        yield* s.wake();
-        yield* s.latest;
+      for (const [round, taken] of [true, false, true].entries()) {
+        if (taken !== occupied) {
+          occupied = taken;
+          yield* s.wake();
+        }
         for (const word of [source, summon]) {
-          yield* s.send(clear, type(word.slice(0, 3)), key("right"));
+          const prefix = word.slice(0, 3);
           const result = taken ? word.slice(0, word.lastIndexOf(" ")) : word;
-          expect((yield* s.latest).split("> ").at(-1)).toBe(result);
+          // Consume earlier paints even when a prior round showed the very same guess.
+          const marker = "// reset " + round + " " + prefix;
+          yield* s.send(clear, type(marker));
+          yield* s.see("public> " + marker);
+          yield* s.send(clear, type(prefix));
+          yield* seeGuess(prefix, result.slice(prefix.length), word === source ? "  user" : "");
+          yield* s.send(key("right"));
+          expect((yield* s.see("public> " + result)).split("> ").at(-1)).toBe(result);
         }
       }
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(yield* f.mail("root")).toHaveLength(1);
+      expect(yield* f.mail()).toHaveLength(0);
     }).pipe(Effect.scoped),
   depth,
 );
