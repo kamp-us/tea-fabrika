@@ -257,3 +257,37 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "L22 a room whose flow used up its restarts hears its connections again once it comes back by itself",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, undefined, 1);
+      const t = track(f);
+      const a = yield* named(f, "a");
+      const b = yield* named(f, "b");
+      yield* t.wire("ada", a, b);
+      yield* f.rest(2);
+      f.fault.flow = true;
+      yield* f.type("noor", "box as trip");
+      const down = (count: number) =>
+        f.until(
+          "the flow down",
+          Effect.map(read(f.ledger, "os/restarts"), (all) => all.length >= count || undefined),
+        );
+      yield* down(1);
+      yield* f.rest(1);
+      // Its first new life breaks too. The next one comes after five minutes, and the watch passes it many times before that.
+      yield* down(2);
+      yield* t.say(draw.order ? "ada" : "noor", a);
+      yield* f.rest(5);
+      expect(yield* f.asked).toEqual([]);
+      f.fault.flow = false;
+      yield* f.rest(30);
+      yield* wait(f, "the word", () => got(f, b).length > 0);
+      expect(got(f, b)).toEqual(["c0"]);
+      expect(yield* f.watched()).toBe("nothing");
+    }).pipe(Effect.scoped),
+  depth,
+);

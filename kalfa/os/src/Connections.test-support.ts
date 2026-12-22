@@ -14,6 +14,7 @@ import {
   Layer,
   Option,
   Result,
+  Schedule,
   Schema,
   Scope,
 } from "effect";
@@ -26,8 +27,9 @@ import { appendChecked } from "./JobAdmission.ts";
 import { delivery } from "./node.test-support.ts";
 import { build, native, root as packs, script } from "./Pack.test-support.ts";
 import { roomName } from "./Pause.ts";
+import { decide, Input } from "./programs/Flow.ts";
 import { facts, mailOf } from "./RoomFlow.test-support.ts";
-import { roomHost } from "./RoomFlow.ts";
+import { roomHost, shared } from "./RoomFlow.ts";
 import { oldest } from "./RoomTurn.ts";
 import { promptStarts, startRow } from "./ScriptStarts.ts";
 import { id, read } from "./Send.test-support.ts";
@@ -196,6 +198,21 @@ export const world = Effect.fnUntraced(function* (
   };
   const computer = { project: f.project, place: f.computer };
   const root = id();
+  /** While set, the room's flow breaks on each line that starts a step named `trip`, until its restarts are used up. */
+  const fault = { flow: false };
+  const flowProgram = {
+    version: shared.version,
+    program: Program.supervise(
+      Program.make("/bin/flow").pipe(
+        Program.inputs(Input, function* (input) {
+          if (fault.flow && Input.guards.start(input) && input.alias === "trip")
+            return yield* Effect.die("the flow broke");
+          yield* decide(input);
+        }),
+      ),
+      { restart: Schedule.recurs(3) },
+    ),
+  };
   let store = f.ledger;
   interface Pause {
     readonly match: (stream: string, type: string) => boolean;
@@ -263,6 +280,7 @@ export const world = Effect.fnUntraced(function* (
         programs: plan.programs.filter((p) => Program.binding(p).name !== missing),
         versions: plan.versions,
         computer,
+        flow: flowProgram,
       },
       runner,
       root,
@@ -713,6 +731,7 @@ export const world = Effect.fnUntraced(function* (
     over,
     stopping,
     watched,
+    fault,
     rest,
     asked,
     hold,
