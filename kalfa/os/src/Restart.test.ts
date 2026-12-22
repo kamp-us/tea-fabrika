@@ -20,9 +20,9 @@ type Fields = { readonly [key: string]: string };
 const build = (n: number) => "sha256-" + n;
 
 /** A room whose flow dies on one line for as long as it is told to, with a job of an earlier line at work in the same room. */
-const world = Effect.fnUntraced(function* (draw: Draw) {
+const world = Effect.fnUntraced(function* (draw: Draw, loses = false) {
   const outer = yield* Effect.scope;
-  const state = { broken: true, trips: 0 };
+  const state = { broken: true, trips: 0, loses, lost: 0 };
   const flow = {
     version: version(7),
     program: Program.supervise(
@@ -39,15 +39,21 @@ const world = Effect.fnUntraced(function* (draw: Draw) {
     ),
   };
   const f = yield* setup(draw, Effect.void, flow);
-  /** Opens the project, with the row every real open writes for the runner's own build. */
+  /** While told to, never saves that the flow's policy gave it no more restarts. */
+  const ledger = Ledger.of({
+    ...f.ledger,
+    append: (stream, key, row, options) =>
+      Effect.suspend(() => {
+        if (!state.loses || !stream.startsWith("processes/rooms/") || row.type !== "ended")
+          return f.ledger.append(stream, key, row, options);
+        state.lost++;
+        return Effect.never;
+      }),
+  });
+  /** Opens the project with one build of the runner. */
   const open = Effect.fnUntraced(function* (version: string) {
     const scope = yield* Scope.fork(outer);
-    const { runner } = yield* stamped(Context.make(Ledger, f.ledger), f.chain);
-    yield* runner.append("os/code", EntryId.make(crypto.randomUUID()), {
-      type: "code.loaded",
-      body: { _tag: "code.loaded", registration: "/bin/runner", version },
-    });
-    const host = yield* f.memory().pipe(Scope.provide(scope));
+    const host = yield* f.memory(undefined, ledger, undefined, version).pipe(Scope.provide(scope));
     return { ...host, close: Scope.close(scope, Exit.void) };
   });
   const host = yield* open(build(0));
@@ -68,7 +74,7 @@ const world = Effect.fnUntraced(function* (draw: Draw) {
   );
   const reaches = (type: string, count: number) =>
     until(Effect.map(pidsOf(type), (all) => all.length >= count));
-  yield* reaches("ended", 1);
+  yield* loses ? until(Effect.sync(() => state.lost > 0)) : reaches("ended", 1);
   return { ...f, state, host, open, name, id, facts, pidsOf, rows, reaches, draw };
 });
 
@@ -144,6 +150,67 @@ it.effect.prop(
       yield* host.close;
       host = yield* f.open(build(1));
       yield* spend(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: leave the answer that was lost unsaved at the open.
+it.effect.prop(
+  "M13 a flow whose death was saved, and not that its restarts ran out, comes back after an open",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, true);
+      expect(f.state.lost).toBe(1);
+      expect(yield* f.pidsOf("ended")).toEqual([]);
+      const lives = yield* f.pidsOf("started");
+      yield* f.host.close;
+      f.state.loses = false;
+      f.state.broken = false;
+      yield* f.open(build(0));
+      yield* until(Effect.map(f.rows, (all) => all.length === 1));
+      const [row] = yield* f.rows;
+      expect(row).toMatchObject({ id: f.id, failed: lives.at(-1) });
+      expect(yield* f.pidsOf("ended")).toEqual([lives.at(-1)]);
+      yield* TestClock.adjust("10 seconds");
+      yield* f.reaches("started", lives.length + 1);
+      yield* TestClock.adjust("1 hour");
+      yield* quiet;
+      expect(yield* f.pidsOf("started")).toEqual([...lives, row!["next"]]);
+      expect(yield* f.rows).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: count the lives from before the last finished step too.
+it.effect.prop(
+  "M13 a step that is done gives the flow all its lives again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      /** Passes the wait of one life that dies again. */
+      const die = Effect.fnUntraced(function* (count: number) {
+        yield* until(Effect.map(f.rows, (all) => all.length === count));
+        expect(yield* f.rows).toHaveLength(count);
+        const ended = (yield* f.pidsOf("ended")).length;
+        yield* TestClock.adjust("5 minutes");
+        yield* f.reaches("ended", ended + 1);
+        expect(yield* f.pidsOf("ended")).toHaveLength(ended + 1);
+      });
+      yield* die(1);
+      yield* until(Effect.map(f.rows, (all) => all.length === 2));
+      f.state.broken = false;
+      yield* TestClock.adjust("5 minutes");
+      yield* decisions(f.ledger, 2);
+      f.state.broken = true;
+      const q = yield* f.host.prompt();
+      status(yield* q.line(f.line(draw.word + 1, "trip")), "accepted");
+      for (const count of [3, 4, 5]) yield* die(count);
+      yield* quiet;
+      yield* TestClock.adjust("1 hour");
+      yield* quiet;
+      expect(yield* f.rows).toHaveLength(5);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -116,13 +116,21 @@ export const programFor = Effect.fnUntraced(function* (
             child: yield* ProcessLedger.Recipient,
           });
           yield* Queue.offer(delivered, undefined);
-          if (data.commit === "publish")
-            yield* runtime.Program.emit(declaration, "published", {
-              _tag: "step",
-              at: args.ticket,
-              result: "failed",
-              text: "failed job-words",
-            });
+          const at = args.ticket;
+          const spoken: Record<string, typeof RoomPublication.Type> = {
+            publish: { _tag: "step", at, result: "failed", text: "failed job-words" },
+            note: { _tag: "notice", at, text: "noted" },
+            ask: { _tag: "question", at, question: "q1", text: "Proceed?" },
+            empty: { _tag: "step", at, text: "", result: "passed" },
+            answer: { _tag: "answer", at, question: "q1", text: "Yes" },
+            echo: {
+              _tag: "line",
+              at,
+              submission: { send: { issuer: Process.Id.make(id), local: id }, content: "echoed" },
+            },
+          };
+          const words = spoken[data.commit];
+          if (words) yield* runtime.Program.emit(declaration, "published", words);
           if (data.commit === "tell")
             for (const one of telling)
               if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
@@ -194,10 +202,20 @@ const install = Effect.fnUntraced(function* <
     rootAvailable = Effect.succeed(true),
     source = f.ledger,
     operator: Array.NonEmptyReadonlyArray<Sender> = chain,
+    build?: string,
   ) {
     const raw = Context.make(Ledger, source);
-    const { runner, client } = yield* stamped(raw, operator);
-    const rooms = roomHost({ ...installed, rootAvailable }, runner, root, raw);
+    const { runner, client } = yield* stamped(
+      raw,
+      operator,
+      build === undefined ? undefined : { registration: "/bin/runner", version: build },
+    );
+    const rooms = roomHost(
+      { ...installed, rootAvailable, ...(build ? { build } : {}) },
+      runner,
+      root,
+      raw,
+    );
     const connect = Effect.fnUntraced(function* (senders: Array.NonEmptyReadonlyArray<Sender>) {
       const { runner } = yield* stamped(raw, senders);
       const p = commands(runner, place, senders, rooms.programs, root, raw, rooms);

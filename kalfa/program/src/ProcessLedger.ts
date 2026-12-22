@@ -276,7 +276,7 @@ export const currentDelivery = Effect.contextWith((context: Context.Context<neve
   );
 });
 
-export { registrationsOn } from "./internal/ledgerRecovery.ts";
+export { foreignStarts, registrationsOn } from "./internal/ledgerRecovery.ts";
 export { canBeHeld, isHeld, isShared, Starting } from "./internal/facts.ts";
 /** The Ledger position of a job's last step that ended, well or with a typed error: 0 when none did. */
 export const settled = (ledger: RemoteLedger["Service"], start: Pick<Starting, "journal">) =>
@@ -309,6 +309,7 @@ interface Recovery<P extends readonly Any[]> {
   readonly programs: P;
   readonly place: Place;
   readonly versions?: ReadonlyMap<Any, string>;
+  /** The owner of every start this registry makes itself. With it, starts of this place that have no parent stay untouched. */
   readonly root?: Id;
   /** Keep these registrations and their healthy children after the restart budget runs out. */
   readonly holdOnExhaustion?: (name: Name) => boolean;

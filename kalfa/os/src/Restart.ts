@@ -25,7 +25,6 @@ import { registration } from "./Pause.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 const restarts = "os/restarts";
-const lives = "os/lives";
 /** How long to wait before a look that failed is made again. */
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
@@ -46,12 +45,6 @@ const Row = Schema.Struct({
 });
 type Row = typeof Row.Type;
 const read = Schema.decodeUnknownSync(Row, strict);
-const Loaded = Schema.Struct({
-  registration: Schema.Literal("/bin/runner"),
-  version: Schema.String,
-});
-const loaded = Schema.decodeUnknownOption(Loaded);
-const Admitted = Schema.decodeUnknownSync(Schema.Struct({ pid: Process.Pid }));
 
 type Start = ProcessLedger.Starting;
 const keyOf = ({ id }: Start, failed: typeof Process.Pid.Type) =>
@@ -63,34 +56,34 @@ const heldOn = (tx: Transaction, start: Start) => {
   return life.holder?.id === start.id && ProcessLedger.isHeld(life) ? life.started?.pid : undefined;
 };
 
-/** Where the runner's present build was first loaded. An open of the same build starts nothing anew. */
-const openedAt = (tx: Transaction) => {
-  let version: string | undefined;
-  let at = 0;
-  for (const row of Result.getOrThrow(rows(tx, "os/code"))) {
-    const build = row.type === "code.loaded" ? Option.getOrUndefined(loaded(row.body)) : undefined;
-    if (!build || build.version === version) continue;
-    version = build.version;
-    at = row.position;
-  }
-  return at;
-};
+const Approved = Schema.Struct({ approval: Schema.Struct({ id: Process.Id }) });
+const approved = Schema.decodeUnknownOption(Approved);
+const Stamped = Schema.Struct({ build: Schema.Struct({ version: Schema.String }) });
+const stampOf = Schema.decodeUnknownOption(Stamped);
 
-/** How many lives the project gave this flow since it last got something done, or since the runner's build changed. */
-const spent = (tx: Transaction, start: Start, settled: number) => {
-  const since = Math.max(settled, openedAt(tx));
-  const given = new Set(
-    Result.getOrThrow(rows(tx, restarts))
-      .map((row) => read(row.body))
-      .flatMap(({ id, next }) => (id === start.id ? [next] : [])),
+/**
+ * How many lives the project gave this flow since it last got something done, or since the runner's build changed. The
+ * build that saved an approval is in the row's own stamp, so opening the same build again changes nothing.
+ */
+const spent = (tx: Transaction, start: Start, settled: number, build: string | undefined) => {
+  const given = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(start.process))).filter(
+    ({ type, body, position }) =>
+      type === "owed" &&
+      position > settled &&
+      Option.exists(approved(body), ({ approval }) => approval.id === start.id),
   );
-  return Result.getOrThrow(rows(tx, lives)).filter(
-    ({ body, position }) => position > since && given.has(Admitted(body).pid),
-  ).length;
+  const other = given.findLastIndex(
+    ({ metadata }) => Option.getOrUndefined(stampOf(metadata))?.build.version !== build,
+  );
+  return given.length - 1 - other;
 };
 
 /** Brings a room's flow back by itself, for as long as it is allowed another life. */
-export const recovering = (ledger: Ledger["Service"], waits: readonly Duration.Input[]) => {
+export const recovering = (
+  ledger: Ledger["Service"],
+  waits: readonly Duration.Input[],
+  build?: string,
+) => {
   const after = waits.map((wait) => Duration.toMillis(Duration.fromInputUnsafe(wait)));
   const attempt = Effect.fnUntraced(function* (
     start: Start,
@@ -105,7 +98,7 @@ export const recovering = (ledger: Ledger["Service"], waits: readonly Duration.I
       const key = keyOf(start, failed);
       const saved = Option.getOrUndefined(tx.get(restarts, key));
       if (saved) return read(saved.body);
-      const wait = after[spent(tx, start, settled)];
+      const wait = after[spent(tx, start, settled, build)];
       if (wait === undefined) return;
       const body = Row.make({
         id: start.id,

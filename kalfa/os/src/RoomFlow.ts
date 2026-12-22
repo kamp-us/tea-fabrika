@@ -217,6 +217,8 @@ interface Installation<P extends readonly Program.Any[]> {
   readonly rootAvailable?: Effect.Effect<boolean>;
   /** The wait before each life the project gives a room's flow that gets nothing done. No wait: it stays down. */
   readonly recover?: readonly Duration.Input[];
+  /** The version of the runner that is open. A new one gives a flow that stayed down its lives again. */
+  readonly build?: string;
 }
 
 export function roomHost<P extends readonly Program.Any[]>(
@@ -232,7 +234,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   const programs = [...options.programs, flow.program];
   const doors = standaloneDoors();
   const versions = new Map(options.versions).set(flow.program, flow.version);
-  const installed = installation(programs, versions, options.deployment);
+  const installed = installation(programs, versions, options.deployment, { place, root });
   const matches = (
     registration: string,
     version: string,
@@ -484,7 +486,7 @@ export function roomHost<P extends readonly Program.Any[]>(
             saved,
             startup?.starts,
           ),
-          exhausted: recovering(ledger, options.recover ?? recoverAfter),
+          exhausted: recovering(ledger, options.recover ?? recoverAfter, options.build),
         },
         sendFrom,
         installation: startup?.installation ?? installed,
