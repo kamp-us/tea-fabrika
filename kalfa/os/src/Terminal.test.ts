@@ -362,87 +362,105 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "T8 a restored read shows missed outcomes before the next permitted typed line",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const { f, a, A, open, third } = yield* network(draw);
-      const link = yield* open(a);
-      const outage = interrupt(link, "page", false);
-      const read = yield* A.remote(link).posts.open("/public");
-      const initial = yield* Deferred.make<void>();
-      const missed = yield* Deferred.make<void>();
-      let online = true;
-      const remote = A.remote({
-        ...link,
-        exchange: (op) =>
-          Effect.suspend(() => {
-            if (op._tag !== "page") return link.exchange(op);
-            return online
-              ? link.exchange(op).pipe(Effect.tap(() => Deferred.succeed(initial, undefined)))
-              : Deferred.succeed(missed, undefined).pipe(Effect.andThen(outage.link.exchange(op)));
-          }),
-      });
-      const s = yield* screen(f, f.p.fabsh({ remote }));
-      yield* Deferred.await(initial);
-      const update = (occurrence: string, typed: boolean) => {
-        const fields = { at: 0, senders: [{ id: "job", name: "flow" }] as const, text: occurrence };
-        return {
-          read,
-          reply: {
-            _tag: "updated",
-            id: f.local,
-            target: third.to.id,
-            through: f.local,
-            steps: [],
-            changes: [
-              {
-                _tag: "event",
-                source: third.to.id,
-                occurrence,
-                event: { _tag: "event", name: "passed", data: occurrence },
-              },
-            ],
-          },
-          describe: () => {
-            expect(online).toBe(true);
-            return typed
-              ? { ...fields, kind: "line" as const }
-              : { ...fields, result: "failed" as const };
-          },
-        } as const;
-      };
-      const failure = update("broken" + draw.id, false);
-      const line = update("again" + draw.word, true);
-      yield* remote.posts.submit(read, f.local, " marker");
-      yield* s.wake();
-      yield* s.see("#   marker");
-      yield* s.send(key("pageup"), select);
-      yield* s.see("[#]");
-      const start = s.log.length;
-      online = false;
-      yield* s.wake(failure);
-      yield* Deferred.await(missed);
-      expect(s.log.slice(start)).toEqual([]);
-      online = true;
-      yield* s.send(type("c"), key("escape"));
-      yield* s.see("\x1b]52;c;");
-      yield* s.see("> ");
-      const after = s.log.length;
-      yield* s.wake(line);
-      yield* s.see("again");
-      expect(s.log.slice(after)).toHaveLength(2);
-      expect(s.log[after]).toContain("!  failed broken" + draw.id);
-      expect(s.log[after + 1]).toContain(">  again" + draw.word);
-      yield* s.wake(failure);
-      yield* s.wake(line);
-      yield* s.wake(update("end", true));
-      yield* s.see("end");
-      expect(s.log.slice(after)).toHaveLength(3);
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const copy of [false, true])
+  it.effect.prop(
+    copy
+      ? "T8 copying a post leaves missed outcomes for the next permitted typed line"
+      : "T8 a restored read shows missed outcomes before the next permitted typed line",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, a, A, open, third } = yield* network(draw);
+        const link = yield* open(a);
+        const outage = interrupt(link, "page", false);
+        const read = yield* A.remote(link).posts.open("/public");
+        const initial = yield* Deferred.make<void>();
+        const missed = yield* Deferred.make<void>();
+        let online = true;
+        const remote = A.remote({
+          ...link,
+          exchange: (op) =>
+            Effect.suspend(() => {
+              if (op._tag !== "page") return link.exchange(op);
+              return online
+                ? link.exchange(op).pipe(Effect.tap(() => Deferred.succeed(initial, undefined)))
+                : Deferred.succeed(missed, undefined).pipe(
+                    Effect.andThen(outage.link.exchange(op)),
+                  );
+            }),
+        });
+        const s = yield* screen(f, f.p.fabsh({ remote }));
+        yield* Deferred.await(initial);
+        const update = (occurrence: string, typed: boolean) => {
+          const fields = {
+            at: 0,
+            senders: [{ id: "job", name: "flow" }] as const,
+            text: occurrence,
+          };
+          return {
+            read,
+            reply: {
+              _tag: "updated",
+              id: f.local,
+              target: third.to.id,
+              through: f.local,
+              steps: [],
+              changes: [
+                {
+                  _tag: "event",
+                  source: third.to.id,
+                  occurrence,
+                  event: { _tag: "event", name: "passed", data: occurrence },
+                },
+              ],
+            },
+            describe: () => {
+              expect(online).toBe(true);
+              return typed
+                ? { ...fields, kind: "line" as const }
+                : { ...fields, result: "failed" as const };
+            },
+          } as const;
+        };
+        const failure = update("broken" + draw.id, false);
+        const line = update("again" + draw.word, true);
+        if (copy) {
+          yield* remote.posts.submit(read, f.local, " marker");
+          yield* s.wake();
+          yield* s.see("#   marker");
+          yield* s.send(key("pageup"), select);
+          yield* s.see("[#]");
+        }
+        const start = copy ? s.log.length : 0;
+        online = false;
+        yield* s.wake(failure);
+        yield* Deferred.await(missed);
+        expect(s.log.slice(start)).toEqual([]);
+        online = true;
+        if (copy) {
+          const before = s.output.length;
+          yield* s.send(type("c"), key("escape"));
+          yield* s.see("\x1b]52;c;");
+          const view = yield* s.see("[#]");
+          yield* s.see("> ");
+          expect(s.output.slice(before)).toHaveLength(3);
+          expect(s.log.slice(start)).toEqual(view.split(/\r?\n/u).slice(0, -1));
+          expect(view).not.toContain("broken" + draw.id);
+        }
+        const after = copy ? s.log.length : 0;
+        yield* s.wake(line);
+        yield* s.see("again");
+        expect(s.log.slice(after)).toHaveLength(2);
+        expect(s.log[after]).toContain("!  failed broken" + draw.id);
+        expect(s.log[after + 1]).toContain(">  again" + draw.word);
+        yield* s.wake(failure);
+        yield* s.wake(line);
+        yield* s.wake(update("end", true));
+        yield* s.see("end");
+        expect(s.log.slice(after)).toHaveLength(3);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 it.effect.prop(
   "The replacement prompt finds a lost reply without resending",
@@ -1583,14 +1601,17 @@ it.effect.prop(
       yield* s.send(key("pageup"), select, type("c"), type("r"));
       expect(yield* s.see("> " + text)).toContain("changed");
       expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
+      visible = false;
+      yield* s.send(enter);
+      expect(yield* s.see("unavailable")).toContain("> " + text);
       yield* s.send(key("c", undefined, true), key("pageup"), select);
       yield* s.see("[@]");
-      visible = false;
-      yield* s.send(type("c"), type("r"), key("escape"));
+      yield* s.send(type("c"), type("r"), key("escape"), type("# unrelated"), enter);
       yield* s.end;
       yield* Fiber.join(s.fiber);
+      expect(s.log.filter((row) => row.includes("#   unrelated"))).toHaveLength(1);
       expect(s.output.join("").split("\x1b]52;c;")).toHaveLength(2);
-      expect(s.output.filter((frame) => frame.includes("> " + text))).toHaveLength(1);
+      expect(s.output.filter((frame) => frame.includes("> " + text))).toHaveLength(2);
     }).pipe(Effect.scoped),
   depth,
 );
