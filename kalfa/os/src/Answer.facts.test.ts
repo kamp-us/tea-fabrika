@@ -1,0 +1,529 @@
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
+import { Arbitrary, Effect, Schema } from "effect";
+import { Command } from "effect/cli";
+import { TestConsole } from "effect/testing";
+
+import { answers, around, asks, costs, land } from "./Answer.test-support.ts";
+import { native, script, version } from "./Pack.test-support.ts";
+import { wrap } from "./Send.test-support.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+const fix = '@t7 fix --notes "rename the flag"';
+const paid = { actions: ["turn"], description: "Start a paid turn." };
+const between = (minimum: number, maximum: number) =>
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
+
+it.effect.prop(
+  "Q2 whoever answers at the same moment, one answer is saved and sent, on the facts its person read",
+  { ...draws, people: between(2, 4), change: between(0, 2) },
+  (draw) =>
+    Effect.gen(function* () {
+      const book = costs({ payer: "ada", amount: 20 });
+      const f = yield* answers(draw, { work: paid, authority: book.authority });
+      const { ada, noor, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      const people = [ada, noor, yield* f.as([f.host]), yield* f.as([yield* f.neighbor])].slice(
+        0,
+        draw.people,
+      );
+      const read = yield* Effect.forEach(people, (p) => p.question(fix));
+      for (const q of read) expect(q.details).toContain("ada pays · $20");
+      if (draw.change === 1) book.set({ payer: "ada", amount: 40 });
+      const send = (who: number, id: string) =>
+        people[who]!.answer(`@t7 fix --notes "from ${who}"`, id);
+      let replies = yield* Effect.forEach(people, (_, i) => send(i, read[i]!.id), {
+        concurrency: "unbounded",
+      });
+      if (draw.change === 1) {
+        // Nobody had read the new amount, so nobody's answer stands.
+        expect(yield* f.rows).toEqual([]);
+        for (const reply of replies)
+          expect(reply).toMatchObject({
+            question: { details: expect.arrayContaining(["ada pays · $40"]) },
+          });
+        replies = yield* Effect.forEach(
+          replies,
+          (reply, i) =>
+            send(i, reply._tag === "confirmationRequired" ? reply.question!.id : "none"),
+          { concurrency: "unbounded" },
+        );
+      }
+      const won = replies.flatMap((reply, i) => (reply._tag === "accepted" ? [i] : []));
+      expect(won).toHaveLength(1);
+      const who = won[0]! % 2 ? f.member : f.owner;
+      for (const [i, reply] of replies.entries())
+        if (i !== won[0])
+          expect(reply).toMatchObject({
+            _tag: "refused",
+            fault: { explanation: who + " answered @t7 fix for c4. Your notes weren't sent." },
+          });
+      yield* f.quiet;
+      expect(yield* f.inbox(to)).toEqual([[who, "from " + won[0]]]);
+      expect(yield* f.rows).toHaveLength(1);
+      expect((yield* f.rows)[0]).toMatchObject({
+        type: "input",
+        body: { owner: { id: to.id }, input: "fix", senders: [{ id: who }] },
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q4 a question keeps its id through a restart, and the same words asked again are a new question",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, noor, to } = f;
+      yield* f.report(to, 1, "failed", "c4", "same");
+      const before = yield* ada.question(fix);
+      const since = (yield* f.latest(to)).questions;
+      yield* f.quiet;
+      yield* f.reopen;
+      yield* f.quiet;
+      expect(yield* noor.question(fix)).toMatchObject({ id: before.id });
+      expect((yield* f.latest(to)).questions).toEqual(since);
+      expect((yield* noor.answer(fix, before.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      yield* f.report(to, 1, "failed", "c4", "same");
+      const next = yield* ada.question(fix);
+      expect(next.details).toEqual(before.details);
+      expect(next.id).not.toBe(before.id);
+      expect(yield* ada.answer(fix, before.id)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: f.member + " answered @t7 fix for c4. Your notes weren't sent." },
+      });
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// A drawn script: each node acts or not, and says two words that go on to a later node, a notice, a question or a capped line.
+const Node = Schema.Struct({
+  acts: Schema.Boolean,
+  nested: Schema.Boolean,
+  lines: Schema.Tuple([Schema.Natural, Schema.Natural]),
+});
+const nodes = Arbitrary.schema(
+  Schema.Array(Node).check(Schema.isMinLength(3), Schema.isMaxLength(5)),
+);
+const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
+const empty = Schema.Struct({});
+const worker = (name: string, acts: boolean) => {
+  const declaration = Program.make(name, {
+    ...blank,
+    inputs: {
+      go: empty.annotate({
+        actions: acts ? ["act"] : [],
+        ...(acts ? { description: "Write to a file." } : {}),
+      }),
+    },
+    events: { a: empty, b: empty },
+  });
+  const implementation = Program.implement(declaration, { inputs: { go: () => Effect.void } });
+  return { declaration, implementation };
+};
+
+it.effect.prop(
+  "Q5 the question names every action its answer can reach, however deep, and what is left of each capped line",
+  { ...draws, nodes },
+  (draw) =>
+    Effect.gen(function* () {
+      const { nodes } = draw;
+      const lines: string[] = [];
+      const reach: (readonly { to?: number; cap?: number; word: string }[])[] = [];
+      for (const [i, node] of nodes.entries())
+        reach.push(
+          node.lines.map((draw, w) => {
+            const word = w ? "b" : "a";
+            const kind = draw % 5;
+            const later = i + 1 + (Math.floor(draw / 5) % 3);
+            const from = `@s${i}: ${word} -> `;
+            if (kind < 3 && later < nodes.length) {
+              lines.push(from + `@s${later}.go`);
+              return { to: later, word };
+            }
+            if (kind === 3) {
+              const cap = 1 + (draw % 4);
+              const back = draw % (i + 1);
+              lines.push(from + `@s${back}.go max ${cap} then -> note${i}${word}`);
+              return { to: back, cap, word };
+            }
+            lines.push(from + (kind === 4 ? "? -> @s0.go" : `note${i}${word}`));
+            return { word };
+          }),
+        );
+      const steps = nodes.map((node, i) =>
+        node.nested ? `box${i} as s${i}` : `${node.acts ? "doer" : "quiet"} as s${i}`,
+      );
+      const boxes = nodes.flatMap((node, i) =>
+        node.nested
+          ? [
+              script(
+                "box" + i,
+                [
+                  "from . use " + (node.acts ? "doer" : "quiet"),
+                  `inputs go in${i}.go`,
+                  `${node.acts ? "doer" : "quiet"} as in${i}`,
+                  `@in${i}: a -> a`,
+                  `@in${i}: b -> b`,
+                ].join("\n"),
+              ),
+            ]
+          : [],
+      );
+      const used = [
+        ...new Set(nodes.map((n, i) => (n.nested ? "box" + i : n.acts ? "doer" : "quiet"))),
+      ];
+      const f = yield* answers(draw, {
+        extra: [
+          native("doer", worker("doer", true), version(5)),
+          native("quiet", worker("quiet", false), version(6)),
+          ...boxes,
+        ],
+        files: {
+          land: [
+            "from . use verify, " + used.join(", "),
+            "inputs fix s0.go",
+            "       report checks.report",
+            ...steps,
+            "verify as checks",
+            "@checks: failed -> ? -> @s0.go",
+            "@checks: changes -> fixed",
+            "@checks: landed -> fixed",
+            ...lines,
+          ]
+            .join("\n")
+            .replace("inputs fix", "inputs go"),
+        },
+      });
+      yield* f.report(f.to, nodes.length, "failed", "c4");
+      const { details } = yield* f.ada.question("@t7 go");
+      // The second walk: only the drawn table, never the script or its checker.
+      const seen = new Set([0]);
+      const rounds = new Set<string>();
+      for (const at of seen)
+        for (const { to, cap, word } of reach[at]!) {
+          if (cap)
+            rounds.add(
+              `After s${at} ${word}: up to ${cap} more ${cap === 1 ? "try" : "tries"} without asking.`,
+            );
+          if (to !== undefined) seen.add(to);
+        }
+      const acts = [...seen]
+        .filter((i) => nodes[i]!.acts)
+        .map((i) => (nodes[i]!.nested ? "in" + i : "s" + i) + " may write to a file.");
+      expect(details.filter((d) => d.includes(" may ") && !d.includes(" answer")).sort()).toEqual(
+        acts.sort(),
+      );
+      expect(details.filter((d) => d.startsWith("After ")).sort()).toEqual([...rounds].sort());
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q5 land's question shows the tries that are left, and says so when it cannot know",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw, { files: { land } });
+      const { ada, noor, to } = f;
+      for (const c of ["c1", "c2", "c4"]) yield* f.report(to, 1, "changes", c);
+      yield* f.quiet;
+      const first = yield* ada.question(fix);
+      expect(first.line).toBe("@t7 fix");
+      expect(first.details).toEqual([
+        `Answer @t7 fix · c4 · started by ${f.owner}`,
+        `Job ${to.id.slice(0, 8)} · asked by checks, changes`,
+        `You or ${f.member} may answer.`,
+        "builder may push a commit.",
+        "deliver may queue this commit for merge.",
+      ]);
+      // A failed check spends one of its three tries, and its message waits behind the answer.
+      yield* f.report(to, 1, "failed", "c4", "late", noor);
+      yield* f.quiet;
+      const stale = yield* ada.answer(fix, first.id);
+      expect(stale).toMatchObject({
+        _tag: "confirmationRequired",
+        question: {
+          details: expect.arrayContaining([
+            "Then builder also gets 1 held message: checks failed.",
+          ]),
+        },
+      });
+      yield* f.quiet;
+      expect(f.calls).toEqual(["", ""]);
+      if (stale._tag !== "confirmationRequired" || !stale.question)
+        return yield* Effect.die("not asked again");
+      expect((yield* ada.answer(fix, stale.question.id))._tag).toBe("accepted");
+      yield* f.quiet;
+      expect(f.calls).toEqual(["", "", "rename the flag", "late"]);
+      expect((yield* f.latest(to)).counts).toEqual([
+        { line: 1, remaining: 2 },
+        { line: 2, remaining: 0 },
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q6 a payer, a cost or an effect that nobody can name is said, and only an unreported cost can be accepted",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const wide = asks
+        .replace("@builder: pushed -> @deliver.ready", "@builder: pushed -> @mute.act")
+        .replace("use build, verify, deliver", "use build, verify, deliver, mute")
+        .replace("deliver as deliver", "deliver as deliver\nmute as mute");
+      const mute = Program.make("mute", {
+        ...blank,
+        inputs: { act: Schema.Struct({ commit: Schema.String }).annotate({ actions: ["act"] }) },
+        events: {},
+      });
+      const extra = [
+        native(
+          "mute",
+          {
+            declaration: mute,
+            implementation: Program.implement(mute, { inputs: { act: () => Effect.void } }),
+          },
+          version(7),
+        ),
+      ];
+      const payer = "The payer and cost are not available yet, so @t7 fix cannot be answered.";
+      const cases = [
+        { say: payer, work: paid, cost: undefined, ok: false },
+        {
+          say: "ada pays · cost not reported",
+          work: paid,
+          cost: { payer: "ada", amount: null },
+          ok: true,
+        },
+        { say: "ada pays · $0", work: paid, cost: { payer: "ada", amount: 0 }, ok: true },
+        {
+          say: "ada pays · $20 to $40",
+          work: paid,
+          cost: { payer: "ada", amount: null, budget: { from: 20, to: 40 } },
+          ok: true,
+        },
+        {
+          say: "mute does not say what act does. This cannot be answered yet.",
+          files: { land: wide },
+          extra,
+          ok: false,
+        },
+        {
+          say: "builder does not say what fix does. This cannot be answered yet.",
+          work: { description: "" },
+          ok: false,
+        },
+      ];
+      for (const { say, ok, cost, ...options } of cases) {
+        const f = yield* answers(draw, { ...options, ...costs(cost) });
+        yield* f.report(f.to, 1, "failed", "c4");
+        const shown = yield* f.ada.question(fix);
+        expect(shown.details, say).toContain(say);
+        const reply = yield* f.ada.answer(fix, shown.id);
+        yield* f.quiet;
+        expect(f.calls, say).toEqual(ok ? ["rename the flag"] : []);
+        expect(yield* f.rows, say).toHaveLength(ok ? 1 : 0);
+        if (ok) expect(reply._tag, say).toBe("accepted");
+        else expect(reply, say).toEqual({ _tag: "confirmationRequired", question: shown });
+      }
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
+
+it.effect.prop(
+  "Q7 nobody answers through an agent, and a person who lost the room before the save does not answer",
+  { ...draws, place: between(0, 2) },
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      const shown = yield* ada.question(fix);
+      const chain = [f.guest, f.host];
+      chain.splice(draw.place, 0, f.agent as never);
+      const [first, ...rest] = chain;
+      const mixed = yield* f.as([first!, ...rest]);
+      expect(yield* mixed.answer(fix, shown.id)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: f.agent.name + " may not answer @t7 fix." },
+      });
+      expect(yield* mixed.ask(fix)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: "@t7 fix waits for an answer. Nothing was sent." },
+      });
+      const leaver = yield* f.as([f.guest]);
+      expect((yield* leaver.question(fix)).details).toEqual(
+        shown.details.map((d) => (d.startsWith("You or") ? `You or ${f.owner} may answer.` : d)),
+      );
+      yield* f.revoke;
+      expect((yield* leaver.answer(fix, shown.id))._tag).toBe("refused");
+      yield* f.quiet;
+      expect(f.calls).toEqual([]);
+      expect(yield* f.rows).toEqual([]);
+      expect((yield* ada.question(fix)).details).toContain("Only you may answer.");
+      expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q10 what an answer can do in a room its person cannot read blocks it, and nothing sent to that person tells which",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const only = "This answer can do something you may not see, so you cannot give it.";
+      const book = costs({ payer: "ada", amount: 20 });
+      const f = yield* answers(draw, {
+        files: {
+          land: asks,
+          outer: around(asks),
+          top: around(asks, undefined, ["outer", "repair"]),
+        },
+        start: "top",
+        work: paid,
+        authority: book.authority,
+      });
+      yield* f.add("public", "vault", "vault", "own");
+      yield* f.setup("vault");
+      const inner = yield* f.child(yield* f.child(f.to, 0), 0);
+      yield* f.report(inner, 1, "failed", "c4");
+      const line = '@t7 repair --notes "rename the flag"';
+      const open = yield* f.noor.question(line);
+      expect(open.details).toContain("ada pays · $20");
+      const builder = yield* f.child(inner, 0);
+      const checks = yield* f.child(inner, 1);
+      const deliver = yield* f.child(inner, 2);
+      // The same project, read by the same person, with one step's room out of reach. What is in there differs by `secret`.
+      const hidden = (name: string, secret: string) =>
+        f.as(
+          [f.guest],
+          wrap(f.ledger, (tx) => ({
+            ...tx,
+            read: (stream, after, options) => {
+              const page = tx.read(stream, after, options);
+              if (stream !== "processes/" + name) return page;
+              return {
+                ...page,
+                entries: page.entries.map((row) => {
+                  const body = Schema.decodeUnknownSync(Schema.JsonObject)(row.body);
+                  return body.room === undefined
+                    ? row
+                    : { ...row, body: { ...body, room: "vault", version: secret } };
+                }),
+              };
+            },
+          })),
+        );
+      const replies: unknown[] = [];
+      for (const step of [builder, checks, deliver])
+        for (const secret of [version(8), version(9)]) {
+          const blind = yield* hidden(step.name, secret);
+          const shown = yield* blind.question(line);
+          replies.push(shown);
+          replies.push((yield* blind.answer(line, shown.id) as { question?: unknown }).question);
+          // Taken away between the frame and Enter.
+          replies.push((yield* blind.answer(line, open.id) as { question?: unknown }).question);
+        }
+      for (const cost of [
+        { payer: "ada", amount: 20, room: "vault" },
+        { payer: "noor", amount: null, room: "vault" },
+      ]) {
+        book.set(cost);
+        replies.push(yield* f.noor.question(line));
+      }
+      expect(replies[0]).toMatchObject({ line: "@t7 repair", details: [only] });
+      for (const reply of replies) expect(JSON.stringify(reply)).toBe(JSON.stringify(replies[0]));
+      yield* f.quiet;
+      expect(f.calls).toEqual([]);
+      expect(yield* f.rows).toEqual([]);
+    }).pipe(Effect.scoped),
+  { ...depth, timeout: 60_000 },
+);
+
+it.effect.prop(
+  "Q6 two questions for one line are never answered without a choice, and exec prints the line that chooses",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      const cli = Command.runWith(ada.client.command, { version: "0.0.0", renderErrors: false });
+      const run = Effect.fnUntraced(function* (line: string) {
+        const before = (yield* TestConsole.logLines).length;
+        const result = yield* Effect.result(
+          ada
+            .run(cli(["fabsh", "exec", "--room", "/public", line]))
+            .pipe(Effect.provide(NodeServices.layer)),
+        );
+        const text = (yield* TestConsole.logLines).slice(before).map(String).join("\n");
+        return { ok: result._tag === "Success", lines: text.split("\n") };
+      });
+      const shown = yield* ada.question(fix);
+      const one = yield* run(fix);
+      expect(one).toEqual({ ok: false, lines: [...shown.details, `${fix} --answer ${shown.id}`] });
+      yield* f.report(to, 1, "failed", "c5");
+      expect(yield* ada.ask(fix)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: "2 questions take @t7 fix. Press Tab to choose one." },
+      });
+      const two = yield* run(fix);
+      const choices = two.lines.filter((line) => line.startsWith(fix));
+      expect(choices).toHaveLength(2);
+      expect(two.ok).toBe(false);
+      yield* f.quiet;
+      expect(f.calls).toEqual([]);
+      const second = choices[1]!;
+      expect((yield* run(second)).ok).toBe(true);
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+      expect((yield* f.latest(to)).questions).toMatchObject([
+        { trigger: { event: { data: { commit: "c4" } } } },
+      ]);
+      expect((yield* run(second)).ok).toBe(false);
+      yield* f.quiet;
+      expect(f.calls).toEqual(["rename the flag"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Q6 an ended job and one between two lives save no answer, and each says so",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* answers(draw);
+      const { ada, noor, to } = f;
+      yield* f.report(to, 1, "failed", "c4");
+      const shown = yield* ada.question(fix);
+      yield* f.report(to, 1, "failed", "c5");
+      const land = { _tag: "ready", data: { commit: "land" } };
+      yield* noor.submit(yield* f.child(to, 2), "land", land);
+      yield* f.settle(f.released(to), Boolean, "the end");
+      for (const id of [shown.id, shown.id])
+        expect(yield* ada.answer(fix, id)).toMatchObject({
+          _tag: "refused",
+          fault: { explanation: "@t7 ended. Your notes weren't sent." },
+        });
+      const g = yield* answers(draw);
+      yield* g.report(g.to, 1, "failed", "c4");
+      const asked = yield* g.ada.question(fix);
+      yield* g.crash(g.to);
+      expect(yield* g.ada.answer(fix, asked.id)).toMatchObject({
+        _tag: "refused",
+        fault: { explanation: "@t7 is restarting. Nothing was sent." },
+      });
+      for (const h of [f, g]) {
+        expect(h.calls).toEqual([]);
+        expect(yield* h.rows).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);

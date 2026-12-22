@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { type Sender } from "@kalfa/identity";
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
@@ -28,6 +28,7 @@ const Report = Schema.Struct({
   notes: Schema.String,
 }).annotate({ actions: [] });
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
+const Said = Schema.Struct({ data: notes });
 const verdict = Schema.Struct({ ...commit.fields, ...notes.fields });
 
 /** What the builder's `fix` declares. Another test can say that it pays, or leave the sentence out. */
@@ -104,11 +105,32 @@ export const steps = (calls: string[], work: Work = {}) => {
       "deliver",
       {
         declaration: deliver,
-        implementation: Program.implement(deliver, { inputs: { ready: () => Effect.void } }),
+        implementation: Program.implement(deliver, {
+          inputs: {
+            ready: ({ commit }) =>
+              commit === "land" ? Program.emit(deliver, "landed", { commit }) : Effect.void,
+          },
+        }),
       },
       version(3),
     ),
   ];
+};
+
+type Cost = ReturnType<NonNullable<ControlAuthority["cost"]>>;
+/** The host's facts about money, which a test can change under a person who reads them. */
+export const costs = (start: Cost) => {
+  let now = start;
+  return {
+    set: (next: Cost) => {
+      now = next;
+    },
+    authority: (): ControlAuthority => ({
+      verify: () => Result.fail("denied"),
+      policy: () => ({}),
+      cost: () => now,
+    }),
+  };
 };
 
 /** `land`'s own lines from the guideline page, with the steps of this file. */
@@ -121,37 +143,47 @@ build as builder
 verify as checks
 deliver as deliver
 @builder: pushed -> @deliver.ready
-@checks: failed -> @builder.fix { notes } max 3 per @checks: changes then -> stuck
-@checks: changes -> @builder.fix { notes } max 2 then -> ? -> @builder.fix
+@checks: failed -> @builder.fix { notes: notes } max 3 per @checks: changes then -> stuck
+@checks: changes -> @builder.fix { notes: notes } max 2 then -> ? -> @builder.fix
 @checks: landed -> seen
 @deliver: landed -> done!`;
 /** Every failed check asks. */
 export const asks = land
-  .replace("@builder.fix { notes } max 3 per @checks: changes then -> stuck", "? -> @builder.fix")
-  .replace("@builder.fix { notes } max 2 then -> ? -> @builder.fix", "changed");
-/** Another script around one of the above. Its own line can send to the same input. */
-export const around = (line = "changed") => `from . use land, verify
-inputs repair child.fix
+  .replace(
+    "@builder.fix { notes: notes } max 3 per @checks: changes then -> stuck",
+    "? -> @builder.fix",
+  )
+  .replace("@builder.fix { notes: notes } max 2 then -> ? -> @builder.fix", "changed");
+/**
+ * Another script around one of the above: `repair` goes on to its `fix`, `report` to its checks, and `again` is this script's
+ * own check, whose line can send to the same input.
+ */
+export const around = (file: string, line = "changed", [name, input] = ["land", "fix"]) => {
+  const said = file === land ? ["stuck", "seen"] : ["changed", "seen"];
+  const events = name === "land" ? said : [...new Set([...said, "changed", "looked"])];
+  return `from . use ${name}, verify
+inputs repair child.${input}
        report child.report
        again checks.report
 outputs done { commit }
-land as child
+${name} as child
 verify as checks
-@child: stuck -> stuck
-@child: seen -> seen
-@child: changed -> changed
+${events.map((event) => `@child: ${event} -> ${event}`).join("\n")}
 @child: done -> done!
 @checks: failed -> ${line}
 @checks: changes -> changed
 @checks: landed -> looked`;
+};
 
 type Draw = Parameters<typeof lab>[0];
 type To = typeof ProcessLedger.Addressed.fields.to.Type;
 interface Options {
+  /** More steps a script of this test names. */
+  readonly extra?: Parameters<typeof build>[0];
   readonly files?: Readonly<Record<string, string>>;
   readonly start?: string;
   readonly work?: Work;
-  readonly authority?: (f: Effect.Success<ReturnType<typeof lab>>) => ControlAuthority;
+  readonly authority?: () => ControlAuthority;
 }
 
 /** One project in memory with a started script, and a prompt for each person or chain that asks for one. */
@@ -161,6 +193,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const calls: string[] = [];
   const pack = yield* build([
     ...steps(calls, options.work),
+    ...(options.extra ?? []),
     ...Object.entries(files).map(([name, text]) => script(name, text)),
   ]);
   const view = yield* lab(draw);
@@ -179,13 +212,17 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     f.root,
     raw,
   );
-  const authority = options.authority?.(f);
+  const authority = options.authority?.();
   const shell: Fabsh = {
     packs: new Map([["sample", pack]]),
     script: () => Effect.succeed({ declaration: plan.declaration, paths: plan.paths }),
   };
   const content = memoryContent();
-  const as = Effect.fnUntraced(function* (chain: Array.NonEmptyReadonlyArray<Sender>) {
+  const as = Effect.fnUntraced(function* (
+    chain: Array.NonEmptyReadonlyArray<Sender>,
+    source: Ledger["Service"] = f.ledger,
+  ) {
+    const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, chain);
     const { sendDoor } = yield* f.bind(chain);
     const p = commands(
@@ -212,9 +249,24 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(SendDoor, sendDoor));
     const client = p.fabsh(shell);
+    /** Ask what an answer would do. Nothing is sent while a question waits. */
+    const ask = Effect.fnUntraced(function* (line: string) {
+      return yield* (yield* run(client.prompt("/public"))).line(line);
+    });
+    const question = Effect.fnUntraced(function* (line: string) {
+      const reply = yield* ask(line);
+      if (reply._tag === "confirmationRequired" && reply.question) return reply.question;
+      return yield* Effect.die("not asked: " + JSON.stringify(reply));
+    });
+    const answer = Effect.fnUntraced(function* (line: string, question: string) {
+      return yield* (yield* run(client.prompt("/public"))).submit({ source: line, question });
+    });
     return {
       p,
       run,
+      ask,
+      question,
+      answer,
       client,
       prompt: run(client.prompt("/public")),
       exec: (line: string) => run(client.exec("/public", line)),
@@ -301,6 +353,32 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
       event + " " + commit,
     );
   });
+  /** The builder's own inbox: who is behind each message, and what it says. */
+  const inbox = Effect.fnUntraced(function* (owner: To, slot = 0) {
+    const { name } = yield* child(owner, slot);
+    return (yield* read(f.ledger, "inbox/" + name)).map((row) => {
+      const { senders, message } = Schema.decodeUnknownSync(ProcessLedger.Addressed)(row.body);
+      return [senders[0]!.id, Schema.decodeUnknownSync(Said)(message).data.notes] as const;
+    });
+  });
+  const rows = read(f.ledger, "os/question-answers");
+  const released = ({ name }: To) =>
+    Effect.map(read(f.ledger, ProcessLedger.streamOf(name)), (all) =>
+      all.some((row) => row.type === "released"),
+    );
+  /** Save that the job's life ended and that its next one has not begun. */
+  const crash = Effect.fnUntraced(function* ({ name }: To) {
+    const pid = yield* f.ledger.transaction((tx) => {
+      const { life } = Result.getOrThrow(ProcessLedger.registration(tx, name));
+      if (life.fate._tag !== "live") throw new Error("not live");
+      return life.fate.pid;
+    });
+    const body = { _tag: "exited", pid, down: true, reason: { _tag: "defect", class: "Stop" } };
+    yield* f.runner.append(ProcessLedger.streamOf(name), EntryId.make("crash:" + pid), {
+      type: "exited",
+      body,
+    });
+  });
   /** Wait until every message in an inbox had its step, so nothing more can still be on its way. */
   const quiet = Effect.gen(function* () {
     let before = -1;
@@ -328,6 +406,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     report,
     settle,
     quiet,
+    inbox,
+    rows,
+    released,
+    crash,
     tick,
     reopen: Effect.gen(function* () {
       yield* Scope.close(scope, Exit.void);
