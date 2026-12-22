@@ -27,11 +27,11 @@ import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
-import { shared, type Rooms } from "./RoomFlow.ts";
+import { shared, stepDecision, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
 import { type Outcome } from "./RoutingLedger.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
-import type { SendFailed } from "./Send.ts";
+import { digest, type SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -747,6 +747,17 @@ const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
     builds: builds(f, memory, job.id),
   };
 });
+const object = Schema.decodeUnknownSync(Schema.JsonObject);
+const list = Schema.decodeUnknownSync(Schema.Array(Schema.Json));
+const change = (ledger: Ledger["Service"], edit: (row: Entry) => Entry) =>
+  wrap(ledger, (tx) => ({
+    ...tx,
+    get: (stream, key) => Option.map(tx.get(stream, key), edit),
+    read: (stream, after, options) => {
+      const page = tx.read(stream, after, options);
+      return { ...page, entries: page.entries.map(edit) };
+    },
+  }));
 /** One format through one source, so that a change can land between its two reads. */
 const one = Effect.fnUntraced(function* (
   reader: Effect.Success<ReturnType<typeof withJob>>["reader"],
@@ -863,7 +874,23 @@ it.effect.prop(
         expect(last).toMatchObject({ _tag: "gap", text: lost, job: result.to.id });
         for (const file of files)
           expect(Result.getOrThrow(file).through).toBe(last.occurrence + " at " + last.at);
+        // The row tells when the job's start was recorded, whatever else happened then.
+        const dated = change(f.member.runner, (row) =>
+          row.stream === f.started.stream && row.type === "starting"
+            ? { ...row, arrivedAt: 7 }
+            : row,
+        );
+        for (const [i] of formats.entries()) {
+          const file = yield* one(f.member, f.path, f.builds[build]!, dated, i);
+          const [, row] = rowsOf(file);
+          expect(row).toMatchObject(
+            i ? { line: expect.stringContaining(" · 7 · gap · ") } : { at: 7 },
+          );
+        }
       }
+      // The room itself runs on a version too. Without that one nobody gets a file.
+      for (const file of yield* f.member.files(f.builds["room updated"]!))
+        expect(Result.isFailure(file) && file.failure.reason).toBe("unavailable");
     }).pipe(Effect.scoped),
   depth,
 );
@@ -955,7 +982,6 @@ it.effect.prop(
       const f = yield* withJob(draw);
       const { member, job } = f;
       const other = [f.guest] as const;
-      const object = Schema.decodeUnknownSync(Schema.JsonObject);
       const [step] = yield* read(f.ledger, "os/steps");
       const { entry } = Schema.decodeUnknownSync(Schema.Struct({ entry: Schema.String }))(
         step!.body,
@@ -1020,24 +1046,78 @@ it.effect.prop(
         borrowed: [],
       };
       const accepted: string[] = [];
-      for (const [fault, change] of Object.entries(faults)) {
-        const broken = wrap(member.runner, (tx) => ({
-          ...tx,
-          get: (stream, key) => Option.map(tx.get(stream, key), change),
-          read: (stream, after, options) => {
-            const page = tx.read(stream, after, options);
-            return { ...page, entries: page.entries.map(change) };
-          },
-        }));
+      for (const [name, fault] of Object.entries(faults)) {
+        const broken = change(member.runner, fault);
         for (const build of ["updated", "missing"])
           for (const [i, format] of formats.entries()) {
             const file = yield* one(member, f.path, f.builds[build]!, broken, i);
-            if (Result.isSuccess(file)) accepted.push([fault, build, format].join(" "));
+            if (Result.isSuccess(file)) accepted.push([name, build, format].join(" "));
           }
       }
       expect(accepted).toEqual(
         ["updated", "missing"].flatMap((build) => formats.map((f) => "none " + build + " " + f)),
       );
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E24 every program folder a launch chose counts, and a broken choice stops only that job's readers",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      yield* f.add("public", "side", "side", "own");
+      yield* f.setup("side");
+      const [step] = yield* read(f.ledger, "os/steps");
+      const [receipt] = yield* read(f.ledger, "os/sends").pipe(
+        Effect.map((rows) => rows.filter((row) => row.id === step!.id)),
+      );
+      const { entry, to } = stepDecision(step!);
+      const mails = yield* read(f.ledger, "inbox/" + to.name);
+      const mail = object(mails.find((row) => row.id === entry)!.body);
+      const message = object(mail.message);
+      const {
+        decision: _decision,
+        fingerprint: _old,
+        source: _source,
+        ...request
+      } = object(receipt!.body);
+      // The same accepted line, sent while the prompt had one more program in use.
+      const launched = Effect.fnUntraced(function* (ledger: Ledger["Service"], extra: Schema.Json) {
+        const changed = { ...message, selections: [...list(message.selections), extra] };
+        const fingerprint = yield* digest({ ...request, message: changed });
+        return change(ledger, (row) => {
+          if (row.stream === receipt!.stream && row.id === receipt!.id)
+            return { ...row, body: { ...object(row.body), fingerprint } };
+          return row.id === entry && row.stream.startsWith("inbox/rooms/")
+            ? { ...row, body: { ...mail, message: changed } }
+            : row;
+        });
+      });
+      const { reader } = f;
+      const side = yield* launched(reader.runner, { registration: "/public/side/x", room: "side" });
+      const broken = yield* launched(reader.runner, { registration: 5, room: "side" });
+      const posts = ["first", "second", "third"];
+      const seen = (files: readonly File[]) =>
+        files.map((file) =>
+          Result.isSuccess(file) ? rowsOf(file).map((row) => row.text) : "no file",
+        );
+      const both = (value: unknown) => [value, value];
+      for (const build of ["installed", "updated"]) {
+        const files = (ledger: Ledger["Service"]) =>
+          Effect.map(reader.files(f.builds[build]!, ledger), seen);
+        for (const ledger of [side, broken])
+          expect(yield* files(ledger), build + ", private").toEqual(both(posts));
+        yield* f.grant("vault", "reader");
+        const own = build === "installed" ? ["first", "second", "job-words", "third"] : posts;
+        expect(yield* files(side), build + ", other folder private").toEqual(both(own));
+        yield* f.grant("side", "reader");
+        const open = build === "installed" ? own : ["first", lost, "second", "third"];
+        expect(yield* files(side), build + ", all folders").toEqual(both(open));
+        expect(yield* files(broken), build + ", broken").toEqual(both("no file"));
+        for (const room of ["vault", "side"]) yield* f.grant(room, "reader", f.them, "Delete");
+      }
     }).pipe(Effect.scoped),
   depth,
 );

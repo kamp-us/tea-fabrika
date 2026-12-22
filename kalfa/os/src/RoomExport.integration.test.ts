@@ -92,72 +92,112 @@ it.effect.prop(
 const lost =
   "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
 
+const words = { worker: "nested-words", helper: "helper-words" };
+const asks = { worker: "say", helper: "help" };
+const jobOf = { worker: "job", helper: "two" };
+/** A saved project with a live script. Each step has spoken once. Their folder is restricted. */
+const scripted = Effect.fnUntraced(function* (
+  draw: Parameters<typeof members>[0],
+  steps: readonly (keyof typeof words)[],
+) {
+  const f = yield* members(draw);
+  const { computer } = f.installed;
+  const natives = steps.map((name) => {
+    const declaration = Program.make(name, {
+      args: {},
+      inputs: { say: Schema.Struct({}).annotate({ actions: [] }) },
+      outputs: {},
+      events: { published: RoomPublication },
+      startup: { actions: [] },
+      needs: [],
+    });
+    const text = words[name];
+    const implementation = Program.implement(declaration, {
+      inputs: {
+        say: () => Program.emit(declaration, "published", { _tag: "notice", at: 1, text }),
+      },
+    });
+    return native("tools/" + name, { declaration, implementation });
+  });
+  const pack = yield* build([
+    ...natives,
+    script(
+      "task",
+      [
+        "from ./tools use " + steps.join(", "),
+        ...steps.map((name) => "inputs " + asks[name] + " " + jobOf[name] + ".say"),
+        ...steps.map((name) => name + " as " + jobOf[name]),
+        ...steps.map((name) => "@" + jobOf[name] + ": published -> seen-" + name),
+      ].join("\n"),
+    ),
+  ]);
+  for (const change of pack.changes) yield* f.change(change);
+  const { tree, sendDoor } = yield* f.bind([f.host]);
+  const { room: tools } = (yield* tree.open(root + "/tools")).read;
+  yield* f.change({ _tag: "restricted", room: tools });
+  yield* f.setup(tools);
+  const plan = yield* Script.prepare(pack, root, "task").pipe(Effect.provideService(Tree, tree));
+  const file = yield* fileOf;
+  const { programs, versions } = plan;
+  const options = { ...f.installed, file, programs, versions, senders: [f.host] as const };
+  yield* Effect.scoped(open(options)).pipe(Effect.provideService(Tree, tree));
+  yield* seed(file, f.ledger);
+  const shell = {
+    packs: new Map([["sample", pack]]),
+    script: () => Effect.succeed(plan.declaration),
+  };
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const p = yield* open(options);
+      const posts = p.posts!;
+      const pin = yield* posts.open(f.path);
+      yield* posts.submit(pin, delivery("one"), "first");
+      const prompt = yield* p.fabsh(shell).prompt(f.path);
+      yield* prompt.line("from /packs/sample use task");
+      expect(yield* prompt.line("task as after")).toMatchObject({ _tag: "accepted" });
+      const [saved] = yield* p.find();
+      yield* Effect.repeat(p.step(saved!.send), { until: (step) => !!step });
+      for (const name of steps) {
+        expect(yield* prompt.line("@after " + asks[name])).toMatchObject({ _tag: "accepted" });
+        yield* Effect.repeat(
+          posts.exportRoom(pin, { format: "jsonl", includeMine: true }).pipe(Effect.result),
+          { until: (file) => Result.isSuccess(file) && file.success.body.includes(words[name]) },
+        );
+      }
+      yield* posts.submit(pin, delivery("two"), "last");
+    }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
+  );
+  const without = (...names: string[]) =>
+    programs.filter((program) => !names.includes(Program.binding(program).name));
+  return { f, computer, options, file, shell, without };
+});
+
+/** Save both formats, check that they agree, and return the rows. */
+const rowsIn = Effect.fnUntraced(function* (
+  posts: ReturnType<typeof projectPosts>["client"],
+  path: string,
+) {
+  const pin = yield* posts.open(path);
+  const [json, text] = yield* Effect.forEach(["jsonl", "text"] as const, (format) =>
+    posts.exportRoom(pin, { format, includeMine: true }),
+  );
+  const rows = json!.body
+    .trimEnd()
+    .split("\n")
+    .map((line) => object(JSON.parse(line)));
+  const lines = text!.body.trimEnd().split("\n").slice(1);
+  expect(lines.map((line) => line.split(" · ")[0])).toEqual(rows.map((row) => row.occurrence));
+  for (const [i, row] of rows.entries()) expect(lines[i]).toContain(": " + String(row.text));
+  return rows;
+});
+
 it.effect.prop(
   "E20 a nested step without its version leaves its own row, and a script's row covers its steps",
   inputs,
   (draw) =>
     Effect.gen(function* () {
-      const f = yield* members(draw);
-      const { computer } = f.installed;
-      const declaration = Program.make("worker", {
-        args: {},
-        inputs: { say: Schema.Struct({}).annotate({ actions: [] }) },
-        outputs: {},
-        events: { published: RoomPublication },
-        startup: { actions: [] },
-        needs: [],
-      });
-      const implementation = Program.implement(declaration, {
-        inputs: {
-          say: () =>
-            Program.emit(declaration, "published", { _tag: "notice", at: 1, text: "nested-words" }),
-        },
-      });
-      const pack = yield* build([
-        native("tools/worker", { declaration, implementation }),
-        script(
-          "task",
-          "from ./tools use worker\ninputs say job.say\nworker as job\n@job: published -> seen",
-        ),
-      ]);
-      for (const change of pack.changes) yield* f.change(change);
-      const { tree, sendDoor } = yield* f.bind([f.host]);
-      const { room: tools } = (yield* tree.open(root + "/tools")).read;
-      yield* f.change({ _tag: "restricted", room: tools });
-      yield* f.setup(tools);
-      const plan = yield* Script.prepare(pack, root, "task").pipe(
-        Effect.provideService(Tree, tree),
-      );
-      const file = yield* fileOf;
-      const { programs, versions } = plan;
-      const options = { ...f.installed, file, programs, versions, senders: [f.host] as const };
-      yield* Effect.scoped(open(options)).pipe(Effect.provideService(Tree, tree));
-      yield* seed(file, f.ledger);
-      const shell = {
-        packs: new Map([["sample", pack]]),
-        script: () => Effect.succeed(plan.declaration),
-      };
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const p = yield* open(options);
-          const posts = p.posts!;
-          const pin = yield* posts.open(f.path);
-          yield* posts.submit(pin, delivery("one"), "first");
-          const prompt = yield* p.fabsh(shell).prompt(f.path);
-          yield* prompt.line("from /packs/sample use task");
-          expect(yield* prompt.line("task as after")).toMatchObject({ _tag: "accepted" });
-          const [saved] = yield* p.find();
-          yield* Effect.repeat(p.step(saved!.send), { until: (step) => !!step });
-          expect(yield* prompt.line("@after say")).toMatchObject({ _tag: "accepted" });
-          yield* Effect.repeat(
-            posts.exportRoom(pin, { format: "jsonl", includeMine: true }).pipe(Effect.result),
-            {
-              until: (file) => Result.isSuccess(file) && file.success.body.includes("nested-words"),
-            },
-          );
-          yield* posts.submit(pin, delivery("two"), "last");
-        }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
-      );
+      const { f, computer, options, file, shell, without } = yield* scripted(draw, ["worker"]);
+      const { programs } = options;
       const db = yield* acquire(file);
       const ledger = yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
       const id = yield* owner(ledger, computer);
@@ -169,8 +209,6 @@ it.effect.prop(
       const { id: child } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(
         inner!.body,
       );
-      const without = (...names: string[]) =>
-        programs.filter((program) => !names.includes(Program.binding(program).name));
       const files = Effect.fnUntraced(function* (
         sender: typeof f.host | typeof f.guest,
         held: typeof programs,
@@ -193,23 +231,7 @@ it.effect.prop(
           rooms,
         );
         const { sendDoor } = yield* f.bind([sender]);
-        return yield* Effect.gen(function* () {
-          const pin = yield* client.open(f.path);
-          const [json, text] = yield* Effect.forEach(["jsonl", "text"] as const, (format) =>
-            client.exportRoom(pin, { format, includeMine: true }),
-          );
-          const rows = json!.body
-            .trimEnd()
-            .split("\n")
-            .map((line) => object(JSON.parse(line)));
-          const lines = text!.body.trimEnd().split("\n").slice(1);
-          expect(lines.map((line) => line.split(" · ")[0])).toEqual(
-            rows.map((row) => row.occurrence),
-          );
-          for (const [i, row] of rows.entries())
-            expect(lines[i]).toContain(": " + String(row.text));
-          return rows;
-        }).pipe(Effect.provideService(SendDoor, sendDoor));
+        return yield* rowsIn(client, f.path).pipe(Effect.provideService(SendDoor, sendDoor));
       });
       const job = { starter: f.owner, author: "job", job: child };
       const gap = { ...job, _tag: "gap", text: lost };
@@ -236,6 +258,60 @@ it.effect.prop(
       // This reader may not open the nested step's folder.
       for (const held of [programs, without(worker), without(root + "/task"), []])
         expect(yield* files(f.guest, held)).toEqual([first, last]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "E23 after a restart only the step without its version leaves a row, and the live script stays",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, options, shell, without } = yield* scripted(draw, ["worker", "helper"]);
+      const reopened = Effect.fnUntraced(function* (
+        sender: typeof f.host | typeof f.guest,
+        programs: typeof options.programs,
+        line?: string,
+      ) {
+        const { tree, sendDoor } = yield* f.bind([sender]);
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const p = yield* open({ ...options, programs, senders: [sender] });
+            const rows = yield* rowsIn(p.posts!, f.path);
+            if (sender !== f.host) return rows;
+            // Everything but the export still waits for the missing version.
+            const [saved] = yield* p.find();
+            const step = yield* p.step(saved!.send);
+            if (step?.result._tag !== "started") return yield* Effect.die("missing job");
+            const { name, id: target } = step.result.to;
+            const id = delivery("follow");
+            const followed = yield* Effect.result(p.follow({ _tag: "open", id, name, target }));
+            if (programs === options.programs) expect(followed._tag).toBe("Success");
+            else expect(Result.isFailure(followed) && followed.failure.reason).toBe("unavailable");
+            if (!line) return rows;
+            const prompt = yield* p.fabsh(shell).prompt(f.path);
+            expect(yield* prompt.line(line)).toMatchObject({ _tag: "pending" });
+            return rows;
+          }),
+        ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
+      });
+      const row = (name: keyof typeof words) => ({ author: jobOf[name], text: words[name] });
+      const gap = (name: keyof typeof words) => ({ _tag: "gap", author: jobOf[name], text: lost });
+      const [first, last] = [{ text: "first" }, { text: "last" }];
+      const tools = (name: string) => root + "/tools/" + name;
+      for (const [programs, rows] of [
+        [without(tools("worker")), [gap("worker"), row("helper")]],
+        [without(tools("helper")), [gap("helper"), row("worker")]],
+        [without(tools("worker"), tools("helper")), [gap("worker"), gap("helper")]],
+        [without(root + "/task"), [{ ...gap("worker"), author: "after" }]],
+        [options.programs, [row("worker"), row("helper")]],
+      ] as const) {
+        expect(yield* reopened(f.guest, programs)).toMatchObject([first, last]);
+        const seen = yield* reopened(f.host, programs);
+        expect(seen).toMatchObject([first, ...rows, last]);
+        expect(seen).toHaveLength(rows.length + 2);
+      }
+      yield* reopened(f.host, without(tools("worker")), "@after help");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
