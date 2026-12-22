@@ -13,6 +13,35 @@ it("P1 scenario: the private pack depends only on Program", () => {
   expect(pack.kalfa.uses.toSorted()).toEqual(["message", "process", "program"]);
 });
 
+it.effect("O1 type: only observation says unchecked, and a cancel names an account or null", () =>
+  Effect.gen(function* () {
+    expectTypeOf<keyof typeof ci.check.events>().toEqualTypeOf<"passed" | "failed" | "canceled">();
+    expectTypeOf<
+      Exclude<keyof typeof ci.observe.events, keyof typeof ci.check.events>
+    >().toEqualTypeOf<"unchecked">();
+    expectTypeOf<typeof ci.check.events.canceled.Type.account>().toEqualTypeOf<string | null>();
+    const { events, needs } = yield* Effect.fromResult(Program.inspect(ci.declaration));
+    // Null is a value of the field, so a script can always name it.
+    expect(Object.keys(events["canceled"]?.fields ?? {})).toEqual(["account"]);
+    for (const need of needs) expect("unchecked" in need.events).toBe(need.operation === "observe");
+    const outcomes = [
+      ci.checked.success,
+      ci.observed.success,
+      Schema.TaggedUnion({ canceled: ci.check.events.canceled.fields }),
+    ];
+    for (const [account, valid] of [
+      ["noor", true],
+      ["unknown", true],
+      [null, true],
+      ["", false],
+      [undefined, false],
+    ] as const)
+      for (const outcome of outcomes)
+        expect(Schema.is(outcome)({ _tag: "canceled", account }), String(account)).toBe(valid);
+    expect(Object.keys(pack.dependencies)).toEqual(["@kalfa/program"]);
+  }),
+);
+
 it.effect.prop(
   "L1 only a checked delivery calls its declared operation with the commit and delivery id",
   { id: Program.DeliveryId, commit: Schema.NonEmptyString, reverse: Schema.Boolean },

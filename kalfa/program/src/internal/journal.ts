@@ -194,6 +194,7 @@ const guarded = (store: FencedLog, guard: Guard, check: () => void): FencedLog =
  */
 export const lifeOn = (
   opened: Opened,
+  checkOwner = false,
 ): { readonly store: Store<Model>; readonly found: () => boolean } => {
   const log = logOf(opened);
   const journal = owned(log.journal, log.key, log.name, log.open);
@@ -210,6 +211,9 @@ export const lifeOn = (
       fenced: true,
       read: async (stream, after) => {
         const answer = await journal.read(stream, after);
+        // A service can lose its open while sleeping. Its saved step can run
+        // at boot before the first write, so check the open on the boot read.
+        if (checkOwner && !wrote && answer._tag === "read") journal.check();
 
         found ||= !wrote && answer._tag === "read" && answer.entries.length > 0;
 

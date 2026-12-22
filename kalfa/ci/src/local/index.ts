@@ -1,5 +1,6 @@
 /** A local build host for one repository. The application supplies independent SQLite connections. */
 import { Setting } from "@kalfa/config";
+import { Schema } from "effect";
 
 export { Builds, type ClientOptions, type HostOptions, layer, serve } from "./LocalBuildHost.ts";
 export { Evidence } from "./Store.ts";
@@ -8,4 +9,21 @@ export { Evidence } from "./Store.ts";
 export const pollInterval = Setting.make("ci.local.poll-interval", Setting.DurationText).pipe(
   Setting.withDefault(Setting.DurationText.make("1 second")),
   Setting.withDescription("How long the local build host and its readers wait between checks."),
+);
+
+/** How much of each job's output the host keeps, from its end. */
+export const logBytes = Setting.make(
+  "ci.local.log-bytes",
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+).pipe(
+  Setting.withDefault(8192),
+  Setting.withDescription("The most bytes of its output the local build host keeps for each job."),
+);
+
+/** A child the job left behind can hold its output open, so the host stops waiting. */
+export const logWait = Setting.make("ci.local.log-wait", Setting.DurationText).pipe(
+  Setting.withDefault(Setting.DurationText.make("1 second")),
+  Setting.withDescription(
+    "How long the local build host waits, once a job exited, for the rest of its output.",
+  ),
 );

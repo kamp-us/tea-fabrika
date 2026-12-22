@@ -64,6 +64,8 @@ const project = Effect.gen(function* () {
     return yield* Local.serve({
       ...options,
       gitDirectory,
+      logBytes: 1024,
+      logWait: Duration.seconds(1),
       commands: new Map(
         jobs.map((name) => [
           name,

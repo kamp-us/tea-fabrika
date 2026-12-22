@@ -134,8 +134,9 @@ _Avoid_: Headers, envelope, context, notes
 **Restart policy**:
 The `Schedule` given where the **program** is supervised, setting how often and how soon its **process**
 restarts automatically. The count resets only when the failed **step** succeeds or returns a typed **error**.
-A registered Cloudflare host saves a finite list of waits in milliseconds. Each wait allows one restart.
-The policy says whether exhaustion ends the process, holds a service or retains a room.
+The local project host and a registered Cloudflare host save a finite list of waits in milliseconds.
+Each wait allows one restart. Reopening the runner keeps the remaining waits and any deadline already set.
+The Cloudflare policy says whether exhaustion ends the process, holds a service or retains a room.
 _Avoid_: Retry policy, backoff
 
 **Supervisor**:

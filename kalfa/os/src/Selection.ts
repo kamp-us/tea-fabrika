@@ -24,7 +24,7 @@ const valid = Schema.is(Entry.fields.name);
 const invalid = () => new TreeRefused({ reason: "invalid" });
 
 /** Walk the actual route, including a child before .., without filesystem normalization. */
-const resolve = Effect.fnUntraced(function* (
+export const resolve = Effect.fnUntraced(function* (
   tree: Tree["Service"],
   base: string,
   room: string,
@@ -52,7 +52,11 @@ const resolve = Effect.fnUntraced(function* (
 });
 
 const missing = () => new PackRefused({ reason: "missing" });
-const search = Effect.fnUntraced(function* (tree: Tree["Service"], name: string, range: Range) {
+export const search = Effect.fnUntraced(function* (
+  tree: Tree["Service"],
+  name: string,
+  range: Range,
+) {
   const matches = Effect.fnUntraced(function* (path: string) {
     const listing = yield* tree.open(path);
     return listing.entries.some((e) => e.kind === "program" && e.name === name)
