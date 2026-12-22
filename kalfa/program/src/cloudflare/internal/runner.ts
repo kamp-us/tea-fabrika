@@ -320,6 +320,8 @@ export const makeRunner = (
             return rows.put(next);
           });
 
+          // A program with no outputs has no stream to write to.
+          const ended = parts.output ? life.refused() : undefined;
           const answered = new Set(recovered.map((end) => end.answers));
           if (row.pending) {
             const delivery = previous?.delivery;
@@ -344,7 +346,7 @@ export const makeRunner = (
           ) {
             // The journal can confirm a replay before the first pending KV write.
             // Its state still shows that step's value, or the tag of its typed refusal.
-            const { id, refusal } = life.replayed;
+            const { id, refusal = ended } = life.replayed;
             if (refusal !== undefined)
               yield* outputs.resume({ _tag: "refused", answers: id, error: refusal }, id);
             else {
@@ -363,7 +365,9 @@ export const makeRunner = (
           const final = life.finished();
           if (final !== undefined && !answered.has(final)) {
             const shown = yield* life.present;
-            if (Option.isSome(shown))
+            if (ended !== undefined)
+              yield* outputs.resume({ _tag: "refused", answers: final, error: ended }, final);
+            else if (Option.isSome(shown))
               yield* outputs.write([{ _tag: "shown", answers: final, value: shown.value }]);
             answered.add(final);
           }

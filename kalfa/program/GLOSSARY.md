@@ -95,6 +95,11 @@ A typed failure of a step. What the step wrote is dropped, the failure is report
 keeps going.
 _Avoid_: Exception
 
+**Answers once**:
+A declared program whose events are all final, at least one of them. It can ask a provider with `Program.ask`,
+and a refusal ends it. Any other **error** leaves it open.
+_Avoid_: one-shot, single-use
+
 **Defect**:
 A failure no type expects, a step that interrupts itself among them. It stops the process. A typed error beside a defect is a defect too.
 _Avoid_: Crash, panic

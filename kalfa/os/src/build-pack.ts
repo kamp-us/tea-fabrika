@@ -171,7 +171,7 @@ type Compile = (
 const imported = new Map<string, string>();
 
 /** Walk just this reviewed package, with no glob that can swallow a failed directory read. */
-export const readPack = Effect.fnUntraced(function* (source: URL, compile: Compile) {
+export const readFiles = Effect.fnUntraced(function* (source: URL, compile: Compile) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = path.resolve(yield* path.fromFileUrl(source).pipe(Effect.mapError(input)));
@@ -211,5 +211,7 @@ export const readPack = Effect.fnUntraced(function* (source: URL, compile: Compi
         });
     }
   }
-  return yield* assemble(path.basename(root), entries);
+  return { name: path.basename(root), files: entries };
 });
+export const readPack = (source: URL, compile: Compile) =>
+  Effect.flatMap(readFiles(source, compile), ({ name, files }) => assemble(name, files));
