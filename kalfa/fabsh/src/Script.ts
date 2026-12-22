@@ -4,6 +4,8 @@ import { Equal, Result, Schema } from "effect";
 import { checkCall, inspectCall, type Selected } from "./Check.ts";
 import { type Field } from "./internal/fields.ts";
 import { locate } from "./internal/location.ts";
+import { inspectPaths, type Paths } from "./internal/paths.ts";
+import { argsOf, described, sizeOf, weightOf } from "./internal/programs.ts";
 import { read } from "./internal/read.ts";
 import {
   connections,
@@ -14,6 +16,7 @@ import {
   unique,
   unsupported,
 } from "./internal/routes.ts";
+import { allWork, spend, tooLarge, within, type Work } from "./internal/work.ts";
 import {
   ArgSource,
   Line,
@@ -27,6 +30,7 @@ import {
 import { usesOf } from "./Uses.ts";
 
 interface Choice extends Selected {
+  readonly paths?: Paths;
   readonly room: string;
   readonly registration: string;
 }
@@ -52,11 +56,25 @@ export function importPath(handle: SourceHandle, path: string, home?: string) {
   }
   return "/" + segments.join("/");
 }
+// These read the tag alone. A guard would read the whole line again, with every step inside it.
+const isArgs = Line.isAnyOf(["args"]);
+const isImports = Line.isAnyOf(["imports"]);
+const isOutputs = Line.isAnyOf(["outputs"]);
+const isRequirement = Line.isAnyOf(["requirement"]);
+const isStart = Line.isAnyOf(["start"]);
+const hasReference = Value.isAnyOf(["reference"]);
+const hasStep = Value.isAnyOf(["step"]);
+const namesReference = ProgramWord.isAnyOf(["reference"]);
+const sourcesDefault = ArgSource.isAnyOf(["default"]);
+
+// So many characters of a value are copied in one step.
+const COPIED = 100;
 const strict = { onExcessProperty: "error" } as const;
-function wire(field: Field, value: unknown, range: Range) {
+function wire(field: Field, value: unknown, range: Range, work: Work) {
   const codec = Schema.toCodecJson(field);
   const encoded = Schema.encodeUnknownResult(codec, strict)(value);
   if (Result.isFailure(encoded) || !Schema.is(Schema.Json)(encoded.success)) return invalid(range);
+  spend(work, sizeOf(field) + Math.ceil(JSON.stringify(encoded.success).length / COPIED));
   const result = Schema.decodeUnknownResult(codec, strict)(structuredClone(encoded.success));
   return Result.isSuccess(result) && Equal.equals(value, result.success)
     ? Result.succeed(encoded.success)
@@ -73,14 +91,13 @@ function inputsOf(
     while (pending.length) {
       const start = pending.pop()!;
       const declaration = programs.get(start.program.text)?.declaration;
-      if (!declaration || ProgramWord.guards.reference(start.program))
-        return yield* invalid(start.program.range);
+      if (!declaration || namesReference(start.program)) return yield* invalid(start.program.range);
       yield* unique(start.args.map((a) => a.name));
       for (const { name, value } of start.args) {
         const type = get(declaration.args, name.text);
         if (!type) return yield* invalid(name.range);
-        if (Value.guards.step(value)) pending.push(value.start);
-        if (Value.guards.reference(value)) {
+        if (hasStep(value)) pending.push(value.start);
+        if (hasReference(value)) {
           const fields = uses.get(value.text);
           if (!fields) return yield* invalid(value.range);
           fields.add(type);
@@ -98,13 +115,29 @@ const sameMembers = ({ optional: one = {} }: Need, { optional: two = {} }: Need)
   Object.entries(one).every(([name, member]) => two[name] === member);
 
 /** Inspect the entire original file without starting any step or needing concrete argument values. */
-export function inspectScript(file: ScriptFile) {
+export const inspectScript = (file: ScriptFile) => inspectWithin(file, allWork());
+
+/** The same, drawing on the work it is given. */
+export function inspectWithin(file: ScriptFile, work: Work) {
+  const range = locate(file.handle)(0, file.source.length);
+  return within(
+    work,
+    () => inspectFile(file, range, work),
+    () => tooLarge(range),
+  );
+}
+
+// Reading one character takes about as long as three steps, and each line as many as these on top.
+const READ = 3;
+const LINE = 14;
+function inspectFile(file: ScriptFile, range: Range, work: Work) {
   return Result.gen(function* () {
+    spend(work, READ * file.source.length);
+    spend(work, LINE * file.source.split("\n").length);
     const reading = read(file.source, "script", file.handle);
     if (reading.faults[0]) return yield* Result.fail(reading.faults[0]);
-    const range = locate(file.handle)(0, file.source.length);
     const { nodes } = reading;
-    const imports = nodes.filter(Line.guards.imports);
+    const imports = nodes.filter(isImports);
     yield* unique(imports.flatMap((i) => i.names));
     const programs = new Map<string, Choice>();
     for (const { room, names } of imports) {
@@ -119,42 +152,44 @@ export function inspectScript(file: ScriptFile) {
           choice.registration !== path + "/" + name.text ||
           choice.registration === file.handle.path ||
           choice.declaration.name !== name.text ||
-          Result.isFailure(Program.inspect(choice.declaration))
+          Result.isFailure(described(choice.declaration))
         )
           return yield* invalid(name.range);
+        spend(work, weightOf(choice.declaration));
         programs.set(name.text, { ...choice, origin: name.range });
       }
     }
-    const starts = nodes.filter(Line.guards.start);
-    const requirements = nodes.filter(Line.guards.requirement);
+    const starts = nodes.filter(isStart);
+    const requirements = nodes.filter(isRequirement);
     const actors = new Map<string, Choice>();
     yield* unique(
-      nodes.flatMap((n) =>
-        Line.guards.requirement(n) ? [n.actor] : Line.guards.start(n) && n.alias ? [n.alias] : [],
-      ),
+      nodes.flatMap((n) => (isRequirement(n) ? [n.actor] : isStart(n) && n.alias ? [n.alias] : [])),
     );
     for (const { actor } of requirements) {
       const selected = file.actors.get(actor.text);
       // A role the project does not name stays open for the caller.
       if (!selected) continue;
-      if (!selected.version || Result.isFailure(Program.inspect(selected.declaration)))
+      if (!selected.version || Result.isFailure(described(selected.declaration)))
         return yield* invalid(actor.range);
+      spend(work, weightOf(selected.declaration));
       actors.set(actor.text, selected);
     }
-    const args = nodes.filter(Line.guards.args).flatMap((n) => n.items);
+    const args = nodes.filter(isArgs).flatMap((n) => n.items);
     const names = args.map((a) => a.name);
     yield* unique(names);
     const uses = yield* inputsOf(starts, programs, names);
-    for (const start of starts) yield* inspectCall(start, { programs, actors });
+    for (const start of starts) yield* inspectCall(start, { programs, actors }, work);
     const fields = new Map<string, Field>();
     for (const { name, source } of args) {
       const all = [...uses.get(name.text)!];
       const distinct = [...new Map(all.map((x) => [x.ast, x])).values()];
-      if (source && ArgSource.guards.default(source)) return yield* unsupported(source.range);
+      if (source && sourcesDefault(source)) return yield* unsupported(source.range);
       const candidates = source
         ? [get(programs.get(source.program.text)?.declaration.args, source.field.text)]
         : distinct;
-      const valid = candidates.filter((type) => type && all.every((target) => fits(type, target)));
+      const valid = candidates.filter(
+        (type) => type && all.every((target) => fits(type, target, work)),
+      );
       if (valid.length !== 1 || !valid[0]) return yield* invalid(name.range);
       fields.set(name.text, valid[0]);
     }
@@ -162,10 +197,17 @@ export function inspectScript(file: ScriptFile) {
       start,
       declaration: programs.get(start.program.text)!.declaration,
     }));
+    // An edge to a role with no program yet has nothing to check against, so `connections` refuses it.
+    const roles = requirements.flatMap(({ actor: alias }) => {
+      const selected = actors.get(alias.text);
+      return selected ? [{ alias, ...selected }] : [];
+    });
     const routes = yield* connections(
       reading,
       slots,
-      nodes.filter(Line.guards.outputs).flatMap((n) => n.items),
+      nodes.filter(isOutputs).flatMap((n) => n.items),
+      roles,
+      work,
     );
     const other = nodes.find(
       (n) =>
@@ -175,7 +217,9 @@ export function inspectScript(file: ScriptFile) {
     const found = yield* usesOf(
       new Map(requirements.map(({ actor: { text } }) => [text, actors.get(text)])),
       starts.map((start) => ({ start, selected: programs.get(start.program.text)! })),
+      work,
     );
+    spend(work, found.length);
     const needs = new Map<string, Program.Declaration["needs"][number]>();
     const exposed = new Map(actors);
     for (const use of found) {
@@ -202,9 +246,11 @@ export function inspectScript(file: ScriptFile) {
     }
     const outputs = Object.fromEntries(
       nodes
-        .filter(Line.guards.outputs)
+        .filter(isOutputs)
         .flatMap((n) => n.items.map((o) => [o.name.text, routes.events[o.name.text]!] as const)),
     );
+    for (const { declaration } of slots) spend(work, declaration.startup.actions.length);
+    for (const need of needs.values()) spend(work, sizeOf(need.contract.input));
     const derived = Program.derive(file.name, {
       args: Object.fromEntries(fields),
       inputs: Object.fromEntries([...routes.inputs].map(([name, d]) => [name, d.schema])),
@@ -215,6 +261,17 @@ export function inspectScript(file: ScriptFile) {
     });
     if (Result.isFailure(derived)) return yield* invalid(range);
     const declaration = derived.success;
+    const summary = yield* inspectPaths(
+      {
+        declaration,
+        handle: file.handle,
+        range,
+        roles,
+        ...routes,
+        slots: slots.map(({ start }) => ({ ...programs.get(start.program.text)!, start })),
+      },
+      work,
+    );
     return {
       declaration,
       reading,
@@ -224,24 +281,39 @@ export function inspectScript(file: ScriptFile) {
       actors: exposed,
       uses: found,
       range,
+      ...summary,
     };
   });
 }
 
+type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
+
 /** Substitute typed values in the checked calls and freeze their wire representations before launch. */
-export function checkScript(file: ScriptFile, args: unknown) {
+export const checkArgs = (inspected: Inspected, args: unknown) => {
+  // Like the paths of a start, its values draw on what the check of the file left.
+  const work = { ...inspected.paths.rest };
+  return within(
+    work,
+    () => valuesOf(inspected, args, work),
+    () => tooLarge(inspected.range),
+  );
+};
+function valuesOf(inspected: Inspected, args: unknown, work: Work) {
   return Result.gen(function* () {
-    const inspected = yield* inspectScript(file);
-    const schema = Schema.Struct(inspected.declaration.args);
+    const { schema } = argsOf(inspected.declaration);
     const supplied = Schema.decodeUnknownResult(Schema.toType(schema), strict)(args);
     if (Result.isFailure(supplied)) return yield* invalid(inspected.range);
-    const encoded = yield* wire(schema, supplied.success, inspected.range);
+    const encoded = yield* wire(schema, supplied.success, inspected.range, work);
     const steps = [];
     for (const { start, declaration } of inspected.slots) {
-      const step = yield* checkCall(start, inspected, supplied.success);
-      yield* wire(Schema.Struct(declaration.args), step.args, start.range);
+      const step = yield* checkCall(start, inspected, supplied.success, work);
+      yield* wire(argsOf(declaration).schema, step.args, start.range, work);
       steps.push(step);
     }
     return { ...inspected, steps, encoded };
   });
 }
+
+/** Inspect a file and check the values of one start of it. */
+export const checkScript = (file: ScriptFile, args: unknown) =>
+  Result.flatMap(inspectScript(file), (inspected) => checkArgs(inspected, args));

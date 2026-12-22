@@ -68,7 +68,7 @@ const file = (
 ): ScriptFile => ({
   name,
   source,
-  handle: { path: folder + "/" + name, revision: "r1" },
+  handle: { path: folder + "/" + name, revision: "v-" + name },
   programs,
   actors,
 });
@@ -77,6 +77,7 @@ const nested = (script: ScriptFile) => {
   return {
     ...select(script.name, inspected.declaration, "v-" + script.name),
     uses: inspected.uses,
+    paths: inspected.paths,
   };
 };
 const rows = (script: ScriptFile) => success(inspectScript(script)).uses.map(rowOf);

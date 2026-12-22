@@ -2,12 +2,20 @@ import { AgentId } from "@kalfa/identity";
 import { type Process, Program, State, Tool } from "@kalfa/program";
 import { Context, Effect, Schema } from "effect";
 
-import { TurnId } from "../values.ts";
+import { StopReason, TurnId } from "../values.ts";
 
 const Reference = Schema.Struct({ reference: Schema.String.check(Schema.isUUID(4)) });
 const Origin = { ...Reference.fields, agent: AgentId, delivery: Program.DeliveryId };
 const Parameters = Schema.Struct({ ...Origin, action: Schema.Literals(["prompt", "config"]) });
-const Success = Schema.Struct({ ...Reference.fields, outcome: Schema.Literals(["ended", "set"]) });
+/** Malformed and stuck carry no answer. After stuck, some or all of the work may be done. */
+const Success = Schema.Union([
+  Schema.Struct({
+    ...Reference.fields,
+    outcome: Schema.Literal("ended"),
+    reason: StopReason,
+  }),
+  Schema.Struct({ ...Reference.fields, outcome: Schema.Literals(["malformed", "stuck", "set"]) }),
+]);
 const Refused = Schema.TaggedStruct("refused", Reference.fields);
 
 // Config waits in the prompt queue. Its acknowledgement must not hold up a cancel.
@@ -60,7 +68,8 @@ export type TurnOperation = typeof operation.input.Type;
 export class Turns extends Context.Service<
   Turns,
   Program.Provider<typeof operation> & {
-    readonly retire: (start: typeof Process.Id.Type) => Effect.Effect<void>;
+    /** End a start for good. A stop lets a running turn finish its cancel. A kill cuts it. */
+    readonly retire: (start: typeof Process.Id.Type, how: "stop" | "kill") => Effect.Effect<void>;
   }
 >()("@kalfa/agents/program/Turns") {}
 
@@ -73,7 +82,7 @@ const control = Tool.make("agents.control", {
 const pending = State.make("pending", { schema: Schema.Array(Parameters), defaultValue: () => [] });
 const Outcome = Schema.Struct({
   ...Reference.fields,
-  outcome: Schema.Literals(["ended", "set", "refused"]),
+  outcome: Schema.Literals(["ended", "malformed", "stuck", "set", "refused"]),
 });
 export const last = State.make("last", {
   schema: Schema.NullOr(Outcome),
@@ -132,6 +141,6 @@ export const handlers = {
     )
       return;
     yield* pending.update((list) => list.filter((p) => p.delivery !== expected.delivery));
-    yield* last.set(receipt);
+    yield* last.set({ reference, outcome: receipt.outcome });
   }),
 };
