@@ -61,7 +61,7 @@ const { propose, push } = changerequest.declaration.inputs;
 /** Stands in for the builder: it publishes what it is told. No `push` program exists yet. */
 const builder = Program.make("builder", {
   args: {},
-  inputs: { go: propose.annotate({ actions: [] }), fix: push.annotate({ actions: [] }) },
+  inputs: { go: propose.annotate({ actions: [] }), more: push.annotate({ actions: [] }) },
   events: { opens: Schema.Struct(propose.fields), adds: Schema.Struct(push.fields) },
   outputs: {},
   startup: { actions: [] },
@@ -70,7 +70,7 @@ const builder = Program.make("builder", {
 const building = Program.implement(builder, {
   inputs: {
     go: (data) => Program.emit(builder, "opens", data),
-    fix: (data) => Program.emit(builder, "adds", data),
+    more: (data) => Program.emit(builder, "adds", data),
   },
 });
 /** Stands in for the project's own script, with the steps of `land` that exist today. */
@@ -79,7 +79,7 @@ from ./work use pickup, settle
 
 args    --ticket --criterion --opening
 inputs  go builder.go
-        fix builder.fix
+        more builder.more
         ready merger.ready
 outputs closed { close }
         remaining { remaining }
@@ -570,7 +570,7 @@ for (const down of [true, false])
           const app = yield* f.open("second");
           const commits = [{ message: "fix", edit: write("help", "2") }];
           const parent = first.commit;
-          yield* app.send(to, "fix", "fix", { job: to.id, turn: "t2", parent, commits });
+          yield* app.send(to, "more", "more", { job: to.id, turn: "t2", parent, commits });
           const { commit } = yield* app.pushed(2);
           expect(yield* app.askers).toEqual([["member"], ["second"]]);
           yield* f.passes(commit);
