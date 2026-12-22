@@ -270,7 +270,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       room: pin.room,
       label: path.split("/").at(-1) || "/",
       reader: identity(pin),
-      inspect: (job) => Effect.map(inspect(job), requests),
+      ...(inspect ? { inspect: (job?: string) => Effect.map(inspect(job), requests) } : {}),
       finalRead: refreshRows(undefined),
       senders: [senders[0]!, ...senders.slice(1)],
       submit: (source, id) =>

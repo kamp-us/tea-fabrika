@@ -295,8 +295,12 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             !["escape", "resize", "close", "clear", "eof"].includes(event._tag)
           ) {
             const action = look.move(event);
-            if (action === "inspect" && options.inspect)
-              look.show(yield* options.inspect(look.job()));
+            if (action === "inspect")
+              look.show(
+                options.inspect
+                  ? yield* options.inspect(look.job())
+                  : [{ id: "unavailable", text: "Request history unavailable" }],
+              );
             else if (action === "copy" || action === "reuse") {
               let item = look.selected();
               if (look.inspecting() && options.inspect)

@@ -31,7 +31,7 @@ type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 export interface Fabsh {
   readonly remote?: {
     readonly posts: PostClient<never>;
-    readonly inspect: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
+    readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -165,7 +165,7 @@ interface Admission {
   readonly resolve?: (
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
-  readonly inspect: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
+  readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
     issuer: typeof Process.Id.Type,
@@ -208,14 +208,17 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
+      const inspect = (options.remote ?? admission).inspect;
       const read = admission.open.pipe(Effect.andThen(posts.read(pin.room)));
       return {
         pin,
         read,
-        inspect: (job?: string) =>
-          (options.remote ?? admission)
-            .inspect({ read: pin, ...(job ? { job } : {}) })
-            .pipe(Effect.provideContext(proof)),
+        ...(inspect
+          ? {
+              inspect: (job?: string) =>
+                inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
         refresh: (observed: readonly string[]) =>
           Effect.gen(function* () {
             const actors = new Map<string, Program.Description>();
