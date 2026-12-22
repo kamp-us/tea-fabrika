@@ -1,0 +1,104 @@
+# `Worktree`
+
+What `@kalfa/git/Worktree` does: it puts one accepted commit into a private worktree, where a program you do not trust
+works, and takes the exact contents of that worktree back out.
+
+## What is promised
+
+- **For what leaves, the promise is exact.** The commits in a `Snapshot` are in your repository, git checked each object
+  there, and nothing the program does later changes them.
+- **For the rest of the worktree, the promise is as good as the account that runs the script.** `take` runs with the
+  rights of the account the worktree belongs to. A program with the same rights that still runs during a take can hide a
+  leftover file from it. It cannot make other bytes leave.
+- No hook, filter or other program the worktree names is run, and none of its git config is read: no git call uses the
+  worktree's `.git` as its repository.
+- An ignored file is no part of the contents, and neither is a pipe or a socket. A `.gitignore` that hides itself is
+  refused.
+
+## Where each call runs
+
+| Call    | Runs                   | Answers                                                                            |
+| ------- | ---------------------- | ---------------------------------------------------------------------------------- |
+| `seed`  | where your store is    | One commit and its files as a pack, `Uint8Array`, with none of the history before. |
+| `open`  | where the worktree is  | Nothing: the folder is then a worktree on that commit.                             |
+| `take`  | where the worktree is  | The bundle, `Uint8Array`.                                                          |
+| `check` | in your own repository | The `Snapshot`.                                                                    |
+
+The first three run one fixed `sh` script each, through a `Read` you give. The place needs `/usr/bin/env`, `/bin/sh`,
+`find`, `sed`, `grep`, `tr`, `dd`, and git 2.41 or newer. With an older git `open` and `take` fail with the read's own
+failure: they never go on with the attributes of the files in force.
+
+## `Read<E>`
+
+`(args, limit, stdin?) => Effect<Uint8Array, E>`
+
+Runs one program and answers what it printed once it ended with exit code 0. `limit` is `{ bytes, time }`: the most bytes
+it may print and the longest it may take. Any other ending fails with your own error, `E`. When the time is up or the call
+is interrupted, end the program with `SIGTERM` and give it a moment, so `take` removes its scratch files. A program killed
+hard leaves one `kalfa-take-*` folder in `scratch`.
+
+## `seed(read, { store, commit, limit })`
+
+`Effect<Uint8Array, E>`
+
+`store` is the absolute path of a repository that holds `commit`.
+
+## `open(read, { folder, commit, seed, limit })`
+
+`Effect<void, E>`
+
+`folder` is an absolute path. `folder`, `folder/.git` and `folder/.git/objects` must be there, as real folders. They stay the same folders, with the same
+modes. **Everything else in `folder` is removed first**, so it can run again after a stop. Never run it once the program
+you do not trust has started.
+
+The worktree has one branch, `work`, and one commit. It has no remote, no login, no name for a commit's author and no path
+of your store. The files are byte for byte the commit's: no attribute changes a line end.
+
+## `take(read, { folder, scratch, parent, limit })`
+
+`Effect<Uint8Array, E | Refused>`
+
+`scratch` is the absolute path of a folder outside `folder`. The take makes a repository of its own in it, and removes it after every ending
+but a hard kill. It reads the branch `work`, a copy of the index, the objects and every file that is not ignored. `limit.bytes` is the
+most bytes of the bundle. It fails `Refused` with `"worktree"` or `"size"`.
+
+The bundle holds two commits on top of the worktree's own: one with the files of the index, one with the files on disk.
+
+## `check({ bundle, parent, limit })`
+
+`Effect<Snapshot, Refused | GitUnavailable | TimedOut | HistoryTooShort, Repository | FileSystem>`
+
+In this order:
+
+1. The [header](bundle.md) names one ref, `refs/heads/work`, and needs only `parent`.
+2. Your repository holds `parent`, and a strict [`fetch`](repository.md#fetch) brings the bundle in. A strict fetch refuses
+   an object larger than its limit.
+3. The commits are one line on `parent`: each has one parent, the one before it.
+4. Each commit's files, sent as whole contents by [`editTree`](repository.md), make that commit's own tree.
+
+`limit` is `{ commits, time }`: the most commits of the worktree, and the longest one check may take from its own start,
+else `TimedOut`. Checks run one at a time in a process, and one that waits spends none of its time. The repository's own
+[limits](settings.md) hold too. `HistoryTooShort` means your own repository is shallow. A `GitUnavailable` from here holds
+no text of git.
+
+It moves no ref. Point one at the last commit to keep it. A check that fails after its fetch can leave objects with no ref
+on them, which git removes in time.
+
+## `Snapshot`
+
+`{ commits, index, files }`: the worktree's commits, oldest first and none when it has none, and the `TreeId` of its index
+and of its files. Nothing is staged, changed or left over when both are the tree of the last commit, or of `parent` when
+there is no commit.
+
+## `Refused`
+
+The tagged error `WorktreeRefused`, with `reason` alone. It holds no path, no message and nothing git said.
+
+| `reason`     | Means                                                                                                                                                                                                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"worktree"` | It is not a plain worktree on the branch `work`, or git could not read all of it: a `.git`, `objects`, index, ref or `HEAD` that is a link or missing, objects borrowed from elsewhere, a split index, an unfinished merge, an empty repository inside, a `.gitignore` that hides itself. |
+| `"bundle"`   | The bytes are no bundle of that one ref, or git refused an object in it.                                                                                                                                                                                                                  |
+| `"parent"`   | It stands on another commit than `parent`, or your repository lacks `parent`.                                                                                                                                                                                                             |
+| `"order"`    | The commits are not in one line, such as a merge.                                                                                                                                                                                                                                         |
+| `"path"`     | A commit makes something `editTree` does not: an added or changed executable or link, a submodule, a mode, a folder that becomes a file, a name that is not UTF-8. Also a changed text file with a line that is not UTF-8, before or after, which `diff` cannot give.                     |
+| `"size"`     | The bundle, the number of commits, a commit, a file or a diff is over its limit.                                                                                                                                                                                                          |

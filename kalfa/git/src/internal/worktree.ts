@@ -1,0 +1,136 @@
+// The three fixed scripts that `Worktree` runs where a repository or a worktree is, and the command that runs one, all internal to the package. They need `env`, `sh`, git and the
+// small programs a slim image has, and no word that only bash knows. Every value comes in as an argument, and nothing they say on stderr is kept.
+import type { NonEmptyReadonlyArray } from "effect/Array";
+
+import { PINNED } from "./command.ts";
+
+// What each script starts with. `g` runs git on the repository `D`. The attributes come from the empty tree by an option and not by `GIT_ATTR_SOURCE` alone: a
+// git too old for it (before 2.41) refuses the option, so a script ends there and never goes on without it. `-c` beats what a repository's config says.
+// `start` reads the first bytes of a file, however large it is. The folder a script is started in may be closed to its account, and `find` fails there.
+const START = String.raw`
+set -u
+umask 077
+exec 2>/dev/null
+cd /
+g() {
+  git --no-replace-objects --attr-source=${PINNED.GIT_ATTR_SOURCE} --git-dir="$D" \
+    -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false \
+    -c core.autocrlf=false -c core.fileMode=true -c core.symlinks=true \
+    -c core.attributesFile=/dev/null -c core.excludesFile=/dev/null -c core.commitGraph=false \
+    -c gc.auto=0 -c maintenance.auto=false -c commit.gpgSign=false \
+    -c user.name=kalfa -c user.email=kalfa@localhost "$@"
+}
+folder() { [ -d "$1" ] && [ ! -L "$1" ]; }
+file() { [ -f "$1" ] && [ ! -L "$1" ]; }
+start() { dd bs="$2" count=1 <"$1" | tr '\000' '?'; }
+`;
+
+/** Prints one commit and its files as a pack, without its parents. Arguments: the repository, the commit. */
+export const SEED = String.raw`${START}
+D=$1
+printf '%s\n' "--shallow $2" "$2" | g pack-objects --revs --stdout --quiet
+`;
+
+/**
+ * Fills a prepared worktree with the pack on stdin. Arguments: the folder, the commit. It keeps the folder, its `.git` and the `objects` in it, and
+ * removes all else first, so what a stopped run left is gone.
+ */
+export const OPEN = String.raw`${START}
+D=$1/.git
+folder "$1" && folder "$D" && folder "$D/objects" || exit 1
+find "$1" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + &&
+  find "$D" -mindepth 1 -maxdepth 1 ! -name objects -exec rm -rf {} + &&
+  find "$D/objects" -mindepth 1 -maxdepth 1 -exec rm -rf {} + &&
+  cd -- "$1" &&
+  g init --quiet --template= --object-format=sha1 --initial-branch=work >/dev/null &&
+  printf '%s\n' "$2" >"$D/shallow" &&
+  g index-pack --stdin >/dev/null &&
+  g update-ref refs/heads/work "$2" &&
+  g reset --hard --quiet
+`;
+
+/**
+ * Prints a bundle of the worktree's commits, with one commit more for what its index holds and one for what its files hold, or one line of `stopped`. Arguments: the folder, a folder for scratch files, the parent, the most bytes of the bundle.
+ *
+ * **Details**
+ *
+ * No git call here names the worktree's `.git` as its repository: each runs on a new one in the scratch folder, which borrows the worktree's objects. Of the `.git` it reads `HEAD` and the ref `work` as text, a copy of `index`, and `objects`, once each is a plain file or folder. The files are read against the last commit's own list and never the agent's index, whose flags could hide a change. What `add` cannot read whole it says on stderr and goes on, so a word there stops the take. The agent's index is written out as a list and read back, so a tree id it keeps for a folder is never believed. The scratch folder is named by the script's own process id: one of that name that is there already was left by a script that was killed.
+ */
+export const TAKE = String.raw`${START}
+stop() {
+  printf 'kalfa: %s\n' "$1"
+  exit 0
+}
+G=$1/.git
+S=$(cd -- "$2" && pwd -P) || exit 1
+W=$(cd -- "$1" && pwd -P) || stop worktree
+case $S/ in "$W"/*) exit 1 ;; esac
+T=$S/kalfa-take-$$
+trap 'cd /; rm -rf -- "$T"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
+rm -rf -- "$T" && mkdir -- "$T" || exit 1
+
+for d in "$1" "$G" "$G/objects" "$G/refs" "$G/refs/heads"; do
+  folder "$d" || stop worktree
+done
+file "$G/HEAD" && file "$G/index" || stop worktree
+[ -z "$(find "$G/objects" ! -type d ! -type f -o -name '*alternates' | head -n 1)" ] || stop worktree
+[ "$(start "$G/HEAD" 64)" = 'ref: refs/heads/work' ] || stop worktree
+if [ -e "$G/refs/heads/work" ] || [ -L "$G/refs/heads/work" ]; then
+  file "$G/refs/heads/work" || stop worktree
+  H=$(start "$G/refs/heads/work" 64)
+else
+  file "$G/packed-refs" || stop worktree
+  H=$(start "$G/packed-refs" 1048576 | sed -n 's/^\([0-9a-f]\{40\}\) refs\/heads\/work$/\1/p')
+fi
+case $H in *[!0-9a-f]*) stop worktree ;; esac
+[ "${"$"}{#H}" -eq 40 ] || stop worktree
+
+D=$T/git
+g init --quiet --bare --template= --object-format=sha1 --initial-branch=work >/dev/null || exit 1
+printf '%s\n' "$W/.git/objects" >"$D/objects/info/alternates" || exit 1
+
+cp -- "$G/index" "$T/theirs" || stop worktree
+export GIT_INDEX_FILE="$T/theirs"
+g ls-files --stage -z >"$T/staged" || stop worktree
+export GIT_INDEX_FILE="$T/staged-index"
+g update-index -z --index-info <"$T/staged" && I=$(g write-tree) || stop worktree
+
+export GIT_INDEX_FILE="$T/files-index"
+cd -- "$W" && g read-tree "$H" || stop worktree
+g --work-tree="$W" add -A --no-warn-embedded-repo -- . 2>"$T/said" && [ ! -s "$T/said" ] || stop worktree
+F=$(g write-tree) || stop worktree
+g --work-tree="$W" ls-files --others --ignored --exclude-standard --directory -z >"$T/ignored" || stop worktree
+tr '\n\000' '?\n' <"$T/ignored" | grep -q -x -e '\.gitignore' -e '.*/\.gitignore' && stop worktree
+
+C=$(g commit-tree "$I" -p "$H" -m index) &&
+  C=$(g commit-tree "$F" -p "$C" -m files) &&
+  g update-ref refs/heads/work "$C" &&
+  g bundle create --quiet --version=2 "$T/bundle" "$3..refs/heads/work" || stop worktree
+[ "$(wc -c <"$T/bundle")" -le "$4" ] || stop size
+cat -- "$T/bundle"
+`;
+
+/** Why a take stopped, each by the exact line it prints in place of a bundle. No bundle starts like one. */
+export const stopped = { worktree: "kalfa: worktree\n", size: "kalfa: size\n" } as const;
+
+// Where the scripts look for programs. A Mac's own git can be old, so the folder of Homebrew comes first.
+const PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
+
+/**
+ * The command that runs a script with these arguments, and with `PATH` and the pinned set as its whole environment. None of it is a secret.
+ */
+export const command = (
+  script: string,
+  ...args: ReadonlyArray<string>
+): NonEmptyReadonlyArray<string> => [
+  "/usr/bin/env",
+  "-i",
+  `PATH=${PATH}`,
+  ...Object.entries(PINNED).map(([name, value]) => `${name}=${value}`),
+  "/bin/sh",
+  "-c",
+  script,
+  "kalfa-git",
+  ...args,
+];

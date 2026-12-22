@@ -16,12 +16,12 @@ import * as Worktree from "./Worktree.ts";
 type Needs = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path;
 
 /** A program that did not answer: it ended with another code than 0, said more than the limit or took longer. */
-export class ReadFailed extends Schema.TaggedError<ReadFailed, { readonly brand: unique symbol }>()(
+class ReadFailed extends Schema.TaggedError<ReadFailed, { readonly brand: unique symbol }>()(
   "ReadFailed",
   { why: Schema.Literals(["code", "bytes", "time"]) },
 ) {}
 
-export type Read = Worktree.Read<ReadFailed>;
+type Read = Worktree.Read<ReadFailed>;
 
 export const LIMIT: Worktree.Limit = { bytes: 64 * 1024 * 1024, time: Duration.seconds(60) };
 
