@@ -349,7 +349,7 @@ it.effect.prop(
         // A lost grant holds the start too: the project opens, and its init does not run.
         p.denied.add("/packs/fabrika/sync_tickets");
         p.seen.length = 0;
-        yield* Effect.scoped(p.open);
+        for (const _ of [1, 2]) yield* Effect.scoped(p.open);
         expect(p.seen, "a start without its grant does not run").toEqual([]);
         p.denied.clear();
         changed();
