@@ -90,8 +90,8 @@ it.each([
 /**
  * The same draw with one public input named `fix`, checked against every order the runner allows. An input whose orders need
  * more than `states` states is left out. The seeds are fixed, so every machine draws the same cases, and full depth only adds
- * more after them. Drawing further, none of 77,441 accepted fixes was dead and no refused one was reachable. `ScriptFix.test.ts`
- * holds the shapes that were once accepted dead.
+ * more after them. Drawing further, no accepted fix was dead: none of 77,441 at one and two levels, none of 4,726 at three.
+ * `ScriptFix.test.ts` holds the shapes that were once accepted dead.
  */
 it.each([
   { levels: 1, count: 350, states: 4000 },
