@@ -68,7 +68,7 @@ it("W2: check.yaml plans @kalfa/os's integration tests, in one test job, for a p
 
   // The two commands read below are all that plan: the step's script calls turbo twice, however it is spelled, and
   // split.ts reads two plans.
-  const [, script = ""] = /id: split\n[^]*?run: \|-\n([^]*?)\n\n/.exec(workflow) ?? [];
+  const [, script = ""] = /id: split\n[^]*?run: \|-\n((?: {10}.*\n|\n)*)/.exec(workflow) ?? [];
 
   expect(script.match(/\bturbo\b/g), "the step's turbo calls").toHaveLength(2);
   expect(workflow.match(/split\.ts --dry/g), "the plans").toHaveLength(2);
