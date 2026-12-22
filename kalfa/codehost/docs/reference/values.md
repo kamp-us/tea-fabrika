@@ -18,8 +18,12 @@ class, equal to another by its fields, unless the page says otherwise. The commi
 
 ## `HostAccount`
 
-`HostAccount.HostAccount` is `{ id, name }`: a name the host knows, a person's or a bot's. `id` is a
+`HostAccount.HostAccount` is `{ id, name, kind? }`: a name the host knows, a person's or a bot's. `id` is a
 `HostAccount.AccountId`, a whole number above 0. Two accounts are equal when their ids are; `name` is only shown.
+
+`kind` is a `HostAccount.AccountKind`, `"person"` or `"bot"`: what the host says the account is. It is absent when the
+host did not say, and nothing guesses it. No adapter fills it yet: the GitHub adapter's accounts have none. An account
+stored without one reads with none.
 
 ## `Author`
 
@@ -143,6 +147,32 @@ The rule every host follows is in [writes](Write.md#the-host-commit-rule).
 
 `reviewList.newestPerReviewer()` answers the last review of each reviewer, by numeric account id, in id order. A new
 commit or another reviewer's approval does not clear a request for changes.
+
+## `RefRule`
+
+A host's rule for one target branch, as data, and the one function that judges a commit by it. No read answers a rule
+yet: the caller supplies it.
+
+| Export    | Is                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------- |
+| `RefRule` | `{ checks, needs }`: the check names that must pass, and the reviews a change needs by its paths.          |
+| `Need`    | `{ paths, approvals, from, person }`: `approvals` reviews from the accounts of `from`, for these patterns. |
+| `Facts`   | `{ rule, ci, commit, author, reviews, checks, paths }`: what `missing` judges.                             |
+| `Missing` | `rule`, `checks` or `review`, told apart by `_tag`: one thing the commit still lacks.                      |
+| `missing` | `(facts) => ReadonlyArray<Missing>`. The empty list is the only yes.                                       |
+
+- `paths` holds at least one pattern, as Effect's `Glob` reads one. A wildcard also matches a name that starts with a
+  dot, so `.github/**` covers `.github/.hidden`.
+- `from` is `"any"`, or a list of at least one `AccountId`. `person: true` counts only an account whose `kind` is
+  `"person"`.
+- A need applies when the change touches one of its patterns. Each account counts by its newest review. An approval
+  counts when it is of this commit and not by the change request's author. An ask for changes from an account the need
+  names holds the change back, on any commit.
+- `ci` holds the patterns the rule must protect. Each changed path they match needs a need with `person: true`,
+  `approvals` of 1 or more and a list in `from`, else `rule` names the path, whatever the reviews say.
+- `rule` with no paths: `rule` is none, or `paths` is none because the changed paths could not be read.
+- `checks` names each required check that has not passed. `review` holds the patterns of a need that is not met, and its
+  `person`. A list no account can satisfy waits as `review`.
 
 ## `HostSettings`
 

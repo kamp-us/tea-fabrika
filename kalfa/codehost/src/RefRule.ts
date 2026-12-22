@@ -18,12 +18,8 @@ import { AccountId } from "./HostAccount.ts";
 import { CheckName } from "./internal/checkName.ts";
 import * as Review from "./Review.ts";
 
-/**
- * Schema for a path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot.
- *
- * @category models
- */
-export const Pattern = Schema.NonEmptyString;
+/** A path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot. */
+const Pattern = Schema.NonEmptyString;
 
 /**
  * Schema for the reviews a change to some paths needs: how many approvals, from which accounts, and whether the host must say that each is a

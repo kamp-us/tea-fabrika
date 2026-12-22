@@ -1,7 +1,7 @@
 // The laws of the ref rule's judge: Q1, Q2, R1 and R4. A change to CI waits for a listed person's own host review of that exact commit, whatever
 // else is said for it. Each scene starts as a commit its rule allows; each class then changes one thing, so a guard is reached with every
 // earlier one passing. What must be missing comes from the test's own sets of accounts and names, never from `missing`. They run in memory on
-// every pull request. Q3 to Q6, Q8, Q9 and R3, over a host's own records, are in `local/Queue.test.ts`.
+// every pull request.
 import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Path } from "@kalfa/git/Tree";
