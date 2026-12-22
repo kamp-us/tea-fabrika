@@ -87,7 +87,8 @@ A queue ask is `{ request, change, expected, terms }`: put this change request i
 
 - The host judges the commit as it adds the entry, by its own rule and by `terms`. When either says something is
   missing it answers `NotReady` with the list, and queues nothing. `expected` must be the change request's newest
-  commit, and the change request `Open`: else `missing` holds `commit`.
+  commit, and the change request `Open`: else `missing` holds `commit`. A commit that conflicts with the target branch is
+  not queued: `missing` holds `merge`.
 - A change request waits in the queue once. A second ask answers `AlreadyQueued` with the entry that is there.
 - `request` is the caller's own id of the ask, a non-empty string. The same `request` for the same change request and
   commit answers the entry it first made, also after the merge. For another change request or commit it is

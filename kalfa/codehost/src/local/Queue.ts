@@ -8,9 +8,12 @@
  * the host's look at Git and its row. The entry holds the commit, the merge takes it from there and never from the branch, and merges only
  * while it is the current patch set: such a push leaves an entry that does not merge.
  *
+ * What is judged is what the merge changes: the change's own paths and those that differ between the target branch's commit and the merge
+ * made on that very commit, since Git's merge follows a rename. The ask makes a trial merge to see them, and no ref ever holds it.
+ *
  * A merge makes its commit first, saves it in the entry, then moves the target branch, then saves the change request as merged. The first of
  * those rows is the point of no return. After a crash behind it, the next merge looks whether the target branch holds the commit: if so it
- * finishes, and if not it judges again.
+ * finishes, and if not it judges again. No ref holds that commit until the target branch moves, so it can be lost: then it has not landed.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as MergeCommit from "@kalfa/git/MergeCommit";
@@ -41,10 +44,14 @@ import { authorOf, denied, type Held, hidden, repositoryOf } from "./Writes.ts";
 
 type Git = Repository["Service"];
 
-/** What Git says of a change request: its current patch set, where its target branch is, and the paths a commit changes there. */
+/** What a merge made on the target branch's commit is: a commit, a conflict, or neither when Git cannot say. */
+type Trial = Result.Result<CommitId, "conflict" | "unreadable">;
+
+/** What Git says of a change request: its current patch set, where its target branch is, and what a commit changes there. */
 interface Look {
   readonly current: Option.Option<CommitId>;
   readonly target: Option.Option<CommitId>;
+  readonly conflicts: boolean;
   readonly paths: Option.Option<ReadonlyArray<Path>>;
 }
 
@@ -55,18 +62,60 @@ const unavailable = (error: unknown) => Effect.fail(new HostUnavailable(hidden(e
 const unreadable = (error: unknown) => Effect.fail(new HostUnreadable(hidden(error)));
 const mayHave = (error: unknown) => new WriteMayHaveApplied(hidden(error));
 
+const pathsOf = (git: Git, change: Parameters<typeof RefRule.changedPaths>[0]) =>
+  RefRule.changedPaths(change).pipe(
+    Effect.provideService(Repository, git),
+    Effect.catchTags({ GitUnavailable: unavailable, TimedOut: unavailable }),
+  );
+
 const lookAt = Effect.fnUntraced(function* (git: Git, row: Row, commit: CommitId) {
   const { sets } = yield* catchUp(git, row);
   const target = yield* headOf(git, row.target);
+  // The change's own paths alone, which no yes is given on.
   const paths = Option.isNone(target)
     ? Option.none()
-    : yield* RefRule.changedPaths({ target: target.value, commit }).pipe(
-        Effect.provideService(Repository, git),
-        Effect.catchTags({ GitUnavailable: unavailable, TimedOut: unavailable }),
-      );
+    : yield* pathsOf(git, { target: target.value, commit, merged: Option.none() });
 
-  return { current: Option.map(Arr.last(sets), (set) => set.commit), target, paths };
+  const current = Option.map(Arr.last(sets), (set) => set.commit);
+
+  return { current, target, conflicts: false, paths };
 });
+
+/** A look with what the merge made on its target changes: what a yes is given on. */
+const withMerge = Effect.fnUntraced(function* (
+  git: Git,
+  look: Look,
+  commit: CommitId,
+  trial: Trial,
+) {
+  if (Option.isNone(look.target) || Result.isFailure(trial)) {
+    return Result.isFailure(trial) && trial.failure === "conflict"
+      ? { ...look, conflicts: true }
+      : { ...look, paths: Option.none() };
+  }
+
+  const merge = { target: look.target.value, commit, merged: Option.some(trial.success) };
+
+  return { ...look, paths: yield* pathsOf(git, merge) };
+});
+
+/**
+ * Whether the target branch's commit holds a saved merge commit, or none when that commit is gone from the repository: no ref holds it before
+ * the target does, so a cleanup or a power cut can take it. A target commit that is gone is no answer.
+ */
+const holds = (git: Git, onto: CommitId, as: CommitId) =>
+  git.isAncestor(as, onto).pipe(
+    Effect.map(Option.some),
+    Effect.catchTag("NoSuchCommit", (error) =>
+      error.id === as ? Effect.succeedNone : Effect.fail(error),
+    ),
+    Effect.catchTags({
+      NoSuchCommit: unreadable,
+      HistoryTooShort: unreadable,
+      GitUnavailable: unavailable,
+      TimedOut: unavailable,
+    }),
+  );
 
 /** What a commit lacks now, by the rows of this transaction: under the host's rule as it is, and under the terms its ask came with. */
 const lacking = (
@@ -88,14 +137,54 @@ const lacking = (
     paths: look.paths,
   };
 
-  return Arr.union(
-    RefRule.missing({ ...facts, rule: rows.rule(row.id.repository, row.target), ci: [] }),
-    RefRule.missing({ ...facts, rule: Option.some(terms.rule), ci: terms.ci }),
-  );
+  return [
+    ...(look.conflicts ? [{ _tag: "merge" } as const] : []),
+    ...Arr.union(
+      RefRule.missing({ ...facts, rule: rows.rule(row.id.repository, row.target), ci: [] }),
+      RefRule.missing({ ...facts, rule: Option.some(terms.rule), ci: terms.ci }),
+    ),
+  ];
 };
 
 /** The queue of a local host. */
 export const queue = (held: Held) => {
+  /** Makes the commit that merges a change request's commit into its target branch's. No ref holds it yet. */
+  const mergeOf = Effect.fnUntraced(function* (
+    git: Git,
+    { change, commit }: Pick<EntryRow["entry"], "change" | "commit">,
+    onto: CommitId,
+  ) {
+    return yield* MergeCommit.mergeCommit({
+      ours: onto,
+      theirs: commit,
+      author: yield* authorOf(held.writer),
+      message: `Merge change request ${change.number}\n`,
+    }).pipe(
+      Effect.provideService(Repository, git),
+      Effect.map((made): Trial => Result.succeed(made.id)),
+      Effect.catchTag(
+        // Git writes no object it has a file for, so a tree that a power cut left empty stays lost: `NoSuchTree`.
+        [
+          "UnrelatedHistories",
+          "SeveralMergeBases",
+          "TooMany",
+          "HistoryTooShort",
+          "NoSuchCommit",
+          "NoSuchTree",
+        ],
+        () => Effect.succeed<Trial>(Result.fail("unreadable")),
+      ),
+      Effect.catchTags({
+        Conflict: () => Effect.succeed<Trial>(Result.fail("conflict")),
+        // The message is one short line of this file's.
+        NulInMessage: (error) => Effect.die(error),
+        TooLargeToWrite: (error) => Effect.die(error),
+        GitUnavailable: unavailable,
+        TimedOut: unavailable,
+      }),
+    );
+  });
+
   const enter = Effect.fnUntraced(function* (ask: Ask<"queue">) {
     const { change: id, expected: commit, request, terms } = ask;
     const git = yield* repositoryOf(held, id.repository);
@@ -106,7 +195,18 @@ export const queue = (held: Held) => {
     }
 
     const row = found.value;
-    const look = yield* lookAt(git, row, commit).pipe(Effect.mapError(denied));
+    const look = yield* Effect.gen(function* () {
+      const own = yield* lookAt(git, row, commit);
+
+      return Option.isNone(own.target)
+        ? own
+        : yield* withMerge(
+            git,
+            own,
+            commit,
+            yield* mergeOf(git, { change: id, commit }, own.target.value),
+          );
+    }).pipe(Effect.mapError(denied));
     const entered = yield* held.store
       .atomically((rows): Result.Result<ChangeRequest.QueueEntry, Refusal> => {
         const first = Option.map(rows.entry(request), (each) => each.entry);
@@ -149,33 +249,6 @@ export const queue = (held: Held) => {
     return yield* Effect.fromResult(entered);
   });
 
-  /** The commit that merges an entry into its target branch, or none when the two cannot be merged cleanly. */
-  const mergeOf = Effect.fnUntraced(function* (git: Git, entry: EntryRow["entry"], onto: CommitId) {
-    return yield* MergeCommit.mergeCommit({
-      ours: onto,
-      theirs: entry.commit,
-      author: yield* authorOf(held.writer),
-      message: `Merge change request ${entry.change.number}\n`,
-    }).pipe(
-      Effect.provideService(Repository, git),
-      Effect.map((made) => Option.some(made.id)),
-      Effect.catchTags({
-        Conflict: () => Effect.succeedNone,
-        UnrelatedHistories: () => Effect.succeedNone,
-        SeveralMergeBases: () => Effect.succeedNone,
-        TooMany: unreadable,
-        HistoryTooShort: unreadable,
-        NoSuchCommit: unreadable,
-        // The tree was just made, and the message is one short line of this file's.
-        NoSuchTree: (error) => Effect.die(error),
-        NulInMessage: (error) => Effect.die(error),
-        TooLargeToWrite: (error) => Effect.die(error),
-        GitUnavailable: unavailable,
-        TimedOut: unavailable,
-      }),
-    );
-  });
-
   /** Saves a change request as merged and its entry with it: the target branch holds the commit. */
   const finish = Effect.fnUntraced(function* (
     row: Row,
@@ -213,44 +286,38 @@ export const queue = (held: Held) => {
     }
 
     const onto = look.target.value;
+    const landed = waiting._tag === "Merging" ? yield* holds(git, onto, waiting.as) : Option.none();
 
-    if (waiting._tag === "Merging") {
-      const landed = yield* git.isAncestor(waiting.as, onto).pipe(
-        Effect.catchTags({
-          NoSuchCommit: unreadable,
-          HistoryTooShort: unreadable,
-          GitUnavailable: unavailable,
-          TimedOut: unavailable,
-        }),
-      );
-
-      if (landed) {
-        return yield* finish(row, waiting, waiting.as, newest);
-      }
+    if (waiting._tag === "Merging" && Option.contains(landed, true)) {
+      return yield* finish(row, waiting, waiting.as, newest);
     }
 
-    const allows = (rows: Rows) => lacking(rows, row, look, entry.commit, terms).length === 0;
+    const allows = (by: Look) => (rows: Rows) =>
+      lacking(rows, row, by, entry.commit, terms).length === 0;
 
-    // An entry held back makes no commit, however often the host looks at it.
-    if (!(yield* held.store.atomically(allows))) {
+    // An entry held back by its own paths makes no commit, however often the host looks at it. The merge's paths can only add to what is
+    // missing.
+    if (!(yield* held.store.atomically(allows(look)))) {
       return Option.none();
     }
 
-    // A commit already made on this very target is used again, so two merges at once can land only one.
-    const made =
-      waiting._tag === "Merging" && waiting.onto === onto
-        ? Option.some(waiting.as)
+    // A commit already made on this very target, and still there, is used again, so two merges at once can land only one.
+    const trial: Trial =
+      waiting._tag === "Merging" && waiting.onto === onto && Option.isSome(landed)
+        ? Result.succeed(waiting.as)
         : yield* mergeOf(git, entry, onto);
 
-    if (Option.isNone(made)) {
+    if (Result.isFailure(trial)) {
       return Option.none();
     }
 
-    const as = made.value;
+    const as = trial.success;
+    // Judged by this very commit on this very target: the move below lands it nowhere else.
+    const allowsMerge = allows(yield* withMerge(git, look, entry.commit, trial));
     const saved = yield* held.store.atomically((rows) => {
       const isMine = Option.exists(rows.entry(entry.request), (now) => Equal.equals(now, waiting));
 
-      if (!isMine || !allows(rows)) {
+      if (!isMine || !allowsMerge(rows)) {
         return false;
       }
 
@@ -284,16 +351,24 @@ export const queue = (held: Held) => {
   const merge = Effect.fn("codehost.local.merge")(function* (repository: RepositoryPath) {
     const git = yield* repositoryOf(held, repository);
     const entries = yield* held.store.entries(repository);
+    let failed = Option.none<HostUnavailable | HostUnreadable>();
 
     for (const waiting of entries.filter((each) => each._tag !== "Merged")) {
-      const merged = yield* mergeEntry(git, waiting);
+      const merged = yield* mergeEntry(git, waiting).pipe(
+        // One lost object fails every look at its own entry, so it keeps no later one waiting either.
+        Effect.catchTag(["HostUnavailable", "HostUnreadable"], (error) => {
+          failed = Option.orElseSome(failed, () => error);
+
+          return Effect.succeedNone;
+        }),
+      );
 
       if (Option.isSome(merged)) {
         return merged;
       }
     }
 
-    return Option.none();
+    return Option.isSome(failed) ? yield* failed.value : Option.none();
   });
 
   /** The change request's entry that is, or is not, merged. */

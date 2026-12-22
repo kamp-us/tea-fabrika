@@ -80,15 +80,21 @@ above 0, a gap in the set numbers, and a set whose commit the repository lacks.
 An ask through `CodeHost.QueueWriter` follows the [queue rule](Write.md#the-queue-rule). The host has no merge of its own
 running: the app calls `Queue.merge(repository)`.
 
+- **What is judged is what the merge changes.** At the ask the host makes a trial merge on the target branch's commit, and
+  at the merge it judges the very commit it then moves the branch to. Each time it reads the change's own paths and those
+  the merge changes, since Git's merge follows a rename: when the target branch moved a file into CI, a change to the old
+  file needs what a change to CI needs. No ref holds a trial, so `git gc` takes it away in time.
 - **`Queue.merge`** merges one entry, the oldest that may merge now, and answers its change request, or none. It judges
-  the commit again, by the host's rule as it is then and by the terms of the ask. An entry that may not merge, or is in
-  conflict, stays and keeps no later one waiting.
+  the commit again, by the host's rule as it is then and by the terms of the ask. An entry that may not merge, is in
+  conflict or cannot be read stays and keeps no later one waiting. When none merges and one could not be read, `merge`
+  fails with that.
 - The merge commit has the target branch's commit as its first parent and the entry's commit as its second. A push after
   the ask never merges: the entry keeps its commit, and that commit is no longer the newest.
 - **After a crash.** A merge saves its commit in the entry, moves the target branch, then saves the change request as
   merged. When the target branch holds the saved commit, the next `merge` finishes with that same commit and does not
-  judge again. When it does not, the next `merge` judges again and may merge nothing. A failure from the move on is
-  `WriteMayHaveApplied`.
+  judge again. When it does not, the next `merge` judges again and may merge nothing. No ref holds the saved commit until
+  the target branch moves, so a cleanup or a power cut can take it. Then the target branch cannot hold it either, and the
+  next `merge` judges again and makes a new one. A failure from the move on is `WriteMayHaveApplied`.
 - **`Queue.read(id)`** answers the entry that waits, or none.
 - **`Queue.merged(id)`** answers the entry the change request was merged from. A `Merged` change request holds the commit
   it was merged as, and its `newest` commit can be a push that came as the merge ran: only the entry says which commit was

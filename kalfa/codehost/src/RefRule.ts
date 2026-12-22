@@ -87,13 +87,15 @@ export type Terms = typeof Terms.Type;
  *
  * `rule`: the host holds no rule or the changed paths cannot be read (`paths` is empty), or the rule does not ask a listed person's review of
  * these CI paths. `commit`: it is not the current patch set of an open change request. `checks`: these required checks have not passed.
- * `review`: a change to these patterns still needs reviews, a person's when `person` is true.
+ * `merge`: it conflicts with the target branch, which is for the change's author to mend. `review`: a change to these patterns still needs
+ * reviews, a person's when `person` is true.
  *
  * @category models
  */
 export const Missing = Schema.Union([
   Schema.TaggedStruct("rule", { paths: Schema.Array(Schema.String) }),
   Schema.TaggedStruct("commit", {}),
+  Schema.TaggedStruct("merge", {}),
   Schema.TaggedStruct("checks", { names: Schema.Array(CheckName) }),
   Schema.TaggedStruct("review", { paths: Schema.Array(Schema.String), person: Schema.Boolean }),
 ]).pipe(Schema.toTaggedUnion("_tag"));
@@ -116,7 +118,7 @@ export interface Facts {
   readonly reviews: Review.ReviewList;
   /** The checks on the commit. */
   readonly checks: CheckSet;
-  /** Every path the change touches, or none when they cannot be read. */
+  /** Every path the change touches and its merge changes, as `changedPaths` reads them, or none when they cannot be read. */
   readonly paths: Option.Option<ReadonlyArray<Path>>;
 }
 
@@ -196,14 +198,26 @@ export const missing = (at: Facts): ReadonlyArray<Missing> => {
 };
 
 /**
- * Reads every path a commit changes against a target branch's commit: the files that differ between their merge base and the commit. A
- * rename is a delete and an add, so both its names are there. None when the diff cannot be read, such as one too large, or when there is no
- * one merge base: `missing` then waits.
+ * Reads every path a change touches and every path its merge changes: the files that differ between the change's merge base with the target
+ * branch's commit and the change's commit, and those that differ between the target's commit and the merge made on it.
+ *
+ * **Details**
+ *
+ * Both are needed. Git's merge follows a rename, so when the target moved a file, the change to it lands under a path the change never
+ * touched. And a change to a file the target moved away lands elsewhere, though the change is still one to the old path.
+ *
+ * `merged` is the merge of `commit` made on `target` itself. Give none only when there is no such merge: the change's own paths alone are no
+ * yes, only a way to see early what is missing. A rename is a delete and an add, so both its names are there. None when a diff cannot be
+ * read, such as one too large, or when there is no one merge base: `missing` then waits.
  *
  * @category getters
  */
 export const changedPaths = Effect.fnUntraced(
-  function* (change: { readonly target: CommitId; readonly commit: CommitId }) {
+  function* (change: {
+    readonly target: CommitId;
+    readonly commit: CommitId;
+    readonly merged: Option.Option<CommitId>;
+  }) {
     const git = yield* Repository.Repository;
     const [base, ...others] = yield* git.mergeBases(change.target, change.commit);
 
@@ -211,9 +225,12 @@ export const changedPaths = Effect.fnUntraced(
       return Option.none<ReadonlyArray<Path>>();
     }
 
-    const diff = yield* git.diff(base, change.commit);
+    const own = yield* git.diff(base, change.commit);
+    const landing = Option.isSome(change.merged)
+      ? yield* git.diff(change.target, change.merged.value)
+      : [];
 
-    return Option.some(diff.map((each) => each.path));
+    return Option.some([...new Set([...own, ...landing].map((each) => each.path))]);
   },
   Effect.catchTag(
     ["NoSuchCommit", "TooMany", "HistoryTooShort", "NotUtf8", "NotAFile", "DiffTooLarge"],

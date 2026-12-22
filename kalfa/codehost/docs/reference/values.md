@@ -154,16 +154,16 @@ commit or another reviewer's approval does not clear a request for changes.
 A host's rule for one target branch, as data, and the one function that judges a commit by it. The local host keeps one
 for each target branch: [`RefRules.read`](local.md#exports) answers it.
 
-| Export         | Is                                                                                                                               |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `Pattern`      | A path pattern, a non-empty string.                                                                                              |
-| `RefRule`      | `{ checks, needs }`: the check names that must pass, and the reviews a change needs by its paths.                                |
-| `Need`         | `{ paths, approvals, from, person }`: `approvals` reviews from the accounts of `from`, for these patterns.                       |
-| `Facts`        | `{ rule, ci, commit, author, reviews, checks, paths }`: what `missing` judges.                                                   |
-| `Missing`      | `rule`, `commit`, `checks` or `review`, told apart by `_tag`: one thing the commit still lacks.                                  |
-| `missing`      | `(facts) => ReadonlyArray<Missing>`. The empty list is the only yes.                                                             |
-| `Terms`        | `{ rule, ci }`: what a caller judged by, sent with a queue ask. `ci` holds at least one `Pattern`.                               |
-| `changedPaths` | `({ target, commit })`: every path the commit changes since its merge base with `target`, an `Option`. Needs git's `Repository`. |
+| Export         | Is                                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `Pattern`      | A path pattern, a non-empty string.                                                                                                    |
+| `RefRule`      | `{ checks, needs }`: the check names that must pass, and the reviews a change needs by its paths.                                      |
+| `Need`         | `{ paths, approvals, from, person }`: `approvals` reviews from the accounts of `from`, for these patterns.                             |
+| `Facts`        | `{ rule, ci, commit, author, reviews, checks, paths }`: what `missing` judges.                                                         |
+| `Missing`      | `rule`, `commit`, `merge`, `checks` or `review`, told apart by `_tag`: one thing the commit still lacks.                               |
+| `missing`      | `(facts) => ReadonlyArray<Missing>`. The empty list is the only yes.                                                                   |
+| `Terms`        | `{ rule, ci }`: what a caller judged by, sent with a queue ask. `ci` holds at least one `Pattern`.                                     |
+| `changedPaths` | `({ target, commit, merged })`: every path the change touches and every path its merge changes, an `Option`. Needs git's `Repository`. |
 
 - `paths` holds at least one pattern, as Effect's `Glob` reads one. A wildcard also matches a name that starts with a
   dot, so `.github/**` covers `.github/.hidden`. A pattern that ends in `/` or `/.`, is `.`, or has a `..` part and no
@@ -180,8 +180,14 @@ for each target branch: [`RefRules.read`](local.md#exports) answers it.
   `approvals` of 1 or more and a list in `from`, else `rule` names the path, whatever the reviews say.
 - `rule` with no paths: `rule` is none, or `paths` is none because the changed paths could not be read.
 - `commit`: the commit is not the newest of an open change request. A host answers it; `missing` never does.
-- `changedPaths` counts a rename as a delete and an add, so both names are there. It is none when there is no one merge
-  base, or when the diff cannot be read. It fails only `GitUnavailable` and `TimedOut`.
+- `merge`: the commit conflicts with the target branch, which is for the change's author to mend. A host answers it, with
+  whatever else is missing; `missing` never does.
+- `changedPaths` reads two lists as one: the files that differ between the merge base and `commit`, and those that differ
+  between `target` and `merged`, the merge of `commit` made on `target` itself. Git's merge follows a rename, so the first
+  list alone does not name every file the merge changes. `merged` is an `Option` and must be given: none says there is no
+  such merge, and the change's own paths alone are never enough for a yes.
+- It counts a rename as a delete and an add, so both names are there. It is none when there is no one merge
+  base, or when a diff cannot be read. It fails only `GitUnavailable` and `TimedOut`.
 - `checks` names each required check that has not passed. `review` holds the patterns of a need that is not met, and its
   `person`. A list no account can satisfy waits as `review`.
 
