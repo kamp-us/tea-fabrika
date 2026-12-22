@@ -218,6 +218,8 @@ export interface Life {
   readonly pending: Stream.Stream<ReadonlyArray<Labelled>, unknown, unknown>;
   /** The final delivery id from the committed answer, even after a replay. */
   readonly finished: () => DeliveryId | undefined;
+  /** What the `refused` entry of that final step names, when the step was refused. */
+  readonly refused: () => string | undefined;
   /** The earliest timer's point, in epoch millis, if any. */
   readonly earliest: () => Option.Option<number>;
   /** The last inbox revision the Model took: 0 when it took none. */
@@ -405,7 +407,10 @@ export const bootLife = (
                   writes: {},
                   finish: true as const,
                   events: [refusedEnd],
-                  refused: privately(Cause.findErrorOption(exit.cause)),
+                  refused: {
+                    ...privately(Cause.findErrorOption(exit.cause)),
+                    ...(lived.refusal ? { tag: lived.refusal(exit.cause) } : {}),
+                  },
                   ...(replay ? { replayed: true as const } : {}),
                 });
 
@@ -556,7 +561,10 @@ export const bootLife = (
           return Effect.andThen(committed, outputs(last.delivery.id));
         case "refused":
           // A lost confirmation can replay a successful last step. Its saved answer still owns the output.
-          if (live.getState().finished === last.delivery.id && !live.getState().refused)
+          if (
+            live.getState().finished === last.delivery.id &&
+            live.getState().refused === undefined
+          )
             return outputs(last.delivery.id);
           return Effect.succeed([
             { _tag: "refused", answers: last.delivery.id, cause: last.cause } as const,
@@ -791,6 +799,7 @@ export const bootLife = (
       waiting: () => waiting.size > 0,
       pending,
       finished,
+      refused: () => live.getState().refused,
       earliest: () =>
         finished() === undefined ? earliest(live.getState().timers ?? []) : Option.none(),
       cursor: () => cursorOf(live.getState()),

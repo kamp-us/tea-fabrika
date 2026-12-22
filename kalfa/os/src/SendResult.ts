@@ -42,7 +42,7 @@ export const sentence = (
 
 /** `1 minute`, `90 seconds`: the largest of the two that is whole. */
 const spell = (waited: number) => {
-  const seconds = Math.round(waited / 1000);
+  const seconds = Math.max(1, Math.round(waited / 1000));
   const [count, unit] = seconds % 60 ? [seconds, "second"] : [seconds / 60, "minute"];
   return count + " " + unit + (count === 1 ? "" : "s");
 };

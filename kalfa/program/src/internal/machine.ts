@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 
 import { DeliveryId, Metadata } from "../Step.ts";
 import { Ticket } from "./deferred.ts";
-import { Private } from "./schemas.ts";
+import { Private, refusedEnd } from "./schemas.ts";
 import { Publication } from "./step.ts";
 import { applied, Changes, KeptRef, Link, Timer } from "./timers.ts";
 import { Key } from "./tool.ts";
@@ -78,8 +78,8 @@ const Model = Schema.Struct({
   inbox: Schema.optionalKey(Positive),
   /** The last delivery, kept even for a timeout or local answer that moved no inbox cursor. */
   finished: Schema.optionalKey(Id),
-  /** That delivery ended the program by failing, so it shows nothing. */
-  refused: Schema.optionalKey(Schema.Literal(true)),
+  /** That delivery ended the program by failing, so it shows nothing. This is what its `refused` entry names. */
+  refused: Schema.optionalKey(Schema.String),
   /** The latest replay's output can still be missing from the host after journal confirmation. */
   replayed: Schema.optionalKey(
     Schema.Struct({ id: Id, refusal: Schema.optionalKey(Schema.String) }),
@@ -224,7 +224,9 @@ export const applySuccess = (model: Model, answer: typeof Success.Type): Model =
     ? {
         ...next,
         finished: answer.cmd.id,
-        ...(answer.value.refused ? { refused: true as const } : {}),
+        ...(answer.value.refused
+          ? { refused: answer.value.refused.tag ?? refusedEnd.reason.class }
+          : {}),
       }
     : next;
 };

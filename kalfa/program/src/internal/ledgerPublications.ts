@@ -392,13 +392,14 @@ export function deliveryResult(
       if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
       const saved = answers.find(shown);
       // A refused step of a program that answers once is saved as its ending. To its sender it is a refusal, with the reason if it has one.
-      const ended = saved?.answer.value.refused;
+      const { tag: _tag, ...ended } = saved?.answer.value.refused ?? {};
+      const refusing = saved?.answer.value.refused !== undefined;
       return Option.some({
         taken: !!taking,
         takenAt: taking?.position,
-        answered: ended ? undefined : saved?.position,
-        refused: ended ? saved?.position : rejected.find(shown)?.position,
-        refusal: ended && { program: start.program, ...ended },
+        answered: refusing ? undefined : saved?.position,
+        refused: refusing ? saved?.position : rejected.find(shown)?.position,
+        refusal: refusing ? { program: start.program, ...ended } : undefined,
         exited: !!exit,
         ending: exit?.position ?? settled,
       });

@@ -197,5 +197,7 @@ export const Private = Schema.Struct({
   reason: Schema.optionalKey(Reason),
   /** The milliseconds `ask` tried for, when the provider was still unavailable at its limit. */
   waited: Schema.optionalKey(Schema.Finite),
+  /** What a `refused` entry on the output stream names, for a host that writes one. */
+  tag: Schema.optionalKey(Schema.String),
 });
 export type Private = typeof Private.Type;
