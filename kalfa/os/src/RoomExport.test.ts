@@ -1281,6 +1281,8 @@ const tell = Effect.fnUntraced(function* (
   const f = yield* withJob(draw);
   f.telling.push(...events, { kind: "notice", text: "job-is-done" });
   const before = (yield* f.member.files()).map(rowsOf);
+  // The test clock starts at 0, and a time of 0 would not show whose time a row has.
+  yield* TestClock.adjust("1 second");
   expect((yield* f.member.exec("@after check --commit tell"))._tag).toBe("accepted");
   // Wait on what the project saved, not on the file, so that a file that fails is told and not waited for.
   const journal = yield* Effect.repeat(
@@ -1308,6 +1310,7 @@ const tell = Effect.fnUntraced(function* (
   const [json, text] = all.map((rows) => rows.slice(0, -1));
   // The project saved every event of the one step together.
   const at = journal[0]!.arrivedAt;
+  expect(at).toBeGreaterThan(0);
   return { f, json: json!, text: text!, bodies, logged, at };
 });
 
