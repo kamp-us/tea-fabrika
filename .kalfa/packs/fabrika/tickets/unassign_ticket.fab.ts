@@ -10,10 +10,35 @@ const field = {
   ticket: Positive,
   expected: Schema.Struct({ assignmentVersion: Positive, assignee: Schema.optionalKey(Person) }),
 };
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([
+  ["Request refused", "the request was refused"],
+  ["Request changed", "the request changed after it was sent"],
+  ["No local ticket", "this project has no such ticket"],
+]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text:
+      "failed to take the assignee off the ticket: " +
+      (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
 const events = {
-  unassigned: Schema.Struct(numbers).annotate({ final: true }),
-  changed: Schema.Struct(numbers).annotate({ final: true }),
-  rejected: Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+  unassigned: Program.say(Schema.Struct(numbers).annotate({ final: true }), ({ ticket }) => ({
+    _tag: "notice",
+    text: "ticket " + ticket + " has no assignee now",
+  })),
+  changed: Program.say(Schema.Struct(numbers).annotate({ final: true }), ({ ticket }) => ({
+    _tag: "step",
+    result: "failed",
+    text:
+      "failed to take the assignee off ticket " + ticket + ": someone else changed the assignee",
+  })),
+  rejected: Program.say(
+    Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+    failure,
+  ),
 };
 const results = { unassigned: numbers, changed: numbers, rejected: events.rejected.fields };
 const Result = Schema.TaggedUnion(results);
