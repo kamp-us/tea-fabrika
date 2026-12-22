@@ -29,7 +29,7 @@ observable wrong answer. A search for in-tree uses can miss a valid consumer.
   and the **plant**, a deliberate fault that the law must catch. Show how generators reach each class, including
   each guard after all earlier checks pass. Explain any fixed case.
 - For host-only behavior, say what a stand-in can prove and which gap needs a `*.integration.test.ts` run in CI.
-  Identify any human or hardware step up front.
+  Identify human and hardware steps up front. A paid account needs permission even with no extra charge.
 - Size the change in files, product lines and agent hours. Show what lands whole. Give the lead evidence of
   unrelated faults separately.
 
@@ -39,7 +39,7 @@ A departure changes behavior or an API a decision settled, or breaks a public ca
 A later authorized ruling on the same choice governs. A departure needs all four kinds of evidence.
 
 1. **Failure.** Show the settled way failing on a concrete input in a run or in code.
-2. **Smaller ways.** Show the smaller compatible fixes you tried. Show where each fails.
+2. **Smaller ways.** Rule out each smaller compatible fix with the input it fails on, in a run or in code.
 3. **Cost.** Include the cost to existing callers.
 4. **Authority.** Link a ruling changing this choice by the owner or whoever made it. A plan or decision edit
    in the same change cannot authorize itself. Confidence grants no authority.

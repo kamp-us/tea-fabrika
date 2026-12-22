@@ -19,8 +19,8 @@ Read the whole diff from the merge base with the target branch and every commit 
 
 - **Behavior.** Find the governing decisions and wayfinder answers yourself. Compare the plan and patch with
   them and the original caller. Apply [Departures](../plan/SKILL.md#departures) to both. A sketch leaves the
-  method open. Check each choice against the actual caller or source. Try the case that would distinguish the
-  promised behavior from a plausible wrong implementation.
+  method open. Check for missing or extra behavior against the agreed scope. Test each choice against a caller
+  or source. Try the case that distinguishes the promised result from a plausible wrong one.
 - **Callers.** Check every changed public call. Compile and run the original consumer unchanged where applicable,
   including separately supplied values, inferred types and installed runtime behavior. Follow each path through
   cut points and saved states to the actual result. Identify lost data. Where secrets must stay private, verify

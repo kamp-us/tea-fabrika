@@ -22,8 +22,8 @@ Use <skill> for <ticket title and URL>, <version>, <worktree>, <branch>.
 
 1. **Plan.** Read the [planner's](../plan/SKILL.md) posted plan against the decision and original caller yourself.
    Answer settled questions from sources. Return unsupported [departures](../plan/SKILL.md#departures) to the planner.
-   Flag any owner steps up front, including settings or actions unavailable in the cloud. Hold the build until
-   every open question is answered, the owner's included. Nobody signs the plan.
+   Check what this client can do. Tag pushes, branch deletion, workflow dispatch or setting variables may need
+   the owner. Flag those steps up front. Hold the build for every unanswered question. Nobody signs the plan.
 2. **Build.** One [builder](../laws-and-build/SKILL.md) commits failing laws first, then the implementation.
    Verify the pushed head, law evidence and check results. Investigate missing checks. Return failures to the
    builder. Open and maintain the draft with the [PR skill](../pr/SKILL.md).
@@ -37,12 +37,13 @@ no program reads, run `pnpm lint-prose` locally and use the queue. Other work la
 
 ## When a review sends back
 
-- Return plan faults to the planner. Restore [plan history](../../../.kalfa/issue-tracker.md#plans-and-reviews)
-  before proceeding. Resume only the steps the correction affects.
-- For faults inside the plan give the same builder the location, failing input and expected result. Resume the
-  same reviewer on the new head. A third report of the same fault goes to the owner. After three unsuccessful
-  fix rounds stop automatic retries and reassess. Keep blockers open. A smaller slice must stand alone, pass
-  its own review and checks, and leave the rest on a ticket.
+- Return plan faults to the planner. For an edited part restore [plan history](../../../.kalfa/issue-tracker.md#plans-and-reviews).
+  Read its replacement in the original position before later amendments, even when posted last. Resume only
+  the affected steps.
+- For a code or law fault, give the same builder the location, failing input and expected result. Resume the
+  same reviewer on the new head. On the third report of the same fault, stop and take it to the owner.
+- After three failed fix rounds stop automatic retries. Different faults call for reassessment inside the team.
+  Keep blockers open. A smaller slice must stand alone and pass its own review and checks. Ticket what remains.
 - Send owner questions through the session that started you. Give the evidence, tradeoff, costs and your lean.
   Record your own calls and how sure you are on the ticket. A new design call waits for the owner.
 
@@ -51,9 +52,10 @@ no program reads, run `pnpm lint-prose` locally and use the queue. Other work la
 Read every test change before queueing. A weakened law or one removed while its code stays waits for the owner.
 Checks bounding a planned new case preserve the law. If code and law leave together name both in the pull request.
 
-Recheck the head, plan history and verdict. An edited part blocks even on the same head. A change since review
-goes back to the reviewer. Keep a review across a clean merge from main only after checking the integrated
-behavior, dependencies, callers and review assumptions still hold. When in doubt, have the reviewer recheck.
+Recheck the head, plan history and verdict. An edited part blocks even on the same head. Changes after review
+go back to the reviewer. When main merges cleanly into an open branch, the lane checks the integrated result.
+Check affected callers and dependencies. Keep a review that still holds. Return changed behavior, invalidated
+assumptions or uncertain impact to the reviewer before queueing.
 
 With blockers resolved and required CI green on the final head, follow
 [Pull requests](../../../.kalfa/issue-tracker.md#pull-requests)

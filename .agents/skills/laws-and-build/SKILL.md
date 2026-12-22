@@ -12,8 +12,9 @@ Before writing Effect code read `node_modules/effect/AGENTS.md`.
 
 ## See the failure
 
-Exercise the real public call. Derive the expected result from the contract independently of the implementation.
-Extend an existing law when it already covers the class.
+Stay within the agreed scope. Exercise the real public call. Derive the expected result from the contract, independently of the code.
+Assert behavior. Check exact wording, logs or tuning values only when the contract requires them.
+Extend an existing law when it already covers the class. Look for `it.prop`, fast-check or `@demlik/tea/pbt` nearby.
 
 - Generate the whole class. For a machine, choose moves reachable from the state its real reducer produces.
   Reach each guard with inputs that pass the earlier ones. Keep fixed examples for the case their label names

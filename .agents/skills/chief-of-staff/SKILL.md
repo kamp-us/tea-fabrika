@@ -31,14 +31,15 @@ commits. Publish material a remote worker needs before starting it.
   fix, on the affected host when it matters. A passing branch or a different host can still miss the failure.
 
 Read each step agent's final report and verify the remote head and checks before acting. If a push was refused, check
-why and retry the same push only where authorized. Never force it. Before archiving a finished lane, account for
-all its work and preserve anything still owed in the handoff.
+why and retry the same push only where authorized. Never force it. Verify exit, account for all work and record anything
+still owed in the handoff. Where supported, archive the finished lane that turn.
 
 ## Decide and report
 
 Resolve routine questions from the decision, glossary and code. Correct unsupported [departures](../plan/SKILL.md#departures)
-within the team. Record your calls, reasons and how sure you are on the ticket as your own. Tell the user the result and
-any choice only they can make. Hold affected work for that answer. Keep independent work moving.
+within the team. Record your calls, reasons and how sure you are on the ticket as your own. Tell the user which
+calls you made and that they can overturn them. Give the result and any choice only they can make. Hold affected
+work for that answer. Keep independent work moving.
 
 Leave lessons on the ticket or in the relevant skill. Delegate a [retro](../retro/SKILL.md) on about one in five
 sessions, including step agents. Favor difficult runs. Choose the improvements yourself, then delegate them.
