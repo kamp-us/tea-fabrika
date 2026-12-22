@@ -87,7 +87,36 @@ jobs:
           CONCURRENCY: 2
           VITEST_MAX_WORKERS: 2
         run: |-
-          pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
+          # Only full pushes can reuse a comparison. Hand runs, the daily check and any incomplete
+          # observation keep the original fresh graph. Hash host tools outside the frozen install.
+          if [[ $TASKS == test:integration && $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
+                $FABRIKA_TEST_DEPTH == full && $KALFA_QUALITY_VITEST_DEPTH == full && -d $RUNNER_TEMP ]] &&
+             kernel=$(uname -srvm) &&
+             node_version=$(node --version) &&
+             pnpm_version=$(pnpm --version) &&
+             git_build=$(git version --build-options) &&
+             git_bin=$(command -v git) && git_path=$(realpath -e "$git_bin") &&
+             git_digest=$(sha256sum "$git_path") &&
+             language=$(locale) &&
+             zone=$(node -p 'Intl.DateTimeFormat().resolvedOptions().timeZone') &&
+             temp=$(node -p 'require("node:os").tmpdir()') && real_temp=$(realpath -e "$temp") &&
+             runtime=$(jq -cen --args '$ARGS.positional | select(all(.[]; length > 0))' \
+                "$RUNNER_OS" "$RUNNER_ARCH" "$ImageOS" "$ImageVersion" "$kernel" \
+                "$node_version" "$pnpm_version" "$git_build" "$git_path" "$git_digest" \
+                "$language" "$zone" "$PWD" "$temp" "$real_temp" "$VITEST_MAX_WORKERS" "$CONCURRENCY"); then
+            # A package opts in with its own sibling script. --continue runs its fresh files even
+            # after a failed comparison, and still fails the job. Only the sibling can be a hit.
+            # Append to preserve the token exclusion. Strict mode passes TURBO_* by default.
+            jq '.tasks["test:integration:reuse"].cache = true
+                | .tasks["test:integration"].dependsOn += ["test:integration:reuse"]
+                | .tasks["test:integration"].passThroughEnv += ["INTEGRATION_REMAINDER"]' \
+               turbo.json > "$RUNNER_TEMP/integration.json"
+            INTEGRATION_RUNTIME="$runtime" INTEGRATION_REMAINDER=1 \
+               pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY" \
+               --root-turbo-json="$RUNNER_TEMP/integration.json"
+          else
+            pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
+          fi
 
   # The visual tests, in Playwright's own image: the browsers and their system libraries are in it, so no step runs apt
   # or downloads a browser. The tag is the lockfile's `playwright` (pnpm-workspace.yaml's catalog), pinned by digest
