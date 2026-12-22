@@ -40,6 +40,7 @@ import {
 import { authenticate, current, failure, keyOf, type SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { strict } from "./TreeLedger.ts";
+import { unread } from "./Unread.ts";
 
 type Chain = PostAttempt["senders"];
 type Send = PostAttempt["send"];
@@ -410,6 +411,7 @@ export function postClient<R>(
 ) {
   const issuer = issuerOf(origin);
   const load = transaction(ledger, (tx) => Result.succeed(records(tx, origin, !!writer)));
+  const room = roomClient(issuer, senders, exchange, load);
   const arrive = Effect.fnUntraced(function* (op: Arrival) {
     const result = yield* exchange({ ...op, request: handoff(op.request) });
     if (result._tag !== "postResult") return yield* unavailable();
@@ -561,7 +563,10 @@ export function postClient<R>(
     remove,
     sync,
     exportRoom,
-    ...roomClient(issuer, senders, exchange, load),
+    ...room,
+    ...(writer && origin._tag === "personal"
+      ? { unread: (read: Read) => unread(room, writer, senders, read) }
+      : {}),
   };
 }
 export type PostClient<R> = ReturnType<typeof postClient<R>>;

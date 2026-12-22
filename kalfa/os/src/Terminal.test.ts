@@ -28,7 +28,7 @@ import { setup as setupJobs } from "./JobRows.test-support.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { terminal } from "./node.ts";
-import { history, inputs, interrupt } from "./Posts.test-support.ts";
+import { history, inputs, interrupt, join } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
 import { storage } from "./ProjectFile.ts";
@@ -1706,6 +1706,454 @@ it.effect.prop(
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
       if (draw.order) expect(tab.log.join("")).not.toContain(held);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const reminder = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
+  const { f, A, a, B, b, open } = yield* network(draw);
+  const link = yield* open(a);
+  const cut = interrupt(link, "membership", draw.order);
+  let offline = false;
+  const remote = A.remote({ ...link, exchange: (op) => (offline ? cut.link : link).exchange(op) });
+  const posts = A.remote(yield* open(a)).posts;
+  const pin = yield* posts.open("/public");
+  yield* posts.change({
+    _tag: "join",
+    read: pin,
+    local: delivery("start"),
+    expected: Revision.make(0),
+    sentAt: draw.id,
+  });
+  const peer = B.remote(yield* open(b)).posts;
+  const other = yield* peer.open("/public");
+  const post = (id: string, text: string) => peer.submit(other, delivery(id), text);
+  return {
+    f,
+    remote,
+    post,
+    shell: f.p.fabsh({ remote }),
+    check: posts.unread!(pin)(),
+    disconnect: (value: boolean) => {
+      offline = value;
+    },
+  };
+});
+const back = key("pageup");
+const mark = type("M");
+
+it.effect.prop(
+  "U3 each prompt must paint all parts of the selected range and receive a deliberate mark",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, shell, post, check } = yield* reminder(draw);
+      const columns = 34 + (draw.word % 10);
+      const first = "start" + draw.id;
+      const long = "middle" + "界🌿é".repeat(30 + (draw.id % 9)) + "\x1b" + "tail";
+      const last = "last" + draw.word;
+      yield* post("one", first);
+      yield* post("two", long);
+      yield* post("three", last);
+      const tab = yield* screen(f, shell);
+      const other = yield* screen(f, shell);
+      for (const t of [tab, other]) yield* t.see(last);
+      yield* other.resize(100, 18);
+      yield* other.send(back);
+      expect(yield* other.see("M Mark read")).toContain(first);
+      yield* other.send(key("paste-start"), mark, key("paste-end"));
+      expect(yield* other.latest).toContain("3 unread");
+      yield* tab.resize(columns, 6);
+      yield* tab.send(back);
+      // The first count can arrive after the view opens. One frame then holds every control.
+      const history = yield* tab.see("M Mark read");
+      expect(history).toContain("Joined for updates");
+      expect(history).toContain("m My requests");
+      expect(history).toContain(last);
+      expect(history).not.toContain(first);
+      expect(yield* check).toMatchObject({ unread: 3 });
+      yield* tab.send(mark);
+      yield* tab.see("Unread posts above");
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* tab.latest).toContain("Unread posts above");
+      expect(yield* check).toMatchObject({ unread: 3 });
+      // Here the chosen post is cut off and an unread one above it was never shown.
+      yield* tab.send(key("up"));
+      const cut = yield* tab.latest;
+      expect(cut).toContain("middle");
+      for (const words of ["Unread posts above", "tail", first]) expect(cut).not.toContain(words);
+      yield* tab.send(mark);
+      expect(yield* tab.see("Unread posts above")).not.toContain("This post has more below");
+      yield* tab.send(key("up"));
+      yield* tab.see(first);
+      yield* tab.send(key("down"));
+      const beginning = yield* tab.see("middle");
+      expect(beginning).not.toContain("tail");
+      yield* tab.send(mark);
+      expect(yield* tab.see("This post has more below")).not.toContain("Unread posts above");
+      yield* TestClock.adjust("100 millis");
+      expect(yield* check).toMatchObject({ unread: 3 });
+      for (let i = 0; i < 10 && !(yield* tab.latest).includes("tail"); i++)
+        yield* tab.send(type("]"));
+      expect(yield* tab.latest).toContain("tail");
+      yield* tab.send(key("down"));
+      yield* tab.see(last);
+      yield* tab.resize(0, 0);
+      yield* TestClock.adjust("100 millis");
+      yield* tab.send(mark);
+      yield* TestClock.adjust("100 millis");
+      expect(yield* check).toMatchObject({ unread: 3 });
+      yield* tab.resize(100, 12);
+      yield* tab.see("Mark read through here");
+      yield* tab.send(mark);
+      yield* tab.see("0 unread");
+      expect(yield* check).toMatchObject({ unread: 0 });
+      for (const t of [tab, other]) {
+        yield* t.end;
+        yield* Fiber.join(t.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U3 Mark read on posts from before the join refuses nothing and moves nothing",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, B, b, open } = yield* network(draw);
+      const peer = B.remote(yield* open(b)).posts;
+      const other = yield* peer.open("/public");
+      const last = "earlier" + draw.word;
+      yield* peer.submit(other, delivery("one"), "first");
+      yield* peer.submit(other, delivery("two"), last);
+      const remote = A.remote(yield* open(a));
+      const pin = yield* remote.posts.open("/public");
+      yield* remote.posts.change(join(pin, draw.id));
+      const tab = yield* screen(f, f.p.fabsh({ remote }));
+      yield* tab.see(last);
+      yield* tab.resize(100, 12);
+      yield* tab.send(back);
+      expect(yield* tab.see("M Mark read")).toContain(last);
+      yield* tab.send(mark);
+      const after = yield* tab.latest;
+      expect(after).toContain("0 unread");
+      expect(after).toContain("M Mark read");
+      expect(after).not.toMatch(/Unread posts above|more below/u);
+      yield* peer.submit(other, delivery("three"), "news");
+      expect(yield* remote.posts.unread!(pin)()).toMatchObject({ unread: 1 });
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U6 the setting decides which prompt line and single bell a new post gets, never the count",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, shell, post, check, disconnect } = yield* reminder(draw);
+      const bells = (...tabs: Screen[]) =>
+        tabs.flatMap((t) => t.output).filter((frame) => frame.includes("\x07")).length;
+      const a = yield* screen(f, shell);
+      const b = yield* screen(f, shell);
+      const pipe = yield* screen(f, shell, "/public", false);
+      const tabs = draw.order ? [pipe, a, b] : [b, pipe, a];
+      const deliver = Effect.fnUntraced(function* (id: string) {
+        yield* post(id, id + draw.word);
+        for (const t of tabs) {
+          yield* t.wake();
+          yield* t.see(id + draw.word);
+          yield* t.latest;
+        }
+      });
+      const choose = Effect.fnUntraced(function* (mode: string) {
+        yield* a.send(back, type("A"));
+        const frame = yield* a.see("A " + mode);
+        yield* a.send(key("escape"));
+        yield* TestClock.adjust("11 seconds");
+        yield* b.latest;
+        return frame;
+      });
+      yield* deliver("plain");
+      for (const t of [a, b]) expect(yield* t.latest).not.toContain("unread");
+      expect(bells(a, b)).toBe(0);
+      expect(yield* choose("All")).toContain("1 unread · 0 mentions");
+      for (const t of [a, b]) expect(yield* t.latest).toContain("1 unread · 0 mentions\r\n");
+      expect(bells(a, b)).toBe(0);
+      yield* deliver("loud");
+      for (const t of [a, b]) expect(yield* t.latest).toContain("2 unread · 0 mentions\r\n");
+      expect(bells(a, b)).toBe(1);
+      // Posts that a lost connection missed are catch-up in every prompt.
+      disconnect(true);
+      yield* post("missed", "missed" + draw.word);
+      for (const t of tabs) {
+        yield* t.wake();
+        yield* t.latest;
+      }
+      disconnect(false);
+      for (const t of tabs) {
+        yield* t.wake();
+        yield* t.see("missed" + draw.word);
+      }
+      for (const t of [a, b]) expect(yield* t.latest).toContain("3 unread · 0 mentions\r\n");
+      expect(bells(a, b)).toBe(1);
+      yield* choose("Quiet");
+      yield* deliver("silent");
+      for (const t of [a, b]) expect(yield* t.latest).not.toContain("unread");
+      expect(bells(a, b)).toBe(1);
+      expect(yield* choose("Mentions")).toContain("4 unread");
+      // Two quick presses move two settings.
+      yield* a.send(back, type("A"), type("A"));
+      yield* a.latest;
+      expect(yield* check).toMatchObject({ mode: "quiet", unread: 4 });
+      yield* a.send(type("A"), type("A"), type("A"), type("A"), type("A"));
+      yield* a.latest;
+      expect(yield* check).toMatchObject({ mode: "all", unread: 4 });
+      // Two choices that waited for the project both land on the first answer.
+      disconnect(true);
+      yield* a.send(type("A"), type("A"));
+      expect(yield* a.latest).toContain("Waiting for the project");
+      expect(yield* check).toMatchObject({ mode: "all", unread: 4 });
+      disconnect(false);
+      yield* a.wake();
+      yield* a.latest;
+      expect(yield* check).toMatchObject({ mode: "mentions", unread: 4 });
+      yield* a.send(type("A"));
+      yield* a.latest;
+      yield* a.send(key("escape"));
+      const late = yield* screen(f, shell);
+      expect(yield* late.latest).toContain("4 unread");
+      expect(bells(a, b, late)).toBe(1);
+      expect(yield* check).toMatchObject({ unread: 4 });
+      yield* a.send(back, type("l"));
+      expect(yield* a.see("j Join for updates")).not.toMatch(/unread|Mark read/u);
+      expect(yield* a.latest).not.toMatch(/unread|Mark read/u);
+      expect(bells(pipe)).toBe(0);
+      expect(pipe.output.join("")).not.toContain("unread");
+      for (const t of [a, b, pipe, late]) {
+        yield* t.end;
+        yield* Fiber.join(t.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U6 a count that loses a race to another opening prompt still rings for the new post",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, B, b, open } = yield* network(draw);
+      const link = yield* open(a);
+      const posts = A.remote(yield* open(a)).posts;
+      const pin = yield* posts.open("/public");
+      yield* posts.change(join(pin, draw.id));
+      const peer = B.remote(yield* open(b)).posts;
+      const other = yield* peer.open("/public");
+      const words = "raced" + draw.word;
+      let counting = false;
+      let armed = false;
+      const remote = A.remote({
+        ...link,
+        exchange: (op) =>
+          Effect.tap(link.exchange(op), () =>
+            Effect.suspend(() => {
+              if (!counting || !armed || op._tag !== "membership") return Effect.void;
+              armed = false;
+              // The other prompt saves a newer count while this one still holds the older answer.
+              return Effect.andThen(
+                peer.submit(other, delivery("raced"), words),
+                posts.unread!(pin)(),
+              ).pipe(Effect.orDie, Effect.asVoid);
+            }),
+          ),
+      });
+      const unread: NonNullable<typeof remote.posts.unread> = (read) => {
+        const count = remote.posts.unread!(read);
+        return (...args) =>
+          Effect.suspend(() => {
+            counting = true;
+            return count(...args);
+          }).pipe(Effect.ensuring(Effect.sync(() => (counting = false))));
+      };
+      const shell = f.p.fabsh({ remote: { ...remote, posts: { ...remote.posts, unread } } });
+      const tab = yield* screen(f, shell);
+      yield* tab.send(back);
+      yield* tab.see("M Mark read");
+      yield* tab.send(type("A"));
+      yield* tab.see("A All");
+      yield* tab.latest;
+      yield* tab.send(key("escape"));
+      yield* tab.latest;
+      armed = true;
+      yield* tab.wake();
+      yield* tab.latest;
+      expect(armed).toBe(false);
+      yield* tab.wake();
+      expect(yield* tab.latest).toContain("1 unread");
+      expect(tab.output.filter((frame) => frame.includes("\x07"))).toHaveLength(1);
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U4 a held arrival and a second post during retry stay unread in both prompts",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, shell, post, check, disconnect } = yield* reminder(draw);
+      const chosen = "selected" + draw.id;
+      const held = "held" + draw.word;
+      yield* post("first", chosen);
+      const a = yield* screen(f, shell);
+      const b = yield* screen(f, shell);
+      for (const t of [a, b]) yield* t.see(chosen);
+      yield* a.send(back);
+      expect(yield* a.see("Joined for updates")).toContain("1 unread");
+      yield* a.send(type("A"));
+      yield* a.see("All");
+      yield* post("second", held);
+      yield* a.wake();
+      const before = yield* a.see("2 unread");
+      expect(before).not.toContain(held);
+      expect(before).toContain(chosen);
+      disconnect(true);
+      yield* a.send(mark);
+      yield* a.see("Waiting for the project");
+      expect(yield* check).toMatchObject({ unread: 2 });
+      yield* post("third", "later");
+      disconnect(false);
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* a.latest).toContain("2 unread");
+      expect(yield* a.latest).not.toContain("alerted");
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* b.latest).toContain("2 unread");
+      expect(yield* check).toMatchObject({ unread: 2 });
+      yield* a.send(key("escape"));
+      yield* a.see(held);
+      for (const t of [a, b]) {
+        yield* t.end;
+        yield* Fiber.join(t.fiber);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U8 live alerts leave the edit, cursor and selected private question intact",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, remote, post, check } = yield* reminder(draw);
+      const question = {
+        offer: "offer" + draw.word,
+        reference: "ref",
+        requester: "me",
+        agent: "scout",
+        path: "~/bin/land.fab",
+        revision: "v1",
+        session: "pending",
+        text: "original private question",
+      };
+      const shell = f.p.fabsh({
+        remote: {
+          ...remote,
+          questions: () => ({
+            read: Effect.succeed([question]),
+            answer: () => Effect.die("unexpected answer"),
+          }),
+        },
+      });
+      const tab = yield* screen(f, shell);
+      yield* tab.resize(100, 20);
+      yield* tab.send(type("# draft"), key("left"), back);
+      expect(yield* tab.see("Mentions")).toContain("Joined for updates");
+      yield* tab.send(type("A"));
+      yield* tab.see("All");
+      yield* tab.send(key("escape"));
+      yield* post("live", "outside");
+      yield* tab.wake();
+      yield* tab.see("outside");
+      yield* tab.send(type("X"));
+      expect(yield* tab.see("drafXt")).toContain("public>");
+      yield* tab.send(key("c", undefined, true), key("tab"));
+      yield* tab.see(question.text);
+      yield* post("held", "behind");
+      yield* tab.wake();
+      yield* TestClock.adjust("11 seconds");
+      expect(yield* tab.latest).toContain(question.text);
+      expect(yield* tab.latest).not.toContain("behind");
+      yield* tab.send(key("escape"));
+      yield* tab.see("behind");
+      expect(yield* check).toMatchObject({ unread: 2 });
+      expect(yield* tab.latest).toContain("2 unread");
+      // With room for one row above the prompt, the waiting question has it.
+      yield* tab.resize(100, 2);
+      const low = yield* tab.latest;
+      expect(low).toContain("@scout");
+      expect(low).not.toContain("unread");
+      expect(low.split("\r\n")).toHaveLength(2);
+      yield* tab.end;
+      yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U9 a project prompt, a snapshot and an earlier room client offer no Mark read",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, A, b, B, open } = yield* network(draw);
+      const remote = A.remote(yield* open(a));
+      const { unread: _, ...posts } = remote.posts;
+      const installed = f.p.fabsh({ remote });
+      const snapshot = {
+        prompt: (path: string) =>
+          Effect.map(installed.prompt(path), (prompt) => ({
+            ...prompt,
+            display: Effect.map(prompt.display, ({ pin, issuer, answered, read }) => ({
+              pin,
+              issuer,
+              answered,
+              read,
+            })),
+          })),
+      };
+      const plain = Effect.fnUntraced(function* (
+        on: typeof f,
+        shell: Parameters<typeof inTerminal>[0],
+        header: string,
+      ) {
+        const tab = yield* screen(on, shell);
+        const words = "mine" + draw.word;
+        yield* tab.send(type("# " + words), enter);
+        yield* tab.see("#   " + words);
+        yield* tab.send(key("pageup"));
+        const shown = yield* tab.see(header);
+        yield* tab.send(type("M"));
+        yield* tab.wake();
+        const after = yield* tab.latest;
+        for (const frame of [shown, after]) {
+          expect(frame).toContain(words);
+          expect(frame).not.toMatch(/Mark read|unread/u);
+        }
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+      });
+      const project = yield* network(draw);
+      yield* plain(project.f, project.f.p.fabsh({}), "Join for updates");
+      yield* remote.posts.change(join(yield* remote.posts.open("/public"), draw.id));
+      const peer = B.remote(yield* open(b)).posts;
+      yield* peer.submit(yield* peer.open("/public"), delivery("peer"), draw.text);
+      yield* plain(f, snapshot, "My requests");
+      yield* plain(f, f.p.fabsh({ remote: { ...remote, posts } }), "Joined for updates");
+      const saved = yield* history(a.ledger);
+      expect(saved.filter((entry) => entry.stream.startsWith("os/post-unread/"))).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );

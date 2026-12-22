@@ -21,6 +21,13 @@ export * as Build from "./Build.ts";
 export * as BuildHost from "./BuildHost.ts";
 
 /**
+ * What a build host can prove about a build: its commit, how each job ended and why one failed.
+ *
+ * @category services
+ */
+export * as Builds from "./Builds.ts";
+
+/**
  * The CI service: ask for a build, read where it stands, watch a read, read the endings, wait for a verdict, and its layer for one repository.
  *
  * @category services

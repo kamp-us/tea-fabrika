@@ -104,7 +104,7 @@ export const lab = Effect.fnUntraced(function* (
   const senders = [host, guest] as const;
   const pack = yield* assemble(
     "fabrika",
-    ["changerequest", "work/push", "other/changerequest"].map((path, i) =>
+    ["changerequest", "work/push", "other/changerequest", "deliver"].map((path, i) =>
       native(path, source(path.split("/").at(-1)!, path, []), version(i + draw.id)),
     ),
   ).pipe(Effect.provide(Digest.layerWebCrypto));

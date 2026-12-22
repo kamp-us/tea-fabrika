@@ -44,7 +44,12 @@ import {
 } from "../BuildHost.test-support.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import * as Branch from "./Branch.ts";
-import { reply, scriptedReply, type Trouble } from "./GitHubBuildHost.reply.test-support.ts";
+import {
+  reply,
+  scriptedReply,
+  textReply,
+  type Trouble,
+} from "./GitHubBuildHost.reply.test-support.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 import * as Settings from "./Settings.ts";
 
@@ -74,12 +79,22 @@ export const hostSettings = (
   lookback: Settings.Lookback.make(given.lookback ?? "6 hours"),
 });
 
+/** A note GitHub wrote on a job, with where it points. */
+interface StandNote {
+  readonly message: string;
+  readonly annotation_level: "failure" | "warning" | "notice";
+  readonly path: string;
+  readonly start_line: number;
+}
+
 /** One job of a stand-in run, as a law ends it. */
-interface StandJob {
+export interface StandJob {
   readonly name: string;
   readonly conclusion: string;
-  /** The notes GitHub wrote on the job. */
-  readonly notes?: ReadonlyArray<string>;
+  /** The notes GitHub wrote on the job: a text alone is a failure note of no file. */
+  readonly notes?: ReadonlyArray<string | StandNote>;
+  /** What the job printed. Left out, GitHub has no log of it. */
+  readonly log?: string;
   /** A failed step after its first one; for a job not canceled. */
   readonly failedStep?: boolean;
   /** Its steps' conclusions in the order they ran, in place of the ones the stand-in writes. */
@@ -96,6 +111,7 @@ interface HeldJob {
   readonly conclusion: string | null;
   readonly completed: number | null;
   readonly steps: ReadonlyArray<{ readonly conclusion: string | null }>;
+  readonly log: string | undefined;
 }
 
 /** A run of the stand-in, as it holds it: GitHub's fields, times in milliseconds, and its jobs. */
@@ -112,7 +128,7 @@ interface StandRun {
   started: number | undefined;
   attempt: number;
   jobs: ReadonlyArray<HeldJob>;
-  notes: ReadonlyMap<number, ReadonlyArray<string>>;
+  notes: ReadonlyMap<number, ReadonlyArray<string | StandNote>>;
 }
 
 /** One request the stand-in was sent: its route, the values of its path, its query and body, and the time on the test's clock. */
@@ -125,7 +141,7 @@ interface Sent {
 }
 
 /** How a stand-in starts: the commits it holds, each on a candidate ref only, how a branch push's run starts, the jobs it lists, and its poll. */
-interface StandInOptions {
+export interface StandInOptions {
   readonly held?: ReadonlyArray<string>;
   readonly startAs?: "queued" | "in_progress";
   readonly jobs?: ReadonlyArray<string>;
@@ -140,6 +156,19 @@ interface StandInOptions {
   readonly dates?: "sent" | "none" | "unreadable";
   /** How long, in ms, a request takes on its way to GitHub: GitHub stamps and dates it then, and its reply comes back at once. 0 by default. */
   readonly network?: number;
+  /** The newest commit of the default branch, when deleting a CI branch makes a run: a push run of this commit on the deleted name, each job skipped. */
+  readonly deleteRuns?: string;
+  /** The parent of each commit, for the history a compare walks. A commit it leaves out comes right after one root all commits share. */
+  readonly parents?: Readonly<Record<string, string>>;
+  /** The most jobs, pull requests or refs one page holds, whatever the request asks for: 100 by default, as GitHub's own cap. */
+  readonly mostPerPage?: number;
+}
+
+/** A pull request of the stand-in: its branch, the repository the branch is in, and the commits on it. */
+interface StandPull {
+  readonly ref: string;
+  readonly repo: string | null;
+  readonly commits: ReadonlyArray<string>;
 }
 
 /** The stand-in's controls, beside the `GitHub` service it answers through. */
@@ -177,10 +206,18 @@ export class StandIn extends Context.Service<
     ) => Effect.Effect<void>;
     /** The next `times` matching requests of a route fail as told. */
     readonly fail: (route: string, trouble: Trouble, times?: number) => Effect.Effect<void>;
+    /** Every trouble still to come is over. */
+    readonly mend: Effect.Effect<void>;
     /** Every run is sent with its `run_started_at` from now on, or with none, whatever the world's `sendsStart` said. */
     readonly startTimes: (send: boolean) => Effect.Effect<void>;
     /** A branch push is refused from now on with a 422 of its own (a commit that changes a workflow file, with no permission for it), or allowed again. */
     readonly refuseRefs: (refuse: boolean) => Effect.Effect<void>;
+    /** Leaves the runs of a branch out of every list of runs, or shows them again: GitHub lists a run some time after its push. */
+    readonly hide: (branch: string, hidden: boolean) => Effect.Effect<void>;
+    /** Leaves a job of this name out of every list of a run's jobs, while the count still says it, or shows it again. */
+    readonly shorten: (job: string | undefined) => Effect.Effect<void>;
+    /** Opens a pull request. */
+    readonly pull: (pull: StandPull) => Effect.Effect<void>;
     /** Every request sent, in order. */
     readonly sent: Effect.Effect<ReadonlyArray<Sent>>;
     /** Requests at the fake reply handler, including any client resends. */
@@ -216,7 +253,6 @@ const toWire = (run: StandRun, sendsStart: boolean) => ({
 
 /** The route texts the stand-in answers, as GitHub writes them. */
 const ROUTES = {
-  getCommit: "GET /repos/{owner}/{repo}/commits/{ref}",
   createRef: "POST /repos/{owner}/{repo}/git/refs",
   getRef: "GET /repos/{owner}/{repo}/git/ref/{ref}",
   deleteRef: "DELETE /repos/{owner}/{repo}/git/refs/{ref}",
@@ -224,7 +260,15 @@ const ROUTES = {
   getRun: "GET /repos/{owner}/{repo}/actions/runs/{run_id}",
   listJobs: "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs",
   listAnnotations: "GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations",
+  jobLog: "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
+  branchesOf: "GET /repos/{owner}/{repo}/commits/{commit_sha}/branches-where-head",
+  compare: "GET /repos/{owner}/{repo}/compare/{basehead}",
+  pullsOf: "GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls",
+  matchingRefs: "GET /repos/{owner}/{repo}/git/matching-refs/{ref}",
 } as const satisfies Readonly<Record<string, GitHub.RouteName>>;
+
+/** The commit every history of the stand-in starts from. */
+const ROOT = "f".repeat(40);
 
 /** The failure a login gives over a cause: the cause as the client names it. */
 const loginCause = (over: "ServerError" | "Unavailable" | "KeyRefused") =>
@@ -243,6 +287,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     const troubles = new Map<string, Array<Trouble>>();
     const sent: Array<Sent> = [];
     const attempts: Array<Sent> = [];
+    const hidden = new Set<string>();
+    const pulls: Array<StandPull> = [];
+    let shortened: string | undefined;
     const clock = yield* Clock.Clock;
     let refused = false;
     let sendsStart = options.sendsStart ?? true;
@@ -282,6 +329,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         conclusion: status === "completed" ? job.conclusion : null,
         completed: status === "completed" && at !== null ? at - (job.early ?? 0) * 1000 : null,
         steps: stepsOf(job),
+        log: job.log,
       }));
 
     const notesFrom = (id: number, jobs: ReadonlyArray<StandJob>) =>
@@ -292,7 +340,10 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       );
 
     const newest = (branch: string): StandRun => {
-      const found = runs.findLast((run) => run.head_branch === branch && run.event === "push");
+      // The run a deleted branch makes ran nothing, so no law moves it.
+      const found = runs.findLast(
+        (run) => run.head_branch === branch && run.event === "push" && run.conclusion !== "skipped",
+      );
 
       if (found === undefined) {
         throw new Error(`the stand-in has no push run on ${branch}`);
@@ -318,7 +369,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       const queued = troubles.get(request.route);
       const answer = scriptedReply(queued?.[0], request.params["ref"]);
 
-      if (answer !== undefined) {
+      if (answer !== undefined || queued?.[0]?.kind === "none") {
         queued?.shift();
       }
 
@@ -327,13 +378,52 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
     const number = (value: GitHub.QueryValue | undefined): number => Number(value);
 
+    /** One page of a list, with GitHub's `link` header while more pages follow. */
+    const paged = <A>(request: GitHub.Request, all: ReadonlyArray<A>, most: number) => {
+      const size = Math.min(most, number(request.query["per_page"] ?? 30));
+      const page = number(request.query["page"] ?? 1);
+      const last = Math.max(1, Math.ceil(all.length / size));
+
+      const link = (to: number, rel: string) => {
+        const each = new URLSearchParams(
+          Object.entries(request.query).map(([key, value]) => [key, String(value)]),
+        );
+        each.set("page", String(to));
+
+        return `<https://api.github.com${request.path}?${each.toString()}>; rel="${rel}"`;
+      };
+
+      return {
+        items: all.slice((page - 1) * size, page * size),
+        headers:
+          page < last ? { link: [link(page + 1, "next"), link(last, "last")].join(", ") } : {},
+      };
+    };
+
+    const most = options.mostPerPage ?? 100;
+
+    /** A commit and every commit before it, the newest first. */
+    const history = (commit: string): ReadonlyArray<string> => {
+      const found = [commit];
+
+      while (found.at(-1) !== ROOT) {
+        found.push(options.parents?.[found.at(-1) ?? ""] ?? ROOT);
+      }
+
+      return found;
+    };
+
+    /** The commit a compare's side names: the default branch, a branch, or a commit by its id. */
+    const revision = (name: string): string | undefined =>
+      name === "HEAD"
+        ? (refs.get("refs/heads/main") ?? ROOT)
+        : (refs.get(name) ??
+          refs.get(`refs/heads/${name}`) ??
+          (commits.has(name) ? name : undefined));
+
     const answers: Readonly<
       Record<keyof typeof ROUTES, (request: GitHub.Request) => GitHub.Reply>
     > = {
-      getCommit: ({ params }) =>
-        commits.has(params["ref"] ?? "")
-          ? reply(200, { sha: params["ref"] ?? "" })
-          : reply(422, { message: `No commit found for SHA: ${params["ref"]}` }),
       createRef: (request) => {
         const body = decodeRefBody(request.body);
 
@@ -386,10 +476,42 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           ? reply(404, { message: "Not Found" })
           : reply(200, { object: { sha } });
       },
-      deleteRef: ({ params }) =>
-        refs.delete(`refs/${params["ref"]}`)
-          ? reply(204, undefined)
-          : reply(422, { message: "Reference does not exist" }),
+      deleteRef: ({ params }) => {
+        const name = params["ref"] ?? "";
+
+        if (!refs.delete(`refs/${name}`)) {
+          return reply(422, { message: "Reference does not exist" });
+        }
+
+        if (options.deleteRuns !== undefined) {
+          const id = nextRun++;
+          runs.push({
+            id,
+            event: "push",
+            workflow: WORKFLOW,
+            head_branch: name.slice("heads/".length),
+            head_sha: options.deleteRuns,
+            status: "completed",
+            conclusion: "skipped",
+            created: now,
+            updated: now,
+            started: now,
+            attempt: 1,
+            jobs: standJobs(
+              id,
+              (options.jobs ?? ["ci-required"]).map((job) => ({
+                name: job,
+                conclusion: "skipped",
+              })),
+              "completed",
+              now,
+            ),
+            notes: new Map(),
+          });
+        }
+
+        return reply(204, undefined);
+      },
       listRuns: (request) => {
         const { params, query } = request;
 
@@ -399,9 +521,6 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
         const created = String(query["created"] ?? "");
         const from = created.startsWith(">=") ? Date.parse(created.slice(2)) : -Infinity;
-        const size = number(query["per_page"] ?? 30);
-        const page = number(query["page"] ?? 1);
-
         const all = runs
           .filter(
             (run) =>
@@ -410,30 +529,18 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
               (options.branchFilter === "ignored" ||
                 query["branch"] === undefined ||
                 run.head_branch === query["branch"]) &&
+              (query["head_sha"] === undefined || run.head_sha === query["head_sha"]) &&
+              !hidden.has(run.head_branch) &&
               run.created >= from,
           )
           .toReversed();
 
-        const last = Math.max(1, Math.ceil(all.length / size));
-
-        const link = (to: number, rel: string) => {
-          const each = new URLSearchParams(
-            Object.entries(query).map(([key, value]) => [key, String(value)]),
-          );
-          each.set("page", String(to));
-
-          return `<https://api.github.com${request.path}?${each.toString()}>; rel="${rel}"`;
-        };
+        const { items, headers } = paged(request, all, 100);
 
         return reply(
           200,
-          {
-            total_count: all.length,
-            workflow_runs: all
-              .slice((page - 1) * size, page * size)
-              .map((each) => toWire(each, sendsStart)),
-          },
-          page < last ? { link: [link(page + 1, "next"), link(last, "last")].join(", ") } : {},
+          { total_count: all.length, workflow_runs: items.map((each) => toWire(each, sendsStart)) },
+          headers,
         );
       },
       getRun: ({ params }) => {
@@ -443,28 +550,40 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           ? reply(404, { message: "Not Found" })
           : reply(200, toWire(run, sendsStart));
       },
-      listJobs: ({ params }) => {
-        const run = runs.find((each) => each.id === number(params["run_id"]));
+      listJobs: (request) => {
+        const run = runs.find((each) => each.id === number(request.params["run_id"]));
 
-        return run === undefined
-          ? reply(404, { message: "Not Found" })
-          : reply(200, {
-              total_count: run.jobs.length,
-              jobs: run.jobs.map((job) => ({
-                id: job.id,
-                run_id: run.id,
-                name: job.name,
-                status: job.status,
-                conclusion: job.conclusion,
-                completed_at: job.completed === null ? null : isoText(job.completed),
-                steps: job.steps.map((step, index) => ({
-                  name: `step ${index}`,
-                  number: index + 1,
-                  status: "completed",
-                  conclusion: step.conclusion,
-                })),
+        if (run === undefined) {
+          return reply(404, { message: "Not Found" });
+        }
+
+        const { items, headers } = paged(
+          request,
+          run.jobs.filter((job) => job.name !== shortened),
+          most,
+        );
+
+        return reply(
+          200,
+          {
+            total_count: run.jobs.length,
+            jobs: items.map((job) => ({
+              id: job.id,
+              run_id: run.id,
+              name: job.name,
+              status: job.status,
+              conclusion: job.conclusion,
+              completed_at: job.completed === null ? null : isoText(job.completed),
+              steps: job.steps.map((step, index) => ({
+                name: `step ${index}`,
+                number: index + 1,
+                status: "completed",
+                conclusion: step.conclusion,
               })),
-            });
+            })),
+          },
+          headers,
+        );
       },
       listAnnotations: ({ params }) => {
         const id = number(params["check_run_id"]);
@@ -472,7 +591,86 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
         return reply(
           200,
-          notes.map((message) => ({ message, annotation_level: "failure" })),
+          notes.map((note) =>
+            typeof note === "string"
+              ? { message: note, annotation_level: "failure", path: ".github", start_line: 1 }
+              : { ...note },
+          ),
+        );
+      },
+      jobLog: ({ params }) => {
+        const log = runs
+          .flatMap((run) => run.jobs)
+          .find((job) => job.id === number(params["job_id"]))?.log;
+
+        return log === undefined ? reply(404, { message: "Not Found" }) : textReply(log);
+      },
+      branchesOf: ({ params }) => {
+        const commit = params["commit_sha"] ?? "";
+
+        return commits.has(commit)
+          ? reply(
+              200,
+              [...refs]
+                .filter(([name, sha]) => name.startsWith("refs/heads/") && sha === commit)
+                .map(([name, sha]) => ({
+                  name: name.slice("refs/heads/".length),
+                  commit: { sha },
+                  protected: false,
+                })),
+            )
+          : reply(422, { message: `No commit found for SHA: ${commit}` });
+      },
+      compare: ({ params }) => {
+        const [base, head] = (params["basehead"] ?? "").split("...").map(revision);
+
+        if (base === undefined || head === undefined) {
+          return reply(404, { message: "Not Found" });
+        }
+
+        const [from, to] = [history(base), history(head)];
+        const common = to.find((each) => from.includes(each)) ?? ROOT;
+
+        return reply(200, {
+          status:
+            base === head
+              ? "identical"
+              : common === head
+                ? "behind"
+                : common === base
+                  ? "ahead"
+                  : "diverged",
+          merge_base_commit: { sha: common },
+          commits: [],
+        });
+      },
+      pullsOf: (request) => {
+        const commit = request.params["commit_sha"] ?? "";
+        const { items, headers } = paged(
+          request,
+          pulls.filter((pull) => pull.commits.includes(commit)),
+          most,
+        );
+
+        return reply(
+          200,
+          items.map(({ ref, repo }) => ({
+            head: { ref, repo: repo === null ? null : { full_name: repo } },
+          })),
+          headers,
+        );
+      },
+      matchingRefs: (request) => {
+        const { items, headers } = paged(
+          request,
+          [...refs].filter(([name]) => name.startsWith(`refs/${request.params["ref"]}`)),
+          most,
+        );
+
+        return reply(
+          200,
+          items.map(([ref, sha]) => ({ ref, object: { sha } })),
+          headers,
         );
       },
     };
@@ -556,7 +754,23 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           }
           now = yield* stamp;
 
+          const lost = head?.kind === "lost";
+
+          if (lost) {
+            troubles.get(request.route)?.shift();
+          }
+
           const answer = yield* fake.send(request);
+
+          if (lost) {
+            return yield* new GitHub.GitHubError({
+              operation: request.route,
+              reason: new GitHub.Unavailable({
+                mayHaveApplied: true,
+                cause: new Error("connection reset"),
+              }),
+            });
+          }
 
           return yield* Effect.map(stamp, (answered) => dated(answer, answered));
         }),
@@ -630,6 +844,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
             ...Array.from({ length: times }, () => trouble),
           ]);
         }),
+      mend: Effect.sync(() => troubles.clear()),
       startTimes: (send) =>
         Effect.sync(() => {
           sendsStart = send;
@@ -637,6 +852,22 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       refuseRefs: (refuse) =>
         Effect.sync(() => {
           refused = refuse;
+        }),
+      hide: (branch, isHidden) =>
+        Effect.sync(() => {
+          if (isHidden) {
+            hidden.add(branch);
+          } else {
+            hidden.delete(branch);
+          }
+        }),
+      shorten: (job) =>
+        Effect.sync(() => {
+          shortened = job;
+        }),
+      pull: (pull) =>
+        Effect.sync(() => {
+          pulls.push(pull);
         }),
       sent: Effect.sync(() => [...sent]),
       attempts: Effect.sync(() => [...attempts]),
@@ -780,7 +1011,7 @@ export const holdsTexture = Arbitrary.all({
   order: Arbitrary.array(between(0, 1000), { minLength: 8, maxLength: 8 }),
 });
 
-/** The answers of class (i) GetCommit may give, each with what the host makes of it: false, or HostError with the reason's tag on its span. */
+/** The answers of class (i) the host's first read of a commit may give, each with what the host makes of it: false, or HostError with the reason's tag on its span. */
 export const holdsTroubles: ReadonlyArray<{
   readonly label: string;
   readonly trouble: Trouble;

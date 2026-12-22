@@ -4,12 +4,12 @@ import { binding } from "./build-binding.ts";
 import { compile, failure } from "./build-compiler.ts";
 import { copyPackage, writeOutput } from "./build-output.ts";
 import { input, services } from "./build-proof.ts";
-import { snapshot } from "./build-snapshot.ts";
+import { capture } from "./build-snapshot.ts";
 
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const before = yield* snapshot();
+  const before = yield* capture();
   const { plugin } = yield* binding("mini");
   const destination = path.resolve(process.argv[2] ?? "dist/mini");
   const outfile = path.join(destination, "kalfa");
@@ -39,7 +39,7 @@ const build = Effect.gen(function* () {
   const url = yield* Effect.try({ try: () => new URL(import.meta.resolve("ws")), catch: input });
   const entry = yield* path.fromFileUrl(url).pipe(Effect.mapError(input));
   yield* copyPackage(path.dirname(entry), path.join(destination, "node_modules", "ws"));
-  if ((yield* snapshot()) !== before)
+  if ((yield* capture()) !== before)
     return yield* input(new Error("The mini inputs changed during packaging"));
 });
 await Effect.runPromise(

@@ -35,7 +35,7 @@ const denied = (error: unknown) =>
   Effect.fail(new Errors.HostRefused({ reason: "denied", cause: Redacted.make(error) }));
 
 // No branch ever points at a trial commit, so its author is never the host's account.
-const trial = new Commit.Signature({
+export const trial = new Commit.Signature({
   name: "trial",
   email: "trial@local.invalid",
   at: { seconds: 0, offset: "+0000" },
