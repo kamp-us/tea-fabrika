@@ -3,7 +3,7 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { TreeId } from "@kalfa/git/Tree";
 import { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, Position, type Transaction } from "@kalfa/ledger";
+import { child, EntryId, EntryName, type Position, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Option, Result, Schema } from "effect";
@@ -12,7 +12,7 @@ import { Reader } from "./Access.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 /** Only the runner may write here. `BranchWrites` reads it by attempt alone, so these rows share it. */
-const stream = "os/branch-outcomes";
+export const stream = "os/branch-outcomes";
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 const words = Schema.NonEmptyString;
 
@@ -46,7 +46,7 @@ const place = {
 const publish = { ...place, request: EntryId };
 /** What stopped a request: the tag of the error, and the path it was about. For a person, not for the program. */
 export const Cause = Schema.Struct({ tag: words, path: Schema.NullOr(Schema.String) });
-const Row = Schema.TaggedUnion({
+export const Row = Schema.TaggedUnion({
   /** This process alone may move the branch, for good. */
   claimed: place,
   /** One accepted request, saved before its first write. `content` is the digest of all it asked. */
@@ -110,8 +110,7 @@ const readMail = Schema.decodeUnknownResult(ProcessLedger.Addressed, strict);
 
 /**
  * Each publish of a change that ended as pushed, in the order the requests were sent: the job its request names, the process that sent that
- * request, and the commit the change had then. `job` is only the sender's word. `issuer` is the project's own record. `since` is where the
- * first request that published this commit was sent, to whichever change: the commit holds nothing newer.
+ * request, and the commit the change had then. `job` is only the sender's word. `issuer` is the project's own record.
  */
 export const pushedTo = (
   view: View,
@@ -121,7 +120,6 @@ export const pushedTo = (
 ) =>
   Result.gen(function* () {
     const asked = new Map<string, Asked>();
-    const since = new Map<CommitId, Position>();
     const pushed: {
       job: string;
       issuer: typeof Process.Id.Type;
@@ -135,20 +133,17 @@ export const pushedTo = (
       const key = JSON.stringify([row.name, row.id, "request" in row ? row.request : ""]);
       if (Row.guards.asked(row)) asked.set(key, row);
       if (!Row.guards.answered(row) || !Answer.guards.pushed(row.answer)) continue;
-      const { change, commit } = row.answer;
+      const from = asked.get(key);
+      if (row.answer.change !== at.change || !from) continue;
       const inbox = yield* rows(view, InboxLedger.streamOf(row.name));
       const request = inbox.find(({ id }) => id === row.request);
       if (!request) continue;
-      const sent = request.position;
-      since.set(commit, Position.make(Math.min(sent, since.get(commit) ?? sent)));
-      const from = asked.get(key);
       const { to, send } = yield* readMail(request.body);
-      if (change !== at.change || !from || to.id !== row.id) continue;
-      pushed.push({ job: from.job, issuer: send.issuer, commit, sent });
+      if (to.id !== row.id) continue;
+      const { commit } = row.answer;
+      pushed.push({ job: from.job, issuer: send.issuer, commit, sent: request.position });
     }
-    return pushed
-      .toSorted((a, b) => a.sent - b.sent)
-      .map(({ sent, ...push }) => ({ ...push, since: since.get(push.commit) ?? sent }));
+    return pushed.toSorted((a, b) => a.sent - b.sent);
   });
 
 /** What the saved rows prove about one writer's branch: its last confirmed commit, and whether that still stands. */

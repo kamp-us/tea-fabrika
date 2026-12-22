@@ -123,3 +123,7 @@ _Avoid_: guard, middleware, firewall, lock
 **Held**:
 A **write start** the ledger refuses because an earlier **attempt** on the same **target**, of an operation that holds it, is still pending or unknown. An unresolved close holds the next close, a close note the next close note, a host commit the next commit on its branch.
 _Avoid_: blocked, locked, queued
+
+**Merge evidence**:
+Proof that a verified merge is one ticket's own work, for one opening of one of its criteria. It is read from the project's saved rows alone: the delivery, the jobs that published to the change, and what each job had read of its ticket. A commit is as old as the first saved row that names it, or as the request behind that row when the request asked for the commit or made it. A job's reading counts only from before the commit. A commit that nobody published to the change has no such date, so the oldest reading counts: after a criterion is reopened and read again, a commit pushed by hand needs new evidence.
+_Avoid_: attestation, approval, check result

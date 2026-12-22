@@ -9,7 +9,7 @@ import { Reader } from "./Access.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 /** Only the runner may write here. */
-const stream = "os/deliveries";
+export const stream = "os/deliveries";
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 
 /** One delivery: its process, and the first message that asked for it. */
@@ -21,7 +21,7 @@ const delivery = {
   request: EntryId,
 };
 const change = ChangeRequest.ChangeNumber;
-const Row = Schema.TaggedUnion({
+export const Row = Schema.TaggedUnion({
   /** The change this delivery follows, for good. */
   found: { ...delivery, change },
   /** One try to ask the host to queue the change, saved before it is sent. Every try has the same `ask`, the host's request id. */

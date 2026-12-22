@@ -29,35 +29,36 @@ const work = "land";
  */
 export const mergesOf = (repository: RepositoryPath.RepositoryPath) => {
   /**
-   * The ticket the landed commit was made for, as its job read it before the commit was first published, or none when no job or more than
-   * one ticket is behind it. What was pushed after a job first pushed that commit is not in it. For a commit that nobody pushed through the
-   * project, nothing saved says which work is in it or how old it is, so the oldest reading counts.
+   * The ticket the landed commit was made for, as its job read it, or none when no job or more than one ticket is behind it. A reading
+   * counts only from before the pushed commit and the landed one, and a pushed commit newer than the landed one is not in it. When the landed commit
+   * was never published to the change, nothing saved says which work is in it, so the oldest reading counts.
    */
   const workOf = (view: View, project: ProjectId, { change, commit }: Landed) =>
     Result.gen(function* () {
-      const pushes: { same: boolean; tickets: number[]; read: Brief | undefined }[] = [];
-      for (const push of yield* Result.mapError(
-        Publications.pushed(view, { project, repository, change }),
+      const [dates, pushes] = yield* Result.mapError(
+        Result.all([
+          Publications.dates(view),
+          Publications.pushed(view, { project, repository, change }),
+        ]),
         unavailable,
-      )) {
-        const { job, issuer, since } = push;
+      );
+      const landed = dates.get(commit) ?? Infinity;
+      const published = pushes.some((push) => push.commit === commit);
+      const tickets = new Set<number>();
+      const reads: { readonly brief: Brief; readonly position: number }[] = [];
+      for (const push of pushes) {
+        const { job, issuer, sent } = push;
+        const made = dates.get(push.commit) ?? sent;
+        if (published && made > landed) continue;
         // A push that proves no job counts for nothing, as a commit pushed by hand does.
-        const takes =
-          isProcess(job) && (yield* isWithin(view, job, issuer))
-            ? yield* heldBy(view, project, job, work)
-            : [];
-        pushes.push({
-          same: push.commit === commit,
-          tickets: takes.map((take) => take.brief.ticket),
-          read: takes.findLast((take) => take.position < since)?.brief,
-        });
+        if (!isProcess(job) || !(yield* isWithin(view, job, issuer))) continue;
+        const takes = yield* heldBy(view, project, job, work);
+        for (const { brief } of takes) tickets.add(brief.ticket);
+        const read = takes.findLast(({ position }) => position < Math.min(made, landed));
+        if (read) reads.push(read);
       }
-      const landed =
-        pushes.find(({ same, read }) => same && read) ?? pushes.find(({ same }) => same);
-      const counted = landed ? pushes.slice(0, pushes.indexOf(landed) + 1) : pushes;
-      const reads = counted.flatMap(({ read }) => read ?? []);
-      const tickets = new Set(counted.flatMap((push) => push.tickets));
-      return tickets.size === 1 ? reads.at(landed ? -1 : 0) : undefined;
+      if (tickets.size !== 1) return;
+      return reads.toSorted((a, b) => a.position - b.position).at(published ? -1 : 0)?.brief;
     });
   /** What the merge proves for this criterion, under the wording and opening its work was done for. */
   const proofOf = (view: View, project: ProjectId, criterion: number, commit: string) =>
