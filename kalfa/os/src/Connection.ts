@@ -187,7 +187,7 @@ export const connect = Effect.fnUntraced(
       return reply.outcome;
     });
     const request = Effect.fnUntraced(
-      function* (value: Operation) {
+      function* (value: Operation, canceled = () => false) {
         const op = yield* Schema.decodeUnknownEffect(
           Operation,
           strict,
@@ -196,6 +196,7 @@ export const connect = Effect.fnUntraced(
         const frame = yield* encode(format, "call", { ref, op }).pipe(Effect.mapError(access));
         const attempt = Effect.gen(function* () {
           if (owed) yield* receive(owed);
+          if (canceled()) return yield* temporary();
           if (yield* Deferred.isDone(cut)) return yield* temporary();
           yield* writer.write(frame).pipe(
             Effect.mapError(classify),
@@ -217,10 +218,10 @@ export const connect = Effect.fnUntraced(
     );
     const exchange = Effect.fnUntraced(function* (value: Operation) {
       if (value._tag !== "exportRoom") return yield* permit.withPermit(request(value));
-      // A canceled export can leave the prompt open. Skip it if still queued.
+      // A canceled export can leave the prompt open. Skip it if not yet sent.
       // Once sent, drain its matching reply under the connection's permit.
       let abandoned = false;
-      return yield* Effect.suspend(() => (abandoned ? Effect.interrupt : request(value))).pipe(
+      return yield* request(value, () => abandoned).pipe(
         permit.withPermit,
         Effect.forkIn(scope),
         Effect.flatMap(Fiber.join),
