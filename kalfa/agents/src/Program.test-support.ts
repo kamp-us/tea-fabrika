@@ -19,7 +19,7 @@ import { JournalLedger } from "@kalfa/program/ledger";
 import { SupervisorMemory } from "@kalfa/program/memory";
 import { Context, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
 
-import { make, supervise, Turns, operation } from "./program.ts";
+import { make, type makeTurns, supervise, Turns, operation } from "./program.ts";
 
 const part = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,30}$/u));
 export const inputs = {
@@ -77,6 +77,48 @@ export const calls = (
   who = first,
   caller?: Parameters<Process["Service"]["startChild"]>[1]["caller"],
 ) => make({ signer: who, error: Schema.Never, program, caller });
+
+type Project = Parameters<typeof makeTurns>[1]["project"];
+type Ask = Parameters<Project["admit"]>[0];
+type Report = Parameters<Project["record"]>[0];
+/** A project that keeps what it was asked and told. A law swaps one part to lose or hold a reply. */
+export const project = (allowed = () => true) => {
+  const asks: Ask[] = [];
+  const reports: Report[] = [];
+  const parts = {
+    decide: (_: Ask): ReturnType<Project["admit"]> =>
+      Effect.sync(() => ({ _tag: allowed() ? "yes" : "no" })),
+    before: (_: Report): ReturnType<Project["record"]> => Effect.void,
+    after: (_: Report): ReturnType<Project["record"]> => Effect.void,
+    changed: (): Effect.Effect<void> => Effect.never,
+  };
+  const host: Project = {
+    admit: (ask) =>
+      Effect.suspend(() => {
+        asks.push(ask);
+        return parts.decide(ask);
+      }),
+    changed: () => Effect.suspend(() => parts.changed()),
+    record: (report) =>
+      Effect.gen(function* () {
+        yield* parts.before(report);
+        reports.push(report);
+        yield* parts.after(report);
+      }),
+  };
+  /** What the project shows for one turn: each different ending, and the newest cost. */
+  const shown = (reference: string) => {
+    const own = reports.filter((r) => r.reference === reference);
+    const ends = own.filter((r) => r._tag !== "cost" && r._tag !== "unknown");
+    const costs = own.filter((r) => r._tag === "cost").sort((a, b) => b.count - a.count);
+    return {
+      ends: [...new Set(ends.map((r) => (r._tag === "ended" ? r.reason : r._tag)))],
+      cost: costs[0]?.cost,
+      counts: costs.map((r) => r.count),
+    };
+  };
+  return { asks, reports, parts, host, shown };
+};
 
 export const setup = Effect.fnUntraced(function* (draw: {
   human: string;

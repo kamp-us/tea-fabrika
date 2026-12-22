@@ -12,7 +12,14 @@ import { memory, normal } from "./Ledger.test-support.ts";
 import * as Mac from "./mac.ts";
 import { type Disk, inspectWith } from "./mac/worker.ts";
 import { handshake, options, peer } from "./Peer.test-support.ts";
-import { first, type inputs, second, setup, view } from "./Program.test-support.ts";
+import {
+  first,
+  type inputs,
+  project as paidBy,
+  second,
+  setup,
+  view,
+} from "./Program.test-support.ts";
 import {
   type makeTurns,
   type Reply,
@@ -210,6 +217,7 @@ export const fixture = Effect.fnUntraced(function* (
       Effect.sync(() => {
         errors.push(cause);
       }),
+    project: paidBy().host,
   };
   const inbox = new Map([
     [other, [] as string[]],

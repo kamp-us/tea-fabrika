@@ -1,0 +1,596 @@
+import { expect, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+
+import type { TurnId } from "./index.ts";
+import { memory, zero } from "./Ledger.test-support.ts";
+import { AgentsUnavailable } from "./ledger.ts";
+import { inputs, runs, services } from "./Program.test-support.ts";
+import { all, reach, settle } from "./ProgramTurn.test-support.ts";
+import { copy, older, type Point, quiet, world } from "./ProgramTurnStart.test-support.ts";
+
+// Amounts a double holds exactly, so a difference of two totals is exact too.
+const cost = (n: number) => (n % 4096) / 8 + 0.125;
+const usd = (amount: number) => ({ amount, currency: "USD" });
+
+const unsent: readonly Point[] = [
+  "before ready",
+  "after ready",
+  "ask on its way",
+  "answer on its way",
+  "before dispatch",
+];
+const saved: readonly Point[] = ["after ended", "report on its way", "report saved", "step told"];
+
+for (const at of [...unsent, "after dispatch", "running", "before ended", ...saved] as const) {
+  it.effect.prop(
+    "A1 one start, one ending, one cost across a restart: " + at,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const paid = usd(cost(draw.n));
+        const first = yield* w.life(at === "running" ? {} : { at });
+        const reference = yield* w.send();
+        const finish = Effect.gen(function* () {
+          const wire = yield* w.next;
+          w.spend(wire, paid.amount);
+          yield* settle;
+          yield* w.answer(wire);
+        });
+        if (at === "running") yield* w.next;
+        if (at === "before ended" || saved.includes(at)) yield* finish;
+        if (at !== "running") yield* first.reached;
+        yield* first.crash;
+        const lost = at === "after dispatch" || at === "running" || at === "before ended";
+        if (lost) {
+          const second = yield* w.life({ exited: () => w.load.running === 0 });
+          yield* second.again;
+          if (at === "running") {
+            yield* quiet;
+            expect(w.told(reference)).toEqual([]);
+            expect(w.paid.shown(reference).ends).toEqual([]);
+            w.load.running--;
+          }
+        } else {
+          const second = yield* w.life();
+          yield* second.again;
+          if (unsent.includes(at)) yield* finish;
+        }
+        yield* w.hears(reference);
+        yield* reach("the cost", () => w.paid.shown(reference).cost !== undefined);
+        yield* w.host.provider.call(w.calls[0]!);
+        yield* quiet;
+        const how = lost ? "stuck" : "end_turn";
+        expect(w.told(reference)).toEqual([how]);
+        expect(w.prompts()).toHaveLength(at === "after dispatch" ? 0 : 1);
+        const shown = w.paid.shown(reference);
+        expect(shown.ends).toEqual([how]);
+        expect(shown.cost).toEqual(lost ? null : paid);
+        expect(new Set(shown.counts).size).toBe(1);
+        // Whatever the project hears twice, it hears under the same three ids.
+        const started = w.paid.reports.filter((r) => r._tag !== "refused");
+        expect(new Set(started.map((r) => r.attempt)).size).toBe(1);
+        expect(w.paid.asks.map((a) => a.attempt)).toContain(started[0]?.attempt);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+it.effect.prop(
+  "A2 a late yes to a retired attempt starts nothing",
+  {
+    ...inputs,
+    by: Schema.Literals(["cancel", "restart"]),
+    at: Schema.Literals(["answer on its way", "before dispatch"]),
+    yesFirst: Schema.Boolean,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const first = yield* w.life({ at: draw.at, only: true });
+      const reference = yield* w.send();
+      yield* first.reached;
+      const retire =
+        draw.by === "restart"
+          ? Effect.andThen(
+              Effect.flatMap(w.life(), (next) => next.again),
+              settle,
+            )
+          : Effect.gen(function* () {
+              const call = w.calls[0]!;
+              if (call._tag !== "prompt") return expect.fail("no request");
+              yield* w.send({ _tag: "cancel", turn: call.turn });
+              yield* reach("the cancel", () => w.calls.some((c) => c._tag === "cancel"));
+              if (!draw.yesFirst) yield* settle;
+            });
+      yield* draw.yesFirst
+        ? Effect.andThen(first.letGo, retire)
+        : Effect.andThen(retire, first.letGo);
+      yield* settle;
+      const old = w.paid.asks[0]!.attempt;
+      const used = () =>
+        all(w.local).pipe(
+          Effect.map((rows) =>
+            rows.filter((r) => r.type === "dispatch").map((r) => Object(r.body).attempt as unknown),
+          ),
+        );
+      if (!draw.yesFirst) expect(yield* used()).not.toContain(old);
+      if (draw.by === "cancel" && w.queued() === 0) {
+        yield* w.hears(reference);
+        yield* w.shows(reference);
+        expect(w.prompts()).toHaveLength(0);
+        expect(yield* used()).toEqual([]);
+        expect(w.told(reference)).toEqual(["refused"]);
+        expect(w.paid.shown(reference).ends).toEqual(["refused"]);
+        return;
+      }
+      yield* w.answer(yield* w.next);
+      yield* w.hears(reference);
+      yield* quiet;
+      expect(w.prompts()).toHaveLength(1);
+      expect(yield* used()).toHaveLength(1);
+      expect(w.told(reference)).toEqual(["end_turn"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+for (const kind of ["a crash before the claim", "no session", "a no"] as const) {
+  it.effect.prop(
+    "A3 a turn that never started never hangs: " + kind,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        if (kind === "a no") w.grants.start = false;
+        const first = yield* w.life({
+          only: true,
+          ...(kind === "a crash before the claim" ? { at: "before dispatch" } : {}),
+          ...(kind === "no session" ? { at: "after dispatch" } : {}),
+        });
+        const reference = yield* w.send();
+        if (kind === "a crash before the claim") {
+          yield* first.reached;
+          yield* first.crash;
+          const second = yield* w.life();
+          yield* second.again;
+          yield* w.answer(yield* w.next);
+        }
+        if (kind === "no session") {
+          yield* first.reached;
+          yield* w.hangUp;
+          yield* settle;
+          yield* first.letGo;
+        }
+        yield* w.hears(reference);
+        const started = kind === "a crash before the claim";
+        expect(w.told(reference)).toEqual([started ? "end_turn" : "refused"]);
+        expect(w.prompts()).toHaveLength(started ? 1 : 0);
+        expect(new Set(w.paid.asks.map((a) => a.attempt)).size).toBe(started ? 2 : 1);
+        yield* w.shows(reference);
+        expect(w.paid.shown(reference).ends).toEqual([started ? "end_turn" : "refused"]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+it.effect.prop(
+  "A3 an unknown turn holds its own job and no other",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const first = yield* w.life();
+      const lost = yield* w.send();
+      yield* w.next;
+      yield* first.crash;
+      const second = yield* w.life({ exited: () => false });
+      yield* second.again;
+      const same = yield* w.send({ ...w.prompt, text: "same job" });
+      const other = yield* w.send({ ...w.prompt, text: "other job" }, { ...w.work, job: "other" });
+      const wire = yield* w.next;
+      expect(w.prompts().at(-1)).toBe("other job");
+      yield* w.answer(wire);
+      yield* w.hears(other);
+      yield* quiet;
+      expect(w.told(other)).toEqual(["end_turn"]);
+      expect(w.told(lost)).toEqual([]);
+      expect(w.told(same)).toEqual([]);
+      expect(w.prompts()).toHaveLength(2);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A4 nothing refuses between the claim and the prompt",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const first = yield* w.life({ at: "after dispatch", only: true });
+      const reference = yield* w.send();
+      yield* first.reached;
+      w.grants.access = false;
+      yield* first.letGo;
+      const wire = yield* w.next;
+      w.grants.access = true;
+      yield* w.answer(wire);
+      yield* w.hears(reference);
+      expect(w.prompts()).toEqual([w.prompt.text]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+for (const ended of [false, true])
+  for (const exited of [undefined, false, true])
+    it.effect.prop(
+      `A6 a lost turn waits for proof and reports it once: ${ended ? "ended, not saved" : "still running"}, exited ${exited ?? "absent"}`,
+      { ...inputs, more: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })) },
+      (draw) =>
+        Effect.gen(function* () {
+          const w = yield* world(draw);
+          const first = yield* w.life(ended ? { at: "before ended" } : {});
+          const reference = yield* w.send();
+          const wire = yield* w.next;
+          if (ended) {
+            yield* w.answer(wire);
+            yield* first.reached;
+          }
+          yield* first.crash;
+          let gone = false;
+          const second = yield* w.life(
+            exited === undefined ? {} : { exited: () => exited && gone && w.load.running === 0 },
+          );
+          yield* second.again;
+          yield* reach("the project hears it is unknown", () =>
+            w.paid.reports.some((r) => r._tag === "unknown"),
+          );
+          for (let i = 0; i < draw.more; i++) yield* second.again;
+          yield* quiet;
+          expect(w.told(reference)).toEqual([]);
+          expect(w.paid.shown(reference).ends).toEqual([]);
+          gone = true;
+          if (!ended) {
+            // The proof is asked for again and again while the harness still works.
+            yield* quiet;
+            expect(w.told(reference)).toEqual([]);
+            w.load.running--;
+          }
+          yield* quiet;
+          if (exited !== true) {
+            expect(w.told(reference)).toEqual([]);
+            expect(w.paid.shown(reference)).toEqual({ ends: [], cost: undefined, counts: [] });
+            expect(w.prompts()).toHaveLength(1);
+            return;
+          }
+          yield* w.hears(reference);
+          yield* reach("the cost", () => w.paid.shown(reference).cost !== undefined);
+          expect(w.paid.shown(reference)).toMatchObject({ ends: ["stuck"], cost: null });
+          // The script asks for the work again. That is a new request with every check.
+          const retry = yield* w.send(undefined, { ...w.work, job: "retry" });
+          yield* w.answer(yield* w.next);
+          yield* w.hears(retry);
+          yield* quiet;
+          expect(w.told(reference)).toEqual(["stuck"]);
+          expect(w.told(retry)).toEqual(["end_turn"]);
+          expect(w.load.overlap).toBe(false);
+          expect(w.prompts()).toHaveLength(2);
+          expect(w.paid.reports.filter((r) => r._tag === "unknown")).toHaveLength(1);
+        }).pipe(Effect.provide(services)),
+      runs,
+    );
+
+for (const when of ["queued", "no attempt yet", "waiting", "claimed", "running"] as const) {
+  it.effect.prop(
+    "A8 a cancel lands at any moment: " + when,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const at = {
+          "no attempt yet": "before ready",
+          waiting: "answer on its way",
+          claimed: "after dispatch",
+        } as const;
+        const first = yield* w.life(
+          when in at ? { at: at[when as keyof typeof at], only: true } : {},
+        );
+        const ahead = when === "queued" ? yield* w.send() : undefined;
+        const front = ahead ? yield* w.next : undefined;
+        const reference = yield* w.send();
+        const call = () => w.calls.find((c) => c._tag === "prompt" && c.reference === reference);
+        yield* reach("the request", () => call() !== undefined);
+        const wire = when === "running" ? yield* w.next : undefined;
+        if (when in at) yield* first.reached;
+        const { turn } = Object(call()) as { turn: TurnId };
+        const cancel = yield* w.send({ _tag: "cancel", turn });
+        yield* reach("the cancel", () => w.calls.some((c) => c.reference === cancel));
+        yield* settle;
+        yield* first.letGo;
+        if (front) yield* w.answer(front);
+        const sent = when === "claimed" || when === "running";
+        if (sent) {
+          const harness = wire ?? (yield* w.next);
+          yield* reach("the harness hears the cancel", () => w.p.notifications.length > 0);
+          expect(w.p.notifications.map((n) => n.method)).toEqual(["session/cancel"]);
+          yield* w.answer(harness, { stopReason: "cancelled" });
+        }
+        yield* w.hears(reference);
+        yield* quiet;
+        const how = sent ? "cancelled" : "refused";
+        const asked = sent || when === "waiting";
+        expect(w.told(reference)).toEqual([how]);
+        // The project is told nothing about a turn it was never asked for.
+        expect(w.paid.shown(reference).ends).toEqual(asked ? [how] : []);
+        expect(w.prompts()).toHaveLength(when === "queued" || sent ? 1 : 0);
+        expect(w.paid.asks.filter((a) => a.reference === reference)).toHaveLength(asked ? 1 : 0);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+it.effect.prop(
+  "A9 a wait is not a no and holds no other job",
+  {
+    ...inputs,
+    waits: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
+    yes: Schema.Boolean,
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const wakes: (() => void)[] = [];
+      let left = draw.waits;
+      let waiting: string | undefined;
+      w.paid.parts.changed = () =>
+        Effect.callback<void>((resume) => {
+          wakes.push(() => resume(Effect.void));
+        });
+      w.paid.parts.decide = (ask) => {
+        waiting ??= ask.reference;
+        if (ask.reference !== waiting) return Effect.succeed({ _tag: "yes" });
+        if (left-- > 0)
+          return Effect.succeed({
+            _tag: "wait",
+            after: { pauses: zero, turns: zero, budgets: zero },
+          });
+        return Effect.succeed({ _tag: draw.yes ? "yes" : "no" });
+      };
+      yield* w.life();
+      const reference = yield* w.send();
+      const mine = () => w.paid.asks.filter((a) => a.reference === reference);
+      yield* reach("the first ask", () => mine().length === 1);
+      if (draw.waits) {
+        const beside = yield* w.send(undefined, { ...w.work, job: "beside" });
+        yield* w.answer(yield* w.next);
+        yield* w.hears(beside);
+        expect(w.told(beside)).toEqual(["end_turn"]);
+      }
+      for (let i = 1; i <= draw.waits; i++) {
+        yield* reach("a wait for news", () => wakes.length > 0);
+        expect(w.told(reference)).toEqual([]);
+        for (const wake of wakes.splice(0)) wake();
+        yield* reach("the next ask", () => mine().length > i);
+      }
+      if (draw.yes) yield* w.answer(yield* w.next);
+      yield* w.hears(reference);
+      expect(w.told(reference)).toEqual([draw.yes ? "end_turn" : "refused"]);
+      expect(new Set(mine().map((a) => a.attempt)).size).toBe(1);
+      expect(mine().length).toBeGreaterThanOrEqual(draw.waits + 1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
+  "A9 a lost answer is asked again under the same attempt",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      let lost = 1 + (draw.n % 3);
+      w.paid.parts.decide = () =>
+        lost-- > 0 ? new AgentsUnavailable({ reason: w.outage }) : Effect.succeed({ _tag: "yes" });
+      yield* w.life();
+      const reference = yield* w.send();
+      yield* w.answer(yield* w.next);
+      yield* w.hears(reference);
+      expect(w.paid.asks).toHaveLength(2 + (draw.n % 3));
+      expect(new Set(w.paid.asks.map((a) => a.attempt)).size).toBe(1);
+      expect(w.prompts()).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+for (const act of ["none", "access", "stop", "kill"] as const) {
+  it.effect.prop(
+    "A11 the project hears the ending and the last cost: " + act,
+    {
+      ...inputs,
+      first: Schema.Literals(["harness", "caller"]),
+      silent: Schema.Boolean,
+      restart: Schema.Boolean,
+      proof: Schema.Boolean,
+      late: Schema.Boolean,
+    },
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const { first: before, late, restart, proof } = draw;
+        // Only a stop asks the harness to cancel, so only there can it stay silent.
+        const silent = draw.silent && act === "stop" && before === "caller";
+        const one = yield* w.life(proof ? { exited: () => w.load.running === 0 } : {});
+        const reference = yield* w.send();
+        const wire = yield* w.next;
+        const total = cost(draw.n);
+        w.spend(wire, total);
+        yield* settle;
+        const stop = Effect.gen(function* () {
+          if (act === "access") w.grants.access = false;
+          if (act === "stop" || act === "kill") {
+            // The job ends inside the bounds stop already has. No clock moves here.
+            let done = false;
+            yield* Effect.forkScoped(
+              Effect.andThen(
+                w.route.to.retire(w.origin.start, act),
+                Effect.sync(() => (done = true)),
+              ),
+            );
+            for (let i = 0; i < 10; i++) yield* settle;
+            expect(done).toBe(true);
+          }
+        });
+        const cut = act === "kill" && before === "caller";
+        const answer = Effect.gen(function* () {
+          if (cut || silent) {
+            yield* quiet;
+            w.load.running--;
+            return;
+          }
+          yield* w.answer(wire, {
+            stopReason: act === "stop" && before === "caller" ? "cancelled" : "end_turn",
+          });
+          yield* w.shows(reference);
+          yield* settle;
+        });
+        yield* before === "harness" ? answer : stop;
+        yield* before === "harness" ? stop : answer;
+        // A kill after the ending closes the connection, so nothing later can be heard.
+        const heard = late && !cut && !silent && act !== "kill";
+        if (heard) {
+          w.spend(wire, total + 1);
+          yield* reach("the late cost", () => w.paid.shown(reference).cost?.amount === total + 1);
+        }
+        if (act === "stop" && before === "caller")
+          expect(w.p.notifications.map((n) => n.method)).toContain("session/cancel");
+        yield* quiet;
+        if (act === "stop") expect(w.p.released).toHaveLength(1);
+        if (restart) {
+          yield* one.crash;
+          yield* w.life(proof ? { exited: () => w.load.running === 0 } : {});
+          yield* quiet;
+        }
+        const shown = w.paid.shown(reference);
+        if (cut || silent) {
+          expect(shown.ends).toEqual(proof ? ["stuck"] : []);
+          expect(shown.cost).toEqual(proof ? null : undefined);
+          expect(w.load.stuckEarly).toBe(false);
+        } else {
+          expect(shown.ends).toEqual([
+            act === "stop" && before === "caller" ? "cancelled" : "end_turn",
+          ]);
+          expect(shown.cost).toEqual(usd(heard ? total + 1 : total));
+        }
+        if (act === "access") {
+          expect(w.told(reference)).toEqual(before === "harness" ? ["end_turn"] : []);
+          w.grants.access = true;
+          yield* w.hears(reference);
+          expect(w.told(reference)).toEqual(["end_turn"]);
+        }
+        expect(w.prompts()).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+for (const at of [...unsent, "opening", "after dispatch", "after life"] as const) {
+  it.effect.prop(
+    "A12 only the newest life starts turns: " + at,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const newer = at === "after life";
+        const one = yield* w.life(newer ? { at: "answer on its way", only: true } : { at });
+        const reference = yield* w.send();
+        yield* one.reached;
+        const attempts = Effect.map(
+          all(w.local),
+          (rows) => rows.filter((r) => r.type === "ready").length,
+        );
+        if (newer) {
+          // The newer worker stops right after its first step. The older one is let go there.
+          yield* Effect.forkScoped(w.life({ at }));
+          yield* settle;
+          yield* one.letGo;
+          yield* quiet;
+          expect(w.prompts()).toHaveLength(0);
+          expect(w.told(reference)).toEqual([]);
+          expect(one.counts.sent).toBe(0);
+          return;
+        }
+        const two = yield* w.life();
+        yield* two.again;
+        const own = at !== "after dispatch";
+        if (own) {
+          const wire = yield* w.next;
+          const count = yield* attempts;
+          yield* one.letGo;
+          yield* settle;
+          expect(yield* attempts).toBe(count);
+          yield* w.answer(wire);
+        } else {
+          // The older worker claimed before the newer one began, so its turn is a fact.
+          yield* quiet;
+          expect(w.told(reference)).toEqual([]);
+          yield* one.letGo;
+          yield* w.answer(yield* w.next);
+        }
+        yield* w.hears(reference);
+        yield* quiet;
+        expect(w.prompts()).toHaveLength(1);
+        expect(w.told(reference)).toEqual(["end_turn"]);
+        expect(w.paid.shown(reference).ends).toEqual(["end_turn"]);
+        expect(one.counts.sent).toBe(0);
+        expect(
+          w.paid.reports.filter((r) => r.reference === reference && r._tag === "ended"),
+        ).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+for (const left of ["answered", "ended", "claimed", "dispatched"] as const) {
+  it.effect.prop(
+    "A13 a book from before attempts keeps its turns: " + left,
+    { ...inputs, proof: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const ran = left === "answered" || left === "ended";
+        // An answer can be saved while its step could not take it yet.
+        w.grants.answers = left !== "answered";
+        const one = yield* w.life(
+          left === "answered" ? {} : { at: ran ? "after ended" : "after dispatch" },
+        );
+        const reference = yield* w.send();
+        if (ran) yield* w.answer(yield* w.next);
+        yield* left === "answered"
+          ? reach("the saved answer", () => w.replies.length > 0)
+          : one.reached;
+        yield* one.crash;
+        const rows = older(
+          yield* all(w.local),
+          left === "dispatched" ? ["attached", "claimed"] : [],
+        );
+        const book = yield* memory();
+        yield* copy(book, rows);
+        w.paid.asks.length = 0;
+        w.paid.reports.length = 0;
+        w.grants.answers = true;
+        const two = yield* w.life({ book, ...(draw.proof ? { exited: () => true } : {}) });
+        yield* two.again;
+        yield* quiet;
+        const how = {
+          answered: ["end_turn"],
+          ended: ["end_turn"],
+          claimed: draw.proof ? ["stuck"] : [],
+          dispatched: ["refused"],
+        };
+        expect(w.told(reference)).toEqual(how[left]);
+        expect(w.prompts()).toHaveLength(ran ? 1 : 0);
+        // The project never heard of this turn, so it is neither asked nor told.
+        expect(w.paid.asks).toEqual([]);
+        expect(w.paid.reports).toEqual([]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}

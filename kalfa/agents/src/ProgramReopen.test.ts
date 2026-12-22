@@ -418,6 +418,8 @@ it.effect.prop(
           const cold = yield* f.connect();
           for (const host of [cold, f.host]) yield* Effect.flip(host.reopen(f.origin, ref));
           next.restore = (wire) => wire.respond({ sessionId: "new-" + draw.n });
+          // The newer worker over this book is the one that starts turns now.
+          f.route.to = cold.provider;
           yield* f.send(f.prompt, { ...f.work, agent }, fresh.id);
           yield* until(() => f.replies.length === 3);
           expect(p.calls.at(-2)?.method).toBe("session/new");
@@ -483,7 +485,12 @@ it.effect.prop(
           yield* until(() => f.replies.length === 1);
           const before = yield* f.session;
           f.cut[cut] = true;
-          const second = yield* f.send({ ...f.prompt, text: "later-" + draw.text });
+          // A prompt is dispatched and attached in one write. Only a settings change can lose that.
+          const second = yield* f.send(
+            cut === "attached"
+              ? { _tag: "config", effort: "later-" + draw.n }
+              : { ...f.prompt, text: "later-" + draw.text },
+          );
           yield* until(() => f.errors.length > 0);
           const saved = yield* all(f.local);
           expect(saved.filter((row) => row.type === "dispatch")).toHaveLength(2);
@@ -504,7 +511,8 @@ it.effect.prop(
               expect(f.clients).toHaveLength(1);
             }
           }
-          expect(yield* all(f.local)).toEqual(saved);
+          const turns = (yield* all(f.local)).filter((row) => row.type !== "life");
+          expect(turns).toEqual(saved.filter((row) => row.type !== "life"));
           expect(f.prompts()).toHaveLength(known ? 2 : 1);
           expect(p.started).toHaveLength(known ? 3 : 1);
         }).pipe(Effect.provide(services));
