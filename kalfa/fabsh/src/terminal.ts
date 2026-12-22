@@ -130,9 +130,11 @@ export const run = Effect.fnUntraced(function* <E, R>(
       if (answered.has(row.id)) return false;
       pending.add(row.id);
     } else {
+      const transient = Row.guards.notice(row) && row.transient;
+      if (transient && "offset" in edit.focus) return false;
       pending.delete(row.id);
       seen.add(row.id);
-      output.append(row.id, render(row));
+      output.append(row.id, render(row), transient);
       if (Row.guards.refusal(row)) failed = true;
       if ("offset" in edit.focus) return false;
     }

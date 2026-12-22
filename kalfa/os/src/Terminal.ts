@@ -115,6 +115,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     const at = yield* Clock.currentTimeMillis;
     const privateRows: Row[] = (yield* notices).map(({ id, actor, text }) => ({
       _tag: "notice",
+      transient: true,
       id,
       room: pin.room,
       project: pin.project,

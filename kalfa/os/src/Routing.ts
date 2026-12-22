@@ -238,22 +238,22 @@ export function routing(settings: Settings) {
       .append(outgoingControls, key, { type: done ? "finished" : "control", body: r })
       .pipe(Effect.mapError(storage));
   });
+  const outstanding = ledger
+    .transaction((tx) => {
+      const found = new Map<EntryId, typeof Remote.Type>();
+      for (const row of Result.getOrThrow(rows(tx, outgoingControls))) {
+        const item = restore(row.body);
+        if (!Equal.equals(row.metadata.identity, { _tag: "stamped", senders })) continue;
+        if (row.type === "control" && item.reference === row.id) found.set(row.id, item);
+        else if (row.type === "finished" && Equal.equals(found.get(item.reference), item))
+          found.delete(item.reference);
+        else throw new Error("invalid outgoing control");
+      }
+      return [...found.values()];
+    })
+    .pipe(Effect.mapError(storage));
   const resume = Effect.fnUntraced(function* (link: Link) {
-    const controls = yield* ledger
-      .transaction((tx) => {
-        const found = new Map<EntryId, typeof Remote.Type>();
-        for (const row of Result.getOrThrow(rows(tx, outgoingControls))) {
-          const item = restore(row.body);
-          if (!Equal.equals(row.metadata.identity, { _tag: "stamped", senders })) continue;
-          if (row.type === "control" && item.reference === row.id) found.set(row.id, item);
-          else if (row.type === "finished" && Equal.equals(found.get(item.reference), item))
-            found.delete(item.reference);
-          else throw new Error("invalid outgoing control");
-        }
-        return [...found.values()];
-      })
-      .pipe(Effect.mapError(storage));
-    for (const item of controls) {
+    for (const item of yield* outstanding) {
       const known = yield* link.exchange({
         _tag: "readControl",
         reference: item.reference,
@@ -267,7 +267,10 @@ export function routing(settings: Settings) {
               reference: item.reference,
               ...agent,
             });
-      if (answer._tag === "controlReply") yield* remember(item, true);
+      // A changed question or refusal still belongs to the original prompt.
+      // Keep its reference until the caller can read it. Never cache its text.
+      if (answer._tag === "controlReply" && answer.reply._tag === "ended")
+        yield* remember(item, true);
     }
   });
   const sync = Effect.fnUntraced(
@@ -393,7 +396,39 @@ export function routing(settings: Settings) {
             );
           if (result._tag !== "notices")
             return yield* failure(result._tag === "failed" ? result.reason : "invalid");
-          return result.items;
+          const items = [...result.items];
+          const pending = yield* outstanding.pipe(Effect.mapError(unavailable));
+          for (const item of pending) {
+            if (!Equal.equals(item.line.pin, pin)) continue;
+            const current = yield* link
+              .exchange({
+                _tag: "readControl",
+                reference: item.reference,
+                ...agent,
+              })
+              .pipe(
+                Effect.mapError(
+                  (connection) => new SendFailed({ reason: "unavailable", connection }),
+                ),
+              );
+            if (current._tag !== "controlReply") continue;
+            const reply = show(current);
+            const lines =
+              reply._tag === "refused"
+                ? [item.line.source + " · " + reply.fault.explanation]
+                : reply._tag === "confirmationRequired" && reply.question
+                  ? [...reply.question.details, reply.question.line]
+                  : reply._tag === "ending"
+                    ? ["Ending @" + reply.name + "."]
+                    : [];
+            for (const text of lines)
+              items.push({
+                id: JSON.stringify([item.reference, text]),
+                actor: readersOf(senders)[0].id,
+                text,
+              });
+          }
+          return items;
         }),
       prepare: (prompt, path, line, pin) =>
         Effect.gen(function* () {

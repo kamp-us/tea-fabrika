@@ -54,7 +54,7 @@ function erase({ caret, under }: typeof blank, columns: number, held: readonly s
 const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
 export function screen(label: string, interactive: boolean, color: boolean) {
-  const log: { id: string; text: string }[] = [];
+  const log: { id: string; text: string; transient: boolean }[] = [];
   let held: readonly string[] = [];
   let shown = 0;
   let last = blank;
@@ -92,7 +92,10 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     if (history) bytes += leave;
     history = false;
     bytes += erase(last, columns, held);
-    for (const row of log.slice(shown)) if (row.text) bytes += row.text + "\r\n";
+    for (const row of log.slice(shown)) {
+      if (row.text) bytes += row.text + "\r\n";
+      if (row.transient) row.text = "";
+    }
     shown = log.length;
     if (closing) {
       started = false;
@@ -105,7 +108,7 @@ export function screen(label: string, interactive: boolean, color: boolean) {
   }
   return {
     paint,
-    append: (id: string, text: string) => log.push({ id, text }),
+    append: (id: string, text: string, transient = false) => log.push({ id, text, transient }),
     remove: (id: string) => {
       for (const row of log) if (row.id === id) row.text = "";
     },

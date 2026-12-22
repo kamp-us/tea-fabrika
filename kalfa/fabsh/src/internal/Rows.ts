@@ -9,7 +9,7 @@ const spoken = { ...fields, senders: Schema.NonEmptyArray(Actor) };
 export const Row = Schema.TaggedUnion({
   line: spoken,
   talk: spoken,
-  notice: spoken,
+  notice: { ...spoken, transient: Schema.optionalKey(Schema.Boolean) },
   question: spoken,
   step: { ...spoken, result: Schema.Literals(["running", "passed", "failed", "canceled"]) },
   refusal: { ...fields, reader: name },
