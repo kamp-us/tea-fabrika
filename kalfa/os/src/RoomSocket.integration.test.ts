@@ -134,7 +134,7 @@ it.live("RP12 a tab that stops reading does not hold up a stopping receiver", ()
         const terminal = yield* Terminal.Terminal;
         // The room prompt too draws once more when it is stopped.
         yield* Effect.addFinalizer(() => Effect.ignore(terminal.display("last words")));
-        if (++drawing === 2) yield* Deferred.succeed(shown, undefined);
+        if (++drawing === 3) yield* Deferred.succeed(shown, undefined);
         for (let frame = 0; room === "/full" && frame < 100; frame++)
           yield* Effect.orDie(terminal.display("x".repeat(100_000)));
         return yield* Effect.never;
@@ -152,14 +152,20 @@ it.live("RP12 a tab that stops reading does not hold up a stopping receiver", ()
         }),
         (socket) => Effect.sync(() => socket.destroy()),
       );
-    // Nobody reads this one.
-    yield* tab("/full");
-    const reading = yield* tab("/public");
-    let text = "";
-    reading.on("data", (data) => {
-      text += data;
+    const reading = Effect.fnUntraced(function* () {
+      const socket = yield* tab("/public");
+      const seen = { text: "", ended: once(socket, "close") };
+      socket.on("data", (data) => {
+        seen.text += data;
+      });
+      yield* Effect.promise(() => once(socket, "connect"));
+      return seen;
     });
-    const ended = once(reading, "close");
+    const before = yield* reading();
+    // Nobody reads this one.
+    const frozen = yield* tab("/full");
+    yield* Effect.promise(() => once(frozen, "connect"));
+    const after = yield* reading();
     yield* Deferred.await(shown);
     yield* Effect.sleep("300 millis");
     // Closing cannot be interrupted, so it runs apart from the wait.
@@ -170,8 +176,10 @@ it.live("RP12 a tab that stops reading does not hold up a stopping receiver", ()
         orElse: () => Effect.die("the receiver still waits for a tab"),
       }),
     );
-    // A tab that does read still gets everything.
-    yield* Effect.promise(() => ended);
-    expect(text).toContain("last words");
+    // A tab that does read still gets everything, whichever was opened first.
+    for (const seen of [before, after]) {
+      yield* Effect.promise(() => seen.ended);
+      expect(seen.text).toContain("last words");
+    }
   }).pipe(Effect.scoped),
 );
