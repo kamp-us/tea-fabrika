@@ -280,7 +280,7 @@ export function attains(
 }
 
 /** What a public input owes: one of `events` of `owner`, said while every step in `alive` can still take an input. */
-export interface Owed {
+interface Owed {
   readonly owner: string;
   readonly events: readonly string[];
   readonly alive: ReadonlySet<string>;
@@ -349,9 +349,9 @@ const idle = 70;
  * `first`. Any native may speak before it answers. When it does answer, the reply is in everything that turn says and
  * sends, and each send is a next place it can wait. `stepsTo` names every step an input passes, the native last.
  *
- * A turn that moves the reply on costs 1, any other turn costs `patience` or `idle`, and the cheapest runs go first. Any other turn is
- * also taken many times in one step, for as long as every line keeps choosing the same. A no means only that no run was found
- * before `work` ran out. This tries no run where one native speaks in the middle of another one's turn.
+ * A turn that moves the reply on costs 1, any other turn costs `patience` or `idle`, and the cheapest runs go first. Any
+ * other turn is also taken many times in one step, for as long as every line keeps choosing the same. A no means only that
+ * no run was found before `work` ran out. This tries no run where one native speaks in the middle of another one's turn.
  */
 export function reaches(
   work: Purse,
