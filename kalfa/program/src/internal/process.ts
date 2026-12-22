@@ -522,7 +522,11 @@ export const bootLife = (
       ended = undefined;
 
       if (last === undefined) {
-        return Effect.die(new Error(`program ${parts.name}: a message ended no step`));
+        // A newer open can finish the step before this life starts it, and then the engine runs nothing here.
+        return Effect.andThen(
+          Effect.sync(life.check),
+          Effect.die(new Error(`program ${parts.name}: a message ended no step`)),
+        );
       }
 
       switch (last._tag) {

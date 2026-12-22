@@ -28,7 +28,7 @@ import {
   type Site,
 } from "./Ids.ts";
 import { text as acceptText } from "./internal/accept.ts";
-import { verifies } from "./internal/ed25519.ts";
+import { verifiesOnce } from "./internal/proven.ts";
 import type { Kept } from "./Kept.ts";
 import {
   type Agent,
@@ -63,7 +63,7 @@ const CLIENT_KINDS: ReadonlyArray<Key["kind"]> = [
 type SigningKey = Exclude<Key, { kind: "passkey" }>;
 
 const signs = (signed: Signed): boolean =>
-  verifies(signed.signature, encoder.encode(signed.body), publicKey(signed.key));
+  verifiesOnce(signed.signature, encoder.encode(signed.body), publicKey(signed.key));
 
 /** The token the constructor takes: not exported, so no caller past the types can make a project. */
 const TOKEN: unique symbol = Symbol("@kalfa/identity/Project");
@@ -533,7 +533,7 @@ export class Project {
     }
 
     if (
-      !verifies(
+      !verifiesOnce(
         change.inviteSignature,
         encoder.encode(acceptText(change.project, change.invite, change.key)),
         publicKey(change.invite),

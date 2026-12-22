@@ -4,7 +4,7 @@
 // listing laws do, and reads the lines it wrote from `TestConsole`. Written before the code.
 import { expect, it } from "@effect/vitest";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, Layer } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";

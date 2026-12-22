@@ -8,8 +8,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
-    "@kalfa/quality": "workspace:*",
-    "@kampus/vitest": "workspace:*"
+    "@kalfa/quality": "workspace:*"
   },
   "volta": {
     "extends": "../package.json"

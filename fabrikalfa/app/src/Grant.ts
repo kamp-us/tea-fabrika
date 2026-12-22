@@ -16,7 +16,7 @@
  * after every check of `gives` passed: so a program that skips the guard does not compile. A failed keep stops the ask where it is.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the one module that asks for an access grant (X1)
-import { AccessGrant, type Errors, RepositoryPath } from "@kalfa/codehost";
+import { AccessGrant, type CodeHost, type Errors, RepositoryPath } from "@kalfa/codehost";
 // oxlint-disable-next-line no-restricted-imports -- edge: the one module that joins the GitHub grant adapter (X1)
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 // oxlint-disable-next-line no-restricted-imports -- edge: the one module that builds the App's login (X1)
@@ -24,7 +24,7 @@ import * as GitHub from "@kalfa/github";
 // oxlint-disable-next-line no-restricted-imports -- edge: the one module that logs in as the App (X1)
 import * as GitHubLive from "@kalfa/github/live";
 import { LongestWait, Redirects } from "@kalfa/github/Settings";
-import type { RemoteLedger } from "@kalfa/ledger";
+import type { RemoteLedger, Revision } from "@kalfa/ledger";
 import {
   type Denied,
   Permission,
@@ -271,7 +271,8 @@ class Checked extends Context.Service<Checked, Passed>()("fabrikalfa/Grant/Check
 
 /**
  * How an ask ended: a grant, a refusal by a check, or a grant every check allowed that did not come. Each holds the ask's records, in the
- * order they were kept.
+ * order they were kept. A bot write ends with its reply and the send permit it held, or passed over with nothing sent, when another run of
+ * its request was ahead of it.
  *
  * @category models
  */
@@ -280,7 +281,8 @@ export type Outcome = Data.TaggedEnum<{
   Refused: { readonly records: ReadonlyArray<Record> };
   Failed: { readonly records: ReadonlyArray<Record>; readonly why: Why };
   Variable: { readonly reply: RepositoryVariable.Response };
-  Write: { readonly reply: Requests.Reply };
+  Write: { readonly reply: Requests.Reply; readonly permit: Requests.Permit };
+  PassedOver: { readonly response: Requests.Response };
 }>;
 
 /**
@@ -321,6 +323,11 @@ export type GrantStopped = KeepError | PermissionsUnavailable | SecretsUnavailab
 
 /** Every ask the grant route takes once it is read: a bare grant, a variable write, or a bot write with its digest. */
 type Asked = Wanted | typeof ConfigVariable.Set.Type | Requests.Digested;
+
+/** What a run does: an ask, and for a bot write the revision its request was read at, where it takes the send permit. */
+type Running =
+  | Exclude<Asked, Requests.Digested>
+  | (Requests.Digested & { readonly read: Revision });
 
 /** What an ask needs. */
 type Needs =
@@ -384,13 +391,30 @@ const checkAsker = (asker: Settings.AskerName, id: AskId, wanted: Asked) =>
 
     return {
       settings,
-      operation,
       ask,
       grants,
       asking,
       ...(yield* Passed.guard(asking, ask, unsentGrants)),
     };
   });
+
+/** Sends a bot write's calls over `host`, each through `BotWrite.run`. */
+const send = <R>(
+  wanted: Requests.Digested,
+  asking: BotWrite.Asking,
+  records: ReadonlyArray<Record>,
+  host: Layer.Layer<ChangeRequest.Host | CodeHost.CommentWriter | CodeHost.CommitWriter, never, R>,
+): Effect.Effect<Requests.Reply, never, R | RemoteLedger> => {
+  const writeChangeRequest = (changeRequest: ChangeRequest.Wanted) =>
+    ChangeRequest.write(changeRequest, asking, records, host);
+
+  return Match.valueTags(wanted, {
+    OpenChangeRequest: writeChangeRequest,
+    CloseChangeRequest: writeChangeRequest,
+    CommentOnIssue: (comment) => Comment.post(comment, asking, records, host),
+    CommitOnBranch: (commit) => CommitWrite.run(commit, asking, records, host),
+  });
+};
 
 /**
  * Asks for an access grant on `wanted.repository` for `wanted.actions`, as `asker` and under the ask `id`, with every check and record above.
@@ -401,15 +425,12 @@ const checkAsker = (asker: Settings.AskerName, id: AskId, wanted: Asked) =>
 const run = (
   asker: Settings.AskerName,
   id: AskId,
-  wanted: Asked,
+  wanted: Running,
 ): Effect.Effect<Outcome, GrantStopped, Needs> =>
   Effect.gen(function* () {
     // 1. Every action the host gives, checked and kept.
-    const { settings, operation, ask, grants, asking, decided, passed } = yield* checkAsker(
-      asker,
-      id,
-      wanted,
-    );
+    const { settings, ask, grants, asking, decided, passed } = yield* checkAsker(asker, id, wanted);
+    const operation = "_tag" in wanted ? Option.some(wanted) : Option.none();
     const kept = (record: Granted | GrantFailed) => Effect.as(keep(record, 0), record);
     const failed = (records: ReadonlyArray<Record>, why: Why) =>
       Effect.gen(function* () {
@@ -492,31 +513,41 @@ const run = (
         return Outcome.Granted({ records });
       }
 
-      const fields = { asker, ask: asking.id };
-      // A bot write names its repository by GitHub's repository id, which a grant the core just made always keeps.
-      const repository = BotWrite.repositoryOf(given.success.given);
+      if (operation.value._tag === "SetRepositoryVariable") {
+        const reply = yield* RepositoryVariable.set(
+          operation.value,
+          { asker, ask: asking.id, repository: ask.repository },
+          records,
+        ).pipe(Effect.provide(CodeHostGitHub.repositoryVariables(given.success)));
+        return Outcome.Variable({ reply });
+      }
+
+      // The last step before a write can start: only the run that takes its request's permit goes on. A bot write names its repository by
+      // GitHub's repository id, which a grant the core just made always keeps.
+      const botWrite = operation.value;
+      const target = Requests.locate(botWrite, BotWrite.repositoryOf(given.success.given));
+      const taken = yield* Requests.take(asker, asking.id, botWrite.request, target, botWrite.read);
       const host = CodeHostGitHub.granted(given.success, settings);
-      const askingFor = ({ request, digest }: Requests.Digested): BotWrite.Asking => ({
-        ...fields,
-        repository,
-        request: { id: request, digest },
-      });
-      const written = Effect.map((reply: Requests.Reply) => Outcome.Write({ reply }));
-      const writeChangeRequest = (
-        changeRequest: Extract<Requests.Digested, ChangeRequest.Wanted>,
-      ) => written(ChangeRequest.write(changeRequest, askingFor(changeRequest), records, host));
-      return yield* Match.valueTags(operation.value, {
-        OpenChangeRequest: writeChangeRequest,
-        CloseChangeRequest: writeChangeRequest,
-        SetRepositoryVariable: (variable) =>
-          RepositoryVariable.set(variable, { ...fields, repository: ask.repository }, records).pipe(
-            Effect.provide(CodeHostGitHub.repositoryVariables(given.success)),
-            Effect.map((reply) => Outcome.Variable({ reply })),
+
+      return yield* Requests.Taken.$match(taken, {
+        Mine: ({ permit }) =>
+          Effect.map(
+            send(
+              botWrite,
+              {
+                asker,
+                ask: asking.id,
+                request: { id: botWrite.request, digest: botWrite.digest },
+                permit,
+              },
+              records,
+              host,
+            ),
+            (reply) => Outcome.Write({ reply, permit }),
           ),
-        CommentOnIssue: (comment) =>
-          written(Comment.post(comment, askingFor(comment), records, host)),
-        CommitOnBranch: (commit) =>
-          written(CommitWrite.run(commit, askingFor(commit), records, host)),
+        Theirs: ({ holder }) =>
+          Effect.succeed(Outcome.PassedOver({ response: Requests.unanswered(holder) })),
+        Refused: ({ reply }) => Effect.succeed(Outcome.PassedOver({ response: reply })),
       });
     });
 
@@ -535,7 +566,7 @@ const run = (
  *
  * @category grants
  */
-export const replyOf = (outcome: Outcome): Requests.Reply =>
+export const replyOf = (outcome: Outcome): Requests.Response =>
   Outcome.$match(outcome, {
     Granted: ({ records }): Requests.Reply => ({ code: 200, records }),
     Refused: ({ records }): Requests.Reply => ({ code: 403, records }),
@@ -545,6 +576,7 @@ export const replyOf = (outcome: Outcome): Requests.Reply =>
     }),
     Variable: ({ reply: { code, records } }): Requests.Reply => ({ code, records }),
     Write: ({ reply }) => reply,
+    PassedOver: ({ response }) => response,
   });
 
 /** Asks for a bare grant, as `asker`. */
@@ -558,13 +590,17 @@ export const setRepositoryVariable = (
 ) => Effect.flatMap(drawId, (id) => run(asker, id, wanted));
 
 /**
- * Runs a bot write once for its request, as `asker`.
+ * Runs a bot write for its request, as `asker`, so that it is sent at most once.
  *
  * **Details**
  *
- * The request is opened before the first check, so its id is spent by this run whatever becomes of it. A first run's reply is kept, a stop's
- * `503` with no records too, and then answered. A retry sends nothing: a kept 403 comes back as it was, and any other reply only once the
- * asker's permissions hold now, with that check kept under the retry's own ask.
+ * The request is opened before the first check. A first send runs, and so does a retry while no run holds the request's send permit: nothing was
+ * sent then, and each run takes the permit before its first write. Once a run holds it no other sends: a retry gets the kept answer, or the one
+ * its attempt's results give, or is told the request is unanswered, only once the asker's permissions hold now, with that check kept under the
+ * retry's own ask. A kept 403 comes back as it was.
+ *
+ * A run keeps its reply as the request's answer when it held the permit and knows the outcome, or when a check refused it. Any other stop, and
+ * every 503, is the caller's alone.
  *
  * @category grants
  */
@@ -577,30 +613,48 @@ export const write = (
     const request = { id: wanted.request, digest: wanted.digest };
     const opened = yield* Requests.open(asker, id, request, wanted._tag);
 
+    const keepAnswer = (outcome: Outcome, read: Revision) => {
+      if (outcome._tag === "Write" && outcome.reply.code !== 503) {
+        return Requests.answer(asker, id, request.id, outcome.reply, outcome.permit.revision);
+      }
+      return outcome._tag === "Refused"
+        ? Requests.answer(asker, id, request.id, { code: 403, records: outcome.records }, read)
+        : Effect.void;
+    };
+    const runAt = (read: Revision) =>
+      // An interrupt that comes once the run has ended waits until its answer is kept.
+      Effect.uninterruptibleMask((restore) =>
+        restore(run(asker, id, { ...wanted, read })).pipe(
+          Effect.tap((outcome) => keepAnswer(outcome, read)),
+          Effect.map(replyOf),
+          Effect.catch(() => Effect.succeed<Requests.Response>({ code: 503, records: [] })),
+        ),
+      );
+    /** Nothing of `found` is read before the asker's permissions hold now. */
+    const showChecked = <E>(found: Effect.Effect<Requests.Response, E, RemoteLedger>) =>
+      Effect.flatMap(checkAsker(asker, id, wanted), ({ decided, passed }) =>
+        Option.isNone(passed)
+          ? Effect.succeed<Requests.Response>({ code: 403, records: decided })
+          : found,
+      );
+
     return yield* Requests.Opened.$match(opened, {
       Changed: () =>
         Effect.succeed<Requests.Response>({ code: 409, records: [], refused: "request_changed" }),
-      First: () =>
-        // An interrupt that comes once the run has ended waits until its reply is kept.
-        Effect.uninterruptibleMask((restore) =>
-          restore(run(asker, id, wanted)).pipe(
-            Effect.map(replyOf),
-            Effect.catch(() => Effect.succeed<Requests.Reply>({ code: 503, records: [] })),
-            Effect.tap((reply) => Requests.answer(asker, id, request.id, reply)),
-          ),
-        ),
-      Same: ({ ask, reply }) => {
-        if (Option.isSome(reply) && reply.value.code === 403) return Effect.succeed(reply.value);
-        return Effect.map(checkAsker(asker, id, wanted), ({ decided, passed }): Requests.Response =>
-          Option.isNone(passed)
-            ? { code: 403, records: decided }
-            : Option.getOrElse(reply, () => ({
-                code: 409,
-                records: [],
-                refused: "request_unanswered",
-                ask,
-              })),
-        );
-      },
+      First: ({ read }) => runAt(read),
+      Same: ({ state }) =>
+        Requests.State.$match(state, {
+          Unsent: ({ read }) => runAt(read),
+          Refused: ({ reply }) => Effect.succeed<Requests.Response>(reply),
+          Single: ({ ask, reply }) =>
+            showChecked(Effect.succeed(Option.getOrElse(reply, () => Requests.unanswered(ask)))),
+          Spent: (spent) =>
+            showChecked(
+              Option.match(spent.reply, {
+                onNone: () => Requests.settled(spent, wanted._tag),
+                onSome: (reply) => Effect.succeed<Requests.Response>(reply),
+              }),
+            ),
+        }),
     });
   });

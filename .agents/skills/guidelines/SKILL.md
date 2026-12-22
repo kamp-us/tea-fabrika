@@ -118,7 +118,7 @@ top of that skill:
   existing program's input takes. Then ask Linear as the builder of the design: which program owns
   each part?
 - **The real tokens and chassis.** Each design takes its tokens from the design package
-  (`@kampus/fabrika-design`) and sits in the real chassis, with as few boxes as "No extra
+  (`@kalfa/design`) and sits in the real chassis, with as few boxes as "No extra
   containers" asks.
 - **Shots at five layouts.** Shoot each design as "Show it running" says, at the five layouts of
   "Shoot more than one layout", dark mode first, as the owner runs it. Set each shot beside the

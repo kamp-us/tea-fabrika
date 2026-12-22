@@ -75,7 +75,7 @@ const lineOf = (open: Open): string =>
   JSON.stringify({ record: { _tag: "opened", count: open.count, id: open.id } });
 
 /** The key the engine keeps a log under, in a text journal: the stream, then `log`. */
-const logKey = (stream: string): string => JSON.stringify([stream, "log"]);
+export const logKey = (stream: string): string => JSON.stringify([stream, "log"]);
 
 /** A whole read of a log: the engine's records, numbered 1, 2, ... as the engine wrote them; every open, in order; and the log's real head. */
 interface View {
@@ -140,7 +140,7 @@ export const viewOf = (stream: string, read: JournalRead): View => {
 };
 
 /** A refused read or append, thrown as the engine throws it, so the guard that runs `claim` treats it as it treats a store call's. */
-const refuse = (refusal: JournalConflict | JournalRefusal): never => {
+export const refuse = (refusal: JournalConflict | JournalRefusal): never => {
   if (refusal._tag === "journal_conflict") {
     throw Object.assign(new StoreConflictError(refusal.expected, refusal.head), { cause: refusal });
   }
@@ -189,6 +189,8 @@ export const claim = (
 interface Owned extends FencedJournal {
   /** Throws `TakenOver` when the newest open the last read found is not this one. */
   readonly check: () => void;
+  /** What a read after `after` would give of the log this life last saw, with no read of the journal. */
+  readonly held: (after: number) => JournalRead;
 }
 
 /**
@@ -208,6 +210,15 @@ export const owned = (
   const view = workingView(prefix);
   let hasRead = false;
 
+  const held = (after: number): JournalRead => ({
+    _tag: "read",
+    head: view.entries.length,
+    entries:
+      Number.isInteger(after) && after >= 0
+        ? view.entries.slice(after)
+        : view.entries.filter((entry) => entry.seq > after),
+  });
+
   const read: FencedJournal["read"] = async (target, after) => {
     if (target !== key) {
       return journal.read(target, after);
@@ -222,14 +233,7 @@ export const owned = (
     extend(stream, view, answer);
     hasRead = true;
 
-    return {
-      _tag: "read",
-      head: view.entries.length,
-      entries:
-        Number.isInteger(after) && after >= 0
-          ? view.entries.slice(after)
-          : view.entries.filter((entry) => entry.seq > after),
-    };
+    return held(after);
   };
 
   const check = () => {
@@ -289,5 +293,6 @@ export const owned = (
     appendFenced,
     close: () => journal.close(),
     check,
+    held,
   };
 };

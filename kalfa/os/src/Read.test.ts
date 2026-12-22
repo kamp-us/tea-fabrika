@@ -4,10 +4,19 @@ import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, Position, Revision, type Transaction, Unreachable } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 
 import { Tree } from "./index.ts";
 import { depth, draws, fixture, refused } from "./Tree.test-support.ts";
+
+const Signature = Schema.StructWithRest(
+  Schema.Struct({
+    signed: Schema.StructWithRest(Schema.Struct({ signature: Schema.String }), [
+      Schema.Record(Schema.String, Schema.Json),
+    ]),
+  }),
+  [Schema.Record(Schema.String, Schema.Json)],
+);
 
 const wrap = (ledger: Ledger["Service"], read: (tx: Transaction) => Transaction["read"]) =>
   Ledger.of({
@@ -173,6 +182,51 @@ it.effect.prop(
         [packs, bin],
       ] as const)
         yield* refused(again.resume({ ...first.read, room: second.read.room }), "ended");
+    }),
+  depth,
+);
+
+// T11. Plant: remember a signature by its key alone, or by its body alone, in `kalfa/identity`'s `internal/proven.ts`.
+it.effect.prop(
+  "T11 after any number of good reads, a changed, missing or reordered membership row is refused, and a removal is seen by the next read",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, guest, browser, revoke } = yield* fixture(draw);
+      const tree = yield* browser([guest]);
+      yield* tree.open("/public");
+      const old = yield* tree.open("/public");
+      const count = (yield* ledger.transaction((tx) => tx.head(Identity.STREAM))).revision;
+
+      const altered = (body: Schema.Json) => {
+        const signed = Schema.decodeUnknownSync(Signature)(body);
+        const { signature } = signed.signed;
+        const first = signature.startsWith("A") ? "B" : "A";
+        return { ...signed, signed: { ...signed.signed, signature: first + signature.slice(1) } };
+      };
+      for (let at = 1; at <= count; at++) {
+        for (const fault of ["altered", "missing", "reordered"]) {
+          const source = wrap(ledger, (tx) => (key, after) => {
+            const page = tx.read(key, after, { limit: 1 });
+            if (key !== Identity.STREAM || after !== at - 1) return page;
+            if (fault === "missing") return { ...page, entries: [] };
+            const other = tx.read(key, Revision.make(at === count ? 0 : at), { limit: 1 });
+            return {
+              ...page,
+              entries: page.entries.map((e) =>
+                fault === "altered"
+                  ? { ...e, body: altered(e.body) }
+                  : { ...e, ...other.entries.map(({ id, type, body }) => ({ id, type, body }))[0] },
+              ),
+            };
+          });
+          yield* refused((yield* browser([guest], source)).resume(old.read), "unavailable");
+        }
+      }
+      expect(yield* tree.resume(old.read)).toEqual(old);
+      yield* revoke;
+      yield* refused(tree.resume(old.read), "unauthenticated");
+      yield* refused(tree.check("public", "read"), "unauthenticated");
     }),
   depth,
 );

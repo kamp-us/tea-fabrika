@@ -47,7 +47,8 @@ _Avoid_: request id (the asker's own, below), correlation id, trace id
 
 **Request id**:
 The id an **asker** makes for one bot write before its first send, and sends again with every **retry**. Each asker has
-its own. It is kept in the open, so it holds nothing private, and its first run spends it, whatever the answer.
+its own. It is kept in the open, so it holds nothing private. It is spent once an ask takes its **send permit**: until then
+nothing was sent. A refusal by a permission check is final too.
 _Avoid_: idempotency key, send id, ask id
 
 **Request digest**:
@@ -62,12 +63,20 @@ a request's contents from its digest. Without a usable one the service sends no 
 _Avoid_: App key (GitHub's), signing key, salt
 
 **Retry**:
-The same request sent again under its **request id**. It gets the first answer and sends nothing.
+The same request sent again under its **request id**. While no ask holds its **send permit** it runs again, with every check
+done now; a kept refusal stays. After that it sends nothing and gets the kept answer, the **attempt**'s result, or
+`request_unanswered`.
 _Avoid_: resend, replay, attempt (one bot write as the ledger keeps it)
+
+**Send permit**:
+The one entry (`Permitted`) on a request's stream that lets one ask send that request's **bot writes**. An ask takes it after
+its grant and before its first **write start**, and it names the **target**. A request can be asked several times, and at most
+one ask ever holds its permit. It is never handed over.
+_Avoid_: lock, lease, claim, reservation (a flow's word here), token
 
 **Grant route**:
 `POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, a CI_CONFIG write, an issue comment, a change request write, or a host commit.
-A change request ask opens a draft from a branch in the same repository or closes a change request, then posts its note as a second **bot write**. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records; a **held** or otherwise refused write start answers 409 with why. Every ask for a **bot write** carries a **request id**: a **retry** gets the first answer, and a changed request under a used id answers 409.
+A change request ask opens a draft from a branch in the same repository or closes a change request, then posts its note as a second **bot write**. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records; a **held** or otherwise refused write start answers 409 with why. Every ask for a **bot write** carries a **request id**: it is sent at most once, by the one ask that holds its **send permit**, and a changed request under a used id answers 409.
 _Avoid_: token endpoint, login route
 
 **Variable write record**:
@@ -94,12 +103,16 @@ _Avoid_: try, retry, job
 The **record** (`WriteStarted`) kept before a **bot write** leaves, naming the asker, the ask, the operation, the **target**, and the request by its **request id** and **request digest**. Nothing is sent unless it is kept. The writer's build is the entry's own stamp.
 _Avoid_: intent, claim, reservation (a flow's word here), lock
 
+**Webhook receiver**:
+The part that takes GitHub's webhook deliveries over HTTP, checks each one's signature, and hands it to its repository's listener. It answers GitHub that a delivery was accepted only once it is saved, or when there is nothing in it to save, as in a repository's own ruleset, which no read shows.
+_Avoid_: listener (the program that reads the host), hook handler, endpoint, ingress
+
 **Target**:
 The GitHub object a **bot write** changes: a numbered pull request or issue, a branch pair for an open, or a branch. Its repository is named by its repository id (GitHub's own), which a rename keeps, and by its path, for reading.
 _Avoid_: object (Permissions' word), resource
 
 **Bot write gate**:
-The check the Ledger runs inside each append to a **target**'s stream. It keeps a **write start** only when its request was kept first, by the same asker and ask with the same **request digest**, and the ask's grant allows it: same asker, the grant's repository id is the target's, the grant opens what the operation needs, the same build kept the grant, and the start's time is before the grant expires. It refuses a **held** start. A result is kept only on its own write start. A refused start is never kept, so its write is never sent.
+The check the Ledger runs inside each append to a **target**'s stream. It keeps a **write start** only when its request was kept first, by the same asker with the same **request digest**, the ask holds its **send permit** for this target (a request kept before permits needs none: it names the one ask that may start), and the ask's grant allows it: same asker, the grant's repository id is the target's, the grant opens what the operation needs, the same build kept the grant, and the start's time is before the grant expires. It refuses a **held** start. A result is kept only on its own write start. A refused start is never kept, so its write is never sent.
 _Avoid_: guard, middleware, firewall, lock
 
 **Held**:

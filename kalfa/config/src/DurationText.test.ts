@@ -11,7 +11,7 @@
 // - It has an exact JSON Schema form, which reads each value as the schema does (D3).
 // - A start that refuses it says the rule in words, never the pattern (D4).
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 
 import {
