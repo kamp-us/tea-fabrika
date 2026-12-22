@@ -1,12 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, Position, type Transaction } from "@kalfa/ledger";
 import { type Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Result, Schema } from "effect";
 
 import { picture, reader, released, requests } from "./Follow.test-support.ts";
 import { direct } from "./RoomFlow.test-support.ts";
 import { review, send, setup } from "./ScriptOrder.test-support.ts";
-import { id } from "./Send.test-support.ts";
+import { id, read } from "./Send.test-support.ts";
+import { keyOf } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const answer = (
@@ -107,6 +109,59 @@ for (const [kind, moment] of [
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "J11 a job whose program's path named no folder when it was asked for is shown to nobody",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* direct(draw, "app", "gone");
+      const guest = yield* f.as(f.guest);
+      const { read: pin } = yield* (yield* f.browser([f.guest])).open(f.path);
+      const seen = Effect.fnUntraced(function* (key: string) {
+        const follow = answer(yield* Effect.result(guest.follow(requests(f.to, key).open)));
+        return { follow, jobs: (yield* guest.inspect({ read: pin })).jobs };
+      });
+      const nothing = { follow: "denied", jobs: [] };
+      expect(yield* seen("room")).toEqual(nothing);
+      yield* f.grant("vault", "reader");
+      expect(yield* seen("renamed")).toEqual(nothing);
+      yield* f.replace;
+      yield* f.grant("vault2", "reader");
+      expect(yield* seen("replaced")).toEqual(nothing);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J11 a job that no room started was asked for at its start, even when its start carries a room's line",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* direct(draw, "app", "before");
+      yield* f.grant("vault2", "reader");
+      const [real] = yield* read(f.ledger, "processes/" + f.to.name);
+      // A job started from a room job's work can carry that room's line. This one was accepted first of all.
+      const flow = { send: { issuer: f.root, local: "earlier" }, to: { ...f.to, id: f.root } };
+      const key = keyOf(Schema.decodeUnknownSync(ProcessLedger.Addressed.fields.send)(flow.send));
+      const line = { ...real!, stream: "os/sends", id: key, position: Position.make(1) };
+      const carry = (row: Entry) =>
+        row.id === real!.id ? { ...row, metadata: { ...row.metadata, initiator: { flow } } } : row;
+      const guest = yield* f.as(f.guest, undefined, (tx) => ({
+        ...tx,
+        get: (stream, id) =>
+          stream === "os/sends" && id === key
+            ? Option.some(line)
+            : Option.map(tx.get(stream, id), carry),
+        read: (stream, after, options) => {
+          const page = tx.read(stream, after, options);
+          return { ...page, entries: page.entries.map(carry) };
+        },
+      }));
+      expect(answer(yield* Effect.result(guest.follow(requests(f.to).open)))).toBe("opened");
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 it.effect.prop(
   "J11 a room's job whose start does not name its accepted line is unavailable",

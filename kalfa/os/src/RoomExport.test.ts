@@ -913,9 +913,10 @@ it.effect.prop(
       expect(rowsOf(without[0]!).map((row) => row.text)).toEqual(["first", "second", "third"]);
       const drop = (room: string) => f.grant(room, "reader", f.them, "Delete");
       yield* f.grant("vault", "reader");
-      expect(rowsOf((yield* reader.files(updated))[0]!)[1]).toMatchObject({ _tag: "gap" });
+      const full = (yield* reader.files(updated)).map(rowsOf);
+      expect(full[0]![1]).toMatchObject({ _tag: "gap" });
       const released: string[] = [];
-      // The folder now at the path never decides, so its changes stop no file.
+      // Only the folder the path named when the job was asked for decides.
       const allowed: string[] = [];
       for (const [i] of formats.entries()) {
         allowed.push("vault2 lost", "vault2 restored");
@@ -935,6 +936,7 @@ it.effect.prop(
             });
             const file = yield* one(reader, f.path, updated, ledger, i);
             if (Result.isSuccess(file)) released.push(room + (restored ? " restored" : " lost"));
+            if (room === "vault2") expect(rowsOf(file)).toEqual(full[i]);
             if (!restored) yield* f.grant(room, "reader");
           }
         for (const [from, to] of [
@@ -1034,6 +1036,8 @@ it.effect.prop(
             });
             const file = yield* one(reader, f.path, f.memory.rooms, ledger, i);
             if (Result.isSuccess(file)) kept.push([state, room, formats[i]].join(" "));
+            if (room === "vault2")
+              expect(rowsOf(file).map((row) => row.text)).toEqual(whole[0]![i]);
           }
         for (const room of ["vault", "vault2"]) yield* drop(room);
       }

@@ -289,8 +289,8 @@ export const builds = (
   };
 };
 
-/** When another folder takes the path of a job's program: before the job is asked for, once its line is accepted, or later. */
-type Moment = "before" | "between" | "after";
+/** When another folder takes the path of a job's program: before the job is asked for, once its line is accepted, or later. `gone` leaves the path empty before an app asks. */
+type Moment = "before" | "between" | "after" | "gone";
 
 /** A job whose program has a folder of its own. The app starts it, or a line in the room does. */
 export const direct = Effect.fnUntraced(function* (
@@ -317,6 +317,7 @@ export const direct = Effect.fnUntraced(function* (
     yield* f.change({ _tag: "added", parent: "vault2", entry });
   });
   if (moment === "before") yield* Effect.andThen(rename, replace);
+  if (moment === "gone") yield* rename;
   let to: typeof ProcessLedger.Addressed.Type.to;
   if (kind === "app") {
     const name = Process.Name.make("robot");
