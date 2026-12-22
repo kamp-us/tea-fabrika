@@ -1,8 +1,9 @@
 import { type RemoteLedger, Revision } from "@kalfa/ledger";
-import { Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
+import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "effect";
 
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import type { Any } from "../Program.ts";
+import { argumentsOf } from "./arguments.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
 import { remaining } from "./ledgerLocalRestart.ts";
@@ -10,36 +11,10 @@ import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
 import { Writer } from "./self.ts";
-import { withoutStep } from "./step.ts";
 import { PROCESSES } from "./streams.ts";
 import { waitsOf } from "./supervise.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
-
-const argumentsOf = Effect.fnUntraced(function* (start: Starting, program: object) {
-  const { parts } = runnableOf(program);
-  const hasArgs = Object.hasOwn(start, "args");
-  if (hasArgs !== (parts.args !== undefined)) return yield* invalid("missing or unexpected args");
-  const args =
-    parts.args === undefined
-      ? undefined
-      : yield* Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args), {
-          onExcessProperty: "error",
-        })(start.args).pipe(Effect.updateContext(withoutStep), Effect.orDie);
-  // A permissive decoder can turn malformed text into a different value (for example NaN).
-  // Require the wire form this exact program would have recorded.
-  if (parts.args !== undefined) {
-    const wire = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(parts.args))(args).pipe(
-      Effect.updateContext(withoutStep),
-      Effect.orDie,
-    );
-    if (!Equal.equals(wire, start.args)) return yield* invalid("invalid argument encoding");
-  }
-  if (parts.checkArgs)
-    yield* Effect.fromResult(parts.checkArgs(args, hasArgs ? 1 : 0)).pipe(Effect.orDie);
-  if (parts.prepare) yield* parts.prepare({ args, hasArgs }).pipe(Effect.orDie);
-  return args;
-});
 
 const requestOf = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
@@ -97,7 +72,7 @@ export const recoverable = Effect.fnUntraced(function* (
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
   for (const history of histories) {
-    const { holder: start, life, answers, first, exhausted } = history;
+    const { holder: start, life, answers, first, exhausted, selections } = history;
     if (start === undefined) {
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
@@ -147,7 +122,10 @@ export const recoverable = Effect.fnUntraced(function* (
       installed.get(program) !== start.version
     )
       return yield* invalid("missing program or version");
-    const args = yield* argumentsOf(start, program);
+    const args = yield* argumentsOf(start, program).pipe(
+      Effect.provideContext(installation?.providers?.get(program) ?? Context.empty()),
+    );
+    const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
     const local = start.role === "root" && start.version && waitsOf(runnableOf(program).policy);
     if (start.waits && !local) return yield* invalid("missing local restart policy");
     const allowance = local
@@ -164,6 +142,7 @@ export const recoverable = Effect.fnUntraced(function* (
       ...(life.fate._tag === "live" && { live: life.fate.pid }),
       ...((life.fate._tag === "down" || life.fate._tag === "owed") && { owed: life.fate.last }),
       held,
+      selected,
       ...(allowance ? { remaining: allowance } : {}),
     });
   }

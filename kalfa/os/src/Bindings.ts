@@ -36,13 +36,19 @@ export const Borrowed = Schema.TaggedUnion({
   process: {
     role: Schema.NonEmptyString,
     to: To,
+    /**
+     * The last change of version the process had made when it was chosen, which says what version the choice saw. None: the
+     * version it was started with, as in every launch saved before a process could change version.
+     */
+    change: Schema.optionalKey(Schema.NonEmptyString),
     /** The entry was saved without a role: its name is the role, and it is saved again without one. */
     unnamed: Schema.optionalKey(Schema.Literal(true)),
   },
   sibling: { role: Schema.NonEmptyString, name: Process.Name, version: ProgramVersion },
 });
 export type Borrowed = typeof Borrowed.Type;
-type Lone = typeof Borrowed.cases.process.Type;
+const Lone = Borrowed.cases.process;
+type Lone = typeof Lone.Type;
 /** What a caller may hand a script's plan: an entry, or a process alone, whose name is its role when it says none. */
 export type Lent = Borrowed | (To & { readonly role?: string });
 export const lentAs = (lent: Lent): Borrowed => {
@@ -57,23 +63,51 @@ export const lentAs = (lent: Lent): Borrowed => {
  */
 export const BorrowedList = Schema.Array(
   Schema.Union([
-    Schema.Struct({ ...To.fields, role: Schema.optionalKey(Schema.NonEmptyString) }).pipe(
+    Schema.Struct({
+      ...To.fields,
+      role: Schema.optionalKey(Schema.NonEmptyString),
+      change: Lone.fields.change,
+    }).pipe(
       Schema.decodeTo(
-        Schema.toType(Borrowed.cases.process),
+        Schema.toType(Lone),
         SchemaTransformation.transform({
-          decode: ({ role, ...to }): Lone =>
-            role === undefined
-              ? { _tag: "process", role: to.name, to, unnamed: true }
-              : { _tag: "process", role, to },
+          decode: ({ role, change, ...to }): Lone => ({
+            _tag: "process",
+            to,
+            ...(role === undefined ? { role: to.name, unnamed: true } : { role }),
+            ...(change !== undefined && { change }),
+          }),
           // A slice may give the entry another role, which must then be saved.
-          encode: ({ role, to, unnamed }: Lone): To & { role?: string } =>
-            unnamed && role === to.name ? to : { ...to, role },
+          encode: ({ role, to, change, unnamed }: Lone) => ({
+            ...to,
+            ...(!(unnamed && role === to.name) && { role }),
+            ...(change !== undefined && { change }),
+          }),
         }),
       ),
     ),
     Borrowed.cases.sibling,
   ]),
 );
+
+type Registered = Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>;
+const changesOf = ({ selections }: Registered, id: Id) =>
+  Array.from(selections.values(), ({ fact }) => fact).filter((fact) => fact.id === id);
+/** The program and version a launch's choice of a process saw, and whether the process has changed version since. */
+const launched = (read: Registered, { to, change }: Lone) => {
+  const changes = changesOf(read, to.id);
+  const saved = changes.find((fact) => fact.change === change);
+  if (!read.original || (change !== undefined && !saved)) return;
+  const { program, version } = saved ?? read.original;
+  return { program, version, moved: changes.at(-1)?.change !== change };
+};
+
+/** A process as the provider of a role, with the version it runs now. Call it in the transaction that saves the choice. */
+export const lend = (tx: Reads, role: string, to: To): Lone => {
+  const read = ProcessLedger.registration(tx, to.name, to.id);
+  const change = Result.isSuccess(read) ? changesOf(read.success, to.id).at(-1)?.change : undefined;
+  return { _tag: "process", role, to, ...(change !== undefined && { change }) };
+};
 
 /** Why a role's provider is refused: none was given, its id never held its name, or it was started as another program. */
 export type RefusedCause = "missing" | "unknown" | "program";
@@ -92,7 +126,8 @@ export type Declarations = (program: string, version: string) => Program.Declara
  * when it serves the use. A script's own `use @role` asks only that the saved process was started as the program chosen for
  * the role: the operations its steps need are uses of their own, and they decide whether a replacement serves. A sibling is
  * only the owner's own step with the selected version, never a project name. `owner` is the script that made the entry, as
- * `ownerOf` reads it, not the script that passed it on.
+ * `ownerOf` reads it, not the script that passed it on. A saved process that changed version after it was
+ * chosen is waited for until it runs that version again, also when the project now names the new one.
  */
 export function resolve(
   tx: Reads,
@@ -110,13 +145,15 @@ export function resolve(
     entry._tag === "process" ? entry.to.id : undefined,
   );
   if (Result.isFailure(read)) return { _tag: "refused", role, cause: "unknown" };
-  const { holder, life, original } = read.success;
+  const { holder, life } = read.success;
+  const choice = entry._tag === "process" ? launched(read.success, entry) : undefined;
   // A saved id that never held the name was never a choice to wait for.
-  if (entry._tag === "process" && original === undefined)
-    return { _tag: "refused", role, cause: "unknown" };
-  if (original && !("need" in use)) {
-    const { program: registration, version = "" } = original;
-    if (Result.isFailure(serves(use, { registration, version })))
+  if (entry._tag === "process" && !choice) return { _tag: "refused", role, cause: "unknown" };
+  if (choice && !("need" in use)) {
+    const { program: registration, version = "", moved } = choice;
+    const served = serves(use, { registration, version });
+    // After a switch the project names the new version, which does not undo the launch's choice of the old one.
+    if (Result.isFailure(served) && !(moved && served.failure === "version"))
       return { _tag: "refused", role, cause: "program" };
   }
   if (!holder || life.closing || life.stopping || life.fate._tag !== "live")
@@ -134,7 +171,10 @@ export function resolve(
   if (holder.room !== entry.to.room || holder.place !== entry.to.computer)
     return { _tag: "waiting", role };
   const current = holder.id === entry.to.id ? entry.to : to;
-  if (!("need" in use)) return { _tag: "ready", to: current };
+  if (!("need" in use))
+    return current === entry.to && holder.version !== choice?.version
+      ? { _tag: "waiting", role }
+      : { _tag: "ready", to: current };
   const { version, program: registration } = holder;
   // Only a program started without a version stands on its start's own check: it has none to look up.
   if (version === undefined)
@@ -154,10 +194,14 @@ export function resolve(
 export function chosen(tx: Reads, entry: Borrowed | undefined, use: Traced): Traced {
   if ("need" in use || entry?._tag !== "process") return use;
   const read = ProcessLedger.registration(tx, entry.to.name, entry.to.id);
-  const original = Result.isSuccess(read) ? read.success.original : undefined;
-  if (!original?.version) return use;
-  const { program, version } = original;
-  return { ...use, requirement: actorOf(use.requirement.role, { registration: program, version }) };
+  const choice = Result.isSuccess(read) ? launched(read.success, entry) : undefined;
+  if (!choice) return use;
+  // A process started without a version has none to compare: the caller's choice of it is enough.
+  const { program: registration, version } = choice;
+  return {
+    ...use,
+    requirement: actorOf(use.requirement.role, version ? { registration, version } : undefined),
+  };
 }
 
 /** A nested script's view of its enclosing script: its uses, its steps' names and versions. */

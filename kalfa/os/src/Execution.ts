@@ -487,8 +487,12 @@ export function guardFor(
       // One defect must not end the work for every other job. Report it, then the next read tries again.
       const retry = (defect: unknown) =>
         Effect.andThen(ErrorReporter.report(Cause.die(defect)), Effect.sleep(recheck));
+      const chosen = (tx: Transaction, job: Job) => {
+        const { original, effective } = registration(tx, job);
+        return effective(original!);
+      };
       const item = (tx: Transaction, { choice }: ReturnType<typeof pending>[number]) => ({
-        start: registration(tx, choice.target).original!,
+        start: chosen(tx, choice.target),
         operation: keyOf({ issuer: choice.claim.issuer, local: choice.claim.request.local }),
         action: choice.claim.request.action,
       });

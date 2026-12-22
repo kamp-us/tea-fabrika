@@ -57,6 +57,7 @@ import {
   type SendError,
 } from "./internal/schemas.ts";
 import { EndOwner, Recipient, selfIn, UseKey, Writer } from "./internal/self.ts";
+import type { Change } from "./internal/serviceChange.ts";
 import { timerBufferIn } from "./internal/step.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
@@ -82,6 +83,13 @@ export const streamOf = processesOf;
  * @category models
  */
 export const Started = facts.Started;
+
+/**
+ * A live service selected a new program version between messages.
+ *
+ * @category models
+ */
+export const Selected = facts.Selected;
 
 /**
  * Schema for an `exited` fact: a life ended, and how; `down` when it died of a defect and its policy has not answered yet.
@@ -362,6 +370,7 @@ export const recoverOn = <const P extends readonly Any[]>(
   options: Recovery<P>,
 ): Effect.Effect<
   Process["Service"] & {
+    readonly change: (request: Change) => Effect.Effect<boolean>;
     readonly start: <A extends P[number]>(
       child: ChildSpec<A>,
       call: CallOptions,
@@ -472,7 +481,7 @@ export const recoverOn = <const P extends readonly Any[]>(
           id: JSON.stringify([runnableOf(child.program).parts.name, child.version, call.id]),
         })
         .pipe(Effect.provideContext(runtime));
-    return { ...service, start };
+    return { ...service, start, change: registry.change };
   });
 
 export { registration };

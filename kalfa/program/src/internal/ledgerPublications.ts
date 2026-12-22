@@ -264,8 +264,9 @@ function capture(copy: Copy, name: Name, id: Id) {
   const entries = copy(stream);
   const history = factsIn(entries, name, stream, id);
   if (Result.isFailure(history)) return;
-  const start = history.success.original;
-  if (!start) return;
+  const original = history.success.original;
+  if (!original) return;
+  const start = history.success.effective(original);
   const ready = entries.find((e) =>
     Option.exists(
       facts.decode(e.body),
