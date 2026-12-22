@@ -812,3 +812,46 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "F15 losing an offer keeps unrelated edits and blocks a partially edited answer",
+  { name: identifier, action: from("stop", "kill"), gap },
+  ({ name, action, gap }) =>
+    Effect.gen(function* () {
+      for (const same of [false, true]) {
+        const target = action + " @" + name;
+        const offer = { id: "offer", line: target + " --yes", details: ["ends"] } as const;
+        let current = true;
+        const sent: string[] = [];
+        const s = yield* open(
+          (source, _id, question) =>
+            Effect.sync(() => {
+              expect(question).toBeUndefined();
+              sent.push(source);
+              return { _tag: "local" } as const;
+            }),
+          { size: large },
+          undefined,
+          Effect.sync(() => (current ? [offer] : [])),
+        );
+        yield* s.send(key("tab"));
+        yield* s.until("> " + offer.line);
+        for (const _ of same ? "s" : " --yes") {
+          yield* s.send(key("backspace"));
+          yield* s.next;
+        }
+        const other = "2" + gap + "--yes";
+        if (!same) {
+          yield* s.send(type(other));
+          yield* s.next;
+        }
+        current = false;
+        if (same) yield* s.send(type("s"));
+        yield* s.send(enter);
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        expect(sent).toEqual(same ? [] : [target + other]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
