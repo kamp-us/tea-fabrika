@@ -40,6 +40,7 @@ interface InboxEntry {
   readonly body: Schema.Json;
 }
 interface Check {
+  readonly waits: readonly number[];
   readonly current: () => boolean;
   readonly pid: Pid;
   readonly open: { readonly count: number; readonly id: string };
@@ -151,6 +152,7 @@ const fits = Effect.fnUntraced(function* (
 export const turn = Effect.fnUntraced(function* (
   change: Change,
   start: Starting,
+  waits: readonly number[],
   spentRetry: boolean,
   build: Schema.Json,
   providers: Context.Context<never>,
@@ -178,7 +180,7 @@ export const turn = Effect.fnUntraced(function* (
     return replacement !== undefined;
   });
   const answer = yield* change
-    .decide({ pid, current, open: logOf(opened).open, fits: check })
+    .decide({ pid, waits, current, open: logOf(opened).open.mine, fits: check })
     .pipe(Effect.provideService(Writer, undefined));
   if (answer === "refused") return;
   if (answer === "park" || !replacement)

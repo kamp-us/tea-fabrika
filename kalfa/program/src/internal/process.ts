@@ -20,7 +20,8 @@ import { DeliveryId, type Metadata, Step } from "../Step.ts";
 import { prepare, definitionsOf, failureOf, replyOf } from "./deferred.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
-import { lifeOn, storeFor } from "./journal.ts";
+import { Guard } from "./guard.ts";
+import { lifeOn, storeFor, timerOrigin } from "./journal.ts";
 import {
   type Part,
   type Model,
@@ -92,6 +93,7 @@ export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRand
 
 /** What one life is told: the process it is, what to do once it is ready for its first message, and the span its run span links to. */
 interface LifeOf {
+  readonly checkOwner?: boolean;
   readonly replace?: (next: Replacement) => void;
   readonly spentRetry?: () => boolean;
   readonly self: Self;
@@ -101,6 +103,7 @@ interface LifeOf {
     readonly id: DeliveryId;
     readonly tag: (cause: Cause.Cause<unknown>) => string;
   };
+  readonly refusal?: (cause: Cause.Cause<unknown>) => string;
   readonly died?: (delivery: DeliveryId, cause: Cause.Cause<unknown>) => void;
   readonly resume?: ((revision: number) => void) | undefined;
   readonly link: Tracer.AnySpan | undefined;
@@ -212,6 +215,7 @@ export interface Life {
   /** One message of the input, plain, a delivery or an encoded delivery, as one step, and what its end shows. */
   readonly handle: (value: unknown) => Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   /** Pull after recovery or an input. Each pull settles one local answer or due timer before starting another. */
+  readonly waiting: () => boolean;
   readonly pending: Stream.Stream<ReadonlyArray<Labelled>, unknown, unknown>;
   /** The final delivery id from the committed answer, even after a replay. */
   readonly finished: () => DeliveryId | undefined;
@@ -244,13 +248,14 @@ export const bootLife = (
 ): Effect.Effect<Life, unknown, unknown> =>
   Effect.gen(function* () {
     yield* parts.prepare?.(options) ?? Effect.void;
+    const guard = yield* Guard;
     const names = new Names(
       parts.name,
       parts.declaration,
       parts.committed !== undefined,
       parts.states,
     );
-    const life = lifeOn(opened);
+    const life = lifeOn(opened, lived.checkOwner);
     const extras = given(options.args, options.hasArgs);
     const definitions = definitionsOf(parts);
     const messages = messagesOf(parts);
@@ -343,6 +348,7 @@ export const bootLife = (
         readonly message: Schema.Json;
         readonly id: DeliveryId;
         readonly metadata: Metadata;
+        readonly source?: Metadata;
         readonly states: Readonly<Record<string, Schema.Json>>;
         readonly link?: Link;
         readonly request?: Link;
@@ -371,7 +377,13 @@ export const bootLife = (
             names,
             body,
             extras,
-            { message: cmd.message, states: cmd.states, delivery, uses, self: lived.self },
+            {
+              message: cmd.message,
+              states: cmd.states,
+              delivery,
+              uses,
+              self: cmd.source ? { ...lived.self, source: cmd.source } : lived.self,
+            },
             messages.read,
             { span: "program.step", recovered: again, link: cmd.link, request: cmd.request },
           ),
@@ -386,11 +398,10 @@ export const bootLife = (
           if (isTyped(exit.cause)) {
             ended ??= { _tag: "refused", delivery, cause: exit.cause };
 
+            const tag = replay?.tag ?? lived.refusal;
             return ErrorReporter.report(exit.cause).pipe(
               Effect.provideService(Step, delivery),
-              Effect.andThen(
-                Effect.fail(replay ? { ...dropped, refusal: replay.tag(exit.cause) } : dropped),
-              ),
+              Effect.andThen(Effect.fail(tag ? { ...dropped, refusal: tag(exit.cause) } : dropped)),
             );
           }
 
@@ -556,9 +567,32 @@ export const bootLife = (
         arrival(parts.name, value.json, value.id, value.metadata, value.link, value.inbox),
       );
 
+    // Settle already owed answers without advancing past the held row. When the
+    // reader later reaches each answer in order, the token is gone and it is ignored.
+    const check = Effect.fnUntraced(function* (message: Parameters<Guard["input"]>[0]) {
+      const shown: Labelled[] = [];
+      if (!guard) return { allowed: true, shown };
+      const matches = (value: Schema.Json) => {
+        const token = replyOf(definitions, value)?.payload.token;
+        return !!token && waiting.get(token.id)?.cmd.request.tool === token.tool;
+      };
+      for (;;) {
+        const result = yield* guard.input(
+          message,
+          waiting.size ? { after: cursorOf(live.getState()), matches } : undefined,
+        );
+        if (typeof result === "boolean") return { allowed: result, shown };
+        const reply = yield* arrival(parts.name, result.message, result.id, result.metadata);
+        shown.push(...(yield* admit(reply)));
+        if (live.getState().finished !== undefined) return { allowed: false, shown };
+      }
+    });
+
     /** Admission settles exactly the command this life saw. The message supplies neither the
      * internal delivery number nor the span of the step that requested the work. */
-    const admit = Effect.fnUntraced(function* (message: Input) {
+    const admit = Effect.fnUntraced(function* (
+      message: Input,
+    ): Effect.fn.Return<ReadonlyArray<Labelled>, unknown, unknown> {
       const reply = replyOf(definitions, message.message);
       const matching = reply === undefined ? undefined : waiting.get(reply.payload.token.id);
       if (reply !== undefined) {
@@ -574,6 +608,15 @@ export const bootLife = (
           reply.payload,
         ).pipe(Effect.orDie);
       }
+      const prior =
+        !matching && guard && message.inbox !== undefined ? yield* check(message) : undefined;
+      if (prior && !prior.allowed && message.inbox !== undefined) {
+        if (live.getState().finished !== undefined) return prior.shown;
+        yield* live
+          .dispatch(Ignored.make({ inbox: message.inbox }))
+          .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
+        return prior.shown;
+      }
       handed.set(message.id, message.metadata);
       const sent =
         matching === undefined
@@ -587,7 +630,8 @@ export const bootLife = (
         Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
       );
       if (matching !== undefined) waiting.delete(matching.cmd.request.token.id);
-      return yield* settle();
+      const result = yield* settle();
+      return prior ? [...prior.shown, ...result] : result;
     });
 
     const handle = (value: unknown) =>
@@ -609,17 +653,33 @@ export const bootLife = (
           Effect.orDie,
         );
 
+        const id = DeliveryId.make("timer:" + timer.ref);
+        const source =
+          guard && !timer.metadata ? yield* guard.timer(timerOrigin(opened, timer.ref)) : undefined;
+        const { allowed, shown } = yield* check({
+          id,
+          message: json,
+          metadata: timer.metadata ?? source ?? {},
+        });
+        if (
+          live.getState().finished !== undefined ||
+          !live.getState().timers?.some((t) => t.ref === timer.ref)
+        )
+          return shown;
+        const skip = !allowed;
         yield* live
           .dispatch(
             Fired.make({
               ref: timer.ref,
               message: json,
-              id: DeliveryId.make(`timer:${timer.ref}`),
+              id,
+              ...(source ? { source } : {}),
+              ...(skip ? { skip: true as const } : {}),
             }),
           )
           .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
 
-        return yield* settle();
+        return skip ? shown : [...shown, ...(yield* settle())];
       });
 
     // A retry may send outside work. Resolve every surviving command against this program
@@ -665,6 +725,8 @@ export const bootLife = (
           }
           const retry = retries.shift();
           if (retry !== undefined) {
+            if (guard && !(yield* guard.handoff(retry.cmd.request, retry.cmd.request.source)))
+              continue;
             const failure = yield* retry.run;
             if (failure !== undefined) local.push({ cmd: retry.cmd, failure });
             continue;
@@ -695,6 +757,7 @@ export const bootLife = (
         return settle();
       }),
       handle,
+      waiting: () => waiting.size > 0,
       pending,
       finished,
       earliest: () =>

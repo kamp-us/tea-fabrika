@@ -57,13 +57,16 @@ type Example = ReturnType<typeof example>;
 const signed = (draw: Example, input: unknown): World.RequestInput => ({
   method: "POST",
   authorization: `Bearer ${draw.asker.token}`,
-  body: JSON.stringify(input),
+  body: JSON.stringify(Law.identified(input)),
 });
 
 const expectDecisions = (run: World.Run, draw: Example, allowed: ReadonlyArray<Action>) => {
-  expect(run.entries.map(({ stream, type }) => [stream, type])).toEqual(
-    actions.map(() => [STREAM, "Decided"]),
-  );
+  const request = expect.stringContaining("fabrikalfa/requests/");
+  expect(run.entries.map(({ stream, type }) => [stream, type])).toEqual([
+    [request, "Requested"],
+    ...actions.map(() => [STREAM, "Decided"]),
+    [request, "Answered"],
+  ]);
   expect(run.records).toMatchObject(
     actions.map((permission) => ({
       _tag: "Decided",
@@ -76,7 +79,9 @@ const expectDecisions = (run: World.Run, draw: Example, allowed: ReadonlyArray<A
       result: allowed.includes(permission) ? "allowed" : "refused",
     })),
   );
-  expect(JSON.parse(run.body)).toEqual({ records: run.entries.map(({ body }) => body) });
+  expect(JSON.parse(run.body)).toEqual({
+    records: run.entries.filter(({ stream }) => stream === STREAM).map(({ body }) => body),
+  });
   expect(run.seen).toEqual([]);
 };
 

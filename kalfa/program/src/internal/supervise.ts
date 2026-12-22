@@ -8,6 +8,7 @@ import {
   Option,
   Pull,
   Schedule,
+  Schema,
   Scope,
   Stream,
   type Tracer,
@@ -16,6 +17,7 @@ import {
 import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor, TakenOver } from "../Supervisor.ts";
 import { isTakenOver } from "./exit.ts";
+import { Policy as SavedPolicy, type LocalDecision } from "./facts.ts";
 import { feedOf } from "./feed.ts";
 import type { Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife, type Start } from "./process.ts";
@@ -35,6 +37,22 @@ export const bounded = (waits: readonly number[]): Schedule.Schedule<number> =>
   Schedule.recurs(waits.length).pipe(
     Schedule.addDelay<number, unknown>(({ attempt }) => Effect.succeed(waits[attempt - 1] ?? 0)),
   );
+
+const finite = Symbol();
+export type Restart = Schedule.Schedule<number> & { readonly [finite]: true };
+const policies = new WeakMap<object, readonly number[]>();
+const decodeWaits = Schema.decodeUnknownSync(SavedPolicy.fields.waits);
+
+/** One delay in milliseconds per automatic restart of a local service. */
+export const restartAfter = (waits: readonly number[]): Restart => {
+  const saved = Object.freeze([...decodeWaits(waits)]);
+  const schedule = Object.assign(bounded(saved), { [finite]: true as const });
+  policies.set(schedule, saved);
+  return schedule;
+};
+export const isRestart = (value: unknown): value is Restart =>
+  typeof value === "object" && value !== null && policies.has(value);
+export const waitsOf = (policy: Policy | undefined) => policy && policies.get(policy);
 
 /**
  * What each life of a process did: how many bodies, init or step, began in it, and the span of the last one. Bodies run one at a time, and one
@@ -95,23 +113,55 @@ export const runSupervised = (
     Effect.gen(function* () {
       yield* parts.prepare?.(options) ?? Effect.void;
       const supervisor = yield* Supervisor;
+      const local = hooks.local;
+      let pending = local?.remaining?.pending?.decision;
       const scope = yield* Effect.scope;
       let writer = yield* Writer;
       let providers = Context.empty();
       let opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      if (pending && local) yield* local.resume(pending);
       const feed = yield* feedOf(input);
       hooks.feed?.(feed);
       let watch = new Watch(parts);
       let restore = initialRestore;
       let policy = initialPolicy;
-      let step = yield* Schedule.toStep(policy);
-      let restarts = 0;
+      let restarts = local?.remaining?.used ?? 0;
+      let unknown = local?.remaining?.unknown ?? false;
+      let step = yield* Schedule.toStep(
+        local ? bounded(unknown ? [] : local.waits.slice(restarts)) : policy,
+      );
+      let legacy = local?.start.waits === undefined;
+
+      const commit = Effect.fnUntraced(function* (
+        pid: Pid,
+        reason: Defect,
+        at: number,
+        wait?: number,
+      ) {
+        if (!local?.established()) return;
+        const fields = {
+          id: local.start.id,
+          version: local.version,
+          restarts,
+          at,
+          ...(legacy && !unknown ? { waits: local.waits } : {}),
+        };
+        const decision: LocalDecision =
+          wait === undefined
+            ? { ...fields, _tag: "stop" }
+            : { ...fields, _tag: "restart", next: yield* mintPid, due: at + wait };
+        yield* local.save(pid, reason, decision);
+        legacy = false;
+        if (decision._tag === "restart") pending = decision;
+      });
 
       let first = true;
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const pid = yield* Effect.tap(mintPid, hooks.begin);
+            const pid = pending?.next ?? (yield* mintPid);
+            pending = undefined;
+            yield* hooks.begin(pid);
             watch.begin();
             let current =
               first || restore === undefined ? options : { ...options, args: yield* restore };
@@ -126,11 +176,10 @@ export const runSupervised = (
                 self: { name: hooks.name, pid },
                 ready,
                 resume: hooks.resume,
+                checkOwner: local !== undefined,
                 link: hooks.link,
-                // A schedule object does not contain its running step. A cold
-                // driver cannot recover that step, even for the same schedule.
-                spentRetry: () =>
-                  (restarts > 0 || hooks.spentRetry === true) && watch.started === 0,
+                // A version change cannot refill the allowance of an unsettled retry.
+                spentRetry: () => (restarts > 0 || unknown) && watch.started === 0,
                 replace: (next) => {
                   replacement = next;
                 },
@@ -150,10 +199,11 @@ export const runSupervised = (
                     writer = next.build;
                     providers = next.providers;
                     restore = next.restore;
-                    if (next.policy !== policy) {
-                      policy = next.policy;
-                      step = yield* Schedule.toStep(policy);
-                    }
+                    restarts = 0;
+                    unknown = false;
+                    legacy = false;
+                    policy = next.policy;
+                    step = yield* Schedule.toStep(policy);
                     current = { args: next.args, hasArgs: next.parts.args !== undefined };
                     watch = Object.assign(new Watch(next.parts), {
                       started: watch.started,
@@ -206,7 +256,8 @@ export const runSupervised = (
       const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid, reason: Defect) =>
         Effect.gen(function* () {
           if (watch.started >= 2) {
-            step = yield* Schedule.toStep(policy);
+            step = yield* Schedule.toStep(local ? bounded(local.waits) : policy);
+            unknown = false;
             restarts = 0;
           }
 
@@ -243,14 +294,26 @@ export const runSupervised = (
                     Effect.as(life()),
                   );
 
-                return hooks
-                  .decided(pid, true)
-                  .pipe(Effect.andThen(Effect.sleep(wait)), Effect.andThen(record));
+                return commit(
+                  pid,
+                  reason,
+                  DateTime.toEpochMillis(at),
+                  Duration.toMillis(wait),
+                ).pipe(
+                  Effect.andThen(hooks.decided(pid, true)),
+                  Effect.andThen(
+                    Effect.suspend(() =>
+                      pending && local ? local.resume(pending) : Effect.sleep(wait),
+                    ),
+                  ),
+                  Effect.andThen(record),
+                );
               },
               onFailure: (failed) =>
                 Effect.andThen(hooks.decided(pid, false), Effect.failCause(failed)),
               onDone: () =>
-                hooks.decided(pid, false).pipe(
+                commit(pid, reason, DateTime.toEpochMillis(at)).pipe(
+                  Effect.andThen(hooks.decided(pid, false)),
                   Effect.andThen(
                     supervisor.record(
                       Stop.make({

@@ -15,7 +15,7 @@ import { Redacted, Schema } from "effect";
 import { KeyId, Site } from "./Ids.ts";
 
 /**
- * The thirty-six reasons a change is refused: the project's thirty-five, and `NotAdmitted`, an admission of a log on the Ledger said no.
+ * The thirty-seven reasons a change is refused: the project's thirty-six, and `NotAdmitted`, an admission of a log on the Ledger said no.
  *
  * @category models
  */
@@ -55,10 +55,17 @@ export const Reason = Schema.Literals([
   "KeysChanged",
   "NoSender",
   "OtherSender",
+  "PasskeyRequired",
   "NotAdmitted",
 ]);
 
 export type Reason = typeof Reason.Type;
+
+/** A failed passkey proof. The refusal carries no assertion, reason or credential. */
+export class PresenceRefused extends Schema.TaggedError<
+  PresenceRefused,
+  { readonly brand: unique symbol }
+>()("PresenceRefused", {}) {}
 
 /**
  * A change the project does not take, and why.
@@ -156,6 +163,21 @@ export class AccountsUnavailable extends Schema.TaggedError<
   site: Site,
   reason: Schema.Literals(["unreachable", "rateLimited"]),
 }) {}
+
+/**
+ * The site said no to our app itself, not to the person: no retry helps until whoever runs the app fixes it. `switchedOff`: device flow is off in the app's
+ * settings on the site. `unknownApp`: the site does not know the client id we run with. `unexpected`: the site answered in a way this kalfa does not read.
+ * It holds the site and the reason, and no code, address, token or client id.
+ *
+ * @category refusals
+ */
+export class AppRefused extends Schema.TaggedError<AppRefused, { readonly brand: unique symbol }>()(
+  "AppRefused",
+  {
+    site: Site,
+    reason: Schema.Literals(["switchedOff", "unknownApp", "unexpected"]),
+  },
+) {}
 
 /**
  * The device could not sign: it holds no key of kind `human` under its name (`missing`), or its key store did not sign (`failed`). It holds no key, no bytes

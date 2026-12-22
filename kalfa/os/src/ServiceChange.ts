@@ -73,6 +73,7 @@ export const changeService = (
         holder?.id !== id ||
         holder.version !== from ||
         life.fate._tag !== "live" ||
+        life.stopping ||
         !first ||
         (check && (!check.current() || life.fate.pid !== check.pid))
       )
@@ -123,6 +124,7 @@ export const changeService = (
           change: request,
           from,
           version: to,
+          waits: check.waits,
           journalRevision,
           inboxRevision,
         });

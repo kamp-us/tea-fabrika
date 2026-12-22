@@ -7,6 +7,7 @@ import { Effect, Equal, Option, Predicate, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { contentTable, fileTable } from "./PostContent.ts";
 
 export const Computer = Schema.TaggedUnion({
   project: { project: ProjectId, place: Process.Place },
@@ -41,16 +42,33 @@ export const acquire = Effect.fnUntraced(function* (file: string) {
     catch: storage,
   });
   if (!locked) return yield* new OpenFailed({ reason: "storage" });
-  const other = yield* Effect.try({
-    try: () =>
-      db
+  const valid = yield* Effect.try({
+    try: () => {
+      const tables = db
         .prepare(
-          "SELECT 1 FROM sqlite_schema WHERE type='table' AND name <> 'ledger_entries' LIMIT 1",
+          "SELECT name,sql FROM sqlite_schema WHERE type='table' AND name <> 'ledger_entries'",
         )
-        .get(),
-    catch: storage,
+        .all();
+      if (!tables.length) return true;
+      const kind =
+        tables[0]?.sql === contentTable
+          ? "project"
+          : tables[0]?.sql === fileTable
+            ? "personal"
+            : undefined;
+      return (
+        tables.length === 1 &&
+        !!kind &&
+        !!db
+          .prepare(
+            "SELECT 1 FROM ledger_entries WHERE stream='computer' AND id='owner' AND position=1 AND json_extract(body,'$.computer._tag')=?",
+          )
+          .get(kind)
+      );
+    },
+    catch: failed("history"),
   });
-  if (other) return yield* new OpenFailed({ reason: "history" });
+  if (!valid) return yield* new OpenFailed({ reason: "history" });
   return db;
 });
 

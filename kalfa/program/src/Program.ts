@@ -63,6 +63,7 @@ import {
 import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import { type Policy, runSupervised } from "./internal/supervise.ts";
+import { beforeRetry } from "./internal/tool.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
 import type { Delivery, Step } from "./Step.ts";
@@ -101,11 +102,18 @@ export const retryWhile = <A, B extends A>(
   request: () => Effect.Effect<A>,
   pending: (answer: A) => answer is B,
 ): Effect.Effect<Exclude<A, B>> =>
-  Effect.suspend(request).pipe(
-    Effect.filterOrFail((answer): answer is Exclude<A, B> => !pending(answer)),
-    Effect.retry(retryDelay),
-    Effect.orDie,
-  );
+  Effect.suspend(() => {
+    let first = true;
+    return Effect.suspend(() => {
+      const check = first ? Effect.void : beforeRetry;
+      first = false;
+      return Effect.andThen(check, request);
+    }).pipe(
+      Effect.filterOrFail((answer): answer is Exclude<A, B> => !pending(answer)),
+      Effect.retry(retryDelay),
+      Effect.orDie,
+    );
+  });
 
 export { Clock, DateTime, Duration } from "effect";
 export { emit } from "./internal/step.ts";
@@ -460,6 +468,7 @@ export const init: {
  */
 export interface Supervised<Name extends string, Args, In, Out, E, R, I> extends Pipeable.Pipeable {
   readonly [SupervisedTypeId]: {
+    readonly requirements: Types.Covariant<R>;
     readonly name: Types.Invariant<Name>;
     readonly args: Types.Invariant<Args>;
     readonly in: Types.Invariant<In>;

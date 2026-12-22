@@ -179,11 +179,19 @@ A human getting back in after losing every device: by the printed sheet, by an e
 _Avoid_: reset, restore, a new project
 
 **Passkey**:
-A browser's own key of kind `passkey`, unlocked by the human each time it is used. It gives a passkey proof and does nothing else: it never signs a client in, grants or revokes. A synced passkey counts, and its grant records whether it is backed up. A human's first passkey ever is granted by one of their keys of kind `human`; every later one needs a passkey proof from a passkey they hold, or the recovery sheet.
+A browser's own key of kind `passkey`, used with user verification. It gives a passkey proof and does nothing else: it never signs a client in, grants or revokes. A synced passkey counts, and its grant records whether it is backed up. A human's first passkey ever is granted by one of their keys of kind `human`; every later one needs a passkey proof from a passkey they hold, or the recovery sheet.
 _Avoid_: WebAuthn key, security key
 
+**Passkey holder**:
+The authenticator or provider that keeps and uses the passkey.
+_Avoid_: human, sender, backup state
+
+**Assertion**:
+The browser's signed WebAuthn response for one challenge.
+_Avoid_: sign-in proof, permission proof, approval
+
 **Recovery sheet**:
-The printed words that are a key of kind `recovery`, used once. Its 12 words become the key by HKDF-SHA256 under the app's label. Each human always has one live sheet of their own: using it lets one device in and makes the next. A key of kind `human` can make a new one, which replaces it. It is the last way back, and the owner's only one.
+The printed words that are a key of kind `recovery`, used once. Its 12 words become the key by HKDF-SHA256 under the app's label. Each human always has one live sheet of their own: using it lets one device in and makes the next. Before the first passkey, a key of kind `human` alone can replace it. It is the last way back, and the owner's only one.
 _Avoid_: seed phrase, backup codes, mnemonic
 
 **Recovery email**:
@@ -249,6 +257,10 @@ _Avoid_: log in, sign in (Identity's own), connect, OAuth
 **Accounts**:
 The port the core declares, which runs an authorize on one site and answers the account, and never a token.
 _Avoid_: login service, OAuth client, connector
+
+**App refused**:
+The site saying no to our app itself, not to the person: device flow is off in the app's settings there (`switchedOff`), it does not know our app's client id (`unknownApp`), or it answered in a way we do not read (`unexpected`). Only whoever runs the app can end it; running the link again does not. In code, `AppRefused`.
+_Avoid_: misconfigured, crash, OAuth error, invalid client, not authorized (the person's no)
 
 **Passkey proof**:
 Proof that a human was there and approved one message, given with a passkey. An app asks for it only on the acts

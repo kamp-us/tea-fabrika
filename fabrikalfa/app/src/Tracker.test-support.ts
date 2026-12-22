@@ -2,12 +2,21 @@ import { expect } from "@effect/vitest";
 import * as file from "@kalfa/fabrika/tickets/file_ticket";
 import * as read from "@kalfa/fabrika/tickets/read_ticket";
 import { AgentId, AgentName, HumanId, ProjectId, Sender, Sheet } from "@kalfa/identity";
-import { child, EntryId, EntryName, Ledger, Revision, type Transaction } from "@kalfa/ledger";
+import {
+  child,
+  EntryId,
+  EntryName,
+  Ledger,
+  RemoteLedger,
+  Revision,
+  type Transaction,
+} from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { SendDoor, TreeRefused, type Access } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Journal, Process, Program } from "@kalfa/program";
-import { Effect, Layer, Result, Stream } from "effect";
+import { JournalLedger } from "@kalfa/program/ledger";
+import { Effect, Layer, Result, Schema, Stream } from "effect";
 
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
@@ -217,4 +226,29 @@ export const story = Effect.fnUntraced(function* <E>(
       expect(yield* next.runFile(request("next"))).toMatchObject([{ answer: { ticket: 8 } }]);
     }),
   );
+});
+
+const step = Schema.decodeUnknownResult(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.Struct({
+        _tag: Schema.Literal("step_ok"),
+        value: Schema.Struct({ events: Schema.optionalKey(Schema.Array(Schema.JsonObject)) }),
+      }),
+    }),
+  }),
+);
+export const runWithJournal = Effect.fnUntraced(function* <A, E, R>(
+  program: string,
+  run: Effect.Effect<A, E, R>,
+) {
+  const ledger = yield* RemoteLedger.pipe(Effect.provide(Memory.layer()));
+  const journal = JournalLedger.layer().pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
+  const outputs = yield* run.pipe(Effect.provide(journal));
+  const rows = yield* Stream.runCollect(ledger.read("journal/" + program, Revision.make(0)));
+  const events = rows.flatMap(({ body }) => {
+    const saved = step(body);
+    return Result.isSuccess(saved) ? (saved.success.record.msg.value.events ?? []) : [];
+  });
+  return { outputs, events };
 });

@@ -26,7 +26,8 @@ export const factsIn = (
   let first: number | undefined;
   let claimed = 0;
   let exhausted = false;
-  let retryAt: number | undefined;
+  let resumedAfterEnd = false;
+  const retries: { position: number; decision?: facts.LocalDecision }[] = [];
   for (const entry of entries) {
     const fact = Option.getOrUndefined(facts.decode(entry.body));
     if (
@@ -47,12 +48,32 @@ export const factsIn = (
         starts.push({ start: fact, position: entry.position, revision: entry.revision });
         if (fact.id === known) original = fact;
         first = undefined;
-        retryAt = undefined;
+        retries.length = 0;
+        resumedAfterEnd = false;
         claimed = entry.position;
         exhausted = false;
         break;
+      case "exited":
+        if (fact.local) retries.push({ position: entry.position, decision: fact.local });
+        else if (
+          fact.down &&
+          holder?.role === "root" &&
+          !holder.restart &&
+          fact.pid === life.started?.pid
+        )
+          retries.push({ position: entry.position });
+        read.push(fact);
+        break;
       case "owed":
-        retryAt = entry.position;
+        // An older writer could lose the exit and still save its decision.
+        if (
+          holder?.role === "root" &&
+          !holder.restart &&
+          !holder.waits &&
+          fact.pid === life.started?.pid &&
+          life.fate._tag === "live"
+        )
+          retries.push({ position: entry.position });
         read.push(fact);
         break;
       case "ended":
@@ -61,6 +82,8 @@ export const factsIn = (
         break;
       case "answered":
         answers.set(fact.request, fact.answer);
+        break;
+      case "stopping":
         break;
       case "closing":
       case "released":
@@ -73,6 +96,7 @@ export const factsIn = (
         }
         break;
       case "started":
+        resumedAfterEnd ||= exhausted;
         first ??= entry.position;
         exhausted = false;
         if (holder !== undefined && !answers.has(holder.request))
@@ -93,7 +117,8 @@ export const factsIn = (
     effective: (start: facts.Starting) => {
       let current = start;
       for (const { fact } of selections.values())
-        if (fact.id === start.id) current = { ...current, version: fact.version };
+        if (fact.id === start.id)
+          current = { ...current, version: fact.version, waits: fact.waits };
       return current;
     },
     answers,
@@ -101,7 +126,8 @@ export const factsIn = (
     first,
     claimed,
     exhausted,
-    retryAt,
+    resumedAfterEnd,
+    retries,
   });
 };
 

@@ -7,9 +7,11 @@ import { door as permissions, readersOf } from "./Access.ts";
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import type { ProjectHost } from "./Gateway.ts";
+import { postClient } from "./Posts.ts";
 import { access, ConnectionFailed, storage, trust } from "./ProjectFile.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import {
+  RoomOutcome,
   type Binding,
   Call,
   fingerprint,
@@ -18,7 +20,7 @@ import {
   validDecision,
   type Submission,
 } from "./RoutingLedger.ts";
-import { commands, Decision, failure, keyOf, type SendFailed } from "./Send.ts";
+import { commands, Decision, failure, keyOf, SendFailed } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { changes, layout, strict } from "./TreeLedger.ts";
 import { stamped } from "./Writers.ts";
@@ -49,6 +51,22 @@ interface Settings {
 const reason = (cause: SendFailed) =>
   cause.reason === "unavailable" ? storage(cause) : access(cause);
 const unavailable = (cause: unknown) => failure("unavailable", cause);
+// Project membership was checked on the project. The receiving computer
+// applies its own current tree and grants to the original contributors.
+export const localDoor = (project: Binding["project"], place: To["computer"], chain: Chain) =>
+  SendDoor.of((tx) =>
+    Result.gen(function* () {
+      const state = layout();
+      for (const row of yield* changes(tx)) yield* state.advance(row, project);
+      return {
+        project,
+        computer: place,
+        senders: chain,
+        gate: permissions(state.view, state.grants, readersOf(chain)),
+      };
+    }),
+  );
+
 export function routing(settings: Settings) {
   const { ledger, root, computer, programs, rooms, host } = settings;
   const senders = structuredClone(settings.senders);
@@ -80,21 +98,7 @@ export function routing(settings: Settings) {
       return yield* failure("invalid");
     return Owner.cases.personal.make(target);
   });
-  // Project membership was checked on the project. The receiving computer
-  // applies its own current tree and grants to the original contributors.
-  const local = (chain: Chain) =>
-    SendDoor.of((tx) =>
-      Result.gen(function* () {
-        const state = layout();
-        for (const row of yield* changes(tx)) yield* state.advance(row, project);
-        return {
-          project,
-          computer: place,
-          senders: chain,
-          gate: permissions(state.view, state.grants, readersOf(chain)),
-        };
-      }),
-    );
+  const local = (chain: Chain) => localDoor(project, place, chain);
   const door = host ? SendDoor.bound(project, place, senders) : local(senders);
   const authenticate = Effect.gen(function* () {
     const service = yield* SendDoor;
@@ -197,10 +201,35 @@ export function routing(settings: Settings) {
     yield* (yield* writer).put("answers", { call, decision: answer }).pipe(Effect.mapError(reason));
     return state(call, answer);
   });
+  const posts = (link: Link) =>
+    postClient(
+      ledger,
+      self,
+      senders,
+      (op) =>
+        Effect.gen(function* () {
+          if (!verify(link)) return yield* failure("unauthenticated");
+          const result = yield* link.exchange({ ...op, ...agent }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SendFailed({
+                  reason: cause.reason === "temporary" ? "unavailable" : "unauthenticated",
+                  connection: cause,
+                }),
+            ),
+          );
+          if (result._tag === "failed") return yield* failure(result.reason);
+          if (!Schema.is(RoomOutcome)(result))
+            return yield* new SendFailed({ reason: "invalid", connection: trust() });
+          return result;
+        }),
+      Effect.map(Effect.scoped(stamped(raw, senders, settings.build)), ({ runner }) => runner),
+    );
   const sync = Effect.fnUntraced(
     function* (link: Link) {
       if (!verify(link)) return yield* trust();
       stopped = undefined;
+      yield* posts(link).sync.pipe(Effect.mapError((cause) => cause.connection ?? reason(cause)));
       const outgoing = yield* saved.pending("outgoing");
       for (const { call, decision } of outgoing.values()) {
         if (decision || !own(call)) continue;
@@ -275,7 +304,9 @@ export function routing(settings: Settings) {
   const stop = (error: ConnectionFailed) => {
     stopped = error.reason;
   };
-  const remote = (link: Link): NonNullable<Fabsh["remote"]> => {
+  const remote = (
+    link: Link,
+  ): NonNullable<Fabsh["remote"]> & { readonly posts: ReturnType<typeof posts> } => {
     const fault = {
       _tag: "refused",
       fault: {
@@ -286,6 +317,7 @@ export function routing(settings: Settings) {
       },
     } as const;
     return {
+      posts: posts(link),
       prepare: (prompt, path, line) =>
         Effect.gen(function* () {
           if (!verify(link)) return fault;

@@ -5,26 +5,18 @@ import type { Any } from "../Program.ts";
 import { argumentsOf } from "./arguments.ts";
 import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { factsIn, unavailable } from "./ledgerFacts.ts";
+import { remaining } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
 import { Writer } from "./self.ts";
 import { PROCESSES } from "./streams.ts";
+import { waitsOf } from "./supervise.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
 
 const requestOf = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
-);
-
-// A new open and its started fact do not settle a handler. Look for a step
-// that succeeded or returned a typed error after the latest restart.
-const answered = Schema.is(
-  Schema.Struct({
-    record: Schema.TaggedStruct("message", {
-      msg: Schema.Struct({ _tag: Schema.Literals(["step_ok", "step_err"]) }),
-    }),
-  }),
 );
 
 interface Closing {
@@ -76,7 +68,8 @@ export const recoverable = Effect.fnUntraced(function* (
   const owners = new Map<Id, Starting>();
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
-  for (const { holder: start, life, answers, first, exhausted, selections, retryAt } of histories) {
+  for (const history of histories) {
+    const { holder: start, life, answers, first, exhausted, selections } = history;
     if (start === undefined) {
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
@@ -98,7 +91,8 @@ export const recoverable = Effect.fnUntraced(function* (
     owners.set(start.id, start);
     const pending = first === undefined && !answers.has(start.request);
     const held =
-      life.fate._tag === "down" || (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
+      (life.fate._tag === "down" && life.local?._tag !== "restart") ||
+      (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
     const flow = closing.get(owner);
     if (life.closing || flow || (!pending && !held && life.fate._tag === "gone")) {
       const stop: Closing = { start, pending, children: [] };
@@ -127,20 +121,23 @@ export const recoverable = Effect.fnUntraced(function* (
       Effect.provideContext(installation?.providers?.get(program) ?? Context.empty()),
     );
     const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
-    const spentRetry =
-      start.role === "root" &&
-      retryAt !== undefined &&
-      !held &&
-      Option.isNone(
-        yield* ledger
-          .read("journal/" + start.journal, Revision.make(0), { types: ["message"] })
-          .pipe(
-            Stream.filter((entry) => entry.position > retryAt && answered(entry.body)),
-            Stream.runHead,
-            unavailable,
-          ),
-      );
-    saved.push({ start, program, owner, args, first, held, selected, spentRetry });
+    const local = start.role === "root" && start.version && waitsOf(runnableOf(program).policy);
+    if (start.waits && !local) return yield* invalid("missing local restart policy");
+    const allowance = local
+      ? yield* remaining(ledger, start, history).pipe(
+          Effect.provideService(Writer, buildOf(program, installed, installation)),
+        )
+      : undefined;
+    saved.push({
+      start,
+      program,
+      owner,
+      args,
+      first,
+      held,
+      selected,
+      ...(allowance ? { remaining: allowance } : {}),
+    });
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.

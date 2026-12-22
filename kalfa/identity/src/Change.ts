@@ -9,8 +9,8 @@
 import { Result, Schema } from "effect";
 
 import { OutsideAccount } from "./Accounts.ts";
-import { AgentId, AgentName, HumanId, KeyId, ProjectId, Revision } from "./Ids.ts";
-import { Brings, OwnKind } from "./Key.ts";
+import { AgentId, AgentName, HumanId, KeyId, PasskeyId, ProjectId, Revision } from "./Ids.ts";
+import { Brings, OwnKind, Registration } from "./Key.ts";
 
 /**
  * A project's first change: its human, the device key that signs it and the sheet's key.
@@ -35,11 +35,17 @@ const Named = Schema.Struct({ id: AgentId, name: AgentName });
  */
 export const Granted = Schema.TaggedStruct("granted", {
   project: ProjectId,
-  key: KeyId,
-  kind: Schema.Literals(["human", "window", "agent", "computer", "command"]),
+  key: Schema.Union([KeyId, PasskeyId]),
+  kind: Schema.Literals(["human", "window", "agent", "computer", "command", "passkey"]),
   agent: Schema.optionalKey(Named),
   invite: Schema.optionalKey(KeyId),
+  passkey: Schema.optionalKey(Registration),
 }).check(
+  Schema.makeFilter((grant) =>
+    grant.kind === "passkey"
+      ? grant.key.startsWith("es256:") && grant.passkey !== undefined && grant.invite === undefined
+      : grant.key.startsWith("ed25519:") && grant.passkey === undefined,
+  ),
   Schema.makeFilter(
     (granted) =>
       (granted.kind === "agent") === (granted.agent !== undefined) ||
@@ -52,7 +58,10 @@ export const Granted = Schema.TaggedStruct("granted", {
  *
  * @category models
  */
-export const Revoked = Schema.TaggedStruct("revoked", { project: ProjectId, key: KeyId });
+export const Revoked = Schema.TaggedStruct("revoked", {
+  project: ProjectId,
+  key: Schema.Union([KeyId, PasskeyId]),
+});
 
 /**
  * A key of a human makes an invite: the invite key's public key, which is the invite's id, the human it makes, brings back or adds a key to, and what it
@@ -186,9 +195,12 @@ export const read = (body: string): Result.Result<Change, "NotAChange"> =>
 const oldKind = Schema.Literal("hands");
 const previous = Schema.fromJsonString(
   Schema.Union([
-    Schema.Struct({ ...Granted.fields, kind: oldKind }).check(
-      Schema.makeFilter((grant) => grant.agent === undefined),
-    ),
+    Schema.Struct({
+      ...Granted.fields,
+      kind: oldKind,
+      key: KeyId,
+      passkey: Schema.optionalKey(Schema.Never),
+    }).check(Schema.makeFilter((grant) => grant.agent === undefined)),
     Schema.Struct({ ...Invited.fields, brings: Schema.TaggedStruct("ownKey", { kind: oldKind }) }),
     Schema.Struct({ ...Accepted.fields, kind: oldKind }),
   ]),

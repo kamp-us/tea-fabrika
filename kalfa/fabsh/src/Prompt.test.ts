@@ -69,3 +69,32 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   checks,
 );
+
+it.effect.prop(
+  "P0 a keyed post hands off the words once and checks again on retry",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const calls: { id: Program.DeliveryId; words: string | undefined }[] = [];
+      const p = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          post: (id, words) =>
+            Effect.sync(() => {
+              calls.push({ id, words });
+              return { _tag: "local" } as const;
+            }),
+          prepare: (line) => Effect.die(line.source),
+          admit: () => Effect.die("ordinary send"),
+        }),
+      );
+      const key = Program.DeliveryId.make(name);
+      const line = "  # " + name;
+      expect(yield* p.line(line, key)).toEqual({ _tag: "local" });
+      expect(yield* p.line(line + " ", key)).toMatchObject({ _tag: "refused" });
+      expect(yield* p.line(line, key)).toEqual({ _tag: "local" });
+      const [a, b] = calls;
+      expect(a).toMatchObject({ words: " " + name });
+      expect(b).toEqual({ ...a, words: undefined });
+    }).pipe(Effect.scoped),
+  checks,
+);

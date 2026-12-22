@@ -5,7 +5,9 @@ import type { CommitId } from "@kalfa/git/CommitId";
 // mistake the plan names, and it must stay a compile error. The helper holds the law's lines, and its `it` only names it.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Context, Effect, type Layer, type Redacted, type Option, Schema } from "effect";
+import * as Webhook from "@kalfa/github/Webhook";
+import { Context, Effect, Layer, Option, type Redacted, Schema, Stream } from "effect";
+import { Mac, SecureRandom } from "effect/crypto";
 
 import * as AccessGrant from "../AccessGrant.ts";
 import type * as ChangeRequest from "../ChangeRequest.ts";
@@ -64,7 +66,7 @@ const layerTypes = (
     >
   >();
   expectTypeOf<keyof typeof CodeHostGitHub>().toEqualTypeOf<
-    "layer" | "grants" | "granted" | "repositoryVariables" | "branchDeletion"
+    "layer" | "grants" | "granted" | "repositoryVariables" | "branchDeletion" | "events"
   >();
   expectTypeOf(CodeHostGitHub.branchDeletion(grant)).toEqualTypeOf<
     Layer.Layer<CodeHost.DeleteBranchWriter, never, GitHub.GitHub>
@@ -207,4 +209,49 @@ const writerTypes = (id: ChangeRequest.ChangeRequestId, ask: ChangeRequests.Open
 it("G10 type: both layers provide the core open and close writers without widening their types", () => {
   expectTypeOf(layerTypes).toBeFunction();
   expectTypeOf(writerTypes).toBeFunction();
+});
+
+// D9. Plant: type `deliveries` as `Stream<unknown>` (the raw line compiles, so its `@ts-expect-error` is unused); as
+// `Stream<Delivery, unknown, unknown>` (the failing and needing lines compile).
+const deliveryTypes = (
+  values: Settings.Values,
+  grant: AccessGrant.AccessGrant,
+  secret: Redacted.Redacted<string>,
+  received: Stream.Stream<{ readonly headers: Record<string, string>; readonly body: Uint8Array }>,
+  failing: Stream.Stream<CodeHostGitHub.Delivery, Webhook.WebhookRefused>,
+  needing: Stream.Stream<CodeHostGitHub.Delivery, never, Proof>,
+) => {
+  // What the app does: check each delivery with Code hosting's events, and keep the ones that pass.
+  const checked = received.pipe(
+    Stream.mapEffect((delivery) =>
+      Effect.option(Webhook.verify(secret, delivery, CodeHostGitHub.events)),
+    ),
+    Stream.filter(Option.isSome),
+    Stream.map((each) => each.value),
+  );
+  expectTypeOf(checked).toEqualTypeOf<Stream.Stream<CodeHostGitHub.Delivery, never, Mac.Mac>>();
+  expectTypeOf<CodeHostGitHub.Delivery>().toEqualTypeOf<
+    Webhook.Verified<(typeof CodeHostGitHub.events)[number]>
+  >();
+  const ready = checked.pipe(
+    Stream.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
+  );
+  expectTypeOf(CodeHostGitHub.layer(values, { deliveries: ready })).toEqualTypeOf(
+    CodeHostGitHub.layer(values),
+  );
+  expectTypeOf(CodeHostGitHub.granted(grant, values, { deliveries: ready })).toEqualTypeOf(
+    CodeHostGitHub.granted(grant, values),
+  );
+  return [
+    // @ts-expect-error a delivery is checked before it is handed on: raw headers and bytes do not fit
+    CodeHostGitHub.layer(values, { deliveries: received }),
+    // @ts-expect-error the deliveries never fail: a refused one is the app's, not the watch's
+    CodeHostGitHub.layer(values, { deliveries: failing }),
+    // @ts-expect-error the deliveries need no service
+    CodeHostGitHub.granted(grant, values, { deliveries: needing }),
+  ];
+};
+
+it("D9 type: the layers take checked deliveries only: layer and granted keep their types, Webhook.verify's answers with events fit without a cast, and raw, failing or service-needing streams do not compile", () => {
+  expectTypeOf(deliveryTypes).toBeFunction();
 });

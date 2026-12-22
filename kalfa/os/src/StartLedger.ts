@@ -220,6 +220,7 @@ export function book(tx: Transaction, host: Host) {
           !Equal.equals(row.metadata, entry.metadata) ||
           !Equal.equals(selected.fact, {
             _tag: "selected",
+            waits: selected.fact.waits,
             process: name,
             id,
             change: request,

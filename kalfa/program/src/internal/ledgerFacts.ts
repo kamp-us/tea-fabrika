@@ -26,7 +26,7 @@ export const processesOf = (name: Name): string => `${PROCESSES}${name}`;
 export const inboxOf = (name: Name): string => `${INBOX}${name}`;
 
 /** A fact's entry id: its tag and its pid, so a fact sent again gets the first answer. */
-const idOf = (fact: facts.Fact): EntryId =>
+export const idOf = (fact: facts.Fact): EntryId =>
   child(EntryName.make(fact._tag), EntryId.make(fact.pid));
 
 const encodeFact = Schema.encodeSync(Schema.toCodecJson(facts.Fact));

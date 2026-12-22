@@ -7,13 +7,13 @@ import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { native } from "./build-pack.ts";
 import { installed, type mount, type PackRefused } from "./Pack.ts";
-import type { Script as Scripts } from "./Script.ts";
+import type { prepareWithInterpreter } from "./Script.ts";
 import { type TreeChange } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 
 type Direct = Parameters<typeof native>[2] & { readonly room: string };
 type Script = Omit<Direct, "load"> & { readonly reading: Reading };
-type Plan = Effect.Success<ReturnType<typeof Scripts.prepare>>;
+type Plan = Effect.Success<ReturnType<ReturnType<typeof prepareWithInterpreter>>>;
 export type Entry = Selected & {
   readonly plan?: Plan;
   readonly program: Program.Any;
@@ -27,8 +27,11 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
   readonly direct: readonly Direct[];
   readonly packs: readonly ReturnType<typeof mount>[];
   readonly script?: (script: Script) => Effect.Effect<Plan, PackRefused>;
-  readonly restart: Program.SuperviseOptions<never>["restart"];
+  readonly restart: ProcessLedger.Restart;
 }) {
+  const { restart } = options;
+  if (!ProcessLedger.isRestart(restart))
+    return yield* Effect.die(new Error("expected finite restart waits"));
   const tree = new Directory();
   const entries = new Map<string, Entry>();
   const versions = new Map<Program.Any, string>();
@@ -82,7 +85,7 @@ export const prepareStartup = Effect.fn("os.startup.prepare")(function* (options
     const loaded = Option.getOrUndefined(yield* Effect.option(load));
     if (!loaded || loaded.name !== path || loaded.version !== version) continue;
     natives.set(path, loaded.program);
-    const program = loaded.supervise({ restart: options.restart });
+    const program = loaded.supervise({ restart });
     versions.set(program, version);
     const executable = Object.freeze({
       program,

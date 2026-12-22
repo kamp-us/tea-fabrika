@@ -3,7 +3,7 @@ import { defaults, Ledger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, DateTime, Effect, Layer, Schedule, Schema, SchemaGetter } from "effect";
+import { Context, DateTime, Effect, Layer, Schema, SchemaGetter } from "effect";
 
 import { source, version } from "./Pack.test-support.ts";
 import { file, flow, key, lab, name } from "./Startup.test-support.ts";
@@ -56,7 +56,10 @@ export const service = Effect.fnUntraced(function* (
     crash: false,
     timer: false,
   };
-  const shared = sharedRestarts === undefined ? undefined : Schedule.recurs(sharedRestarts);
+  const shared =
+    sharedRestarts === undefined
+      ? undefined
+      : ProcessLedger.restartAfter(Array.from({ length: sharedRestarts }, () => 0));
   const positive = Schema.Int.check(Schema.makeFilter((value) => value > 0));
   const install = Effect.fnUntraced(function* (kind: string, index: number) {
     const digest = version(n + index);
@@ -199,7 +202,8 @@ export const service = Effect.fnUntraced(function* (
           : []),
       ],
       packs: [],
-      restart: shared ?? Schedule.recurs(mode === "noRestart" && kind === "b" ? 0 : 1),
+      restart:
+        shared ?? ProcessLedger.restartAfter(mode === "noRestart" && kind === "b" ? [] : [0]),
       direct: [
         {
           room,

@@ -4,10 +4,11 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { declaration as Launch } from "./InterpreterBuild.ts";
 import { failed } from "./OpenFailed.ts";
 import { Input } from "./programs/Flow.ts";
 import { scriptStart } from "./Script.ts";
-import { childName, type Child, Choice, Launch, Selection } from "./ScriptRunner.ts";
+import { childName, type Child, Choice, Selection } from "./ScriptRunner.ts";
 import { keyOf } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";

@@ -14,6 +14,7 @@ import { Clock, Effect, Option, Result, Schema } from "effect";
 import { AgentsRefused, AgentsUnavailable } from "../ledger/history.ts";
 import { type Args, nameOf, Request, Started, type supervise, SummonRefused } from "./agent.ts";
 import { original, pin, record, requested } from "./receipts.ts";
+import { Turns } from "./turn.ts";
 
 const projectOf = Effect.fnUntraced(function* (
   members: Membership["Service"],
@@ -223,6 +224,7 @@ export const make = <E, I, R>({
           ...(operation === "kill" ? { signal: "kill" as const } : {}),
         },
       );
+      yield* Turns.use((host) => host.retire(started.id));
       return yield* leave(members, request, signed);
     });
   return { summon, summonInStep, stop: end("stop"), kill: end("kill") };

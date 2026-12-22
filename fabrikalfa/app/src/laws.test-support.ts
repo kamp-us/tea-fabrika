@@ -11,9 +11,11 @@ import {
   Layer,
   Option,
   Path,
+  Predicate,
   Schema,
 } from "effect";
 
+import { DIGEST_BINDING } from "./github-answers.test-support.ts";
 import * as Settings from "./Settings.ts";
 
 /** A fixed seed makes a red run repeat. */
@@ -310,6 +312,7 @@ export {
   APP_ROUTES,
   answers,
   BOT,
+  DIGEST_BINDING,
   HOST,
   type Host,
   INSTALLATION_ROUTE,
@@ -383,12 +386,51 @@ export const instant = between(1, 4_000_000_000_000);
 /** An App id. */
 export const appId = between(1, 9_999_999);
 
-/** The Worker's env for a draw: the key, and each asker's hash under its binding. */
+/** The laws' own digest key, 32 bytes as base64 text, for a law that does not draw one. */
+export const DIGEST_KEY = createHash("sha256").update("a key for laws only").digest("base64");
+
+/** A request id: 1 to 40 of the characters the Ledger takes in an id. */
+export const requestId = text(
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:-",
+  1,
+  40,
+);
+
+/** `count` drawn bytes as standard base64 text. */
+export const base64Of = (count: number) =>
+  text(HEX, count * 2, count * 2).pipe(
+    Arbitrary.map((digits) => Buffer.from(digits, "hex").toString("base64")),
+  );
+
+/** A digest key as the Worker secret holds one: 32 random bytes as base64 text. */
+export const digestKey = base64Of(32);
+
+/** The tags of the four asks for a bot write: only these carry a request id. */
+const BOT_WRITES: ReadonlyArray<unknown> = [
+  "CommentOnIssue",
+  "OpenChangeRequest",
+  "CloseChangeRequest",
+  "CommitOnBranch",
+];
+
+let requests = 0;
+
+/** A bot write's body with a request id of its own, a new one for each call; any other body, or one that has an id, as it is. */
+export const identified = (input: unknown): unknown =>
+  Predicate.isObject(input) &&
+  Predicate.hasProperty(input, "_tag") &&
+  BOT_WRITES.includes(input._tag) &&
+  !("request" in input)
+    ? { ...input, request: `law-${requests++}` }
+    : input;
+
+/** The Worker's env for a draw: the App's key, the digest key, and each asker's hash under its binding. */
 export const envOf = (
   key: string,
   drawn: ReadonlyArray<Asker>,
 ): Readonly<Record<string, string>> => ({
   GITHUB_APP_KEY: key,
+  [DIGEST_BINDING]: DIGEST_KEY,
   ...Object.fromEntries(drawn.map((asker) => [asker.binding, sha256(asker.token)])),
 });
 

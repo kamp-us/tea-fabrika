@@ -2,8 +2,11 @@ import { Clock, Context, DateTime, Duration, Effect, Option, Schema } from "effe
 import { SecureRandom } from "effect/crypto";
 
 import type { Listed } from "../Program.ts";
+import { Metadata } from "../Step.ts";
 import * as Tool from "../Tool.ts";
+import { Guard } from "./guard.ts";
 import { Ref } from "./schemas.ts";
+import { SelfKey } from "./self.ts";
 import { type StepBuffer, timerBufferIn } from "./step.ts";
 import { UsesKey } from "./tool.ts";
 
@@ -28,6 +31,7 @@ export const Timer = Schema.Struct({
   ref: KeptRef,
   at: Schema.Finite,
   link: Schema.optionalKey(Link),
+  metadata: Schema.optionalKey(Metadata),
 });
 
 export type Timer = typeof Timer.Type;
@@ -117,7 +121,13 @@ export const startTimer = (
             )
           : yield* startTool(asked);
 
-      buffer.start(started);
+      const guard = Context.getOrUndefined(context, Guard);
+      const metadata = guard
+        ? buffer.body === "init"
+          ? yield* guard.timer(Effect.succeed("init"))
+          : Context.getOrUndefined(context, SelfKey)?.source
+        : undefined;
+      buffer.start(metadata ? { ...started, metadata } : started);
 
       return started.ref;
     }),
