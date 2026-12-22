@@ -7,10 +7,11 @@ import { TestClock } from "effect/testing";
 
 import { denied, signals } from "./Control.test-support.ts";
 import { guardFor } from "./Execution.ts";
-import { type ControlRules, Script } from "./index.ts";
+import { type ControlRules, Script, SendDoor } from "./index.ts";
 import { lab, nameOf, request } from "./Pause.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 it.effect.prop(
@@ -331,6 +332,22 @@ it.effect.prop(
       yield* f.send(to, "after", "after");
       expect(yield* Queue.take(replies)).toBe("after");
       expect(yield* read(f.ledger, "os/refusals")).toHaveLength(1);
+      const { tree, sendDoor } = yield* f.bind([f.guest]);
+      const pin = (yield* tree.open(f.path)).read;
+      const reader = commands(
+        f.runner,
+        { project: f.project, place: f.computer },
+        [f.guest],
+        [worker],
+        f.root,
+      );
+      const snapshot = yield* reader
+        .inspect({ read: pin })
+        .pipe(Effect.provideService(SendDoor, sendDoor));
+      expect(snapshot.team[0]).toMatchObject({
+        receipt: { _tag: "placed" },
+        work: { _tag: "refused", reason: "denied" },
+      });
     }).pipe(Effect.scoped),
   depth,
 );
