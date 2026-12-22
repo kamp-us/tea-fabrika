@@ -249,7 +249,7 @@ function requests({ local, team, jobs, available }: Snapshot) {
 
 const jobLine = (pin: Read, row: JobRow): Row => ({
   ...(row.result
-    ? { _tag: "step", result: row.result }
+    ? { _tag: "step", result: row.result, ...(row.step ? { step: row.step } : {}) }
     : { _tag: row.question ? "question" : "notice" }),
   project: pin.project,
   room: pin.room,

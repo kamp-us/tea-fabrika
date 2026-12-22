@@ -143,6 +143,7 @@ export const lab = Effect.fnUntraced(function* (
     /** The same commands on a host whose prompt does not check a start, as one that saved it before this check existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
       ...rooms,
+      unsupplied: () => Effect.succeed(undefined),
       matches: (...of) => {
         const found = rooms.matches(...of);
         return found?.script
@@ -160,7 +161,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provideService(Watch, { contract: watch, call: Effect.succeed }),
         Scope.provide(scope),
       );
-    return { p, unchecked, registry, scope };
+    return { p, unchecked, registry, rooms, scope };
   });
   let live = yield* open;
   const reopen = Effect.fnUntraced(function* () {
@@ -317,6 +318,12 @@ export const lab = Effect.fnUntraced(function* (
     get unchecked() {
       return live.unchecked;
     },
+    get rooms() {
+      return live.rooms;
+    },
+    root: top,
+    programs,
+    options,
     host,
     prompt,
     serve,

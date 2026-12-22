@@ -34,7 +34,7 @@ type Approval = typeof Approval.Type;
 
 /** A service has the id its start line got. The root program has the project's own, and no start line names it. */
 const idsOf = (tx: Transaction, { project, root, place }: Computer) => {
-  const { actual } = book(tx, { root, computer: { _tag: "project", project, place } });
+  const { actual } = book(tx, { root, computer: { project, place } });
   return new Map([
     [rootName, root],
     ...Array.from(actual.values(), ({ name, id }) => [name, id] as const),

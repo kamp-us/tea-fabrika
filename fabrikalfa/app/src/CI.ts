@@ -131,6 +131,7 @@ interface Waiting {
     | {
         readonly process: typeof Process.Name.Type;
         readonly id: typeof Process.Id.Type;
+        readonly input: Program.DeliveryId;
         readonly passed: Deferred.Deferred<boolean>;
       }
     | undefined;
@@ -180,6 +181,12 @@ export const ciServices = Effect.fnUntraced(function* ({
     const answered = answering(ledger, { project, place: computer }, { name, version });
     const entryOf = (recipient: typeof Process.Id.Type, id: Program.DeliveryId) =>
       child(EntryName.make(recipient), EntryId.make(id));
+    /** Whether a check saved other jobs than CI runs now. It asks for nothing until those jobs are back, though it is tried again and again. */
+    const otherJobs = (choice: { readonly body: unknown }) =>
+      Schema.decodeUnknownEffect(
+        Selection,
+        strict,
+      )(choice.body).pipe(Effect.map(({ rule }) => !Equal.equals(rule.jobs, values.jobs)));
     /** The accepted checks of this commit whose process can bring a build, now or once it is back. */
     const able = Effect.fnUntraced(function* (commit: CommitId) {
       const checks = yield* accepted((message) =>
@@ -201,11 +208,7 @@ export const ciServices = Effect.fnUntraced(function* ({
           ] satisfies Seen,
         }));
         if (Option.isSome(result)) continue;
-        if (choice) {
-          const { rule } = yield* Schema.decodeUnknownEffect(Selection, strict)(choice.body);
-          // One saved under other jobs asks for nothing until those jobs are back.
-          if (!Equal.equals(rule.jobs, values.jobs)) continue;
-        }
+        if (choice && (yield* otherJobs(choice))) continue;
         const asker = yield* askerOf(id).pipe(
           Effect.provideService(ProcessLedger.Recipient, recipient),
         );
@@ -226,8 +229,13 @@ export const ciServices = Effect.fnUntraced(function* ({
       const { found: checks, seen } = yield* able(commit);
       for (const { operation, commit: head, door } of waiting.values()) {
         if (operation !== "check" || head !== commit || !door) continue;
-        const { process, id, passed } = door;
+        const { process, id, input, passed } = door;
         if (checks.some((check) => check.id === id)) continue;
+        // A check saved under other jobs is tried forever. Tries and looks can run in step, so counting it here could hold an observe for long.
+        const choice = yield* ledger.transaction((tx) =>
+          Option.getOrUndefined(tx.get(choices, entryOf(id, input))),
+        );
+        if (choice && (yield* otherJobs(choice))) continue;
         // (no answer from the door yet: it may let the check in)
         const inside = yield* Deferred.await(passed).pipe(Effect.timeoutOption(poll));
         if (Option.getOrElse(inside, () => true)) checks.push({ process, id, state: "at work" });
@@ -281,7 +289,12 @@ export const ciServices = Effect.fnUntraced(function* ({
       const asking = yield* ProcessLedger.Recipient;
       const door =
         operation === "check" && asking
-          ? { process: asker.process, id: asking, passed: Deferred.makeUnsafe<boolean>() }
+          ? {
+              process: asker.process,
+              id: asking,
+              input: id,
+              passed: Deferred.makeUnsafe<boolean>(),
+            }
           : undefined;
       self.door = door;
       // For one who lost access it fails, and the next look tries it again.
