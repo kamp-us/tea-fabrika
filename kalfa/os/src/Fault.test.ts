@@ -1,4 +1,4 @@
-// OF1 to OF3: trouble of the host that a program's step meets is never the program's end.
+// OF1 to OF4: trouble of the host that a program's step meets is never the program's end.
 import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
@@ -9,6 +9,7 @@ import { TestClock } from "effect/testing";
 import { facts as flowFacts, setup } from "./RoomFlow.test-support.ts";
 import { lab, read } from "./Send.test-support.ts";
 import { failure } from "./Send.ts";
+import { service } from "./ServiceChange.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const name = Process.Name.make("relay");
@@ -164,6 +165,55 @@ for (const where of ["chooses the program", "records the start"] as const)
         expect(yield* recorded).toHaveLength(1);
         expect(yield* flow).not.toContain("ended");
         expect((yield* flow).at(-1)).toBe("started");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+// OF4. Plants: do not pass the death on for a version that was switched to; or save the end whoever is at fault.
+for (const whose of ["its own", "the host's"] as const)
+  it.effect.prop(
+    `OF4 a service that changed its version and then dies of ${whose} fault, past its restarts, ${whose === "its own" ? "ends on record" : "saves no end, and the new version goes on at the next open"}`,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* service(draw.id, draw.order);
+        const facts = Effect.map(read(f.ledger, ProcessLedger.streamOf(f.alias)), (rows) =>
+          rows.map((row) => row.type),
+        );
+        const ran = () => f.events.filter((e) => Array.isArray(e) && e[1] === draw.word);
+        let died = 0;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const project = yield* f.open();
+            const { change } = yield* f.start(project);
+            expect((yield* project.changeService(change))._tag).toBe("selected");
+            const death = Effect.suspend(() => {
+              died += 1;
+              return Effect.die(new TypeError("boom"));
+            });
+            f.hooks.before = whose === "its own" ? death : ProcessLedger.hostWork(death);
+            yield* f.send(draw.word);
+            yield* reached(Effect.sync(() => died > 1));
+            yield* passing(20);
+          }),
+        );
+        expect(died, "one restart").toBe(2);
+        const ends = Effect.map(facts, (types) =>
+          types.filter((type) => type === "ended" || type === "released"),
+        );
+        // (a service that ended this way is held, so it is not released)
+        expect(yield* ends).toEqual(whose === "its own" ? ["ended"] : []);
+        if (whose === "its own") return;
+        f.hooks.before = Effect.void;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* f.open();
+            yield* reached(Effect.sync(() => ran().length > 2));
+            yield* passing(20);
+          }),
+        );
+        expect(ran().map((e) => (e as unknown[])[0])).toEqual(["b", "b", "b"]);
+        expect(yield* ends).toEqual([]);
       }).pipe(Effect.scoped),
     depth,
   );
