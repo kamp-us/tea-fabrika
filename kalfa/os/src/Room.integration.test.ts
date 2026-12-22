@@ -24,11 +24,22 @@ import { expect, it } from "@effect/vitest";
 // Every name is this machine. The installed command has no such control.
 const preload = `
 import dns from "node:dns";
+import {existsSync,writeFileSync} from "node:fs";
 const lookup=dns.lookup;
 dns.lookup=(host,...args)=>{
   if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
   return lookup("127.0.0.1",...args);
 };
+// While the file "slow" is here, every timer the product starts takes a hundred times as long.
+const file=(name)=>new URL(name,import.meta.url);
+for(const name of ["setTimeout","setInterval"]){
+  const real=globalThis[name];
+  globalThis[name]=(run,ms,...args)=>{
+    if(!(ms>0&&existsSync(file("slow")))) return real(run,ms,...args);
+    writeFileSync(file("slowed"),"");
+    return real(run,Math.min(ms*100,2**31-1),...args);
+  };
+}
 // A window for the look-back screen, over the same pipes.
 if(process.env.WINDOW){
   for(const [stream,rest] of [[process.stdin,{setRawMode(){}}],[process.stdout,{columns:100,rows:12}]])
@@ -225,7 +236,9 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     window.press("\x04");
     expect((await window.ended())[0]).toBe(0);
 
-    // Two joined prompts: each post reaches the other person in under a second.
+    // Two joined prompts: a post reaches the other person in under a second. One slow post on a busy machine proves
+    // nothing, so this holds a typical post to the second, and below that no post waits for a timer. The room stays
+    // short here: what a long room costs is https://github.com/kamp-us/tea-fabrika/issues/4374.
     const joined = async (home: string, already = false) => {
       const tab = prompt(home, "/public", home, TTY);
       await tab.see("> ");
@@ -239,41 +252,44 @@ it("RP1 scenario: the installed command opens room prompts through the running r
       await setTimeout(300);
       return tab;
     };
-    const pace = async (from: typeof window, to: typeof window, names: readonly string[]) => {
-      const took: number[] = [];
-      for (const name of names) {
-        const start = performance.now();
-        from.press("#" + name + ".\r");
-        await to.see("#  " + name + ".");
-        took.push(Math.round((to.at("#  " + name + ".") ?? Infinity) - start));
-        // Posts at uneven times, so a look every ten seconds cannot pass by luck.
-        await setTimeout(100 + ((took.length * 370) % 900));
-      }
-      console.log("ms to the other prompt", took.join(" "));
-      return took;
+    type Way = readonly [from: typeof window, to: typeof window];
+    let posted = 0;
+    const post = async ([from, to]: Way, name: string) => {
+      const start = performance.now();
+      from.press("#" + name + ".\r");
+      await to.see("#  " + name + ".");
+      // Posts at uneven times, so a look every ten seconds cannot pass by luck.
+      await setTimeout(100 + ((++posted * 370) % 900));
+      return Math.round((to.at("#  " + name + ".") ?? Infinity) - start);
+    };
+    const quick = (took: readonly number[], what: string) => {
+      const median = took.toSorted((x, y) => x - y)[took.length >> 1];
+      expect(median, what + ", ms to the other prompt: " + took.join(" ")).toBeLessThan(1000);
     };
     let tabs = [await joined(a), await joined(b)] as const;
+    const back = () => [tabs[1], tabs[0]] as const;
     const names = Array.from({ length: 10 }, (_, i) => String(i));
-    const took = [
-      ...(await pace(
-        tabs[0],
-        tabs[1],
-        names.map((n) => "ab" + n),
-      )),
-      ...(await pace(
-        tabs[1],
-        tabs[0],
-        names.map((n) => "ba" + n),
-      )),
-    ];
-    expect(took.filter((ms) => ms >= 1000)).toEqual([]);
+    const there: number[] = [];
+    const here: number[] = [];
+    for (const n of names) {
+      there.push(await post(tabs, "ab" + n));
+      here.push(await post(back(), "ba" + n));
+    }
+    quick(there, "first to second");
+    quick(here, "second to first");
 
-    // The project restarts under them, then a receiver. Once each has answered one post, the next is as quick.
+    // The project restarts under them, then a receiver. Once each has answered one post, the next are as quick.
     await project.stop();
     await left.until("sync", "refused");
     project = await service(mini, "project serve");
     for (const side of [left, right]) await side.until("sync", "synced");
-    took.push(...(await pace(tabs[0], tabs[1], ["cold restart", "restart"])).slice(1));
+    const settled = async (what: string) => {
+      await post(tabs, "cold " + what);
+      const took: number[] = [];
+      for (const n of ["one", "two", "three"]) took.push(await post(tabs, what + " " + n));
+      quick(took, "after a new " + what);
+    };
+    await settled("project");
     // A post made while a laptop is away shows once it is back, before the slow look could be due.
     for (const n of ["one", "two", "three"]) {
       expect(await right.ask("offline")).toBe("offline");
@@ -290,8 +306,17 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     await tabs[1].ended();
     right = await service(b, "up");
     tabs = [tabs[0], await joined(b, true)];
-    took.push(...(await pace(tabs[0], tabs[1], ["cold receiver", "receiver"])).slice(1));
-    expect(took.slice(20).filter((ms) => ms >= 1000)).toEqual([]);
+    await settled("receiver");
+
+    // No post waits for a timer, on any machine: a look every second would now come every 100 seconds, and
+    // `see` gives up after 25.
+    await writeFile(join(install, "slow"), "");
+    for (const n of names.slice(0, 5)) {
+      await post(tabs, "slow ab" + n);
+      await post(back(), "slow ba" + n);
+    }
+    expect((await lstat(join(install, "slowed"))).isFile()).toBe(true);
+    await unlink(join(install, "slow"));
     for (const tab of tabs) {
       tab.press("\x04");
       expect((await tab.ended())[0]).toBe(0);
