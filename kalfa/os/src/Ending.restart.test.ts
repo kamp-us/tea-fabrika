@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
-import { Process, Program } from "@kalfa/program";
+import { Process } from "@kalfa/program";
 import { JournalLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
