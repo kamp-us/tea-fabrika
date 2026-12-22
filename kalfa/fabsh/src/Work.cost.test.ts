@@ -20,7 +20,7 @@ type Widths = Readonly<
 
 const session = new Session();
 let copied = 0;
-const whole = globalThis.structuredClone;
+const whole = structuredClone;
 const sizeOf = (value: unknown): number => {
   if (typeof value === "string") return 1 + value.length / 100;
   if (typeof value !== "object" || value === null) return 1;
@@ -31,13 +31,13 @@ beforeAll(() => {
   session.post("Profiler.enable");
   session.post("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
   // A copy is one call, however much it copies.
-  vi.spyOn(globalThis, "structuredClone").mockImplementation((value) => {
+  vi.stubGlobal("structuredClone", (value: unknown) => {
     copied += sizeOf(value);
     return whole(value);
   });
 });
 afterAll(() => {
-  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   session.post("Profiler.stopPreciseCoverage");
   session.disconnect();
 });
@@ -262,6 +262,7 @@ it.prop(
         needs,
         actions,
       },
+      alone: first === "alone",
       behind: by === "script" && events > 0 && fields > 0,
       parts: parts.map(([kind, count]) => ({ kind, count })),
     }),
