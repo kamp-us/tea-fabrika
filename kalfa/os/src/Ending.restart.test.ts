@@ -316,7 +316,7 @@ it.effect.prop(
   depth,
 );
 
-/** Waits for the run itself. A fixed number of yields may be too few. */
+/** Waits for the run itself. */
 const ran = Effect.fnUntraced(function* (w: World, runs: number) {
   for (let i = 0; i < 100 && w.seen.runs < runs; i++) yield* settle;
   expect(w.seen.runs).toBeGreaterThanOrEqual(runs);
@@ -524,6 +524,83 @@ it.effect.prop(
           }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
         }
     }),
+  depth,
+);
+
+it.effect.prop(
+  "F9 each outage that holds a job back is reported, also after the job went on",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds)
+        for (const write of writes) {
+          const heard: string[] = [];
+          const reporter = ErrorReporter.make(({ error }) => void heard.push(error.message));
+          yield* Effect.gen(function* () {
+            const { state, around, spoil } = outage(write);
+            const crash = { kind, waits: [draw.wait, draw.wait], dies: 0 };
+            const w = yield* world(draw, crash, around, false, spoil);
+            w.seen.crashed = Effect.sync(() => {
+              state.armed = true;
+            });
+            for (const [at, send] of [w.send, w.sendAgain].entries()) {
+              const before = w.seen.runs;
+              w.seen.die = true;
+              yield* send;
+              yield* ran(w, before + 1);
+              yield* settle;
+              yield* TestClock.adjust(draw.wait);
+              for (let i = 0; i < 100 && !state.down; i++) yield* settle;
+              yield* TestClock.adjust("1 minute");
+              yield* settle;
+              const said = heard.filter((text) => text.includes(w.to.id));
+              expect(said).toHaveLength(at + 1);
+              state.armed = state.down = false;
+              yield* TestClock.adjust("10 seconds");
+              yield* ran(w, before + 2);
+              yield* settle;
+            }
+          }).pipe(Effect.scoped, Effect.provide(ErrorReporter.layer([reporter])));
+        }
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "F9 a step whose result cannot be saved is not repeated without limit, and the job goes on after it",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const kind of kinds) {
+        let full = false;
+        // Reads work. The journal takes no write, as on a full disk.
+        const around: Parameters<typeof watched>[1] = (work, stream, type) =>
+          Effect.suspend(() =>
+            full && type !== undefined && stream?.startsWith("journal/svc")
+              ? Effect.fail(new StorageFailed({ cause: Redacted.make("full") }) as never)
+              : work,
+          );
+        const w = yield* world(draw, { kind, waits: [draw.wait, draw.wait], dies: 1 }, around);
+        w.seen.crashed = Effect.sync(() => {
+          full = true;
+        });
+        yield* w.send;
+        yield* ran(w, 1);
+        for (let i = 0; i < 360; i++) {
+          yield* settle;
+          yield* TestClock.adjust("10 seconds");
+        }
+        // Every run repeats the outside work of the step. Waits of 10, 20, 40 seconds and so on
+        // leave room for 9 repeats in an hour, after the first run.
+        expect(w.seen.runs).toBeLessThanOrEqual(10);
+        full = false;
+        const runs = w.seen.runs;
+        yield* TestClock.adjust("2 hours");
+        yield* ran(w, runs + 1);
+        yield* w.sendAgain;
+        yield* ran(w, runs + 2);
+      }
+    }).pipe(Effect.scoped),
   depth,
 );
 
