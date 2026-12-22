@@ -131,9 +131,9 @@ const faultOf = (
     ? "No such job in this room. Check the name and try again."
     : "The computer cannot accept this line.",
 ): Fault => ({ code, range, related: [], explanation });
-/** One line outside a prompt has no Tab to choose with. There the last word of a typed input names the question it answers. */
+/** One line outside a prompt has no Tab to choose with. There the last word of a typed input can be the id of a question it answers. */
 const chosen = (line: string) =>
-  line.startsWith("@") ? line.split(/ --answer (?=[\da-f.]+$)/u) : [line];
+  line.startsWith("@") ? line.split(/ --answer (?=[\da-f]{32}\.[\da-f]{16}$)/u) : [line];
 /** Each question a reply shows, with the line that answers it. */
 const asked = (reply: Reply, source: string) =>
   (
