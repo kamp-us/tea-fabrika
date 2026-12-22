@@ -140,23 +140,34 @@ it.effect.prop(
   "L13 property: a start file's process gets the same answers whoever opens the project, and never the opener's access",
   draws,
   Effect.fnUntraced(function* (draw) {
+    // Building a project is most of the work, so the cases of one kind of program share one. Each case has a ledger of its own.
+    const labs = new Map<string, Effect.Success<ReturnType<typeof built>>>();
+    const built = Effect.fnUntraced(function* (by: "init" | "timer") {
+      const own = {
+        what: acts[0] as (typeof acts)[number],
+        by,
+        peer: nameOf("peer"),
+        child: nameOf("leaf-child"),
+      };
+      return { own, f: yield* lab(draw, { names: ["ci", "board"], own, limited: true }) };
+    });
+    for (const by of ["init", "timer"] as const) labs.set(by, yield* built(by));
     for (const by of causes)
       for (const what of acts) {
         // One opener may use the room and the other may not. Nothing the process gets may tell them apart.
         const seen = yield* Effect.forEach([true, false], (access) =>
           Effect.gen(function* () {
-            const f = yield* lab(draw, {
-              names: ["ci", "board"],
-              own: { what, by, peer: nameOf("peer"), child: nameOf("leaf-child") },
-              limited: true,
-            });
+            const { f, own: acting } = labs.get(by === "init" ? by : "timer")!;
+            acting.what = what;
+            for (const list of Object.values(f.seen)) if (Array.isArray(list)) list.length = 0;
             const { room } = f;
+            const ledger = yield* f.cut(f.ledger);
             const file = f.file("first", ["summon board as peer", "summon ci as ci"]);
             if (by === "saved timer")
               yield* Effect.scoped(
-                Effect.flatMap(f.open([f.host], f.ledger, true), (p) => p.deploy(file)),
+                Effect.flatMap(f.open([f.host], ledger, true), (p) => p.deploy(file)),
               );
-            const p = yield* f.open([access ? f.host : f.guest]);
+            const p = yield* f.open([access ? f.host : f.guest], ledger);
             const reports = yield* p.deploy(file);
             // Its timer fires, by the saved start line alone. What the timer's step asks for is refused as before.
             if (by !== "init")
@@ -178,7 +189,7 @@ it.effect.prop(
             const outsider = yield* p.connect([f.guest]);
             expect((yield* outsider.work(target, 2))._tag).toBe("refused");
             const streams = ["inbox/peer", "processes/leaf-child", "processes/ci", "outputs/ci"];
-            const rows = yield* Effect.forEach(streams, (stream) => read(f.ledger, stream));
+            const rows = yield* Effect.forEach(streams, (stream) => read(ledger, stream));
             // Nothing of its own is written with the opener's authority behind it.
             for (const row of rows.flat())
               if (row.metadata.initiator !== undefined)
@@ -194,7 +205,7 @@ it.effect.prop(
         const kept = { send: "failed", child: '"not_started"', follow: "failed", output: "null" };
         expect(seen[0]!.own).toEqual([kept[what]]);
       }
-  }),
+  }, Effect.scoped),
   depth,
 );
 
