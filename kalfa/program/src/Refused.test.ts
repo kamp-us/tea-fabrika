@@ -3,7 +3,7 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Context, Duration, Effect, Exit, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Program, State } from "./index.ts";
+import { Program, State, Tool } from "./index.ts";
 import { Guard } from "./internal/guard.ts";
 import { memoryText } from "./internal/journal.ts";
 import { SelfKey } from "./internal/self.ts";
@@ -66,13 +66,18 @@ const answers = (memory: ReturnType<typeof memoryText>, stream: string) =>
 const bare = { _tag: "ended", reason: { _tag: "defect", class: "Refused" } };
 const go = (n: number) => ({ _tag: "go", data: n }) as const;
 class Other extends Schema.TaggedError<Other>()("Other", { secret: Schema.String }) {}
+/** A program's own error that only looks like the refusal of `ask`. */
+class Mine extends Schema.TaggedError<Mine>()("Refused", {
+  reason: Schema.String,
+  note: Schema.String,
+}) {}
 
 it.effect.prop(
   "RF1 only a refusal ends a program, and only one that answers once; any other typed error leaves every program open",
   {
     n: between(1, 99),
     kind: pick(["once", "more", "none"]),
-    how: pick(["denied", "invalid", "unavailable", "other", "defect"]),
+    how: pick(["denied", "invalid", "unavailable", "other", "mine", "defect"]),
   },
   ({ n, kind, how }) =>
     Effect.gen(function* () {
@@ -83,12 +88,13 @@ it.effect.prop(
         invalid: Effect.fail(new Program.Refused({ reason: "invalid" })),
         unavailable: Effect.fail(new Program.Refused({ reason: "unavailable" })),
         other: Effect.fail(new Other({ secret: "secret" })),
+        mine: Effect.fail(new Mine({ reason: "denied", note: "secret" })),
         defect: Effect.die("no"),
       }[how];
       const program = made(kind, (value) => (value === n ? failure : undefined));
       const run = yield* live(program(), opened, [go(100), go(n), go(100)]);
       expect(Exit.isSuccess(run.exit)).toBe(how !== "defect");
-      const ends = kind === "once" && how !== "defect" && how !== "other";
+      const ends = kind === "once" && (reasons as readonly string[]).includes(how);
       // The failed step shows nothing, keeps no write, and the message after it is taken only by a program that goes on.
       expect(run.outputs).toEqual(
         how === "defect" || ends ? [{ seen: 100 }] : [{ seen: 100 }, { seen: 200 }],
@@ -231,6 +237,38 @@ it.effect.prop(
       expect({ ...(yield* Fiber.join(asked)) }).toMatchObject({ reason: "denied" });
       // With nobody to check, the first check already refuses.
       expect(calls).toBe(known ? tries : 1);
+    }),
+  { arbitrary: { runs: 20 } },
+);
+
+// `assign_ticket` asks inside a tool, so its refusal can come back from the journal. Plant: read only a refusal made in this life.
+it.effect.prop(
+  "RF8 a refusal a tool saved before a crash ends the program in the next life, and the provider is not asked again",
+  { n: between(1, 99), reason: pick(reasons), after: Schema.Boolean },
+  ({ n, reason, after }) =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const memory = memoryText();
+      const opened = yield* placeIn(memory, "journal/asker");
+      const lookUp = Tool.make("look_up", {
+        parameters: Schema.Int,
+        success: Schema.Null,
+        error: Program.Refused,
+        execute: () =>
+          Program.ask(() => Effect.sync((): Asked => (calls++, { _tag: "failed", reason }))).pipe(
+            Effect.as(null),
+            Effect.provideService(Program.AskWait, Duration.zero),
+          ),
+      });
+      const program = made("once", (value) => lookUp(value) as Fail);
+      yield* live(program(), stopped(opened, "step_ok", after), [go(n)]);
+      const next = yield* live(program(), opened, [go(n)]);
+      expect(Exit.isSuccess(next.exit)).toBe(true);
+      expect(next.outputs).toEqual([]);
+      expect(calls).toBe(1);
+      expect(yield* answers(memory, "journal/asker")).toEqual([
+        { writes: {}, finish: true, events: [bare], refused: { reason } },
+      ]);
     }),
   { arbitrary: { runs: 20 } },
 );

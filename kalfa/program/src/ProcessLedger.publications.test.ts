@@ -700,6 +700,33 @@ it.effect("S7 the end of a refused step counts only for a program that answers o
       expect(Option.getOrThrow(yield* read(once)).events.map((e) => e.event)).toEqual([
         { _tag: "ended", reason: { _tag: "defect", class: "Refused" } },
       ]);
+      // The end is bare. One that says more proves nothing, so no reason can reach a reader this way.
+      const altered = ledger
+        .transaction((tx) => ({
+          view: ProcessLedger.publications(
+            {
+              ...tx,
+              read: (stream, after) => {
+                const page = tx.read(stream, after);
+                const entries = page.entries.map((entry) => ({
+                  ...entry,
+                  body: Schema.decodeUnknownSync(Schema.Json)(
+                    JSON.parse(
+                      JSON.stringify(entry.body).replaceAll(
+                        '"class":"Refused"',
+                        '"class":"denied"',
+                      ),
+                    ),
+                  ),
+                }));
+                return { ...page, entries };
+              },
+            },
+            { name, id, version, program: once },
+          ),
+        }))
+        .pipe(Effect.flatMap(({ view }) => view));
+      expect(yield* altered).toEqual(Option.none());
       // The same record under a declaration that goes on after a failure, or has no event, proves nothing.
       for (const events of [{ done, tick: Schema.Int }, {}])
         expect(yield* read(made(events))).toEqual(Option.none());
