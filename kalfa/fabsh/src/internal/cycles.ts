@@ -8,6 +8,10 @@ interface Occurrences {
   readonly total: number;
 }
 
+type Publications = ReadonlyMap<string, readonly string[]>;
+export const samePublishers = (a: readonly string[], b: readonly string[] | undefined) =>
+  a.length === b?.length && a.every((id, i) => id === b[i]);
+
 interface Answer {
   readonly producer: string;
   readonly turns: ReadonlyMap<string, number>;
@@ -133,7 +137,11 @@ function repeatable(edges: readonly Hop[], graph: ReturnType<typeof graphOf>) {
   return live;
 }
 
-export function limits(hops: readonly Hop[], caps: readonly Allowance[]) {
+export function limits(
+  hops: readonly Hop[],
+  caps: readonly Allowance[],
+  publications: Publications,
+) {
   const automatic = hops.filter((h) => !h.question && !h.terminal);
   const totals = finiteAllowances(caps, automatic);
   let edges = automatic.filter((h) => !h.finite && (!h.allowance || !totals.has(h.allowance)));
@@ -151,7 +159,7 @@ export function limits(hops: readonly Hop[], caps: readonly Allowance[]) {
     }
     edges = kept;
   }
-  const rounds = roundCount(caps, totals, hops);
+  const rounds = roundCount(caps, totals, hops, publications);
   return Result.succeed(
     Number.isSafeInteger(rounds)
       ? { _tag: "known" as const, rounds }
@@ -247,6 +255,7 @@ function roundCount(
   caps: readonly Allowance[],
   totals: ReadonlyMap<Allowance, number>,
   hops: readonly Hop[],
+  publications: Publications,
 ) {
   const owners = new Map<string, ReturnType<typeof ownerCount>>();
   const refills: Refill[] = [];
@@ -378,7 +387,7 @@ function roundCount(
       spend(total - last, last);
     }
   }
-  const missed = incompatibleTurns(owners, ending, refills, spends);
+  const missed = incompatibleTurns(owners, ending, refills, spends, publications);
   if (!Number.isSafeInteger(missed)) return Infinity;
   let rounds = 0n;
   for (const owner of owners.values()) rounds += ownerRounds(owner);
@@ -400,13 +409,29 @@ function incompatibleTurns(
   endings: readonly Hop[],
   refills: readonly Refill[],
   spends: readonly Spend[],
+  publications: Publications,
 ) {
   const uses: Use[] = [];
   const order: Order[] = [...refills];
-  const hear = (owner: string, turn: string, event: string, last: boolean, range: Range) => {
+  const siblings = new Map<string, Set<string>>();
+  const retirements = new Map<string, Map<string, readonly string[]>>();
+  const hear = (
+    owner: string,
+    producer: string,
+    turn: string,
+    event: string,
+    last: boolean,
+    range: Range,
+  ) => {
     const node = noticeAt(turn, event);
     uses.push({ event, node, owner, last, ...(node !== turn ? { turn } : {}) });
-    if (node !== turn) order.push({ owner, from: turn, to: node, range, required: true });
+    if (node === turn) return;
+    order.push({ owner, from: turn, to: node, range, required: true });
+    getOrAdd(siblings, turn, () => new Set()).add(node);
+    const publishers = publications.get(event);
+    const from = publishers?.indexOf(producer) ?? -1;
+    if (from >= 0)
+      getOrAdd(retirements, producer, () => new Map()).set(node, publishers!.slice(from));
   };
   const choices = new Map<string, { events: Set<string>; listeners: number; endsOwner: boolean }>();
   for (const [owner, { finals }] of owners) {
@@ -423,7 +448,7 @@ function incompatibleTurns(
           const last = turn.notices.size ? !!turn.notices.get(event)?.last : turn.endsOwner;
           uses.push({ event, node: event, owner, last });
           for (const [notice, use] of turn.notices)
-            if (notice !== event) hear(owner, event, notice, use.last, use.range);
+            if (notice !== event) hear(owner, source, event, notice, use.last, use.range);
         }
         choice.endsOwner ||= turn.endsOwner;
       }
@@ -435,7 +460,7 @@ function incompatibleTurns(
   for (const { owner, clock, turn, notice, range } of refills) {
     choices.get(clock)!.events.add(turn);
     if (turn !== notice) uses.push({ event: turn, node: turn, owner, last: false });
-    hear(owner, turn, notice, false, range);
+    hear(owner, clock, turn, notice, false, range);
   }
   for (const { clock } of refills) if (choices.get(clock)!.events.size > 1) return Infinity;
   for (const [index, spend] of spends.entries()) {
@@ -448,6 +473,15 @@ function incompatibleTurns(
     if (after) order.push({ owner, from: after, to: node, range, required: true });
     for (const to of choices.get(producer)?.events ?? [])
       order.push({ owner, from: node, to, range, required: true });
+    // The ordinary spend must precede the closing notice when both
+    // publications follow the same path from the retiring producer.
+    const publishers = publications.get(source) ?? [producer];
+    for (const [i, publisher] of publishers.entries()) {
+      for (const [to, path] of retirements.get(publisher) ?? []) {
+        if (samePublishers(publishers.slice(i), path))
+          order.push({ owner, from: node, to, range, required: true });
+      }
+    }
   }
   const occurrences = new Map<string, Use[]>();
   const liveUnder = new Map<string, Use[]>();
@@ -463,7 +497,6 @@ function incompatibleTurns(
     // An answer can emit both the closing notice and a different notice
     // this listener needs. Its occurrence count cannot order the notices.
     if (
-      ends.fixed &&
       !ends.final &&
       live.some(
         (use) => use.turn && use.event !== ending.from && ends.finalSource?.turns.has(use.turn),
@@ -485,7 +518,27 @@ function incompatibleTurns(
       }
     }
   }
-  return missedInCycles(order);
+  const missed = missedInCycles(order);
+  if (!Number.isFinite(missed)) return missed;
+  return unprovedSiblingOrder(order, siblings) ? Infinity : missed;
+}
+
+function unprovedSiblingOrder(order: readonly Order[], siblings: ReadonlyMap<string, Set<string>>) {
+  const sameTurn = new Map<string, string>();
+  for (const [turn, notices] of siblings)
+    if (notices.size > 1) for (const notice of notices) sameTurn.set(notice, turn);
+  if (!sameTurn.size) return false;
+  // If joining siblings exposes a cycle, the count relies on an order
+  // between notices which their shared answer does not establish.
+  const joined: Order[] = [];
+  for (const hop of order) {
+    const from = sameTurn.get(hop.from) ?? hop.from;
+    const to = sameTurn.get(hop.to) ?? hop.to;
+    if (from === hop.from && to === hop.to) joined.push(hop);
+    else if (from !== to) joined.push({ ...hop, from, to, required: true });
+    else if (sameTurn.has(hop.from) && sameTurn.has(hop.to)) return true;
+  }
+  return !Number.isFinite(missedInCycles(joined));
 }
 
 function missedInCycles(order: readonly Order[]) {

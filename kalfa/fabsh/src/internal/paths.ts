@@ -2,7 +2,7 @@ import type { Process, Program } from "@kalfa/program";
 import { Result, Schema, SchemaAST } from "effect";
 
 import { Target, type Range, type SourceHandle, type Start, type Text } from "../Syntax.ts";
-import { limits, type Allowance, type Hop } from "./cycles.ts";
+import { limits, samePublishers, type Allowance, type Hop } from "./cycles.ts";
 import { fault } from "./location.ts";
 import {
   conflict,
@@ -360,9 +360,6 @@ interface Contribution extends Emission {
   readonly from: string;
   readonly range: Range;
 }
-
-const samePublishers = (a: readonly string[], b: readonly string[] | undefined) =>
-  a.length === b?.length && a.every((id, i) => id === b[i]);
 
 function summarize(owner: string, lines: readonly Contribution[]): Emission {
   const before = new Map<string, Prefix>();
@@ -864,7 +861,11 @@ export function checkPaths(paths: Paths, options: Options = {}) {
     for (const [index, connection] of connections.entries())
       yield* expand(connection, index, hops, caps, emissions, counts);
     yield* liveAnswers(hops);
-    const worstCase = yield* limits(hops, caps);
+    const publications = new Map<string, readonly string[]>();
+    for (const [owner, events] of emissions)
+      for (const [name, { publishers }] of events)
+        if (publishers) publications.set(event(owner, name), publishers);
+    const worstCase = yield* limits(hops, caps, publications);
     const outcomes = yield* outcomesOf(paths, hops);
     return { worstCase, outcomes, caps };
   });
