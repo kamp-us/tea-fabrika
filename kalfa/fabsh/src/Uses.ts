@@ -21,7 +21,10 @@ export type Segment = typeof Segment.Type;
 const Requirement = Schema.TaggedUnion({
   /** From a leaf's `needs`: the role the leaf declared and its described contract. */
   operation: { role: Schema.NonEmptyString, contract: Schema.Json },
-  /** From a script's `use @role`. */
+  /**
+   * From a script's `use @role`, with the program it means: the project's for that role, or the one a caller's `with` chose. It asks for
+   * no operation of its own. The steps' needs under the role are uses of their own.
+   */
   actor: {
     role: Schema.NonEmptyString,
     program: Schema.NonEmptyString,
@@ -133,13 +136,18 @@ const within =
       use.choice._tag === "step" ? { ...use.choice, at: [step, ...use.choice.at] } : use.choice,
   });
 
+/** The use with its actor's program decided by the caller's explicit binding. An operation use names no program. */
+const decidedBy = (use: Traced, { registration: program, version }: Provider): Traced =>
+  "need" in use ? use : { ...use, requirement: { ...use.requirement, program, version } };
+
 /**
  * Every use of a script: its own `use @role` lines, then each start's uses in slot order. A start's `with` reaches only
- * the uses its program leaves outstanding. A role bound to an earlier step must be served by it, with no fallback. A
- * role bound to the script's own `use @x` stays outstanding as `x`.
+ * the uses its program leaves outstanding, and decides their program: the earlier step's, or that of the script's own
+ * `use @x`, where the role stays outstanding as `x`. That program must serve every operation used under the role, with no
+ * fallback.
  */
 export function usesOf(
-  actors: ReadonlyMap<string, { readonly registration: string; readonly version: string }>,
+  actors: ReadonlyMap<string, Provider>,
   calls: ReadonlyArray<Call>,
 ): Result.Result<ReadonlyArray<Traced>, Fault> {
   const uses: Traced[] = [...actors].map(([role, { registration, version }]) => ({
@@ -161,19 +169,21 @@ export function usesOf(
       const open = inner.filter((u) => u.choice._tag === "outstanding" && u.role === field.text);
       if (open.length === 0)
         return refuse(field.range, "The program leaves no use of this role to its caller.");
-      const earlier = calls.findIndex((c) => c.start.alias?.text === value.text);
-      if (earlier >= 0 && earlier < slot) {
-        const provider = calls[earlier]!.selected;
-        for (const use of open) {
-          const served = serves(use, provider);
-          if (Result.isFailure(served))
-            return refuse(value.range, "This step does not serve the role.", served.failure);
-        }
-        const choice = { _tag: "step", at: [], step: value.text } as const;
-        decided.set(field.text, (use) => ({ ...use, choice }));
-      } else if (actors.has(value.text)) {
-        decided.set(field.text, (use) => ({ ...use, role: value.text }));
-      } else return refuse(value.range, "Name an earlier step or a role this script uses.");
+      const earlier = calls.slice(0, slot).find((c) => c.start.alias?.text === value.text);
+      const provider = earlier?.selected ?? actors.get(value.text);
+      if (!provider) return refuse(value.range, "Name an earlier step or a role this script uses.");
+      for (const use of open) {
+        const served = "need" in use ? serves(use, provider) : Result.void;
+        if (Result.isFailure(served))
+          return refuse(
+            value.range,
+            earlier ? "This step does not serve the role." : "This actor does not serve the role.",
+            served.failure,
+          );
+      }
+      const step = { choice: { _tag: "step", at: [], step: value.text } } as const;
+      const chosen = earlier ? step : { role: value.text };
+      decided.set(field.text, (use) => ({ ...decidedBy(use, provider), ...chosen }));
     }
     for (const use of inner)
       uses.push(use.choice._tag === "outstanding" ? (decided.get(use.role)?.(use) ?? use) : use);

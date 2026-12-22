@@ -30,7 +30,7 @@ export const Borrowed = Schema.TaggedUnion({
 });
 export type Borrowed = typeof Borrowed.Type;
 
-/** Why a role's provider is refused: none was given, its id never held its name, or it is another program. */
+/** Why a role's provider is refused: none was given, its id never held its name, or it was started as another program. */
 export type RefusedCause = "missing" | "unknown" | "program";
 
 /** What a role's provider is now. `waiting` may still change; `refused` never will. */
@@ -44,7 +44,9 @@ export type Declarations = (program: string, version: string) => Program.Declara
 
 /**
  * Resolve a role's provider for one use. A saved process keeps its id while it holds the name. A replacement is used only
- * when it serves the use. A sibling is only the owner's own step with the selected version, never a project name. `owner` is the script that made the entry, as
+ * when it serves the use. A script's own `use @role` asks only that the saved process was started as the program chosen for
+ * the role: the operations its steps need are uses of their own, and they decide whether a replacement serves. A sibling is
+ * only the owner's own step with the selected version, never a project name. `owner` is the script that made the entry, as
  * `ownerOf` reads it, not the script that passed it on.
  */
 export function resolve(
@@ -67,6 +69,11 @@ export function resolve(
   // A saved id that never held the name was never a choice to wait for.
   if (entry._tag === "process" && original === undefined)
     return { _tag: "refused", role, cause: "unknown" };
+  if (original && !("need" in use)) {
+    const { program: registration, version = "" } = original;
+    if (Result.isFailure(serves(use, { registration, version })))
+      return { _tag: "refused", role, cause: "program" };
+  }
   if (!holder || life.closing || life.fate._tag !== "live") return { _tag: "waiting", role };
   const to = {
     name,
@@ -80,15 +87,29 @@ export function resolve(
       : { _tag: "waiting", role };
   if (holder.room !== entry.to.room || holder.place !== entry.to.computer)
     return { _tag: "waiting", role };
+  const current = holder.id === entry.to.id ? entry.to : to;
+  if (!("need" in use)) return { _tag: "ready", to: current };
   const { version, program: registration } = holder;
   const declaration = version === undefined ? undefined : declarations(registration, version);
+  // The start checked the saved process, and an id keeps its program and version for good, so only a declaration known here can speak
+  // against it.
+  const checked = holder.id === entry.to.id && declaration === undefined;
   const good =
     version !== undefined && Result.isSuccess(serves(use, { declaration, registration, version }));
-  if (holder.id !== entry.to.id) return good ? { _tag: "ready", to } : { _tag: "waiting", role };
-  // The saved process itself. The start checked its program, so only a declaration known here can speak against it.
-  if (good || ("need" in use && declaration === undefined)) return { _tag: "ready", to: entry.to };
-  // It can switch to a version that serves the operation. A script's role names one program and version for good.
-  return "need" in use ? { _tag: "waiting", role } : { _tag: "refused", role, cause: "program" };
+  return good || checked ? { _tag: "ready", to: current } : { _tag: "waiting", role };
+}
+
+/**
+ * A nested script's own `use @role` in terms of its caller's choice. The caller named the program, and its checker and
+ * runner compared it, so the saved process stands for that choice, whatever the nested script's own project names for the role.
+ */
+export function chosen(tx: Reads, entry: Borrowed | undefined, use: Traced): Traced {
+  if ("need" in use || entry?._tag !== "process") return use;
+  const read = ProcessLedger.registration(tx, entry.to.name, entry.to.id);
+  const original = Result.isSuccess(read) ? read.success.original : undefined;
+  if (!original?.version) return use;
+  const { program, version } = original;
+  return { ...use, requirement: { ...use.requirement, program, version } };
 }
 
 /** A nested script's view of its enclosing script: its uses, its steps' names and versions. */

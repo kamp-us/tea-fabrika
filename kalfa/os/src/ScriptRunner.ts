@@ -21,6 +21,7 @@ import {
   BindingWait,
   Borrowed,
   childName,
+  chosen,
   type Declarations,
   KnownPrograms,
   ownerOf,
@@ -201,12 +202,13 @@ type Verdict =
       readonly cause: RefusedCause | "access";
     };
 
-/** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. */
+/** Resolve every role this launch's uses leave to its caller. A replacement that serves them is ready. A nested script's caller chose its programs. */
 const check = Effect.fnUntraced(function* (
   launch: typeof Launch.Type,
   uses: ReadonlyArray<Traced>,
   metadata: Program.Metadata,
   declarations: Declarations,
+  nested: boolean,
 ) {
   const host = yield* ScriptHost;
   const service = yield* Process;
@@ -216,7 +218,8 @@ const check = Effect.fnUntraced(function* (
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation, which its own calls refuse.
       if (!entry && "need" in use) return [];
-      return [{ ...resolve(tx, entry, use, ownerOf(entry), declarations), role: use.role }];
+      const asked = nested ? chosen(tx, entry, use) : use;
+      return [{ ...resolve(tx, entry, asked, ownerOf(entry), declarations), role: use.role }];
     }),
   );
   let ready = true;
@@ -486,6 +489,7 @@ export function runner(
             contract.uses,
             metadata,
             (program, at) => declarations(program, at) ?? known(program, at),
+            holder.root !== undefined,
           );
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
