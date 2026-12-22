@@ -48,7 +48,7 @@ const CASES = {
   pack: Arbitrary.array(byteArb, { maxLength: 40 }),
 };
 
-// Plant (B1): read the comment as UTF-8 and refuse what is not; refuse a tab in the comment; answer the two ids the other way round; answer `sha1` for both formats.
+// Plant (B1): refuse a control byte in the comment; answer the two ids the other way round; compare the name as text, not as its bytes.
 it.prop(
   "B1 a header git writes is read: each of the three first parts, a prerequisite with any comment a commit subject can be, with an empty one or with none, one ref line and the empty line answer the format, the needed commit and the ref's commit, whatever bytes follow",
   CASES,
@@ -90,7 +90,7 @@ it.prop(
   RUNS,
 );
 
-// Plant (B2): each row is one: drop the check it names, and its row is red.
+// Plant (B2): drop the NUL check; take a second capability, needed commit or ref; trim the ref line as git does; take an id of any length or with a capital letter; take a v3 header with no object format.
 it.prop(
   "B2 everything else is refused with why: another first line or capability, no, two or a malformed prerequisite, no, two or another ref line, a control byte or a space where git writes none, and an id of the other format's length",
   CASES,
@@ -200,7 +200,7 @@ it.prop(
   RUNS,
 );
 
-// Plant (B3): treat the end of the bytes as the end of a line, or as the empty line.
+// Plant (B3): treat the end of the bytes as the end of a line.
 it.prop(
   "B3 a header that does not end within the bytes given is refused as unended, wherever it is cut, and is good from the empty line on",
   CASES,
@@ -218,7 +218,7 @@ it.prop(
   RUNS,
 );
 
-// Plant (B4): trim each line's end as git does and compare after it; accept a second prerequisite; accept a tab after an id; accept any length of id.
+// Plant (B4): accept a second needed commit or a second ref; accept a capital letter in an id, or an id of any length; accept a name that only starts with the asked one.
 it.prop(
   "B4 a header with bytes changed, put in or taken out is refused, or git's own rules read the same one needed commit, the same one ref and the same format from it",
   { part: partArb, needs: idArb, commit: idArb, comment: commentArb, change: mutationArb },
@@ -276,7 +276,7 @@ const WRITTEN = [
   ],
 ] as const;
 
-// Plant (B5): refuse a control byte in the comment; ask for a comment that is not empty.
+// Plant (B5): refuse a control byte in the comment; answer the two ids the other way round.
 it("B5 vector: the headers git 2.43.0 wrote are read", () => {
   for (const [label, text, ref, expected] of WRITTEN) {
     const start = new Uint8Array(Buffer.from(text, "latin1"));

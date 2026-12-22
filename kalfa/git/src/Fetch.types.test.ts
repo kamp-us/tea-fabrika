@@ -16,7 +16,7 @@ type Fails = Repository.GitUnavailable | Repository.TimedOut;
 
 // Plant (F17): capture the slot at layer build, so `fetch` needs nothing and the `@ts-expect-error` goes unused; type the password `string`; add
 // `Scope` to the service's `fetch` requirement; leave `HistoryTooShort` out of its errors; type `stow`'s error `GitUnavailable | TimedOut`; leave `Raw["fetch"]`
-// answering the refs; take `Scope` out of `Raw["fetch"]`'s requirement; ask every caller for `strict`; give a strict fetch an error of its own.
+// answering the refs; take `Scope` out of `Raw["fetch"]`'s requirement; ask every caller for `strict`.
 const calls = (
   repo: Repository.Repository["Service"],
   remote: Remote.Remote,

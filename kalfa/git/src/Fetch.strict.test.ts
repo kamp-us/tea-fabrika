@@ -13,7 +13,7 @@ import {
 import { textureArb } from "./History.test-support.ts";
 import { memoryFetchSubject, refNameFrom } from "./MemorySeed.test-support.ts";
 
-// Plant (F26): fail `FetchFailed` in the memory adapter when `strict` is true; answer `[]` then.
+// Plant (F26): fail `FetchFailed` in the memory adapter when `strict` is true.
 it.effect.prop(
   "F26 in memory a strict fetch answers and fails as one that is not strict, in every case of the laws of fetch, and adds the same commits",
   { texture: textureArb },

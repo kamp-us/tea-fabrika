@@ -56,7 +56,7 @@ const LISTINGS: ReadonlyArray<readonly [ReadonlyArray<string>, ReadonlyArray<str
   [[], []],
 ];
 
-// Plant (F22): drop `--strict`; run the check in the repository's own `--git-dir`; check only the first pack; check in the stow, after the first rename; check the `tmp_pack_*` too;
+// Plant (F22): drop `--strict`; run the check in the repository's own `--git-dir`; check only the first pack; check after the stow; check the `tmp_pack_*` too;
 // give the check the transfer's environment; run it when the call is not strict.
 it.effect.prop(
   "F22 a strict fetch asks git, in the fresh directory and after everything else a fetch asks, to check each whole pack before any is renamed, and answers as one that is not strict; with strict false or not given no check runs",
@@ -131,7 +131,7 @@ it.effect.prop(
   { arbitrary: { runs: 20, seed: 119120 } },
 );
 
-// Plant (F23): read the check's exit code and go on; map a refusal to `GitUnavailable`; drop what git said; keep all of it past `limits.bytes`; stop at the first pack git likes.
+// Plant (F23): read the check's exit code and go on; map a refusal to `GitUnavailable`; drop what git said; check only the first pack.
 it.effect.prop(
   "F23 a pack git refuses, the first or a later one, fails FetchFailed with git's code and at most limits.bytes of what it said, renames no pack, writes nothing in the repository and removes the folder last",
   { code: int(1, 255), said: partArb, bytes: int(1, 40) },

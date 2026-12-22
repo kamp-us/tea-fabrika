@@ -12,7 +12,7 @@ const hexArb = (length: number): Arbitrary.Arbitrary<string> =>
   );
 
 /** One id in each format. */
-export interface Ids {
+interface Ids {
   readonly sha1: string;
   readonly sha256: string;
 }

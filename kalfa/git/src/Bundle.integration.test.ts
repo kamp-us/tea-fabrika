@@ -55,7 +55,7 @@ const headEnd = (start: Uint8Array): number => {
   return at + 1;
 };
 
-// Plant (B6): refuse what is not UTF-8 in the comment; refuse a control byte in it; read v3 alone.
+// Plant (B6): refuse a control byte in the comment; answer the two ids the other way round.
 it.live.prop(
   "B6 the header git bundle create writes for one ref over one commit is read, in a sha1 and a sha256 repository and whatever the needed commit's message is, and git reads the same commits from it",
   { subject: commentArb },
@@ -81,9 +81,9 @@ it.live.prop(
   { arbitrary: { runs: 20, seed: 119120 }, timeout: 300_000 },
 );
 
-// Plant (B7): accept capital letters in an id and answer them as they are; trim the ref line before it is compared and answer `accepted` for a name git reads longer; accept a second ref.
+// Plant (B7): accept capital letters in an id and answer them as they are; accept a name that only starts with the asked one; accept a second ref; answer the needed commit as the ref's.
 it.live.prop(
-  "B7 a header with a byte changed that the reader accepts is one git accepts, with the same one ref at the same commit",
+  "B7 a header with a byte changed, or one a looser reader takes, that the reader accepts is one git accepts, with the same one ref at the same commit",
   { comment: commentArb, change: mutationArb },
   ({ comment, change }) =>
     Effect.gen(function* () {
@@ -101,8 +101,20 @@ it.live.prop(
           text.slice(text.indexOf(" base\n") + 6),
         );
 
+        const line = `${made.work} ${WORK}\n`;
+
+        // Changes a looser reader takes and git reads another way, or refuses.
+        const loose = [
+          line.replace(/[a-f]/, (letter) => letter.toUpperCase()),
+          line.replace("\n", "x\n"),
+          line.replace("\n", " x\n"),
+          line.replace(" ", "\t"),
+          line.slice(1),
+          `${line}${made.base} refs/heads/other\n`,
+        ].map((other) => bytesOf(text.slice(0, text.indexOf(line)), other, "\n"));
+
         // The header alone, so the drawn change falls in it and not in the pack, and unchanged once, so the law accepts at least one.
-        for (const head of [whole, mutated(whole, change)]) {
+        for (const head of [whole, mutated(whole, change), ...loose]) {
           const read = Bundle.header(head, WORK);
 
           if (head === whole) {
