@@ -481,3 +481,49 @@ kid as b
     expect(resultsOf(open, "go")!.reached.has("done"), lines).toBe(reached);
   }
 });
+
+it("F1 a cap that its own spender keeps refilling never reaches the fallback a fix needs", () => {
+  // Each of the first turns of `@b` says both events, so `more` refills the cap that `told` spends. Two more `told` follow,
+  // then the child ends. The third one, which would answer, never comes.
+  const told = (cap: number) =>
+    job(
+      [
+        "kid",
+        `from . use author, sink
+inputs go b.go
+outputs closed { commit }
+author as b
+sink as s
+@b: edited -> told max ${cap} then -> closed!
+@b: edited -> more max 1 per @b: stuck then -> ${record}
+@b: stuck -> ${record}`,
+      ],
+      [
+        "top",
+        `from . use kid, sink
+inputs fix c.go
+outputs done { commit }
+kid as c
+sink as s
+@c: more -> seen
+@c: told -> ${record} max 2 per @c: more then -> done!
+@c: closed -> seen`,
+      ],
+    );
+  const refused = told(3);
+  expect(Result.isFailure(refused) && refused.failure.code).toBe("fix");
+  expect(Result.isSuccess(told(4))).toBe(true);
+});
+
+it("F5 a saved count is a whole number from zero to its cap", () => {
+  const step = Result.getOrThrow(
+    job(["top", parent("rival", capped("sent", 2) + "\n@c: closed -> seen")]),
+  );
+  const check = (remaining: number) =>
+    checkPaths(step.contract.paths, { counts: [{ path: [], line: 0, remaining }] });
+  for (const remaining of [0, 1, 2]) expect(Result.isSuccess(check(remaining))).toBe(true);
+  for (const remaining of [-1, 0.5, 3, NaN, Infinity]) {
+    const refused = check(remaining);
+    expect(Result.isFailure(refused) && refused.failure.code, String(remaining)).toBe("contract");
+  }
+});

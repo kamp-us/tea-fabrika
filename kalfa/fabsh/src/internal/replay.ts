@@ -15,19 +15,20 @@ export interface Trigger {
   readonly final: boolean;
 }
 
-type Counts = ReadonlyMap<string, number>;
 interface World {
-  readonly counts: Counts;
+  readonly counts: ReadonlyMap<string, number>;
   readonly ended: ReadonlySet<string>;
   readonly rounds: number;
 }
+/** One turn, or the same turns taken many times over. */
 interface Stretch extends World {
   readonly trigger: Trigger;
-  readonly spent: Counts;
   readonly refilled: ReadonlySet<string>;
 }
 interface Turn extends Stretch {
+  /** 2 when it fills a send line that had run out, 1 when it only tops one up. */
   readonly rearmed: number;
+  /** The sends its refills throw away unspent. */
   readonly waste: number;
   readonly asked: boolean;
 }
@@ -40,10 +41,18 @@ const lineOf = (flow: Flow, { line }: Route) => flow.key + "#" + line;
  * then the notices follow in line order and an ending last. A total that no such run attains is not proved, whatever
  * arithmetic produced it.
  */
-export function attains(flows: readonly Flow[], triggers: readonly Trigger[], rounds: number) {
+export function attains(flows: readonly Flow[], events: readonly Trigger[], rounds: number) {
+  if (!rounds) return true;
   const listeners = new Map<string, Flow[]>();
-  for (const flow of flows)
+  const heard = new Set<string>();
+  for (const flow of flows) {
     for (const id of new Set(flow.ids)) listeners.set(id, [...(listeners.get(id) ?? []), flow]);
+    for (const { source, event } of flow.routes) heard.add(flow.ids[source] + "/" + event);
+  }
+  // Two aliases can name one native. A crash matters only where a line waits for it.
+  const triggers = [
+    ...new Map(events.map((t) => [t.producer + "/" + t.event, t])).entries(),
+  ].flatMap(([key, t]) => (t.event !== "ended" || heard.has(key) ? [t] : []));
   const counts = new Map<string, number>();
   for (const flow of flows)
     for (const route of flow.routes)
@@ -53,7 +62,6 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
   const take = (world: World, trigger: Trigger): Turn => {
     const counts = new Map(world.counts);
     const ended = new Set(world.ended);
-    const spent = new Map<string, number>();
     const refilled = new Set<string>();
     let { rounds } = world;
     let rearmed = 0;
@@ -89,7 +97,6 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
             exhausted = n === 0;
             if (exhausted) continue;
             counts.set(line, n - 1);
-            spent.set(line, (spent.get(line) ?? 0) + 1);
           }
           if (route.answer && flow.asks(route)) asked = true;
           else if (route.send ?? route.answer) rounds += limit && !otherwise ? 1 : 0;
@@ -107,7 +114,7 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
     };
     if (trigger.final) ended.add(trigger.producer);
     publish(trigger.producer, trigger.event);
-    return { trigger, counts, ended, rounds, spent, refilled, rearmed, waste, asked };
+    return { trigger, counts, ended, rounds, refilled, rearmed, waste, asked };
   };
 
   const possible = (world: World) =>
@@ -119,9 +126,6 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
   // came back to the count it started from chooses the same way. One that only went down does so until it runs short.
   const repeat = (from: World, turns: readonly Stretch[]): Stretch => {
     const last = turns.at(-1)!;
-    const spent = new Map<string, number>();
-    for (const turn of turns)
-      for (const [line, n] of turn.spent) spent.set(line, (spent.get(line) ?? 0) + n);
     const refilled = new Set(turns.flatMap((turn) => [...turn.refilled]));
     let times = Infinity;
     for (const [line, before] of from.counts) {
@@ -134,14 +138,14 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
     const counts = new Map(last.counts);
     for (const [line, after] of last.counts)
       counts.set(line, after - times * (from.counts.get(line)! - after));
-    for (const [line, n] of spent) spent.set(line, n * (times + 1));
     const rounds = last.rounds + times * (last.rounds - from.rounds);
-    return { trigger: last.trigger, ended: last.ended, counts, rounds, spent, refilled };
+    return { trigger: last.trigger, ended: last.ended, counts, rounds, refilled };
   };
 
   // The time this takes follows the lines and steps, never their counts. Each ending retires a script or a native for good, so
   // there are at most as many endings as those. Between two endings a run may take this many stretches, however many turns
-  // each one covers, and every stretch reads every line at most once per native event. A run that needs more proves nothing.
+  // each one covers. A stretch reads a line once for each notice of the event that reaches it. A run that needs more stretches
+  // proves nothing: a chain of eight or more caps, each refilled by the next, can be such a run.
   const budget = triggers.length * (counts.size + 1) ** 2;
   const run = (start: World, ahead: boolean): number => {
     let world = start;
@@ -172,6 +176,7 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
       const turns = possible(world);
       const gain = (t: Turn) => t.rounds - world.rounds;
       let best: Turn | undefined;
+      // Take what costs nothing first: a send that ends no one and wastes least, then a refill of an empty line.
       for (const t of turns)
         if (
           safe(world, t) &&
@@ -184,6 +189,7 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
         step(best);
         continue;
       }
+      // Every turn left ends someone, wastes something or sends nothing.
       const open = turns.filter((t) => !t.asked && !seen.has(keyOf(t)));
       let last = world.rounds;
       for (const t of turns) if (t.asked) last = Math.max(last, t.rounds);
@@ -197,6 +203,7 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
         }
         if (most <= last) return last;
       } else {
+        // Weigh what a turn sends, plus the best next turn it leaves to each producer.
         const rank = (t: Turn) => {
           if (safe(world, t)) return Infinity;
           const after = new Map<string, number>();
@@ -213,6 +220,7 @@ export function attains(flows: readonly Flow[], triggers: readonly Trigger[], ro
       step(best!);
     }
   };
+  // First the ranked choice alone. If that falls short, try every choice at each such point, and finish each by rank.
   const start = { counts, ended: new Set<string>(), rounds: 0 };
   const first = run(start, false);
   return first === rounds || (first !== Infinity && run(start, true) === rounds);

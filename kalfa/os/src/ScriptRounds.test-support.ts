@@ -367,7 +367,7 @@ type Action =
 interface Line {
   readonly from: Trigger;
   readonly to: Action;
-  readonly cap?: { readonly count: number; readonly per?: Trigger; readonly then: Action };
+  readonly cap?: { readonly count: number; readonly per?: Trigger; readonly after: Action };
 }
 interface Native {
   readonly name: string;
@@ -419,7 +419,7 @@ const natives: readonly Native[] = [
 export const sink: Native = { name: "sink", events: [] };
 export const isDraft = (step: Draft | Native): step is Draft => "lines" in step;
 const actionsOf = ({ lines }: Draft) =>
-  lines.flatMap(({ to, cap }) => (cap ? [to, cap.then] : [to]));
+  lines.flatMap(({ to, cap }) => (cap ? [to, cap.after] : [to]));
 const endingsOf = (d: Draft) =>
   new Set(actionsOf(d).flatMap((a) => ("ending" in a ? [a.ending] : [])));
 const eventsOf = (step: Draft | Native): string[] =>
@@ -471,7 +471,7 @@ export function draw(random: () => number, levels: number, questions: boolean) {
       if (random() < 0.4) return { from, to: target() };
       const per = random() < 0.5 ? { per: random() < 0.3 ? from : pick(triggers) } : {};
       const to = random() < 0.7 ? record : target();
-      return { from, to, cap: { count: 1 + int(3), ...per, then: target() } };
+      return { from, to, cap: { count: 1 + int(3), ...per, after: target() } };
     };
     // A wrapper passes each event on, one name for one name.
     const relay = level > 1 && random() < 0.15;
@@ -501,7 +501,7 @@ export function textOf({ slots, inputs, lines }: Draft) {
   };
   const outputs = new Set(
     lines.flatMap(({ to, cap }) =>
-      [to, cap?.then].flatMap((a) => (a && "ending" in a ? [a.ending] : [])),
+      [to, cap?.after].flatMap((a) => (a && "ending" in a ? [a.ending] : [])),
     ),
   );
   return [
@@ -513,7 +513,7 @@ export function textOf({ slots, inputs, lines }: Draft) {
     ...slots.map((s, i) => `${s.name} as p${i}`),
     ...lines.map(({ from, to, cap }) => {
       const limit = cap
-        ? ` max ${cap.count}${cap.per ? " per " + on(cap.per) : ""} then -> ${action(cap.then)}`
+        ? ` max ${cap.count}${cap.per ? " per " + on(cap.per) : ""} then -> ${action(cap.after)}`
         : "";
       return `${on(from)} -> ${action(to)}${limit}`;
     }),

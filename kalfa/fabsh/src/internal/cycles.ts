@@ -231,7 +231,14 @@ interface Need {
   readonly sends: number;
 }
 
-// An upper bound. Every send is charged to the turn that causes it, and a producer's rival turns never add together.
+// An upper limit: no run can send more. Start from every send each cap could make on its own, which `finiteAllowances` bounds by
+// the turns its script can hear and by its count plus one full count for each refill. Then leave a send out only where two of
+// them cannot share a run:
+// - One producer answers once, so only its best turn counts. A turn is named by the producer and the occurrence that caused it,
+//   and every notice, ending, send and refill of that turn goes by this one name. So two events of one turn never look like rivals.
+// - One script has one last turn, so only the best occurrence for it counts.
+// - Answers that wait for each other in a ring (`missedInRings`).
+// Where a turn cannot be named, because several could cause the event, its sends are counted in full.
 function roundCount(caps: readonly Allowance[], totals: ReadonlyMap<Allowance, number>) {
   const owners = new Map<string, Owner>();
   const hears = new Set<string>();

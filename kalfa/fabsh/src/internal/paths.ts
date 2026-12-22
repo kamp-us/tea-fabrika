@@ -265,8 +265,8 @@ function propagate(limits: Surviving, endings: Endings, restart?: Restart) {
   return surviving;
 }
 
-const singleUse = (route: Route) =>
-  route.event === "ended" || Schema.resolveAnnotations(route.schema)?.final === true;
+const isFinal = (schema: Schema.Top) => Schema.resolveAnnotations(schema)?.final === true;
+const singleUse = (route: Route) => route.event === "ended" || isFinal(route.schema);
 
 // Only counters with the same refill have to start over together.
 function lifetime(
@@ -393,14 +393,29 @@ function orderOf(active: readonly Active[], ids: readonly string[], orders: Orde
       }
       return turns;
     };
+    const refills = (route: Route) => (route.limit?.refill ? turnsOf(route.limit.refill) : 0);
     let times = 0;
     for (const { route: to, maximum } of saying(event)) {
       let turns = turnsOf(to, to);
+      // A line that ends this script on the same event stops this one too.
+      for (const { route: end } of active) {
+        if (keyOf(end) !== keyOf(to) || !Target.guards.ending(end.target)) continue;
+        const { limit, otherwise } = end;
+        if (!limit || !otherwise || refillKey(end) === keyOf(end)) continue;
+        const allowed = again ? limit.count : limit.remaining;
+        turns = Math.min(turns, allowed + refills(end) * limit.count + 1);
+      }
       const { limit, otherwise } = to;
       if (limit && otherwise) turns -= again ? 0 : limit.remaining;
       else if (limit && refillKey(to) !== keyOf(to)) {
-        const refills = limit.refill ? turnsOf(limit.refill) : 0;
-        const cap = (again ? limit.count : limit.remaining) + refills * limit.count;
+        let cap = (again ? limit.count : limit.remaining) + refills(to) * limit.count;
+        if (again && !limit.refill) {
+          // The earlier event has its own first turns. Nothing this line said on those comes after the last of them.
+          const beside = saying(earlier).flatMap(({ route: r }) =>
+            keyOf(r) === keyOf(to) && r.limit && !r.otherwise ? [r.limit.remaining] : [],
+          );
+          cap = Math.max(1, limit.remaining - Math.max(0, ...beside));
+        }
         turns = Math.min(turns, cap);
       }
       times += Math.max(0, Math.min(turns, maximum));
@@ -476,6 +491,8 @@ function savedCounts(connections: readonly Connection[]) {
       }
       const route = paths?.routes.find((r) => r.limit && r.line === line);
       if (!route) continue;
+      const whole = Number.isInteger(remaining) && remaining >= 0;
+      if (!whole || remaining > route.limit!.count) return invalid(route.range);
       const lines = saved.get(owner) ?? new Map<number, number>();
       const prior = lines.get(line);
       if (prior !== undefined && prior !== remaining) return invalid(route.range);
@@ -671,14 +688,11 @@ function expand(
       );
     const add = (child: Selection, id: string, range: Range, owner?: string) => {
       ids.push(id);
-      if (!emissions.has(id)) triggers.push({ producer: id, event: "ended", final: true });
-      if (!child.paths && !emissions.has(id))
-        for (const [name, schema] of Object.entries(child.declaration.events))
-          triggers.push({
-            producer: id,
-            event: name,
-            final: Schema.resolveAnnotations(schema)?.final === true,
-          });
+      if (!emissions.has(id)) {
+        triggers.push({ producer: id, event: "ended", final: true });
+        for (const [event, schema] of child.paths ? [] : Object.entries(child.declaration.events))
+          triggers.push({ producer: id, event, final: isFinal(schema) });
+      }
       if (child.paths) visit(child.paths, [...path, ids.length - 1], id, owner);
       else
         for (const name of Object.keys(child.declaration.inputs)) {
@@ -689,7 +703,7 @@ function expand(
               to: event(id, out),
               range,
               opaque: true,
-              terminal: Schema.resolveAnnotations(schema)?.final === true,
+              terminal: isFinal(schema),
             });
           }
         }
@@ -1103,27 +1117,12 @@ export function checkPaths(paths: Paths, options: Options = {}) {
         triggers,
       );
     yield* liveAnswers(hops, certain);
-    let worstCase = yield* limits(hops, caps);
-    if (worstCase._tag === "known") {
-      const heard = new Set(
-        flows.flatMap(({ ids, routes }) =>
-          routes.filter((r) => r.event === "ended").map((r) => ids[r.source]!),
-        ),
-      );
-      const used = [
-        ...new Map(
-          triggers
-            .filter((t) => t.event !== "ended" || heard.has(t.producer))
-            .map((t) => [t.producer + "/" + t.event, t]),
-        ).values(),
-      ];
-      if (
-        worstCase.rounds &&
-        !(globalThis as any).process?.env.RAW &&
-        !attains(flows, used, worstCase.rounds)
-      )
-        worstCase = { _tag: "unknown" };
-    }
+    const total = yield* limits(hops, caps);
+    // The arithmetic never comes out too low. One run that sends as often shows that it is not too high.
+    const worstCase =
+      total._tag === "known" && attains(flows, triggers, total.rounds)
+        ? total
+        : { _tag: "unknown" as const };
     const outcomes = yield* outcomesOf(paths, hops, certain);
     return { worstCase, outcomes, caps };
   });
