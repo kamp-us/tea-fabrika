@@ -286,6 +286,11 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         return Wait.Disagrees({ record: "request" });
       }
       const build = Build.buildFor(request);
+      const work = new Slots.Start({
+        build,
+        commit,
+        jobs: Arr.map(rule.jobs, (job) => job.name),
+      });
       const savedRequest = yield* ledger.transaction((tx) =>
         Option.getOrUndefined(tx.get(facts, request)),
       );
@@ -309,7 +314,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         if (request !== entry) return Wait.Disagrees({ record: "request" });
         if (!Equal.equals(values.jobs, rule.jobs))
           return Wait.OtherJobs({ next: "send a new check" });
-        const held = yield* builds.read(build);
+        const held = yield* builds.read(work);
         if (Option.isNone(held)) {
           const paused = yield* ledger.transaction((tx) =>
             waitingOnPause(tx, { id: recipient, name: stored.process }, { project, computer }),
@@ -343,7 +348,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       }
       for (;;) {
         const current = yield* service.get(Read.Read.build(build));
-        const evidence = yield* Effect.result(builds.read(build));
+        const evidence = yield* Effect.result(builds.read(work));
         const held = Option.getOrUndefined(Option.flatten(Result.getSuccess(evidence)));
         const record = { ...choice, build, ...(held?.actual ? { actual: held.actual } : {}) };
         // The `ci` program's own rows must fit the Ledger, and one of them holds the why twice. A
