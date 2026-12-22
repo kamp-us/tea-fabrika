@@ -47,7 +47,10 @@ function calls() {
   session.post("Profiler.takePreciseCoverage", (error, answer) => {
     if (error) throw error;
     for (const { url, functions } of answer.result)
-      if (url !== import.meta.url) for (const { ranges } of functions) sum += ranges[0]?.count ?? 0;
+      if (url !== import.meta.url)
+        for (const { functionName, ranges } of functions)
+          // A mutation run calls these of its own at nearly every statement. The check does none of that work.
+          if (!functionName.startsWith("__mutator")) sum += ranges[0]?.count ?? 0;
   });
   return sum;
 }
@@ -177,6 +180,8 @@ function drawn({ widths, behind, parts, alone }: Draw) {
 // what a check pays however small its file is.
 const PER_STEP = 45;
 const ONCE = 30_000;
+// The same for the search for a fix alone, which reaches about 5. With the lines it reads left uncounted it reaches 14.
+const SEARCH_PER_STEP = 10;
 function bounded(file: ScriptFile) {
   const work = allWork();
   const all = allWork();
@@ -267,6 +272,50 @@ it.prop(
       parts: parts.map(([kind, count]) => ({ kind, count })),
     }),
   { arbitrary: { runs: runsFor({ fast: 40, full: 250 }) } },
+);
+
+it.each([
+  [8, 100],
+  [30, 100],
+])(
+  "the search for a fix grows with the steps it counts: %i steps on its way, %i lines beside it",
+  (steps, beside) => {
+    const step = Program.make("k", {
+      args: {},
+      inputs: { go: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) },
+      events: { a: Schema.Struct({ commit: Schema.String }) },
+      outputs: {},
+      startup: { actions: [] },
+      needs: [],
+    });
+    const next = (i: number) => (i + 1 < steps ? `@p${i + 1}.go { notes: commit }` : "pushed");
+    const spent = (input: string) => {
+      const file = script(
+        "chain",
+        [
+          `inputs ${input} p0.go`,
+          ...each(steps, (i) => `k as p${i}`),
+          "k as other",
+          ...each(steps, (i) => `@p${i}: a -> seen max 2 then -> ${next(i)}`),
+          "@other: a -> seen",
+          ...each(beside, () => "@other: a -> seen"),
+        ].join("\n"),
+        pick(step),
+      );
+      const work = allWork();
+      const { result, real } = measured(() => inspectWithin(file, work));
+      return { result, real, counted: allWork().left - work.left };
+    };
+    // Under another name the same input owes nothing, so what is left between the two is the search alone.
+    spent("open");
+    const [open, fix] = [spent("open"), spent("fix")];
+    // The short way is found. The long one uses up the work inside the search.
+    if (steps < 30) success(fix.result);
+    else expect(refusal(fix.result).code).toBe("fix");
+    const counted = fix.counted - open.counted;
+    expect(counted).toBeGreaterThan(0);
+    expect(fix.real - open.real).toBeLessThan(SEARCH_PER_STEP * counted);
+  },
 );
 
 it("one long value given to many steps of a start draws on the work, however few steps name it", () => {
