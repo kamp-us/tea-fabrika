@@ -43,6 +43,13 @@ const asAgent = (folder: string, args: ReadonlyArray<string>) => [
   ...args,
 ];
 
+/** Prints the agent's user's rights, the mounts, and every place outside `/proc` where that user may write. */
+const LOOK = `/usr/bin/cat /proc/self/status /proc/self/mounts || exit
+/usr/bin/find / -path /proc -prune -o ! -type l ! -type c -writable -printf 'writable %p\\n' -prune 2>/dev/null
+echo "looked $?"`;
+/** Where the agent's user may write. No program root runs reads from these. The last is Linux's own, for message queues. */
+const PLACES = [HOME, "/tmp", "/dev/shm", "/dev/mqueue"];
+
 /** What `/proc/self/status` and `/proc/self/mounts` say when the agent's user has no rights and no shared folder. */
 const RIGHTS = [
   /^Uid:\s+1000\s+1000\s+1000\s+1000$/m,
@@ -51,6 +58,10 @@ const RIGHTS = [
   ...["Inh", "Prm", "Eff", "Bnd", "Amb"].map((set) => new RegExp(`^Cap${set}:\\s+0+$`, "m")),
   /^NoNewPrivs:\s+1$/m,
   /^\S+ \/ \S+ ro[, ]/m,
+  // The look found the places that are always there. It ends with 1 where a folder is closed to this user.
+  new RegExp(`^writable ${HOME}$`, "m"),
+  /^writable \/tmp$/m,
+  /^looked [01]$/m,
 ];
 const SHARED = /^\S+ \S+ (?:virtiofs|9p|fuse\S*) /m;
 
@@ -85,22 +96,27 @@ export const prove = Effect.fn("container.prove")(function* (
 ) {
   const table = `kalfa_${SecureRandom.uuidV4Unsafe().replaceAll("-", "")}`;
   const word = SecureRandom.uuidV4Unsafe();
-  const text = (args: ReadonlyArray<string>, input?: Parameters<Run>[1]) =>
-    run(args, input).pipe(
-      Effect.map(({ code, stdout }) => ({ code, out: new TextDecoder().decode(stdout) })),
+  /**
+   * What a probe printed. One that did not run proves nothing, so each probe also has to print something only a real run
+   * can, and an exit code alone never counts.
+   */
+  const probe = (args: ReadonlyArray<string>) =>
+    run(args).pipe(
+      Effect.flatMap(({ code, stdout }) =>
+        code === 0
+          ? Effect.succeed(new TextDecoder().decode(stdout))
+          : no(code === GONE ? "rules" : "failed", `a probe of the start test ended with ${code}`),
+      ),
     );
   const agent = (...args: ReadonlyArray<string>) => asAgent("/", args);
   const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
 
-  const rights = yield* text(
-    asRoot(name, agent("/usr/bin/cat", "/proc/self/status", "/proc/self/mounts")),
-  );
-  if (
-    rights.code !== 0 ||
-    !RIGHTS.every((line) => line.test(rights.out)) ||
-    SHARED.test(rights.out)
-  )
+  const rights = yield* probe(asRoot(name, agent("/usr/bin/bash", "-c", LOOK)));
+  if (!RIGHTS.every((line) => line.test(rights)) || SHARED.test(rights))
     return yield* no("rights", "read as the agent's user");
+  const writable = [...rights.matchAll(/^writable (.*)$/gm)].map(([, place = ""]) => place);
+  const wrong = writable.find((place) => !PLACES.includes(place));
+  if (wrong !== undefined) return yield* no("rights", `the agent's user may write to ${wrong}`);
 
   const own = yield* computer.addresses;
   const v4 = [
@@ -113,7 +129,7 @@ export const prove = Effect.fn("container.prove")(function* (
     first: ReadonlyArray<string>,
     to: ReadonlyArray<string>,
   ) {
-    const { out } = yield* text(
+    const out = yield* probe(
       asRoot(name, [
         ...first,
         ...agent("/usr/bin/bash", "-c", CONNECT, "connect", String(port), ...to),
@@ -130,6 +146,7 @@ export const prove = Effect.fn("container.prove")(function* (
   if ((yield* connect([], v4)).get(gateway) !== word)
     return yield* no("unproven", "the gateway did not lead to this computer's listener");
   const before = yield* visitors;
+  if (before < 1) return yield* no("unproven", "the listener counted no visitor");
 
   const networks = own.flatMap((a) => (a.family === "IPv4" ? [a.cidr] : []));
   const load = yield* run(asRoot(name, ["/usr/sbin/nft", "-f", "-"]), {
@@ -137,10 +154,16 @@ export const prove = Effect.fn("container.prove")(function* (
   });
   if (load.code !== 0) return yield* no("rules", `not loaded: ${load.stderr}`);
 
-  const removed = yield* run(
-    asRoot(name, [...gate, ...agent("/usr/sbin/nft", "delete", "table", "inet", table)]),
-  );
-  if (removed.code === 0) return yield* no("rights", "the agent's user removed the rules");
+  const remove = `/usr/sbin/nft delete table inet ${table} 2>&1; echo "ended $?"`;
+  const removed = yield* probe(asRoot(name, [...gate, ...agent("/usr/bin/bash", "-c", remove)]));
+  if (/^ended 0$/m.test(removed)) return yield* no("rights", "the agent's user removed the rules");
+  // A program that did not start ends with 126 or 127. nft 1.0.9 says "Operation not permitted" and ends with 1. Of nft
+  // 1.1.3 in Apple's guest only an end other than 0 is known, so any other end and a few more words count too.
+  if (
+    !/^ended (?!12[67]$)\d+$/m.test(removed) ||
+    !/not permitted|permission denied|must be root/i.test(removed)
+  )
+    return yield* no("failed", "the try to remove the rules did not run");
 
   const after = yield* connect(gate, [...v4, ...v6]);
   const open = [
@@ -150,8 +173,8 @@ export const prove = Effect.fn("container.prove")(function* (
   if (open.length > 0 || (yield* visitors) !== before)
     return yield* no("reachable", `${open.length} of ${v4.length + v6.length} ways not refused`);
 
-  const listed = yield* text(asRoot(name, ["/usr/sbin/nft", "list", "table", "inet", table]));
-  if (listed.code !== 0 || refused(listed.out) < v4.length)
+  const listed = yield* probe(asRoot(name, ["/usr/sbin/nft", "list", "table", "inet", table]));
+  if (refused(listed) < v4.length)
     return yield* no("rules", "the refusals were not counted by the rules");
   return table;
 }, Effect.scoped);
@@ -166,6 +189,7 @@ export const guest = (
   tool: string,
   outer: ChildProcessSpawner.ChildProcessSpawner["Service"],
   run: Run,
+  closed: () => boolean,
 ): Guest => {
   const start = (folder: string, args: ReadonlyArray<string>) =>
     asRoot(name, ["/usr/bin/bash", "-c", GATE, table, ...asAgent(folder, args)]);
@@ -173,6 +197,7 @@ export const guest = (
     spawner: ChildProcessSpawner.make((command) => {
       const refuse = (description: string) =>
         PlatformError.badArgument({ module: "Guest", method: "spawn", description });
+      if (closed()) return refuse("the guest's scope has closed");
       if (!ChildProcess.isStandardCommand(command))
         return refuse("a guest starts one program at a time, not a pipe");
       const { cwd, ...options } = command.options;
@@ -190,7 +215,11 @@ export const guest = (
       );
     }),
     read: (args, limit, stdin) =>
-      run(start(HOME, args), stdin ? { limit, stdin } : { limit }).pipe(
+      Effect.suspend(() =>
+        closed()
+          ? new Refused({ reason: "failed", detail: "the guest's scope has closed" })
+          : run(start(HOME, args), stdin ? { limit, stdin } : { limit }),
+      ).pipe(
         Effect.flatMap(({ code, stdout }) =>
           code === 0
             ? Effect.succeed(stdout)

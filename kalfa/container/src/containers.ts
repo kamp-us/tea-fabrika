@@ -38,10 +38,9 @@ const lock = (name: string) => {
 const setup = ({ name, cpus, memory }: Spec) => [
   "--init",
   "--read-only",
+  // Never `/run`: `setpriv` and `chown` ask a socket there who user 1000 is, and whoever may write there could answer.
   "--tmpfs",
   "/tmp",
-  "--tmpfs",
-  "/run",
   "--cap-drop",
   "ALL",
   ...["NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "CHOWN"].flatMap((cap) => ["--cap-add", cap]),
@@ -91,8 +90,14 @@ export const makeWith = (
       return found;
     });
 
-    /** Makes what is missing. Without `volume` the files must already be there. */
-    const prepare = Effect.fnUntraced(function* (spec: Spec, volume: "make" | "keep") {
+    /**
+     * Makes what is missing, or a new container for an old one. A container keeps the network it was made on for life, so
+     * the old one goes before anything new is made. A crash after any step then leaves what the next call goes on from.
+     */
+    const prepare = Effect.fnUntraced(function* (
+      spec: Spec,
+      { newVolume = false, newContainer = false }: { newVolume?: boolean; newContainer?: boolean },
+    ) {
       const { name, image, size } = spec;
       const container = yield* look("container", spec);
       const files = yield* look("volume", spec);
@@ -101,13 +106,9 @@ export const makeWith = (
         "--label",
         `${key}=${text}`,
       ]);
-      if (!files && (container || volume === "keep"))
-        return yield* no("lost", "no volume has this name");
-      if (!network) yield* ran(["network", "create", ...labels, name]);
-      if (!files) yield* ran(["volume", "create", ...labels, "-s", size, name]);
-
+      if (!files && (container || !newVolume)) return yield* no("lost", "no volume has this name");
       const made = [...setup(spec), image].join(" ");
-      if (network && container?.labels[SETUP] === made) return;
+      if (!newContainer && network && container?.labels[SETUP] === made) return;
       // The tool takes no digest, and asks a registry for a name it does not have. So look first, then use the name.
       const [local = "", digest] = image.split("@");
       const { code, stdout } = yield* run(["image", "inspect", local]);
@@ -115,6 +116,8 @@ export const makeWith = (
         return yield* no("image", image);
       // The root is read-only and the other folders are in memory, so a new container on the same volume loses nothing.
       if (container) yield* ran(["delete", "--force", name]);
+      if (!network) yield* ran(["network", "create", ...labels, name]);
+      if (!files) yield* ran(["volume", "create", ...labels, "-s", size, name]);
       yield* ran([
         "create",
         "--name",
@@ -140,7 +143,11 @@ export const makeWith = (
       // A stopped container stops again without an error.
       yield* ran(["stop", name]);
       if ((yield* inspect(name)).state !== "stopped") return yield* no("failed", "did not stop");
-      yield* ran(["start", name]);
+      // One that cannot start, as on a network that is gone, is made again.
+      if ((yield* run(["start", name])).code !== 0) {
+        yield* prepare(spec, { newContainer: true });
+        yield* ran(["start", name]);
+      }
       const { state, mounts, networks } = yield* inspect(name);
       const [network, ...more] = networks;
       if (state !== "running") return yield* no("failed", "did not start");
@@ -158,13 +165,7 @@ export const makeWith = (
       yield* ran(asRoot(name, ["/usr/bin/chown", "--no-dereference", "1000:1000", HOME])).pipe(
         Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 20 }),
       );
-      return guest(
-        name,
-        yield* prove(name, network.ipv4Gateway, run, computer),
-        tool,
-        spawner,
-        run,
-      );
+      return yield* prove(name, network.ipv4Gateway, run, computer);
     });
 
     const checked = (spec: Spec) =>
@@ -180,7 +181,7 @@ export const makeWith = (
         ),
       make: Effect.fn("container.make")(function* (input) {
         const spec = yield* checked(input);
-        yield* prepare(spec, "make").pipe(Semaphore.withPermit(lock(spec.name)));
+        yield* prepare(spec, { newVolume: true }).pipe(Semaphore.withPermit(lock(spec.name)));
       }),
       open: Effect.fn("container.open")(function* (input) {
         const spec = yield* checked(input);
@@ -188,12 +189,13 @@ export const makeWith = (
         const scope = yield* Scope.fork(yield* Effect.scope);
         return yield* Effect.gen(function* () {
           yield* Semaphore.takeScoped(lock(spec.name), 1);
-          yield* prepare(spec, "keep");
+          yield* prepare(spec, {});
           // Ending `exec` leaves its program running inside, so only a stop ends them all.
           yield* Effect.addFinalizer(() =>
             ran(["stop", spec.name]).pipe(Effect.ignore({ log: "Warn" })),
           );
-          return yield* start(spec);
+          const table = yield* start(spec);
+          return guest(spec.name, table, tool, spawner, run, () => scope.state._tag === "Closed");
         }).pipe(
           Scope.provide(scope),
           Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void)),

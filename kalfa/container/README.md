@@ -83,10 +83,14 @@ that time, says one random word and reads nothing. An open takes a few seconds, 
   it.
 - **The account that runs the `container` service can enter every container.** Containers keep guests apart from each
   other and from this computer's files. They hide nothing from that account.
+- **Where a program can write:** `/session`, `/tmp` and `/dev/shm`, and Linux's message queues in `/dev/mqueue`. Only
+  `/session` is kept. Everything else is read-only, `/run` too, since root's programs ask a socket there who a user is.
+  Each open looks for any other place and refuses with `rights` if there is one.
 - **Ending a program's caller does not end the program.** It may run on inside until the guest's scope closes, which
   stops the container.
-- **A stop can fail when a guest's scope closes.** That is a warning in the log, not an error to the caller. Programs may
-  then run on inside, behind the same rules, until the next `open` or `remove` of that name.
+- **A stop can fail when a guest's scope closes.** That is a warning in the log, not an error to the caller. Programs that
+  run may then go on inside, behind the same rules, until the next `open` or `remove` of that name. The guest starts no
+  new one.
 - **Give a secret over stdin.** An argument shows in the process list, so the package refuses environment variables.
 
 ## Tests
