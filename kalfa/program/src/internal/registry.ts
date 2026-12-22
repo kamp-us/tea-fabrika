@@ -750,7 +750,7 @@ export const makeRegistry = (
         const owed = local?.remaining?.pending ?? next;
         if (owed) entry.life = { _tag: "restarting", last: owed.last, reason: owed.reason };
         let broke: Cause.Cause<unknown> | undefined;
-        // Its restarts ran out, and one of its deaths was its own fault.
+        // Its restarts ran out, and that is saved as its end.
         let ownEnd = false;
         let opened: Opened | undefined;
         // The job's end is decided. End a life that was admitted but never became ready, then wait
@@ -787,7 +787,10 @@ export const makeRegistry = (
           },
           // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
           spared: (cause) => {
-            const spared = exclusive && !isOwnFault(saves, broke, cause);
+            // A flow held here gets its next life from its host, and that starts at its saved end.
+            const revived =
+              registration.role === "flow" && keepOnExhaustion(registration, holdOnExhaustion);
+            const spared = exclusive && !revived && !isOwnFault(saves, broke, cause);
             broke = undefined;
             return spared;
           },

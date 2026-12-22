@@ -109,10 +109,10 @@ for (const reason of ["unavailable", "denied", "unauthenticated", "invalid"] as 
     depth,
   );
 
-// OF3. Plants: take the mark off the flow's choice, or off what it records, and the room's flow is over for good.
+// OF3. Plants: save the flow no end, as for any other program, and nothing brings it back; or give it no life of its host.
 for (const where of ["chooses the program", "records the start"] as const)
   it.effect.prop(
-    `OF3 trouble of the host while a room's flow ${where} saves no end, and the start goes on once it is gone`,
+    `OF3 trouble of the host while a room's flow ${where} holds it for another life, and the start goes on once it is gone, in the same open`,
     draws,
     (draw) =>
       Effect.gen(function* () {
@@ -143,27 +143,19 @@ for (const where of ["chooses the program", "records the start"] as const)
         const flow = Effect.map(flowFacts(f.ledger), (rows) =>
           rows.filter((row) => row.stream.includes("rooms/")).map((row) => row.type),
         );
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const host = yield* f.memory(Effect.succeed(true), source);
-            yield* (yield* host.prompt()).line(f.first, f.key);
-            yield* reached(Effect.sync(() => met > 0));
-            yield* passing(60);
-          }),
-        );
+        const host = yield* f.memory(Effect.succeed(true), source);
+        yield* (yield* host.prompt()).line(f.first, f.key);
+        yield* reached(Effect.map(flow, (types) => types.includes("ended")));
         expect(met).toBeGreaterThan(0);
-        expect(yield* flow).not.toContain("ended");
-        down = false;
         const recorded = read(f.ledger, "os/steps");
         expect(yield* recorded).toHaveLength(0);
-        yield* Effect.scoped(
-          Effect.andThen(
-            f.memory(),
-            Effect.andThen(reached(Effect.map(recorded, (rows) => rows.length > 0)), passing(20)),
-          ),
-        );
+        down = false;
+        yield* reached(Effect.map(read(f.ledger, "os/restarts"), (rows) => rows.length > 0));
+        yield* TestClock.adjust("10 seconds");
+        yield* reached(Effect.map(recorded, (rows) => rows.length > 0));
+        yield* passing(20);
         expect(yield* recorded).toHaveLength(1);
-        expect(yield* flow).not.toContain("ended");
+        expect(yield* flow).not.toContain("released");
         expect((yield* flow).at(-1)).toBe("started");
       }).pipe(Effect.scoped),
     depth,
