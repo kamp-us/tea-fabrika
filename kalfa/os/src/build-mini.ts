@@ -17,6 +17,7 @@ const { positionals, values } = parseArgs({
   options: {
     entry: { type: "string", default: "src/mini-bin.ts" },
     pack: { type: "string", multiple: true, default: [] },
+    config: { type: "string" },
   },
 });
 
@@ -43,6 +44,12 @@ const packed = Effect.fnUntraced(function* (folder: string) {
   return `{name:${JSON.stringify(name)},files:[${rows.join(",")}]}`;
 });
 
+const configured = Effect.fnUntraced(function* (file: string) {
+  const path = yield* Path.Path;
+  const entry = path.resolve(file);
+  const { program: { version } } = yield* versioned({ entry, target: "node26" });
+  return `{version:${JSON.stringify(version)},load:Effect.promise(()=>import(${JSON.stringify(entry)}).then(({declaration,implementation})=>({declaration,implementation,version:${JSON.stringify(version)}})))}`;
+});
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -53,11 +60,12 @@ const build = Effect.gen(function* () {
   const outfile = path.join(destination, "kalfa");
   const packs = Effect.forEach(values.pack, packed);
   const held = yield* packs;
+  const own = values.config ? yield* configured(values.config) : "undefined";
   const holding: Plugin = {
     name: "installed-packs",
     setup(plugin) {
       plugin.onLoad({ filter: /\/InstalledPacks\.ts$/ }, () => ({
-        contents: `import {Effect} from "effect";const encoder=new TextEncoder();export const packs=[${held.join(",")}];`,
+        contents: `import {Effect} from "effect";const encoder=new TextEncoder();export const packs=[${held.join(",")}];export const config=${own};`,
         resolveDir: import.meta.dirname,
       }));
     },

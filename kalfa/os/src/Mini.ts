@@ -52,7 +52,8 @@ import {
 } from "./MiniMember.ts";
 import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
-import { bin, setUp } from "./node.ts";
+import { interpreter as installedInterpreter } from "./InstalledBindings.ts";
+import { bin, roomsOf, setUp } from "./node.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
 import { up as connect } from "./ProjectConnection.ts";
@@ -73,7 +74,7 @@ import { type Line, prompts } from "./RoomPrompt.ts";
 import { listen } from "./RoomSocket.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
 import { type Decision, keyOf } from "./Send.ts";
-import { SendDoor } from "./Tree.ts";
+import { SendDoor, Tree } from "./Tree.ts";
 import { history, Installed, once } from "./Up.ts";
 
 const { lines } = words;
@@ -123,7 +124,7 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
 }, Effect.scoped);
 /** Loads the project's programs, then makes its rooms and rights what the approved file says. Nothing has started yet. */
 const prepared = Effect.fnUntraced(function* (
-  { approved, place }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
+  { approved, place, source }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
   sender: Effect.Success<ReturnType<typeof bootstrap>>["sender"],
   computer: typeof Computer.cases.project.Type,
   programs?: ProjectPrograms<ProjectPlace>,
@@ -132,6 +133,8 @@ const prepared = Effect.fnUntraced(function* (
   const loaded = yield* prepareProject(programs, {
     restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
   });
+  const where = { ...place, project: computer.project, computer: computer.place };
+  const answers = loaded.config && (yield* loaded.config.answers(where, loaded.config.file.version));
   // A prompt lists `help` and `deps` only when the project tree has them.
   const installed = [...loaded.changes, ...bin.changes];
   const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
@@ -142,11 +145,12 @@ const prepared = Effect.fnUntraced(function* (
   for (const row of access.idle) yield* say("idle", { ...row });
   if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
   for (const program of access.outdated) yield* say("outdated", { program });
-  return {
-    place: { ...place, project: computer.project, computer: computer.place },
-    prepared: loaded,
-    access,
-  };
+  const rooms = roomsOf(computer, sender, file);
+  const interpreter = yield* installedInterpreter;
+  const installation = yield* rooms.closed(loaded.withScripts({ interpreter, source })).pipe(
+    Effect.provideService(Tree, rooms.tree),
+  );
+  return { place: where, prepared: { ...loaded, installation }, access, rooms, answers };
 });
 const serve = Effect.fnUntraced(function* (
   importing: boolean,
@@ -156,7 +160,7 @@ const serve = Effect.fnUntraced(function* (
   const start = setup && (yield* prepared(setup, sender, computer, programs));
   const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
   if (setup && startup)
-    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
+    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source, start?.answers))
       yield* say("program", {
         ...(name ? { name } : {}),
         ...report,

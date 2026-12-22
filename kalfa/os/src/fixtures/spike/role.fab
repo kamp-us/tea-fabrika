@@ -1,0 +1,5 @@
+use @work
+from . use job
+inputs go b.go
+args --age
+job --age $age as b

@@ -1,0 +1,5 @@
+use @config
+from . use job
+inputs go b.go
+args --reviewMaxAge = @config.reviewMaxAge
+job --age $reviewMaxAge as b

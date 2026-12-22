@@ -51,6 +51,8 @@ import type { Binding, Call } from "./RoutingLedger.ts";
 import { scriptStart } from "./Script.ts";
 import { requestOf, ScriptHost } from "./Send.ts";
 import type { StartupHost } from "./Start.ts";
+import { reader } from "./Read.ts";
+import { Tree } from "./Tree.ts";
 import { treeAdmissions } from "./TreeAdmission.ts";
 import { stamped, rules } from "./Writers.ts";
 
@@ -333,6 +335,23 @@ export const setUp = Effect.fn("os.node.setUp")(function* ({
   return yield* applyAccess(ledger, { file: approved, project, sender, installed });
 }, Effect.scoped);
 
+/** SPIKE */
+export const roomsOf = (project: typeof Computer.cases.project.Type, sender: typeof Sender.cases.command.Type, file: string) => {
+  let live: Ledger["Service"] | undefined;
+  const on = (ledger: Ledger["Service"]) => reader(ledger, project.project, project.place, [sender]);
+  const using = <A, E>(use: (tree: ReturnType<typeof on>) => Effect.Effect<A, E>) =>
+    Effect.suspend(() => use(on(live!)));
+  return {
+    tree: Tree.of({ open: (p) => using((t) => t.open(p)), resume: (r) => using((t) => t.resume(r)), check: (r, a) => using((t) => t.check(r, a)) }),
+    bind: (ledger: Ledger["Service"]) => { live = ledger; },
+    closed: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.scoped(Effect.gen(function* () {
+      const store = Sqlite.fromNodeSqlite(yield* acquire(file));
+      const adm = treeAdmissions(project.project, sender.key);
+      live = yield* Ledger.pipe(Effect.provide(Sqlite.layer(store, defaults, adm.list).pipe(Layer.provide(adm.layer))), Effect.mapError(failed("storage")));
+      return yield* work;
+    })),
+  };
+};
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
   provide: Services<P, R>,

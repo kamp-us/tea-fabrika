@@ -12,7 +12,8 @@ import { Computer } from "./Computer.ts";
 import { type Binding } from "./Gateway.ts";
 import { settings } from "./HostSettings.ts";
 import { pin, saved, Setup } from "./MiniMember.ts";
-import { openWith, type Runner } from "./node.ts";
+import { openWith, type roomsOf, type Runner } from "./node.ts";
+import { Tree } from "./Tree.ts";
 import { OpenFailed } from "./OpenFailed.ts";
 import { type Prepared as Laptop } from "./Preparation.ts";
 import { remember } from "./programs/Root.ts";
@@ -106,6 +107,7 @@ export const host = Effect.fnUntraced(function* (
     readonly prepared: Prepared<ProjectPlace>;
     readonly place: ProjectPlace;
     readonly access: Applied;
+    readonly rooms: ReturnType<typeof roomsOf>;
   },
 ) {
   let ledger: Ledger["Service"] | undefined;
@@ -129,7 +131,9 @@ export const host = Effect.fnUntraced(function* (
     (opened) => {
       ledger = opened.ledger;
       if (!start) return Effect.succeed(Context.empty());
+      start.rooms.bind(opened.ledger);
       return start.prepared.install(start.place, opened).pipe(
+        Effect.map(Context.add(Tree, start.rooms.tree)),
         Effect.catchTag("ProjectRefused", (error) => {
           refused = error;
           return new OpenFailed({ reason: "program" });
