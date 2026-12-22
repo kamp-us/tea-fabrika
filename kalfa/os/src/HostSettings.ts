@@ -4,6 +4,7 @@ import { Preferences } from "@kalfa/fabsh/terminal";
 import * as Transport from "@kalfa/transport/Settings";
 import { Duration, Effect, Schema, Layer } from "effect";
 
+import { messageBytes, mostBytes } from "./MessageSize.ts";
 import { storage } from "./ProjectFile.ts";
 
 const group = SettingGroup.make(
@@ -54,6 +55,15 @@ const group = SettingGroup.make(
     Setting.withDescription("How long to wait between later reconnects."),
     Setting.files(["user"]),
   ),
+  // The least still holds the small answers that programs and providers send.
+  Setting.make(
+    "project.message-bytes",
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: mostBytes })),
+  ).pipe(
+    Setting.withDefault(messageBytes),
+    Setting.withDescription("How many bytes one message may hold: 1,000 to 500,000."),
+    Setting.files(["user"]),
+  ),
 );
 const read = Schema.decodeSync(Schema.DurationFromString);
 export const settings = Effect.gen(function* () {
@@ -84,6 +94,7 @@ export const settings = Effect.gen(function* () {
     renew,
     ping,
     connectWait,
+    messageBytes: values.messageBytes,
   };
 }).pipe(
   Effect.provide(

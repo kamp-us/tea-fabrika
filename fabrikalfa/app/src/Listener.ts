@@ -10,7 +10,7 @@ import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
 import { GitHub } from "@kalfa/github";
 import { child, EntryId, EntryName, type Ledger, Revision } from "@kalfa/ledger";
-import { Pack, PackRefused, SendDoor } from "@kalfa/os";
+import { Pack, PackRefused, SendDoor, SendFailed } from "@kalfa/os";
 import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
 import { type Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -56,15 +56,16 @@ export const answerRetry = Setting.make("listener.answer-retry", Setting.Duratio
 
 /**
  * The largest answer a watch gets. An entry of the listener's journal with a checkpoint can hold an answer three times, beside its saved state
- * five times, so the default, a tenth of the Ledger's limit for one entry, is also the most a setting may say.
+ * five times, so the default is also the most a setting may say. With what its message adds around it, under 1,000 bytes, it fits a project's default
+ * `project.message-bytes`.
  */
 export const answerBytes = Setting.make(
   "listener.answer-bytes",
-  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200_000 })),
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 198_000 })),
 ).pipe(
-  Setting.withDefault(200_000),
+  Setting.withDefault(198_000),
   Setting.withDescription(
-    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut. At most 200000.",
+    "The largest answer a watch gets, in UTF-8 bytes of its JSON. A larger one is told as tooMany; it is never cut. At most 198000.",
   ),
 );
 
@@ -111,6 +112,7 @@ export type Reply =
   | { readonly _tag: "answer"; readonly answer: Schema.Json; readonly hash: string }
   | { readonly _tag: "none"; readonly reason: listener.Reason };
 
+const isTooLarge = (cause: unknown) => Schema.is(SendFailed)(cause) && cause.reason === "too-large";
 const none = (reason: listener.Reason): Reply => ({ _tag: "none", reason });
 
 const reasonOf = Match.typeTags<Errors.ReadError, listener.Reason>()({
@@ -200,7 +202,8 @@ const keyOf = (token: string, message: Schema.Json) =>
 
 type Asked = typeof listener.read.input.Type;
 
-const messageOf = ({ read, token }: Asked, told: Reply) =>
+/** The message that brings a read's reply to the listener. */
+export const messageOf = ({ read, token }: Asked, told: Reply) =>
   Schema.decodeUnknownSync(Schema.Json)({
     _tag: "@read",
     data:
@@ -454,6 +457,8 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
     const work = Effect.fnUntraced(function* (asked: Asked) {
       const message = messageOf(asked, yield* reply(asked.request, values));
       yield* offer(asked, message).pipe(
+        // The project may hold less than `listener.answer-bytes` lets through. Offered again, it would be refused again.
+        Effect.catchIf(isTooLarge, () => offer(asked, messageOf(asked, none("tooMany")))),
         Effect.tap((done) => (done ? Effect.void : Effect.logWarning("A listener's answer waits"))),
         Effect.catchCause((cause) =>
           Effect.logWarning("A listener's answer was not taken", cause).pipe(Effect.as(false)),
