@@ -1,3 +1,4 @@
+import { read } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { child, EntryId, EntryName, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
@@ -19,7 +20,10 @@ import { rows, strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import { startup } from "./Writers.ts";
 
-type Host = StartupHost["Service"];
+/** Where a project's start history is, which is all its book needs. */
+type Host = Pick<StartupHost["Service"], "root"> & {
+  readonly computer: Pick<StartupHost["Service"]["computer"], "project" | "place">;
+};
 type Name = typeof Process.Name.Type;
 export const Report = Schema.Struct({
   ...Line.fields,
@@ -357,4 +361,30 @@ export function book(tx: Transaction, host: Host) {
       return reports;
     },
   };
+}
+
+/**
+ * Whether a script may count on the project for this name, from the start history alone: the start file read last has a
+ * `summon` line for it, and no other process holds the name. A process that is down still counts, since a run waits for it.
+ */
+export function summoned(
+  tx: Transaction,
+  host: Host,
+  name: Name,
+): "ready" | "no-line" | "name-taken" {
+  const { active, actual, pending } = book(tx, host);
+  const handle = { path: "/etc/start.fab", revision: active?.deploy ?? "" };
+  const line = active?.source.split(/\r?\n/u).some((text) => {
+    const { nodes, faults } = read(text, "exec", handle);
+    const node = nodes[0];
+    return !faults.length && node?._tag === "summon" && node.start.alias?.text === name;
+  });
+  if (!line) return "no-line";
+  const { holder } = registration(tx, name);
+  if (!holder || holder.id === actual.get(name)?.id) return "ready";
+  // A line's process holds its name from its claim on, before its start is confirmed.
+  const claim = pending.get(name);
+  const proof = claim && evidence(tx, host, claim.choice, claim.position);
+  if (!proof || proof === "refused") return "name-taken";
+  return proof === "starting" || proof.start.id === holder.id ? "ready" : "name-taken";
 }
