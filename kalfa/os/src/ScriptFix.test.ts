@@ -328,6 +328,9 @@ it("F1 a fix whose hops can happen but never in one run is refused, as not shown
   }
 });
 
+const levelsOf = (draft: Draft): number =>
+  1 + Math.max(0, ...draft.slots.map((slot) => (isDraft(slot) ? levelsOf(slot) : 0)));
+
 /**
  * Two and three levels, with and without questions. `could not show` must mean that the runner's own
  * turns never get there either. Two runs in the runner can cross in ways the check does not try, so a wrong refusal is
@@ -340,12 +343,14 @@ it.each([
 ])(
   "F1 a fix the check could not show is one that no order of events gets through ($levels levels, questions $questions)",
   ({ levels, questions, count }) => {
+    const valid = Array.from({ length: levels }, () => 0);
     const wrong: string[] = [];
     let accepted = 0;
     for (let i = 0; i < count * runsFor({ fast: 3, full: 18 }); i++) {
       const draft = draw(randomFrom((levels + 20) * 1_000_003 + i * 7919), levels, questions);
       const open = inspect(draft);
       if (Result.isFailure(open)) continue;
+      valid[levelsOf(draft) - 1]!++;
       for (const input of draft.inputs.keys()) {
         const inputs = new Map(
           [...draft.inputs].map(([name, to]) => [name === input ? "fix" : name, to]),
@@ -364,6 +369,9 @@ it.each([
         }
       }
     }
+    console.info("valid jobs by level", valid, "accepted fixes", accepted);
+    // A job that fails to read is skipped, so a depth nobody could read would otherwise pass unseen.
+    for (const n of valid) expect(n).toBeGreaterThan(count / 10);
     expect(accepted).toBeGreaterThan(count / 7);
     expect(wrong.length, wrong[0]).toBeLessThanOrEqual(accepted / 1000);
   },
@@ -371,8 +379,6 @@ it.each([
 );
 
 type Line = Draft["lines"][number];
-const levelsOf = (draft: Draft): number =>
-  1 + Math.max(0, ...draft.slots.map((slot) => (isDraft(slot) ? levelsOf(slot) : 0)));
 /** The same draft with each action of the top script that says a public event changed. */
 const retell = (draft: Draft, change: (said: Line["to"], line: number) => Line["to"]) => ({
   ...draft,
