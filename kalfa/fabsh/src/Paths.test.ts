@@ -3872,7 +3872,9 @@ ${sendsToWorker(reverse ? pair.toReversed() : pair, (event) => event)}
             const actual = success(checkPaths(check.paths, { counts })).worstCase;
             if (x || y) expect.soft(actual).toEqual(known(2));
             else
-              expect.soft([unknown, known(leftFirst && rightFirst ? 1 : 2)]).toContainEqual(actual);
+              expect
+                .soft([unknown, known(depth === 1 || (leftFirst && rightFirst) ? 1 : 2)])
+                .toContainEqual(actual);
           }
         }
       }
