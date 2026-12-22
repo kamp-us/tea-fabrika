@@ -271,6 +271,8 @@ export const standingOf = (
 
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
 type Mode = "normal" | "answer" | "step" | "route" | "private";
+/** A room asks who is behind a send in the transaction that admits it. */
+type Routed = (tx: Transaction) => "route" | "private";
 
 // A room reads its lines strictly, so a line with anything more is refused here.
 const readLine = Schema.decodeUnknownOption(Input, strict);
@@ -502,7 +504,7 @@ export function commands(
       replay = false,
       checked?: Request,
       owned = false,
-      mode: Mode = "normal",
+      mode: Mode | Routed = "normal",
       origin?: typeof Process.Name.Type,
     ): Effect.fn.Return<Outcome, SendFailed> {
       const {
@@ -641,7 +643,7 @@ export function commands(
               !!checked?.shared,
               owned,
               rooms,
-              mode,
+              typeof mode === "function" ? mode(tx) : mode,
               computer.messageBytes,
               guard,
               checked?.source,
@@ -666,7 +668,7 @@ export function commands(
       });
       const answer = yield* attempt;
       if (answer._tag !== "pending") return answer;
-      if (mode === "route") return pending;
+      if (mode === "route" || typeof mode === "function") return pending;
       const first = answer.after;
       if (first === undefined) return pending;
       const wait = Effect.gen(function* () {
@@ -872,7 +874,7 @@ export function commands(
   const sendAs = Effect.fnUntraced(function* (
     issuer: typeof Process.Id.Type,
     { to, local, message, metadata }: typeof ScriptAction.Type,
-    mode: Mode,
+    mode: Mode | Routed,
   ) {
     const chain = chainOf(metadata);
     if (!chain || (!raw && !Equal.equals(chain, senders)))
@@ -923,7 +925,7 @@ export function commands(
   });
   const offer: Rooming["offer"] = (issuer, action, refused) =>
     Effect.map(
-      sendAs(issuer, action, refused ? "private" : "route"),
+      sendAs(issuer, action, (tx) => (refused(tx) ? "private" : "route")),
       (reply) => reply._tag !== "pending",
     );
   const notices = Effect.fnUntraced(function* (

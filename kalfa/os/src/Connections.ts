@@ -52,7 +52,17 @@ const Decision = Schema.Struct({
     present: { connection: Revision },
     overlap: { connection: Revision },
     refused: {
-      reason: Schema.Literals(["ended", "NoProcess", "denied", "fields", "cycle", "size"]),
+      reason: Schema.Literals([
+        "ended",
+        "NoProcess",
+        "denied",
+        "fields",
+        "cycle",
+        "size",
+        "unread",
+      ]),
+      /** The step that could not be read. */
+      actor: Schema.optionalKey(Schema.String),
     },
   }),
 });
@@ -92,8 +102,9 @@ export function toldOf(
   room: Pick<Room, "executable">,
   flow: To,
   key: EntryId,
-  edge: Edge,
+  line: Edge,
 ) {
+  const edge = plain(line);
   const row = Option.getOrUndefined(tx.get(connectionsOf(flow.id), key));
   const { decided } = recordOf(tx, flow.id);
   const result = row && decided.get(row.revision)?.result;
@@ -109,7 +120,7 @@ export function toldOf(
     connected: () => connected(edge, "rounds" in result ? result.rounds : 0),
     present: () => already(there, by),
     overlap: () => overlaps(there, by),
-    refused: () => refusal("reason" in result ? result.reason : "fields", edge, declared),
+    refused: () => ("reason" in result ? refusal(result.reason, edge, declared, result.actor) : ""),
   }[result._tag]();
   return { at: row.arrivedAt, text };
 }
@@ -169,7 +180,15 @@ export function endOf(
   };
 }
 export type End = NonNullable<ReturnType<typeof endOf>>;
-const targetsOf = ({ to, cap }: Edge) => [to, ...(cap ? [cap.otherwise] : [])];
+export const targetsOf = ({ to, cap }: Edge) => [to, ...(cap ? [cap.otherwise] : [])];
+/** The line with its count written the one way a count is written: a person may type `max 03`. A count that is none stays as it is. */
+const plain = (edge: Edge): Edge => {
+  const { cap } = edge;
+  const count = cap && /^\d+$/u.test(cap.count) ? Number(cap.count) : 0;
+  return cap && count > 0 && Number.isSafeInteger(count)
+    ? { ...edge, cap: { ...cap, count: String(count) } }
+    : edge;
+};
 /** The processes a line names. */
 export const endsOf = (edge: Edge) => [
   edge.from,
@@ -285,7 +304,11 @@ function joined(edge: Edge, live: readonly Live[], ends: Ends) {
 
 export const journalOf = ({ process, id }: ProcessLedger.Starting) => `journal/${process}#${id}`;
 interface Verdict {
-  readonly fault?: Extract<Reason, "fields" | "cycle" | "size">;
+  /** The source has said its last word already. */
+  readonly over: boolean;
+  readonly fault?: Extract<Reason, "fields" | "cycle" | "size" | "unread">;
+  /** The step an `unread` is about. */
+  readonly actor?: string;
   readonly rounds?: number;
 }
 type Heads = ReadonlyMap<string, RevisionType>;
@@ -293,9 +316,10 @@ const moved = (tx: Transaction, heads: Heads) =>
   [...heads].some(([stream, revision]) => tx.head(stream).revision !== revision);
 /**
  * Read a line's room once, for a check that runs after the read. `heads` are the streams whose growth can change the answer. `journals` can
- * change only the total it prints.
+ * change only whether it can be read yet and the total it prints. Of the source only what it saved before `until` counts: everything it had
+ * saved by now, when that is left out.
  */
-function survey(tx: Transaction, room: Room, flow: To, edge: Edge) {
+function survey(tx: Transaction, room: Room, flow: To, edge: Edge, until?: Position) {
   const live = liveOf(tx, room, flow);
   const ends = new Map<Id, End>();
   const heads = new Map<string, RevisionType>();
@@ -338,23 +362,46 @@ function survey(tx: Transaction, room: Room, flow: To, edge: Edge) {
     ),
   ]);
   const spelled =
-    names.every(isName) && edges.every(({ cap }) => !cap || /^[1-9]\d{0,14}$/u.test(cap.count));
-  /** None while a count cannot be read, unless this is the last look. */
+    names.every(isName) && edges.every(({ cap }) => !cap || /^[1-9]\d*$/u.test(cap.count));
+  // A step whose program this host does not have cannot be checked, however often it is asked.
+  const missing = edges.flatMap(endsOf).find(({ id }) => !ends.get(id)?.found)?.actor;
+  const source = ends.get(edge.from.id);
+  const before =
+    until ?? Position.make(1 + (source ? tx.head(journalOf(source.start)).position : 0));
+  const events: Seen<{ events: readonly { event: typeof ProcessLedger.Event.Type }[] }> =
+    source?.found
+      ? ProcessLedger.publications(
+          tx,
+          { ...source.found, name: source.to.name, id: source.to.id, owner: flow.id },
+          before,
+        )
+      : Effect.succeedNone;
+  /**
+   * None while something cannot be read, unless this is the last look. Then a count that cannot be read is left out of the total. A source
+   * that cannot be read may have finished, so the line is refused.
+   */
   const check = Effect.fnUntraced(function* (
     last: boolean,
   ): Effect.fn.Return<Option.Option<Verdict>> {
-    if (!spelled) return Option.some({ fault: "fields" });
+    const words = yield* events;
     const counts = yield* Effect.all(reads);
-    if (!last && counts.some(Option.isNone)) return Option.none();
+    const unread = Option.isNone(words) || counts.some(Option.isNone);
+    if (!last && !missing && unread) return Option.none();
+    const over = Option.exists(words, (seen) =>
+      seen.events.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
+    );
+    const actor = missing ?? (Option.isNone(words) ? edge.from.actor : undefined);
+    if (actor !== undefined) return Option.some({ over, fault: "unread", actor });
+    if (!spelled) return Option.some({ over, fault: "fields" });
     const result = inspect(edges, ends, counts.flatMap(Option.getOrElse((): Counts => [])));
     if (Result.isFailure(result)) {
       const { code } = result.failure;
-      return Option.some({ fault: code === "cycle" || code === "size" ? code : "fields" });
+      return Option.some({ over, fault: code === "cycle" || code === "size" ? code : "fields" });
     }
     const { worstCase } = result.success;
-    return Option.some(worstCase._tag === "known" ? { rounds: worstCase.rounds } : {});
+    return Option.some({ over, ...(worstCase._tag === "known" && { rounds: worstCase.rounds }) });
   });
-  return { live, ends, heads, journals, check };
+  return { live, ends, heads, journals, before, check };
 }
 
 /** A line in a room joins its own steps. No other process can be an end. */
@@ -362,7 +409,7 @@ export const outside = {
   fault: "unsupported",
   text: "not connected · a line here joins the steps of this room, and no others.",
 };
-/** How many looks a line takes at saved counts that move or cannot be read yet. They change only the printed total, so the last one stands. */
+/** How many looks a line takes at steps that move or cannot be read yet. The last one stands, so an answer never waits without a bound. */
 const LOOKS = 3;
 const settled = ({ ledger }: Room, heads: Heads) =>
   Effect.raceAll([...heads].map(([stream, revision]) => ledger.wait(stream, revision))).pipe(
@@ -370,23 +417,27 @@ const settled = ({ ledger }: Room, heads: Heads) =>
   );
 
 /** Why this line would not connect, for the person who types it. It answers as the room's flow will. */
-export const foresee = Effect.fnUntraced(function* (room: Room, flow: To, edge: Edge) {
+export const foresee = Effect.fnUntraced(function* (room: Room, flow: To, line: Edge) {
+  const edge = plain(line);
+  let until: Position | undefined;
   for (let look = 1; ; look++) {
-    const view = yield* room.ledger.transaction((tx) => survey(tx, room, flow, edge));
+    const view = yield* room.ledger.transaction((tx) => survey(tx, room, flow, edge, until));
     const { ends } = view;
+    until = view.before;
     const here = endsOf(edge).every(({ id }) => ends.has(id));
     if (!here || targetsOf(edge).some((end) => end._tag !== "send")) return outside;
     const over = ends.get(edge.from.id)?.gone;
     const verdict = over
-      ? Option.some<{ fault?: Reason }>({ fault: "ended" })
+      ? Option.some<{ fault?: Reason; actor?: string }>({ fault: "ended" })
       : yield* view.check(look === LOOKS);
     if (Option.isNone(verdict)) {
       yield* settled(room, view.journals);
       continue;
     }
-    const { fault } = verdict.value;
+    const { fault, actor } = verdict.value;
     if (!fault) return;
-    const text = refusal(fault, edge, (id) => ends.get(Process.Id.make(id))?.found?.declaration);
+    const declared = (id: string) => ends.get(Process.Id.make(id))?.found?.declaration;
+    const text = refusal(fault, edge, declared, actor);
     return { fault, text };
   }
 });
@@ -396,42 +447,31 @@ export const connect = Effect.fnUntraced(function* (
   room: Room,
   writer: Ledger["Service"],
   asked: Omit<Decided, "result">,
-  edge: Edge,
+  line: Edge,
 ) {
+  const edge = plain(line);
   const { to: flow, since, contributors } = asked;
   const stream = connectionsOf(flow.id);
   const key = keyOf(asked.send);
   for (let look = 1; ; look++) {
     const view = yield* room.ledger.transaction((tx) => {
       if (Option.isSome(tx.get(stream, key))) return;
-      const seen = survey(tx, room, flow, edge);
-      const source = seen.ends.get(edge.from.id);
-      const events = source?.found
-        ? ProcessLedger.publications(
-            tx,
-            { ...source.found, name: source.to.name, id: source.to.id, owner: flow.id },
-            since,
-          )
-        : Effect.succeedNone;
       const stop = tx.get(
         ProcessLedger.streamOf(stepName(flow.id, edge.from.actor)),
         EntryId.make("stopping:" + edge.from.id),
       );
-      return { ...seen, events, stopped: Option.exists(stop, (row) => row.position < since) };
+      const seen = survey(tx, room, flow, edge, since);
+      return { ...seen, stopped: Option.exists(stop, (row) => row.position < since) };
     });
     if (!view) return;
     const last = look >= LOOKS;
     const verdict = yield* view.check(last);
-    const events = yield* view.events;
-    if (Option.isNone(verdict) || (!last && Option.isNone(events))) {
+    if (Option.isNone(verdict)) {
       yield* settled(room, view.journals);
       continue;
     }
-    const over =
-      view.stopped ||
-      Option.exists(events, (seen) =>
-        seen.events.some(({ event }) => !ProcessLedger.Event.guards.event(event)),
-      );
+    const { fault, actor, rounds } = verdict.value;
+    const over = view.stopped || verdict.value.over;
     const saved = yield* writer.transaction((tx) => {
       if (Option.isSome(tx.get(stream, key))) return true;
       if (moved(tx, view.heads) || (!last && moved(tx, view.journals))) return false;
@@ -442,8 +482,8 @@ export const connect = Effect.fnUntraced(function* (
         targetsOf(edge).every((end) => end._tag === "send") &&
         endsOf(edge).every(({ id }) => id === edge.from.id || view.ends.get(id)?.gone === false);
       const twin = view.live.find((item) => twins(item.edge, edge));
-      const { fault, rounds } = verdict.value;
-      const refused = (reason: Reason) => ({ _tag: "refused", reason }) as const;
+      const refused = (reason: Reason, actor?: string) =>
+        ({ _tag: "refused", reason, ...(actor === undefined ? {} : { actor }) }) as const;
       const result: Decided["result"] =
         access === "denied"
           ? refused("denied")
@@ -457,7 +497,7 @@ export const connect = Effect.fnUntraced(function* (
                     connection: twin.number,
                   }
                 : fault
-                  ? refused(fault)
+                  ? refused(fault, actor)
                   : { _tag: "connected", edge, ...(rounds === undefined ? {} : { rounds }) };
       Result.getOrThrow(
         tx.append(stream, key, { type: "decision", body: Decision.make({ ...asked, result }) }),

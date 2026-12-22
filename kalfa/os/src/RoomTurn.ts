@@ -18,13 +18,14 @@ import {
   type Room,
   savedOf,
   standing,
+  targetsOf,
 } from "./Connections.ts";
 import type { Edge } from "./ConnectionWords.ts";
 import { registration } from "./Pause.ts";
 import { Current, local, type Occurrence, pick, Saved, ScriptAction } from "./ScriptDecision.ts";
 import type { ScriptHost } from "./ScriptRunner.ts";
 import { current, stamp } from "./Send.ts";
-import { stream as tree } from "./TreeLedger.ts";
+import { rows, stream as tree } from "./TreeLedger.ts";
 
 type Id = typeof Process.Id.Type;
 type To = End["to"];
@@ -47,10 +48,18 @@ interface Found {
   readonly live: readonly Live[];
   readonly ends: ReadonlyMap<Id, End>;
   readonly event?: Occurrence;
+  /** The connections that take the event. */
+  readonly taken: readonly Live[];
   readonly review?: Saved["actions"][number];
 }
-const nameOf = ({ event }: Occurrence) =>
-  ProcessLedger.Event.guards.ended(event) ? "ended" : event.name;
+/** One word of a step, by its place in the project's order. */
+type Word = Pick<Occurrence, "source" | "position" | "index"> & { readonly name: string };
+const wordOf = ({ source, position, index, event }: Occurrence): Word => ({
+  source,
+  position,
+  index,
+  name: ProcessLedger.Event.guards.ended(event) ? "ended" : event.name,
+});
 const heard = ({ from, cap }: Edge) => [from, ...(cap?.refill ? [cap.refill] : [])];
 const before = (
   a: Pick<Occurrence, "position" | "index">,
@@ -71,16 +80,52 @@ function settles(
     ? undefined
     : local("owed-" + started!.pid, key);
 }
+const Spoken = Schema.Struct({ name: Schema.String });
+const Said = Schema.decodeUnknownOption(
+  Schema.Struct({
+    record: Schema.Struct({
+      msg: Schema.Struct({
+        value: Schema.Struct({
+          events: Schema.Array(Schema.Union([Spoken, Schema.Struct({ event: Spoken })])),
+        }),
+      }),
+    }),
+  }),
+);
+/** The words of a step that cannot be read as its program would. They show what may still wait, and are never sent on. */
+function unproved(tx: Transaction, { start }: End): Word[] {
+  const all = (stream: string) => Result.getOrElse(rows(tx, stream), () => []);
+  const source = start.id;
+  return [
+    ...all(journalOf(start)).flatMap(({ body, position }) =>
+      Option.match(Said(body), {
+        onNone: () => [],
+        onSome: ({ record }) =>
+          record.msg.value.events.map((word, index) => {
+            const { name } = "event" in word ? word.event : word;
+            return { source, position, index, name };
+          }),
+      }),
+    ),
+    ...all(ProcessLedger.streamOf(start.process)).flatMap(({ type, position }) =>
+      ["exited", "ended", "released"].includes(type)
+        ? [{ source, position, index: 0, name: "ended" }]
+        : [],
+    ),
+  ];
+}
+
 /**
  * The oldest event a live connection of this room has not taken, and what the room still owes: a review that waits for earlier results, and
- * sends whose recipient was not there. It only reads the Ledger. Events from `until` on wait for a later look: a line the flow has not
- * answered yet can stand before them.
+ * sends whose recipient was not there. It only reads the Ledger. A step it cannot read now holds the connections that name it, and no
+ * others. Events from `until` on wait for a later look: a line the flow has not answered yet can stand before them.
  */
 export const oldest = Effect.fnUntraced(function* (
   room: Room,
   flow: To,
   until = Number.MAX_SAFE_INTEGER,
 ): Effect.fn.Return<Found, Failure | Refusal> {
+  // Nothing may read with `tx` once its transaction is over: each read is taken here, and only worked out below.
   const seen = yield* room.ledger.transaction((tx) => {
     const { original } = registration(tx, flow);
     const program = original && room.executable(original);
@@ -91,56 +136,92 @@ export const oldest = Effect.fnUntraced(function* (
       const found = ends.has(end.id) ? undefined : endOf(tx, room, flow, end);
       if (found) ends.set(end.id, found);
     }
-    // What one connection cannot take now must stay for it, so no other one may pass on the same source's events.
-    const held = new Set(
-      live
-        .filter(({ edge, settled }) => !settled || endsOf(edge).some((e) => !ends.get(e.id)?.found))
-        .flatMap(({ edge }) => heard(edge).map(({ id }) => id)),
-    );
     const sources = new Set(live.flatMap(({ edge }) => heard(edge).map(({ id }) => id)));
-    const reads = [...sources].map((id) => {
+    const reads = [...sources].flatMap((id) => {
       const { found, to } = ends.get(id) ?? {};
-      if (!found || !to || held.has(id)) return { id, read: Effect.succeedNone };
+      if (!found || !to) return [];
       const source = { ...found, name: to.name, id, owner: flow.id };
-      return { id, read: ProcessLedger.publications(tx, source) };
+      return [{ id, read: ProcessLedger.publications(tx, source) }];
     });
-    const steps = (step: Program.DeliveryId) =>
-      ProcessLedger.readStepPosition(tx, flow.name, flow.id, step);
     const own = [connectionsOf(flow.id), members, grants, tree, journalOf(original)];
     const theirs = [...ends.values()].flatMap(({ to, start }) => [
       ProcessLedger.streamOf(to.name),
       ...(sources.has(to.id) ? [journalOf(start)] : []),
     ]);
     const streams = [...new Set([...own, ...theirs])];
-    return { live, ends, reads, steps, streams, state: savedOf(tx, original, program) };
+    return { live, ends, reads, streams, state: savedOf(tx, original, program) };
   });
   const { live, ends, streams } = seen;
   const read = yield* seen.state;
   if (Option.isNone(read))
-    return { blocked: "unverified " + flow.id, streams, state: empty, live, ends };
+    return { blocked: "unverified " + flow.id, streams, state: empty, live, ends, taken: [] };
   const { state, turn } = read.value ?? { state: empty, turn: Program.DeliveryId.make(flow.id) };
-  const [request] = state.reviews;
-  const asked = request && (yield* seen.steps(request.step));
-  let blocked = asked && Option.isNone(asked) ? "request " + flow.id : undefined;
-  let next: Occurrence | undefined;
+  const views = new Map<Id, readonly Occurrence[]>();
   for (const { id, read } of seen.reads) {
     const view = yield* read;
-    if (Option.isNone(view)) blocked = "unverified " + id;
-    for (const event of Option.isNone(view) ? [] : view.value.events) {
-      const prior = state.progress.find((point) => point.source === event.source);
-      if (event.position >= until || (prior && !before(prior, event))) continue;
-      if (!takers(live, event).length || (next && !before(event, next))) continue;
+    if (Option.isSome(view)) views.set(id, view.value.events);
+  }
+  /** Whether a connection was there before this word, hears it and has not taken it. */
+  const takes = ({ edge, since, number }: Live, word: Word) => {
+    const last = state.progress.find(({ line }) => line === number);
+    return (
+      since < word.position &&
+      !(last && !before(last, word)) &&
+      heard(edge).some(({ id, event }) => id === word.source && event === word.name)
+    );
+  };
+  const whole = ({ edge, settled }: Live) =>
+    settled &&
+    endsOf(edge).every(({ id }) => ends.get(id)?.found) &&
+    heard(edge).every(({ id }) => views.has(id));
+  const ready = live.filter(whole);
+  const held = live.filter((item) => !ready.includes(item));
+  let next: Occurrence | undefined;
+  for (const event of [...views.values()].flat())
+    if (
+      event.position < until &&
+      (!next || before(event, next)) &&
+      ready.some((item) => takes(item, wordOf(event)))
+    )
       next = event;
+  const rest = yield* room.ledger.transaction((tx) => ({
+    owed: state.actions.map((action) => ({ to: action.to.id, ready: settles(tx, room, action) })),
+    asked: state.reviews.map(({ step }) =>
+      ProcessLedger.readStepPosition(tx, flow.name, flow.id, step),
+    ),
+    waits: held.flatMap((item) => {
+      const words = heard(item.edge).flatMap(({ id }) => {
+        const end = ends.get(id);
+        return views.get(id)?.map(wordOf) ?? (end ? unproved(tx, end) : []);
+      });
+      return words.filter((word) => takes(item, word)).map((word) => ({ ...word, item }));
+    }),
+  }));
+  const { owed, waits } = rest;
+  let blocked = waits[0] && "unverified " + waits[0].source;
+  let review: Saved["actions"][number] | undefined;
+  // A review goes out once every result saved before the room asked for it is handled. One that cannot be read yet keeps it only when
+  // it would go to the same step.
+  for (const [i, { action }] of state.reviews.entries()) {
+    const asked = yield* rest.asked[i]!;
+    const waiting = Option.match(asked, {
+      onNone: () => true,
+      onSome: (position) =>
+        waits.some(
+          (word) =>
+            word.position < position &&
+            targetsOf(word.item.edge).some((end) => "id" in end && end.id === action.to.id),
+        ),
+    });
+    if (waiting) blocked ??= "request " + action.to.id;
+    else if (Option.exists(asked, (position) => !next || next.position >= position)) {
+      review = action;
+      break;
     }
   }
-  const early = asked && Option.isSome(asked) && next && next.position >= asked.value;
-  const event = early ? undefined : next;
-  const review = !event && !blocked && request ? request.action : undefined;
-  const owed = yield* room.ledger.transaction((tx) =>
-    state.actions.map((action) => ({ to: action.to.id, ready: settles(tx, room, action) })),
-  );
-  const waits = owed.find(({ ready }) => !ready);
-  blocked ??= waits && "owed " + waits.to;
+  const event = review ? undefined : next;
+  const waitsFor = owed.find(({ ready }) => !ready);
+  blocked ??= waitsFor && "owed " + waitsFor.to;
   const id = event
     ? local(`news-${event.source}-${event.revision}-${event.index}`, turn)
     : review
@@ -154,20 +235,12 @@ export const oldest = Effect.fnUntraced(function* (
     live,
     ends,
     ...(event && { event }),
+    taken: event ? ready.filter((item) => takes(item, wordOf(event))) : [],
     ...(review && { review }),
   };
 });
-/** The connections that were there before this event, and that it fires or refills. */
-const takers = (live: readonly Live[], event: Occurrence) =>
-  live.filter(
-    ({ edge, since }) =>
-      since < event.position &&
-      heard(edge).some(({ id, event: name }) => id === event.source && name === nameOf(event)),
-  );
 
-const Decided = Schema.NullOr(
-  Schema.Struct({ state: Saved, sends: Schema.Array(ScriptAction), refused: Schema.Boolean }),
-);
+const Decided = Schema.NullOr(Schema.Struct({ state: Saved, sends: Schema.Array(ScriptAction) }));
 const together = (senders: readonly Sender[], more: Array.NonEmptyReadonlyArray<Sender>) => {
   const rest = more.filter((sender) => !senders.some((one) => Equal.equals(one, sender)));
   return { identity: { _tag: "stamped", senders: [...senders, ...rest] } };
@@ -181,23 +254,23 @@ const decide = (room: Room, flow: To) =>
       const {
         state: found,
         live,
-        ends,
+        ends: all,
         event,
+        taken,
         review,
       } = yield* oldest(room, flow, until).pipe(Effect.orDie);
       const state: Saved = { ...found, actions: [] };
-      if (review)
-        return {
-          state: { ...state, reviews: state.reviews.slice(1) },
-          sends: [review],
-          refused: false,
-        };
+      if (review) {
+        const reviews = state.reviews.filter(({ action }) => action.local !== review.local);
+        return { state: { ...state, reviews }, sends: [review] };
+      }
       if (!event) return null;
-      const ids = [...ends.keys()];
       const contributors = new Map<number, Live["contributors"]>(
-        live.map((item) => [item.number, item.contributors]),
+        taken.map((item) => [item.number, item.contributors]),
       );
-      const routes = takers(live, event).flatMap(({ edge, number }) => {
+      const ids = [...new Set(taken.flatMap(({ edge }) => endsOf(edge).map(({ id }) => id)))];
+      const ends = new Map(ids.map((id) => [id, all.get(id)!]));
+      const routes = taken.flatMap(({ edge, number }) => {
         const own = [...new Set(endsOf(edge).map(({ id }) => id))];
         const at = (slot: number) => ids.indexOf(own[slot]!);
         return Result.getOrThrow(inspect([edge], ends)).routes.map((route) => ({
@@ -221,52 +294,55 @@ const decide = (room: Room, flow: To) =>
         edge.cap ? [{ line: number, remaining: Number(edge.cap.count) }] : [],
       );
       const counts = fresh.map((one) => state.counts.find((c) => c.line === one.line) ?? one);
-      const sources = new Set(live.flatMap(({ edge }) => heard(edge).map(({ id }) => id)));
-      const senders = ProcessLedger.Event.guards.ended(event.event)
-        ? undefined
-        : Option.getOrUndefined(stamp(event.metadata.identity))?.senders;
-      const slots = [...ends.values()].map(({ found }) => ({ declaration: found!.declaration }));
+      const senders = Option.getOrUndefined(stamp(event.metadata.identity))?.senders;
+      const over = ProcessLedger.Event.guards.ended(event.event);
       const { next } = yield* pick(
         flow.id,
+        { ...state, counts, children: [...ends.values()].map(({ to }) => to) },
         {
-          ...state,
-          counts,
-          children: [...ends.values()].map(({ to }) => to),
-          progress: state.progress.filter((point) => sources.has(point.source)),
+          routes,
+          slots: [...ends.values()].map(({ found }) => ({ declaration: found!.declaration })),
+          questions: [],
         },
-        { routes, slots, questions: [] },
         event,
         ids.indexOf(event.source),
-        ({ line }) => together(senders ?? [], contributors.get(line)!),
+        ({ line }) => together((!over && senders) || [], contributors.get(line)!),
+        ({ line }) => line,
       );
-      const chosen = next();
-      // Whoever caused the event has to have kept use since then, or what it starts is refused for good.
-      const kept =
-        ProcessLedger.Event.guards.ended(event.event) ||
-        (senders !== undefined &&
-          (yield* room.ledger
-            .transaction((tx) => standing(tx, room, flow, senders, event.position))
-            .pipe(Effect.orDie)) === "allowed");
-      return kept
-        ? { state: { ...chosen, actions: [] }, sends: chosen.actions, refused: false }
-        : {
-            state: { ...chosen, actions: [], reviews: state.reviews },
-            sends: chosen.choice!.sends,
-            refused: true,
-          };
+      const { reviews, actions, ...chosen } = next();
+      const { source, revision, index, position } = event;
+      // Without a stamp nobody can answer for the event, so nothing it starts may go out.
+      const from = over || senders ? { since: position } : {};
+      const waiting = state.reviews.length;
+      return {
+        state: {
+          ...chosen,
+          actions: [],
+          reviews: reviews.map((one, i) =>
+            i < waiting ? one : { ...one, action: { ...one.action, ...from } },
+          ),
+          progress: [
+            ...state.progress.filter(
+              ({ line }) => !contributors.has(line!) && live.some(({ number }) => number === line),
+            ),
+            ...taken.map(({ number: line }) => ({ line, source, revision, index, position })),
+          ],
+        },
+        sends: actions.map((action) => ({ ...action, ...from })),
+      };
     }),
   });
 
 /** What the host does for a script, and the one send a room needs beside it. */
 export interface Rooming extends Context.Service.Shape<typeof ScriptHost> {
   /**
-   * Send one action, without waiting for a recipient that is not there: false, and the same action can be offered again. `refused` saves
-   * the refusal of a send whose sender lost access before it was offered.
+   * Send one action, without waiting for a recipient that is not there: false, and the same action can be offered again. `refused` is
+   * asked in the transaction that admits it. When it says so, the refusal is saved in place of the send.
    */
   readonly offer: (
     issuer: Id,
     action: typeof ScriptAction.Type,
-    refused: boolean,
+    refused: (tx: Transaction) => boolean,
   ) => Effect.Effect<boolean>;
 }
 /** One look: offer again what the room owes, then take the oldest event. A look that finds nothing decides nothing. */
@@ -286,10 +362,14 @@ export const look = Effect.fnUntraced(function* (room: Room, { offer }: Rooming)
   const prior = yield* Current;
   const decided = yield* decide(room, flow)({ until });
   const owed = [];
-  for (const action of prior?.actions ?? [])
-    if (!(yield* offer(id, action, false))) owed.push(action);
-  for (const action of decided?.sends ?? [])
-    if (!(yield* offer(id, action, decided!.refused))) owed.push(action);
+  for (const action of [...(prior?.actions ?? []), ...(decided?.sends ?? [])]) {
+    const { since, metadata } = action;
+    const senders = Option.getOrUndefined(stamp(metadata.identity))?.senders;
+    // Whoever caused the event or typed the line has to have kept use since then, however long the send waited. A new grant changes nothing.
+    const refused = (tx: Transaction) =>
+      !senders || since === undefined || standing(tx, room, flow, senders, since) !== "allowed";
+    if (!(yield* offer(id, action, refused))) owed.push(action);
+  }
   const state = decided?.state ?? prior;
   if (state && (decided || owed.length !== state.actions.length))
     yield* Current.set({ ...state, actions: owed });

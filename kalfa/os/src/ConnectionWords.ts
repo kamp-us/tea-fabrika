@@ -8,7 +8,7 @@ export type Edge = Omit<typeof Input.cases.edge.Type, "_tag">;
 type Source = Edge["from"];
 type Target = Edge["to"];
 /** Why a line did not connect. */
-export type Reason = "ended" | "NoProcess" | "denied" | "fields" | "cycle" | "size";
+export type Reason = "ended" | "NoProcess" | "denied" | "fields" | "cycle" | "size" | "unread";
 /** The line as a person types it, or with other names for its processes. */
 export function render(
   { from, to, cap }: Edge,
@@ -67,8 +67,8 @@ function later({ to }: Edge, ends: Ends) {
   return ` ${what}, type ${line.join(" ")}`;
 }
 
-/** What the sender alone reads when a line did not connect. */
-export function refusal(reason: Reason, edge: Edge, ends: Ends) {
+/** What the sender alone reads when a line did not connect. `actor` is the step that could not be read. */
+export function refusal(reason: Reason, edge: Edge, ends: Ends, actor = edge.from.actor) {
   const why = {
     ended: () => `@${edge.from.actor} already finished.${later(edge, ends)}`,
     NoProcess: () => "one of its processes is not in this room any more.",
@@ -77,6 +77,7 @@ export function refusal(reason: Reason, edge: Edge, ends: Ends) {
     cycle: () => "this can repeat without an end. Add a limit, such as max 1.",
     size: () =>
       "too many connected steps to check. Stop a job you no longer need, then type it again.",
+    unread: () => `@${actor} can't be read right now · type the line again`,
   }[reason];
   return "not connected · " + why();
 }

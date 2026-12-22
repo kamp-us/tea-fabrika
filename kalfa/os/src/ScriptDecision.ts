@@ -9,6 +9,8 @@ export const ScriptAction = Schema.Struct({
   local: Program.DeliveryId,
   message: Schema.Json,
   metadata: Program.Metadata,
+  /** The place of the event behind a room's send. Everyone behind the send must have kept use from there on when it goes out. */
+  since: Schema.optionalKey(Schema.Natural),
 });
 
 export type Inspected = Result.Result.Success<ReturnType<typeof inspectScript>>;
@@ -52,7 +54,10 @@ export const Saved = Schema.Struct({
   questions: Schema.optionalKey(Schema.Array(Question)),
   children: Schema.Array(ProcessLedger.Addressed.fields.to),
   activation: Program.Metadata,
-  progress: Schema.Array(progress),
+  /** The last event taken from each source. A room keeps one for each connection, by its number in `line`. */
+  progress: Schema.Array(
+    Schema.Struct({ ...progress.fields, line: Schema.optionalKey(Schema.Natural) }),
+  ),
   actions: Schema.Array(ScriptAction),
   answer: Schema.optionalKey(ProcessLedger.Event),
   timer: Schema.optionalKey(Process.Ref),
@@ -213,6 +218,8 @@ export const pick = Effect.fnUntraced(function* (
   current: Occurrence,
   slot: number,
   metadataFor: (route: Route) => Program.Metadata,
+  /** Which of the sends of one event this is. A room can take an event more than once, for other lines each time. */
+  part: (route: Route, i: number) => number = (_, i) => i,
 ) {
   const { source, event, turn, position, revision, index } = current;
   const point = { source, revision, index, position };
@@ -255,7 +262,7 @@ export const pick = Effect.fnUntraced(function* (
       )(fields).pipe(Effect.orDie);
       choice.send(route.send, {
         to: state.children[target]!,
-        local: local("edge-" + source + "-" + index + "-" + i, turn),
+        local: local("edge-" + source + "-" + index + "-" + part(route, i), turn),
         message: { _tag: input, data },
         metadata: metadataFor(route),
       });
