@@ -133,7 +133,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     if (files || joined !== undefined) lines.push(fit(graphemes(actions.join("  ")), columns));
     const notice = files?.dialogue ?? [
       ...(files?.message ? [files.message] : []),
-      ...(reminder?.gap ? [skipped] : []),
+      ...(reminder?.gap ? [skipped[reminder.gap]] : []),
     ];
     const controls = notice.flatMap((text) => {
       const wrapped: string[] = [];

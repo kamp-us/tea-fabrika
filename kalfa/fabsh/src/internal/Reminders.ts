@@ -13,8 +13,8 @@ export interface Reminder {
   readonly alert: boolean;
   /** A choice that the project has not confirmed yet. */
   readonly waiting: boolean;
-  /** The last choice skipped an unread post that this view has not shown whole. */
-  readonly gap: boolean;
+  /** Where the last choice left something unread that this view has not shown. */
+  readonly gap: "above" | "below" | false;
 }
 type Reminding =
   | { readonly mode: Mode }
@@ -24,7 +24,10 @@ export interface Reminders {
   readonly act: (action: Reminding) => Effect.Effect<void>;
 }
 /** Why Mark read did nothing. */
-export const skipped = "Unread posts above. Scroll up to read them first.";
+export const skipped = {
+  above: "Unread posts above. Scroll up to read them first.",
+  below: "This post has more below. Read it first.",
+};
 export const after = (mode: Mode) => modes[(modes.indexOf(mode) + 1) % modes.length]!;
 export const counts = ({ unread, mentions }: Reminder) =>
   unread + " unread · " + mentions + " mention" + (mentions === 1 ? "" : "s");

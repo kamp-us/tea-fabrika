@@ -271,7 +271,7 @@ const remind = Effect.fnUntraced(function* (unread: Unread) {
           flagged: now.flags.length > 0,
           alert: now.alerts > 0,
           waiting: actions.length > 0,
-          gap: now.gap,
+          gap: now.cut ? "below" : now.gap && "above",
         };
       }),
       Effect.andThen(() => (actions.length ? Queue.offer(due, undefined) : Effect.void)),

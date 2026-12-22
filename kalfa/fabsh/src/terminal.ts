@@ -390,7 +390,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           // The reason stays until the next key, whatever the count does meanwhile.
           reminder = event.reminder && {
             ...event.reminder,
-            gap: event.reminder.gap || !!old?.gap,
+            gap: event.reminder.gap || (old?.gap ?? false),
           };
           if (!ended && (reminder?.alert || !Equal.equals(old, reminder)))
             yield* paint(false, false, reminder?.alert);
