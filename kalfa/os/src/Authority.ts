@@ -53,8 +53,8 @@ const fields = (hostname: string, key: KeyObject) => [
 /** The authority's name in a list of certificates, so a person can find it and two projects stay apart. */
 export const authorityName = (project: string) => `Kalfa project ${project}`;
 
-const named = (project: string) =>
-  new x509.Name([{ CN: [{ utf8String: authorityName(project) }] }]);
+/** The server's certificate names its issuer in the same kind of text. In another kind, a browser finds no match. */
+const named = (project: string) => new x509.Name([{ CN: [authorityName(project)] }]);
 
 export const makeAuthority = async (options: {
   readonly project: string;
