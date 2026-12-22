@@ -95,10 +95,14 @@ const lost =
 const words = { worker: "nested-words", helper: "helper-words" };
 const asks = { worker: "say", helper: "help" };
 const jobOf = { worker: "job", helper: "two" };
-/** A saved project with a live script. Each step has spoken once. Their folder is restricted. */
+/**
+ * A saved project with a live script. Each step has spoken once. Their folder is restricted,
+ * unless `open`. With `inner`, a script inside the live one holds the steps.
+ */
 const scripted = Effect.fnUntraced(function* (
   draw: Parameters<typeof members>[0],
   steps: readonly (keyof typeof words)[],
+  { inner = false, open: readable = false } = {},
 ) {
   const f = yield* members(draw);
   const { computer } = f.installed;
@@ -121,8 +125,21 @@ const scripted = Effect.fnUntraced(function* (
   });
   const pack = yield* build([
     ...natives,
+    ...(inner
+      ? [
+          script(
+            "task",
+            [
+              "from . use inner",
+              ...steps.map((name) => "inputs " + asks[name] + " sub." + asks[name]),
+              "inner as sub",
+              ...steps.map((name) => "@sub: seen-" + name + " -> seen-" + name),
+            ].join("\n"),
+          ),
+        ]
+      : []),
     script(
-      "task",
+      inner ? "inner" : "task",
       [
         "from ./tools use " + steps.join(", "),
         ...steps.map((name) => "inputs " + asks[name] + " " + jobOf[name] + ".say"),
@@ -133,9 +150,11 @@ const scripted = Effect.fnUntraced(function* (
   ]);
   for (const change of pack.changes) yield* f.change(change);
   const { tree, sendDoor } = yield* f.bind([f.host]);
-  const { room: tools } = (yield* tree.open(root + "/tools")).read;
-  yield* f.change({ _tag: "restricted", room: tools });
-  yield* f.setup(tools);
+  if (!readable) {
+    const { room: tools } = (yield* tree.open(root + "/tools")).read;
+    yield* f.change({ _tag: "restricted", room: tools });
+    yield* f.setup(tools);
+  }
   const plan = yield* Script.prepare(pack, root, "task").pipe(Effect.provideService(Tree, tree));
   const file = yield* fileOf;
   const { programs, versions } = plan;
@@ -312,6 +331,48 @@ it.effect.prop(
         expect(seen).toHaveLength(rows.length + 2);
       }
       yield* reopened(f.host, without(tools("worker")), "@after help");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+it.effect.prop(
+  "E26 a nested script without its version needs every folder it chose from",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const readable of [true, false]) {
+        const { f, options, without } = yield* scripted(draw, ["worker"], {
+          inner: true,
+          open: readable,
+        });
+        const files = Effect.fnUntraced(function* (
+          sender: typeof f.host | typeof f.guest,
+          programs: typeof options.programs,
+        ) {
+          const { tree, sendDoor } = yield* f.bind([sender]);
+          return yield* Effect.scoped(
+            Effect.flatMap(open({ ...options, programs, senders: [sender] }), (p) =>
+              rowsIn(p.posts!, f.path),
+            ),
+          ).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor));
+        });
+        const [first, last] = [{ text: "first" }, { text: "last" }];
+        const step = { author: "job", text: words.worker };
+        const gap = { _tag: "gap", author: "sub", text: lost };
+        for (const [programs, row] of [
+          [options.programs, step],
+          [without(root + "/inner"), gap],
+          [without(root + "/inner", root + "/tools/worker"), gap],
+        ] as const)
+          for (const [sender, sees] of [
+            [f.host, true],
+            [f.guest, readable],
+          ] as const) {
+            const rows = yield* files(sender, programs);
+            expect(rows).toMatchObject(sees ? [first, row, last] : [first, last]);
+            expect(rows).toHaveLength(sees ? 3 : 2);
+          }
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
