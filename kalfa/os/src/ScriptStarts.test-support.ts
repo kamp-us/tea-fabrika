@@ -30,8 +30,8 @@ export const startsPack = Effect.fnUntraced(function* (
   draw: Draw,
   runtime: Runtime = { prepare: Script.prepare, assemble, Program },
   installed?: Pick<Effect.Success<ReturnType<typeof fixture>>, "change" | "browser">,
+  count = 2 + (draw.word % 5),
 ) {
-  const count = 2 + (draw.word % 5);
   const own = 1 + (draw.id % 3);
   const calls: string[] = [];
   const empty = Schema.Struct({});
