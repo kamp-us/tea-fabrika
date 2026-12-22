@@ -7,7 +7,7 @@ import { Effect, Result } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { compile } from "./build-compiler.ts";
-import { externalInputs, matches } from "./build-external.ts";
+import { externalInputs, installedPackage, matches } from "./build-external.ts";
 import { loadModule, copyPackage } from "./build-output.ts";
 import { snapshot, capture } from "./build-snapshot.ts";
 import { checkout, depth, number, packageJson, services, word } from "./build.test-support.ts";
@@ -142,6 +142,8 @@ it.effect.prop(
       yield* write("dist/host/node_modules/dep/package.json", packageJson("dep", "1.0.0"));
       yield* write("dist/host/" + main, "export const x = " + (sample + 1));
       expect(yield* matches(file(), proof, file(entry))).toBe(false);
+      const installed = installedPackage(file(entry), proof, { version: sample });
+      expect((yield* Effect.flip(installed)).reason).toBe("input");
       const duplicate = externalInputs(file(), [file(main), file("dist/host/" + main)]);
       expect((yield* Effect.flip(duplicate)).reason).toBe("input");
       yield* write("package.json", packageJson(name, "1", { dependencies: { [name]: "1" } }));
