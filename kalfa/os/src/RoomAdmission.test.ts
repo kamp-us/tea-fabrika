@@ -50,7 +50,9 @@ const faults: Readonly<Record<string, (start: Start, drawn: Drawn) => Start>> = 
   "no choice for its program": (start) => ({ ...start, selections: [] }),
   "a choice without its script": (start) => ({
     ...start,
-    selections: start.selections.map(({ choice: _, ...rest }) => rest),
+    selections: start.selections.map((s) =>
+      Object.fromEntries(Object.entries(s).filter(([key]) => key !== "choice")),
+    ),
   }),
   "a choice of another interpreter": (start, { n }) =>
     selected(start, (choice) => ({
