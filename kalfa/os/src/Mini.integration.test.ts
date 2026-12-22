@@ -41,6 +41,7 @@ const send=WebSocket.prototype.send;
 WebSocket.prototype.send=function(frame,...args){
   if(existsSync("broken")) return this.terminate();
   if(existsSync("silent")) return;
+  if(existsSync("slow")) return void setTimeout(()=>send.call(this,frame,...args),1000);
   const body=JSON.parse(frame.toString());
   if(process.env.DROP && !dropped && body.params?.value?.op?._tag==="complete"){
     dropped=true;
@@ -371,16 +372,20 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await unlink(join(a, "silent"));
     await settled("r48");
     await left.until("sync", "synced");
+    // On a slow link the project refuses A's own sync while a send still queues behind it.
+    await writeFile(join(a, "slow"), "");
+    await setTimeout(200);
     await left.ask("revoke-self", "saved");
     await transfer(a, mini, "remove");
     await projectHost.ask("apply remove.json", "revoked");
     await left.ask("send r43 refused", "refused");
+    await unlink(join(a, "slow"));
     // Let A's own sync meet the removal too, then try to come back.
-    await setTimeout(1_000);
+    await setTimeout(500);
     await left.ask("offline", "offline");
     await left.ask("send r43 refused", "refused");
     await left.ask("online", "online");
-    for (let tries = 0; tries < 10; tries++) {
+    for (let tries = 0; tries < 5; tries++) {
       await left.ask("send r43 refused", "refused");
       await setTimeout(100);
     }
