@@ -3,7 +3,7 @@ import type { RoomDoor } from "@kalfa/kernel";
 import type { Transaction } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema, Struct } from "effect";
 
 import { readersOf } from "./Access.ts";
 import type { Gap, Source } from "./FollowLedger.ts";
@@ -25,20 +25,20 @@ import { strict } from "./TreeLedger.ts";
 
 const at = Schema.Int;
 const words = { at, text: Schema.String };
-const head = Schema.optionalKey(Schema.NonEmptyString);
-const question = { ...words, question: Schema.NonEmptyString, head };
-const step = {
-  ...words,
-  head,
-  result: Schema.Literals(["running", "passed", "failed", "canceled"]),
-};
-// Only a declaration in the selected executable can opt an event into room history.
+// The fields a program's own words have. The time is the host's.
+const { cases } = Program.RoomWords;
+const step = { at, ...Struct.omit(cases.step.fields, ["_tag"]) };
+const notice = { at, ...Struct.omit(cases.notice.fields, ["_tag"]) };
+const question = { at, ...Struct.omit(cases.question.fields, ["_tag"]) };
+const answer = { at, ...Struct.omit(cases.answer.fields, ["_tag"]) };
+// Only a declaration in the selected executable can opt an event into room history: with this schema, or with words of
+// its own (`Program.say`).
 // An echo has no second copy of the words. Resolve it against the original room post.
 export const RoomPublication = Schema.TaggedUnion({
   step,
-  notice: words,
+  notice,
   question,
-  answer: question,
+  answer,
   line: {
     at,
     submission: Schema.Struct({
@@ -54,9 +54,9 @@ const Row = Schema.TaggedUnion({
   reply: { ...words, occurrence: facts.occurrence },
   step: { ...step, ...job },
   question: { ...question, ...job },
-  answer: { ...question, ...job },
+  answer: { ...answer, ...job },
   line: { ...words, ...job },
-  notice: { ...words, ...job },
+  notice: { ...notice, ...job },
   gap: { ...words, ...job },
 });
 type Row = typeof Row.Type;
@@ -161,13 +161,25 @@ export const jobRows = Effect.fnUntraced(function* (
     "history",
   );
   if (!details) return rows;
-  const events = Program.binding(source.program).declaration?.events;
+  const { name: program, declaration } = Program.binding(source.program);
+  const times = new Map<number, number>(source.journal.map((row) => [row.position, row.arrivedAt]));
   const questions = new Map<string, { position: number; head: string | undefined } | "answered">();
   const job = source.start.id;
   for (const { turn, index, position, event, metadata } of details.view.events) {
-    if (ProcessLedger.Event.guards.ended(event) || events?.[event.name] !== RoomPublication)
-      continue;
-    const publication = Schema.decodeUnknownSync(RoomPublication, strict)(event.data);
+    if (ProcessLedger.Event.guards.ended(event) || !declaration) continue;
+    let publication: typeof RoomPublication.Type;
+    if (declaration.events[event.name] === RoomPublication)
+      publication = Schema.decodeUnknownSync(RoomPublication, strict)(event.data);
+    else {
+      const spoken = Program.wordsFrom(declaration, event);
+      // Never the cause: it can hold the event's data.
+      if (spoken === "broken")
+        yield* Effect.logWarning("The words of a job's event cannot be read").pipe(
+          Effect.annotateLogs({ program, event: event.name }),
+        );
+      if (typeof spoken === "string") continue;
+      publication = { ...spoken, at: times.get(position)! };
+    }
     const base = {
       job,
       starter: author(starter),
@@ -257,9 +269,10 @@ function plain(row: Row) {
   if ("author" in row) fields.push(row.author);
   if ("job" in row) fields.push(row.job, "started by " + row.starter);
   if ("question" in row) fields.push(row.question);
-  if (Row.guards.step(row)) fields.push(row.result);
   if ("head" in row && row.head) fields.push(row.head);
-  return fields.map(safe).join(" · ") + ": " + safe(row.text);
+  // A step reads on from its result, which its text may already start with.
+  const apart = Row.guards.step(row) && !new RegExp("^" + row.result + "\\b", "u").test(row.text);
+  return fields.map(safe).join(" · ") + ": " + (apart ? row.result + " " : "") + safe(row.text);
 }
 
 export function formatHistory(
