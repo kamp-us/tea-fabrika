@@ -2,10 +2,12 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Change, ProjectId } from "@kalfa/identity";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Deferred, Duration, Effect, Fiber, Schema, type Scope, Stream } from "effect";
+import * as Memory from "@kalfa/transport/memory";
+import { Deferred, Duration, Effect, Fiber, Queue, Schema, type Scope, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
-import { connect } from "./Connection.ts";
+import { connect, gateway } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import { type SendDoor } from "./index.ts";
 import { delivery, waitFor } from "./node.test-support.ts";
@@ -675,6 +677,92 @@ it.effect.prop(
         send: { issuer: left.issuer, local: f.local },
       });
       yield* Fiber.interrupt(worker);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "R8 a call whose answer is lost to two project stops keeps one receipt, and withdrawn access ends the return",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { A, a, f, host, left, project, third, send, status, accepted, mail } =
+        yield* network(draw);
+      const input = JSON.stringify({
+        version: 1,
+        name: "room",
+        project: f.project,
+        address: "wss://mini.local:4000/",
+        ca: yield* authority(),
+      });
+      yield* send(A, project, third.to);
+      const stopped = new Socket.CloseEvent(draw.order ? 1001 : 1005);
+      const lines = yield* Queue.unbounded<string>();
+      const settled: unknown[] = [];
+      let dials = 0;
+      let stop: Effect.Effect<void> = Effect.void;
+      // The project saves its answer, then stops before the answer leaves.
+      const dial = () =>
+        Effect.gen(function* () {
+          const losing = ++dials < 3;
+          const [client, server] = yield* Memory.pair;
+          const writer = yield* server.writer;
+          stop = Effect.ignore(writer.write(stopped));
+          const socket = Socket.make({
+            reader: server.reader,
+            writer: Effect.succeed({
+              writeAll: writer.writeAll,
+              write: (frame) => {
+                if (typeof frame !== "string" || !/"answerCall".*"accepted"/u.test(frame))
+                  return writer.write(frame);
+                settled.push(JSON.parse(frame).params.value.outcome);
+                return losing ? stop : writer.write(frame);
+              },
+            }),
+          });
+          yield* Effect.forkScoped(
+            Effect.scoped(gateway(host, socket, Duration.seconds(10))).pipe(Effect.ignore),
+          );
+          return client;
+        });
+      const worker = yield* Effect.forkScoped(
+        run(
+          a.home,
+          input,
+          dial,
+          (line) => Queue.offer(lines, line).pipe(Effect.asVoid),
+          { initial: Duration.millis(10), maximum: Duration.millis(20) },
+          undefined,
+          A,
+        ),
+      );
+      const line = Effect.raceFirst(Queue.take(lines), Fiber.join(worker));
+      const ready = `Connected to room as ${f.member}.`;
+      for (const lost of [1, 2]) {
+        expect(yield* line).toBe(ready);
+        expect(yield* line).toBe("Waiting for room.");
+        expect(dials).toBe(lost);
+        yield* TestClock.adjust("10 millis");
+      }
+      expect(yield* line).toBe(ready);
+      yield* Stream.runHead(a.ledger.follow("os/answers", Revision.make(0))).pipe(
+        Effect.raceFirst(Fiber.join(worker)),
+      );
+      expect(settled).toHaveLength(3);
+      expect(new Set(settled.map((outcome) => JSON.stringify(outcome))).size).toBe(1);
+      expect(yield* accepted(A)).toMatchObject({ decision: settled[0] });
+      expect(yield* mail(f.ledger)).toHaveLength(1);
+      // The project comes back, but this computer lost its place meanwhile.
+      yield* f.submit(Change.Revoked.make({ project: f.project, key: left.sender.key }), f.other);
+      yield* stop;
+      expect(yield* line).toBe("Waiting for room.");
+      yield* TestClock.adjust("10 millis");
+      expect(yield* line).toContain("os.access");
+      expect((yield* Effect.flip(Fiber.join(worker))).reason).toBe("access");
+      yield* TestClock.adjust("1 second");
+      expect(dials).toBe(4);
+      expect(yield* mail(f.ledger)).toHaveLength(1);
+      expect(yield* status(A)).toMatchObject({ decision: settled[0] });
     }).pipe(Effect.scoped),
   depth,
 );
