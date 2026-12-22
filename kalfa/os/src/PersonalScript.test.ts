@@ -1,12 +1,16 @@
 import { expect, it } from "@effect/vitest";
 import { TreeRefused } from "@kalfa/kernel";
 import { Program } from "@kalfa/program";
-import { Deferred, Effect, Fiber, Schema } from "effect";
+import { Deferred, Effect, Fiber, Result, Schema } from "effect";
+import { Digest } from "effect/crypto";
 
-import { room, status } from "./Fabsh.test-support.ts";
+import { assemble } from "./build-pack.ts";
+import { release, room, status } from "./Fabsh.test-support.ts";
 import { type Fabsh } from "./Fabsh.ts";
 import { bin, create, edit, leaf, personalHost, profile } from "./Files.test-support.ts";
+import { Script, Tree } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
+import { native, script, version } from "./Pack.test-support.ts";
 import { history, inputs } from "./Posts.test-support.ts";
 import { id } from "./Send.test-support.ts";
 import { SendFailed } from "./Send.ts";
@@ -461,6 +465,131 @@ it.effect.prop(
       yield* run(starts[0]!.fresh);
       readable = false;
       expect(yield* Effect.result(run(starts[0]!.fresh))).toMatchObject({ _tag: "Failure" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const step = (name: string, inputs: Program.Declaration["inputs"], emits: string[] = []) => {
+  const declaration = Program.make(name, {
+    args: {},
+    inputs,
+    events: Object.fromEntries(
+      emits.map((event) => [event, Schema.Struct({ commit: Schema.String })]),
+    ),
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const calls = Object.fromEntries(Object.keys(inputs).map((name) => [name, () => Effect.void]));
+  return { declaration, implementation: Program.implement(declaration, { inputs: calls }) };
+};
+const notes = { apply: Schema.Struct({ notes: Schema.String }).annotate({ actions: [] }) };
+const inner = (from: string, repeat = "") => `from ${from} use editor, archive
+inputs change left.apply
+       store right.apply
+editor as left
+archive as right
+@left: pushed -> pushed
+@left: failed -> ${repeat || "stuck"}`;
+const outer = (from: string, input: string, repeat = "") => `from ${from} use inner
+inputs fix child.${input}
+inner as child
+@child: pushed -> pushed
+@child: stuck -> ${repeat || "stuck"}`;
+
+it.effect.prop(
+  "F1 a personal script checks the connections of the personal script it uses",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, files, save, run, prompt, starts, session } = yield* personalHost(draw);
+      const sent: unknown[] = [];
+      for (const { declaration } of [
+        step("editor", notes, ["pushed", "failed"]),
+        step("archive", notes),
+      ]) {
+        yield* f.installEntry("/bin", "bin", declaration.name);
+        f.direct.set("/bin/" + declaration.name, { room: "bin", version: release, declaration });
+      }
+      const count = 1 + (draw.id % 4);
+      const child = yield* save(create(bin("inner"), inner("/bin")));
+      let file = yield* save(create(bin(f.name), outer("~/bin", "change")));
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      const p = yield* prompt(session, { remote: record(sent) });
+      const check = Effect.fnUntraced(function* (text: string, code?: string) {
+        file = yield* save(edit(file, text));
+        const advice = yield* run(files.diagnostics(file));
+        expect(advice, JSON.stringify(advice)).toMatchObject(
+          code ? { _tag: "broken", code } : { _tag: "clean" },
+        );
+        const before = starts.length;
+        const reply = yield* p.line(f.name);
+        status(reply, code ? "refused" : "local");
+        if (code) expect(reply).toMatchObject({ fault: { code } });
+        expect(starts).toHaveLength(before + (code ? 0 : 1));
+        return advice;
+      });
+      yield* check(outer("~/bin", "change"));
+      expect(yield* check(outer("~/bin", "store"), "fix")).toMatchObject({ line: 2 });
+      const again = "@child.change { notes: commit }";
+      yield* check(outer("~/bin", "change", again), "cycle");
+      yield* check(outer("~/bin", "change", `${again} max ${count} then -> stuck`));
+      const loop = "@left.apply { notes: commit }";
+      const next = yield* save(edit(child, inner("/bin", `${loop} max ${count} then -> stuck`)));
+      yield* check(outer("~/bin", "change"));
+      yield* check(outer("~/bin", "store"), "fix");
+      yield* save(edit(next, inner("/bin", loop)));
+      yield* check(outer("~/bin", "change").replace("@child: stuck -> stuck", ""), "cycle");
+      expect(sent).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F1 a personal script checks the connections of an installed script or refuses it",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, save, run, open, prompt, starts } = yield* personalHost(draw);
+      const from = "/packs/flow";
+      const pack = yield* assemble("flow", [
+        native("editor", step("editor", notes, ["pushed", "failed"])),
+        native("archive", step("archive", notes), version(2)),
+        script("inner", inner(".")),
+      ]).pipe(Effect.provide(Digest.layerWebCrypto));
+      for (const change of pack.changes) yield* f.change(change);
+      const plan = yield* Script.prepare(pack, from, "inner").pipe(
+        Effect.provideService(Tree, f.tree),
+      );
+      yield* save(create(profile, "from ~/bin use " + f.name));
+      let file = yield* save(create(bin(f.name), outer(from, "change")));
+      const copied = Result.getOrThrow(Program.derive("inner", plan.declaration));
+      const packs = new Map([...f.options.packs!, ["flow", pack]]);
+      const sent: unknown[] = [];
+      for (const [selected, codes] of [
+        [plan, [undefined, "fix"]],
+        // Without its checked connections, the script must not pass as a native program.
+        [plan.declaration, ["contract", "contract"]],
+        [copied, ["contract", "contract"]],
+      ] as const) {
+        const shell: Fabsh = { ...f.options, packs, script: () => Effect.succeed(selected) };
+        const session = yield* open({ shell });
+        const connected = record(sent);
+        for (const remote of selected === plan ? [undefined, connected] : [connected]) {
+          const p = yield* prompt(session, { ...shell, ...(remote ? { remote } : {}) });
+          for (const [index, input] of ["change", "store"].entries()) {
+            const code = codes[index];
+            file = yield* save(edit(file, outer(from, input)));
+            expect(yield* run(session.files.diagnostics(file))).toMatchObject(
+              code ? { _tag: "broken", code } : { _tag: "clean" },
+            );
+            const before = starts.length;
+            status(yield* p.line(f.name), code ? "refused" : "local");
+            expect(starts).toHaveLength(before + (code ? 0 : 1));
+          }
+        }
+      }
+      expect(sent).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
