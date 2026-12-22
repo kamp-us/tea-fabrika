@@ -1,9 +1,20 @@
 import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@kalfa/identity";
-import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, Unreachable } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Effect, Equal, Fiber, Option, Schedule, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Equal,
+  Exit,
+  Redacted,
+  Fiber,
+  Option,
+  Schedule,
+  Schema,
+} from "effect";
 
 import { status } from "./Fabsh.test-support.ts";
 import { SendDoor } from "./index.ts";
@@ -731,6 +742,10 @@ it.effect.prop(
           if (lost === "key") return;
           // A member writes a refusal that names the owner as its sender.
           const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [f.guest]);
+          // Their own copy of the script's `started` row makes them no host of it.
+          const flow = ProcessLedger.streamOf(receipt!.to.name);
+          const life = (yield* read(f.ledger, flow)).find((one) => one.type === "started")!;
+          yield* runner.append(flow, EntryId.make("copied"), { type: life.type, body: life.body });
           const [row1] = (yield* read(f.ledger)).slice(-1);
           const { send: late, ...body } = Schema.decodeUnknownSync(Schema.JsonObject)(row1!.body);
           const named = { ...(late as { readonly issuer: string }), local: "named" };
@@ -743,11 +758,50 @@ it.effect.prop(
               body: { ...body, send: named, requester: readers[0]!, senders: readers },
             },
           );
-          expect((yield* Effect.flip(owner.run(owner.p.inspect({ read: pin })))).reason).toBe(
-            "unavailable",
-          );
+          expect((yield* owner.run(owner.p.inspect({ read: pin }))).team).toHaveLength(1);
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+  depth,
+);
+
+// R9. Plant: save any failure of a script's send as its refusal.
+it.effect.prop(
+  "R9 a script's send that fails while its sender may still use the room saves no answer, and is accepted when it is sent again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      let fails = false;
+      const source = Ledger.of({
+        ...f.ledger,
+        transaction: (step) =>
+          Effect.suspend(() => {
+            if (!fails) return f.ledger.transaction(step);
+            fails = false;
+            return Effect.fail(new Unreachable({ cause: Redacted.make("away") }));
+          }),
+      });
+      const { p, exec, run } = yield* f.memory(undefined, source);
+      status(yield* exec(f.first), "accepted");
+      const [step] = (yield* decisions(f.ledger, 1)).map((body) =>
+        Schema.decodeUnknownSync(Started)(body),
+      );
+      const [receipt] = yield* run(p.find());
+      const [row] = yield* read(f.ledger, InboxLedger.streamOf(receipt!.to.name));
+      const send = p.scripts.dispatch(receipt!.to.id!, {
+        to: step!.result.to,
+        local: delivery("again"),
+        message: { _tag: "check", data: { commit: "c1" } },
+        metadata: row!.metadata,
+      });
+      fails = true;
+      expect(Exit.isFailure(yield* Effect.exit(send))).toBe(true);
+      expect(yield* read(f.ledger)).toHaveLength(1);
+      yield* send;
+      expect((yield* read(f.ledger)).slice(1).map((saved) => saved.body)).toMatchObject([
+        { decision: { _tag: "accepted" } },
+      ]);
+    }).pipe(Effect.scoped),
   depth,
 );

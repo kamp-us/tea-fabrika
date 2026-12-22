@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import type { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Deferred, Duration, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { endedAs, inputs, slots, world } from "./Bindings.test-support.ts";
 import { Script } from "./index.ts";
@@ -154,8 +155,7 @@ const losses = [
   { lost: "room", guarded: true },
 ] as const;
 
-// O53. Plants: let the refused send die in the runner; or let the guard's refusal of the runner's tool be a defect; or save no
-// decision for the refused send, or no record for the message, and a restart or the record is red.
+// O53. Plants: let the refused send die in the runner; or save no decision for it.
 it.effect.prop(
   "O53 property: when a sender's access ends while a step works on their message, it alone is set aside, on record with its reason, and stays so; an accepted one stays accepted; every later message is answered once, also after a restart, and theirs too once their access is back",
   draws,
@@ -231,23 +231,26 @@ it.effect.prop(
   { ...times, arbitrary: { runs: runsFor({ fast: 3, full: 6 }) } },
 );
 
-// O54. Plant: leave the steps running that the dropped step had started, and all three kinds are red.
+// O54. Plants: leave the steps running that the dropped step had started; or let the guard's refusal of the runner's tool be a defect; or
+// finish when the access ends just before a start the guard had allowed.
 it.effect.prop(
   "O54 property: when a sender's access ends while the job starts its steps, none of them is left running, also when the host restarts before they are ended or while they are, and the next message starts them all and is answered",
   draws,
   (draw) =>
     Effect.forEach(
       Object.values(slots).flatMap((last) =>
-        (["none", "started", "exited"] as const).map((restart) => ({ last, restart })),
+        (["none", "allowed", "started", "exited"] as const).map((restart) => ({ last, restart })),
       ),
       ({ last, restart }) =>
         Effect.gen(function* () {
           const why = JSON.stringify({ last, restart });
           let cut: (name: string, type: string) => Effect.Effect<void> = () => Effect.void;
+          let allowed: (name: string, tool: string) => Effect.Effect<void> = () => Effect.void;
           const f: World = yield* world(draw, {
             ...waits,
             guarded: true,
             afterFact: (name, type) => cut(name, type),
+            afterHandoff: (name, tool) => allowed(name, tool),
           });
           const svc = yield* f.start("svc");
           const job = yield* f.register([{ _tag: "process", role: "changes", to: svc }]);
@@ -260,7 +263,7 @@ it.effect.prop(
             Deferred.await(over),
           );
           cut = (name, type) => {
-            if (name !== job.step(last)) return Effect.void;
+            if (name !== job.step(last) || restart === "allowed") return Effect.void;
             if (type === "started")
               return Effect.andThen(
                 Effect.orDie(f.revoke),
@@ -268,8 +271,14 @@ it.effect.prop(
               );
             return type === "exited" && restart === "exited" ? hold : Effect.void;
           };
+          let starts = 0;
+          if (restart === "allowed")
+            allowed = (name, tool) =>
+              name === job.to.name && tool === "program.startChild" && starts++ === last
+                ? Effect.orDie(f.revoke)
+                : Effect.void;
           yield* job.submit({ _tag: "@wake" }, "guest");
-          if (restart !== "none") {
+          if (restart === "started" || restart === "exited") {
             expect(yield* reached(f, Deferred.await(reachedCut), "cut"), why).toBe("cut");
             cut = () => Effect.void;
             yield* f.up;
@@ -277,7 +286,9 @@ it.effect.prop(
           yield* taken(f, job, 1);
           cut = () => Effect.void;
           for (const [slot, rows] of (yield* steps(f, job)).entries())
-            expect(rows.at(-1), why + ", slot " + slot).toBe(slot <= last ? "released" : undefined);
+            expect(rows.at(-1), why + ", slot " + slot).toBe(
+              slot < last || (slot === last && restart !== "allowed") ? "released" : undefined,
+            );
           expect(yield* aside(f, job.to), why).toEqual([{ message: "@wake", reason: "denied" }]);
           yield* job.submit({ _tag: inputs.i1, data: { n: 9 } }, "owner");
           expect(yield* answered(f, 1), why).toBe("answered");
@@ -362,6 +373,59 @@ it.effect.prop(
           expect(yield* answered(f, 2), why).toBe("answered");
           expect(numbers(f), why).toEqual([9, 10]);
           expect(yield* aside(f, job.to), why).toEqual([{ message: 2, reason: "denied" }]);
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  times,
+);
+
+// O57. Plant: ask for the record of the timer's own turn, not of the held message it answers, when a step runs again.
+it.effect.prop(
+  "O57 property: a message held behind a wait and set aside just before the host stops stays set aside, though its sender's access is back when the host opens again, and the ones behind it are answered in order",
+  {
+    ...draws,
+    behind: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
+  },
+  ({ behind, ...draw }) =>
+    Effect.forEach(
+      both,
+      (guarded) =>
+        Effect.gen(function* () {
+          let shut = false;
+          const cut = yield* Deferred.make<void>();
+          const over = yield* Deferred.make<void>();
+          let hold = Effect.void;
+          const f: World = yield* world(draw, {
+            ...waits,
+            guarded,
+            verify: (metadata, at) => (at === far ? !shut || byOwner(metadata, f) : undefined),
+            afterAside: Effect.suspend(() => hold),
+          });
+          yield* Effect.addFinalizer(() => Deferred.succeed(over, undefined));
+          const svc = yield* f.start("svc", true, far);
+          const job = yield* f.register([{ _tag: "process", role: "changes", to: svc }]);
+          yield* job.submit({ _tag: "@wake" }, "owner");
+          yield* settled(f, job);
+          yield* f.quiet(job.to);
+          yield* f.stop(svc.name);
+          const by = ["owner" as const, "guest" as const, ...Array(behind).fill("owner" as const)];
+          for (const [i, sender] of by.entries()) {
+            yield* job.submit({ _tag: inputs.p1, data: { n: i + 1 } }, sender);
+            yield* f.blocked(job.to, i + 1);
+          }
+          shut = true;
+          hold = Effect.andThen(Deferred.succeed(cut, undefined), Deferred.await(over));
+          yield* f.start("svc", true, far);
+          yield* TestClock.adjust(waits.recheck);
+          expect(yield* reached(f, Deferred.await(cut), "cut")).toBe("cut");
+          hold = Effect.void;
+          shut = false;
+          yield* f.up;
+          yield* job.submit({ _tag: inputs.p1, data: { n: 9 } }, "owner");
+          const all = [1, ...by.slice(2).map((_, i) => i + 3), 9];
+          expect(yield* answered(f, all.length)).toBe("answered");
+          expect(numbers(f)).toEqual(all);
+          expect(yield* aside(f, job.to)).toEqual([{ message: 2, reason: "denied" }]);
         }).pipe(Effect.scoped),
       { discard: true },
     ),

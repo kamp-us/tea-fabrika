@@ -98,6 +98,8 @@ interface Options {
   readonly afterVerify?: (room: string) => Effect.Effect<void>;
   /** Runs once a runner has put a message it set aside on record. */
   readonly afterAside?: Effect.Effect<void>;
+  /** Runs once the installed guard has allowed a process's tool, before the tool runs. */
+  readonly afterHandoff?: (process: string, tool: string) => Effect.Effect<void>;
   /** Runs once a fact of the process with this name is saved, such as `started`, before whoever waits for it hears. */
   readonly afterFact?: (name: string, type: string) => Effect.Effect<void>;
   /**
@@ -315,7 +317,23 @@ export const world = Effect.fnUntraced(function* (
   const installed = options.guarded
     ? {
         call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
-        recovery: { root: f.root, guard },
+        recovery: {
+          root: f.root,
+          guard: {
+            ...guard,
+            forJob: (...given: Parameters<typeof guard.forJob>) => {
+              const job = guard.forJob(...given);
+              return {
+                ...job,
+                handoff: (...work: Parameters<typeof job.handoff>) =>
+                  Effect.tap(
+                    job.handoff(...work),
+                    () => options.afterHandoff?.(job.owner.name, work[0].tool) ?? Effect.void,
+                  ),
+              };
+            },
+          },
+        },
       }
     : { call: {}, recovery: {} };
   const book = approvals();
