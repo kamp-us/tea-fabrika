@@ -405,11 +405,14 @@ const Turn = Arbitrary.all({
     "delivery",
     "new life",
     "cancel",
+    "cancel",
+    "cancel",
     "restart",
     "stale",
     "reply",
     "reply",
     "reply",
+    "short reply",
     "short reply",
   ] as const),
   n: between(0, 100),
@@ -632,6 +635,8 @@ it.effect.prop(
         }
       });
       let n = 0;
+      // (a run starts with every watch in one read, so a drawn turn finds a read to cancel or to answer)
+      yield* play({ kind: "catch-up", n: 0, ends: [] }, n++);
       for (const turn of turns) yield* play(turn, n++);
       // Every read still in flight ends, and none is owed after.
       for (let left = 0; left < 60 && owed.length > 0; left += 1)

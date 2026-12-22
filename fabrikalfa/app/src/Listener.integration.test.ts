@@ -1178,6 +1178,13 @@ it.effect.each(["from the start", "lowered while the joint read is in flight"] a
           );
           allowed = Infinity;
           const app = yield* open(1_000);
+          yield* when(() =>
+            app.offers.some(({ message, took }) => isJoint(message) && took !== undefined),
+          );
+          expect(
+            app.offers.find(({ message }) => isJoint(message))!.took,
+            "the first joint reply is taken",
+          ).toBe(true);
           for (const watch of watches) yield* app.due(listener, watch);
           // (longer than many of the lab's retries, 20 milliseconds apart)
           yield* Effect.sleep("500 millis");
