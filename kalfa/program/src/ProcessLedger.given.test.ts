@@ -1,6 +1,8 @@
 // What a process holds. With an installation that answers for its programs, each one holds what that answer names and the runtime's own
 // parts. With no such answer a child holds the services of the call that started it.
 import { expect, it } from "@effect/vitest";
+import { Ledger } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
 import {
   Arbitrary,
   Clock,
@@ -130,6 +132,7 @@ const world = (words: boolean) => {
   const open = (
     ledger: Effect.Success<ReturnType<typeof memoryLedger>>,
     contextOf?: (program: object) => Context.Context<never>,
+    opened?: (given: (program: object) => Context.Context<never>) => void,
   ) =>
     ProcessLedger.recover({
       place,
@@ -141,6 +144,7 @@ const world = (words: boolean) => {
       ]),
       installation: {
         ...(contextOf ? { contextOf } : {}),
+        ...(opened ? { opened } : {}),
         waiting: new Set(),
         resolve: (start) =>
           start.program === "kid"
@@ -278,6 +282,56 @@ it.effect.prop(
       expect(new Set(w.looks.map(({ who }) => who))).toEqual(new Set(["one", "two", "kid"]));
       for (const { who, values } of w.looks)
         expect([who, values]).toEqual([who, said("caller", caller)]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: leave out what the program is given; run every read with it, given or not.
+it.effect.prop(
+  "C6 property: outputs run with what their program is given, whoever reads them, and with the reader's services when the read names nothing",
+  { one: held, reader: held },
+  ({ one, reader }) =>
+    Effect.gen(function* () {
+      const w = world(false);
+      let given: ((program: object) => Context.Context<never>) | undefined;
+      const contextOf = () => from("one", one);
+      const ledger = yield* Ledger.pipe(Effect.provide(MemoryLedger.layer()));
+      yield* on(
+        ledger,
+        Effect.gen(function* () {
+          const service = yield* w.open(ledger, contextOf, (of) => {
+            given = of;
+          });
+          const { id } = ready(yield* w.start(service));
+          yield* w.quiet;
+          for (const services of [given!(w.programs.one), undefined]) {
+            w.looks.length = 0;
+            const { read } = yield* ledger.transaction((tx) => ({
+              read: ProcessLedger.observation(tx, {
+                name: nameOf("main"),
+                id,
+                program: w.programs.one,
+                version: "1",
+                ...(services ? { given: services } : {}),
+              }),
+            }));
+            yield* read.pipe(Effect.provideContext(from("reader", reader)));
+            expect(w.looks.map(({ at, values }) => [at, values])).toEqual([
+              ["output", services ? said("one", one) : said("reader", reader)],
+            ]);
+          }
+        }),
+      );
+      // A host with no answer has nothing to tell.
+      const quiet = yield* memoryLedger();
+      let told = false;
+      yield* on(
+        quiet,
+        w.open(quiet, undefined, () => {
+          told = true;
+        }),
+      );
+      expect(told).toBe(false);
     }).pipe(Effect.scoped),
   depth,
 );

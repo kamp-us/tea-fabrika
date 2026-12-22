@@ -5,7 +5,7 @@ import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Exit, Layer, Result, Schedule, Schema } from "effect";
+import { Arbitrary, Context, Effect, Exit, Layer, Option, Result, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { KnownPrograms } from "./Bindings.ts";
@@ -161,37 +161,47 @@ const runtimeOn = Effect.fnUntraced(function* (
   );
   // SAFETY: this program declares nothing, so no call here can ask for an offered service.
   const parts = (yield* Layer.build(all)) as Context.Context<Layer.Success<typeof all> | Offered>;
+  let given: ((program: object) => Context.Context<never>) | undefined;
   const service = yield* ProcessLedger.recoverOn(ledger, {
     place,
     programs: [program],
+    versions: new Map([[program, "bare"]]),
     installation: {
       contextOf: () => Context.empty(),
+      opened: (of) => {
+        given = of;
+      },
       waiting: new Set(),
       resolve: () => program,
       accepts: () => true,
       build: () => "bare",
     },
   }).pipe(Effect.provideContext(parts));
-  yield* service
-    .startChild({ name: nameOf("bare"), program }, { id: "start" })
-    .pipe(Effect.provideContext(parts));
-  w.child.spec = { name: nameOf("kid"), program };
+  const { id } = (yield* service
+    .startChild({ name: nameOf("bare"), program, version: "bare" }, { id: "start" })
+    .pipe(Effect.provideContext(parts))) as { readonly id: typeof Process.Id.Type };
+  w.child.spec = { name: nameOf("kid"), program, version: "bare" };
   yield* service.send(nameOf("bare"), { _tag: "work", data: { n: works.child } }, { id: "work" });
   yield* until(() => w.looks.some(({ at }) => at === "output"), "the bare program");
-  return (at: At) => w.looks.findLast((look) => look.at === at)!.keys;
+  const own = new Map(w.looks.map((look) => [look.at, look.keys]));
+  const source = { name: nameOf("bare"), id, program, version: "bare", given: given!(program) };
+  yield* yield* ledger
+    .transaction((tx) => ({ read: ProcessLedger.observation(tx, source) }))
+    .pipe(Effect.map(({ read }) => read));
+  return (at: At | "read") => (at === "read" ? w.looks.at(-1)!.keys : own.get(at)!);
 });
 
-/** Each program that looked held exactly the runtime's parts and what it declared. */
+/** Each program that looked held exactly the runtime's parts and what it declared. What it shows is run by its process and by whoever reads it. */
 const exact = (
   w: Watched,
   base: Effect.Success<ReturnType<typeof runtimeOn>>,
   declared: Readonly<Record<string, readonly string[]>>,
-  reader?: string,
 ) => {
-  for (const { who, at, keys, process } of w.looks)
-    // Only what a process runs itself counts here.
-    if (process !== reader)
-      expect(keys, who + " " + at).toEqual([...base(at), ...declared[who]!].toSorted());
+  for (const { who, at, keys } of w.looks) {
+    const all = (from: At | "read") => [...base(from), ...declared[who]!].toSorted();
+    const read = at === "output" && !keys.includes("@kalfa/program/Guard");
+    expect(keys, who + " " + at).toEqual(all(read ? "read" : at));
+  }
 };
 
 // Plants: answer with more than was declared; take out one way of starting; let the version before a change speak for the one after.
@@ -417,30 +427,77 @@ const noted = () => {
   return { held, over };
 };
 
+/** A person's job, and a script with one step that ran, in a project whose Ledger notes what each process holds. */
+const scripted = Effect.fnUntraced(function* (
+  draw: Parameters<typeof lab>[0],
+  own: { readonly worker: Held; readonly other: Held },
+  programs: ReadonlyMap<Program.Any, string>,
+) {
+  const w = watched();
+  const pack = yield* build([
+    native("worker", w.pair("worker", "worker", own.worker), version(1)),
+    script("task", "from . use worker\nworker as only"),
+  ]);
+  const view = yield* fixture(draw);
+  for (const change of pack.changes) yield* view.change(change);
+  const tree = yield* view.browser();
+  const plan = yield* Script.prepare(pack, "/packs/sample", "task").pipe(
+    Effect.provideService(Tree, tree),
+  );
+  const f = yield* lab(draw, {
+    names: ["other"],
+    pack: [native("other", w.pair("other", "other", own.other), version(2))],
+    programs: new Map([...plan.versions, ...programs]),
+    installer: Context.add(installer, Tree, tree),
+    inspector: inspector({ read: () => Effect.die("no look") }),
+  });
+  for (const change of pack.changes) if (change.entry.kind === "program") yield* f.change(change);
+  const book = noted();
+  const p = yield* f.open([f.guest], book.over(f.ledger)).pipe(around("opener"));
+  const typed = yield* p.job("other", "typed").pipe(around("typist"));
+  const caller = { name: "root", pid: Process.Pid.make("root") };
+  const start = Effect.fnUntraced(function* (name: string, spec: object) {
+    const answer = yield* p.registry
+      .start({ name: nameOf(name), room: "public", ...spec } as never, {
+        id: name,
+        root: f.root,
+        caller,
+      })
+      .pipe(around("host"));
+    if (answer._tag !== "started") return yield* Effect.die(answer);
+    return answer.id!;
+  });
+  const job = yield* start("job", Result.getOrThrow(plan.spec(nameOf("job"), "public", {}, [])));
+  const { sendDoor } = yield* f.bind([f.guest]);
+  /** A message from the person whose job this is. */
+  const send = Effect.fnUntraced(function* (
+    to: { readonly name: typeof Process.Name.Type; readonly id: typeof Process.Id.Type },
+    key: string,
+    message: Parameters<typeof p.p.submit>[2],
+  ) {
+    const place = { room: "public", computer: f.computer };
+    expect(
+      yield* p.p
+        .submit({ ...place, ...to }, Program.DeliveryId.make(key), message)
+        .pipe(Effect.provideService(SendDoor, sendDoor), around("sender")),
+      key,
+    ).toMatchObject({ _tag: "accepted" });
+  });
+  yield* send({ name: nameOf("job"), id: job }, "wake", { _tag: "@wake" });
+  yield* until(() => w.looks.some(({ who }) => who === "worker"), "the script's step");
+  return { w, f, p, book, typed, start, job: { name: nameOf("job"), id: job }, send, sendDoor };
+});
+
 // Plants: give the runner the room's service; give the room's process the runner's; give `help` the service of `deps`.
 it.effect.prop(
   "C3 property: a script's runner, the room's own process, help and deps each hold the runtime's parts and their own row",
   { ...draws, worker: held },
   Effect.fnUntraced(function* ({ worker, ...draw }) {
-    const w = watched();
-    const pack = yield* build([
-      native("worker", w.pair("worker", "worker", worker), version(1)),
-      script("task", "from . use worker\nworker as only"),
-    ]);
-    const view = yield* fixture(draw);
-    for (const change of pack.changes) yield* view.change(change);
-    const tree = yield* view.browser();
-    const plan = yield* Script.prepare(pack, "/packs/sample", "task").pipe(
-      Effect.provideService(Tree, tree),
+    const { w, f, book, start, job } = yield* scripted(
+      draw,
+      { worker, other: nobody },
+      bin.versions,
     );
-    const f = yield* lab(draw, {
-      names: ["other"],
-      pack: [native("other", w.pair("other", "other", nobody), version(2))],
-      programs: new Map([...plan.versions, ...bin.versions]),
-      installer: Context.add(installer, Tree, tree),
-      inspector: inspector({ read: () => Effect.die("no look") }),
-    });
-    for (const change of pack.changes) if (change.entry.kind === "program") yield* f.change(change);
     const bare = noted();
     const base = yield* runtimeOn(bare.over);
     const runtime = new Set([
@@ -449,39 +506,15 @@ it.effect.prop(
       ...(["init", "step", "output"] as const).flatMap(base),
       ...[...bare.held.values()].flatMap((keys) => [...keys]),
     ]);
-    const book = noted();
-    const p = yield* f.open([f.guest], book.over(f.ledger)).pipe(around("opener"));
-    yield* p.job("other", "typed").pipe(around("typist"));
     const [decision] = (yield* read(f.ledger, "os/steps")).map(chainOf);
-    const caller = { name: "root", pid: Process.Pid.make("root") };
-    const start = Effect.fnUntraced(function* (name: string, spec: object) {
-      const answer = yield* p.registry
-        .start({ name: nameOf(name), room: "public", ...spec } as never, {
-          id: name,
-          root: f.root,
-          caller,
-        })
-        .pipe(around("host"));
-      if (answer._tag !== "started") return yield* Effect.die(answer);
-      return answer.id!;
-    });
     const [deps, help] = bin.programs;
     const asked = (program: Program.Any) => ({
       program,
       version: bin.versions.get(program),
       args: { process: nameOf("typed") },
     });
-    const job = yield* start("job", Result.getOrThrow(plan.spec(nameOf("job"), "public", {}, [])));
-    const { sendDoor } = yield* f.bind([f.guest]);
-    const to = { name: nameOf("job"), id: job, room: "public", computer: f.computer };
-    expect(
-      yield* p.p
-        .submit(to, Program.DeliveryId.make("wake"), { _tag: "@wake" })
-        .pipe(Effect.provideService(SendDoor, sendDoor), around("sender")),
-    ).toMatchObject({ _tag: "accepted" });
-    yield* until(() => w.looks.some(({ who }) => who === "worker"), "the script's step");
     const rows: Record<string, readonly [string, readonly string[]]> = {
-      runner: [job, [ScriptHost.key, KnownPrograms.key, Tree.key, ...keysOf(worker)]],
+      runner: [job.id, [ScriptHost.key, KnownPrograms.key, Tree.key, ...keysOf(worker)]],
       room: [decision!.body.to.id, [FlowSteps.key]],
       deps: [yield* start("deps", asked(deps!)), [InspectDeps.key]],
       help: [yield* start("help", asked(help!)), [InspectHelp.key]],
@@ -490,7 +523,66 @@ it.effect.prop(
       expect([...book.held.get(id)!].filter((key) => !runtime.has(key)).toSorted(), who).toEqual(
         own.toSorted(),
       );
-    exact(w, base, { worker: keysOf(worker), other: [] }, job);
+    exact(w, base, { worker: keysOf(worker), other: [] });
+  }, Effect.scoped),
+  depth,
+);
+
+// Plants: read a step of a script without what it is given; read a followed job without it; answer with more than was declared.
+it.effect.prop(
+  "C6 property: what a program shows is run with the runtime's parts and what it declared, whoever reads it: a person, another program, or the script it is a step of",
+  { ...draws, worker: held, other: held },
+  Effect.fnUntraced(function* ({ worker, other, ...draw }) {
+    let target: { name: typeof Process.Name.Type; id: typeof Process.Id.Type } | undefined;
+    const reader = Program.make("reader").pipe(
+      Program.inputs(Schema.String, (key) =>
+        Effect.gen(function* () {
+          const follow = yield* Effect.serviceOption(Program.Follow);
+          yield* Option.getOrThrow(follow).call({
+            _tag: "open",
+            id: Program.DeliveryId.make(key),
+            target: target!.id,
+            name: target!.name,
+          });
+        }),
+      ),
+    );
+    const release = version(60);
+    const s = yield* scripted(draw, { worker, other }, new Map([[reader, release]]));
+    const { w, p, job, typed, send } = s;
+    const base = yield* runtimeOn();
+    const own = {
+      name: nameOf("reader"),
+      id: yield* s.start("reader", { program: reader, version: release }),
+    };
+    const person = (to: typeof job, key: string) =>
+      p.p
+        .follow({ _tag: "open", id: Program.DeliveryId.make(key), target: to.id, name: to.name })
+        .pipe(Effect.provideService(SendDoor, s.sendDoor), around("reader"));
+    const readers = {
+      person,
+      program: (to: typeof job, key: string) =>
+        Effect.suspend(() => {
+          target = to;
+          return send(own, key, key as never);
+        }),
+      script: () => send(job, "again", { _tag: "@wake" }),
+    };
+    for (const [by, to, who] of [
+      ["person", job, "worker"],
+      ["person", typed, "other"],
+      ["program", job, "worker"],
+      ["program", typed, "other"],
+      ["script", job, "worker"],
+    ] as const) {
+      w.looks.length = 0;
+      yield* readers[by](to, by + "-" + who);
+      const seen = () => w.looks.filter((look) => look.who === who);
+      yield* until(() => seen().length > 0, by + " reads " + who);
+      const keys = [...base("read"), ...keysOf(who === "worker" ? worker : other)].toSorted();
+      for (const look of seen())
+        expect(look, by + " reads " + who).toMatchObject({ at: "output", keys });
+    }
   }, Effect.scoped),
   depth,
 );
