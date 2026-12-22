@@ -28,7 +28,6 @@ import { shared, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
 import { type Outcome } from "./RoutingLedger.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
-import type { SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
@@ -404,7 +403,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "E13 a canceled export answered in time or too late never hands its reply to a later read",
+  "E13 later reads work after a canceled export answered in time, late or not yet",
   {
     ...inputs,
     wait: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 }))),
@@ -416,64 +415,90 @@ it.effect.prop(
       const release = yield* Queue.unbounded<void>();
       const sent: boolean[] = [];
       let held = false;
-      const open = Effect.fnUntraced(function* () {
-        const socket = yield* wire({
-          ...host,
-          exchange: (binding, op) =>
-            Effect.gen(function* () {
-              if (op._tag === "exportRoom") {
-                sent.push(op.choice.includeMine);
-                if (held) {
-                  yield* Queue.offer(waiting, undefined);
-                  yield* Queue.take(release);
-                }
+      const socket = yield* wire({
+        ...host,
+        exchange: (binding, op) =>
+          Effect.gen(function* () {
+            if (op._tag === "exportRoom") {
+              sent.push(op.choice.includeMine);
+              if (held) {
+                yield* Queue.offer(waiting, undefined);
+                yield* Queue.take(release);
               }
-              return yield* host.exchange(binding, op);
-            }),
-        });
-        const prepared = yield* a.home.saved;
-        const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
-        return { link, posts: A.remote(link).posts };
+            }
+            return yield* host.exchange(binding, op);
+          }),
       });
-      for (const late of [false, true]) {
-        const { link, posts } = yield* open();
-        const pin = yield* posts.open("/public");
-        yield* posts.submit(pin, delivery("before" + late), draw.text);
+      const prepared = yield* a.home.saved;
+      const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
+      const ended = yield* Effect.forkScoped(Effect.result(link.serve));
+      const { posts } = A.remote(link);
+      const pin = yield* posts.open("/public");
+      const mine = { ...choice, includeMine: true };
+      const read = Effect.result(posts.open("/public"));
+      const temporary = { failure: { reason: "unavailable", connection: { reason: "temporary" } } };
+      for (const when of ["in time", "late", "not yet"]) {
+        yield* posts.submit(pin, delivery(when.replace(" ", "-")), draw.text);
         const expected = yield* posts.exportRoom(pin, choice);
         sent.length = 0;
         held = true;
-        const canceled = yield* Effect.forkScoped(
-          posts.exportRoom(pin, { ...choice, includeMine: true }),
-        );
+        const canceled = yield* Effect.forkScoped(posts.exportRoom(pin, mine));
         yield* Queue.take(waiting);
         yield* TestClock.adjust(draw.wait * 1000);
         yield* Fiber.interrupt(canceled);
         held = false;
-        const queued = yield* Effect.forkScoped(Effect.result(posts.open("/public")));
+        const queued = yield* Effect.forkScoped(read);
         // The connection waits ten seconds for an answer.
-        if (late) yield* TestClock.adjust((10 - draw.wait) * 1000);
-        yield* Queue.offer(release, undefined);
-        const next = yield* Fiber.join(queued);
-        const again = yield* Effect.result(posts.open("/public"));
-        const file = yield* Effect.result(posts.exportRoom(pin, choice));
-        const fresh = late ? yield* open() : { posts };
-        if (late) {
-          const why = <A>(result: Result.Result<A, SendFailed>) =>
-            Result.isFailure(result)
-              ? result.failure.reason + "/" + result.failure.connection?.reason
-              : "read";
-          const reasons = [why(next), why(again), why(file)];
-          expect(reasons.join(" ")).toBe("unavailable/temporary ".repeat(3).trim());
-          expect((yield* Effect.flip(link.serve)).reason).toBe("temporary");
-        } else {
-          expect([next, again]).toEqual([Result.succeed(pin), Result.succeed(pin)]);
-          expect(file).toEqual(Result.succeed(expected));
+        if (when !== "in time") yield* TestClock.adjust((10 - draw.wait) * 1000);
+        if (when === "not yet") {
+          yield* TestClock.adjust("10 seconds");
+          expect(yield* Fiber.join(queued)).toMatchObject(temporary);
         }
-        expect(yield* fresh.posts.open("/public")).toEqual(pin);
-        expect(yield* fresh.posts.exportRoom(pin, choice)).toEqual(expected);
-        expect(sent).toEqual([true, ...(late ? [] : [false]), false]);
-        while (yield* Queue.size(release)) yield* Queue.take(release);
+        yield* Queue.offer(release, undefined);
+        if (when !== "not yet") expect(yield* Fiber.join(queued)).toEqual(Result.succeed(pin));
+        expect(yield* read).toEqual(Result.succeed(pin));
+        expect(yield* posts.exportRoom(pin, choice)).toEqual(expected);
+        expect(sent).toEqual([true, false]);
+        expect(ended.pollUnsafe()).toBeUndefined();
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E13 an export canceled behind a late reply is never sent",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { a, A, host } = yield* network(draw);
+      const release = yield* Deferred.make<void>();
+      const sent: string[] = [];
+      const socket = yield* wire({
+        ...host,
+        exchange: (binding, op) =>
+          Effect.suspend(() => {
+            if (op._tag !== "exportRoom") return Effect.void;
+            sent.push(op.choice.format);
+            return sent.length === 1 ? Deferred.await(release) : Effect.void;
+          }).pipe(Effect.andThen(host.exchange(binding, op))),
+      });
+      const prepared = yield* a.home.saved;
+      const link = yield* connect(socket, prepared, yield* a.home.signer(prepared));
+      const { posts } = A.remote(link);
+      const pin = yield* posts.open("/public");
+      const first = yield* Effect.forkScoped(Effect.result(posts.exportRoom(pin, choice)));
+      yield* Effect.repeat(Effect.yieldNow, { until: () => sent.length === 1 });
+      yield* TestClock.adjust("10 seconds");
+      expect((yield* Fiber.join(first))._tag).toBe("Failure");
+      const second = yield* Effect.forkScoped(
+        posts.exportRoom(pin, { format: "text", includeMine: true }),
+      );
+      yield* Effect.repeat(Effect.yieldNow, { times: 200 });
+      yield* Fiber.interrupt(second);
+      yield* Deferred.succeed(release, undefined);
+      expect(yield* posts.open("/public")).toEqual(pin);
+      expect(yield* posts.exportRoom(pin, choice)).toMatchObject({ body: "" });
+      expect(sent).toEqual(["jsonl", "jsonl"]);
     }).pipe(Effect.scoped),
   depth,
 );
