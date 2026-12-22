@@ -229,6 +229,8 @@ const treeFixture = Effect.fnUntraced(function* (
       leave: (agent: AgentId) => submit(Change.Left.make({ project, agent }), other),
       neighbor: login(yield* key("neighbor"), other),
       revoke: submit(Change.Revoked.make({ project, key: guest.key }), other),
+      /** Every device of the guest goes out, so only the recovery sheet is left. */
+      evict: submit(Change.Revoked.make({ project, key: other.key })),
     };
   });
   return { base, enroll };

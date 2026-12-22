@@ -339,8 +339,13 @@ function header(
   const { script } = level;
   const heard = heardAs(script.contract, asker(level, question), question.trigger.event);
   const me = on.host.senders[0].actsFor;
-  const others = state.project.humans.flatMap(({ id }) =>
-    id !== me && allows(state.view, state.grants, `human:${id}`, to.room, "use") ? [id] : [],
+  const { humans, keys } = state.project;
+  const others = humans.flatMap(({ id }) =>
+    id !== me &&
+    keys.some((key) => key.human === id && key.state._tag === "in" && key.kind !== "recovery") &&
+    allows(state.view, state.grants, `human:${id}`, to.room, "use")
+      ? [id]
+      : [],
   );
   const people = ["You", ...others];
   const last = people.pop()!;

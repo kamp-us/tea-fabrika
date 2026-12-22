@@ -90,8 +90,14 @@ const prepare = Tool.make("select", {
       const { args } = node;
       const chosen = args.find(({ name }) => name.text === "answer");
       if (chosen && "text" in chosen.value) {
-        line = { ...line, question: chosen.value.text };
-        node = { ...node, args: args.filter((arg) => arg !== chosen) };
+        const { source } = line;
+        const { name, value } = chosen;
+        line = {
+          ...line,
+          question: value.text,
+          source: source.slice(0, name.range.start).trimEnd() + source.slice(value.range.end),
+        };
+        node = read(line.source, line.entry).nodes[0];
       }
     }
     let choices = line.choices;

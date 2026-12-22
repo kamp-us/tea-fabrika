@@ -275,7 +275,10 @@ it.effect.prop(
   (draw) =>
     Effect.gen(function* () {
       const wide = asks
-        .replace("@builder: pushed -> @deliver.ready", "@builder: pushed -> @mute.act")
+        .replace(
+          "@builder: pushed -> @deliver.ready",
+          "@builder: pushed -> @deliver.ready\n@builder: pushed -> @mute.act",
+        )
         .replace("use build, verify, deliver", "use build, verify, deliver, mute")
         .replace("deliver as deliver", "deliver as deliver\nmute as mute");
       const mute = Program.make("mute", {
@@ -362,12 +365,16 @@ it.effect.prop(
       expect((yield* leaver.question(fix)).details).toEqual(
         shown.details.map((d) => (d.startsWith("You or") ? `You or ${f.owner} may answer.` : d)),
       );
-      yield* f.revoke;
+      if (draw.order) yield* f.revoke;
+      else yield* f.evict;
       expect((yield* leaver.answer(fix, shown.id))._tag).toBe("refused");
       yield* f.quiet;
       expect(f.calls).toEqual([]);
       expect(yield* f.rows).toEqual([]);
-      expect((yield* ada.question(fix)).details).toContain("Only you may answer.");
+      expect((yield* ada.question(fix)).details).toContain(
+        // One computer is gone in the first case. She may still answer from another.
+        draw.order ? `You or ${f.member} may answer.` : "Only you may answer.",
+      );
       expect((yield* ada.answer(fix, shown.id))._tag).toBe("accepted");
     }).pipe(Effect.scoped),
   depth,

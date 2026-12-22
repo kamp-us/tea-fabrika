@@ -93,6 +93,8 @@ const Moves = [
   "close",
   "held",
   "second",
+  "raced",
+  "raced",
 ] as const;
 const events = Arbitrary.schema(
   Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Moves.length - 1 }))).check(
@@ -108,7 +110,7 @@ interface Open {
   payer: boolean;
   held: number;
 }
-const no = (explanation: string, code = "answer"): Reply => ({
+const no = (explanation: string, code = "question"): Extract<Reply, { _tag: "refused" }> => ({
   _tag: "refused",
   fault: { code, explanation, range: { start: 0, end: 0 }, related: [] },
 });
@@ -142,8 +144,10 @@ it.effect.prop(
       const opens = (line: string) => {
         questions.push({ n: ++serial, line, version: 1, payer: true, held: 0 });
       };
-      const saved: { id: string; frame: string }[] = [];
-      const ordinary: string[] = [];
+      const saved: { id: string; frames: readonly string[] }[] = [];
+      const ordinary: { source: string; read: boolean }[] = [];
+      // Whether a question was read with the draft that is still in the prompt.
+      let read = false;
       const gate = {
         read: undefined as Deferred.Deferred<void> | undefined,
         send: undefined as Deferred.Deferred<void> | undefined,
@@ -154,6 +158,9 @@ it.effect.prop(
         Effect.suspend(() => (gate[at] ? Deferred.await(gate[at]) : Effect.void));
       const screen = pane();
       let drawn = 0;
+      // What stood on the screen at each Enter, however long the terminal and the project took to get to it.
+      let pressed: string[] = [];
+      let wasRead = false;
       let s: Effect.Success<ReturnType<typeof open>>;
       const seen = () => {
         for (const bytes of s.output.slice(drawn)) screen.write(bytes);
@@ -170,17 +177,18 @@ it.effect.prop(
         if (/^(?:stop|kill)/u.test(source)) return no("No such job in this room.");
         const line = /^@\w+ \w+/u.exec(source)?.[0];
         if (!line) return no("unknown");
+        if (source.split('"').length % 2 === 0) return no("Close the quote.", "quote");
         if (!up) return no(`${line} is restarting. Nothing was sent.`);
         const found = questions.filter((q) => q.line === line);
         if (question === undefined) {
           if (found.length > 1)
             return {
               ...no(`${found.length} questions take ${line}. Press Tab to choose one.`),
-              questions: found.map(shape),
-            } as Reply;
+              questions: [shape(found[0]!), ...found.slice(1).map(shape)],
+            };
           if (found[0]) return { _tag: "confirmationRequired", question: shape(found[0]) };
           if (look) return no("nothing waits");
-          ordinary.push(source);
+          ordinary.push({ source, read: wasRead });
           return { _tag: "local" };
         }
         const n = Number(/^q(\d+)/u.exec(question)?.[1]);
@@ -200,7 +208,6 @@ it.effect.prop(
       };
       const submit: Submit = (source, _id, question) =>
         Effect.gen(function* () {
-          const frame = seen();
           yield* wait("send");
           if (drop) {
             drop = false;
@@ -212,11 +219,13 @@ it.effect.prop(
           if (answered && reply._tag === "accepted") {
             tally("accepted");
             expect(questions).toHaveLength(before - 1);
-            saved.push({ id: answered, frame });
+            saved.push({ id: answered, frames: pressed });
+            pressed = pressed.slice(-1);
           }
           if (question && !answered && reply._tag === "local") {
             tally("stopped");
-            saved.push({ id: question, frame });
+            saved.push({ id: question, frames: pressed });
+            pressed = pressed.slice(-1);
           }
           yield* wait("reply");
           return reply;
@@ -263,6 +272,8 @@ it.effect.prop(
         const q = questions[move % Math.max(1, questions.length)];
         const before = { text: edited(seen()), saved: saved.length, ordinary: ordinary.length };
         if (name === "enter") {
+          pressed = [...pressed, seen()];
+          wasRead = read;
           if (/Enlarge/u.test(seen())) tally("small");
           if (/answered\./u.test(seen())) tally("retried");
           yield* s.send(enter);
@@ -280,7 +291,21 @@ it.effect.prop(
         else if (name === "held" && q) q.held++;
         else if (name === "opens") opens(move % 2 ? "@t7 fix" : "@t8 raise");
         else if (name === "second" && q) opens(q.line);
-        else if (name === "restart") up = !up;
+        else if (name === "raced" && q) {
+          // The facts change, or somebody else wins, after the last look and before the project reads the answer.
+          const gone = (gate.send ??= yield* Deferred.make<void>());
+          pressed = [...pressed, seen()];
+          wasRead = read;
+          yield* s.send(enter);
+          yield* quiet;
+          if (move % 2) q.version++;
+          else {
+            settled.set(q.n, "noor answered.");
+            questions = questions.filter((other) => other !== q);
+          }
+          gate.send = undefined;
+          yield* Deferred.succeed(gone, undefined);
+        } else if (name === "restart") up = !up;
         else if (name === "ends") {
           for (const q of questions) settled.set(q.n, "@t7 ended.");
           questions = [];
@@ -288,6 +313,9 @@ it.effect.prop(
           const n = ++asked;
           stops = [...stops, { id: "s" + n, line: "stop @t7 --yes", details: [`stop${n}x ends`] }];
           yield* s.show({ invalidate: true });
+          yield* quiet;
+          yield* s.send(clear, tab);
+          read = false;
         } else if (name === "stale") {
           stops = [];
           yield* s.show({ invalidate: true });
@@ -308,6 +336,8 @@ it.effect.prop(
         else if (name === "close") {
           if (gate.read ?? gate.send ?? gate.reply) continue;
           yield* Fiber.interrupt(s.fiber);
+          // The next prompt starts on a clean screen.
+          screen.write("\x1b[H");
           drawn = 0;
           s = yield* open(
             submit,
@@ -320,33 +350,48 @@ it.effect.prop(
           );
         }
         yield* quiet;
+        if (["paste", "erase", "escape", "tab", "back", "close"].includes(name)) read = false;
+        const draftNow = /^@\w+ \w+/u.exec(edited(seen()))?.[0];
+        if (!draftNow || saved.length > before.saved) read = false;
+        // While a read is held the frame can be an old one, so it says nothing about a draft that began since.
+        else if (!gate.read && seen().includes(`Answer ${draftNow} ·`)) read = true;
         const held = gate.read ?? gate.send ?? gate.reply;
         // Whatever the project said, an answer that did not go through leaves the words where they were.
         if (
           name === "enter" &&
           !held &&
           !drop &&
-          before.text.startsWith("@") &&
+          wasRead &&
+          /^@[^"]*(?:"[^"]*"[^"]*)*$/u.test(before.text) &&
           saved.length === before.saved &&
           ordinary.length === before.ordinary
-        )
-          expect(edited(seen())).toBe(before.text);
+        ) {
+          // A narrow row shows only the end of a line, and less of it beside a mark.
+          const now = edited(seen());
+          expect(now).not.toBe("");
+          expect(before.text.slice(-now.length)).toBe(now.slice(-before.text.length));
+        }
       }
       yield* quiet;
-      for (const { id, frame } of saved) {
+      for (const { id, frames } of saved) {
         const details = shown.get(id);
         expect(details, id).toBeDefined();
-        for (const fact of details!) expect(frame, id).toContain(fact);
+        const whole = frames.filter((frame) => details!.every((fact) => frame.includes(fact)));
+        expect(whole.length, id + " in " + JSON.stringify(frames)).toBeGreaterThan(0);
       }
       expect(new Set(saved.map(({ id }) => id.split(".")[0])).size).toBe(saved.length);
       // A line that a person read a question for is never sent as an ordinary one.
-      for (const source of ordinary) expect(source).not.toContain("mine");
+      expect(ordinary.filter(({ read }) => read)).toEqual([]);
       yield* Fiber.interrupt(s.fiber);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 60, full: 400 }) }, timeout: 60_000 },
 );
-/** What stands behind the prompt sign, on the last row that has one. */
-const edited = (text: string) => /(?:^| )(?:land-7|l\S*)?> ([^>]*)$/u.exec(text)?.[1]?.trim() ?? "";
+/** What stands behind the prompt sign, on the last row that has one, without the mark of a send that is still open. */
+const edited = (text: string) =>
+  /(?:^| )(?:land-7|l\S*)?> ([^>]*)$/u
+    .exec(text)?.[1]
+    ?.replace(/ pending *$/u, "")
+    .trim() ?? "";
 
 it("Q1 the drawn events reached every way an Enter can end", () => {
   for (const name of classes) expect(reached.get(name) ?? 0, name).toBeGreaterThan(0);
