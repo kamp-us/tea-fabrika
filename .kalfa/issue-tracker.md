@@ -68,6 +68,7 @@ If it reproduces there, follow [Faults after merge](#faults-after-merge). A comp
 
 Use the incident's own issue for the handoff and the same-day closing write-up. For a single cause use its ticket. For several, link the cause tickets and their fixes from the incident issue. Link the incident from affected work when it explains a hold.
 
+- A red full run on main opens one ticket labeled `broken-main`, if none is open. Use it as the incident's issue. No job closes it.
 - During a freeze, apply `sev-fix` only to an incident fix pull request using [Conventions](#conventions). It still goes through [Pull requests](#pull-requests).
 - If no annotation names a failing test, read the failed job log. See [An async fast-check property failure gets no run annotation](https://github.com/kamp-us/tea-fabrika/issues/3720).
 
