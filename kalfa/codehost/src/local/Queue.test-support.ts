@@ -163,7 +163,7 @@ export const allowed = Effect.fnUntraced(function* (scene: QueueWorld) {
   return { ...scene, id, c1, c2 };
 });
 
-export type Allowed = Effect.Success<ReturnType<typeof allowed>>;
+type Allowed = Effect.Success<ReturnType<typeof allowed>>;
 
 /** Asks the host once to queue a change. */
 export const queue = (ask: Ask<"queue">) =>
