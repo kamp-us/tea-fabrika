@@ -15,16 +15,20 @@ const elsewhere = Process.Place.make("elsewhere");
 const root = Process.Id.make("7c3f1f0e-4d7e-4f43-9f0c-6b0f6f1b2a11");
 const caller = { name: "root", pid: Process.Pid.make("root") };
 const kinds = ["own", "alone", "away"] as const;
-type Kind = (typeof kinds)[number];
+interface Start {
+  readonly kind: (typeof kinds)[number];
+  /** It ended after it started its child, which lives on. */
+  readonly over: boolean;
+}
 
 const history = (ledger: RemoteLedger["Service"], names: readonly (typeof Process.Name.Type)[]) =>
   Effect.forEach(names, (name) => rows(ledger, name));
 
 /**
  * One ledger with starts of three registries, in the drawn order: the project's own under its root, one in the same place that has no
- * root, and one of another place. Each start has a child of its own.
+ * root, and one of another place. Each start has a child of its own, which outlives it.
  */
-const grown = Effect.fnUntraced(function* (drawn: string, order: readonly Kind[]) {
+const grown = Effect.fnUntraced(function* (drawn: string, order: readonly Start[]) {
   const ledger = yield* memoryLedger();
   const open = {
     own: ProcessLedger.recover({ place, root, programs: [plain] }),
@@ -36,7 +40,7 @@ const grown = Effect.fnUntraced(function* (drawn: string, order: readonly Kind[]
     Effect.gen(function* () {
       const own = yield* open.own;
       const others = { alone: yield* open.alone, away: yield* open.away };
-      return yield* Effect.forEach(order, (kind, i) =>
+      return yield* Effect.forEach(order, ({ kind, over }, i) =>
         Effect.gen(function* () {
           const name = nameOf(drawn + "/" + kind + i);
           const child = nameOf(name + "/child");
@@ -54,8 +58,13 @@ const grown = Effect.fnUntraced(function* (drawn: string, order: readonly Kind[]
               { id: "child", caller: { name, pid: first.pid } },
             ),
           );
+          if (over)
+            yield* p.terminateChild(name, {
+              id: "over" + i,
+              ...(kind === "own" ? { root, caller } : {}),
+            });
           return [
-            { kind, name, id: first.id },
+            ...(over ? [] : [{ kind, name, id: first.id }]),
             { kind, name: child, id: second.id },
           ];
         }),
@@ -71,11 +80,15 @@ it.effect.prop(
     ...draw,
     more: Arbitrary.array(pick(kinds), { maxLength: 3 }),
     first: pick(kinds),
+    over: pick([true, false]),
   },
-  ({ drawn, more, first }) =>
+  ({ drawn, more, first, over }) =>
     Effect.gen(function* () {
-      // Every draw holds each kind once, and the drawn one comes first.
-      const order = [first, ...kinds.filter((kind) => kind !== first), ...more];
+      // Every draw holds each kind both ways, and the drawn one comes first.
+      const order = [first, ...kinds.filter((kind) => kind !== first), ...more].flatMap((kind) => [
+        { kind, over },
+        { kind, over: !over },
+      ]);
       const { ledger, open, starts } = yield* grown(drawn, order);
       const left = starts.filter(({ kind }) => kind !== "own").map(({ name }) => name);
       const before = yield* history(ledger, left);
@@ -117,7 +130,7 @@ for (const moved of ["parent", "child"] as const)
     { ...draw, kind: pick(["own", "away"]) },
     ({ drawn, kind }) =>
       Effect.gen(function* () {
-        const { ledger, open, starts } = yield* grown(drawn, [kind]);
+        const { ledger, open, starts } = yield* grown(drawn, [{ kind, over: false }]);
         yield* on(ledger, open.own);
         const changed = yield* memoryLedger();
         for (const [i, { name }] of starts.entries())
