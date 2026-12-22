@@ -1,7 +1,8 @@
-import { EntryId, type Entry, type Ledger, type Transaction } from "@kalfa/ledger";
+import { EntryId, Revision, type Entry, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
+import { membership } from "./Membership.ts";
 import type { Content } from "./PostContent.ts";
 import { fingerprint, Owner, PostAttempt, PostDecision, type PostRow } from "./RoutingLedger.ts";
 import { failure, keyOf, type SendFailed, stamp } from "./Send.ts";
@@ -121,15 +122,21 @@ export function projectRoom(
   stream: string,
   items: ReturnType<typeof records>,
   content: Content,
-  only?: string,
+  scope: Owner,
+  wanted?: ReadonlySet<string>,
 ) {
+  const entries = Result.getOrThrow(rows(tx, stream));
+  const members = membership(tx, scope, stream, entries);
+  const occurrences = new Map<number, string>();
   const visible = new Map<string, PostRow>();
   const expected = new Map<string, PostAttempt>();
   for (const [key, { request, decision }] of items) {
     if (decision?._tag === "posted" && decision.stream === stream) expected.set(key, request);
   }
   const removals = new Map<string, PostAttempt>();
-  for (const entry of Result.getOrThrow(rows(tx, stream))) {
+  let lastRemoval = Revision.make(0);
+  for (const entry of entries) {
+    if (entry.type === "joined" || entry.type === "left") continue;
     if (entry.type === "removed") {
       const request = removals.get(entry.id);
       const senders = Option.getOrThrow(stamp(entry.metadata.identity)).senders;
@@ -142,6 +149,8 @@ export function projectRoom(
       const key = keyOf(request.send);
       const prior = visible.get(key);
       if (!prior || prior.removed !== undefined) throw new Error("orphan removal");
+      lastRemoval = entry.revision;
+      occurrences.set(entry.revision, key);
       visible.set(key, { ...prior, removed: entry.position });
       continue;
     }
@@ -161,14 +170,15 @@ export function projectRoom(
     )
       throw new Error("bad post receipt");
     const { room, send, senders, sentAt } = request;
+    occurrences.set(entry.revision, entry.id);
     visible.set(entry.id, { ...decision, room, send, author: senders[0], sentAt });
     removals.set(removalId(request), request);
     expected.delete(entry.id);
   }
   if (expected.size) throw new Error("missing post");
   for (const [key, row] of visible) {
-    if (only !== undefined && key !== only) continue;
     const request = items.get(key)!.request;
+    if (wanted && !wanted.has(key)) continue;
     const words = content.get(request.content);
     if (row.removed !== undefined) {
       if (words !== undefined) throw new Error("removed content");
@@ -178,5 +188,5 @@ export function projectRoom(
       visible.set(key, { ...row, words });
     }
   }
-  return visible;
+  return { visible, members, entries, occurrences, lastRemoval };
 }

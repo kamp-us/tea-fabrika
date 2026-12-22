@@ -123,6 +123,11 @@ The particular saved state of a **file** an edit starts from. Replacing the file
 recreating it with identical content at the same **path**, gives it a fresh revision.
 _Avoid_: file version, script version, content hash
 
+**Share once**:
+The original requester lets one private agent session receive one **file revision** for a pending edit.
+The agent may suggest changes to that script and its named import. The requester decides whether to save them.
+_Avoid_: mount, profile access, write grant, delegation
+
 **Top room**:
 One of the seven **rooms** under the **root**: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and `/private`.
 _Avoid_: system folder, mount, drive

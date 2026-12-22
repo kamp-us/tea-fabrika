@@ -24,6 +24,7 @@ import {
 } from "effect";
 
 import type { buildPacks } from "./Packs.ts";
+import { Stored, storedMessages } from "./StoredMessage.ts";
 import { Judged, judge, select, size } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
@@ -59,6 +60,12 @@ export const whyBytes = Setting.make(
 
 type Input = typeof ci.check.input.Type | typeof ci.observe.input.Type;
 
+/** The request inside a stored message. Keys it does not know are left alone. */
+const Sent = Schema.TaggedUnion({
+  check: { data: Schema.Struct({ commit: Schema.String }) },
+  observe: { data: Schema.Struct({ commit: Schema.String }) },
+});
+
 /** One input this process is answering. */
 interface Waiting {
   readonly operation: "check" | "observe";
@@ -88,6 +95,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
     );
     const service = Context.get(context, CI.CI);
     const waiting = new Map<string, Waiting>();
+    const storedMessage = storedMessages(ledger, { name, version });
     const choices = "ci-inputs/" + repository;
     const results = "ci-results/" + repository;
     const facts = "ci/" + repository;
@@ -118,7 +126,20 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
       const { operation } = self;
       const { commit, id, token } = input;
       if (!Schema.is(CommitId)(commit)) return;
-      const original = yield* bind(name, version, id, { _tag: operation, data: { commit } });
+      const stored = yield* storedMessage(id);
+      if (Stored.$is("Ended")(stored)) return;
+      const sent = Stored.$is("Found")(stored)
+        ? Option.getOrUndefined(Schema.decodeUnknownOption(Sent)(stored.message))
+        : undefined;
+      if (!Stored.$is("Found")(stored) || sent?._tag !== operation || sent.data.commit !== commit) {
+        yield* Effect.logWarning("CI request does not match its stored message", {
+          operation,
+          commit,
+        });
+        return;
+      }
+      // `bind` compares the whole stored message, which a rebuilt one need not equal: it may hold a key this program does not know.
+      const original = yield* bind(name, version, id, stored.message);
       const { recipient, senders } = original;
       const entry = child(EntryName.make(recipient), EntryId.make(id));
       const origin = { recipient, input: id, commit, version, senders, operation, token: token.id };
