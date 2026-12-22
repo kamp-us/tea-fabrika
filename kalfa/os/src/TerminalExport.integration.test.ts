@@ -281,17 +281,19 @@ it.effect.prop(
 
 // Files and keys are worked on by other threads, so counting turns is not enough on a busy
 // machine. Each round also waits for work given to those threads after everything before it.
-const settle = Effect.repeat(
-  Effect.andThen(
-    Effect.repeat(Effect.yieldNow, { times: 30 }),
-    Effect.promise(() =>
-      Promise.all(
-        Array.from({ length: 8 }, () => crypto.subtle.digest("SHA-256", new Uint8Array(1))),
-      ),
+const round = Effect.andThen(
+  Effect.repeat(Effect.yieldNow, { times: 30 }),
+  Effect.promise(() =>
+    Promise.all(
+      Array.from({ length: 8 }, () => crypto.subtle.digest("SHA-256", new Uint8Array(1))),
     ),
   ),
-  { times: 20 },
 );
+// One slow file call can outlast all of that, so only rounds with no file call open count.
+const filing = () => process.getActiveResourcesInfo().some((name) => name.startsWith("FSReq"));
+const settle = Effect.gen(function* () {
+  for (let quiet = 0; quiet <= 20; quiet = filing() ? 0 : quiet + 1) yield* round;
+});
 
 /** One signed-in person's terminal, joined to the room, over the connection it really uses. */
 const joined = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {

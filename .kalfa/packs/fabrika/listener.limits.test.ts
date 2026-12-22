@@ -12,6 +12,7 @@ import type { Delivered, Heard, Listening, ReadId, Subject, WatchId } from "./li
 import {
   about,
   accounts,
+  alone,
   answer,
   at,
   between,
@@ -22,8 +23,10 @@ import {
   catchUp,
   deliver,
   emitted,
+  ended as jointly,
   everyWatchOf,
   failure,
+  hashOf,
   id,
   limits,
   newLife,
@@ -33,6 +36,7 @@ import {
   refusal,
   REPO,
   reordered,
+  type Request,
   SECOND,
   SEED,
   started,
@@ -107,6 +111,28 @@ const filled = (letter: Letter, bytes: number): ReadonlyArray<string> => {
     if (room < 1) return all;
     all.push(letter.repeat(room));
   }
+};
+
+/** The number that tells an asker apart, at its longest: a 32-bit integer. */
+const LONGEST = -2_147_483_648;
+
+/**
+ * The keys a saved value lacks of those its schema has, by path: of a tagged union, the ones of the value's own case. A law that fills every
+ * field asks this, so a field added later and forgotten there fails it.
+ */
+const missing = (schema: Schema.Top, value: unknown, path = "watch"): ReadonlyArray<string> => {
+  if (value === null || typeof value !== "object") return [];
+  const has = value as Readonly<Record<string, unknown>>;
+  if ("schema" in schema) return missing(schema.schema as Schema.Top, value, path);
+  if ("cases" in schema) {
+    const cases = schema.cases as Readonly<Record<string, Schema.Top>>;
+    return missing(cases[String(has["_tag"])]!, value, path);
+  }
+  if (!("fields" in schema)) return [];
+  return Object.entries(schema.fields as Readonly<Record<string, Schema.Top>>).flatMap(
+    ([key, field]) =>
+      Object.hasOwn(has, key) ? missing(field, has[key], path + "." + key) : [path + "." + key],
+  );
 };
 
 /** An id of 255 letters that starts with these. */
@@ -194,7 +220,7 @@ it.effect.prop(
           kind === "checks"
             ? { _tag: kind, repository: repo, commit: commit === "" ? "x" : commit }
             : { _tag: kind, repository: repo, number: Number.MAX_SAFE_INTEGER - n };
-        yield* send(watchMsg(longId(`w${n}`), subject, 1, every));
+        yield* send(watchMsg(longId(`w${n}`), subject, 1, every, LONGEST));
       }
       const reply = (read: ReadId, value: Schema.Json, step: string) => {
         owed.delete(read.watch);
@@ -239,7 +265,8 @@ it.effect.prop(
 );
 
 // LW21. Plants: save a large answer as its hash alone, or keep fewer watches, and the bound is never near; drop the credit's limit; or save
-// the whole watch in `closing`.
+// the whole watch in `closing`. Plants for a new field: add an optional number to the saved watch and leave it out here; or fill it in, and
+// the state is over its bound.
 it.effect(
   "LW21 scenario: 30 watches with every field at its longest, and 20 canceled ids, are saved in 140,000 to 147,000 bytes, and in no more once each is sent a far larger delivery; all of them canceled during a read take 22,000",
   () =>
@@ -267,7 +294,7 @@ it.effect(
           commit: String(n).padStart(64, "0"),
         };
         yield* f.send(
-          watchMsg(w, subject, 0, Duration.nanos(2_591_999_999_999_999n)),
+          watchMsg(w, subject, 0, Duration.nanos(2_591_999_999_999_999n), LONGEST),
           answer(readOf(w, w), value, 0, w),
         );
         const delivery = longId(`d${n}`);
@@ -280,6 +307,13 @@ it.effect(
       yield* f.send(newLife(longId("life"), 1));
       const { watches } = f.model();
       expect(Object.values(watches).every(({ credit }) => credit !== undefined)).toBe(true);
+      expect(
+        Object.values(watches).flatMap((each) =>
+          missing(listener.Listening.fields.watches.value, each),
+        ),
+        "every field a watch is saved with is there: a new one is counted here first",
+      ).toEqual([]);
+      expect(Object.values(watches)[0], "its asker is among them").toHaveProperty("asker", LONGEST);
       expect(Object.keys(watches)).toHaveLength(30);
       expect(sizeOf(f.model())).toBeGreaterThanOrEqual(140_000);
       expect(sizeOf(f.model())).toBeLessThanOrEqual(147_000);
@@ -374,7 +408,7 @@ it.effect.prop(
           const seen = f.model().watches[w]!.seen;
           expect(seen, label).toEqual(
             kind === "whole"
-              ? { _tag: "seen", answer: value, checked: at(n) }
+              ? { _tag: "seen", answer: value, checked: at(n), hash: hashOf(value) }
               : {
                   _tag: "known",
                   hash: expect.stringMatching(/^[0-9a-f]{64}$/),
@@ -577,6 +611,52 @@ it.effect(
     }),
 );
 
+// LW23. Plant: stop once `tooMany` is told, before what waits for the read, and no read follows in either.
+it.effect(
+  "LW23 vector: a watch whose read ends too large, with a delivery that came during it, is read again at once",
+  () =>
+    Effect.gen(function* () {
+      const w = id("w");
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.seconds(10),
+        catchUp: Duration.hours(1),
+      });
+      yield* f.send(watchMsg(w, reviews(1), 0), deliver("d", about(reviews(1)), SECOND));
+      f.take();
+      yield* f.send(failure(readOf("w", w), 2 * SECOND, "tooMany", id("r")));
+      const calls = f.take();
+      expect(emitted(calls).map(({ _tag }) => _tag)).toEqual(["tooMany"]);
+      expect(only(calls, "read").map(({ read }) => read)).toEqual([readOf("r", w)]);
+    }),
+);
+it.effect(
+  "LW23 vector: after a restart, when the last read of the life before ends too large, every watch is read",
+  () =>
+    Effect.gen(function* () {
+      const [w, other] = [id("w"), id("other")];
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.seconds(10),
+        catchUp: Duration.hours(1),
+      });
+      yield* f.send(
+        watchMsg(w, reviews(1), 0),
+        watchMsg(other, reviews(2), 0),
+        answer(readOf(other, other), "first"),
+        newLife("n", SECOND),
+      );
+      f.take();
+      yield* f.send(failure(readOf("w", w), 2 * SECOND, "tooMany", id("r")));
+      const calls = f.take();
+      expect(emitted(calls).map(({ _tag }) => _tag)).toEqual(["tooMany"]);
+      expect(only(calls, "read").map(({ read }) => read)).toEqual([
+        readOf("r", w),
+        readOf("r", other),
+      ]);
+    }),
+);
+
 // LW23. Plant: have `retried` treat a known answer as none, and the deadline of the two large ones moves.
 it.effect.each(["whole", "outlined", "hashed"] as const)(
   "LW23 vector: an interval of 30 seconds, a minimum of 10 and an answer at 0 saved %s: a read asked at 11 that ends `unavailable` at 12 leaves the deadline at 30",
@@ -695,11 +775,14 @@ it.effect.prop(
 
 // ---- LW26: a canceled watch's place
 
-// LW26. Plants: free the place at the cancel; or free it on any reply for that watch.
+// LW26. Plants: free the place at the cancel; or free it on any reply for that watch; or free every place of a short reply's step. A read
+// that a joint read's reply asks again alone, when the step just before it asked it, is counted once.
 it.effect.prop(
-  "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
+  "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask, with one that a joint read's reply asks again alone counted once; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
   {
     first: between(18, 30),
+    /** Whether the run starts with every watch answered and a catch-up, so with full joint reads in flight. */
+    settled: flip,
     moves: Arbitrary.array(
       Arbitrary.all({
         kind: pick([
@@ -717,6 +800,9 @@ it.effect.prop(
           "deliver",
           "repository",
           "closing again",
+          "short reply",
+          "short reply",
+          "joint reply",
         ] as const),
         n: between(0, 1000),
         how: pick(["answer", "failure"] as const),
@@ -725,7 +811,7 @@ it.effect.prop(
     ),
     count: between(20, 90),
   },
-  ({ first, moves, count }) =>
+  ({ first, settled, moves, count }) =>
     Effect.gen(function* () {
       const f = yield* started({
         repo: REPO,
@@ -738,7 +824,8 @@ it.effect.prop(
       const closing = new Map<WatchId, string>();
       const owed = new Map<WatchId, ReadId>();
       const old: Array<ReadId> = [];
-      let before = 0;
+      const joint: Array<Request> = [];
+      let before = new Set<WatchId>();
       const send = (msg: Heard, wanted?: ReadonlyArray<Call["_tag"]>) =>
         Effect.gen(function* () {
           yield* f.send(msg);
@@ -753,8 +840,12 @@ it.effect.prop(
             expect(owed.has(read.watch), "one read at a time").toBe(false);
             owed.set(read.watch, read);
           }
-          expect(before + reads.length, "the reads of two steps").toBeLessThanOrEqual(30);
-          before = reads.length;
+          const asked = reads.map(({ read }) => read.watch);
+          const again = msg._tag === "Ended" ? msg.ends.rest : msg._tag === "Alone" ? asked : [];
+          const more = asked.filter((w) => !before.has(w) || !again.includes(w));
+          expect(before.size + more.length, "the reads of two steps").toBeLessThanOrEqual(30);
+          joint.push(...f.asked().filter((each) => each.joint));
+          before = new Set(asked);
           const model = f.model();
           expect(everyWatchOf(model).toSorted(), "live").toEqual([...live].toSorted());
           expect(closingOf(model).toSorted(), "closing").toEqual([...closing.keys()].toSorted());
@@ -769,7 +860,14 @@ it.effect.prop(
         next += 1;
         const room = live.size + closing.size < 30;
         if (room) live.add(w);
-        return send(watchMsg(w, reviews(1 + (next % 9)), next), room ? ["read"] : ["emit"]);
+        const msg = watchMsg(
+          w,
+          reviews(1 + (next % 9)),
+          next,
+          undefined,
+          next % 8 ? 1 + (next % 2) : undefined,
+        );
+        return send(msg, room ? ["read"] : ["emit"]);
       };
       for (let n = 0; n < first; n += 1) yield* open();
       const one = <A>(all: Iterable<A>, n: number): A | undefined => {
@@ -780,6 +878,13 @@ it.effect.prop(
         how === "answer"
           ? answer(read, step, next, id(step))
           : failure(read, next, "unavailable", id(step));
+      if (settled) {
+        for (const read of owed.values()) {
+          owed.delete(read.watch);
+          yield* send(ended(read, "answer", `first-${read.watch}`));
+        }
+        yield* send(catchUp("first", next));
+      }
       for (const [k, { kind, n, how }] of moves.slice(0, count).entries()) {
         const step = `s${k}`;
         if (kind === "watch") yield* open();
@@ -799,6 +904,35 @@ it.effect.prop(
           old.push(read);
           const late = closing.delete(read.watch);
           yield* send(ended(read, how, step), late ? [] : undefined);
+        }
+        if (kind === "short reply" || kind === "joint reply") {
+          const whole = joint.filter(({ step: asked, watches }) =>
+            watches.every(({ watch }) => owed.get(watch)?.step === asked),
+          );
+          const request = one(whole, n);
+          if (request === undefined) continue;
+          const names = request.watches.map(({ watch }) => watch);
+          for (const w of names) {
+            owed.delete(w);
+            closing.delete(w);
+          }
+          // (all of them, or those a drawn number leaves out of the reply)
+          const all = kind === "short reply" || how === "failure";
+          const rest = names.filter((_w, at) => all || (n >> (at % 10)) % 2 === 1);
+          const changed = names
+            .filter((w) => !rest.includes(w))
+            .map((watch) => ({ watch, answer: step, hash: hashOf(step) }));
+          const reply =
+            kind === "short reply"
+              ? alone(request.step, names, next, step)
+              : jointly(request.step, { changed, rest }, next, step);
+          const calls = yield* send(reply);
+          const asked = only(calls, "read").map(({ read }) => read.watch);
+          for (const w of rest) if (live.has(w)) expect(asked, "read again alone").toContain(w);
+          expect(
+            emitted(calls).map((event) => event.watch),
+            "only its changes are told",
+          ).toEqual(changed.flatMap(({ watch }) => (live.has(watch) ? [watch] : [])));
         }
         if (kind === "stale reply") {
           const read = one(old, n);
