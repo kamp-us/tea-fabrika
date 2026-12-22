@@ -393,6 +393,15 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await right.ask("sync", "synced");
     await left.stop();
     await step(a, "up", false);
+    // A new link has just synced and rests for a second, so B's send hears of the removal first.
+    await right.ask("revoke-self", "saved");
+    await right.ask("offline", "offline");
+    await right.ask("online", "online");
+    await right.until("sync", "synced");
+    await transfer(b, mini, "remove");
+    await projectHost.ask("apply remove.json", "revoked");
+    await right.ask("send r49 refused", "refused");
+    await projectHost.ask("forward b r49", "absent");
     await right.close();
     expect(names()).toEqual(["local", "remote", "newer", "away", "held", "back", "quiet"]);
     await projectHost.stop();
