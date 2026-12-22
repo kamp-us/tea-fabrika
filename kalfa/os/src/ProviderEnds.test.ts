@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { inputs, nested, slots } from "./Bindings.test-support.ts";
+import { endedAs, inputs, nested, slots } from "./Bindings.test-support.ts";
 import { Script } from "./index.ts";
 import {
   answered,
@@ -115,7 +115,9 @@ it.effect.prop(
       expect(yield* facts(f, f.job)).toEqual([]);
       yield* job.submit({ _tag: "@wake" });
       yield* until(every + 1000);
-      expect(yield* facts(f, f.job)).toEqual(["BindingLost", "released"]);
+      // A runner that hears of an end finishes its own step with that outcome, so its exit is a normal one.
+      expect(yield* endedAs(f, job.to, "BindingLost")).toBe(true);
+      expect(yield* facts(f, f.job)).toEqual(["normal", "released"]);
     }).pipe(Effect.scoped),
   times,
 );

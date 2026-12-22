@@ -2,7 +2,6 @@ import { expect, it } from "@effect/vitest";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect } from "effect";
 
-import type { Call } from "./Bindings.test-support.ts";
 import {
   answered,
   away,

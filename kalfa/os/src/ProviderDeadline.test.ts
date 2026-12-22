@@ -286,7 +286,7 @@ it.effect.prop(
   times,
 );
 
-// B20. Plant: need a saved row to open or to look, and a job from an earlier build never goes on.
+// B20. Plants: look only for a call that has a saved row, and a job from an earlier build never goes on; or do not read the deadline it already has.
 it.effect.prop(
   "B20 property: a job an earlier build saved, with a call that left and no row for it, opens and looks as for a first call: the process that serves now gets it, else it waits to the deadline the job already had, or to a new one",
   draws,

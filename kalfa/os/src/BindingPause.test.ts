@@ -670,7 +670,7 @@ it.effect.prop(
   cases,
 );
 
-// B11. Plants: read the job in a step of its own, before or after the provider, and a stop saved between the two is missed.
+// B11. Plant: read the job in a transaction of its own, before the look, and a stop saved between the two is missed.
 it.effect.prop(
   "B11 property: no call leaves after a stop or a pause was saved, wherever it comes: before the look, between two ledger reads of it, or during a wait",
   draws,
