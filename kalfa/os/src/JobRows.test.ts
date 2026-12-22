@@ -155,6 +155,49 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "F3 a full reply treats every forged place the same, checked or not",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.grant("secret", "reader");
+      const shown = yield* Effect.forEach(
+        Array.from({ length: 9 }, (_, i) => i),
+        (i) => f.native("n" + i),
+      );
+      for (const job of [...shown, f.to]) yield* f.save(job, [f.host]);
+      const elsewhere = yield* f.native("away", "secret");
+      yield* f.save(elsewhere, [f.host], "secret");
+      const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
+      yield* f.change({ _tag: "restricted", room });
+      const guest = yield* f.reader();
+      const { through } = (yield* guest.all()).after!;
+      const at = [0, 7, 8, 9][(draw.id + draw.word) % 4]!;
+      for (const slot of [at, 9]) {
+        const answers = [];
+        for (const target of [f.to.id, elsewhere.id, id()]) {
+          const jobs = shown.map((job) => ({ target: job.id }));
+          jobs.splice(slot, 0, { target });
+          const { follow } = yield* f.reader();
+          const { after, ...rest } = yield* guest.ask({
+            follow,
+            history: true,
+            after: { through, jobs },
+          });
+          answers.push({
+            ...rest,
+            jobs: after.jobs.map((job) => (job.target === target ? "forged" : job.target)),
+          });
+        }
+        expect(answers[0]!.more).toBe(true);
+        expect(answers[1]).toEqual(answers[0]);
+        expect(answers[2]).toEqual(answers[0]);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "F3 a hidden step and its children leave no row, name or count",
   draws,
   (draw) =>
