@@ -289,14 +289,18 @@ function collect(
   }[] = [];
   const hidden = new Set<Id>();
   const denied = new Set<string>();
+  /** Jobs this reader may see whose own history cannot be read. */
+  const unread = new Set<Id>();
   const add = (job: typeof to.Type, room?: typeof to.Type) => {
-    if (targets.has(job.id) || hidden.has(job.id)) return;
+    if (targets.has(job.id) || hidden.has(job.id) || unread.has(job.id)) return;
     const { original, holder, effective } = registration(tx, job);
     if (!original || original.room !== read.room || original.place !== place)
       throw failure("unavailable");
     if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
       throw failure("unavailable");
     if (!original.version) return;
+    // Set once access is known, and only while the job's own history is read.
+    let own = false;
     try {
       const { sources } = capture(
         tx,
@@ -306,7 +310,12 @@ function collect(
         job.name,
         job.id,
         executable,
+        undefined,
+        undefined,
+        undefined,
+        () => (own = true),
       );
+      own = false;
       const starter = room
         ? readersOf([Result.getOrThrow(roomStarter(tx, room, job))])[0].id
         : undefined;
@@ -331,7 +340,9 @@ function collect(
       // Access is checked before the program version is looked up. With access but not
       // its current version installed, the reader's lines stay with no job to describe.
       if (cause instanceof Revoked) hidden.add(job.id);
-      else if (executable?.(effective(original))) throw cause;
+      else if (!executable?.(effective(original))) return;
+      else if (own) unread.add(job.id);
+      else throw cause;
     }
   };
   for (const row of Result.getOrThrow(rows(tx, "os/sends"))) {
@@ -386,7 +397,7 @@ function collect(
       continue;
     add({ name, id: holder.id, room: read.room, computer: place });
   }
-  return { records, targets, hidden, denied };
+  return { records, targets, hidden, denied, unread };
 }
 
 type Picture = Effect.Success<ReturnType<typeof project>>;
@@ -500,6 +511,18 @@ function details(
   };
 }
 
+const describe = (target: Target, computer: Computer, denied: ReadonlySet<string>) =>
+  project(target.sources, computer, undefined, "history").pipe(
+    Effect.map((picture) => ({ picture, detail: details(target, picture, denied) })),
+    Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+    Effect.result,
+  );
+/** Names the job alone. The cause can hold its data. */
+const leftOut = (job: Id) =>
+  Effect.logWarning("My requests leaves out a job whose history cannot be read").pipe(
+    Effect.annotateLogs({ job }),
+  );
+
 export function inspection(
   ledger: Ledger["Service"],
   computer: Computer,
@@ -525,14 +548,20 @@ export function inspection(
         )
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
       const snapshot = yield* lookup;
+      yield* Effect.forEach(snapshot.unread, leftOut, { discard: true });
       const jobs: Job[] = [];
       const pictures = new Map<Id, Picture>();
       const team: Item[] = [];
       const current = new Map<string, Id>();
       for (const [id, target] of snapshot.targets) {
-        const picture = yield* project(target.sources, computer, undefined, "history");
+        const described = yield* describe(target, computer, snapshot.denied);
+        // One job that cannot be read leaves the others, and the reader's own lines, as they are.
+        if (Result.isFailure(described)) {
+          yield* leftOut(id);
+          continue;
+        }
+        const { picture, detail } = described.success;
         pictures.set(id, picture);
-        const detail = details(target, picture, snapshot.denied);
         if (detail.state !== "ended") current.set(detail.name, id);
         if (
           matches(job, detail.name, id) &&

@@ -177,6 +177,7 @@ const routes = Effect.fnUntraced(function* (
   const script = scriptStart(program);
   if (!script) return;
   const planned = new Map<Program.DeliveryId, Proposed>();
+  const passed = new Set<Program.DeliveryId>();
   const stage = Effect.fnUntraced(function* (
     route: Proposed,
     stage: Route["stage"],
@@ -228,12 +229,22 @@ const routes = Effect.fnUntraced(function* (
         )
       )
         return yield* unavailable();
-    } else if (
-      trigger.turn !== answer.cmd.id ||
-      !Schema.is(Schema.JsonObject)(answer.cmd.message) ||
-      answer.cmd.message._tag !== trigger.input
-    )
-      return yield* unavailable();
+    } else {
+      // An input held behind a wait is sent on by a later turn of the script's own timer, and names the turn that took it.
+      const input =
+        trigger.turn === answer.cmd.id
+          ? answer.cmd
+          : answer.cmd.id.startsWith("timer:")
+            ? view.inputs.find((i) => i.input.id === trigger.turn && i.revision < revision)?.input
+            : undefined;
+      if (
+        !Schema.is(Schema.JsonObject)(input?.message) ||
+        input.message._tag !== trigger.input ||
+        passed.has(trigger.turn)
+      )
+        return yield* unavailable();
+      passed.add(trigger.turn);
+    }
     const cause = yield* trigger._tag === "event"
       ? eventKey(trigger.source, trigger.turn, trigger.index)
       : digest(["input", start.id, trigger.turn]);
