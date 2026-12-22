@@ -9,11 +9,10 @@ may wear the accent, and how a pipe is marked. Tokens, themes and what each colo
 [themes and design language](./themes-and-design-language.md); the pane's title bar and its mark slot are on
 [window and chassis](../components/window-and-chassis.md). This page does not repeat them. It also leans on two of the family
 language's principles, "quiet is about attention" and "color is never the only cue", and does not restate them. Each
-rule says **Built** when `fabrika/` or the design package it reads has it, or **Designed** when it is decided with no code
-yet.
+rule says **Built** when Design supplies it, or **Designed** when it awaits a caller or implementation.
 
 ```text
-three panes, traced (designed; the plain pane is built)
+three panes, traced (designed)
 tracker | ticket      the line's two panes get the first pipe color, sky, and the letter A
                       at rest: sky a2 under each title; focused: sky a3, and the edge in sky
 fabsh                 a plain pane: slate a2 at rest, slate a3 focused, a dot in the mark slot
@@ -60,7 +59,7 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 
 ### Pipes
 
-- **Built.** A plain pane's title is slate a2 at rest and slate a3 with focus, and a dot sits in the mark slot.
+- **Designed.** A plain pane's title is slate a2 at rest and slate a3 with focus, and a dot sits in the mark slot.
 - **Designed.** A pipe's panes take the same steps in the pipe's color: step a2 at rest, a3 with focus. The pane's box,
   sizes and gaps do not change, no line sits under a washed title, and a folded pane gets the same wash and letter.
 - **Designed.** A letter in the mark slot is the second cue: A, B, C, drawn in slate a12.
@@ -79,7 +78,7 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 
 ## What this page cannot tell us
 
-- No pipe color is built in `fabrika/`. The six were judged on a mockup by one person, not in daily work.
+- The retired desktop app had no pipe colors. The six were judged on a mockup by one person, not in daily work.
 - Pink and plum are the closest pair; whether a person tells them apart at a glance is unknown. Dropping plum for five
   colors is a small change.
 - Violet's focus edge reads 2.92:1 where it crosses its focused title, under the 3:1 bar. Only the built pane can say

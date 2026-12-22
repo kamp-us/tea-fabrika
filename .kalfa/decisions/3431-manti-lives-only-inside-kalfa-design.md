@@ -1,15 +1,15 @@
 # Manti lives only inside @kalfa/design
 
-Fabrika's apps import Manti UI directly today, and our own token system already sits between our names and Manti's
+The retired Fabrika apps imported Manti UI directly, and our token system sat between our names and Manti's
 `--manti-*` tokens. We decided that Manti is isolated inside one kalfa package, `@kalfa/design`: it is the only code
-that imports `@manti-ui/*`, and it speaks our design words (the chassis's parts, token, theme, contrast floor). Fabrika
-and fabrikalfa import `@kalfa/design`, never Manti. We chose this because kalfa is the open layer the apps build on, so
+that imports `@manti-ui/*`, and it speaks our design words (the chassis's parts, token, theme, contrast floor). Clients that use our design language
+import `@kalfa/design`. The design package depends on Manti styles. We chose this because kalfa is the open layer the apps build on, so
 one design vocabulary and one place to upgrade Manti belong there, the same way only `@kalfa/github` speaks GitHub's
 words. The design talk is https://github.com/kamp-us/tea-fabrika/issues/3313.
 
 ## Considered Options
 
-- Apps import Manti directly, as today: rejected, because each app then speaks Manti's words and an upgrade touches
+- Apps import Manti directly: rejected, because each app then speaks Manti's words and an upgrade touches
   every app.
 - A design system with no Manti under it: rejected, because Manti is a kampus library we own (0046).
 
@@ -22,4 +22,3 @@ words. The design talk is https://github.com/kamp-us/tea-fabrika/issues/3313.
 - Window and Keys stay headless, with no look and no Manti. An app with a design system of its own uses Window and
   Keys and skips `@kalfa/design`.
 - A boundaries rule fails an `@manti-ui` import outside `@kalfa/design`.
-- `fabrika/` keeps `fabrika/packages/fabrika-design` until it moves its imports to `@kalfa/design`.

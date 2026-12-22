@@ -14,10 +14,10 @@ git). Custom tooling is added only as a kalfa package or part of one, and only w
 ([2602](./.kalfa/decisions/2602-skills-say-what-good-looks-like.md)). Each package owns its own config, scripts and
 tests ([2563](./.kalfa/decisions/2563-each-package-owns-its-own-parts.md)).
 
-**Fabrika.** Read [`fabrika/AGENTS.md`](./fabrika/AGENTS.md) before working in `fabrika/`. Older records call it
-`next/`. For the former daily-use app and pipeline, see the [pinned sources and runbook](./README.md#retired-app-and-pipeline).
-`fabrikalfa/app` runs this repo's own work. Its words are in [`fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md),
-and its purpose is in [2626](./.kalfa/decisions/2626-fabrikalfa-exists-so-we-can-leave-github.md).
+**Kalfa and the Fabrika pack.** Read [`kalfa/AGENTS.md`](./kalfa/AGENTS.md) for library and OS work.
+Project programs live in [`.kalfa/packs/fabrika/`](./.kalfa/packs/fabrika/). [`fabrikalfa/app`](./fabrikalfa/GLOSSARY.md)
+runs this repo's bot and loads the pack. See the [pinned sources](./README.md#retired-app-and-pipeline) for the retired
+`frozen/` and `fabrika/` apps. Earlier records call the latter `next/`.
 
 ## Finish your task
 
@@ -53,13 +53,13 @@ nice -n 15 pnpm exec turbo run test typecheck --affected     # once at the end: 
 Every machine runs these same commands; its limits and its cache come from its own environment. The laptop sets
 `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS` and `PNPM_CONFIG_CONCURRENCY_GROUPS='{"tsc":1}'` (one compiler at a time).
 A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
-its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
+its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md#runbook).
 A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked `node_modules` is not enough.
 `pnpm lint` and `pnpm lint-prose` run lychee, which is not on npm: install the version `check.yaml`'s lychee step
 pins, once per machine (its release binary, or `cargo install lychee@<version> --locked`).
 Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, which runs
 lychee's link check and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
-the laptop that sends a real signal, calls `launchctl` or starts Electron.
+the laptop that sends a real signal.
 
 On a pull request and in the merge queue, CI's lint runs every pass but `lint:dead`, which reads the whole repo and
 runs after merge in main's scheduled run.

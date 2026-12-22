@@ -42,9 +42,11 @@ words are ours. The client names no operation: each entry point declares the Git
 
 ## Relationships
 
-- **fabrika/ speaks kalfa's words where it shares a name** (decision 3195): a libfabrika folder whose subject a kalfa
-  context has, such as `ledger` or `transport`, keeps no glossary of its own; its old names are "today's name" lines
-  in the kalfa glossary until renamed.
+- **Programs and clients use the glossary of the Kalfa context they share,** such as Ledger or Transport.
+  They keep their own words for their own subject ([3195](../decisions/3195-next-speaks-kalfas-words-where-it-shares-a-name.md)).
+- **Rooms, access and presence.** [Rooms](../../kalfa/kernel/GLOSSARY.md) names the talk and who follows it.
+  [Kalfa OS](../../kalfa/os/GLOSSARY.md) decides who may read and write. [Transport](../../kalfa/transport/GLOSSARY.md)
+  supplies presence. [Conversation](../../kalfa/chat/GLOSSARY.md) reaches channels in outside chat apps.
 - **Shared names** is a shared kernel: small, used by every context, changed in a pull request that
   changes its glossary too.
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
@@ -66,7 +68,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Plans and tickets.** A [plan](../../kalfa/fabrika/GLOSSARY.md) (Pipeline) lives in one or more comments on its ticket (Tracker).
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
   never says patch set or verdict. A merged change request never closes a ticket by itself.
-- **Pin vs ref:** in the [older Packs design](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md), a pin is
+- **Pin vs ref:** in the [later pack loader](../../kalfa/os/packs/GLOSSARY.md), a pin is
   the tag, branch or commit a remote pack's table asks for, written `ref`. A ref (Source control) is a full name such
   as `refs/heads/main`. Pack listing, pinning, locking and caching await the later loader.
 - **Pack vs app:** a [pack](../../kalfa/os/GLOSSARY.md) (kalfa OS) supplies a room of programs;

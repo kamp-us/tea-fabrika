@@ -5,8 +5,8 @@ summary: How fabrika's look is built and named, from the design language, tokens
 **Approved 2026-12-06.** Carries the design approved on 2026-10-30, 2026-11-01, 2026-11-02 and 2026-11-07, in today's words.
 
 How fabrika's look is built and named, and how a person brings their own colors: the design language's levels, the
-tokens, fonts, color meanings, and themes. The design package holds the tokens both versions read. Each rule says
-**Built** when `fabrika/` or the design package it reads has it, or **Designed** when it is decided with no code yet.
+tokens, fonts, color meanings, and themes. The design package holds the shared tokens. Each rule says
+**Built** when Design supplies it, or **Designed** when it awaits a caller or implementation.
 
 ```text
 a theme, traced (designed)
@@ -41,7 +41,8 @@ the status bar, once          "Imported Nord as nord-fabrika: 3 colors changed t
 - **Built.** Tokens come from one data source: one TOML file per color token in the design package, each naming its
   step per look, what it sits on and the contrast it must reach there. The build writes the CSS, the component
   library's mapping and the themes' colors.
-- **Built.** Two looks, `fabrika` (dark) and `fabrika-light`, and the window follows the system's look.
+- **Built.** Design supplies two looks, `fabrika` (dark) and `fabrika-light`.
+- **Designed.** The window follows the system's look.
 - **Built.** Text reaches 4.5:1 and a needed state 3:1 on every background it sits on, in both looks, checked by
   tests. A line or fill token is never used as text.
 - **Built.** Text has two gray steps only, the strong one for titles and main lines and one quiet step for the rest.
@@ -58,7 +59,7 @@ the status bar, once          "Imported Nord as nord-fabrika: 3 colors changed t
 
 ### Type
 
-- **Built.** The top bar, the status bar and each pane's title bar are monospace, like a terminal's status line.
+- **Designed.** The top bar, the status bar and each pane's title bar are monospace, like a terminal's status line.
 - **Designed.** A program's view and what opens over the panes use the sans. Monospace is only for what a person
   types. For the first run, fabsh's pane is an exception: one fixed-width font at one size, the person's own, like an
   old school terminal ([fabsh's screen](../programs/fabsh-screen.md), decided 2026-12-15).

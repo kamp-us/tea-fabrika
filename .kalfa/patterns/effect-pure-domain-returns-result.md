@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ domain code"
+where: "Pure domain rules and their Effect callers"
 when: "Writing a rule, a fold or a tea `update` that can refuse"
 ---
 
 # Pure domain code returns a Result; the Effect edge turns it into a failure
+
+[Program's exit admission returns a Result from a synchronous ledger rule](../../kalfa/program/src/ProcessLedger.exitAdmission.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart LR
@@ -70,13 +72,13 @@ Rules:
 
 ## Where it applies
 
-Domain folds, rules and tea `update`s in `fabrika/`, and synchronous ledger steps
+Domain folds, rules and tea `update`s, and synchronous ledger steps
 ([0011](../decisions/0011-ledger-step-is-plain-function.md)). Stops inside a SQLite
 transaction, where a throw is how the transaction rolls back
 ([effect-errors-keep-their-cause.md](./effect-errors-keep-their-cause.md), "Fail by yielding"), and
 at a load-time check of a declaration, where a throw is a defect on purpose.
 
-## Not yet
+## Gaps in the retired tree
 
 - `fabrika/packages/libfabrika/src/processes/internal/processTable.ts:120` throws `LedgerError` inside
   the fold, and `:153` decodes with `decodeUnknownSync` (`:110`). It works only because the whole
@@ -96,7 +98,7 @@ refusal in the type, and fast-check can then state laws over every refusal.
 
 - Laws: refusals are properties over the `Result` (`access/AccessMachine.laws.test.ts:773-775`
   checks a step's success and failure against the model).
-- Lint, on: `fabrika/no-throw-in-effect-gen` refuses a throw inside `Effect.gen`. No rule finds a
+- In the retired tree, the lint rule `fabrika/no-throw-in-effect-gen` refuses a throw inside `Effect.gen`. No rule finds a
   throw in plain domain code; review holds it.
 
 ## Decision

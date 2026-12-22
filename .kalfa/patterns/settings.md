@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ settings"
-when: "Adding a setting, or reading or writing a settings file, a settings snapshot or the settings reference"
+where: "Historical settings codec in the retired app"
+when: "Comparing the retired implementation with the current Kalfa guides"
 ---
 
 # One settings declaration gives both encodings
+
+[For current settings declarations and the values they read, use Configuration's guide](../../kalfa/config/docs/how-to/declare-settings.md). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart TD

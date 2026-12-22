@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ Durable Objects"
-when: "Adding work, a loop, a timer, a socket, telemetry or saved state to code that runs in a Durable Object"
+where: "Cloudflare programs and Ledger adapters"
+when: "Comparing the retired implementation with the current Kalfa guides"
 ---
 
 # A Durable Object works inside a wake, saves state for later, and sleeps
+
+[Read Program's current runner guide for saved progress across Durable Object wakes](../../kalfa/program/docs/explanation/about-the-cloudflare-runner.md). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 sequenceDiagram

@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ platform edges"
+where: "Platform adapters"
 when: "Calling a Promise, callback or throwing API from a platform or a library"
 ---
 
 # A platform API is wrapped once, at its edge, and its errors keep their cause
+
+[The Ledger's adapter wraps the Durable Object stub at its platform boundary](../../kalfa/ledger/src/cloudflare/Stub.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart LR
@@ -77,12 +79,12 @@ Rules:
 
 ## Where it applies
 
-Every platform object in `fabrika/`: SQLite handles, Durable Object stubs, WebCrypto, `fetch`, Node
+Every platform object used by Effect code: SQLite handles, Durable Object stubs, WebCrypto, `fetch`, Node
 APIs and third-party parsers. Stops where Effect already ships the wrapper: use `FileSystem`,
 `Path`, `ChildProcess`, `HttpClient` and `effect/crypto` instead of wrapping the platform again (see
 [effect-reach-for-what-ships.md](./effect-reach-for-what-ships.md)).
 
-## Not yet
+## Gaps in the retired tree
 
 - `fabrika/packages/libfabrika/src/cloudflare/platform.ts` writes one `Effect.tryPromise` per stub
   method, each with its own edge comment, starting at `:20-41`, and every one fails with
@@ -100,7 +102,7 @@ does not. A wrapper written once is the one place to fix.
 
 ## Holds it
 
-- Lint, on: `fabrika/no-promises` refuses a Promise outside a marked edge, so a single helper needs
+- In the retired tree, the lint rule `fabrika/no-promises` refuses a Promise outside a marked edge, so a single helper needs
   one comment.
 - No shipped check looks for a repeated wrapper shape. Review holds the rest.
 

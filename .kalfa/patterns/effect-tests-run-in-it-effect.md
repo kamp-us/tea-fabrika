@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ tests"
+where: "Tests that run Effect code"
 when: "Writing a test whose body runs an Effect, or a law that depends on time"
 ---
 
 # An Effect test runs in `it.effect`, on the test clock
+
+[Program tests timers with the test clock](../../kalfa/program/src/JournalLedger.timers.test.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 sequenceDiagram
@@ -67,15 +69,15 @@ Rules:
 - **Layers in tests.** `Effect.provide(layer)` per test is fine when each law needs a fresh SQLite,
   as here. A layer every test in a block shares goes in `layer(X.layer)("name", (it) => ...)`, and
   `buildPerTest: true` builds it fresh for each test (`@effect/vitest`'s `layer`).
-- **`expect` is fine inside `it.effect`.** It is synchronous, and `fabrika/` uses it everywhere.
+- **`expect` is fine inside `it.effect`.** It is synchronous, and Program's and Quality's tests use it.
 
 ## Where it applies
 
-Every `fabrika/**/*.test.ts` that runs an Effect. A test of plain code stays a plain `it`. Stops at a
+Every test that runs an Effect. A test of plain code stays a plain `it`. Stops at a
 test whose subject is the Promise edge itself, such as an object class's one-line `runPromise`
 handoff: that test may await the edge, because the edge is what it checks.
 
-## Today's code breaks this
+## Findings in the retired tree
 
 Ticket 441 sweeps it. On main `d48cb774`: 363 `Effect.runPromise`/`runSync` calls in 70 test files,
 62 test files with an `async` test body, and 46 that import plain `vitest`. For example
@@ -87,7 +89,7 @@ services in place.
 
 `it("...", async () => { await Effect.runPromise(...) })` is how every non-Effect codebase writes
 a test, and it passes. The difference only shows the day a law depends on time: it then sleeps for
-real, or passes on a fast laptop and fails on a slow CI runner (host law 30 in today's code did
+real, or passes on a fast laptop and fails on a slow CI runner (host law 30 in the retired tree did
 exactly that).
 
 ## Holds it
