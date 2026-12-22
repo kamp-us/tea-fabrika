@@ -40,12 +40,11 @@ const show = (draft: Draft) =>
  * lines, caps of 1 to 3, own and foreign refills, notices beside endings in any line order, and saved counts from none to all.
  * The truth is the most sends over every order of native events, taken through the runner's own `select`. A job with more
  * than `states` states is skipped and counted. `unknown` is the most jobs in a thousand with a finite truth that may print
- * no number. Measured over four seed sets: 0 to 3, 34 to 45, 14 to 24 and 14 to 45 in a thousand, in the order of the rows. With
- * questions most of them have a line that always asks: the arithmetic lets the event come again, the runner stops there.
+ * no number. Measured over six seed sets: 0 to 3, 0 to 3, 7 to 25 and 14 to 47 in a thousand, in the order of the rows.
  */
 it.each([
   { levels: 1, questions: false, count: 500, states: 8000, unknown: 5 },
-  { levels: 1, questions: true, count: 500, states: 8000, unknown: 60 },
+  { levels: 1, questions: true, count: 500, states: 8000, unknown: 10 },
   { levels: 2, questions: false, count: 350, states: 3000, unknown: 30 },
   { levels: 3, questions: false, count: 200, states: 2000, unknown: 60 },
 ])(
@@ -354,6 +353,26 @@ sink as s
       `from . use editor, sink\ninputs go c.go\n       other o.go\neditor as c\neditor as o\nsink as s\n${lines}`,
     ]),
   })),
+  {
+    name: "a chain of refills that ends in a line heard once",
+    rounds: 6,
+    job: job([
+      "top",
+      `from . use native, author, sink
+inputs go a.go
+       other b.go
+outputs closed { commit }
+        done { commit }
+native as a
+author as b
+sink as s
+@a: step -> ${record} max 2 then -> closed!
+@b: stuck -> closed!
+@b: edited -> ${record} max 1 per @a: step then -> x
+@a: step -> x
+@a: fin -> ${record} max 1 per @b: edited then -> done!`,
+    ]),
+  },
   {
     name: "a last send in one child, then an ending from another",
     rounds: 2,
