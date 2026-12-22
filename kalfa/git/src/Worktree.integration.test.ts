@@ -186,8 +186,8 @@ it.live(
             "refused worktree",
           ],
           [
-            "a folder named .git in one with a line break in its name",
-            `${TWO} mkdir -p "$(printf 'ignored\\nx')/.git"`,
+            "a folder named .git in one with a line break in its name, and an ignore rule for the name that stands for it",
+            `printf 'g\\001x\\n' >> .gitignore; ${TWO} mkdir -p "$(printf 'g\\nx')/.git"`,
             "refused worktree",
           ],
           [
@@ -308,7 +308,6 @@ arm() {
 `;
 
 const NESTS: ReadonlyArray<readonly [label: string, script: string]> = [
-  ["a new repository", "nest n; arm n"],
   [
     "a submodule of the agent's own, at the listed commit",
     "nest n; git add n 2>/dev/null; git commit -q -m n; arm n",
@@ -317,6 +316,7 @@ const NESTS: ReadonlyArray<readonly [label: string, script: string]> = [
     "a submodule of the accepted commit, at the listed commit",
     "nest sub; arm sub; echo 1111111111111111111111111111111111111111 > sub/.git/$(git -C sub symbolic-ref HEAD)",
   ],
+  ["a new repository", "nest n; arm n"],
 ];
 
 // Plant (W3n): leave out the stop for a submodule's folder and the one for a `.git` below the top, and let `add` look into a submodule.
