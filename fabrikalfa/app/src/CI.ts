@@ -282,7 +282,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
           !Schema.is(Fact.Requested)(fact) ||
           fact.commit !== commit ||
           // An observe judges the same jobs, in the same order, by the rule of its own day. `judge`
-          // refuses other jobs too, as `Unreadable`, but that is looked at again. This stops at once.
+          // refuses other jobs too, as `Unreadable`. This names the record that disagrees instead.
           !Equal.equals(
             fact.jobs.map((job) => job.name),
             rule.jobs.map((job) => job.name),
