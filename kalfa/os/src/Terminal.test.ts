@@ -1707,3 +1707,93 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+for (const action of ["copy", "reuse", "enter"])
+  it.effect.prop(
+    "Post " + action + " needs continuous access to the pinned room",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, a, b, A, B, open } = yield* network(draw);
+        yield* f.add("public", f.room, f.path.slice(8), "own");
+        yield* f.setup(f.room);
+        yield* f.grant(f.room, "reader");
+        const probe = interrupt(yield* open(a), "receive", false);
+        const remote = A.remote(probe.link);
+        const other = B.remote(yield* open(b)).posts;
+        const second = yield* other.open(f.path);
+        const text = " marker" + draw.id;
+        yield* other.submit(second, f.local, text);
+        const s = yield* screen(f, f.p.fabsh({ remote }), f.path);
+        yield* s.see("#  " + text);
+        yield* s.send(key("pageup"), select);
+        yield* s.see("[#]");
+        if (action === "enter") {
+          yield* s.send(type("r"));
+          yield* s.see("> #" + text);
+        }
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        yield* f.grant(f.room, "reader");
+        yield* s.send(action === "enter" ? enter : type(action === "copy" ? "c" : "r"));
+        yield* s.end;
+        yield* Effect.result(Fiber.join(s.fiber));
+        expect(s.output.some((row) => row.includes("\x1b]52;c;"))).toBe(false);
+        if (action !== "enter")
+          expect(s.output.some((row) => row.includes("> #" + text))).toBe(false);
+        expect(probe.sent.filter((op) => op._tag === "preparePost" || op._tag === "post")).toEqual(
+          [],
+        );
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const outage of ["reuse", "enter", "none"])
+  it.effect.prop(
+    "Local pending checks the exact send and latest binding, outage at " + outage,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, local, old, source, again } = yield* missingReply(draw);
+        const { child } = yield* again;
+        const offline = interrupt(old.link, "inspect", false);
+        let online = true;
+        const recorded = interrupt(
+          {
+            ...old.link,
+            exchange: (op) =>
+              Effect.suspend(() => (online ? old.link.exchange(op) : offline.link.exchange(op))),
+          },
+          "receive",
+          false,
+        );
+        const remote = old.calls.remote(recorded.link);
+        const s = yield* screen(local, local.p.fabsh({ remote }), f.path);
+        yield* s.send(key("pageup"), type("/"), type("after"), enter);
+        expect(yield* s.see("Local pending")).toContain(source);
+        online = outage !== "reuse";
+        yield* s.send(type("r"));
+        if (online) {
+          expect(yield* s.see("> " + source)).toContain("changed");
+          if (outage === "enter") online = false;
+          else {
+            expect((yield* local.exec("@after finish"))._tag).toBe("accepted");
+            yield* Effect.repeat(local.registry.whereis(child.to.name), { until: Option.isNone });
+            expect((yield* local.exec(f.line(draw.id + 2)))._tag).toBe("accepted");
+            yield* decisions(f.ledger, 3);
+          }
+          yield* s.send(enter);
+        }
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        const lines = s.output.filter((row) => row.includes("> " + source));
+        if (outage === "reuse") expect(lines).toEqual([]);
+        else {
+          expect(lines.length).toBeGreaterThanOrEqual(2);
+          expect(lines.at(-1)).toContain(outage === "none" ? "changed" : "unavailable");
+        }
+        expect(
+          recorded.sent.filter((op) => ["prepare", "commit", "receive", "route"].includes(op._tag)),
+        ).toEqual([]);
+      }).pipe(Effect.scoped),
+    depth,
+  );

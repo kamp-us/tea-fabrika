@@ -26,7 +26,7 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const { f, a, A, open, send, project, third } = yield* network(draw);
+      const { f, a, A, open, send, project, third, local } = yield* network(draw);
       const link = yield* open(a);
       const remote = A.remote(link);
       const pin = yield* remote.posts.open("/public");
@@ -66,20 +66,30 @@ it.effect.prop(
         .grant(f.room, "reader", f.them, "Delete")
         .pipe(Effect.andThen(f.grant(f.room, "reader")));
       let changes = 0;
-      const reader = commands(
-        Ledger.of({
-          ...f.runner,
-          transaction: (step) =>
-            f.runner
-              .transaction(step)
-              .pipe(Effect.tap(() => (changes++ === 0 ? revoke : Effect.void))),
-        }),
-        { project: f.project, place: f.computer },
-        [f.guest],
-        f.programs,
-        f.root,
+      const reader = (between: Effect.Effect<unknown>) =>
+        commands(
+          Ledger.of({
+            ...f.runner,
+            transaction: (step) =>
+              f.runner
+                .transaction(step)
+                .pipe(Effect.tap(() => (changes++ === 0 ? between : Effect.void))),
+          }),
+          { project: f.project, place: f.computer },
+          [f.guest],
+          f.programs,
+          f.root,
+        );
+      const deliver = send(A, project, third.to, local).pipe(
+        Effect.andThen(A.sync(link)),
+        Effect.orDie,
       );
-      yield* Effect.flip(f.run(reader.inspect({ read: original })));
+      expect((yield* Effect.flip(f.run(reader(deliver).inspect({ read: pin })))).reason).toBe(
+        "denied",
+      );
+      expect((yield* remote.inspect({ read: pin })).team).toHaveLength(2);
+      changes = 0;
+      yield* Effect.flip(f.run(reader(revoke.pipe(Effect.orDie)).inspect({ read: original })));
       yield* Effect.flip(remote.inspect({ read: original }));
     }).pipe(Effect.scoped),
   depth,
@@ -164,9 +174,10 @@ it.effect.prop(
       const firstRow = (yield* read(f.ledger))[0]!;
       const entry = object(object(firstRow.body).decision!);
       const wrong =
-        (where: string, patch: (r: Entry) => Entry) =>
+        (where: string, patch: (r: Entry) => Entry, revisions = [1]) =>
         (tx: Transaction): Transaction => {
-          const rewrite = (r: Entry) => (r.stream === where && r.revision === 1 ? patch(r) : r);
+          const rewrite = (r: Entry) =>
+            r.stream === where && revisions.includes(r.revision) ? patch(r) : r;
           return {
             ...tx,
             get: (s, k) => Option.map(tx.get(s, k), rewrite),
@@ -198,6 +209,16 @@ it.effect.prop(
         wrong(String(entry.stream), (r) => ({ ...r, metadata: {} })),
         wrong(String(entry.stream), body({ message: {} })),
         wrong("processes/" + a.name, body({ parent: { id: id(), process: "root" } })),
+        ...[{ id: id() }, { process: "root" }].map((patch) =>
+          wrong("processes/" + a.name, (r) =>
+            body({ parent: { ...object(object(r.body).parent!), ...patch } })(r),
+          ),
+        ),
+        wrong(
+          "os/steps",
+          (r) => body({ result: { _tag: "started", to: r.revision === 1 ? b : a } })(r),
+          [1, 3],
+        ),
       ])
         expect((yield* Effect.flip(host.run(inspect(change)({ read: pin }))))._tag).toBe(
           "SendFailed",
