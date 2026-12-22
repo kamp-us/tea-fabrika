@@ -363,10 +363,11 @@ export function roomHost<P extends readonly Program.Any[]>(
       const spec = found.script?.spec;
       const message = startMessage(!!spec, found.declaration);
       if (spec) {
-        const changes = Schema.decodeUnknownSync(Changes)(step.metadata.changes ?? {});
+        const saved = Schema.decodeUnknownSync(Changes)(step.metadata.changes ?? {});
+        const changes = new Map(Object.entries(saved));
         const lent = bindings.flatMap((b): Borrowed[] => {
           if (!("to" in b)) return [];
-          const change = changes[b.role];
+          const change = changes.get(b.role);
           return [{ _tag: "process", role: b.role, to: b.to, ...(change && { change }) }];
         });
         const roles = lent.map(({ role }) => role);
