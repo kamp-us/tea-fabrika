@@ -3,6 +3,7 @@ import { Process, Program } from "@kalfa/program";
 import { JournalLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
+import { maxAge } from "./Defaults.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
@@ -50,21 +51,26 @@ export const lab = Effect.fnUntraced(function* (
     readonly source: string;
     readonly roles: readonly string[];
     readonly called?: Readonly<Record<string, string>>;
+    /** `pull` takes an age, the serving service answers one too, as `/etc/config` would, and so does a third kind, `urgent`. */
+    readonly ages?: boolean;
   },
 ) {
   const role = draw.order ? "changes" : "own";
+  const ages = named?.ages ?? false;
   // A step for each script, so the two plans share no program.
-  const step = (name: string) => {
+  const step = (name: string, aged = false) => {
     const declaration = Program.make(name, {
       ...blank,
-      needs: [{ service: Watch, contract: watch }],
+      ...(aged
+        ? { args: { age: Schema.Duration } }
+        : { needs: [{ service: Watch, contract: watch }] as const }),
     });
     const implementation = Program.implement(declaration, { inputs: { go: () => Effect.void } });
     return native(name, { declaration, implementation });
   };
   const { pack, tree } = yield* install(draw, [
     script("task", scripts[role]),
-    ...(named ? [script("named", named.source), step("pull")] : []),
+    ...(named ? [script("named", named.source), step("pull", ages)] : []),
     ...Object.entries(named?.called ?? {}).map(([name, source]) => script(name, source)),
     step("push"),
   ]);
@@ -81,8 +87,9 @@ export const lab = Effect.fnUntraced(function* (
     };
   };
   const kinds = {
-    listener: { ...service("listener", [watch]), version: version(7) },
+    listener: { ...service("listener", ages ? [watch, maxAge] : [watch]), version: version(7) },
     other: { ...service("other", []), version: version(8) },
+    urgent: { ...service("urgent", [maxAge]), version: version(9) },
   };
   const { declaration: listener } = kinds.listener;
   const actor = {
@@ -102,13 +109,15 @@ export const lab = Effect.fnUntraced(function* (
     ...[...plans.values()].flatMap((plan) => plan.programs),
     kinds.listener.program,
     kinds.other.program,
+    kinds.urgent.program,
   ] as readonly Program.Any[];
   const versions = new Map<Program.Any, string>([
     ...[...plans.values()].flatMap((plan) => [...plan.versions]),
     [kinds.listener.program, kinds.listener.version],
     [kinds.other.program, kinds.other.version],
+    [kinds.urgent.program, kinds.urgent.version],
   ]);
-  const f = yield* fixture(draw, [...programs, shared.program]);
+  const f = yield* fixture(draw, [...programs, shared.program], undefined, undefined, ages);
   for (const change of pack.changes) yield* f.change(change);
   const place = { project: f.project, place: f.computer };
   const computer = { _tag: "project", ...place } as const;
@@ -178,7 +187,7 @@ export const lab = Effect.fnUntraced(function* (
     while ((yield* read(f.ledger, stream)).length === 0)
       yield* f.ledger.wait(stream, Revision.make(0));
   });
-  return { ...f, role, run, p, unchecked, prompt, serve, sends, appended, stop };
+  return { ...f, root: top, role, run, p, unchecked, prompt, serve, sends, appended, stop };
 });
 export const line = (role: string, actor: string, program = "task") =>
   `${program} with { ${role}: @${actor} } as job`;

@@ -37,6 +37,7 @@ const upTo = (maximum: number, minimum = 0) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 const away = Effect.fail(new Unreachable({ cause: Redacted.make("away") }));
 const denied = "Cannot get the default for --age. Supply --age or ask for access.";
+const unheard = "The project has no accepted answer from /etc/config. Supply --age.";
 const elsewhere = "The default for --age is on another computer. Supply --age.";
 const conflict =
   "The saved default for --age belongs to another request. Start again and supply --age.";
@@ -343,6 +344,30 @@ it.effect.prop(
           }),
         );
     }),
+  depth,
+);
+
+// D15, the line of a job. Plant: say of a program with no answer at all that its version does not fit.
+it.effect.prop(
+  "D15 property: a job whose program has no accepted answer at all says which program, and one whose version has none says so",
+  { ...draws, seconds: upTo(300, 1) },
+  ({ seconds, ...draw }) =>
+    Effect.forEach(
+      [
+        [[], unheard],
+        [[{ ...answer(seconds), program: "/etc/other" }], unheard],
+        [[{ ...answer(seconds), operation: second }], unfit],
+      ] as const,
+      ([answers, why]) =>
+        on(draw, {}, (f) =>
+          Effect.gen(function* () {
+            yield* f.activate("one", answers);
+            yield* refused(f, yield* f.launch(f.borrowed), why);
+            expect(yield* f.pins).toEqual([]);
+          }),
+        ),
+      { discard: true },
+    ),
   depth,
 );
 

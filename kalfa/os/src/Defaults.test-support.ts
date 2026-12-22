@@ -45,7 +45,7 @@ export const answer = (
 
 /** The operation of a second argument. */
 export const second = "minAge";
-const maxAge = {
+export const maxAge = {
   operation,
   version: "1",
   input: Schema.Struct({}),
@@ -76,6 +76,41 @@ args --age = @config.maxAge
 land --age $age as one`,
 };
 type Script = keyof typeof files;
+
+/**
+ * Accept a start file with these answers. Absent, the file is accepted with none. Nothing is started from it: the jobs run on the bed's own
+ * registry.
+ */
+export const accepting = Effect.fnUntraced(function* (
+  f: Pick<World, "project" | "computer" | "root" | "ledger">,
+) {
+  const startup = yield* openStartup.pipe(
+    Effect.provideService(StartupHost, {
+      computer: { _tag: "project", project: f.project, place: f.computer },
+      root: f.root,
+      ledger: f.ledger,
+      installation: yield* prepareStartup({
+        packs: [],
+        changes: [],
+        direct: [],
+        restart: ProcessLedger.restartAfter([]),
+      }),
+      registry: () => Effect.succeed({} as never),
+      contracts: new Map(),
+      available: () => true,
+      authorize: () => true,
+      grants: () => true,
+      supply: () => undefined,
+    }),
+  );
+  return (request: string, answers?: Answers) =>
+    startup.deploy({
+      request: EntryId.make(request),
+      deploy: request,
+      source: "",
+      ...(answers && { answers }),
+    });
+});
 
 /** A project with `/etc/config` in a room of its own, which the guest may use until their grant goes. */
 const bed = Effect.fnUntraced(function* (
@@ -139,35 +174,7 @@ const bed = Effect.fnUntraced(function* (
   });
   const service = yield* config();
   const borrowed = [{ _tag: "process", role: "config", to: service }] as const;
-  const project = { _tag: "project", project: f.project, place: f.computer } as const;
-  const startup = yield* openStartup.pipe(
-    Effect.provideService(StartupHost, {
-      computer: project,
-      root: f.root,
-      ledger: f.ledger,
-      installation: yield* prepareStartup({
-        packs: [],
-        changes: [],
-        direct: [],
-        restart: ProcessLedger.restartAfter([]),
-      }),
-      // Nothing here is started from the start file. The jobs run on the bed's own registry.
-      registry: () => Effect.succeed({} as never),
-      contracts: new Map(),
-      available: () => true,
-      authorize: () => true,
-      grants: () => true,
-      supply: () => undefined,
-    }),
-  );
-  /** Accept a start file with these answers. Absent, the file is accepted with none. */
-  const activate = (request: string, answers?: Answers) =>
-    startup.deploy({
-      request: EntryId.make(request),
-      deploy: request,
-      source: "",
-      ...(answers && { answers }),
-    });
+  const activate = yield* accepting(f);
   /** The saved defaults, oldest first. */
   const pins = Effect.map(read(f.ledger, "os/defaults"), (rows) => rows.map((row) => row.body));
   /** What the first step of this job was started with, one item for each start of it. */

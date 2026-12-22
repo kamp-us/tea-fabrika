@@ -974,6 +974,73 @@ it.effect.prop(
   depth,
 );
 
+// D15. Plants: leave the check out; ask it of the project's own program too; ask it although the line gives a value; look for the program's name alone.
+it.effect.prop(
+  "D15 property: a start line whose `with` chooses a program with no accepted answer is refused before it starts, and takes that program's own answer once there is one",
+  draws,
+  ({ id, order }) =>
+    Effect.gen(function* () {
+      const { open, ledger, member, calls } = yield* lab(id, 0, "default");
+      const p = yield* open;
+      const urgent = "/packs/fabrika/tickets/providers/urgent";
+      const answer = (program: string, at: number, seconds: number, operation = "maxAge") => ({
+        program,
+        operation,
+        version: version(at),
+        answer: { _tag: "Millis", value: seconds * 1000 },
+        source: "project file" as const,
+      });
+      const source = [
+        "from . use config",
+        "from /packs/fabrika use land",
+        "from /packs/fabrika/tickets/providers use urgent",
+        "summon config as config",
+        "summon urgent as spare",
+        "summon land as plain",
+        "summon land --age 45sec with { config: @spare } as given",
+        "summon land with { config: @spare } as other",
+      ].join("\n");
+      const own = answer("/etc/config", 1, 300);
+      const why = "@spare has no accepted answer for maxAge, so --age cannot ask it. Supply --age.";
+      for (const [i, answers] of [
+        undefined,
+        [],
+        [own],
+        [own, answer(urgent, 4, 30)],
+        [own, answer(urgent, 3, 30, "minAge")],
+      ].entries()) {
+        const reports = yield* p.deploy({
+          ...file("none" + i, source),
+          ...(answers && { answers }),
+        });
+        // The project's own program is asked by the job itself, as without a `with`.
+        expect(reports.map((r) => r.status)).toEqual([
+          ...Array(4).fill(i ? "running" : "started"),
+          "refused",
+        ]);
+        expect(reports.at(-1)!.reason).toBe(why);
+      }
+      const seconds = 30 + id;
+      const last = [own, answer(urgent, 3, seconds)];
+      const reports = yield* p.deploy({
+        ...file("accepted", source),
+        answers: order ? last : last.toReversed(),
+      });
+      expect(reports.at(-1)!.status).toBe("started");
+      yield* member.append("inbox/other", key("wake-other"), {
+        type: "message",
+        body: { _tag: "@wake" },
+      });
+      const built = () => calls.filter((call) => Array.isArray(call) && call[0] === "build");
+      yield* until(Effect.sync(() => built().length === 1));
+      expect(built()).toEqual([["build", Duration.seconds(seconds)]]);
+      expect((yield* read(ledger, "os/defaults")).map((row) => row.body)).toMatchObject([
+        { request: { program: urgent, version: version(3) }, activation: "accepted" },
+      ]);
+    }),
+  depth,
+);
+
 // D14, D3 and D11 through a start file. Plants: take the answer or the id from the start's own `Choice.activation`; skip the check of a chosen program's
 // answer at the start.
 it.effect.prop(

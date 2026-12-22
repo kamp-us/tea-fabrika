@@ -199,6 +199,8 @@ export const lab = Effect.fnUntraced(function* (
             inputs: { crash: () => Effect.void },
           }),
         }),
+        // Another program that answers what `@config` answers.
+        native("tickets/providers/urgent", source("urgent", "urgent", calls, [maxAge]), version(3)),
       ]
     : mode === "relay"
       ? [
