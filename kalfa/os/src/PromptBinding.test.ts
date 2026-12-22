@@ -191,7 +191,7 @@ pull --age $age as p`;
             });
             const { start, end } = (reply as { fault: { range: { start: number; end: number } } })
               .fault.range;
-            expect(line("spare").slice(start, end)).toBe("spare");
+            expect(line("spare").slice(start, end)).toBe("@spare");
           }
         expect(yield* f.sends).toEqual([]);
         expect(yield* read(f.ledger, "os/steps")).toEqual([]);
