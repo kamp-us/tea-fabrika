@@ -568,12 +568,12 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "F9 a step whose result cannot be saved is not repeated without limit, and the job goes on after it",
-  cases,
-  (draw) =>
-    Effect.gen(function* () {
-      for (const kind of kinds) {
+for (const kind of kinds)
+  it.effect.prop(
+    `F9 a ${kind} step whose result cannot be saved is not repeated without limit, and the job goes on after it`,
+    cases,
+    (draw) =>
+      Effect.gen(function* () {
         let full = false;
         // Reads work. The journal takes no write, as on a full disk.
         const around: Parameters<typeof watched>[1] = (work, stream, type) =>
@@ -620,10 +620,9 @@ it.effect.prop(
           yield* settle;
         }
         expect(w.seen.runs).toBe(runs + 5);
-      }
-    }).pipe(Effect.scoped),
-  depth,
-);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 it.effect.prop(
   "F9 with no stop each restart keeps its wait and count, and a job out of restarts keeps its hold",
