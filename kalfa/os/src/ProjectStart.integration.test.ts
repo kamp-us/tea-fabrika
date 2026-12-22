@@ -16,7 +16,8 @@ import { draws } from "./Tree.test-support.ts";
 
 const opens = Arbitrary.schema(Schema.Literals([1, 2, 3]));
 
-it.effect.prop(
+// Live: the real host waits for its clock now and then, and nothing here moves a test clock.
+it.live.prop(
   "L1 property: one project has one recovery, so each process has one life for each open, and rooms and start file see the same names",
   { ...draws, ...kinds, opens },
   ({ shift, more, opens, ...draw }) =>

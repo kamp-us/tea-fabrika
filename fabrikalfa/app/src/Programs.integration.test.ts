@@ -92,6 +92,13 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
 
     const give = (name: string, text: string) => writeFile(join(home, name), text, { mode: 0o600 });
     await give("start.fab", "from /packs/fabrika use ci\nsummon ci as ci\n");
+    // L9 with the setting the pack's host really reads: which jobs a commit must pass has no default.
+    await give("kalfa.toml", '[access]\nrepository = "sample/one"\n');
+    await step(home, "project configure start.fab kalfa.toml");
+    const early = open(home, "mini serve invitation.json answer.json members.json");
+    const stopped = await early.next();
+    expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
+    expect(await early.ended).toBe(1);
     await give(
       "kalfa.toml",
       '[access]\nrepository = "sample/one"\n[ci.jobs]\nlint = { counts = true }\n',
