@@ -31,7 +31,7 @@ const Config = Schema.Struct({
 
 const decode = Schema.decodeUnknownSync(Config);
 
-const root = resolve(import.meta.dirname, "../../../../..");
+const root = resolve(import.meta.dirname, "../..");
 
 /** The package configs that guard imports. */
 const P1 = ".kalfa/packs/fabrika/.oxlintrc.json";

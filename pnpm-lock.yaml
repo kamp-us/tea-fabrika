@@ -449,12 +449,12 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../kalfa/quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../fabrika/packages/vitest
 
   .github/ci:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../kalfa/quality
@@ -462,9 +462,12 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -1101,6 +1104,9 @@ importers:
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1197,9 +1203,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1338,9 +1341,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1933,9 +1933,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
       '@types/mdast':
         specifier: 'catalog:'
         version: 4.0.4
@@ -2125,9 +2122,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../kalfa/quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../fabrika/packages/vitest
       effect:
         specifier: 'catalog:'
         version: 4.2.1

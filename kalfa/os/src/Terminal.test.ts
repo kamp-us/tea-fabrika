@@ -1715,3 +1715,81 @@ for (const outage of ["reuse", "enter", "none"])
       }).pipe(Effect.scoped),
     depth,
   );
+
+for (const held of ["page", "membership", "preparePost", "post"] as const)
+  it.effect.prop(
+    "L3 the joined terminal goes on after a late " + held + " with its draft and each line once",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, a, b, A, B, open, host } = yield* network(draw);
+        let hold = false;
+        let caught = 0;
+        const release = yield* Deferred.make<void>();
+        const sent: string[] = [];
+        const slow: typeof host = {
+          ...host,
+          exchange: (binding, op) =>
+            Effect.suspend(() => {
+              sent.push(op._tag);
+              if (!hold || op._tag !== held) return Effect.void;
+              hold = false;
+              caught++;
+              return Deferred.await(release);
+            }).pipe(Effect.andThen(host.exchange(binding, op))),
+        };
+        const p = yield* a.home.saved;
+        const link = yield* connect(yield* wire(slow), p, yield* a.home.signer(p));
+        const other = B.remote(yield* open(b)).posts;
+        const room = yield* other.open("/public");
+        const s = yield* screen(f, f.p.fabsh({ remote: A.remote(link) }));
+        yield* joinRoom(s);
+        const say = (n: number) => " peer" + n + "x" + draw.id;
+        yield* other.submit(room, delivery("one"), say(1));
+        yield* s.wake();
+        yield* s.see(say(1));
+        const mine = "mine" + draw.id;
+        hold = true;
+        if (held === "page" || held === "membership") {
+          yield* s.send(type("# " + mine));
+          yield* s.see("> # " + mine);
+          yield* other.submit(room, delivery("two"), say(2));
+          yield* s.wake();
+        } else yield* s.send(type("# " + mine), enter);
+        yield* Effect.repeat(Effect.yieldNow, { until: () => caught === 1 });
+        yield* TestClock.adjust("10 seconds");
+        if (held === "preparePost") expect(yield* s.see("nothing sent")).toContain("> # " + mine);
+        else if (held === "post") expect(yield* s.see("pending")).toContain("> ");
+        else expect(yield* s.latest).toContain("> # " + mine);
+        expect(s.fiber.pollUnsafe()).toBeUndefined();
+        yield* Deferred.succeed(release, undefined);
+        if (held !== "page" && held !== "membership")
+          yield* other.submit(room, delivery("two"), say(2));
+        yield* s.wake();
+        yield* TestClock.adjust("10 seconds");
+        // A post held at the project is already placed ahead of the second peer line.
+        if (held === "post") yield* s.see("#   " + mine);
+        yield* s.see(say(2));
+        if (held !== "post") {
+          yield* s.send(enter);
+          yield* s.see("#   " + mine);
+        }
+        yield* other.submit(room, delivery("three"), say(3));
+        yield* s.wake();
+        yield* s.see(say(3));
+        yield* s.end;
+        yield* Fiber.join(s.fiber);
+        for (const text of [say(1), say(2), say(3), "#   " + mine])
+          expect(s.log.filter((row) => row.includes(text))).toHaveLength(1);
+        // Only the line that was refused says so, and no new words appear.
+        expect(s.log.filter((row) => row.includes("Offline · nothing sent"))).toHaveLength(
+          held === "preparePost" ? 1 : 0,
+        );
+        expect(caught).toBe(1);
+        expect(sent.filter((tag) => tag === "post")).toHaveLength(1);
+        const rows = yield* read(f.ledger, "os/rooms/public");
+        expect(rows.filter((row) => row.type === "posted")).toHaveLength(4);
+      }).pipe(Effect.scoped),
+    // Each run walks a whole joined session, and the draw only changes its words.
+    { arbitrary: { runs: 2 } },
+  );

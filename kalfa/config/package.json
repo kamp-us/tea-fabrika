@@ -72,7 +72,6 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
-    "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "esbuild": "catalog:",

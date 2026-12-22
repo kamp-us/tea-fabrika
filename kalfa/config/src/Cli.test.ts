@@ -21,7 +21,7 @@
 // Each names its plant: break one thing, run the law, see it red, undo it.
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, Option, Schema } from "effect";
 
 import {

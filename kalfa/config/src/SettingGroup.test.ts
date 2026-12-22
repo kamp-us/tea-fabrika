@@ -17,7 +17,7 @@
 // MemoryFiles.test-support.ts, which R1 checks against a real temp folder.
 import { describe, expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { Recorder, runsFor } from "@kampus/vitest";
+import { Recorder, runsFor } from "@kalfa/quality/vitest";
 import {
   Cause,
   ConfigProvider,
