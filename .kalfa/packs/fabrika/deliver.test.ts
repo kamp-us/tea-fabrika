@@ -140,9 +140,11 @@ it.effect.prop(
       const commit = commitOf(1);
       const message = { _tag: "ready", data: { commit } } as const;
       const told = [...drawn.map((at) => looks(commit)[at]!), { _tag: "landed", commit } as const];
-      const shown = yield* Stream.fromIterable([undefined, ...told]).pipe(
+      const first = { _tag: "observe", data: { commit: commitOf(2) } } as const;
+      const shown = yield* Stream.fromIterable([first, null, ...told]).pipe(
         Stream.rechunk(1),
         Stream.map((look) => {
+          if (look?._tag === "observe") return look;
           const { token, id } = calls.at(-1) ?? {};
           return look && token && id
             ? ({ _tag: "@followed", data: Tool.succeed(token, { id, commit, look }) } as const)
@@ -162,7 +164,11 @@ it.effect.prop(
         ),
         Effect.provide(Journal.layerMemory),
       );
-      expect(shown).toEqual([null, ...told].map((look) => ({ commit, look })));
+      expect(shown).toEqual([
+        { commit: first.data.commit, look: null },
+        ...[null, ...told].map((look) => ({ commit, look })),
+      ]);
+      expect(calls.shift()?.message).toEqual(first);
       expect(calls.map(({ seen }) => seen)).toEqual([null, ...told.slice(0, -1)]);
       expect(new Set(calls.map(({ token }) => token.id)).size).toBe(calls.length);
       for (const { id, message: asked } of calls)

@@ -153,7 +153,7 @@ const taking = (
   })[loss];
 
 for (const loss of ["access", "pause", "row"] as const)
-  // Plants: send for an asker who lost access; leave the row or the pause to the first look; count the bot's yes.
+  // Plants: drop the sender check, the pause check or the row check from what admits a try.
   it.effect.prop(
     `D4 D10 a review that comes while something is in the way (${loss}) queues nothing, and once it is out of the way the change is queued once and lands once`,
     { reopens: flag },
@@ -212,7 +212,7 @@ for (const loss of ["access", "pause", "row"] as const)
     depth,
   );
 
-// Plants: stop looking for an asker who lost access; answer one all the same; send again on a lost reply.
+// Plants: stop looking for an asker who lost access; leave the host alone for one; send again on a lost reply.
 it.effect.prop(
   "D4 a merge that comes after the sender lost access is saved and told to nobody, and told once when access is back, with no new request",
   { reopens: flag, loses: flag },
@@ -286,7 +286,7 @@ it.effect.prop(
 );
 
 for (const when of ["the review", "the merge"] as const)
-  // Plants: read held as gone; look at the host for a held process; read access before life, so that one held without access is looked for.
+  // Plants: read held as gone; look at the host for a held process.
   it.effect.prop(
     `D11 a process that is down when ${when} comes asks nothing of the host and is told nothing, without access too, and once when it is back`,
     { without: flag },
@@ -328,7 +328,7 @@ for (const when of ["the review", "the merge"] as const)
     depth,
   );
 
-// Plants: send for `observe`; answer every question as the runner's own sender.
+// Plant: send for `observe`.
 it.effect.prop(
   "D3 `observe` alone queues nothing, and it hears of the merge that `ready` asked for under its own asker",
   { swap: flag },
@@ -398,7 +398,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: look again after a conflict; end the delivery on an answer that did not go out.
+// Plants: look again after a conflict; end the delivery on an answer that did not go out; answer with a look it had seen.
 it.effect.prop(
   "D6 a question that is answered already is over when a runner hands it on again, and an answer that does not go out is tried again with no new request",
   { times: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))) },
@@ -424,6 +424,8 @@ it.effect.prop(
         const m1 = yield* f.merge;
         yield* once(app, target, m1, f.caller);
         expect(f.sends()).toBe(1);
+        // One question for each new look, and none for a look it had seen.
+        expect(app.questions.map(({ seen }) => seen)).toEqual([null, waiting(review), queued(c1)]);
         const [question] = app.questions;
         yield* app
           .follow(question!)
@@ -489,7 +491,7 @@ it.effect.prop(
 );
 
 const hidden = /QueueHosts|QueueWriter|RefRules|Reviews|codehost|Repository/u;
-// Plants: return the local host's whole context from the installer; return `QueueHosts` with the port; ask for `QueueHosts` in `services`.
+// Plants: return `QueueHosts` with the port; provide it to the whole runner, as asking for it in `services` would force.
 it.effect(
   "P3b scenario: the installer hands over the port of `deliver` alone, and a program finds nothing of the host, from a prompt or from a script",
   () =>
@@ -565,7 +567,7 @@ it.effect(
     ),
 );
 
-// Plants: queue on the bot's yes; send again on a lost reply; answer before the merge is saved.
+// Plants: count the bot as a person; send again on a lost reply.
 it.live(
   "D7 scenario: a bot's yes waits, the starter's own review counts, and killed after the request, in the queue and before the answer, one entry lands c1 as m1",
   () =>
