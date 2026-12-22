@@ -33,7 +33,7 @@ const By = Schema.Struct({ id: Schema.String });
 const verdict = Schema.Struct({ ...commit.fields, ...notes.fields });
 
 /** What the builder's `fix` declares. Another test can say that it pays, or leave the sentence out. */
-export interface Work {
+interface Work {
   readonly actions?: readonly string[];
   readonly description?: string;
 }
@@ -42,7 +42,7 @@ export interface Work {
  * Three small programs. `verify` says the event it is told to, `build` keeps what it is sent and `deliver` acts outside.
  * No script here learns anything from them but their events, so a test can work out by hand what a line should send.
  */
-export const steps = (calls: string[], work: Work = {}) => {
+const steps = (calls: string[], work: Work = {}) => {
   const verify = Program.make("verify", {
     ...blank,
     inputs: { report: Report },

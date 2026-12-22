@@ -512,8 +512,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       offers.set(id, offer);
     }
     // What a person just asked for comes before what a script asks.
-    for (const [id, offer] of [...offers]) {
-      if (!typed(offer)) continue;
+    for (const [id, offer] of [...offers].filter(([, offer]) => typed(offer))) {
       offers.delete(id);
       offers.set(id, offer);
     }

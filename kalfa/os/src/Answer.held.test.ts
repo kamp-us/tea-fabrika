@@ -10,7 +10,7 @@ interface Rule {
   readonly act: "send" | "ask";
   readonly cap?: number;
   readonly refill?: string;
-  readonly then?: "ask";
+  readonly spent?: "ask";
 }
 interface Script {
   readonly files: Readonly<Record<string, string>>;
@@ -28,7 +28,7 @@ const both = (order: boolean) => {
   return asks.replace(lines[0]!, (order ? lines : lines.toReversed()).join("\n"));
 };
 const ci: Rule = { on: "failed", act: "send", cap: 3, refill: "changes" };
-const review: Rule = { on: "changes", act: "send", cap: 2, then: "ask" };
+const review: Rule = { on: "changes", act: "send", cap: 2, spent: "ask" };
 /** `land`'s lines from the page, one event with two lines in either order, and the question one or two scripts down. */
 const scripts = (order: boolean): readonly Script[] => [
   { files: { land }, start: "land", input: "fix", depth: 0, rules: [ci, review] },
@@ -109,7 +109,7 @@ for (const [at, name] of names.entries())
               if (r.cap === undefined) return r.act;
               const left = counts.get(r)!;
               counts.set(r, Math.max(0, left - 1));
-              return left ? r.act : r.then;
+              return left ? r.act : r.spent;
             });
           open += heard.filter((act) => act === "ask").length;
           for (const act of heard) if (act === "send") (open ? held : expected).push([who, notes]);

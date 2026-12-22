@@ -93,7 +93,7 @@ const Write = Schema.Struct({
 });
 const written = Schema.decodeUnknownOption(Write);
 /** What a script saved last. It is close to the end of its journal, so this reads from there. */
-export function savedState(tx: Reads, journal: string) {
+function savedState(tx: Reads, journal: string) {
   for (let at = tx.head(journal).revision - 1; at >= 0; at--) {
     const [row] = tx.read(journal, Revision.make(at), { limit: 1 }).entries;
     const found = Option.getOrUndefined(written(row?.body));
@@ -102,7 +102,7 @@ export function savedState(tx: Reads, journal: string) {
   return;
 }
 
-export interface Machines {
+interface Machines {
   readonly tx: Reads;
   readonly host: Host;
   readonly root: Id;
