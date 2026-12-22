@@ -149,7 +149,8 @@ it.effect.prop(
             w.seen.crashed = Effect.asVoid(Deferred.succeed(crashed, undefined));
             yield* w.send;
             yield* Deferred.await(crashed);
-            if (draw.order) yield* settle;
+            // A wait of 0 is over at once, and a settled job would have no restart left to stop.
+            if (draw.order && draw.wait > 0) yield* settle;
             const ask = job(w.to, action, id());
             expect((yield* w.submit(line(ask), "prompt", ask))._tag).toBe("ending");
             const rows = yield* finished(w, ask);
@@ -256,7 +257,8 @@ it.effect.prop(
               });
               yield* w.send;
               yield* Deferred.await(crashed);
-              if (draw.order) yield* settle;
+              // A wait of 0 is over at once, and a settled job would have no restart left to stop.
+              if (draw.order && draw.wait > 0) yield* settle;
               const ask = job(w.to, action, id());
               expect((yield* w.submit(line(ask), "prompt", ask))._tag).toBe("ending");
               // The healthy job does not wait for the broken one.
