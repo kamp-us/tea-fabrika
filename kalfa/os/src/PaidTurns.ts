@@ -99,7 +99,8 @@ type Held =
   | "unknown"
   | "currency"
   | "unset"
-  | "spent";
+  | "spent"
+  | "missing";
 export type Decision =
   | { readonly _tag: "yes" }
   | { readonly _tag: "no"; readonly why: typeof Why.Type }
@@ -125,11 +126,17 @@ function lineOf(
   asked: Asked,
   { known, missing }: Pick<Evidence["spend"], "known" | "missing">,
   amount: number | undefined,
+  /** How many of the missing nobody looked at yet. */
+  since: number,
   /** The unknown turn is one of another job, so stopping this one frees nothing. */
   foreign: boolean,
 ) {
   const { person } = asked;
   const raiser = asked.budget.person;
+  const silent = missing
+    ? ` ${missing === 1 ? "1 more turn" : missing + " more turns"} reported no cost in dollars.`
+    : "";
+  const looks = raiser ? raiser + " looks and confirms the budget, or " : "";
   const others = [...new Set(asked.senders.map((s) => s.actsFor))].filter((id) => id !== person);
   switch (why) {
     case "restarting":
@@ -145,11 +152,13 @@ function lineOf(
         return "It is not known how an earlier job's turn on this work went. It may still run and cost money, so this one waits. Look at that turn on its computer.";
       return "It is not known how an earlier turn went. It may still run and cost money, so this one waits. Look at that turn on its computer, or stop the job.";
     case "currency":
-      return `A turn reported its cost in two currencies. No further turn starts until ${raiser ? raiser + " looks and confirms the budget, or " : ""}someone stops the job.`;
+      return `A turn reported its cost in two currencies.${silent} No further turn starts until ${looks}someone stops the job.`;
     case "unset":
       return "The budget is $0, so no paid turn starts. Raise turns.budget in .kalfa/kalfa.toml.";
     case "spent":
-      return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${missing ? ` ${missing === 1 ? "1 more turn" : missing + " more turns"} reported no cost in dollars.` : ""} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
+      return `${dollars(known)} of ${dollars(amount ?? 0)} is spent.${silent} No further turn starts until ${raiser ? raiser + " raises the budget, or " : ""}someone stops the job.`;
+    case "missing":
+      return `${missing} turns reported no cost in dollars${since < missing ? `, ${since} of them since ${raiser} last looked` : ""}, and ${dollars(known)} of ${dollars(amount ?? 0)} is known to be spent. No further turn starts until ${looks}someone stops the job.`;
   }
 }
 
@@ -202,7 +211,8 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
     const saved = yield* budgetOf(tx, budget.key);
     const first = saved ? undefined : yield* hosts.budget(tx, asked.project, asked.room);
     const amount = saved?.amount ?? (first || undefined);
-    const { mixed, ...spent } = spend(all.values(), budget.key);
+    const looked = saved?.row.position ?? 0;
+    const { mixed, unpriced, ...spent } = spend(all.values(), budget.key, looked);
     const running = [...all.values()].filter(
       (other) =>
         other !== turn &&
@@ -255,11 +265,13 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
                 : "running"
               : amount === undefined
                 ? "unset"
-                : mixed > (saved?.row.position ?? 0)
+                : mixed > looked
                   ? "currency"
                   : spent.known >= micros(amount)
                     ? "spent"
-                    : undefined;
+                    : unpriced.waits
+                      ? "missing"
+                      : undefined;
     if (!why) return { evidence, answer: { _tag: "yes" } as const };
     return {
       evidence,
@@ -272,6 +284,7 @@ function look(tx: Transaction, scope: Scope, hosts: TurnHosts, all: Book["all"],
           asked,
           spent,
           amount,
+          unpriced.count,
           !running.some((other) => other.unknown && !other.end && other.asked.job === asked.job),
         ),
       } as const,
@@ -424,7 +437,7 @@ function make(scope: Scope, hosts: TurnHosts) {
   });
 
   /** The job's own person sets a new amount for the exact budget row and costs they were shown. The same amount again
-   * says they looked at a cost that cannot be compared. */
+   * says they looked at the costs that are missing or cannot be compared. */
   const raise = Effect.fnUntraced(function* (binding: Binding, input: unknown) {
     const to = yield* Effect.fromResult(decode(Raise, input));
     return yield* step((tx, at) =>
@@ -452,8 +465,14 @@ function make(scope: Scope, hosts: TurnHosts) {
           return yield* Result.fail(refused("ended"));
         const newest = yield* budgetOf(tx, key);
         const { all } = yield* book(tx);
-        const { mixed } = spend(all.values(), key);
-        if (newest?.row.id !== to.from || mixed !== to.mixed || to.amount < newest.amount)
+        const { mixed, missing, unpriced } = spend(all.values(), key);
+        if (
+          newest?.row.id !== to.from ||
+          mixed !== to.mixed ||
+          missing !== to.missing ||
+          unpriced.at !== to.unpriced ||
+          to.amount < newest.amount
+        )
           return yield* Result.fail(refused("changed"));
         yield* put(tx, budgets, binding.request, body);
         return undefined;
@@ -491,6 +510,9 @@ const Raise = Schema.Struct({
   /** The budget row, and the newest cost that cannot be compared, as `facts` showed them. */
   from: EntryId,
   mixed: Schema.Natural,
+  /** How many costs are missing, and where the newest of them stands. The count alone could be the same for other turns. */
+  missing: Schema.Natural,
+  unpriced: Schema.Natural,
   amount: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
 export const PaidTurns = { make, outside, facts };
