@@ -144,9 +144,7 @@ const serve = Effect.fnUntraced(function* (
   const start = setup && (yield* prepared(setup, sender, computer, programs));
   const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
   if (setup && startup)
-    for (const { actual, name, ...report } of yield* startup
-      .deploySource(setup.source)
-      .pipe(Effect.mapError(() => new ProjectRefused({ reason: lines.notStarted }))))
+    for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
       yield* say("program", {
         ...(name ? { name } : {}),
         ...report,

@@ -86,7 +86,9 @@ export const start = Effect.fn("os.project.start")(function* (
   /** Each open is a deploy of its own. The id of an earlier one would only repeat that one's answer. */
   const deploySource = (source: string) => {
     const request = EntryId.make(SecureRandom.uuidV4Unsafe());
-    return startup.deploy({ request, deploy: request, source });
+    return startup
+      .deploy({ request, deploy: request, source })
+      .pipe(Effect.mapError(() => new ProjectRefused({ reason: lines.notStarted })));
   };
   return { ...startup, deploySource };
 });

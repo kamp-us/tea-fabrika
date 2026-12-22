@@ -115,6 +115,24 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
     expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
     expect(await early.ended).toBe(1);
     await configure(access + "[ci.jobs]\nlint = { counts = true }\n");
+    // The builds file is where the program's host keeps its work. A folder in its place cannot open, and text is no database.
+    const builds = join(home, ".kalfa-mini", "builds.db");
+    for (const [spoil, reason] of [
+      [
+        () => mkdir(builds),
+        "The project's builds could not be opened. Stop any other kalfa and run this again.",
+      ],
+      [
+        () => writeFile(builds, "not a database".repeat(100)),
+        "The project's Git folder or builds could not be opened. Stop any other kalfa and run this again.",
+      ],
+    ] as const) {
+      await spoil();
+      const spoiled = open(home, "project serve invitation.json answer.json members.json");
+      expect(await spoiled.next()).toEqual({ state: "refused", reason });
+      expect(await spoiled.ended).toBe(1);
+      await rm(builds, { recursive: true });
+    }
     const first = open(home, "project serve invitation.json answer.json members.json");
     const started = await first.next();
     expect(started).toEqual({

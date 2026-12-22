@@ -3,9 +3,13 @@ import { builtinModules } from "node:module";
 import * as path from "node:path";
 
 import { expect, expectTypeOf, it } from "@effect/vitest";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Effect } from "effect";
 import * as esbuild from "esbuild";
 
+import { native, script } from "./Pack.test-support.ts";
 import { prepare, type ProjectPrograms } from "./Project.ts";
+import { lines } from "./ProjectLines.ts";
 
 const root = path.dirname(import.meta.dirname);
 /** Bundles an entry the way a Worker is bundled, and answers what it still imports and which files it carries. */
@@ -62,3 +66,23 @@ it("L11 a project's packs and the hosts they need arrive as one value", () => {
   const named: ProjectPrograms<string> = { packs, install, programs: ["ci"] };
   expect([bare, hosts, named]).toHaveLength(3);
 });
+
+// Fixed: one pack per way a program can fail to load, and every one gives the same line.
+it.effect.each([
+  { why: "text that is no program", file: script("broken", "))") },
+  { why: "a module without a program", file: native("broken", {}) },
+  {
+    why: "a module that does not start",
+    file: native("broken", Effect.die("absent"), undefined, Effect.die("absent")),
+  },
+])("a pack with $why is refused with what to do next", ({ file }) =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      prepare(
+        { packs: [{ name: "sample", files: [file] }], install: () => Effect.die("unused") },
+        { restart: ProcessLedger.restartAfter([0]) },
+      ),
+    );
+    expect(error).toMatchObject({ _tag: "ProjectRefused", reason: lines.notLoaded });
+  }),
+);
