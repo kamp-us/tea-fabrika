@@ -709,7 +709,7 @@ for (const other of ["job", "message", "id", "process"] as const)
     depth,
   );
 
-for (const why of ["closed", "name", "version"] as const)
+for (const why of ["closed", "never started", "name", "version"] as const)
   it.effect.prop(
     `A5 the work for a process that ended, or runs another program or version, stops (${why})`,
     { first: chain, job: Arbitrary.schema(word) },
@@ -729,13 +729,17 @@ for (const why of ["closed", "name", "version"] as const)
             const app = yield* f.open("caller");
             const { target } = yield* proposeOne(f, app, job, first);
             yield* f.met;
-            if (why !== "closed") return;
+            if (why === "name" || why === "version") return;
+            if (why === "never started") app.starting();
             yield* app.close(target);
+            // A process that ends before its life was saved gives its name up, and that is all that is left of it.
+            if (why === "never started") yield* app.close(target, "released");
             yield* rests(app.looks);
           }),
         );
         // The process wakes under a new runner, and hands its unanswered use to an installer that holds something else.
-        if (why !== "closed") yield* rests((yield* f.open("caller", { as: why })).looks);
+        if (why === "name" || why === "version")
+          yield* rests((yield* f.open("caller", { as: why })).looks);
         expect(f.writes()).toBe(0);
       }).pipe(
         Effect.scoped,

@@ -353,17 +353,20 @@ export const prepare = Effect.fnUntraced(function* (
         local: Program.DeliveryId.make(crypto.randomUUID()),
       });
     /** Closes a process for good, by the fact the runner itself writes when it stops one. */
-    const close = Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
+    const close = Effect.fnUntraced(function* (
+      { name, id }: typeof Target.Type,
+      type: "closing" | "released" = "closing",
+    ) {
       const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
         Effect.provide(Identity.stamp),
         Effect.provideService(Identity.Senders, Effect.succeed(senders)),
       );
       yield* ledger.append(
         ProcessLedger.streamOf(name),
-        EntryId.make("closing:" + id),
+        EntryId.make(type + ":" + id),
         stamp({
-          type: "closing",
-          body: { _tag: "closing", process: name, id },
+          type,
+          body: { _tag: type, process: name, id },
           metadata: { writer: { _tag: "runner" } },
         }),
       );
