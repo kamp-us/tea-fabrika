@@ -182,10 +182,17 @@ function inspection(host: Host) {
       if (!path) return yield* Effect.fail(missing(range));
       const room = localRoom(home, path);
       if (!room) {
-        programs.set(
-          name,
-          yield* installed(name, range, item.room.text.startsWith("/") ? item.room.text : path),
-        );
+        const from = item.room.text.startsWith("/") ? item.room.text : path;
+        const choice = yield* installed(name, range, from);
+        // Without its checked connections, a script would look like a native program.
+        if (choice.script && !choice.paths)
+          return yield* Effect.fail<Fault>({
+            code: "contract",
+            range,
+            related: [],
+            explanation: "This computer cannot check the steps of this script.",
+          });
+        programs.set(name, choice);
         continue;
       }
       const child = yield* readFile({ room, name: name + ".fab" });
@@ -197,12 +204,15 @@ function inspection(host: Host) {
         ),
       );
       children.set(name, nested);
-      programs.set(name, {
-        room,
-        registration: path + "/" + name,
-        declaration: nested.declaration,
-        version: nested.version,
-      });
+      // The version covers the child's own steps, so only now can the checked
+      // connections carry the exact registration and version selected here.
+      const registration = path + "/" + name;
+      const { version } = nested;
+      sources.set(registration, child.text);
+      const { declaration, paths } = yield* Effect.fromResult(
+        inspectScript({ ...nested.script, handle: { path: registration, revision: version } }),
+      );
+      programs.set(name, { room, registration, declaration, version, paths });
     }
     const script = {
       source: file.text,

@@ -1,4 +1,12 @@
-import { isName, LineHost, openPrompt, type Range, type Reply, Step } from "@kalfa/fabsh";
+import {
+  type checkPaths,
+  isName,
+  LineHost,
+  openPrompt,
+  type Range,
+  type Reply,
+  Step,
+} from "@kalfa/fabsh";
 import {
   PauseRequest,
   type ControlOutcome,
@@ -23,7 +31,12 @@ import { strict } from "./TreeLedger.ts";
 
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
-type Contract = { readonly version: string; readonly declaration: Program.Declaration };
+/** A script's declaration with the checked connections behind it. A native program has none. */
+type Described = {
+  readonly declaration: Program.Declaration;
+  readonly paths?: Parameters<typeof checkPaths>[0];
+};
+type Contract = Described & { readonly version: string };
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
@@ -55,7 +68,10 @@ export interface Fabsh {
   }[];
   readonly direct?: ReadonlyMap<string, Contract & { readonly room: string }>;
   readonly packs?: ReadonlyMap<string, ReturnType<typeof mount>>;
-  readonly script?: (inspection: Inspection) => Effect.Effect<Program.Declaration, PackRefused>;
+  /** A bare declaration serves a prompt line. A personal script also needs the checked paths. */
+  readonly script?: (
+    inspection: Inspection,
+  ) => Effect.Effect<Program.Declaration | Required<Described>, PackRefused>;
   readonly actorNames?: (room: string) => readonly string[];
   readonly local?: (room: string, name: string) => Binding | undefined;
   readonly top?: (name: string) => Binding | undefined;
