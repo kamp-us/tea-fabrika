@@ -2,6 +2,8 @@
  * The three processes of a project on one computer, over the same Git repository and two SQLite files: the build host, the queue process,
  * and the hosts the project itself gets. Each reads the project's own file at its start and stops when the others work by another one.
  *
+ * The build host and the queue process each run once at a time for a project: a second one stops and says so.
+ *
  * After a change to the file, start them again in this order: build host, queue process, project.
  */
 import { DatabaseSync } from "node:sqlite";
@@ -27,7 +29,7 @@ export const Place = Schema.Struct({
   settings: Schema.NonEmptyString,
   /** The bare Git repository, as an absolute path. */
   git: Schema.NonEmptyString,
-  /** The SQLite file of the build host. */
+  /** The SQLite file of the build host, which makes one more file beside it, with `.host` after the name, as its lock. */
   builds: Schema.NonEmptyString,
   /**
    * The SQLite file of the code host: its changes, reviews, checks, rules and queue. The queue process makes a third file beside it, with
@@ -96,8 +98,36 @@ const repositoryAt = (place: Place) =>
 const buildValues = (place: Place) =>
   buildSettings.pipe(Effect.provide(SettingGroup.layer(buildSettings, from(place))));
 
+// SQLite's own number for a file that another connection holds.
+const isBusy = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
+/**
+ * Holds this file for as long as this process lives, so no second process of its kind starts. The system lets go of it when the process
+ * dies. The lines call the process `kind`, and `owner` is whose lock the file is.
+ */
+const onlyOne = Effect.fnUntraced(function* (path: string, kind: string, owner: string) {
+  yield* Effect.acquireRelease(
+    Effect.try({
+      try: () => {
+        // One that was just killed may take a moment to be gone.
+        const db = new DatabaseSync(path, { timeout: 5_000 });
+        db.exec("BEGIN EXCLUSIVE");
+        return db;
+      },
+      catch: (error) =>
+        refuse(
+          isBusy(error)
+            ? `Another ${kind} runs for this project. Stop it before you start this one.`
+            : `The ${owner}'s lock file cannot be used: ${path}. Stop every ${kind}, check that this account may write it, then delete it.`,
+        ),
+    }),
+    (db) => Effect.sync(() => db.close()),
+  );
+});
+
 /** Runs the project's jobs for each build it is asked for, until it is stopped. */
 export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: Place) {
+  // First, so a host that waited here works by the file as it is now, and the lock goes last, after the jobs have ended.
+  yield* onlyOne(place.builds + ".host", "build host", "build host");
   const { commands } = yield* readRows(place.settings);
   const { pollInterval, logBytes, logWait } = yield* buildValues(place);
   return yield* Builds.serve({
@@ -110,34 +140,10 @@ export const buildHost = Effect.fn("fabrikalfa.hosts.builds")(function* (place: 
   });
 }, Effect.scoped);
 
-// SQLite's own number for a file that another connection holds.
-const isBusy = Schema.is(Schema.Struct({ errcode: Schema.Literal(5) }));
-/** Holds the queue of a code host file for as long as this process lives. The system lets go of it when the process dies. */
-const onlyQueue = Effect.fnUntraced(function* (place: Place) {
-  const path = place.changes + ".queue";
-  yield* Effect.acquireRelease(
-    Effect.try({
-      try: () => {
-        // One that was just killed may take a moment to be gone.
-        const db = new DatabaseSync(path, { timeout: 5_000 });
-        db.exec("BEGIN EXCLUSIVE");
-        return db;
-      },
-      catch: (error) =>
-        refuse(
-          isBusy(error)
-            ? "Another queue process runs for this project. Stop it before you start this one."
-            : `The queue's lock file cannot be used: ${path}. Stop every queue process, check who may write the file, then delete it.`,
-        ),
-    }),
-    (db) => Effect.sync(() => db.close()),
-  );
-});
-
 /** Copies finished builds to the code host as checks and merges its queue, until it is stopped. */
 export const queueProcess = Effect.fn("fabrikalfa.hosts.queue")(function* (place: Place) {
   const rows = yield* readRows(place.settings);
-  yield* onlyQueue(place);
+  yield* onlyOne(place.changes + ".queue", "queue process", "queue");
   const builds = yield* open(place.builds);
   const { host, poll } = yield* changeHost(place, yield* repositoryAt(place));
   // The other processes write these files too, and one may hold a file right now.
