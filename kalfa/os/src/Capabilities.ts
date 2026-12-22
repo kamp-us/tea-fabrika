@@ -21,6 +21,7 @@ import { jobDeadline, launchOf, nextCheck, rootOf } from "./ScriptRunner.ts";
 import { digest, standingOf } from "./Send.ts";
 import { rows } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
+import { readChoice } from "./Versions.ts";
 
 const To = ProcessLedger.Addressed.fields.to;
 type To = typeof To.Type;
@@ -97,23 +98,22 @@ const over = (tx: Transaction, start: Starting) => {
   }
   return false;
 };
-const hasOwned = Schema.is(Schema.Struct({ owned: Schema.Unknown }));
-/** Whether a process was started to run a script, also when this host cannot read which one. */
-const isScript = ({ role, args }: Starting) =>
-  args !== undefined && (role === "flow" || hasOwned(args));
-
 /**
- * The use behind a step's need and the provider chosen for it. `own`: no script started this process, so nobody chose. `over`: its runner is
- * gone. `unread`: this host cannot read the script's choice, and must not make one itself.
+ * The use behind a step's need and the provider chosen for it. `own`: no script started this process, or the script that did names nobody for
+ * this role. `over`: its runner is gone. `unread`: this host cannot read the script's choice, and must not make one itself.
  */
 const chosenFor = (tx: Transaction, host: CallHost, { parent, process }: Starting, key: string) => {
   if (!parent?.id || parent.process === "root") return "own";
   const runner = startOf(tx, parent.process, parent.id);
   if (!runner) return "over";
-  if (!isScript(runner)) return "own";
   const launch = Option.getOrUndefined(launchOf(runner.args));
-  const shape = launch && host.shapeOf(runner);
-  if (!shape) return "unread";
+  const shape = host.shapeOf(runner);
+  // A script is one by its program or by how it was started, never by the names of its arguments, which any program may use. A room's own
+  // process has the same role and no arguments.
+  const script =
+    shape || readChoice(runner) || (runner.role === "flow" && runner.args !== undefined);
+  if (!script) return "own";
+  if (!launch || !shape) return "unread";
   const slot = shape.steps.findIndex((_, i) => childName(runner.id, i) === process);
   const use = shape.uses.find(
     ({ path, ...rest }) =>
@@ -124,8 +124,10 @@ const chosenFor = (tx: Transaction, host: CallHost, { parent, process }: Startin
   );
   if (!use) return "unread";
   const { choice, role } = use;
-  if (choice._tag === "outstanding")
-    return { use, entry: launch.borrowed.find((one) => one.role === role) };
+  if (choice._tag === "outstanding") {
+    const entry = launch.borrowed.find((one) => one.role === role);
+    return entry ? { use, entry } : "own";
+  }
   const at = shape.steps.findIndex((step) => step.alias === choice.step);
   const version = shape.steps[at]?.version;
   if (version === undefined) return { use, entry: undefined };
@@ -146,7 +148,7 @@ interface Request {
   readonly input: Schema.Json;
 }
 type Look =
-  /** No script chose a provider here: the host's own service answers, as for a program with no script. */
+  /** No script chose a provider here: the host's own service answers. */
   | { readonly _tag: "own" }
   | {
       readonly _tag: "sent";

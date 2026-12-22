@@ -275,7 +275,7 @@ const check = Effect.fnUntraced(function* (
   const resolved = yield* host.ledger.transaction((tx) =>
     open.flatMap((use): (Resolved & { readonly role: string })[] => {
       const entry = launch.borrowed.find((b) => b.role === use.role);
-      // A role with no entry is only a step's operation, which its own calls refuse.
+      // A role with no entry is only a step's operation. Nobody chose it, so its calls go to the host's own service.
       if (!entry && "need" in use) return [];
       const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use) : use;
       return [{ ...resolve(tx, entry, asked, ownerOf(entry), declarations), role: use.role }];

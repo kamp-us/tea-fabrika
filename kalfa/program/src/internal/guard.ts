@@ -20,14 +20,21 @@ export const Refusable = Context.Reference<Refusable | undefined>("@kalfa/progra
 
 /**
  * Refuse the running work from inside a request it made. The request never answers, so nothing the program wrote around it can catch the
- * refusal or try again: the work is interrupted, and `refusable` says why.
+ * refusal or try again: the work is interrupted, and `refusable` says why. The fiber that asked is interrupted too: where the work cannot be
+ * interrupted, it may be waiting for that fiber.
  */
 export const deny: Effect.Effect<never> = Effect.flatMap(Refusable, (work) => {
   if (!work) return Effect.die(new HandoffDenied({}));
   work.refused = true;
-  work.stop();
-  return Effect.interruptible(Effect.never);
+  return halted(work.stop);
 });
+/** Stop the work, and the fiber that asks for it, which never goes on. */
+export const halted = (stop: () => void) =>
+  Effect.withFiber<never>((asked) => {
+    stop();
+    asked.interruptUnsafe();
+    return Effect.interruptible(Effect.never);
+  });
 /** Go no further in work that was refused already. */
 export const unlessRefused = Effect.flatMap(Refusable, (work) =>
   work?.refused ? deny : Effect.void,
