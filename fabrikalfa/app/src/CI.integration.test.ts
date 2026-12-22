@@ -1576,6 +1576,55 @@ it.effect.prop(
   whole,
 );
 
+const times = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }));
+
+for (const how of ["fails", "dies"] as const)
+  it.effect.prop(
+    "GG6 an observe answers only once it can read whether the saved check's process is gone (the read " +
+      how +
+      ")",
+    { commit: CommitId, times },
+    ({ commit, times }) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const request = holding("Requested");
+        const watch = looks("observe");
+        let failing = false;
+        let faults = 0;
+        const fault = Effect.suspend(() => {
+          faults++;
+          const cause = Redacted.make(new Error("planned"));
+          return how === "fails" ? Effect.fail(new StorageFailed({ cause })) : Effect.die(cause);
+        });
+        const faulty = (host: ProjectHost): ProjectHost => ({
+          ...host,
+          ledger: {
+            ...host.ledger,
+            streams: (prefix) => (failing ? Stream.fromEffect(fault) : host.ledger.streams(prefix)),
+          },
+        });
+        const app = yield* f.openProject(false, false, false, (host) =>
+          faulty(watch.wrap(request.wrap(host))),
+        );
+        const asker = yield* app.begin();
+        yield* ask(f, app, asker, "check", commit);
+        yield* request.held;
+        yield* endLife(f, app, asker, "released");
+        const watcher = yield* waits(f, app, watch, commit);
+        failing = true;
+        yield* request.fail;
+        yield* Effect.sleep(quick).pipe(
+          Effect.repeat({ until: () => faults >= times }),
+          Effect.timeoutOption("5 seconds"),
+        );
+        expect(faults, "it looks again").toBeGreaterThanOrEqual(times);
+        expect(yield* app.events(watcher.target), "no answer yet").toEqual([]);
+        failing = false;
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+    whole,
+  );
+
 /** A check that saves its choice, and then asks, while an observe waits. */
 const onItsWay = Effect.fnUntraced(function* (commit: CommitId) {
   const f = yield* scene(commit, quick);
