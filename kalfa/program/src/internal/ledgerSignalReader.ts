@@ -36,20 +36,22 @@ export interface Mail {
   readonly id: EntryId;
   readonly source: Pick<Entry, "stream" | "id">;
   readonly body: Down | Exit;
+  /** The saved operation this message answers: a monitor, a link or an exit. A stop from the host answers none. */
+  readonly operation?: EntryId;
 }
 
 const route = (self: SignalRecipient, queue: Queue.Queue<Mail>, notice: Notice) => {
-  const { source } = notice;
+  const { source, operation } = notice;
   if (notice._tag === "down") {
     const id = child(EntryName.make("down"), EntryId.make(notice.message.ref));
-    return Effect.asVoid(Queue.offer(queue, { id, source, body: notice.message }));
+    return Effect.asVoid(Queue.offer(queue, { id, source, body: notice.message, operation }));
   }
   return self.arrive(notice, notice.from, (body) => {
     const id =
       notice._tag === "link"
         ? scopedId("linked", JSON.stringify([source.stream, self.pid]), source.id)
         : child(EntryName.make("exit"), source.id);
-    return Effect.asVoid(Queue.offer(queue, { id, source, body }));
+    return Effect.asVoid(Queue.offer(queue, { id, source, body, operation }));
   });
 };
 
@@ -61,7 +63,7 @@ export const writeSignal = (
   mode: { recheck: Duration.Duration } | { inbox: ReadonlyMap<EntryId, Entry> },
 ) =>
   Effect.gen(function* () {
-    const { source, body } = mail;
+    const { source, body, operation } = mail;
     let id = mail.id;
     const type = body._tag === "down" ? "down:" + self.id : "exit:" + self.pid;
     const signal = {
@@ -84,7 +86,7 @@ export const writeSignal = (
       const append = ledger.append(inboxOf(self.name), id, {
         type,
         body,
-        metadata: { signal },
+        metadata: { signal, ...(operation ? { operation } : {}) },
       });
       const result = yield* Effect.result(append);
       if (Result.isSuccess(result)) return result.success.revision;

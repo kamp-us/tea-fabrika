@@ -18,7 +18,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { deliver as wrapped } from "../Step.ts";
+import { deliver as wrapped, type Metadata } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
 import {
   type Answered,
@@ -65,6 +65,8 @@ import { runSupervised, waitsOf } from "./supervise.ts";
 interface Caller {
   readonly name: string;
   readonly pid: Pid;
+  /** Whom the calling step acts for. */
+  readonly source?: Metadata;
 }
 
 /** What every call that changes the table takes: the id whose first answer a repeat gets, and who calls. */

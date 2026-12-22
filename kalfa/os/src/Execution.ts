@@ -3,6 +3,7 @@ import { STREAM } from "@kalfa/identity/ledger";
 import type { RoomDoor, TreeRefused } from "@kalfa/kernel";
 import {
   child,
+  type Entry,
   EntryId,
   EntryName,
   type Ledger,
@@ -40,7 +41,28 @@ type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
 type Job = Guard["owner"];
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 const handoffs = "os/handoffs";
+const isRunner = Schema.is(Schema.Struct({ writer: Schema.TaggedStruct("runner", {}) }));
+const isApp = Schema.is(Schema.TaggedStruct("app", {}));
+const isEntryId = Schema.is(EntryId);
+const isMetadata = Schema.is(Program.Metadata);
 const address = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
+
+/**
+ * Whom the end of another process, or a stop, is handled for: whoever asked for the saved operation behind it. Only the runner's own rows
+ * count, and a row that names nobody stands for nobody.
+ */
+const askerOf = (tx: Transaction, { type, metadata }: Entry): Program.Metadata | undefined => {
+  const { operation } = metadata;
+  if (!/^(?:down|exit):/u.test(type) || !isRunner(metadata) || !isEntryId(operation)) return;
+  const row = Option.getOrUndefined(tx.get(ProcessLedger.SIGNALS, operation));
+  if (!row || !isRunner(row.metadata)) return;
+  const { initiator, identity, signal } = row.metadata;
+  if (isMetadata(initiator)) return initiator;
+  // A person's own command writes a stop itself, under that person's stamp.
+  return row.type === "exit" && isApp(signal) && identity !== undefined
+    ? { identity, writer: { _tag: "runner" } }
+    : undefined;
+};
 
 // An unreadable entry must keep its place. Never advance the cursor on a failed proof.
 const checked = <A, E>(read: Effect.Effect<A, E>) =>
@@ -95,6 +117,8 @@ export function guardFor(
   function allowed(tx: Transaction, job: Job, metadata: Program.Metadata) {
     const { holder } = registration(tx, job);
     if (!holder?.room || holder.id !== job.id) return false;
+    // Nobody sends a signal. The operation behind it names whom its step acts for.
+    if ("signal" in metadata) return false;
     // The stamp alone proves no start line. A host that cannot read the start file leaves the work for one that can.
     if (byProject(metadata))
       return starts ? starts(tx, job) : { wake: wake(ledger, tx.head(pauses).revision) };
@@ -244,6 +268,14 @@ export function guardFor(
       const mail = yield* ledger
         .transaction((tx) => Option.getOrThrow(tx.get(stream, key)))
         .pipe(checked);
+      if ("signal" in mail.metadata) {
+        const asker = yield* ledger.transaction((tx) => askerOf(tx, mail)).pipe(checked);
+        if (!asker) return false;
+        const answer = yield* check(
+          (tx) => waiting(tx, job, scope, root) ?? allowed(tx, job, asker),
+        );
+        return answer === true ? { metadata: asker } : answer;
+      }
       if (mail.type !== "addressed")
         return yield* check((tx) => {
           if (tx.head(STREAM).revision === 0 && metadata.delegated !== true) return false;

@@ -289,6 +289,8 @@ name, the pid and the exit reason; or at once, with `noproc` and no pid, when th
 process. A program gets it by listing `Process.Down` among its inputs.
 When a registered supervisor records a defect, `owed` says whether it granted that pid a restart.
 An absent `owed` leaves the decision unknown.
+Under a host's guard, the step that handles it acts for the person its process was working for when it made the
+monitor. An **exit message** from a **link** follows the same rule.
 OTP's `'DOWN'` message, and the only meaning "down" has.
 _Avoid_: Exit notice, death message
 
