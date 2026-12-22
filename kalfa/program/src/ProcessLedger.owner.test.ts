@@ -1,10 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import type { RemoteLedger } from "@kalfa/ledger";
-import { Arbitrary, Effect, Exit, Option, Schema } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Option, Schema } from "effect";
 
 import { check } from "./InboxLedger.test-support.ts";
 import { Process, Program } from "./index.ts";
-import { memoryLedger } from "./JournalLedger.test-support.ts";
+import { entriesOf, memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProcessLedger } from "./ledger.ts";
 import { nameOf, pick, settle } from "./Process.test-support.ts";
 import { draw, on, place, ready, rows } from "./ProcessLedger.recover.test-support.ts";
@@ -21,6 +21,8 @@ interface Start {
   readonly over: boolean;
 }
 
+const refusal = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it opened";
 const history = (ledger: RemoteLedger["Service"], names: readonly (typeof Process.Name.Type)[]) =>
   Effect.forEach(names, (name) => rows(ledger, name));
 
@@ -127,24 +129,56 @@ it.effect.prop(
 for (const moved of ["parent", "child"] as const)
   it.effect.prop(
     "W2 a child and a parent of two places refuse to open, with the " + moved + " moved",
-    { ...draw, kind: pick(["own", "away"]) },
-    ({ drawn, kind }) =>
+    { ...draw, kind: pick(kinds), over: pick([true, false]) },
+    ({ drawn, kind, over }) =>
       Effect.gen(function* () {
-        const { ledger, open, starts } = yield* grown(drawn, [{ kind, over: false }]);
+        const { ledger, open, starts } = yield* grown(drawn, [{ kind, over }]);
         yield* on(ledger, open.own);
-        const changed = yield* memoryLedger();
-        for (const [i, { name }] of starts.entries())
-          for (const row of yield* rows(ledger, name)) {
-            const body = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
-              row.body,
-            );
-            const other = kind === "own" ? elsewhere : place;
-            yield* changed.append(row.stream, row.id, {
-              type: row.type,
-              body: (i === 0) === (moved === "parent") ? { ...body, place: other } : body,
-            });
-          }
-        expect(Exit.isFailure(yield* Effect.exit(on(changed, open.own)))).toBe(true);
+        // The child is always there. An ended parent keeps its rows, but no longer holds its name.
+        const child = starts.at(-1)!;
+        const parent = nameOf(child.name.slice(0, -"/child".length));
+        const copied = Effect.fnUntraced(function* (move: boolean) {
+          const copy = yield* memoryLedger();
+          for (const name of [parent, child.name])
+            for (const row of yield* rows(ledger, name)) {
+              const body = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+                row.body,
+              );
+              const other = kind === "away" ? place : elsewhere;
+              const moves = move && (name === parent) === (moved === "parent") && "place" in body;
+              yield* copy.append(row.stream, row.id, {
+                type: row.type,
+                body: moves ? { ...body, place: other } : body,
+              });
+            }
+          for (const { name, id } of starts)
+            for (const row of yield* entriesOf(ledger, "journal/" + name + "#" + id))
+              yield* copy.append(row.stream, row.id, { type: row.type, body: row.body });
+          return yield* Effect.exit(on(copy, open.own));
+        });
+        expect(Exit.isSuccess(yield* copied(false)), "the same rows, not moved").toBe(true);
+        expect(refusal(yield* copied(true))).toContain("invalid parent");
       }).pipe(Effect.scoped),
     depth,
   );
+
+it.effect.prop(
+  "W3 a start of this place under another root, or under this root with no room, refuses to open",
+  { ...draw, room: pick([true, false]) },
+  ({ drawn, room }) =>
+    Effect.gen(function* () {
+      const ledger = yield* memoryLedger();
+      const open = (id: typeof root) =>
+        ProcessLedger.recover({ place, root: id, programs: [plain] });
+      const spec = { name: nameOf(drawn), program: plain, ...(room ? { room: "room" } : {}) };
+      yield* on(
+        ledger,
+        Effect.flatMap(open(root), (p) => p.start(spec, { id: "start", root, caller })),
+      );
+      const other = Process.Id.make("0b1f6a52-8f0e-4c55-8a3e-52b7c1d0e9f4");
+      expect(refusal(yield* Effect.exit(on(ledger, open(room ? other : root))))).toContain(
+        "invalid root",
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
