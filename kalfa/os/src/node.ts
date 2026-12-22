@@ -23,6 +23,7 @@ import { projectPosts } from "./Posts.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
 import { projectService } from "./ProjectTLS.ts";
+import { Publications } from "./Publications.ts";
 import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
@@ -90,10 +91,16 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
-/** Private to the installer. Neither capability enters the runner or a program's context. */
+const publisher =
+  (runner: Ledger["Service"]) => (binding: Parameters<typeof Publications.bind>[0], ask: unknown) =>
+    Publications.bind(binding).publish(ask).pipe(Effect.provideService(Ledger, runner));
+
+/** Private to the installer. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
+  /** `Publications` on the runner's Ledger, which may save its rows. `ledger` above may not. */
+  readonly publish: ReturnType<typeof publisher>;
 }
 type Services<P extends Programs, R> = (
   host: ProjectHost,
@@ -173,7 +180,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
-      yield* provide({ ledger: Context.get(raw, Ledger), bind }).pipe(
+      yield* provide({ ledger: Context.get(raw, Ledger), bind, publish: publisher(runner) }).pipe(
         Effect.provideService(ScriptHost, scripts),
         Effect.provideService(Program.Follow, observer),
       ),

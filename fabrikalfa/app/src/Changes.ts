@@ -1,15 +1,8 @@
 import type { RepositoryPath } from "@kalfa/codehost";
 import * as changerequest from "@kalfa/fabrika/changerequest";
 import * as Ref from "@kalfa/git/Ref";
-import { EntryId, Ledger } from "@kalfa/ledger";
-import {
-  BranchHosts,
-  type BranchSettings,
-  ChangeHosts,
-  Pack,
-  PackRefused,
-  Publications,
-} from "@kalfa/os";
+import { EntryId } from "@kalfa/ledger";
+import { BranchHosts, type BranchSettings, ChangeHosts, Pack, PackRefused } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
 import { Tool } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -28,11 +21,6 @@ interface Options {
   readonly poll: Duration.Duration;
 }
 
-interface Host extends ProjectHost {
-  /** The Ledger that writes as the project's runner. The rows a publish saves are refused from any other writer. */
-  readonly runner: Ledger["Service"];
-}
-
 const refused = (why: changerequest.Why): changerequest.Answer => ({
   _tag: "refused",
   why,
@@ -49,10 +37,9 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
   if (!Pack.matches(loaded, changerequest)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
-  const services = Effect.fnUntraced(function* ({ ledger, bind, runner }: Host) {
+  const services = Effect.fnUntraced(function* (host: ProjectHost) {
     const scope = yield* Effect.scope;
-    const hosts = Context.make(Ledger, runner).pipe(
-      Context.add(BranchHosts, yield* BranchHosts),
+    const hosts = Context.make(BranchHosts, yield* BranchHosts).pipe(
       Context.add(ChangeHosts, yield* ChangeHosts),
     );
     const waiting = new Set<string>();
@@ -63,7 +50,7 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
       if (args.repository !== repository) return refused("denied");
       if (!Schema.is(Ref.BranchName)(args.branch)) return refused("host");
       const { holder } =
-        (yield* ProcessLedger.registrationsOn(ledger)).find(
+        (yield* ProcessLedger.registrationsOn(host.ledger)).find(
           (known) => known.holder?.id === recipient,
         ) ?? {};
       if (!holder?.room) return;
@@ -85,20 +72,18 @@ export const installChanges = Effect.fn("fabrikalfa.changes.install")(function* 
         message._tag === "propose"
           ? { _tag: "propose", target, ...message.data }
           : { _tag: "push", target, change, ...message.data };
-      return yield* Publications.bind(binding)
-        .publish(ask)
-        .pipe(
-          Effect.provideContext(hosts),
-          Effect.catchTag("BranchRefused", (error) =>
-            // No try can hold such a request, for example a base that is no commit id, and nothing was sent for it.
-            error.reason === "invalid" ? Effect.succeed(refused("host")) : Effect.fail(error),
-          ),
-        );
+      return yield* host.publish(binding, ask).pipe(
+        Effect.provideContext(hosts),
+        Effect.catchTag("BranchRefused", (error) =>
+          // No try can hold such a request, for example a base that is no commit id, and nothing was sent for it.
+          error.reason === "invalid" ? Effect.succeed(refused("host")) : Effect.fail(error),
+        ),
+      );
     });
     /** Whether the publish is over. False means try again later. */
     const run = Effect.fnUntraced(function* (input: Input) {
       const { id, message, token } = input;
-      const original = yield* bind(
+      const original = yield* host.bind(
         name,
         version,
         id,
