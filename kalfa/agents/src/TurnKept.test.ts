@@ -151,6 +151,30 @@ for (const behind of ["another job", "its own job", "an unknown turn", "a settin
   );
 }
 
+it.effect.prop(
+  "A18 a canceled turn is refused though an unknown turn holds its job",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      yield* w.life({ exited: () => false });
+      const first = yield* w.send();
+      yield* w.next;
+      const second = yield* w.send();
+      const call = () => w.calls.find((c) => c._tag === "prompt" && c.reference === second);
+      yield* reach("the second request", () => call() !== undefined);
+      yield* rest;
+      yield* w.hangUp;
+      yield* rest;
+      yield* w.send({ _tag: "cancel", turn: (Object(call()) as { turn: TurnId }).turn });
+      yield* quiet;
+      expect(w.told(second)).toEqual(["refused"]);
+      expect(w.told(first)).toEqual([]);
+      expect(w.paid.asks.map((a) => a.reference)).toEqual([first]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 for (const news of [false, true]) {
   it.effect.prop(
     "A18 a turn that never started is refused once access is gone: a wait, " +
@@ -459,6 +483,8 @@ it.effect.prop(
       yield* w.answer(wire, answers[draw.how]);
       yield* w.answer(yield* w.next);
       yield* w.hears(second);
+      // The step can hear a moment after the next turn, never before the project.
+      yield* w.hears(first);
       expect(w.told(first)).toEqual([draw.how]);
       expect(seen.map((s) => s.by).sort()).toEqual(["ask", "step"]);
       for (const s of seen)
@@ -552,6 +578,89 @@ for (const [stream, type] of Object.entries(kinds)) {
   );
 }
 
+for (const name of ["agents/dispatch", "agents/closings", "agents/stops"] as const) {
+  it.effect.prop(
+    "A22 the project still hears of a turn when a row of its own cannot be read: " + name,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        w.grants.start = name !== "agents/closings";
+        const book = Ledger.of({
+          ...w.local,
+          transaction: (step) =>
+            w.local.transaction((tx) =>
+              step({
+                ...tx,
+                read: (stream, after, options) => {
+                  const page = tx.read(stream, after, options);
+                  if (stream !== name) return page;
+                  return { ...page, entries: page.entries.map((r) => ({ ...r, body: { x: 1 } })) };
+                },
+              }),
+            ),
+        });
+        const stops = name === "agents/stops";
+        const one = yield* w.life({
+          book,
+          ...(stops ? { at: "answer on its way", only: true } : {}),
+        });
+        const reference = yield* w.send();
+        if (stops) {
+          yield* one.reached;
+          yield* one.host.provider.retire(w.origin.start, "stop");
+          yield* one.letGo;
+        }
+        const ran = name === "agents/dispatch";
+        if (ran) yield* w.answer(yield* w.next);
+        yield* w.shows(reference);
+        yield* quiet;
+        expect(w.paid.shown(reference).ends).toEqual([ran ? "end_turn" : "refused"]);
+        if (!stops) expect(w.told(reference)).toEqual([ran ? "end_turn" : "refused"]);
+        expect(w.errors).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+it.effect.prop(
+  "A22 a claimed turn whose own attempt cannot be read is told to nobody",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      let broken = false;
+      const book = Ledger.of({
+        ...w.local,
+        transaction: (step) =>
+          w.local.transaction((tx) =>
+            step({
+              ...tx,
+              read: (name, after, options) => {
+                const page = tx.read(name, after, options);
+                if (!broken || name !== "agents/attempts") return page;
+                return { ...page, entries: page.entries.map((r) => ({ ...r, body: { x: 1 } })) };
+              },
+            }),
+          ),
+      });
+      yield* w.life({ book });
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      broken = true;
+      yield* w.answer(wire);
+      yield* quiet;
+      expect(w.paid.reports).toEqual([]);
+      expect(w.told(reference)).toEqual([]);
+      expect(w.errors).toHaveLength(1);
+      broken = false;
+      yield* w.hears(reference);
+      expect(w.told(reference)).toEqual(["end_turn"]);
+      expect(w.paid.shown(reference).ends).toEqual(["end_turn"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
 it.effect.prop(
   "A22 a life row nobody can read stops the worker, says so once and spins nothing",
   inputs,
@@ -581,6 +690,7 @@ it.effect.prop(
       expect(steps - before).toBeLessThan(3);
       yield* quiet;
       expect(w.errors).toHaveLength(1);
+      expect(inspect(w.errors, { depth: 20 }) + w.errors.map(Cause.pretty)).not.toContain(marker);
       expect(w.prompts()).toHaveLength(0);
     }).pipe(Effect.provide(services)),
   runs,
