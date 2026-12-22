@@ -6,7 +6,7 @@ import { Array as Arr, Cause, DateTime, Effect, Exit, Fiber, Option, Ref, Stream
 import { asBuildId, buildText, commitsFrom, eventually, toJob } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import * as BuildHostTest from "./BuildHostTest.ts";
-import { HostError } from "./Errors.ts";
+import { HostError, type NoBranch } from "./Errors.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 
 // H4, the suite. Plant: leave the suite call out of this file, so no H law runs and the tally below fails.
@@ -94,7 +94,7 @@ it.effect(
         const failed: Array<{
           readonly call: MemoryBuildHost.Call;
           readonly error: HostError;
-          readonly exit: Exit.Exit<unknown, HostError>;
+          readonly exit: Exit.Exit<unknown, HostError | NoBranch>;
         }> = [];
 
         for (const call of CALLS) {
@@ -126,7 +126,10 @@ it.effect(
           }
 
           const asks: Readonly<
-            Record<Exclude<MemoryBuildHost.Call, "changes">, Effect.Effect<unknown, HostError>>
+            Record<
+              Exclude<MemoryBuildHost.Call, "changes">,
+              Effect.Effect<unknown, HostError | NoBranch>
+            >
           > = {
             holds: host.holds(commit),
             start: host.start(second, commit, jobs),
@@ -141,7 +144,7 @@ it.effect(
 
         const earlyExit = yield* Fiber.await(early.fiber);
 
-        const again: Array<Exit.Exit<unknown, HostError>> = [];
+        const again: Array<Exit.Exit<unknown, HostError | NoBranch>> = [];
 
         for (const call of CALLS) {
           yield* controls.fail(call, Option.none());

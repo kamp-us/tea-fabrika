@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
 import { beforeAll, expect, it } from "@effect/vitest";
-import { Build, BuildHost, Errors, Settings } from "@kalfa/ci";
+import { Build, BuildHost, Errors, Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { Local as Trial } from "@kalfa/ci/test";
 import { CommitId } from "@kalfa/git/CommitId";
@@ -56,6 +56,9 @@ const { installCI }: typeof import("./CI.ts") = load("./CI.ts");
 const ci: typeof import("@kalfa/fabrika/ci") = load("@kalfa/fabrika/ci");
 const { buildProgram }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
+/** What a build is read with: its id, and the commit and jobs its asker saved. */
+const startOf = (build: Build.BuildId, commit: string) =>
+  new Slots.Start({ build, commit: CommitId.make(commit), jobs });
 let pack: Effect.Success<ReturnType<typeof buildPacks>>;
 beforeAll(async () => {
   pack = await Effect.runPromise(
@@ -120,9 +123,9 @@ it.live(
         poll: Duration.millis(25),
       }).pipe(Layer.provide(Layer.mock(Repository, {})));
       const build = Build.BuildId.make(read("held"));
-      const first = Local.Builds.use(({ read }) => Effect.map(read(build), Option.getOrThrow)).pipe(
-        Effect.provide(client),
-      );
+      const first = Local.Builds.use(({ read }) =>
+        Effect.map(read(startOf(build, c1)), Option.getOrThrow),
+      ).pipe(Effect.provide(client));
       while (BuildHost.HostBuild.guards.HostRunning((yield* first).state)) {
         expect(yield* host.isRunning).toBe(true);
         yield* Effect.sleep("25 millis");
@@ -386,7 +389,7 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
                 expect((yield* a.send("check", commit, "first"))._tag).toBe("accepted");
                 yield* f.nextStart;
                 const build = f.starts[0]!;
-                expect(Option.isSome(yield* app.builds.read(build))).toBe(true);
+                expect(Option.isSome(yield* app.builds.read(startOf(build, commit)))).toBe(true);
                 if (damage === "verified" || damage === "exit") {
                   yield* Effect.scoped(
                     machine.serve(db, jobs).pipe(Effect.andThen(Deferred.await(reached))),
@@ -493,7 +496,9 @@ for (const mode of ["before", "stop", "prefix", "pass", "fail", "signal"])
             expect((yield* a.send("check", commit, "first"))._tag).toBe("accepted");
             yield* f.nextStart;
             yield* tick;
-            const saved = app.builds.read(f.starts[0]!).pipe(Effect.map(Option.getOrThrow));
+            const saved = app.builds
+              .read(startOf(f.starts[0]!, commit))
+              .pipe(Effect.map(Option.getOrThrow));
             const cancel = app.local.cancel((yield* saved).state);
             expect((yield* a.send("observe", commit, "watch"))._tag).toBe("accepted");
             yield* app.inputsAt(2);
@@ -893,7 +898,7 @@ for (const mode of ["before", "during", "final"])
         });
         expect((yield* a.send("check", commit, "check"))._tag).toBe("accepted");
         yield* f.nextStart;
-        const { state } = Option.getOrThrow(yield* app.builds.read(f.starts[0]!));
+        const { state } = Option.getOrThrow(yield* app.builds.read(startOf(f.starts[0]!, commit)));
         const cancel = Effect.forEach([first, second], (name) =>
           Layer.build(f.as(name === "none" ? undefined : name)).pipe(
             Effect.flatMap((context) => Context.get(context, BuildHost.BuildHost).cancel(state)),
@@ -1839,10 +1844,13 @@ const offTheRecord = Effect.fnUntraced(function* (
       Effect.andThen(
         standing === "running"
           ? Deferred.await(reached)
-          : Effect.repeat(Effect.map(app.builds.read(unrecorded), Option.getOrThrow), {
-              until: ({ state }) => BuildHost.HostBuild.guards.HostEnded(state),
-              schedule: Schedule.spaced(quick),
-            }),
+          : Effect.repeat(
+              Effect.map(app.builds.read(startOf(unrecorded, commit)), Option.getOrThrow),
+              {
+                until: ({ state }) => BuildHost.HostBuild.guards.HostEnded(state),
+                schedule: Schedule.spaced(quick),
+              },
+            ),
       ),
     ),
   );
@@ -2161,7 +2169,7 @@ for (const standing of ["running", "passed", "failed", "canceled"] as const)
             commit,
             Effect.fnUntraced(function* (app, _, build) {
               yield* app.local.start(build, commit, jobs);
-              const held = Effect.map(app.builds.read(build), Option.getOrThrow);
+              const held = Effect.map(app.builds.read(startOf(build, commit)), Option.getOrThrow);
               if (standing === "canceled") yield* app.local.cancel((yield* held).state);
               yield* machine.serve(f.db, jobs).pipe(Scope.provide(outer));
               yield* standing === "running"
