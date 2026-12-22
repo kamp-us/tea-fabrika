@@ -580,3 +580,13 @@ export const world = Effect.fnUntraced(function* (
     registry: () => registry,
   };
 });
+
+/** Whether a runner's journal saved its end with this class. */
+export const endedAs = (
+  f: Pick<Effect.Success<ReturnType<typeof world>>, "ledger">,
+  to: { readonly name: string; readonly id: string },
+  reason: string,
+) =>
+  Effect.map(read(f.ledger, "journal/" + to.name + "#" + to.id), (rows) =>
+    JSON.stringify(rows).includes('"class":"' + reason + '"'),
+  );

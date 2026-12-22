@@ -794,13 +794,13 @@ it.effect.prop(
         },
       });
       expect(calls.filter((c) => typeof c === "string" && c.startsWith("flow/"))).toEqual([]);
-      // A script's own `use @provider` means one program, and another one under that role is named as such.
+      // With no `with`, a script's own `use @provider` means the project's program, and another one of that name is refused.
       const own = yield* lab(id, 0, "script", order);
       const [, other] = yield* (yield* own.open).deploy(
         file(
           "other",
           "from /packs/fabrika use sync_tickets\nfrom . use config\n" +
-            "summon config as spare\nsummon sync_tickets with { provider: @spare } as mine",
+            "summon config as provider\nsummon sync_tickets as mine",
         ),
       );
       expect(other).toMatchObject({ name: name("mine"), status: "refused" });
@@ -843,5 +843,41 @@ it.effect.prop(
       }
       expect(found[0]?.type, "the step's start").toBe("starting");
     }),
+  depth,
+);
+
+// O42. Plants: compare the program of an explicit `with` with the project's; leave the choice out of the launch, and the run refuses it;
+// leave a role the project does not name out of what a line must bind.
+it.effect.prop(
+  "O42 property: a start file's with chooses the program for a script's own use @provider, whatever the project names for it or when it names none, and the script runs with it",
+  draws,
+  ({ id, order }) =>
+    Effect.forEach(
+      ["script", "unmapped"],
+      (mode) =>
+        Effect.gen(function* () {
+          const { open, raw, calls } = yield* lab(id, 0, mode, order);
+          const p = yield* open;
+          const board =
+            "from . use config\nfrom /packs/fabrika use sync_tickets\nsummon config as board\n";
+          const alone = yield* p.deploy(file("alone", board + "summon sync_tickets as mine"));
+          expect(alone.at(-1), mode).toMatchObject({ name: name("mine"), status: "refused" });
+          const [, mine] = yield* p.deploy(
+            file("with", board + "summon sync_tickets with { provider: @board } as mine"),
+          );
+          expect(mine, mode).toMatchObject({ name: name("mine"), status: "started" });
+          const client = Sender.cases.command.make({
+            actsFor: HumanId.make("member"),
+            key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+          });
+          yield* (yield* stamped(raw, [client])).runner.append("inbox/mine", key("wake"), {
+            type: "message",
+            body: { _tag: "@wake" },
+          });
+          const started = yield* Effect.exit(waitFor(() => calls.includes("tick")));
+          expect(started._tag, mode + ": its step started").toBe("Success");
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
   depth,
 );

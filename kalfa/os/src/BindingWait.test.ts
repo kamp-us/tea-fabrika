@@ -4,7 +4,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { inputs, room, slots, world } from "./Bindings.test-support.ts";
+import { endedAs, inputs, room, slots, world } from "./Bindings.test-support.ts";
 import { Script } from "./index.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
@@ -16,11 +16,6 @@ const deadline = Duration.toMillis(wait);
 const bit = Arbitrary.schema(Schema.Boolean);
 const times = { arbitrary: { runs: runsFor({ fast: 3, full: 6 }) }, timeout: 240_000 };
 
-/** Whether a runner's journal saved its end with this class. */
-const endedAs = (f: World, to: { readonly name: string; readonly id: string }, reason: string) =>
-  Effect.map(read(f.ledger, "journal/" + to.name + "#" + to.id), (rows) =>
-    JSON.stringify(rows).includes('"class":"' + reason + '"'),
-  );
 /** Whether this metadata was stamped for the project's owner, the second sender. */
 const byOwner = (metadata: Program.Metadata, f: Pick<World, "owner">) =>
   JSON.stringify(metadata).includes(JSON.stringify(f.owner));

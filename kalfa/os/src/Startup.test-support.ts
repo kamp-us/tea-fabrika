@@ -121,7 +121,7 @@ export const lab = Effect.fnUntraced(function* (
     startup: { actions: [] },
     inputs: { update: Schema.Struct({ value: Schema.Int }).annotate({ actions: [] }) },
   });
-  const scripts = mode === "script" || mode === "imports" || mode === "relay";
+  const scripts = ["script", "imports", "relay", "unmapped"].includes(mode);
   const programs =
     mode === "relay"
       ? [
@@ -194,17 +194,22 @@ export const lab = Effect.fnUntraced(function* (
         pack,
         "/packs/fabrika",
         name,
-        new Map([
-          [
-            "provider",
-            {
-              registration: provider.name,
-              version: provider.version,
-              room: selected.room,
-              declaration: provider.declaration,
-            },
-          ],
-        ]),
+        // In `unmapped` the project names no program for the role.
+        new Map(
+          mode === "unmapped"
+            ? []
+            : [
+                [
+                  "provider",
+                  {
+                    registration: provider.name,
+                    version: provider.version,
+                    room: selected.room,
+                    declaration: provider.declaration,
+                  },
+                ],
+              ],
+        ),
       ).pipe(Effect.provideService(Tree, tree));
     const plan = yield* prepare(mode === "relay" ? "relay" : "sync_tickets");
     const outer = mode === "script" ? yield* prepare("outer") : undefined;

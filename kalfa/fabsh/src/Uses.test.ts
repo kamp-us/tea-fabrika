@@ -754,3 +754,80 @@ it.prop(
   },
   checks,
 );
+
+const Supply = Arbitrary.schema(Schema.Literals(["step", "project", "outside", "nobody"]));
+
+// W14. Plant: refuse a `use @role` the project does not name, before the caller's `with` is read.
+it.prop(
+  "W14 a use @changes the project does not name stays open: a step, the project's @github or a caller further out supplies it, and with nobody it is still open under its own name",
+  { supply: Supply, draw: Broken },
+  ({ supply, draw }) => {
+    const none: ScriptFile["actors"] = new Map();
+    const callee = nested(
+      file(
+        "watch_request",
+        "use @changes\nfrom . use push\npush as p",
+        new Map([["push", leaf("push")]]),
+        none,
+      ),
+    );
+    const source = {
+      step: "from . use local_listener, watch_request\nlocal_listener as sandbox\nwatch_request with { changes: @sandbox } as trial",
+      project:
+        "from . use watch_request\nuse @github\nwatch_request with { changes: @github } as trial",
+      outside:
+        "from . use watch_request\nuse @github\nwatch_request with { changes: @github } as trial",
+      nobody: "from . use watch_request\nwatch_request as trial",
+    }[supply];
+    const script = file(
+      "caller",
+      source,
+      new Map([
+        ["local_listener", sandbox],
+        ["watch_request", callee],
+      ]),
+      supply === "project" ? new Map([["github", leaf("other")]]) : none,
+    );
+    const programs = (uses: ReadonlyArray<Use>) =>
+      uses.flatMap((u) => (u.requirement._tag === "actor" ? [u.requirement.program] : []));
+    const uses = chosenOf(script, "trial");
+    expect(uses).toHaveLength(2);
+    const role = supply === "nobody" || supply === "step" ? "changes" : "github";
+    for (const use of uses) {
+      expect(use.role).toBe(role);
+      expect(use.choice).toEqual(
+        supply === "step" ? { _tag: "step", at: [], step: "sandbox" } : { _tag: "outstanding" },
+      );
+    }
+    expect(programs(uses)).toEqual([
+      supply === "step"
+        ? sandbox.registration
+        : supply === "project"
+          ? folder + "/other"
+          : undefined,
+    ]);
+    if (supply !== "outside" && supply !== "nobody") return;
+    // One more caller out: its step decides both, and still has to serve the operation.
+    const outer = (provider: Selection) =>
+      inspectScript(
+        file(
+          "top",
+          `from . use provider, caller\nprovider as near\ncaller with { ${role}: @near } as job`,
+          new Map([
+            ["provider", provider],
+            ["caller", nested(script)],
+          ]),
+          none,
+        ),
+      );
+    const serving = select("provider", Program.make("provider", leaves.other));
+    const chosen = success(outer(serving)).uses.filter((u) => u.path[0]?.step === "job");
+    expect(chosen.map((u) => u.choice)).toEqual(
+      chosen.map(() => ({ _tag: "step", at: [], step: "near" })),
+    );
+    expect(new Set(programs(chosen.map(rowOf)))).toEqual(new Set([serving.registration]));
+    const broken = select("provider", Program.make("provider", offBy(draw.off)));
+    expect(refusal(outer(broken)).expected).toBe(draw.off);
+  },
+  checks,
+);

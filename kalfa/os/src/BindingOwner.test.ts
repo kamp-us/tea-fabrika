@@ -4,7 +4,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Duration, Effect, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { blank, served, world } from "./Bindings.test-support.ts";
+import { blank, endedAs, served, world } from "./Bindings.test-support.ts";
 import { Script } from "./index.ts";
 import { draws } from "./Tree.test-support.ts";
 
@@ -218,5 +218,69 @@ inputs one trial.go`,
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+  runs,
+);
+
+// O40. Plants: refuse to prepare a script whose `use @role` the project does not name; ask a run for a program nobody named.
+it.effect.prop(
+  "O40 property: in a real run where the project names no @changes, one call reaches the step its caller chose and the other the caller's own @github, named by the project or only by the launch",
+  draws,
+  (draw) =>
+    Effect.forEach(
+      [{ github: "project" }, {}] as const,
+      (actors) =>
+        Effect.gen(function* () {
+          const f = yield* world(draw, {
+            scripts: {
+              root: "caller",
+              files: {
+                ...callees.script,
+                caller: `from . use listener, watch_request
+use @github
+listener as sandbox
+watch_request with { changes: @sandbox } as trial
+watch_request with { changes: @github } as normal
+inputs one trial.go
+       two normal.go`,
+              },
+              actors,
+            },
+          });
+          const svc = yield* f.start("svc");
+          const job = yield* f.launch([{ _tag: "process", role: "github", to: svc }]);
+          yield* job.submit({ _tag: "one", data: { n: 0 } });
+          yield* job.submit({ _tag: "two", data: { n: 1 } });
+          const calls = yield* Effect.raceFirst(
+            f.called(2),
+            Effect.map(f.released(job.to.name), () => "ended"),
+          );
+          expect(calls).toHaveLength(2);
+          expect(Object.fromEntries(f.calls.map((c) => [c.n, c.to]))).toEqual({
+            0: job.step(0),
+            1: "svc",
+          });
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
+  runs,
+);
+
+// O41. Plant: start the steps of a job whose own `use @role` has no process.
+it.effect.prop(
+  "O41 property: a job whose use @changes neither the project nor its launch supplies ends with BindingRefused before any step starts",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, {
+        scripts: { root: "watch_request", files: callees.script },
+      });
+      const job = yield* f.launch([]);
+      const answer = yield* Effect.raceFirst(
+        Effect.as(f.released(job.to.name), "ended"),
+        Effect.as(f.child(job.step(0)), "started a step"),
+      );
+      expect(answer).toBe("ended");
+      expect(yield* endedAs(f, job.to, "BindingRefused")).toBe(true);
+    }).pipe(Effect.scoped),
   runs,
 );
