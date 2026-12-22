@@ -1,4 +1,4 @@
-// RD1 to RD4 of ticket 3521: one pass over the App's own deliveries, against a scripted GitHub that keeps a list of attempts and pages it by
+// RD1 to RD4 of ticket 3521, and RD5 to RD8 of ticket 4166: one pass over the App's own deliveries, against a scripted GitHub that keeps a list of attempts and pages it by
 // cursor, newest first, as GitHub's docs say. It proves the choice made here, not GitHub: its real order, how long a new attempt takes to be
 // listed, the code it lists for a refused connection and its limits stay unproven. No request leaves the process, and every key is made up.
 import { generateKeyPairSync } from "node:crypto";
@@ -20,6 +20,7 @@ import {
   Logger,
   Redacted,
   Schema,
+  Semaphore,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -83,6 +84,8 @@ const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => 
   const asked: Array<{ readonly id: string; readonly at: number }> = [];
   /** Every id GitHub was sent a request for, answered or not. */
   const tried: Array<string> = [];
+  /** When each of those requests began, and when it ended, whether answered, timed out or canceled. */
+  const sent: Array<{ readonly at: number; ended?: number }> = [];
   /** What happens to the request, by its route and how many of that route came before it. */
   const faults = {
     list: (_n: number): Fault => "none",
@@ -176,13 +179,22 @@ const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => 
               request.route === LIST
                 ? faults.list(lists.length)
                 : faults.ask(String(request.params["delivery_id"]), asks++);
-            if (fault === "hangs") return yield* Effect.never;
-            return yield* fake.send(request);
+            const answer = fault === "hangs" ? Effect.never : fake.send(request);
+            if (request.route !== ATTEMPT) return yield* answer;
+            const one: (typeof sent)[number] = { at: now };
+            sent.push(one);
+            return yield* answer.pipe(
+              Effect.ensuring(
+                Effect.map(Clock.currentTimeMillis, (at) => {
+                  one.ended = at;
+                }),
+              ),
+            );
           }),
       });
     }),
   ).pipe(Layer.provide(GitHubTest.layer(answers, { longestWait: "0 seconds" })));
-  return { rows, lists, asked, tried, faults, layer, next };
+  return { rows, lists, asked, tried, sent, faults, layer, next };
 };
 
 /** Runs an effect to its end while the test's clock goes on second by second. */
@@ -494,6 +506,167 @@ it.effect.prop(
       }).pipe(Effect.provide(Layer.merge(host.layer, Logger.layer([logger]))));
     }),
   check(100),
+);
+
+const PAUSE = Duration.toMillis(options.pause);
+/** Waits in milliseconds, on both sides of the pause. */
+const GAPS = [0, 1, 400, 999, 1000, 1001, 5000] as const;
+
+// RD5. Plants: forget the last request when a pass begins, and the next pass asks at once; sleep the whole pause each time, and a pass that
+// comes later still waits; note only an accepted request, and a retry comes at once.
+it.effect.prop(
+  "RD5 property: over a run of passes, each request goes out at the later of its pass's beginning and a pause after the last request ended, whether that one was accepted, refused, failed or timed out, in this pass or an earlier one; the first request ever does not wait",
+  {
+    rounds: Arbitrary.array(
+      Arbitrary.all({
+        fresh: between(0, 2),
+        fault: pick(["none", "none", "refused", "outage", "limited", "login", "hangs"] as const),
+        gap: pick(GAPS),
+      }),
+      { minLength: 2, maxLength: 5 },
+    ),
+  },
+  ({ rounds }) =>
+    Effect.gen(function* () {
+      const host = scripted([failedAt(1000, NOW - SECOND)], 100);
+      /** When each pass began, and how many requests came before it. */
+      const passes: Array<{ readonly began: number; readonly before: number }> = [];
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing();
+        const script = Effect.gen(function* () {
+          for (const [n, { fresh, fault, gap }] of rounds.entries()) {
+            const began = yield* Clock.currentTimeMillis;
+            for (let k = 0; k < fresh; k += 1) host.rows.push(failedAt(2000 + n * 10 + k, began));
+            passes.push({ began, before: host.sent.length });
+            let first: string | undefined;
+            host.faults.ask = (id) => (id === (first ??= id) ? fault : "none");
+            yield* Effect.exit(pass);
+            yield* Effect.sleep(Duration.millis(gap));
+          }
+        });
+        expect(yield* running(script)).toEqual(Exit.void);
+        expect(host.sent.length, "it asked").toBeGreaterThan(0);
+        for (const [n, { at }] of host.sent.entries()) {
+          const { began } = passes.findLast(({ before }) => before <= n)!;
+          const due = n === 0 ? began : Math.max(began, host.sent[n - 1]!.ended! + PAUSE);
+          expect(at - NOW, `when request ${n} went out`).toBe(due - NOW);
+        }
+      }).pipe(Effect.provide(host.layer));
+    }),
+  check(200),
+);
+
+// RD6. Plant: let passes run beside each other, and two of them ask at the same moment, for the same delivery.
+it.effect.prop(
+  "RD6 property: passes that begin at the same moment, or are queued one behind the other as the listener queues them, send every request exactly a pause after the last one ended, and ask once for each delivery, one that failed meanwhile among them",
+  {
+    passes: between(2, 4),
+    failures: between(2, 5),
+    queued: flip,
+    during: between(0, 3),
+  },
+  ({ passes, failures, queued, during }) =>
+    Effect.gen(function* () {
+      const host = scripted(
+        Array.from({ length: failures }, (_, n) => failedAt(1000 + n, NOW - (n + 1) * SECOND)),
+        100,
+      );
+      let late: Attempt | undefined;
+      host.faults.ask = (_id, n) => {
+        if (n === during % failures && late === undefined)
+          host.rows.push((late = failedAt(3000, NOW)));
+        return "none";
+      };
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing();
+        const turn = Semaphore.makeUnsafe(1);
+        const one = queued ? turn.withPermits(1)(pass) : pass;
+        const exit = yield* running(
+          Effect.all(
+            Array.from({ length: passes }, () => one),
+            { concurrency: "unbounded" },
+          ),
+        );
+        expect(Exit.isSuccess(exit), "every pass ends well").toBe(true);
+        for (const [n, { at }] of host.sent.entries())
+          if (n > 0)
+            expect(at - host.sent[n - 1]!.ended!, "a pause between two").toBeGreaterThanOrEqual(
+              PAUSE,
+            );
+        expect(
+          host.sent.map(({ at }) => at - NOW),
+          "and no more than one",
+        ).toEqual(Array.from({ length: failures + 1 }, (_, n) => n * PAUSE));
+        expect(new Set(host.tried).size, "each once").toBe(failures + 1);
+      }).pipe(Effect.provide(host.layer));
+    }),
+  check(60),
+);
+
+// RD7. Plants: note a request only once it is answered, and the pass after a canceled request asks at once; keep the turn after a cancel, and
+// the next pass never runs.
+it.effect.prop(
+  "RD7 property: a pass canceled in its pause, during its request or while it waits its turn neither loses the pause nor holds it up: the next pass, one that already waits or one that begins later, sends its first request a pause after the last one ended, or at once when that has passed",
+  {
+    where: pick(["pause", "request", "turn"] as const),
+    after: between(1, 999),
+    waits: flip,
+    gap: pick(GAPS),
+  },
+  ({ where, after, waits, gap }) =>
+    Effect.gen(function* () {
+      const host = scripted([failedAt(1000, NOW - 2 * SECOND), failedAt(1001, NOW - SECOND)], 100);
+      if (where === "request") host.faults.ask = (_id, n) => (n === 0 ? "hangs" : "none");
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing();
+        const begin = Effect.forkChild(pass, { startImmediately: true });
+        const script = Effect.gen(function* () {
+          const first = yield* begin;
+          const second = where === "turn" ? yield* begin : first;
+          const waiting = waits ? yield* begin : undefined;
+          yield* Effect.sleep(Duration.millis(after));
+          expect(host.sent, "one request before the cancel").toHaveLength(1);
+          yield* Fiber.interrupt(second);
+          expect(host.sent[0]!.ended, "that ended by its answer or by the cancel").toBe(
+            NOW + (where === "request" ? after : 0),
+          );
+          if (waiting === undefined) yield* Effect.sleep(Duration.millis(gap));
+          const began = yield* Clock.currentTimeMillis;
+          yield* Fiber.join(waiting ?? (yield* begin));
+          yield* Fiber.await(first);
+          return began;
+        });
+        const exit = yield* running(script);
+        if (Exit.isFailure(exit)) return yield* exit;
+        const ended = host.sent[0]!.ended!;
+        // (a canceled turn leaves the first pass at work, which asks as soon as the pause is over)
+        const next = where === "turn" ? ended + PAUSE : Math.max(exit.value, ended + PAUSE);
+        expect(host.sent[1]!.at - NOW, "the next request").toBe(next - NOW);
+        expect(host.asked.map(({ id }) => id).toSorted(), "each delivery, once").toEqual([
+          "1000",
+          "1001",
+        ]);
+      }).pipe(Effect.provide(host.layer));
+    }),
+  check(100),
+);
+
+// RD8. Plant: count the pause on the wall clock, and the retry waits an hour more.
+it.effect(
+  "RD8 scenario: when the machine's clock is set back an hour after a request that failed, the retry still waits one pause",
+  () =>
+    Effect.gen(function* () {
+      const host = scripted([failedAt(1000, NOW - DAY)], 100);
+      host.faults.ask = () => "outage";
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing();
+        expect(Exit.isFailure(yield* Effect.exit(pass)), "the first pass fails").toBe(true);
+        host.faults.ask = () => "none";
+        yield* TestClock.setTime(NOW - HOUR);
+        expect(yield* running(pass)).toEqual(Exit.succeed({ requested: 1 }));
+        expect(host.sent[1]!.at - (NOW - HOUR), "after one pause").toBe(PAUSE);
+      }).pipe(Effect.provide(host.layer));
+    }),
 );
 
 const keys = generateKeyPairSync("rsa", {
