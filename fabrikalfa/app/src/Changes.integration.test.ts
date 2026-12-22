@@ -1275,14 +1275,22 @@ for (const [at, how] of [
 
 // A step run again at boot can hand its use over before the new life is saved as started.
 it.effect.prop(
-  "A5 a process that is still starting has not ended, so its publish goes once",
+  "A5 a process that is still starting has not ended, so its publish waits and goes once when its start is saved",
   { first: chain, job: Arbitrary.schema(word) },
   ({ first, job }) =>
     Effect.gen(function* () {
       const f = yield* scene;
       const app = yield* f.open("caller");
       app.starting();
-      yield* (yield* proposeOne(f, app, job, first)).pushed;
+      const { target, pushed } = yield* proposeOne(f, app, job, first);
+      yield* looked(app);
+      expect(f.writes()).toBe(0);
+      expect(yield* app.events(target, 0)).toEqual([]);
+      app.starting(false);
+      yield* pushed;
+      yield* Effect.sleep(Duration.times(poll, 8));
+      expect(yield* app.events(target, 1)).toHaveLength(1);
+      expect(f.writes()).toBe(first.length + 1);
     }).pipe(
       Effect.scoped,
       Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),

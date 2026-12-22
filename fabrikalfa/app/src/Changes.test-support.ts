@@ -481,9 +481,9 @@ export const prepare = Effect.fnUntraced(function* (
       revoke,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
-      /** The installer reads its processes as they were before their life was saved as started. */
-      starting: () => {
-        early = true;
+      /** The installer reads its processes as they were before their life was saved as started, until it is told that they are. */
+      starting: (still = true) => {
+        early = still;
       },
       /** The installer's Ledger answers no call of this kind until told otherwise. */
       upset: (how: Broken | undefined) => {
