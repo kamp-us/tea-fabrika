@@ -63,11 +63,13 @@ const occurrence = (
   event: { _tag: "ended", reason },
 });
 
+// `settled` is the release of a job that was taken over. That is no ending, since the job can go on in
+// its new place, but the inputs sent to it here get no later result.
 // `parked` is the `ended` of a held job, while no later life or stop has followed it.
 function permanent(
   entries: readonly Entry[],
   id: Id,
-): { readonly exit?: Occurrence; readonly parked?: Position } {
+): { readonly exit?: Occurrence; readonly parked?: Position; readonly settled?: Position } {
   let active = false;
   let kept = false;
   let parked: Position | undefined;
@@ -84,6 +86,7 @@ function permanent(
     // the job is over there at the latest. After a takeover it can come while the next job of this
     // name already runs, so it ends only the job it names.
     const ends = fact._tag === "released" || (fact._tag === "closing" && parked);
+    if (ends && fact.id === id && last && !life) return { settled: row.position };
     if (ends && fact.id === id && last)
       return { exit: occurrence(row, id, last, down?.reason ?? { _tag: "shutdown" }) };
     if (fact._tag === "released" && fact.id === id) active = false;
@@ -238,7 +241,7 @@ function capture(copy: Copy, name: Name, id: Id) {
     ),
   );
   if (!ready) return;
-  const { exit, parked } = permanent(entries, id);
+  const { exit, parked, settled } = permanent(entries, id);
   const key = "journal/" + start.journal;
   const all = copy(key);
   if (all[0]?.type !== "opened" || !all.every(framed)) return;
@@ -317,7 +320,7 @@ function capture(copy: Copy, name: Name, id: Id) {
       handoff: handoffs.size > 0 || returning.size > 0,
     });
   });
-  return { start, exit, parked, read };
+  return { start, exit, parked, settled, read };
 }
 
 /** Check a delivery against the exact saved command, including a reply saved
@@ -331,6 +334,9 @@ export function deliveryResult(
 ) {
   const snapshot = capture((stream) => rows(tx, stream), name, id);
   if (!snapshot) return Effect.succeedNone;
+  const { exit, settled } = snapshot;
+  // The new place can take or answer an input after the release. The result given there stays.
+  const shown = ({ position }: { position: Position }) => !settled || position < settled;
   return Effect.map(
     snapshot.read,
     Option.flatMap(({ applied, pending, failures, inputs }) => {
@@ -345,8 +351,10 @@ export function deliveryResult(
         return true;
       };
       const taken = inputs.some(
-        ({ input, position }) =>
-          same(input, position) && (input.inbox === undefined || input.inbox === entry.revision),
+        (taking) =>
+          same(taking.input, taking.position) &&
+          shown(taking) &&
+          (taking.input.inbox === undefined || taking.input.inbox === entry.revision),
       );
       const answers = [...applied, ...pending.values()].filter(({ answer, position }) =>
         same(answer.cmd, position),
@@ -355,10 +363,10 @@ export function deliveryResult(
       if (answers.length + rejected.length > 1) throw new Error("multiple delivery answers");
       return Option.some({
         taken,
-        answered: answers[0]?.position,
-        refused: rejected[0]?.position,
-        exited: !!snapshot.exit,
-        ending: snapshot.exit?.position,
+        answered: answers.find(shown)?.position,
+        refused: rejected.find(shown)?.position,
+        exited: !!exit,
+        ending: exit?.position ?? settled,
       });
     }),
   );
