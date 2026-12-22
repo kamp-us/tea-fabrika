@@ -16,9 +16,9 @@ and sends a new design call to the owner. The plan carries no approval line.
    install from the lockfile changes no tracked file.
 2. Read `AGENTS.md`, then `fabrika/AGENTS.md` for `fabrika/` work, then the ticket and its comments, then its parent if
    it has one (often the spec it was cut from), following [Conventions](../../../.kalfa/issue-tracker.md#conventions), then [designing](../../../.kalfa/guidelines/practice/designing.md).
-3. Read the code the plan changes, and its neighbors, on main. Check every API against the version in
-   `pnpm-lock.yaml`. Before you change a package (tea, demlik, Manti, Effect, Alchemy), read its decisions and
-   source, and name what you found.
+3. Find the decision that governs the change, its original example, and the callers on main. Read the code the plan
+   changes, and its neighbors, on main. Check every API against the version in `pnpm-lock.yaml`. Before you change a
+   package (tea, demlik, Manti, Effect, Alchemy), read its decisions and source, and name what you found.
 4. Lead with the known way: how the makers do it (Elm and Erlang/OTP first, then Effect and the industry). Cite what
    you read. Before a new helper, look for one in the repo, its installed packages and npm.
 
@@ -26,7 +26,9 @@ and sends a new design call to the owner. The plan carries no approval line.
 
 - How others do it, with sources.
 - The shape: types in code blocks, Effect Schema, `_tag` unions, names from settled notes. Mark a sketch as a sketch.
-- One value traced through, step by step.
+- One value traced through, step by step, from the original caller.
+- The governing decision and the original caller, linked, with each [departure](#departures) from them, or
+  `Departures: none`.
 - A laws table. Each law is lint, type or test, uses generated inputs or says why not, and names its plant: the wrong
   rule in product code that turns it red.
 - A `## Generators` list when a law must reach several classes of input, each with a letter id such as `(k)`, and
@@ -39,12 +41,29 @@ and sends a new design call to the owner. The plan carries no approval line.
 - Each new domain word, for `<context>/GLOSSARY.md`, with its `_Avoid_` words.
 - `## Findings` last: anything wrong outside the ticket, with proof, never a fix.
 
+## Departures
+
+A **departure** changes behavior or an API that a decision settled, or breaks callers of a public call when the ticket
+does not ask for it. A choice the decision leaves open is yours, even when an earlier example made it another way: name
+the line that leaves it open. A later ruling that changes the same choice, with the authority point 4 asks for, is the
+governing decision, and following it is no departure. A departure stands only with all four:
+
+1. **Failure.** The settled way failing on a concrete input, run or shown in the code.
+2. **Smaller ways.** Each smaller compatible change, and the input it fails on.
+3. **Cost.** What it costs, for existing callers too.
+4. **Authority.** A link to a ruling that changes this choice, by the owner or whoever made the first. A possible need,
+   an open question, a confidence figure, a plan, or an edit to the decision in the same pull request is none.
+
+Unless the first three hold, keep the settled way: that corrects a mistake and needs no owner. With only the authority
+missing, ask whoever can give it: the chief for an agent's own call, the owner for the rest.
+
 ## Open questions
 
-A question that only picks how the code does what a note already says is yours: decide it in one line and name the
-note. Before you ask, check: could the owner say no without contradicting a decision already made? If not, it is
-not a question. When the owner is away, take your best lean and write it as a call with how sure you are; under 80%,
-put the doubt at the top. Anything a person sees, a run on the owner's Mac, or a paid account still waits.
+A question that only picks how the code does what a note already says is yours: decide it in one line and name the note.
+Before you ask, check: could the owner say no without contradicting a decision already made? If not, it is not a
+question. When the owner is away, take your best lean on an open choice and write it as a call with how sure you are;
+under 80%, put the doubt at the top. A departure missing only the owner's authority, anything a person sees, a run on
+the owner's Mac, or a paid account still waits.
 
 ## Rules
 

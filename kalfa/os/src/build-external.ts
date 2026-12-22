@@ -1,50 +1,75 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { findPackageJSON } from "node:module";
-import { dirname, join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
 
-import { Schema } from "effect";
+import { Effect, FileSystem, Path } from "effect";
 
-const names = Schema.optional(Schema.Record(Schema.String, Schema.Unknown));
-const decode = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      name: Schema.NonEmptyString,
-      dependencies: names,
-      peerDependencies: names,
-      optionalDependencies: names,
-    }),
-  ),
-);
-const info = (dir: string) => decode(readFileSync(join(dir, "package.json"), "utf8"));
-const hash = (dir: string, files: readonly string[]) => {
-  const digest = createHash("sha256");
-  for (const file of ["package.json", ...files]) {
-    const data = readFileSync(join(dir, file));
-    digest.update(JSON.stringify([file, data.length])).update(data);
-  }
-  return digest.digest("hex");
-};
+import {
+  checksum,
+  dependencies,
+  hash,
+  input,
+  manifest,
+  parallel,
+  services,
+} from "./build-proof.ts";
+
 type Proof = Readonly<Record<string, { files: readonly string[]; hash: string }>>;
 
-// Package paths are local to each installation. Carry only package names, relative
-// filenames and content digests. A second copy of a shared package is ambiguous.
-export function externalInputs(root: string, files: readonly string[]): Proof {
+const metadata = Effect.fnUntraced(function* (dir: string) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const data = yield* fs
+    .readFileString(path.join(dir, "package.json"))
+    .pipe(Effect.flatMap(manifest), Effect.mapError(input));
+  if (!data.name) return yield* input(new Error("Unnamed package"));
+  return { name: data.name, dependencies: dependencies(data) };
+});
+
+const digest = Effect.fnUntraced(function* (dir: string, files: readonly string[]) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const rows = yield* Effect.forEach(
+    ["package.json", ...files],
+    Effect.fnUntraced(function* (file) {
+      const bytes = yield* fs.readFile(path.join(dir, file)).pipe(Effect.mapError(input));
+      return [file, bytes.length, yield* hash(bytes)];
+    }),
+    parallel,
+  );
+  return yield* checksum(rows);
+});
+
+// Only Node knows how a package name resolves beside each importer.
+const locate = (specifier: string | URL, origin?: string) =>
+  Effect.try({
+    try: () => findPackageJSON(specifier, origin),
+    catch: input,
+  }).pipe(
+    Effect.flatMap((file) =>
+      file === undefined ? Effect.fail(input(new Error("Missing package"))) : Effect.succeed(file),
+    ),
+  );
+
+// Keep checkout paths out of the portable proof. A second copy is ambiguous.
+export const externalInputs = Effect.fnUntraced(function* (root: string, files: readonly string[]) {
+  const path = yield* Path.Path;
   const groups = new Map<string, string[]>();
   for (const file of files) {
-    const dir = dirname(findPackageJSON(pathToFileURL(file))!);
+    const url = yield* path.toFileUrl(file).pipe(Effect.mapError(input));
+    const dir = path.dirname(yield* locate(url));
     if (dir === root) continue;
     const group = groups.get(dir) ?? [];
-    group.push(relative(dir, file));
+    group.push(path.relative(dir, file));
     groups.set(dir, group);
   }
-  const proof = Object.fromEntries(
-    Array.from(groups, ([dir, files]) => [info(dir).name, { files, hash: hash(dir, files) }]),
-  );
-  if (Object.keys(proof).length !== groups.size) throw new Error("Ambiguous external dependency");
-  return proof;
-}
+  const proof = new Map<string, Proof[string]>();
+  for (const [dir, files] of groups) {
+    const { name } = yield* metadata(dir);
+    if (proof.has(name)) return yield* input(new Error("Ambiguous external dependency"));
+    proof.set(name, { files, hash: yield* digest(dir, files) });
+  }
+  return Object.fromEntries(proof);
+});
 
 // Node may have loaded an earlier revision before the OS was imported. Restoring
 // the bytes (and mtime) cannot evict it. A change within this process is grounds
@@ -59,55 +84,74 @@ function predatesHost(file: string) {
 }
 
 // Renaming a whole source directory preserves the timestamps of its children.
-// Include those directories and each package manifest. The package root itself
-// also contains mutable build outputs and caches.
-export function unchanged(files: readonly string[]) {
+// Check those directories too, up to each manifest. Roots contain mutable caches.
+export const unchanged = Effect.fnUntraced(function* (files: readonly string[]) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const paths = new Set(files);
+  const roots = new Set<string>();
   for (const file of files) {
-    for (let dir = dirname(file); !paths.has(dir); dir = dirname(dir)) {
-      const manifest = join(dir, "package.json");
-      if (existsSync(manifest)) {
-        paths.add(manifest);
+    for (
+      let dir = path.dirname(file);
+      !paths.has(dir) && !roots.has(dir);
+      dir = path.dirname(dir)
+    ) {
+      const candidate = path.join(dir, "package.json");
+      if (yield* fs.exists(candidate).pipe(Effect.mapError(input))) {
+        roots.add(dir);
+        paths.add(candidate);
         break;
       }
-      if (dir === dirname(dir)) return false;
+      if (dir === path.dirname(dir)) return false;
       paths.add(dir);
     }
   }
-  return [...paths].every(predatesHost);
-}
+  // FileSystem dates lose the nanoseconds needed to compare with process start.
+  return yield* Effect.try({ try: () => [...paths].every(predatesHost), catch: input });
+});
 
-export function matches(
+export const matches = Effect.fnUntraced(function* (
   root: string,
   proof: Proof,
-  entry = join(root, "index.js"),
+  entry?: string,
   mode: "content" | "loaded" = "content",
 ) {
-  const packages = new Map([[root, [entry]]]);
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const packages = new Map([[root, [entry ?? path.join(root, "index.js")]]]);
   const checked = new Map<string, string>();
   for (const [dir, origins] of packages) {
-    const data = info(dir);
-    for (const name of Object.keys({
-      ...data.dependencies,
-      ...data.peerDependencies,
-      ...data.optionalDependencies,
-    })) {
+    const data = yield* metadata(dir);
+    for (const name of data.dependencies) {
       if (!Object.hasOwn(proof, name)) continue;
       for (const origin of origins) {
-        const target = dirname(realpathSync(findPackageJSON(name, origin)!));
+        const file = yield* locate(name, origin);
+        const target = path.dirname(yield* fs.realPath(file).pipe(Effect.mapError(input)));
         const previous = checked.get(name);
         if (previous === target) continue;
         if (previous) return false;
         const expected = proof[name]!;
-        if (hash(target, expected.files) !== expected.hash) return false;
-        const paths = expected.files.map((file) => join(target, file));
-        if (mode === "loaded" && !unchanged(paths)) return false;
+        if ((yield* digest(target, expected.files)) !== expected.hash) return false;
+        const paths = expected.files.map((file) => path.join(target, file));
+        if (mode === "loaded" && !(yield* unchanged(paths))) return false;
         checked.set(name, target);
-        // A source subdirectory can have its own node_modules. Resolve beside each
-        // importer, including when the enclosing package is itself a symlink.
-        packages.set(target, [...new Map(paths.map((path) => [dirname(path), path])).values()]);
+        // A dependency can have a nearer copy in a source subdirectory.
+        packages.set(target, [
+          ...new Map(paths.map((file) => [path.dirname(file), file])).values(),
+        ]);
       }
     }
   }
   return checked.size === Object.keys(proof).length;
+});
+
+export function installedPackage<A>(entry: string, proof: Proof, versions: A) {
+  const check = Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const root = path.join(path.dirname(entry), "../..");
+    if (!(yield* matches(root, proof, entry, "loaded")))
+      return yield* input(new Error("Changed installed dependencies"));
+    return Object.freeze(versions);
+  });
+  return Effect.runSync(Effect.cached(check.pipe(Effect.provide(services))));
 }

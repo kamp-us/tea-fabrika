@@ -17,7 +17,7 @@ Brief the subagent with **context pointers**: tickets, research notes, commits, 
 
 When it reports back, relay the result to the user: lead with the outcome and anything they must decide, and add detail only when it changes what they would do.
 
-When you settle a lane's question yourself, because a decision, a glossary or the code already answers it, say so as your call: "chief of staff's call, N% sure, the owner may overturn it", on the ticket, and tell the user. Never write or send it as the owner's answer. A new design call goes to the user and waits.
+When you settle a lane's question yourself, because a decision, a glossary or the code already answers it, or correct an unsupported [departure](../plan/SKILL.md#departures), say so as your call: "chief of staff's call, N% sure, the owner may overturn it", on the ticket, and tell the user. Never write or send it as the owner's answer. A new design call goes to the user and waits.
 
 When a task plainly recurs, offer the user a recurring job for it, harness-permitting.
 
@@ -28,6 +28,7 @@ Some procedures you delegate live in other skills, installed beside this one. To
 - **Retro** (`../retro/SKILL.md`): run a retro on about one in five of your subagents' sessions, including those a pull request's pipeline dispatches. Pick first the ones where something went wrong. In place of retro's last step, decide yourself which candidates are worth pursuing, then pursue them.
 - **Each pull request** (`../lead/SKILL.md`): a **lane**, one child cloud session, owns it from plan to merge. It runs the steps the lead skill gives it (fewer for a fix, a decision or lead tooling), each as a step agent with its own brief: plan, laws and build (one agent), one fresh review, and fix rounds by the same agent with rechecks until the review answers done. Then it keeps the branch current, waits for green CI on its head, and lands it. CI itself, and every sev, belong to the sev commander (`../sev-commander/SKILL.md`), the other top-level session.
 - **Large chunks of work** (`../to-tickets/SKILL.md`): split work that still needs tickets. If tickets already exist, pick up the current step for each one in scope.
+- **Merged work** ([Faults after merge](../../../.kalfa/issue-tracker.md#faults-after-merge)): follow it when you or a lane finds a fault on main, and for the hourly audit when several chiefs share a spec.
 
 ### Step agents
 
