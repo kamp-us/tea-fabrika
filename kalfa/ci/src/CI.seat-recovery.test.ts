@@ -1,4 +1,4 @@
-// C17 to C30, the laws of a round that failed: CI owes one more round and runs it by itself, so a waiting build with a free slot starts with no other request,
+// C17 to C31, the laws of a round that failed: CI owes one more round and runs it by itself, so a waiting build with a free slot starts with no other request,
 // ending or reopen. Real CI layers over one memory ledger and one memory host, on a host with `lookup` and on one without. The faults, the held save and the
 // host's odd answers sit in `scene`. It runs in memory on every pull request, on the test's own clock.
 import { expect, it } from "@effect/vitest";
@@ -101,6 +101,8 @@ const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
       failures: 0,
       lands: false,
       refuse: false,
+      /** From the second planned failure on, the Ledger refuses the save. */
+      refuseNext: false,
       /** The next seat waits for this between CI's read and its save. */
       hold: Effect.void,
       /** The host never answers a start of this build. */
@@ -156,8 +158,10 @@ const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
         }
 
         plan.failures -= 1;
+        const { refuse } = plan;
+        plan.refuse = refuse || plan.refuseNext;
 
-        if (plan.lands) {
+        if (plan.lands && !refuse) {
           yield* ledger.append(...args);
         }
 
@@ -165,7 +169,7 @@ const scene = (drawn: Drawn, slots: number, lookup: boolean) =>
           yield* Effect.forkDetach(Effect.delay(Effect.ignore(ledger.append(...args)), plan.late));
         }
 
-        return yield* plan.refuse
+        return yield* refuse
           ? new AdmissionRefused({ admission: "test", reason: "no" })
           : (plan.error ?? fault);
       });
@@ -285,7 +289,7 @@ const pass = (time: "999 millis" | "1 milli" | "1 second" | "30 seconds") =>
 /** Passes these minutes, half of one at a time. Two are more than the waits of five failed tries take together. */
 const minutes = (count: number) => Effect.repeat(pass("30 seconds"), { times: count * 2 - 1 });
 
-/** Runs one case on a host without `lookup`, as GitHub's, and on one with it, as the local one. */
+/** Runs one case on a host without `lookup` and on one with it. */
 const onBothHosts = <E, R>(play: (lookup: boolean) => Effect.Effect<void, E, R>) =>
   withMicrotasks(
     Effect.forEach([false, true], (lookup) => Effect.scoped(play(lookup)), { discard: true }),
@@ -703,7 +707,7 @@ it.effect.prop(
   RUNS,
 );
 
-// C25 to C30: the save of an ending that got no answer.
+// C25 to C31: the save of an ending that got no answer.
 const lostTexture = Arbitrary.all({
   drawn: texture,
   type: pick(["Ended", "Canceled"]),
@@ -1012,6 +1016,33 @@ it.effect.prop(
         expect(yield* test.endings).toBe(all.length);
         expect((yield* test.seats).toSorted()).toEqual(all.map(seatOf).toSorted());
       }),
+    ),
+  RUNS,
+);
+
+// C31. Plant: owe nothing when the resend is refused: red.
+it.effect.prop(
+  "C31 on a host without lookup, the answer to a saved ending is lost and the resend is refused: the refusal is not sent again, and the next build starts once",
+  { lost: lostTexture },
+  ({ lost }) =>
+    withMicrotasks(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { test, first, next } = yield* oneRuns(lost.drawn, false);
+          Object.assign(test.plan, {
+            type: lost.type,
+            lands: true,
+            refuseNext: true,
+            failures: Number.POSITIVE_INFINITY,
+          });
+          yield* finish(test, lost.type, first);
+          yield* minutes(5);
+          expect(test.starts).toEqual([first, next]);
+          expect(yield* test.running).toEqual([next]);
+          expect(yield* test.endings).toBe(1);
+          expect(test.endingSaves()).toBe(2);
+        }),
+      ),
     ),
   RUNS,
 );
