@@ -5,7 +5,7 @@ import { Result, Schema } from "effect";
 import { type Inspected, select } from "./ScriptDecision.ts";
 
 /** One selected step of a job. A script carries its checked contract, a native only what it may emit. */
-export interface Step {
+interface Step {
   readonly declaration: Program.Declaration;
   readonly contract?: Inspected;
   readonly steps: readonly Step[];
@@ -30,7 +30,7 @@ interface State {
   readonly asked?: boolean;
 }
 /** What one script decided on one item, as the runner saves it. */
-export interface Turn {
+interface Turn {
   readonly item: Item;
   readonly counts: readonly number[];
   readonly rounds: number;
@@ -416,7 +416,7 @@ const natives: readonly Native[] = [
   },
   { name: "once", events: [["f", true]] },
 ];
-export const sink: Native = { name: "sink", events: [] };
+const sink: Native = { name: "sink", events: [] };
 export const isDraft = (step: Draft | Native): step is Draft => "lines" in step;
 const actionsOf = ({ lines }: Draft) =>
   lines.flatMap(({ to, cap }) => (cap ? [to, cap.after] : [to]));
@@ -546,8 +546,8 @@ export function stepsOf(draft: Draft) {
   return [...all.values()];
 }
 
-export type Library = ReadonlyMap<string, Step>;
-export interface Script extends Step {
+type Library = ReadonlyMap<string, Step>;
+interface Script extends Step {
   readonly contract: Inspected;
 }
 /** The product's own check of one script, with its slots joined to the steps it starts. */
