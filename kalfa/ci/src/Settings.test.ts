@@ -10,12 +10,14 @@ import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import {
   acceptedJobs,
   acceptedSettings,
+  commandsToml,
   NUMBERED,
   refusedJobs,
   refusedSettings,
   settingsFrom,
   settingsTexture,
   started,
+  startedWith,
   tableOrder,
   toTable,
   toToml,
@@ -139,7 +141,7 @@ const readJson = Schema.decodeUnknownSync(
 // A11. Plants: make "at least one counts" a bare filter with no form: `jsonSchema` throws, red; write the rule's form as `{ minProperties: 1 }`:
 // ajv takes (b)'s table with none that counts, red; keep today's list with two bare filters: `jsonSchema` throws, red.
 it.effect.prop(
-  "A11 property: ci.jobs has an exact JSON Schema: for a group of all the settings, SettingGroup.jsonSchema is written for both files, and ajv's 2020-12 validator compiled from it takes { ci: { jobs } } for each table of (a) and each value of (b) exactly when the setting decodes it",
+  "A11 property: ci.jobs has an exact JSON Schema: for a group of all the settings, SettingGroup.jsonSchema is written for both files, and ajv's 2020-12 validator compiled from it takes { ci: { jobs } } for each table of (a) and each value of (b) exactly when the setting decodes it in the project's file, and never in a personal one",
   { drawn: settingsTexture },
   ({ drawn }) =>
     Effect.sync(() => {
@@ -166,7 +168,7 @@ it.effect.prop(
           expect(
             editor({ ci: { jobs: each.value } }),
             `${file}: ${each.label}: ${JSON.stringify(each.value)}`,
-          ).toBe(takes(each.value));
+          ).toBe(file === "repo" && takes(each.value));
         }
       }
     }),
@@ -233,4 +235,50 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: 50 } },
+);
+
+// A14 (ticket 4192). Plants: drop the files mark, then the file-only mark, from each setting in turn: a personal file or a variable is read, red.
+it.effect.prop(
+  "A14 property: the jobs and their commands come from the project's reviewed file alone: a personal file or a variable that names one stops the start, whether or not the project's file sets it",
+  { drawn: settingsTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const { jobs } = settingsFrom(drawn);
+      const commands = Object.fromEntries(jobs.map((job) => [job.name, ["run", job.name]]));
+      const repo = toToml({ jobs }) + commandsToml(commands);
+      const read = yield* startedWith({ repo });
+
+      expect(Exit.isSuccess(read) ? read.value.jobs : undefined).toEqual(tableOrder(jobs));
+      expect(Exit.isSuccess(read) ? read.value.commands : undefined).toEqual(commands);
+
+      const personal = {
+        "ci.jobs": toToml({ jobs }),
+        "ci.local.commands": commandsToml(commands),
+      };
+
+      for (const [name, user] of Object.entries(personal)) {
+        const variable = `DEMO_${name.toUpperCase().replaceAll(/[.-]/gu, "_")}`;
+        const inFile = faultFrom(yield* startedWith({ repo, user }));
+        expect(inFile?.tag, `${name} in a personal file stops the start`).toBe("SettingsError");
+        expect(inFile?.fault, `the fault names ${name}`).toContain(name);
+
+        // `scope` refuses the place, whatever the variable holds. Any other reason would mean its value was read.
+        const inVariable = faultFrom(yield* startedWith({ repo, env: { [variable]: "{}" } }));
+        expect(inVariable?.reason, `${name} in a variable is out of place`).toBe("scope");
+        expect(inVariable?.fault, `the fault names ${name}`).toContain(name);
+      }
+
+      const none = faultFrom(yield* startedWith({ repo: toToml({ jobs }) }));
+      expect(none?.reason, "a file with no commands stops the start").toBe("missing");
+      expect(none?.fault).toContain("ci.local.commands");
+
+      for (const refused of [{ lint: [] }, { lint: [""] }, { "li nt": ["x"] }]) {
+        const fault = faultFrom(
+          yield* startedWith({ repo: toToml({ jobs }) + commandsToml(refused) }),
+        );
+        expect(fault?.reason, JSON.stringify(refused)).toBe("invalid");
+        expect(fault?.fault).toContain("ci.local.commands");
+      }
+    }),
+  { arbitrary: { runs: 100 } },
 );
