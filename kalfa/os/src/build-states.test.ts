@@ -15,6 +15,8 @@ it.prop(
     const file = "counter.fab.ts";
     const make = 'State.make("' + key + '", {schema: Reading, defaultValue: start})';
     const good = `import { Program, State } from "@kalfa/program";
+      const { DateTime, Duration, Schema } = Program;
+      type Elapsed = Program.Duration.Duration;
       export const Reading = Program.Schema.Int;
       const a = ${make};
       const b = State.make("hidden", {defaultValue:start, schema:Reading});
@@ -43,6 +45,18 @@ it.prop(
         'export const other = Program.make("other", spec);',
         "const second = () => Program.implement(declaration, {});",
         'const indirect = Program["make"];',
+        'const P=Program; const copy=P.make("copy", spec);',
+        'const { make }=Program; const copy=make("copy", spec);',
+        'const { make:create }=Program; const copy=create("copy", spec);',
+        'const { ["make"]:create }=Program; const copy=create("copy", spec);',
+        'const { ...P }=Program; const copy=P.make("copy", spec);',
+        'const copy=(({make})=>make("copy",spec))(Program);',
+        'const copy=({...Program}).make("copy",spec);',
+        'const copy=Program!.make("copy",spec);',
+        'const copy=(Program as typeof Program).make("copy",spec);',
+        'const copy=(0,Program).make("copy",spec);',
+        "const { implement }=Program; const copy=implement(declaration, {});",
+        "const alias=Program; const copy=alias.implement(declaration, {});",
         "function shadow(State){return State;}",
         "export * from './other.ts';",
         "export { State } from '@kalfa/program';",
