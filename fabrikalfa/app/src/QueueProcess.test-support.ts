@@ -108,7 +108,12 @@ export const rule: RefRule.RefRule = {
   checks: required.map((name) => Check.CheckName.make(name)),
   needs: [],
 };
-export const rows: ProjectRows = { required, commands, rules: new Map([[main, rule]]) };
+export const rows: ProjectRows = {
+  required,
+  commands,
+  rules: new Map([[main, rule]]),
+  budget: 0,
+};
 
 /** How a build stands, as the test tells it. */
 type Ending = "running" | "passed" | "lint red" | "tests red" | "review red" | "canceled";
