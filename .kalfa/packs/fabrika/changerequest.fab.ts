@@ -12,17 +12,21 @@ const Positive = Program.PositiveInt;
 const Words = Program.NonBlankString;
 const Commit = Schema.NonEmptyString.annotate({ identifier: "commit" });
 
-/** One file changed by a commit. */
-const Edit = Schema.TaggedUnion({
-  write: {
-    path: Words,
-    base64: Schema.String.check(Schema.isBase64()),
-    /** Present only when plain bytes cannot carry the edit. Such an edit is always refused. */
-    needs: Schema.optionalKey(Schema.Literals(["executable", "symlink"])),
-  },
-  remove: { path: Words },
+/** What a commit does to one path. JSON holds no bytes, so new ones come as base64 text, and `"absent"` is never valid base64. */
+const File = Schema.Union([
+  Schema.String.check(Schema.isBase64()),
+  Schema.Literal("absent"),
+  /** What plain bytes cannot carry. Such an edit is always refused. */
+  Schema.Struct({ needs: Schema.Literals(["executable", "symlink"]) }),
+]);
+const NewCommit = Schema.Struct({
+  message: Words,
+  /** Each path the commit changes. The names are checked apart: a key schema drops a path it does not fit, and says nothing. */
+  edit: Schema.Record(Schema.String, File).check(
+    Schema.isMinProperties(1),
+    Schema.isPropertyNames(Words),
+  ),
 });
-const NewCommit = Schema.Struct({ message: Words, edits: Schema.NonEmptyArray(Edit) });
 type NewCommit = typeof NewCommit.Type;
 
 /** Who asked, as the asker names itself. The request's own id is never sent: it is the message's delivery id. */
@@ -52,8 +56,6 @@ export type Message = typeof Message.Type;
 const Why = Schema.Literals([
   /** An edit needs an executable bit or a symlink. */
   "mode",
-  /** One commit names a path twice. */
-  "repeated",
   /** A `propose` on a change request that is there already. */
   "exists",
   /** A `push` before there is a change request. */
@@ -167,11 +169,8 @@ export interface Ports<R> {
   readonly emit: (event: Event) => Program.Effect<void, never, R>;
 }
 
-const needsMode = ({ edits }: NewCommit) =>
-  edits.some((edit) => Edit.guards.write(edit) && edit.needs !== undefined);
-
-const repeatsPath = ({ edits }: NewCommit) =>
-  new Set(edits.map((edit) => edit.path)).size < edits.length;
+const needsMode = ({ edit }: NewCommit) =>
+  Object.values(edit).some((file) => typeof file === "object");
 
 /** The commit a request builds on. */
 const parentOf = (message: Message) =>
@@ -181,7 +180,6 @@ const parentOf = (message: Message) =>
 const refusal = (writer: Writer, message: Message): Why | undefined => {
   const commits: ReadonlyArray<NewCommit> = message.data.commits;
   if (commits.some(needsMode)) return "mode";
-  if (commits.some(repeatsPath)) return "repeated";
   const proposing = Message.guards.propose(message);
   if (proposing && writer.change !== null) return "exists";
   if (!proposing && writer.change === null) return "none";
