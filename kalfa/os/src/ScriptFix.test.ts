@@ -6,7 +6,9 @@ import { Result, Schema } from "effect";
 import {
   declarationOf,
   draw,
+  type Draft,
   inspect,
+  isDraft,
   randomFrom,
   read,
   resultsOf,
@@ -17,6 +19,12 @@ import {
 const slow = 120_000;
 const impossible = "This fix cannot reach its promised result.";
 const notShown = "The check could not show that this fix reaches its promised result.";
+
+// Every script of a job, so a failure can be read and run again as it stands.
+const show = (draft: Draft) =>
+  stepsOf(draft)
+    .map((step) => "# " + step.name + ("lines" in step ? "\n" + textOf(step) : ""))
+    .join("\n");
 
 type Library = Map<string, Parameters<typeof resultsOf>[0]>;
 /** Read a job as a search prints it: `# name` before each script or native, each one before the steps it starts. */
@@ -327,8 +335,8 @@ it("F1 a fix whose hops can happen but never in one run is refused, as not shown
  */
 it.each([
   { levels: 2, questions: false, count: 500 },
-  { levels: 3, questions: false, count: 700 },
-  { levels: 3, questions: true, count: 700 },
+  { levels: 3, questions: false, count: 100 },
+  { levels: 3, questions: true, count: 100 },
 ])(
   "F1 a fix the check could not show is one that no order of events gets through ($levels levels, questions $questions)",
   ({ levels, questions, count }) => {
@@ -352,17 +360,132 @@ it.each([
           const reached = Object.hasOwn(events, "pushed")
             ? results?.live.has("pushed")
             : Object.keys(outputs).some((out) => results?.reached.has(out));
-          if (!results || reached)
-            wrong.push(
-              stepsOf(fix)
-                .map((s) => "# " + s.name + ("lines" in s ? "\n" + textOf(s) : ""))
-                .join("\n"),
-            );
+          if (!results || reached) wrong.push(show(fix));
         }
       }
     }
     expect(accepted).toBeGreaterThan(count / 7);
     expect(wrong.length, wrong[0]).toBeLessThanOrEqual(accepted / 1000);
+  },
+  slow,
+);
+
+type Line = Draft["lines"][number];
+const levelsOf = (draft: Draft): number =>
+  1 + Math.max(0, ...draft.slots.map((slot) => (isDraft(slot) ? levelsOf(slot) : 0)));
+/** The same draft with each action of the top script that says a public event changed. */
+const retell = (draft: Draft, change: (said: Line["to"], line: number) => Line["to"]) => ({
+  ...draft,
+  lines: draft.lines.map(({ from, to, cap }, i) => {
+    const tell = (a: Line["to"]) => ("notice" in a || "ending" in a ? change(a, i) : a);
+    return cap
+      ? { from, to: tell(to), cap: { ...cap, after: tell(cap.after) } }
+      : { from, to: tell(to) };
+  }),
+});
+const owes = (draft: Draft, input: string) => {
+  const open = inspect(draft);
+  if (Result.isFailure(open)) return;
+  const { events, outputs } = open.success.declaration;
+  const results = resultsOf(open.success, input, 1500);
+  if (!results) return;
+  const builder = Object.hasOwn(events, "pushed") || !Object.keys(outputs).length;
+  if (builder && Object.hasOwn(outputs, "pushed")) return;
+  return { ...results, said: builder ? ["pushed"] : Object.keys(outputs) };
+};
+/** Whether one line of the top script that says the promise can carry the reply, and another cannot. */
+function oneRouteDies(draft: Draft, input: string, said: readonly string[]) {
+  const names: string[] = [];
+  const told = retell(draft, (a, i) => {
+    const name = "notice" in a ? a.notice : "ending" in a ? a.ending : "";
+    if (!said.includes(name)) return a;
+    names.push("r" + i + "n" + names.length);
+    return "notice" in a ? { notice: names.at(-1)! } : { ending: names.at(-1)! };
+  });
+  const open = inspect(told);
+  if (Result.isFailure(open)) return false;
+  const results = resultsOf(open.success, input, 1500);
+  const alive = names.filter((n) => results?.[said[0] === "pushed" ? "live" : "reached"].has(n));
+  return !!results && alive.length > 0 && alive.length < names.length;
+}
+
+/** Rare shapes, each drawn until enough of them ran, so that no common one hides them in a total. */
+const shapes: readonly {
+  readonly shape: string;
+  readonly levels: number;
+  readonly make: (draft: Draft, random: () => number) => Draft | undefined;
+  readonly is?: typeof oneRouteDies;
+}[] = [
+  {
+    shape: "three levels",
+    levels: 3,
+    make: (draft) => (levelsOf(draft) === 3 ? draft : undefined),
+  },
+  {
+    // Each promise is told only once its line has spent a cap, so other words have to come before the reply.
+    shape: "a fix that starts late",
+    levels: 2,
+    make: (draft, random) => ({
+      ...draft,
+      lines: draft.lines.map((line): Line => {
+        const { from, to, cap } = line;
+        const promise = [to, cap?.after].find(
+          (a) => a && ("ending" in a || ("notice" in a && a.notice === "pushed")),
+        );
+        if (!promise) return line;
+        const count = cap?.count ?? 1 + Math.floor(random() * 3);
+        return { from, to: { notice: "x" }, cap: { ...cap, count, after: promise } };
+      }),
+    }),
+  },
+  {
+    shape: "two routes of which one dies",
+    levels: 2,
+    make: (draft, random) => {
+      const line = draft.lines[Math.floor(random() * draft.lines.length)]!;
+      const lines = [...draft.lines];
+      lines.splice(Math.floor(random() * (lines.length + 1)), 0, {
+        from: line.from,
+        to: { notice: "pushed" },
+      });
+      return { ...draft, lines };
+    },
+    is: oneRouteDies,
+  },
+];
+it.each(shapes)(
+  "F1 a fix is accepted exactly when the runner can reach its promise: $shape",
+  ({ shape, levels, make, is }) => {
+    const wrong: string[] = [];
+    const ran = { accepted: 0, refused: 0, "not shown": 0, skipped: 0 };
+    const enough = runsFor({ fast: 30, full: 120 });
+    for (let i = 0; i < 100 * enough && ran.accepted < enough; i++) {
+      const random = randomFrom(31 * 1_000_003 + i * 7919);
+      const draft = make(draw(random, levels, false), random);
+      if (!draft || Result.isFailure(inspect(draft))) continue;
+      for (const input of draft.inputs.keys()) {
+        const truth = owes(draft, input);
+        if (!truth) {
+          ran.skipped++;
+          continue;
+        }
+        if (is && !is(draft, input, truth.said)) continue;
+        const inputs = new Map(
+          [...draft.inputs].map(([name, to]) => [name === input ? "fix" : name, to]),
+        );
+        const fix = { ...draft, inputs };
+        const named = inspect(fix);
+        const reached = truth.said.some((n) =>
+          truth[truth.said[0] === "pushed" ? "live" : "reached"].has(n),
+        );
+        if (Result.isSuccess(named)) ran.accepted++;
+        else ran[named.failure.explanation === notShown ? "not shown" : "refused"]++;
+        if (Result.isSuccess(named) !== reached) wrong.push(show(fix));
+      }
+    }
+    console.info(shape, ran);
+    expect(wrong.length, wrong[0]).toBe(0);
+    expect(ran.accepted, shape).toBeGreaterThanOrEqual(enough);
   },
   slow,
 );

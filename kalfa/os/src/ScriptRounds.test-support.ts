@@ -573,13 +573,12 @@ export function read(name: string, source: string, library: Library) {
 export const inspect = (draft: Draft) =>
   Result.gen(function* () {
     const library = new Map<string, Step>();
-    for (const step of stepsOf(draft).toReversed())
-      library.set(
-        step.name,
-        isDraft(step)
-          ? yield* read(step.name, textOf(step), library)
-          : { declaration: declarationOf(step), steps: [] },
-      );
+    const steps = stepsOf(draft);
+    // A script two levels down can use a native that its caller's caller also uses, so the natives come first.
+    for (const step of steps)
+      if (!isDraft(step)) library.set(step.name, { declaration: declarationOf(step), steps: [] });
+    for (const step of steps.toReversed())
+      if (isDraft(step)) library.set(step.name, yield* read(step.name, textOf(step), library));
     return library.get(draft.name) as Script;
   });
 
