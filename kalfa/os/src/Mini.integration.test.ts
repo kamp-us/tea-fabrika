@@ -130,7 +130,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await child.ask("", ok ? "saved" : "refused");
     await child.close(ok ? 0 : 1);
   };
-  const init = (port: number) => "mini init mini.local 127.0.0.1 " + port;
+  const init = (port: number) => "brain init mini.local 127.0.0.1 " + port;
   const listener = createServer();
   try {
     await Promise.all(homes.map((path) => mkdir(path, { mode: 0o700 })));
@@ -172,32 +172,34 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await chmod(b, 0o755);
     await Promise.all([
       step(mini, init(port === 65535 ? 1 : port + 1), false),
-      step(b, "mini candidate project.json", false),
+      step(b, "brain candidate project.json", false),
     ]);
     await chmod(b, 0o700);
-    await step(b, "mini candidate project.json");
+    await step(b, "brain candidate project.json");
     await transfer(b, a, "candidate");
-    await step(a, "mini invite project.json candidate.json");
+    await step(a, "brain invite project.json candidate.json");
     await transfer(a, b, "invitation");
     await transfer(a, mini, "invitation");
-    await step(b, "mini accept invitation.json");
+    await step(b, "brain accept invitation.json");
     await transfer(b, a, "answer");
     await transfer(b, mini, "answer");
-    await step(a, "mini finish answer.json");
+    await step(a, "brain finish answer.json");
     await transfer(a, mini, "members");
-    const serve = "mini serve invitation.json answer.json members.json";
+    const serve = "brain serve invitation.json answer.json members.json";
     await step(mini, serve, false);
+    await step(mini, "mini serve", false);
     listener.close();
     await once(listener, "close");
     let projectHost = run(mini, serve);
     await projectHost.ask("", "ready");
 
+    expect(await readFile(join(mini, "connection.json"), "utf8")).toContain('"name":"brain"');
     for (const home of [a, b, copy]) await transfer(mini, home, "connection");
     const up = "up connection.json";
 
     await symlink(join(a, "connection.json"), join(a, "bad.json"));
     await Promise.all([
-      step(mini, "mini serve", false),
+      step(mini, "brain serve", false),
       step(copy, up, false),
       step(a, "up bad.json", false),
     ]);
@@ -285,7 +287,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     expect(await inspect(cold, "b r42")).toEqual(local);
     await cold.stop();
     expect(names()).toEqual(["local", "remote", "newer"]);
-    projectHost = run(mini, "mini serve");
+    projectHost = run(mini, "brain serve");
     await projectHost.ask("", "ready");
     right = run(b, "up");
     expect(await right.ask("", "ready")).toEqual(second);
@@ -320,7 +322,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await projectHost.stop();
     await Promise.all([left.until("sync", "refused"), right.until("sync", "refused")]);
     await left.until("send r45 away", "waiting");
-    projectHost = run(mini, "mini serve");
+    projectHost = run(mini, "brain serve");
     await projectHost.ask("", "ready");
     await Promise.all([left.until("sync", "synced"), right.until("sync", "synced")]);
     const { receipt } = await left.until("status r45", "accepted");
