@@ -62,7 +62,7 @@ const more = Arbitrary.array(
 // say every kind of event. One step sits in a folder that one of the two people may not open: the first step, a middle one or the last.
 // Plants: leave out one kind on one side; show the bare name of a quiet event on one side; tell a nested step's stop on one side; find the
 // words of a step before the check of its folder.
-// The job ends with an event of its own, and its steps stop with it, or it goes on after one step has ended.
+// The job ends with an event of its own, and its steps stop with it, or a step ends and the job ends after it.
 for (const [place, order, ends] of [
   ["first", ["secret", "one", "two"], "step"],
   ["middle", ["one", "secret", "two"], "job"],
@@ -210,7 +210,7 @@ for (const [place, order, ends] of [
                 Math.max(1, events[name]!.length),
               );
             yield* type("@after tell-one --list answer", "published-one", 1);
-            if (ends === "step") yield* type("@after leave", "ended (normal)", 1);
+            if (ends === "step") yield* type("@after leave", "ended (normal)", 2);
             else yield* type("@after finish", "done", 1);
           }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
         );
@@ -228,7 +228,7 @@ for (const [place, order, ends] of [
           ...order.flatMap((name) => [{ who: name, text: "running" }, ...speaks(name)]),
           ...speaks("one", "answer"),
           ...(ends === "step"
-            ? [{ who: "two", text: "ended (normal)" }]
+            ? [{ who: "two", text: "ended (normal)" }, own("ended (normal)")]
             : [{ who: "one", text: "over" }, own("done")]),
         ];
         for (const [sender, sees] of [

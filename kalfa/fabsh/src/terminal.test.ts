@@ -411,7 +411,7 @@ it.effect.prop(
       yield* s.show({ ...row, result: "failed", step: name }, notice("finish"));
       yield* s.until("finish");
       const line = s.output.join("").split(/\r?\n/u)[0]!;
-      const [front, word, rest] = line.split(/\x1b\[38;2;255;149;146m|\x1b\[0m(?= tests)/u);
+      const [front, word, rest] = line.split(/\p{Cc}\[38;2;255;149;146m|\p{Cc}\[0m(?= tests)/u);
       expect(front!.endsWith("!  " + name + ": ")).toBe(true);
       expect([word, rest]).toEqual(["failed", " tests"]);
     }).pipe(Effect.scoped),
