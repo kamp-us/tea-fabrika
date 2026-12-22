@@ -3,7 +3,7 @@
 import { file, FileTicket } from "@kalfa/fabrika/tickets/file_ticket";
 import { read, ReadTicket } from "@kalfa/fabrika/tickets/read_ticket";
 import { Reserve, reserve } from "@kalfa/fabrika/work/reserve";
-import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { Script, SendDoor, Tree } from "@kalfa/os";
@@ -11,7 +11,7 @@ import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import {
   computer,
@@ -32,6 +32,8 @@ const start = { _tag: "@wake", data: {} } as const;
 export const scene = Effect.fnUntraced(function* (
   path: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  /** What `read_ticket` hears instead of Tracker's answer. */
+  refusal?: Program.Refused["reason"],
 ) {
   const { caller } = yield* mounted(path, pack, true);
   const senders = [caller] as const;
@@ -133,6 +135,7 @@ export const scene = Effect.fnUntraced(function* (
           contract: read,
           call: ({ args, id }) =>
             Effect.gen(function* () {
+              if (refusal) return { _tag: "failed", reason: refusal } as const;
               const { bound, delivery, live } = yield* origin(opened, "read_ticket", id);
               const { reading } = yield* host
                 .bind({ ...bound, _tag: "read_ticket", args })
@@ -141,6 +144,8 @@ export const scene = Effect.fnUntraced(function* (
             }).pipe(Effect.orDie),
         }),
       ),
+      // How long it is asked is not this law's either.
+      Context.add(Program.AskWait, Duration.seconds(1)),
       // Who gets the work is not this law's: a free slot is enough to see that the brief came through.
       Context.add(
         Reserve,
@@ -204,7 +209,21 @@ export const scene = Effect.fnUntraced(function* (
       const { to } = step.result;
       return { reply, target: Target.make({ name: to.name, id: to.id, owner: step.to.id }) };
     });
-    return { type, look };
+    /** What the person who types is told in private. */
+    const told = Effect.gen(function* () {
+      const { notices } = yield* live(prompt.display);
+      return (yield* live(notices)).map(({ text }) => text);
+    });
+    /** The events of the one step a job started from this program. */
+    const stepOf = Effect.fnUntraced(function* (registration: string, job: typeof Target.Type) {
+      const name = Script.childName(job.id, 0);
+      const rows = yield* Stream.runCollect(
+        ledger.read(ProcessLedger.streamOf(name), Revision.make(0)),
+      );
+      const start = Schema.decodeUnknownSync(ProcessLedger.Starting)(rows[0]!.body);
+      return yield* look(registration, Target.make({ name, id: start.id, owner: job.id }));
+    });
+    return { type, look, told, stepOf };
   });
   const filed = Effect.map(
     store.transaction((tx) => tx.head("tracker/" + project).revision),

@@ -225,4 +225,4 @@ export const changed = {
   _tag: "rejected",
   why: "The criterion changed after this work was pushed. Open a new change for it.",
 };
-export const refused = { _tag: "rejected", why: "Request refused" };
+export const absent = { _tag: "rejected", why: "No local ticket" };
