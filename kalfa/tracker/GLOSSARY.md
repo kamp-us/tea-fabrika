@@ -8,7 +8,7 @@ The [Fabrika pack](../../.kalfa/packs/fabrika/tickets/) can file, read, assign a
 drop a criterion and reopen one.
 The [project host](../../fabrikalfa/app/src/Tracker.ts) records a plan, adds and rewords criteria,
 and keeps each close and pending update.
-The remaining operations are planned. The "today's name" notes refer to the tracker in `frozen/`.
+The remaining operations are planned. The historical names and labels come from the [retired workspace](../../README.md#retired-app-and-pipeline).
 
 ## Language
 
@@ -43,14 +43,14 @@ _Avoid_: change, error, drift (Reconciliation's)
 
 **File**:
 To make a new ticket. A filed ticket starts in triage.
-_Avoid_: open, create, report, submit; `filed` (today's name, same word)
+_Avoid_: open, create, report, submit; `filed` (historical name, same word)
 
 ### Statuses
 
 **Status**:
 Where a **Ticket** stands, one of triage, backlog, todo, in progress, done, canceled or duplicate.
 Tracker works it out from the facts on the **Ticket**, so nobody sets it by hand.
-_Avoid_: state, stage, column, step; `State` with `open` and `closed` (today's name)
+_Avoid_: state, stage, column, step; `State` with `open` and `closed` (historical name)
 
 **Triage**:
 The status of a filed ticket nobody has sorted yet, and the sorting itself: accept, decline, mark as duplicate or
@@ -76,7 +76,7 @@ _Avoid_: icebox, someday, later
 **Todo**:
 The **Status** of an accepted **Ticket** that nobody has started. An agent looking for a new **Ticket** takes
 only one in todo with nothing blocking it.
-_Avoid_: ready, ready for agent, open, unstarted; `ready-for-agent` (today's label)
+_Avoid_: ready, ready for agent, open, unstarted; `ready-for-agent` (historical label)
 
 **In progress**:
 The status of a ticket with an assignee.
@@ -102,11 +102,11 @@ _Avoid_: merge, close as duplicate
 **Reopen**:
 To bring a done, canceled or duplicate ticket back. A done ticket comes back only when a criterion is opened again or a
 new one is added.
-_Avoid_: revive, restore; `reopened` (today's name, same word)
+_Avoid_: revive, restore; `reopened` (historical name, same word)
 
 **Snooze**:
 To hide a ticket in triage, or a question, until a time a person picks or until something new happens on its ticket.
-_Avoid_: later, defer, postpone, park; `later` (today's name)
+_Avoid_: later, defer, postpone, park; `later` (historical name)
 
 ### Who is on it
 
@@ -116,7 +116,7 @@ _Avoid_: owner, claimant, holder, worker, hands (Dispatch's)
 
 **Assign**:
 To make someone a ticket's assignee: yourself, or another person or agent.
-_Avoid_: claim, take (Dispatch's), grab, pick up; `lane-claim:` and `claiming` (today's names)
+_Avoid_: claim, take (Dispatch's), grab, pick up; `lane-claim:` and `claiming` (historical names)
 
 **Unassign**:
 To end a ticket's assignee, whoever made it.
@@ -149,7 +149,7 @@ _Avoid_: see also, linked, connected
 **Criterion**:
 One line on a ticket that says what done needs. It is open, met or dropped. Rewording a criterion starts it open
 again.
-_Avoid_: acceptance criterion, checkbox, check, requirement, row; `Entry` in the criteria book (today's name)
+_Avoid_: acceptance criterion, checkbox, check, requirement, row; `Entry` in the criteria book (historical name)
 
 **Opening**:
 One attempt to satisfy one **Criterion**. Reopening the same words starts another attempt.
@@ -161,11 +161,11 @@ _Avoid_: unchecked, pending, todo (a ticket's status)
 
 **Met**:
 A criterion with evidence that it is true.
-_Avoid_: checked, passed, done (a ticket's status), green; `checked` and `grade: pass` (today's names)
+_Avoid_: checked, passed, done (a ticket's status), green; `checked` and `grade: pass` (historical names)
 
 **Dropped**:
 A criterion a person said no longer counts.
-_Avoid_: removed, waived, skipped, canceled (a ticket's status); `removed` (today's name)
+_Avoid_: removed, waived, skipped, canceled (a ticket's status); `removed` (historical name)
 
 **Evidence**:
 What shows a criterion is met. It says its kind and points at it: a landed change for code, a resolution for a
@@ -179,7 +179,7 @@ What the machine puts to a person on a ticket, with picks and a rec. A builder w
 or who disputes a review, asks a question that points at that criterion. A question is open, settled, snoozed or
 withdrawn.
 _Avoid_: ask (Program's old name for call; fabrikalfa's request), prompt (Agents'), request; `Ask` and `AskIdentity`
-(today's names)
+(historical names)
 
 **Pick**:
 One choice on a question; also the choice a person made.
@@ -195,7 +195,7 @@ _Avoid_: comment, reason, message (Program's)
 
 **Settled**:
 A **Question** with an accepted **Pick**. The first valid **Pick** settles it everywhere, and later picks change nothing.
-_Avoid_: answered, resolved, closed; `Answered` and `answered` (today's names)
+_Avoid_: answered, resolved, closed; `Answered` and `answered` (historical names)
 
 **Withdrawn**:
 A question the asker no longer needs, such as one whose ticket was canceled.

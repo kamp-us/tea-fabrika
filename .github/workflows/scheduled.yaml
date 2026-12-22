@@ -44,8 +44,7 @@ jobs:
   # The plain and integration tests, in one matrix of two legs: `test` runs every package's plain tests, `integration`
   # every package's `test:integration`. `fail-fast` is off, so a red leg never cancels the other and one run shows both
   # legs' failures (https://github.com/kamp-us/tea-fabrika/issues/4115). Turbo selects each package's own script
-  # at full depth. Today's version (`frozen/`) is its own workspace and is not installed here, as in
-  # check.yaml. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
+  # at full depth. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
   # test file prints an annotation that names it on the run's page. A failure from inside an async fast-check property
   # prints none yet; its name is in the job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
   tests:
