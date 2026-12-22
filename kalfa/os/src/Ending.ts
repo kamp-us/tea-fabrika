@@ -205,12 +205,12 @@ export function validate(tx: Transaction, row: Entry) {
     ({ id, name, position, version, parent, shutdown }) => {
       const stream = ProcessLedger.streamOf(name);
       const marked = Option.getOrThrow(tx.get(stream, EntryId.make("stopping:" + id)));
-      const { original, starts, released, life } = Result.getOrThrow(
+      const { original, effective, starts, released, life } = Result.getOrThrow(
         ProcessLedger.registration(tx, name, id),
       );
       if (
         !original ||
-        original.version !== version ||
+        effective(original).version !== version ||
         original.parent?.id !== parent ||
         original.shutdown !== shutdown ||
         !starts.some((s) => s.position === position && s.start.id === id) ||

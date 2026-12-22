@@ -49,6 +49,8 @@ export const writer = (
       stream.startsWith("supervisor/"))
   )
     return Result.void;
+  if (stream.startsWith("processes/") && type === "selected")
+    return Result.fail("only the project runner may select a version");
   if (internal) return Result.fail("only the project runner may record startup");
   const inbox = stream.startsWith("inbox/");
   if (

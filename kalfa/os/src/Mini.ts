@@ -20,6 +20,7 @@ import {
   Stream,
 } from "effect";
 
+import { terminal } from "./ApprovalWords.ts";
 import { Computer } from "./Computer.ts";
 import { Woken } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
@@ -48,6 +49,7 @@ import {
   signed,
   submit,
 } from "./MiniMember.ts";
+import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
@@ -85,6 +87,7 @@ const receipt = (answer?: typeof Decision.Type) =>
 const local = Schema.decodeUnknownEffect(Program.DeliveryId);
 const operator = Effect.fnUntraced(function* <E>(
   action: (line: string) => Effect.Effect<void, E, Scope.Scope>,
+  leave: Effect.Effect<void> = Effect.void,
 ) {
   const lines = yield* Effect.acquireRelease(
     Effect.sync(() => createInterface({ input: process.stdin, terminal: false })),
@@ -98,6 +101,7 @@ const operator = Effect.fnUntraced(function* <E>(
     Stream.takeWhile((line) => line !== "stop"),
     Stream.runForEach((line) => action(line).pipe(Effect.catch(() => say("refused")))),
   );
+  yield* leave;
   yield* say("stopped");
 });
 const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
@@ -347,6 +351,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
   yield* say(state, { role: p.human, issuer: p.issuer, target: to.id });
   const authorize = Effect.provideService(SendDoor, calls.door);
+  const passkey = yield* passkeyLines(ledger, p);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "offline" && worker) {
@@ -393,6 +398,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         prepared: p,
       });
       if (removal) return yield* say(removal.state, { say: removal.say });
+      // A page's code is one word too, so every other line of one word comes first.
+      if (yield* passkey.take(line)) return;
       const [op, id, name, ...extra] = line.split(" ");
       if (extra.length) return yield* invalid();
       if (op === "inspect" && name !== undefined) {
@@ -430,6 +437,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
       const result = yield* dispatch(calls, destination, dest.to, request, message).pipe(authorize);
       return yield* receipt(result._tag === "decided" ? result.decision : undefined);
     }),
+    passkey.leave,
   );
 });
 
@@ -445,8 +453,14 @@ const configureProject = Effect.gen(function* () {
   return yield* configure(homedir(), folder, ledger).pipe(Effect.provide(NodeServices.layer));
 });
 export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
-  if (args[0] === "up" && !existsSync(folder) && existsSync(localHome()))
-    return connect(args.slice(1));
+  const personal = !existsSync(folder) && existsSync(localHome());
+  if (args[0] === "up" && personal) return connect(args.slice(1));
+  if (args[0] === "passkey" && args.length === 1 && personal) {
+    // This home holds only its computer's own key. The person's key is on the laptop they set up first.
+    console.log(terminal.noDevice);
+    process.exitCode = 1;
+    return;
+  }
   if (args[0] === "program" && args[1] === "fabsh") return runRoom(args.slice(1), folder);
   process.umask(0o077);
   const program = Effect.gen(function* () {
@@ -462,6 +476,7 @@ export const runMini = (args: readonly string[], programs?: ProjectPrograms<Proj
       line === "project serve invitation.json answer.json members.json"
     )
       return yield* serve(!!host, programs);
+    if (line === "passkey" || line === "passkey check") return yield* passkeyCommand(!!action);
     if (command === "project" && action === "init" && host && bind && port && args.length === 5)
       yield* init(host, bind, Number(port));
     else if (line === "project invite project.json candidate.json") yield* prepare("invite");

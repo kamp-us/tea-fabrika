@@ -348,7 +348,8 @@ export const lab = Effect.fnUntraced(function* (
             ? { ...provider(bound.id, contract.role), contract }
             : undefined;
         },
-        registry: ({ runner, services: chosen, starts }) => {
+        catalog: rooms.installed,
+        registry: ({ runner, services: chosen, starts, installation: catalog }) => {
           given = chosen;
           return (
             unguarded
@@ -361,7 +362,7 @@ export const lab = Effect.fnUntraced(function* (
                   ]),
                   root,
                 })
-              : rooms.recover(caller.p.sendFrom, caller.p.scripts, { runner, starts })
+              : rooms.recover(caller.p.sendFrom, caller.p.scripts, { runner, starts, installation: catalog })
           ).pipe(Effect.provideContext(Context.merge(services, chosen)));
         },
       },

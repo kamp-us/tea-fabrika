@@ -395,9 +395,9 @@ it("each loop of the check draws on the work: these scripts take exactly these s
     loose: inspect(loose).spent,
     full: inspect(full()).spent,
   }).toEqual({
-    looped: [2798, 84, 1566, 149],
+    looped: [3114, 84, 1769, 149],
     asking: [2077, 97, 1684, 165],
-    caller: [8838, 9472, 6847, 9964],
+    caller: [9087, 7992, 7096, 8484],
     finals: [3234, 354, 1487, 357],
     loose: 754,
     full: 1110,
@@ -405,6 +405,11 @@ it("each loop of the check draws on the work: these scripts take exactly these s
 });
 
 it("a check that runs out of work at any point is refused, and one with just enough is not", () => {
+  // The search for a fix comes last but for the inputs after it, and says only that it could not show the fix.
+  const notShown = {
+    code: "fix",
+    explanation: "The check could not show that this fix reaches its promised result.",
+  };
   const files = [
     looped,
     script(
@@ -419,10 +424,13 @@ ${levels(doubled, 2).child.declaration.name} as p0
     const { result, spent, proof } = inspect(file);
     success(result);
     expect(spent).toBeGreaterThan(100);
-    for (let left = 0; left < spent; left += Math.max(1, Math.floor(spent / 997)))
-      expect(refusal(inspectWithin(file, { left, proof: all.proof }))).toMatchObject(
-        tooLarge(file),
-      );
+    const codes: string[] = [];
+    for (let left = 0; left < spent; left += Math.max(1, Math.floor(spent / 997))) {
+      const fault = refusal(inspectWithin(file, { left, proof: all.proof }));
+      expect(fault).toMatchObject(fault.code === "fix" ? notShown : tooLarge(file));
+      if (fault.code !== codes.at(-1)) codes.push(fault.code);
+    }
+    expect(codes).toEqual(file === looped ? ["size", "fix", "size"] : ["size"]);
     expect(refusal(inspectWithin(file, { left: spent - 1, proof }))).toMatchObject(tooLarge(file));
     const enough = success(inspectWithin(file, { left: spent, proof }));
     expect(enough.worstCase).toEqual(success(result).worstCase);
