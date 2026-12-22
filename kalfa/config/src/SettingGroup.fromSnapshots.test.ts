@@ -15,7 +15,7 @@
 //
 // Time is the scheduler's turns: the carrier is a `Queue`, and the digest is the rig's synchronous one.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Option } from "effect";
 
 import { field } from "./internal/names.ts";

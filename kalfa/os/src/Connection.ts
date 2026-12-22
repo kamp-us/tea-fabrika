@@ -2,6 +2,7 @@ import { ProjectId, Sender, SignIn, type Signer } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { ConnectWait, Format, Transport } from "@kalfa/transport";
 import {
+  Deferred,
   type Duration,
   Effect,
   Equal,
@@ -160,6 +161,8 @@ export const connect = Effect.fnUntraced(
     const replies = yield* Queue.bounded<typeof Response.Type, ConnectionFailed>(1);
     const reader = yield* link.socket.reader;
     const writer = yield* link.socket.writer;
+    // Set when a write was stopped halfway. Nobody knows if a reply will come.
+    const cut = yield* Deferred.make<never, ConnectionFailed>();
     const pump = Effect.gen(function* () {
       for (;;)
         for (const frame of yield* reader.pull) {
@@ -168,10 +171,20 @@ export const connect = Effect.fnUntraced(
         }
     }).pipe(
       Effect.mapError(classify),
+      Effect.raceFirst(Deferred.await(cut)),
       Effect.tapError((error) => Queue.fail(replies, error)),
     );
     const running = yield* Effect.forkScoped(pump);
     const permit = yield* Semaphore.make(1);
+    // The project still owes the reply to a request that ran out of time.
+    // Drop that exact reply before the next request goes out.
+    let owed: typeof Exchange.Type | undefined;
+    const receive = Effect.fnUntraced(function* ({ ref, op }: typeof Exchange.Type) {
+      const reply = yield* Queue.take(replies);
+      owed = undefined;
+      if (reply.ref !== ref || !Equal.equals(reply.op, evidence(op))) return yield* trust();
+      return reply.outcome;
+    });
     const scope = yield* Effect.scope;
     let ended = false;
     // A reply still owed to a canceled read would answer the next one.
@@ -189,10 +202,17 @@ export const connect = Effect.fnUntraced(
         )(value).pipe(Effect.mapError(access));
         const ref = crypto.randomUUID();
         const frame = yield* encode(format, "call", { ref, op }).pipe(Effect.mapError(access));
-        const attempt = writer
-          .write(frame)
-          .pipe(Effect.mapError(classify), Effect.andThen(Queue.take(replies)));
-        const reply = yield* op._tag === "submit"
+        const attempt = Effect.gen(function* () {
+          if (owed) yield* receive(owed);
+          if (yield* Deferred.isDone(cut)) return yield* temporary();
+          yield* writer.write(frame).pipe(
+            Effect.mapError(classify),
+            Effect.onInterrupt(() => Deferred.fail(cut, temporary())),
+          );
+          owed = { ref, op };
+          return yield* receive(owed);
+        });
+        return yield* op._tag === "submit"
           ? attempt
           : attempt.pipe(
               Effect.timeoutOrElse({
@@ -201,8 +221,6 @@ export const connect = Effect.fnUntraced(
                   Effect.andThen(canceled() ? end : Effect.void, Effect.fail(temporary())),
               }),
             );
-        if (reply.ref !== ref || !Equal.equals(reply.op, evidence(op))) return yield* trust();
-        return reply.outcome;
       },
       Effect.onInterrupt(() => writer.write(new Socket.CloseEvent(1000)).pipe(Effect.ignore)),
     );

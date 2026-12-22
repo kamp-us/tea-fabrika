@@ -5,7 +5,7 @@
 // Written before the code. R5, the command's side, is in cli.nested.test.ts. Ticket 3668's L5, at the end, adds a nested
 // globs kind.
 import { it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
 

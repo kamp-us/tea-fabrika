@@ -4,7 +4,7 @@
 // kind that names its files with globs.
 import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Cause, Effect, Exit, Option, Schema } from "effect";
 
 import {
