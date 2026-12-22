@@ -24,15 +24,16 @@ import { acquire, owner } from "./Computer.ts";
 import { connect } from "./Connection.ts";
 import { RoomPublication } from "./ExportRows.ts";
 import { projectHost } from "./Gateway.ts";
+import { Script } from "./index.ts";
 import { delivery, fileOf, seed } from "./node.test-support.ts";
 import { open } from "./node.ts";
-import { version } from "./Pack.test-support.ts";
+import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
 import { saveHistory } from "./RoomExport.ts";
-import { setupOwner as setup } from "./RoomFlow.test-support.ts";
+import { setup as members, setupOwner as setup } from "./RoomFlow.test-support.ts";
 import { roomHost, stepDecision } from "./RoomFlow.ts";
 import { place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
@@ -41,7 +42,7 @@ import { success } from "./ScriptOrder.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
 import { Decision, failure } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
-import { SendDoor } from "./Tree.ts";
+import { SendDoor, Tree } from "./Tree.ts";
 
 it.effect.prop(
   "E7 publish only the complete approved file once and clean up every attempt",
@@ -84,6 +85,157 @@ it.effect.prop(
       yield* Effect.flip(saveHistory(fresh, Effect.succeed({ ...file, body: "replacement" })));
       expect(readFileSync(fresh, "utf8")).toBe(body);
       expect(readdirSync(dir).sort()).toEqual(["fresh", "history"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+const lost =
+  "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
+
+it.effect.prop(
+  "E20 a nested step without its version leaves its own row, and a script's row covers its steps",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* members(draw);
+      const { computer } = f.installed;
+      const declaration = Program.make("worker", {
+        args: {},
+        inputs: { say: Schema.Struct({}).annotate({ actions: [] }) },
+        outputs: {},
+        events: { published: RoomPublication },
+        startup: { actions: [] },
+        needs: [],
+      });
+      const implementation = Program.implement(declaration, {
+        inputs: {
+          say: () =>
+            Program.emit(declaration, "published", { _tag: "notice", at: 1, text: "nested-words" }),
+        },
+      });
+      const pack = yield* build([
+        native("tools/worker", { declaration, implementation }),
+        script(
+          "task",
+          "from ./tools use worker\ninputs say job.say\nworker as job\n@job: published -> seen",
+        ),
+      ]);
+      for (const change of pack.changes) yield* f.change(change);
+      const { tree, sendDoor } = yield* f.bind([f.host]);
+      const { room: tools } = (yield* tree.open(root + "/tools")).read;
+      yield* f.change({ _tag: "restricted", room: tools });
+      yield* f.setup(tools);
+      const plan = yield* Script.prepare(pack, root, "task").pipe(
+        Effect.provideService(Tree, tree),
+      );
+      const file = yield* fileOf;
+      const { programs, versions } = plan;
+      const options = { ...f.installed, file, programs, versions, senders: [f.host] as const };
+      yield* Effect.scoped(open(options)).pipe(Effect.provideService(Tree, tree));
+      yield* seed(file, f.ledger);
+      const shell = {
+        packs: new Map([["sample", pack]]),
+        script: () => Effect.succeed(plan.declaration),
+      };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const p = yield* open(options);
+          const posts = p.posts!;
+          const pin = yield* posts.open(f.path);
+          yield* posts.submit(pin, delivery("one"), "first");
+          const prompt = yield* p.fabsh(shell).prompt(f.path);
+          yield* prompt.line("from /packs/sample use task");
+          expect(yield* prompt.line("task as after")).toMatchObject({ _tag: "accepted" });
+          const [saved] = yield* p.find();
+          yield* Effect.repeat(p.step(saved!.send), { until: (step) => !!step });
+          expect(yield* prompt.line("@after say")).toMatchObject({ _tag: "accepted" });
+          yield* Effect.repeat(
+            posts.exportRoom(pin, { format: "jsonl", includeMine: true }).pipe(Effect.result),
+            {
+              until: (file) => Result.isSuccess(file) && file.success.body.includes("nested-words"),
+            },
+          );
+          yield* posts.submit(pin, delivery("two"), "last");
+        }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
+      );
+      const db = yield* acquire(file);
+      const ledger = yield* Ledger.pipe(Effect.provide(Sqlite.layer(Sqlite.fromNodeSqlite(db))));
+      const id = yield* owner(ledger, computer);
+      const step = stepDecision((yield* read(ledger, "os/steps"))[0]!);
+      if (step.result._tag !== "started") return yield* Effect.die("missing job");
+      const outer = step.result.to;
+      const [started] = yield* read(ledger, "processes/" + outer.name);
+      const [inner] = yield* read(ledger, "processes/" + Script.childName(outer.id, 0));
+      const { id: child } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(
+        inner!.body,
+      );
+      const without = (...names: string[]) =>
+        programs.filter((program) => !names.includes(Program.binding(program).name));
+      const files = Effect.fnUntraced(function* (
+        sender: typeof f.host | typeof f.guest,
+        held: typeof programs,
+      ) {
+        const rooms = roomHost(
+          { ...options, programs: held },
+          ledger,
+          id,
+          Context.make(Ledger, ledger),
+        );
+        const origin = { _tag: "project", project: f.project, root: id } as const;
+        const content = sqliteContent(db);
+        const { client } = projectPosts(
+          ledger,
+          computer.place,
+          origin,
+          [sender],
+          content,
+          shell,
+          rooms,
+        );
+        const { sendDoor } = yield* f.bind([sender]);
+        return yield* Effect.gen(function* () {
+          const pin = yield* client.open(f.path);
+          const [json, text] = yield* Effect.forEach(["jsonl", "text"] as const, (format) =>
+            client.exportRoom(pin, { format, includeMine: true }),
+          );
+          const rows = json!.body
+            .trimEnd()
+            .split("\n")
+            .map((line) => object(JSON.parse(line)));
+          const lines = text!.body.trimEnd().split("\n").slice(1);
+          expect(lines.map((line) => line.split(" · ")[0])).toEqual(
+            rows.map((row) => row.occurrence),
+          );
+          for (const [i, row] of rows.entries())
+            expect(lines[i]).toContain(": " + String(row.text));
+          return rows;
+        }).pipe(Effect.provideService(SendDoor, sendDoor));
+      });
+      const job = { starter: f.owner, author: "job", job: child };
+      const gap = { ...job, _tag: "gap", text: lost };
+      const whole = yield* files(f.host, programs);
+      const [first, , last] = whole;
+      expect(whole).toMatchObject([
+        { text: "first" },
+        { ...job, text: "nested-words" },
+        { text: "last" },
+      ]);
+      const worker = root + "/tools/worker";
+      expect(yield* files(f.host, without(worker))).toEqual([
+        first,
+        { ...gap, at: inner!.arrivedAt, occurrence: expect.any(String) },
+        last,
+      ]);
+      const covered = { ...gap, author: "after", job: outer.id, at: started!.arrivedAt };
+      for (const held of [without(root + "/task"), without(root + "/task", worker)])
+        expect(yield* files(f.host, held)).toEqual([
+          first,
+          { ...covered, occurrence: expect.any(String) },
+          last,
+        ]);
+      // This reader may not open the nested step's folder.
+      for (const held of [programs, without(worker), without(root + "/task"), []])
+        expect(yield* files(f.guest, held)).toEqual([first, last]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );

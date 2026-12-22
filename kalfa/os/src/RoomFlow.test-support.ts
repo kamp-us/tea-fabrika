@@ -21,6 +21,7 @@ export const programFor = Effect.fnUntraced(function* (
   init: Effect.Effect<void>,
   runtime: Pick<typeof import("@kalfa/program"), "Program" | "Process"> = { Program, Process },
   registration = "/bin/ci",
+  once = false,
 ) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
@@ -37,6 +38,7 @@ export const programFor = Effect.fnUntraced(function* (
       finish: Schema.Struct({}).annotate({ actions: [] }),
       verify: Schema.Struct({}).annotate({ actions: [] }),
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
+      crash: Schema.Struct({}).annotate({ actions: [] }),
     },
     events: {
       progress: Schema.Struct({}),
@@ -65,6 +67,7 @@ export const programFor = Effect.fnUntraced(function* (
           yield* Queue.offer(delivered, undefined);
         }),
       finish: () => runtime.Process.finish,
+      crash: () => Effect.die("crashed"),
       verify: (_, { args }) =>
         Effect.gen(function* () {
           yield* runtime.Program.emit(declaration, "progress", {});
@@ -91,9 +94,12 @@ export const programFor = Effect.fnUntraced(function* (
         }),
     },
   });
-  const program = Result.getOrThrow(
+  const bound = Result.getOrThrow(
     runtime.Program.bind({ declaration, implementation }, { name: registration }),
   );
+  const program = once
+    ? runtime.Program.supervise(bound, { restart: ProcessLedger.restartAfter([]) })
+    : bound;
   return { program, declaration, implementation, registration, starts, received, inputs, outputs };
 });
 
@@ -187,13 +193,16 @@ export const setup = Effect.fnUntraced(function* (
   init: Effect.Effect<void> = Effect.void,
   flow = shared,
   folder?: string,
+  // Let a test stop or kill a job by hand, and let a crash end it at once.
+  { mayStop, once }: { mayStop?: Parameters<typeof fixture>[2]; once?: boolean } = {},
 ) {
   const testProgram = yield* programFor(
     init,
     undefined,
     folder === undefined ? undefined : "/public/" + folder + "/ci",
+    once,
   );
-  const f = yield* fixture(draw, [testProgram.program, flow.program]);
+  const f = yield* fixture(draw, [testProgram.program, flow.program], mayStop);
   const agent = yield* f.summon;
   const installed = yield* install(
     draw,

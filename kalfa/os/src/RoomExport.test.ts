@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { ProjectId, type Sender } from "@kalfa/identity";
-import { Ledger, Position, Revision } from "@kalfa/ledger";
+import { type Entry, Ledger, Position, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import {
@@ -20,6 +20,7 @@ import { TestClock } from "effect/testing";
 import { connect } from "./Connection.ts";
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
@@ -27,7 +28,7 @@ import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
 import { shared, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
 import { type Outcome } from "./RoutingLedger.ts";
-import { lab, read, wrap } from "./Send.test-support.ts";
+import { id, lab, read, wrap } from "./Send.test-support.ts";
 import type { SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
@@ -558,6 +559,338 @@ for (const next of ["read", "submit"] as const)
       }).pipe(Effect.scoped),
     depth,
   );
+
+/** One room with a published job, posts around it, and the files each reader gets. */
+const withJob = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0]) {
+  const f = yield* jobs(draw, Effect.void, shared, "vault", {
+    mayStop: () => Result.succeed(undefined),
+    once: true,
+  });
+  const memory = yield* f.memory(undefined, undefined, [f.host]);
+  const content = memoryContent();
+  const origin = { _tag: "project", project: f.project, root: f.root } as const;
+  const as = Effect.fnUntraced(function* (sender: Sender) {
+    const caller = yield* memory.connect([sender]);
+    const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [sender]);
+    const client = (rooms: Rooms = memory.rooms, ledger = runner) =>
+      projectPosts(ledger, f.computer, origin, [sender], content, f.options, rooms).client;
+    const files = (rooms?: Rooms, ledger?: Ledger["Service"]) =>
+      Effect.forEach(formats, (format) =>
+        caller.run(
+          Effect.gen(function* () {
+            const posts = client(rooms, ledger);
+            const pin = yield* posts.open(f.path);
+            return yield* Effect.result(posts.exportRoom(pin, { format, includeMine: true }));
+          }),
+        ),
+      );
+    return { ...caller, runner, client, files };
+  });
+  const owner = yield* as(f.host);
+  const reader = yield* as(f.guest);
+  const pin = yield* owner.run(owner.client().open(f.path));
+  const say = (words: string) => owner.run(owner.client().submit(pin, delivery(words), words));
+  yield* say("first");
+  const prompt = yield* owner.prompt();
+  yield* prompt.line("from /public/vault use ci");
+  expect((yield* prompt.line(f.first))._tag).toBe("accepted");
+  yield* decisions(f.ledger, 1);
+  const job = (yield* memory.rooms.local(f.room, "after"))!.to;
+  yield* say("second");
+  expect((yield* owner.exec("@after check --commit publish"))._tag).toBe("accepted");
+  yield* Effect.repeat(owner.files(), {
+    until: (files) => files.every((file) => rowsOf(file).some((row) => row.text === "job-words")),
+  });
+  yield* say("third");
+  const started = (yield* read(f.ledger, "processes/" + job.name))[0]!;
+  return {
+    ...f,
+    memory,
+    member: owner,
+    reader,
+    prompt,
+    job,
+    started,
+    builds: builds(f, memory, job.id),
+  };
+});
+/** One format through one source, so that a change can land between its two reads. */
+const one = Effect.fnUntraced(function* (
+  reader: Effect.Success<ReturnType<typeof withJob>>["reader"],
+  path: string,
+  rooms: Rooms,
+  ledger: Ledger["Service"],
+  format: number,
+) {
+  const pin = yield* reader.run(reader.client().open(path));
+  const posts = reader.client(rooms, ledger);
+  const choice = { format: formats[format]!, includeMine: true };
+  return yield* Effect.result(reader.run(posts.exportRoom(pin, choice)));
+});
+
+type File = Result.Result<{ body: string; through: string }, unknown>;
+const rowsOf = (file: File): readonly Schema.JsonObject[] => {
+  if (Result.isFailure(file)) return [];
+  const { body } = file.success;
+  if (body.startsWith("{")) return parse(body);
+  return body
+    .split("\n")
+    .slice(1, -1)
+    .map((line) => ({ line, text: line.slice(line.indexOf(": ") + 2) }));
+};
+const lost =
+  "This job's steps cannot be read, because its program version is no longer installed. It may have had none.";
+const states = {
+  running: undefined,
+  paused: "pause @after",
+  finished: "@after finish",
+  crashed: "@after crash",
+  stopped: "shutdown",
+  killed: "kill",
+} as const;
+
+for (const [state, act] of Object.entries(states))
+  it.effect.prop(
+    "E17 a " + state + " job without its version leaves one row in its place, for its readers only",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* withJob(draw);
+        const { job, member, reader } = f;
+        yield* f.grant("vault", "reader");
+        if (act === "shutdown" || act === "kill") {
+          const { pid } = Option.getOrThrow(yield* f.memory.registry.whereis(job.name));
+          const caller = { name: "root", pid: Process.Pid.make(id()) };
+          yield* f.memory.registry.exit(pid, act, { id: act, caller });
+        } else if (act) expect((yield* member.exec(act))._tag).toBe("accepted");
+        if (act && state !== "paused")
+          yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
+            until: (rows) => rows.some((row) => row.type === "released"),
+          });
+        const whole = yield* reader.files();
+        expect(rowsOf(whole[0]!).map((row) => row.text)).toEqual([
+          "first",
+          "second",
+          "job-words",
+          "third",
+        ]);
+        yield* f.grant("vault", "reader", f.them, "Delete");
+        const hidden = yield* reader.files();
+        for (const build of ["updated", "missing"]) {
+          const rooms = f.builds[build]!;
+          yield* f.grant("vault", "reader");
+          const [json, text] = yield* reader.files(rooms);
+          const gap = {
+            _tag: "gap",
+            at: f.started.arrivedAt,
+            text: lost,
+            author: "after",
+            occurrence: expect.any(String),
+            job: job.id,
+            starter: f.owner,
+          };
+          const keep = rowsOf(whole[0]!).filter((row) => row.text !== "job-words");
+          const [first, ...rest] = keep;
+          expect(rowsOf(json!), build).toEqual([first, gap, ...rest]);
+          const row = rowsOf(json!)[1]!;
+          const line = [row.occurrence, row.at, "gap", "after", job.id, "started by " + f.owner];
+          const lines = rowsOf(whole[1]!).filter((item) => item.text !== "job-words");
+          expect(rowsOf(text!)).toEqual([
+            lines[0],
+            { line: line.join(" · ") + ": " + lost, text: lost },
+            ...lines.slice(1),
+          ]);
+          expect(yield* reader.files(rooms)).toEqual([json, text]);
+          yield* f.grant("vault", "reader", f.them, "Delete");
+          expect(yield* reader.files(rooms), build).toEqual(hidden);
+        }
+        expect(rowsOf(hidden[0]!).map((row) => row.text)).toEqual(["first", "second", "third"]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "E17 an unnamed job without its version takes its program's name and can end the file",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      expect((yield* f.prompt.line(f.line(draw.id, "")))._tag).toBe("accepted");
+      const rows = yield* decisions(f.ledger, 2);
+      const { result } = Schema.decodeUnknownSync(
+        Schema.Struct({ result: Schema.Struct({ to: Schema.Struct({ id: Schema.String }) }) }),
+      )(rows[1]);
+      // An installed job that published nothing still adds nothing.
+      expect(rowsOf((yield* f.member.files())[0]!).at(-1)).toMatchObject({ text: "third" });
+      for (const build of ["updated", "missing"]) {
+        const files = yield* f.member.files(f.builds[build]!);
+        const rows = rowsOf(files[0]!);
+        expect(rows.map((row) => row.author)).toEqual([f.owner, "after", f.owner, f.owner, "ci"]);
+        const last = rows.at(-1)!;
+        expect(last).toMatchObject({ _tag: "gap", text: lost, job: result.to.id });
+        for (const file of files)
+          expect(Result.getOrThrow(file).through).toBe(last.occurrence + " at " + last.at);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E18 access or a version that changes before release gives no file",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      const { reader } = f;
+      const { runner } = reader;
+      // Another folder takes the old path, so only the recorded folder names the source.
+      yield* f.change({ _tag: "renamed", parent: "public", room: "vault", name: "old" });
+      yield* f.add("public", "vault2", "vault", "own");
+      yield* f.setup("vault2");
+      yield* f.grant("vault2", "reader");
+      const updated = f.builds.updated!;
+      const without = yield* reader.files(updated);
+      expect(rowsOf(without[0]!).map((row) => row.text)).toEqual(["first", "second", "third"]);
+      const drop = (room: string) => f.grant(room, "reader", f.them, "Delete");
+      yield* f.grant("vault", "reader");
+      expect(rowsOf((yield* reader.files(updated))[0]!)[1]).toMatchObject({ _tag: "gap" });
+      const released: string[] = [];
+      for (const [i] of formats.entries()) {
+        for (const room of ["vault", "vault2"])
+          for (const restored of [false, true]) {
+            const change = Effect.andThen(
+              drop(room),
+              restored ? f.grant(room, "reader") : Effect.void,
+            );
+            let checks = 0;
+            const ledger = Ledger.of({
+              ...runner,
+              transaction: (step) =>
+                Effect.suspend(() => (checks++ === 1 ? Effect.orDie(change) : Effect.void)).pipe(
+                  Effect.andThen(runner.transaction(step)),
+                ),
+            });
+            const file = yield* one(reader, f.path, updated, ledger, i);
+            if (Result.isSuccess(file)) released.push(room + (restored ? " restored" : " lost"));
+            if (!restored) yield* f.grant(room, "reader");
+          }
+        for (const [from, to] of [
+          ["installed", "updated"],
+          ["missing", "installed"],
+        ]) {
+          let checks = 0;
+          const rooms: Rooms = {
+            ...f.memory.rooms,
+            executable: (start) => f.builds[checks > 1 ? to! : from!]!.executable(start),
+          };
+          const ledger = Ledger.of({
+            ...runner,
+            transaction: (step) =>
+              Effect.suspend(() => {
+                checks++;
+                return runner.transaction(step);
+              }),
+          });
+          const file = yield* one(reader, f.path, rooms, ledger, i);
+          if (Result.isSuccess(file)) released.push(from + " to " + to);
+        }
+      }
+      expect(released.join("; ")).toBe("");
+    }).pipe(Effect.scoped),
+  depth,
+);
+it.effect.prop(
+  "E19 a missing version hides no contradiction in the job's records",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* withJob(draw);
+      const { member, job } = f;
+      const other = [f.guest] as const;
+      const object = Schema.decodeUnknownSync(Schema.JsonObject);
+      const [step] = yield* read(f.ledger, "os/steps");
+      const { entry } = Schema.decodeUnknownSync(Schema.Struct({ entry: Schema.String }))(
+        step!.body,
+      );
+      const start = "processes/" + job.name;
+      const body = (row: Entry, changes: object) => ({
+        ...row,
+        body: { ...object(row.body), ...changes },
+      });
+      const faults: Record<string, (row: Entry) => Entry> = {
+        none: (row) => row,
+        version: (row) =>
+          row.stream === start && row.type === "starting"
+            ? body(row, { version: version(77) })
+            : row,
+        program: (row) =>
+          row.stream === start && row.type === "starting"
+            ? body(row, { program: "/public/vault/other" })
+            : row,
+        owner: (row) =>
+          row.stream === start && row.type === "starting"
+            ? body(row, { parent: { process: "rooms/other", id: id() } })
+            : row,
+        writer: (row) =>
+          row.stream === "os/steps"
+            ? { ...row, metadata: { ...row.metadata, writer: { _tag: "client" } } }
+            : row,
+        stamp: (row) => (row.stream === "os/steps" ? body(row, { senders: other }) : row),
+        "launch stamp": (row) =>
+          row.id === entry && row.stream.startsWith("inbox/rooms/")
+            ? {
+                ...row,
+                metadata: { ...row.metadata, identity: { _tag: "stamped", senders: other } },
+              }
+            : row,
+        "inbox stamp": (row) =>
+          row.stream === "inbox/" + job.name
+            ? {
+                ...row,
+                metadata: { ...row.metadata, identity: { _tag: "stamped", senders: other } },
+              }
+            : row,
+        "journal order": (row) =>
+          row.stream.startsWith("journal/steps/") && row.revision === 1
+            ? { ...row, position: Position.make(1) }
+            : row,
+        "saved launch": (row) =>
+          row.stream === start && row.type === "starting" ? body(row, { args: launchLike }) : row,
+      };
+      const launchLike = {
+        name: job.name,
+        room: f.room,
+        registration: "/public/vault/ci",
+        version: f.release,
+        source: "",
+        interpreter: { registration: "/bin/fabsh", version: version(1) },
+        owned: [],
+        args: {},
+        selections: [],
+        borrowed: [],
+      };
+      const accepted: string[] = [];
+      for (const [fault, change] of Object.entries(faults)) {
+        const broken = wrap(member.runner, (tx) => ({
+          ...tx,
+          get: (stream, key) => Option.map(tx.get(stream, key), change),
+          read: (stream, after, options) => {
+            const page = tx.read(stream, after, options);
+            return { ...page, entries: page.entries.map(change) };
+          },
+        }));
+        for (const build of ["updated", "missing"])
+          for (const [i, format] of formats.entries()) {
+            const file = yield* one(member, f.path, f.builds[build]!, broken, i);
+            if (Result.isSuccess(file)) accepted.push([fault, build, format].join(" "));
+          }
+      }
+      expect(accepted).toEqual(
+        ["updated", "missing"].flatMap((build) => formats.map((f) => "none " + build + " " + f)),
+      );
+    }).pipe(Effect.scoped),
+  depth,
+);
 
 it.effect.prop(
   "E15 both files check access to a job before its program version is looked up",
