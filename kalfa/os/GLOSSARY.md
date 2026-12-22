@@ -91,6 +91,13 @@ else. Each open prompt there reads the room again, with its **access** checked t
 prompt's own look every ten seconds, or at once when the computer's connection comes back.
 _Avoid_: notification, push, event, ping
 
+**Watch**:
+What a computer keeps in memory for a script job that waits: it looks every ten seconds whether a step said something the
+job has not handled. A look only reads, so it saves nothing. When there is news, the computer sends the job one more
+**start message**, its wake-up, in the name of the person behind the job. A pause holds the wake-up back, and the job's
+end ends the watch.
+_Avoid_: poll, monitor, heartbeat; wake (the hint about a post)
+
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
 _Avoid_: deployment policy, external installer
@@ -264,6 +271,27 @@ setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait
 still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
 `BindingExpired` too.
 _Avoid_: timeout, lease, retry limit, freshness
+
+**Paid start**:
+The project's yes to one agent turn that costs money. It is saved before the prompt is sent, and it is the only thing
+that lets a turn start.
+_Avoid_: admission (the check behind every write), approval, grant
+
+**Payer**:
+The human whose computer runs a paid turn and whose account pays for it. Only the payer's own computer asks for that
+turn's **paid start** and reports its cost.
+_Avoid_: owner, starter, asker
+
+**Turn cost**:
+What a harness reported one turn came to, in its own currency. A turn without a report has no known cost, which is
+never the same as zero. A known cost never goes down.
+_Avoid_: price, estimate, usage
+
+**Turn budget**:
+The dollars one job, with every script it calls, may spend on paid turns before its person is asked. It starts at the
+project's `turns.budget`, 30 dollars unless the project sets another amount, and only the person who started the job
+raises it.
+_Avoid_: limit, quota, allowance
 
 **Ask wait**:
 How long a step asks a service that is not reachable again before the step is refused: one minute. No host reads the

@@ -219,7 +219,7 @@ export function roomHost<P extends readonly Program.Any[]>(
   const programs = [...options.programs, flow.program];
   const doors = standaloneDoors();
   const versions = new Map(options.versions).set(flow.program, flow.version);
-  const installed = installation(programs, versions, options.deployment);
+  const installed = installation(programs, versions, options.deployment, { place, root });
   const matches = (
     registration: string,
     version: string,
