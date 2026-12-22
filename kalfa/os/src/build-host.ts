@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path } from "effect";
 import os from "../package.json" with { type: "json" };
 import { binding } from "./build-binding.ts";
 import { compile, failure, type Build } from "./build-compiler.ts";
-import { loadModule, writeOutput } from "./build-output.ts";
+import { checkBindings, loadModule, writeOutput } from "./build-output.ts";
 import { input, services } from "./build-proof.ts";
 import { snapshot } from "./build-snapshot.ts";
 
@@ -74,7 +74,7 @@ const build = Effect.gen(function* () {
   const root = path.dirname(import.meta.dirname);
   const dist = path.join(root, "dist/host");
   const before = yield* snapshot();
-  const { plugin, versions } = yield* binding("package");
+  const { plugin, versions, define } = yield* binding("package");
   const targets = yield* entries;
   // A single graph keeps one script registry across the host entry points.
   const { metafile, outputFiles } = yield* compile({
@@ -90,6 +90,7 @@ const build = Effect.gen(function* () {
     outdir: dist,
     write: false,
     plugins: [plugin],
+    define,
   });
   yield* verify(metafile, targets);
   yield* fs.remove(dist, { recursive: true, force: true });
@@ -99,17 +100,14 @@ const build = Effect.gen(function* () {
   const packed: typeof import("./InstalledBindings.ts") = yield* loadModule(
     path.join(dist, "InstalledBindings.js"),
   );
-  const interpreter = yield* packed.interpreter;
-  const runner = yield* packed.command.install;
-  const startup = yield* packed.project.open;
-  if (
-    interpreter.version !== versions.interpreter ||
-    runner.registration !== "/bin/runner" ||
-    runner.version !== versions.runner ||
-    startup.registration !== "/bin/runner" ||
-    startup.version !== versions.startup
-  )
-    return yield* invalid("Unexpected packaged versions");
+  yield* checkBindings(
+    {
+      interpreter: yield* packed.interpreter,
+      runner: yield* packed.command.install,
+      startup: yield* packed.project.open,
+    },
+    versions,
+  );
   if ((yield* snapshot()) !== before)
     return yield* input(new Error("Host inputs changed during packaging"));
 });

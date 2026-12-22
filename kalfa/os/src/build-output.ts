@@ -1,4 +1,5 @@
 import { cp } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 
 import { Effect, FileSystem, Path } from "effect";
 
@@ -29,4 +30,21 @@ export const writeOutput = Effect.fnUntraced(function* (file: string, bytes: Uin
   const written = yield* fs.readFile(file);
   if (written.length !== bytes.length || !written.every((byte, i) => byte === bytes[i]))
     return yield* failure("build", new Error("Output differs from compiler bytes"));
+});
+
+// Preserve Node's strict comparison, including prototypes and symbol keys.
+export const checkBindings = Effect.fnUntraced(function* (
+  packed: {
+    readonly interpreter: { readonly version: string };
+    readonly runner: unknown;
+    readonly startup: unknown;
+  },
+  versions: Effect.Success<typeof import("./Installed.ts").installed>,
+) {
+  if (
+    packed.interpreter.version !== versions.interpreter ||
+    !isDeepStrictEqual(packed.runner, { registration: "/bin/runner", version: versions.runner }) ||
+    !isDeepStrictEqual(packed.startup, { registration: "/bin/runner", version: versions.startup })
+  )
+    return yield* failure("build", new Error("Unexpected packaged versions"));
 });

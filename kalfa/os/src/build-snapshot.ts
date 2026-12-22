@@ -71,7 +71,9 @@ const candidates = Effect.fnUntraced(function* (
   manifests: Set<string>,
 ) {
   const real = new Map<string, string>();
-  const links: string[][] = [];
+  // Lookup only distinguishes directories and link targets. The two readers
+  // can report an unrelated socket or device with different file types.
+  const links: Array<[string, boolean, string | undefined]> = [];
   const seen = new Set<string>();
   const installed = yield* Effect.filter([...modules], (dir) => fs.exists(dir), parallel);
   let pending = installed.map((dir) => ({ dir, modules: true }));
@@ -103,7 +105,7 @@ const candidates = Effect.fnUntraced(function* (
     pending = [];
     for (const rows of yield* Effect.forEach(batch, list, parallel)) {
       for (const { file, name, type, target, folder } of rows) {
-        links.push([file, type, target ?? ""]);
+        links.push([file, type === "Directory", target]);
         if (!folder) continue;
         // Even an empty package can gain an entry without changing the link.
         const dir = target ?? file;

@@ -8,12 +8,19 @@ import { installed, inventory } from "./Installed.ts";
 export const binding = Effect.fnUntraced(function* (mode: "mini" | "package") {
   const path = yield* Path.Path;
   const versions = yield* installed;
-  const value = JSON.stringify(versions);
+  const define: Record<string, string> =
+    mode === "package"
+      ? {
+          __KALFA_OS_INSTALLED__: JSON.stringify({
+            versions,
+            proof: yield* externalInputs(path.dirname(import.meta.dirname), yield* inventory),
+          }),
+        }
+      : {};
   const contents =
     mode === "mini"
-      ? `import {Effect} from "effect"; export const installed=Effect.succeed(Object.freeze(${value}));`
-      : `import {installedPackage} from "./build-external.ts";
-       export const installed=installedPackage(import.meta.filename,${JSON.stringify(yield* externalInputs(path.dirname(import.meta.dirname), yield* inventory))},${value});`;
+      ? `import {Effect} from "effect"; export const installed=Effect.succeed(Object.freeze(${JSON.stringify(versions)}));`
+      : 'export { installed } from "./build-injection.ts";';
   const plugin: Plugin = {
     name: "installed-versions",
     setup(plugin) {
@@ -23,5 +30,5 @@ export const binding = Effect.fnUntraced(function* (mode: "mini" | "package") {
       }));
     },
   };
-  return { plugin, versions };
+  return { plugin, versions, define };
 });
