@@ -39,6 +39,17 @@ export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
 });
 
 /**
+ * `GET /repos/{owner}/{repo}/git/matching-refs/{ref}`: every ref whose name starts with this one, each with its commit.
+ *
+ * @category operations
+ */
+export const MatchingRefs = GitHub.route("GET /repos/{owner}/{repo}/git/matching-refs/{ref}", {
+  success: Schema.Array(
+    Schema.Struct({ ref: Schema.String, object: Schema.Struct({ sha: Schema.String }) }),
+  ),
+});
+
+/**
  * `DELETE /repos/{owner}/{repo}/git/refs/{ref}`: deletes a ref.
  *
  * @category operations
@@ -75,6 +86,7 @@ export const ListRuns = GitHub.route(
     query: {
       event: Schema.optionalKey(Schema.String),
       branch: Schema.optionalKey(Schema.String),
+      head_sha: Schema.optionalKey(Schema.String),
       created: Schema.optionalKey(Schema.String),
       per_page: Schema.Int,
     },
@@ -120,20 +132,35 @@ export const Job = Schema.Struct({
   ),
   completed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
   steps: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ conclusion: Schema.NullOr(Schema.String) })),
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.optionalKey(Schema.String),
+        conclusion: Schema.NullOr(Schema.String),
+      }),
+    ),
   ),
 });
 
 export type Job = typeof Job.Type;
 
 /**
- * `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`: the jobs of a run's latest attempt.
+ * `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`: one page of the jobs of a run's latest attempt, and how many it has in all.
  *
  * @category operations
  */
 export const ListJobs = GitHub.route("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", {
   query: { filter: Schema.Literal("latest"), per_page: Schema.Int },
-  success: Schema.Struct({ jobs: Schema.Array(Job) }),
+  success: Schema.Struct({ total_count: Schema.Int, jobs: Schema.Array(Job) }),
+});
+
+/**
+ * `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`: what a job printed, as plain text. GitHub answers with a redirect the client follows.
+ *
+ * @category operations
+ */
+export const JobLog = GitHub.route("GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs", {
+  body: "text",
+  success: Schema.String,
 });
 
 /**
@@ -144,6 +171,8 @@ export const ListJobs = GitHub.route("GET /repos/{owner}/{repo}/actions/runs/{ru
 export const Annotation = Schema.Struct({
   message: Schema.NullOr(Schema.String),
   annotation_level: Schema.NullOr(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  start_line: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 });
 
 export type Annotation = typeof Annotation.Type;

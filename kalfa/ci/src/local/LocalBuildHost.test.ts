@@ -39,6 +39,7 @@ import { BuildHost, HostEnded } from "../BuildHost.ts";
 import * as Suite from "../BuildHostTest.ts";
 import { watching } from "../CI.test-support.ts";
 import type { HostError } from "../Errors.ts";
+import { Start } from "../Slots.ts";
 import * as Local from "./index.ts";
 import {
   client,
@@ -166,10 +167,12 @@ const scene = Effect.fnUntraced(function* ({
   const reopen = Effect.gen(function* () {
     const connection = yield* connect(file);
     const context = yield* Layer.build(client(connection, new Set([commit]), other));
+    const { read, ofCommit } = Context.get(context, Local.Builds);
     return {
       connection,
       host: Context.get(context, BuildHost),
-      ...Context.get(context, Local.Builds),
+      read: (id: BuildId) => read(new Start({ build: id, commit, jobs })),
+      ofCommit,
     };
   });
   const { host, read, ofCommit } = yield* reopen;
