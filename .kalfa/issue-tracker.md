@@ -33,7 +33,7 @@ A parent holds at most 100 sub-issues, and blockers miss follow-ups. So each spe
 
 ## Priorities
 
-Each open ticket in a [milestone](#milestones) carries exactly one priority label. The spec, the log and other tracking records carry none. The **first proof** is the ticket that the spec's [delivery handoff](#handoffs) says to prove first.
+Each open ticket in a [milestone](#milestones) carries exactly one priority label. The spec, the log and other tracking records carry none, and neither does a `wayfinder:` ticket: when one blocks a `p0`, work it as you would a `p0`, by its link alone. The **first proof** is the ticket that the spec's [delivery handoff](#handoffs) says to prove first.
 
 - **`p0`**: without it the first proof would fail, or nobody could trust its result. This covers its prerequisites, and each fault in correctness, recovery or access that the proof would meet.
 - **`p1`**: the agreed spec or a later proof needs it.
@@ -52,11 +52,11 @@ Each open ticket in a [milestone](#milestones) carries exactly one priority labe
 
 **Each hourly reconcile** also looks for the following, and fixes it or sends it to the ticket's owner:
 
-- an open ticket with no priority, or with two
-- a `p0` with no path of blockers to the first proof, or with an open blocker below `p0`
+- an open ticket with no priority, or with two, apart from those that carry none
+- a `p0` with no path of blockers to the first proof, or with an open blocker labeled `p1` or `p2`
 - a blocker link whose reason is gone
 - a ready `p0` that nobody works on: no assignee, or a claim whose lane released it or ended
-- a ready `p0` that waits while lower work holds its writer, reviewer, files, queue place or device
+- a ready `p0` that waits while lower work holds its writer, reviewer, files, queue place or device: the lower lane goes on to its next safe handoff, then the `p0` takes its turn
 
 Change a label or a link only on new evidence, so a second pass over the same tickets changes nothing.
 
@@ -124,7 +124,7 @@ Use the incident's own issue for the handoff and the same-day closing write-up. 
 For a fault in merged work. A red full run on main is an [incident](#incidents). The **log** is the findings issue the chiefs share, such as [the first run's](https://github.com/kamp-us/tea-fabrika/issues/4078). With no log, the correction ticket holds the record.
 
 - **Own.** Reproduce it on current main. Search the log, open tickets and open pull requests for the same cause, and add to what exists. Record the original pull request, the affected caller, the failure or broken decision, and the smallest check that shows it. The chief whose team found it owns it until one receiving chief acknowledges it there.
-- **Correct.** The owning chief links one ticket, in the work's [milestone](#milestones) and with its own [priority](#priorities), and one fresh lead to the original pull request and the log. The lead sees a regression test fail on main, makes the smallest correction, reruns the affected callers, and lands it through review and the queue. Hold only work that would spread the fault.
+- **Correct.** The owning chief links one ticket, in the work's [milestone](#milestones) and with its own [priority](#priorities), and one fresh lead to the original pull request and the log. A `p2` correction gets its lead when the dispatch order reaches it. The lead sees a regression test fail on main, makes the smallest correction, reruns the affected callers, and lands it through review and the queue. Hold only work that would spread the fault.
 - **Close.** The correction's pull request says `Part of`, since its merge does not finish the ticket. The owning chief sees the original failing case pass on main with the correction in it, links the result and the prevention step that missed the fault, then closes. If it still fails, the ticket stays open. Close a mistaken alarm with the evidence against it.
 - **Audit hourly.** One chief, named on the log, compares what every chief merged or queued with its decisions, inside the hourly check that chief already runs. Start from the main commit the last audit recorded. Add new evidence to an existing finding. Post new findings and the new end commit on the log. Then reconcile the [milestone](#milestones) and its [priorities](#priorities).
 
