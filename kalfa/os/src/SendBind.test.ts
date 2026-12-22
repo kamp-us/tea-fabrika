@@ -285,7 +285,16 @@ it.effect.prop(
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const { bind, lose, regain, ask, steps, stored } = yield* teamed(draw);
+      const { ledger, bind, lose, regain, ask, steps, stored } = yield* teamed(draw);
+      // A step run again at boot can hand its use over before the new life is saved as started.
+      const starting = wrap(ledger, (tx) => ({
+        ...tx,
+        read: (...args) => {
+          const page = tx.read(...args);
+          return { ...page, entries: page.entries.filter(({ type }) => type !== "started") };
+        },
+      }));
+      expect(yield* ask({ ledger: starting }), "starting").toEqual({ _tag: "Held" });
       const live = { _tag: "Live", message: stored };
       const lost = { _tag: "Lost", message: stored };
       const reads = Effect.fnUntraced(function* (may: object, mayNot: object, at: string) {

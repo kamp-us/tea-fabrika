@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { ChangeRequest } from "@kalfa/codehost";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Deferred, Effect, Exit, Fiber, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 
 import {
   attempts,
@@ -681,6 +681,59 @@ it.effect.prop(
       yield* at.process.rise;
       expect(yield* w.publish(b, asked)).toEqual(refused("denied"));
       expect(w.sends()).toBe(0);
+    }),
+  depth,
+);
+
+it.effect.prop(
+  "P18 a process that is gone for good between two writes leaves a record of each commit it put on the branch",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const count = chain.commits.length;
+      for (const how of ["its reply came", "its reply was lost"] as const)
+        for (let landed = 1; landed <= count; landed++) {
+          const at = yield* w.site();
+          const b = w.bindingOf(at, w.request());
+          const asked = w.propose(chain.commits);
+          const { fall, stop, release } = at.process;
+          w.meet({
+            after: (name, nth) =>
+              name === "write" && nth === landed ? Effect.orDie(Effect.asVoid(fall)) : Effect.void,
+            ...(how === "its reply was lost" ? { lose: { at: landed - 1, how: "landed" } } : {}),
+          });
+          expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+          yield* stop;
+          yield* release;
+          const ids = yield* w.holds(at.branch, {
+            commits: chain.commits.slice(0, landed),
+            after: chain.after.slice(0, landed),
+          });
+          expect(ids).toHaveLength(landed);
+          const mine = Effect.fnUntraced(function* (stream: string, type: string) {
+            const rows = yield* w.rowsOf(stream);
+            return rows.flatMap((row) =>
+              row.type === type &&
+              Schema.is(Schema.Struct({ request: Schema.Literal(b.request) }))(row.body)
+                ? [row.body]
+                : [],
+            );
+          });
+          // What it asked for, then each write with the commit it went on, saved before the write was sent.
+          expect(yield* mine(outcomes, "asked")).toMatchObject([
+            { name: at.name, id: at.id, branch: at.branch, job: asked.job },
+          ]);
+          const parents = [w.root, ...ids].slice(0, landed);
+          expect(yield* mine(attempts, "decision")).toMatchObject(
+            parents.map((parent) => ({ branch: at.branch, parent, push: "allowed" })),
+          );
+          const known = how === "its reply came" ? ids : ids.slice(0, -1);
+          expect(yield* mine(outcomes, "settled")).toMatchObject(
+            known.map((commit, n) => ({ step: n + 1, commit })),
+          );
+        }
     }),
   depth,
 );
