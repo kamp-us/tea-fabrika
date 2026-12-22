@@ -5,6 +5,7 @@ import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
 import { Arbitrary, Deferred, Effect, Fiber, Option, Schema } from "effect";
 
+import { setup as mentions } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
@@ -301,6 +302,86 @@ it.effect.prop(
       expect(yield* history(f.ledger)).toEqual(before);
       yield* f.revoke;
       yield* Effect.flip(p.exportHistory("text"));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E4 private mention results follow each contributor and uninterrupted detail access",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw);
+      yield* f.add("public", f.room, f.room, "own");
+      yield* f.setup(f.room);
+      const grant = (action: "Write" | "Delete") => f.grant(f.room, "reader", f.them, action);
+      yield* grant("Write");
+      yield* f.start("scoped", f.room);
+      const mixed = yield* f.session([f.guest, f.host]);
+      const contributor = yield* f.session([f.host]);
+      const stranger = yield* f.session([yield* f.summon]);
+      const { request, remove } = yield* mixed.post("@scoped @unknown" + draw.text);
+      const exportBoth = (session: typeof mixed, includeMine = true) =>
+        session.run(
+          Effect.gen(function* () {
+            const pin = yield* session.client.open("/public");
+            return yield* Effect.forEach(formats, (format) =>
+              session.client.exportRoom(pin, { format, includeMine }),
+            );
+          }),
+        );
+      const publicFiles = yield* exportBoth(f, false);
+      expect(yield* exportBoth(stranger)).toEqual(publicFiles);
+      yield* f.settle(request);
+      const files = yield* exportBoth(f);
+      const replies = [
+        "@scoped refused. Use denied. Ask the owner for access.",
+        "@unknown refused. No recipient. Check the name.",
+      ];
+      expect(parse(files[0]!.body).map((r) => r.text)).toEqual([
+        "@scoped @unknown" + draw.text,
+        ...replies,
+      ]);
+      for (const reply of replies) expect(files[1]!.body).toContain(reply);
+      expect(files[0]!.through).toEqual(files[1]!.through);
+      for (const session of [f, mixed, contributor]) {
+        expect(yield* exportBoth(session)).toEqual(files);
+        expect(yield* exportBoth(session, false)).toEqual(publicFiles);
+      }
+      expect(yield* exportBoth(stranger)).toEqual(publicFiles);
+      for (const format of formats) {
+        for (const restore of [false, true]) {
+          let checks = 0;
+          const change = restore
+            ? Effect.andThen(grant("Delete"), grant("Write"))
+            : grant("Delete");
+          const broken = yield* f.session(
+            [f.guest],
+            Ledger.of({
+              ...f.ledger,
+              transaction: (step) =>
+                Effect.suspend(() => (checks++ === 1 ? Effect.orDie(change) : Effect.void)).pipe(
+                  Effect.andThen(f.ledger.transaction(step)),
+                ),
+            }),
+          );
+          const pin = yield* f.run(f.client.open("/public"));
+          yield* Effect.flip(
+            broken.run(broken.client.exportRoom(pin, { format, includeMine: true })),
+          );
+          if (!restore) {
+            const hidden = yield* exportBoth(f);
+            for (const file of hidden) {
+              expect(file.body).toContain("Mention 1 refused");
+              expect(file.body).not.toContain("Use denied");
+            }
+            yield* grant("Write");
+          }
+        }
+      }
+      yield* remove;
+      for (const file of yield* exportBoth(f))
+        expect(file.body).not.toMatch(/@scoped|@unknown|unique-sentinel/u);
     }).pipe(Effect.scoped),
   depth,
 );

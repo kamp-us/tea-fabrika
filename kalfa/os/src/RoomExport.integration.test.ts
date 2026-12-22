@@ -443,7 +443,38 @@ it.effect.prop(
             }
           }
           expect(accepted, accepted.join(", ")).toEqual([]);
+          const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+          const resume = yield* Deferred.make<void>();
+          const saves = [];
+          for (const format of ["text", "jsonl"] as const) {
+            const held = yield* Deferred.make<void>();
+            let inspections = 0;
+            const source = Ledger.of({
+              ...paged,
+              transaction: (step) =>
+                Effect.suspend(() =>
+                  inspections++ === 1
+                    ? Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+                    : Effect.void,
+                ).pipe(Effect.andThen(paged.transaction(step))),
+            });
+            const exportFile = client(source)
+              .exportRoom(pin, { ...choice, format })
+              .pipe(Effect.provideService(SendDoor, sendDoor));
+            const job = yield* saveHistory(join(directory, format), exportFile).pipe(
+              Effect.result,
+              Effect.forkScoped,
+            );
+            yield* Effect.raceFirst(
+              Deferred.await(held),
+              Fiber.join(job).pipe(Effect.andThen(Effect.die("skipped release check"))),
+            );
+            saves.push(job);
+          }
           yield* posts.remove(f.room, send);
+          yield* Deferred.succeed(resume, undefined);
+          for (const job of saves) expect((yield* Fiber.join(job))._tag).toBe("Failure");
+          expect(readdirSync(directory)).toEqual([]);
           const pending = calls.remote(interrupt(link, "post", false).link).posts;
           yield* pending.submit(pin, delivery("pending"), "draft-sentinel");
           yield* calls.sync(link);
