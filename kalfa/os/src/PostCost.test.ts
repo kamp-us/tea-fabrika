@@ -10,7 +10,7 @@ import { records, save, transaction } from "./PostLedger.ts";
 import { inputs, join } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { network } from "./Routing.test-support.ts";
-import type { PostAttempt } from "./RoutingLedger.ts";
+import { fingerprint, type PostAttempt } from "./RoutingLedger.ts";
 import { lab, read } from "./Send.test-support.ts";
 import type { SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -516,6 +516,63 @@ it.effect.prop(
           .prepare(`UPDATE ledger_entries SET position = ?, id = ?, body = ?, metadata = ? ${at}`)
           .run(saved["position"]!, saved["id"]!, saved["body"]!, saved["metadata"]!, revision);
         expect(yield* history, "put back after " + change).toEqual(before);
+      }
+      // The post and its removal change places.
+      for (const [from, to] of [
+        [1, 99],
+        [2, 1],
+        [99, 2],
+      ] as const)
+        s.db.prepare(`UPDATE ledger_entries SET revision = ? ${at}`).run(to, from);
+      expect(yield* Effect.flip(history), "changed places").toMatchObject({
+        reason: "unavailable",
+      });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: read a repeated change's receipt without its checks; do not compare it with the one that was kept.
+it.effect.prop(
+  "PC7 an old join edited under a running host is refused when the same join is sent again",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* shared(draw);
+      const { client, run } = yield* s.person(yield* s.reopen, s.guest);
+      const pin = yield* run(client.open("/public"));
+      const first = { ...join(pin, draw.id), local: delivery("first") };
+      const again = run(client.change(first));
+      const joined = yield* again;
+      yield* run(
+        client.change({
+          ...first,
+          _tag: "leave",
+          expected: joined.state.revision,
+          local: delivery("left"),
+        }),
+      );
+      const { state } = yield* run(client.membership(pin));
+      expect(yield* again).toEqual(joined);
+      const at = "WHERE stream = 'os/room-membership' AND revision = 1";
+      const saved = s.db.prepare(`SELECT * FROM ledger_entries ${at}`).get()!;
+      const set = s.db.prepare(`UPDATE ledger_entries SET body = ?, metadata = ? ${at}`);
+      const { fingerprint: _, ...body } = JSON.parse(String(saved["body"])) as Record<
+        string,
+        Schema.Json
+      > & { result: { state: Record<string, Schema.Json> } };
+      const other = { ...body, result: { ...body.result, state: { ...body.result.state } } };
+      other.result.state["revision"] = 77;
+      const { metadata } = saved;
+      for (const [change, bytes, by] of [
+        ["result", JSON.stringify({ ...other, fingerprint: _ ?? null }), metadata],
+        ["whole result", JSON.stringify({ ...other, fingerprint: fingerprint(other) }), metadata],
+        ["writer", saved["body"], String(metadata).replace('"runner"', '"another"')],
+      ] as const) {
+        expect(set.run(bytes!, by!).changes).toBe(1);
+        expect(yield* Effect.flip(again), change).toMatchObject({ reason: "unavailable" });
+        expect((yield* run(client.membership(pin))).state).toEqual(state);
+        set.run(saved["body"]!, metadata!);
+        expect(yield* again, "put back after " + change).toEqual(joined);
       }
     }).pipe(Effect.scoped),
   depth,

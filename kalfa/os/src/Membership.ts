@@ -55,6 +55,20 @@ const valid = ({ origin, senders, change }: Request, scope: Owner) =>
 const stamped = (entry: Entry, request: Request) =>
   Equal.equals(entry.metadata.writer, { _tag: "runner" }) &&
   Equal.equals(entry.metadata.identity, { _tag: "stamped", senders: request.senders });
+/** The request and answer of this receipt, once the whole row is checked. */
+const answered = (entry: Entry, scope: Owner) => {
+  const { fingerprint: hash, ...saved } = decode(entry.body);
+  const { request } = saved;
+  if (
+    !valid(request, scope) ||
+    !stamped(entry, request) ||
+    entry.type !== "membership" ||
+    entry.id !== keyOf(request.change.send) ||
+    hash !== fingerprint(saved)
+  )
+    throw new Error("bad membership receipt");
+  return { saved, hash };
+};
 
 function decide(
   state: Membership,
@@ -73,7 +87,8 @@ function decide(
 
 const membershipOf = kept(() => ({
   states: new Map<string, Membership>(),
-  seen: new Set<string>(),
+  /** The fingerprint of each receipt. */
+  seen: new Map<string, string>(),
 }));
 
 /** The receipt stream orders all requests. Only actual changes consume a room revision. */
@@ -88,23 +103,15 @@ export function membership(
     (senders: Request["senders"]): Membership =>
       states.get(key(senders)) ?? { _tag: "away", revision: zero };
   const id = JSON.stringify([scope.project, scope.root, stream]);
-  const { states } = membershipOf(tx, prefix, id, [stream, receipts], (state, next) => {
+  const { states, seen } = membershipOf(tx, prefix, id, [stream, receipts], (state, next) => {
     const pending = next(stream).filter((e) => e.type === "joined" || e.type === "left");
     let index = 0;
     for (const entry of next(receipts)) {
-      const { fingerprint: hash, ...saved } = decode(entry.body);
+      const { saved, hash } = answered(entry, scope);
       const { request, ...answer } = saved;
       const { change, senders } = request;
-      if (
-        !valid(request, scope) ||
-        !stamped(entry, request) ||
-        entry.type !== "membership" ||
-        entry.id !== keyOf(change.send) ||
-        state.seen.has(entry.id) ||
-        hash !== fingerprint(saved)
-      )
-        throw new Error("bad membership receipt");
-      state.seen.add(entry.id);
+      if (state.seen.has(entry.id)) throw new Error("repeated membership receipt");
+      state.seen.set(entry.id, hash);
       if (stream !== "os/rooms/" + change.read.room) continue;
       const expected = decide(currentIn(state.states)(senders), change, () => {
         const row = pending[index++];
@@ -131,11 +138,14 @@ export function membership(
     const id = keyOf(change.send);
     if (!valid(request, scope) || stream !== "os/rooms/" + change.read.room)
       return Result.fail(failure("invalid"));
-    const prior = Option.map(tx.get(receipts, id), ({ body }) => decode(body));
-    if (Option.isSome(prior))
-      return Equal.equals(prior.value.request, request)
-        ? Result.succeed(prior.value.result)
+    const kept = seen.get(id);
+    if (kept !== undefined) {
+      const { saved, hash } = answered(Option.getOrThrow(tx.get(receipts, id)), scope);
+      if (hash !== kept) throw new Error("changed membership receipt");
+      return Equal.equals(saved.request, request)
+        ? Result.succeed(saved.result)
         : Result.fail(failure("conflict"));
+    }
     const answer = decide(current(senders), change, () =>
       Result.getOrThrow(tx.append(stream, idOf(change), event(request))),
     );

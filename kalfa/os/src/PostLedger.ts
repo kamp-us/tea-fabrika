@@ -197,7 +197,7 @@ const removes = (entry: Entry, { send }: PostAttempt) =>
 /** Is this row of the room still the one that was kept, as this post or its removal? A page asks before it shows the row. */
 export const matches = (entry: Entry, request: PostAttempt, row: Posted) =>
   entry.position === row.position
-    ? posts(entry, request)
+    ? entry.revision === row.revision && posts(entry, request)
     : entry.position === row.removed && removes(entry, request);
 
 /** Validate both directions of the receipt link before disclosing any row. */
