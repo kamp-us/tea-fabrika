@@ -1,5 +1,6 @@
 /**
- * The local host's writes: a host commit, opening a change request, posting a check and adding a person's review.
+ * The local host's writes: a host commit, opening a change request, posting a check, adding or taking back a person's review, and setting a
+ * target branch's rule. Queueing is `Queue.ts`'s.
  *
  * **Details**
  *
@@ -31,6 +32,7 @@ import {
 import type { HostAccount } from "../HostAccount.ts";
 import type * as HostCommit from "../HostCommit.ts";
 import type { Ask } from "../internal/write.ts";
+import type { RefRule } from "../RefRule.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Review from "../Review.ts";
 import { catchUp, headOf } from "./PatchSets.ts";
@@ -38,16 +40,16 @@ import { isLive, type Row, type Store } from "./Store.ts";
 
 type Git = Repository["Service"];
 
-const hidden = (error: unknown) => ({ cause: Redacted.make(error) });
+export const hidden = (error: unknown) => ({ cause: Redacted.make(error) });
 
 /** Stored data a write cannot read: the host says no, and changes nothing. */
-const denied = (error: HostUnavailable | HostUnreadable): HostUnavailable | HostRefused =>
+export const denied = (error: HostUnavailable | HostUnreadable): HostUnavailable | HostRefused =>
   error._tag === "HostUnavailable"
     ? error
     : new HostRefused({ reason: "denied", ...hidden(error) });
 
 /** Who the host's commits name as their author: the writer's name, where Git's format can hold it, and an address of its id. */
-const authorOf = (writer: HostAccount): Effect.Effect<Commit.Signature> =>
+export const authorOf = (writer: HostAccount): Effect.Effect<Commit.Signature> =>
   Effect.map(
     Clock.currentTimeMillis,
     (millis) =>
@@ -220,22 +222,24 @@ export const writes = (held: Held) => {
     return check;
   });
 
-  const addReview = Effect.fnUntraced(function* (
-    id: ChangeRequest.ChangeRequestId,
-    review: Review.Review,
-  ) {
-    const git = yield* repositoryOf(held, id.repository);
+  /** A change request that is still live: what a review is given on, or taken back from. */
+  const liveChange = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId) {
     const found = yield* held.store.change(id).pipe(Effect.mapError(denied));
 
     if (Option.isNone(found)) {
       return yield* new NoSuchChangeRequest({ id });
     }
 
-    if (!isLive(found.value)) {
-      return yield* new ChangeRequestEnded({ id });
-    }
+    return isLive(found.value) ? found.value : yield* new ChangeRequestEnded({ id });
+  });
 
-    const { sets } = yield* catchUp(git, found.value).pipe(Effect.mapError(denied));
+  const addReview = Effect.fnUntraced(function* (
+    id: ChangeRequest.ChangeRequestId,
+    review: Review.Review,
+  ) {
+    const git = yield* repositoryOf(held, id.repository);
+    const row = yield* liveChange(id);
+    const { sets } = yield* catchUp(git, row).pipe(Effect.mapError(denied));
 
     // A review answers one of the change request's patch sets, never a commit it does not hold.
     if (!sets.some((each) => each.commit === review.commit)) {
@@ -245,5 +249,26 @@ export const writes = (held: Held) => {
     yield* held.store.addReview(id, review).pipe(Effect.mapError(denied));
   });
 
-  return { commit, open, postCheck, addReview };
+  const dismiss = Effect.fnUntraced(function* (
+    id: ChangeRequest.ChangeRequestId,
+    reviewer: HostAccount["id"],
+  ) {
+    yield* repositoryOf(held, id.repository);
+    yield* liveChange(id);
+
+    if (!(yield* held.store.dismiss(id, reviewer).pipe(Effect.mapError(denied)))) {
+      return yield* new HostRefused({ reason: "missing" });
+    }
+  });
+
+  const setRule = Effect.fnUntraced(function* (
+    repository: RepositoryPath,
+    target: Ref.BranchName,
+    rule: RefRule,
+  ) {
+    yield* repositoryOf(held, repository);
+    yield* held.store.putRule(repository, target, rule).pipe(Effect.mapError(denied));
+  });
+
+  return { commit, open, postCheck, addReview, dismiss, setRule };
 };
