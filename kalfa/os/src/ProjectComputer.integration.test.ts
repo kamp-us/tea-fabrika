@@ -267,6 +267,19 @@ it("the kalfa of a checkout sets a project up, and says that it holds no program
   expect(plain(...serve)).toEqual([1, said({ state: "refused", reason: lines.noPrograms })]);
 }, 120_000);
 
+// Fixed: one line, whose own words show which command took it.
+it("a project's own command opens a room prompt too", async () => {
+  const home = join(temp, "room");
+  await mkdir(home, { mode: 0o700 });
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [join(kalfa, "kalfa"), "program", "fabsh", "--room", "/public"],
+    { cwd: home, env: { HOME: home, PATH: process.env["PATH"] }, encoding: "utf8" },
+  );
+  expect([status, stdout]).toEqual([1, ""]);
+  expect(stderr).toContain("[os.stopped]");
+});
+
 it("L12 two checkouts at two paths build the same bytes, which name neither path", async () => {
   // A second checkout: this one's files at another path, with its installed packages.
   const root = resolve(os, "../..");
