@@ -3,12 +3,12 @@ import { defaults, EntryId, Ledger, RemoteLedger, type Transaction } from "@kalf
 import * as Memory from "@kalfa/ledger/memory";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Layer, Schedule, Schema, Scope } from "effect";
+import { Context, Effect, Layer, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
+import { Script } from "./index.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
-import { Script } from "./Script.ts";
 import { id } from "./Send.test-support.ts";
 import { ScriptHost } from "./Send.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
@@ -202,7 +202,7 @@ export const lab = Effect.fnUntraced(function* (
   };
   const installation = yield* prepareStartup({
     packs: [pack],
-    restart: Schedule.recurs(retries),
+    restart: ProcessLedger.restartAfter(Array.from({ length: retries }, () => 0)),
     changes: ["config", "stale", "other"].map((name) => ({
       _tag: "added",
       parent: "etc",

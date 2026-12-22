@@ -14,7 +14,11 @@ import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import type { Fabsh } from "./Fabsh.ts";
+import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
+import { command } from "./InstalledBindings.ts";
+import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
+import { recovery } from "./Mentions.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
@@ -25,15 +29,18 @@ import { projectService } from "./ProjectTLS.ts";
 import { shared } from "./RoomFlow.ts";
 import { routing } from "./Routing.ts";
 import type { Binding, Call } from "./RoutingLedger.ts";
-import { declaration as roomHost, implementation as commands } from "./RunnerBuild.ts";
 import { scriptStart } from "./Script.ts";
 import { ScriptHost } from "./Send.ts";
 import { stamped, rules } from "./Writers.ts";
 
 export { Computer, OpenFailed };
+export { terminal, type Update as TerminalUpdate } from "./Terminal.ts";
 export { Owner } from "./RoutingLedger.ts";
 export { prepare } from "./Personal.ts";
 export { connectProject, confirmTrust } from "./ProjectConnection.ts";
+
+const { roomHost, commands } = command;
+const installedCommand = command.install.pipe(Effect.mapError(failed("program")));
 
 type Programs = readonly Program.Any[];
 type Required<P extends Programs> = Exclude<
@@ -41,12 +48,12 @@ type Required<P extends Programs> = Exclude<
   Process | Journal | Supervisor
 >;
 type Needs<P extends Programs> = Exclude<Exclude<Required<P>, ScriptHost>, Program.Follow>;
-interface Installation<P extends Programs> {
+interface Installation<P extends Programs> extends Local {
+  readonly mentionTargets?: readonly MentionTarget[];
   readonly rootAvailable?: Effect.Effect<boolean>;
   readonly flow?: typeof shared;
   readonly file: string;
   readonly authorityHome?: string;
-  readonly shell?: Fabsh;
   readonly deployment?: string;
   readonly computer: typeof Computer.Type;
   readonly programs: P;
@@ -59,8 +66,13 @@ export interface Runner<P extends Programs> extends Omit<
   ReturnType<typeof commands>,
   "sendFrom" | "scripts" | "bind" | "admit" | "prepare" | "observer"
 > {
+  readonly files: Effect.Success<ReturnType<typeof installFiles>>["files"] | undefined;
+  readonly fileDoor: Effect.Success<ReturnType<typeof installFiles>>["door"] | undefined;
   readonly posts: ReturnType<typeof projectPosts>["client"] | undefined;
   readonly availability: ReturnType<typeof roomHost>["availability"];
+  readonly inspect: (
+    target: typeof import("@kalfa/kernel").PauseTarget.Type,
+  ) => ReturnType<Effect.Success<ReturnType<typeof controls>>["inspect"]>;
   readonly control: ReturnType<Effect.Success<ReturnType<typeof controls>>["forRunner"]>;
   readonly gateway: ReturnType<typeof projectService> | undefined;
   readonly calls:
@@ -106,6 +118,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   )(options.senders).pipe(Effect.mapError(failed("computer")));
   const programs: ReadonlyArray<P[number]> = options.programs.slice();
   const versions = new Map(options.versions);
+  const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
   const bound = yield* controls(computer, senders, options.authority);
   const admitted = rules([...programs, (options.flow ?? shared).program], bound.mayStop, (start) =>
@@ -116,15 +129,46 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(admitted.layer),
     ),
   ).pipe(Effect.mapError(failed("storage")));
-  // buildProgram({ entry: "kalfa/os/src/RunnerBuild.ts", target: "es2022" }).
   const build = {
-    registration: "/bin/runner",
-    version: "6a2805902f4205366e1bc04a4fac68f2ece80b335262cec028b681ce20953d56",
+    ...binding,
     ...(options.deployment ? { deployment: options.deployment } : {}),
   };
   const bootstrap = yield* stamped(raw, senders);
   const root = yield* owner(bootstrap.runner, computer);
   const { runner } = yield* stamped(raw, senders, build);
+  const personal =
+    Computer.guards.personal(computer) && Sender.guards.computer(senders.at(-1)!)
+      ? yield* Effect.gen(function* () {
+          const folder = yield* directory(dirname(options.file));
+          const home = yield* attachPersonal(runner, root, computer, folder);
+          const prepared = yield* home.saved;
+          if (
+            prepared.project !== computer.project ||
+            prepared.human !== computer.owner ||
+            prepared.issuer !== root ||
+            !Equal.equals(senders.at(-1), {
+              _tag: "computer",
+              key: prepared.key,
+              actsFor: computer.owner,
+            })
+          )
+            return yield* access();
+          yield* home.signer(prepared);
+          const content = yield* Effect.try({
+            try: () => sqliteContent(db, "personal_content"),
+            catch: failed("storage"),
+          });
+          return yield* installFiles({
+            ...options,
+            ledger: runner,
+            computer,
+            prepared,
+            issuer: root,
+            senders,
+            content,
+          });
+        }).pipe(Effect.mapError(failed("history")))
+      : undefined;
   yield* runner
     .append("os/code", EntryId.make(SecureRandom.uuidV4Unsafe()), {
       type: "code.loaded",
@@ -136,7 +180,18 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       Layer.provide(Layer.succeed(RemoteLedger, runner)),
     ),
   );
-  const rooms = roomHost({ ...options, computer, programs, versions }, runner, root, raw);
+  const rooms = roomHost(
+    {
+      ...options,
+      computer,
+      programs,
+      versions,
+      mentions: mentionInstaller(options.mentionTargets ?? []),
+    },
+    runner,
+    root,
+    raw,
+  );
   const content = Computer.guards.project(computer)
     ? yield* Effect.try({ try: () => sqliteContent(db), catch: failed("storage") })
     : undefined;
@@ -153,7 +208,19 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ).client
     : undefined;
   const { sendFrom, submit, send, find, lookup, step, follow, observer, fabsh, scripts, bind } =
-    commands(runner, computer, senders, rooms.programs, root, raw, rooms, undefined, posts);
+    commands(
+      runner,
+      computer,
+      senders,
+      rooms.programs,
+      root,
+      raw,
+      rooms,
+      rooms.executable,
+      posts,
+      bound,
+      personal?.select,
+    );
   const services = Context.merge(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
@@ -168,6 +235,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Effect.provideContext(services),
     Effect.catchTag("ProgramUnavailable", (cause) => Effect.fail(failed("history")(cause))),
   );
+  if (content)
+    yield* Effect.forkScoped(
+      recovery(Context.get(raw, Ledger), computer, root, content, rooms, senders, build).watch,
+    );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const check = Effect.fnUntraced(function* (target: typeof Target.Type) {
     const { project, sender, senders: checked } = yield* (yield* Door).check(Object.freeze(target));
@@ -261,6 +332,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const calls = host ? routing({ ...route, host }) : undefined;
   return {
     attach,
+    files: personal?.files,
+    fileDoor: personal?.door,
     posts: posts?.(options.shell ?? {}),
     calls: calls
       ? { send: calls.send, status: calls.status, mount: calls.mount, door: calls.door }
@@ -275,6 +348,8 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     fabsh,
     gateway: host ? projectService(host, runner, options.authorityHome) : undefined,
     availability: rooms.availability,
+    inspect: (target: typeof import("@kalfa/kernel").PauseTarget.Type) =>
+      bound.inspect(runner, root, target),
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
   };

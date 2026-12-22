@@ -280,3 +280,61 @@ it.effect("R8 scenario: ticket 7 keeps the assignee and historical receipts in m
     yield* trace(Effect.succeed(store));
   }),
 );
+
+it.effect.prop(
+  "P6 a held job keeps historical receipts but cannot reserve or assign fresh work",
+  draws,
+  ({ order }) =>
+    Effect.gen(function* () {
+      const env = yield* setup(order);
+      const { db, origin, before } = env;
+      const op = operations(env, db);
+      const job = yield* startJob(db, origin, 20);
+      const first = yield* startJob(db, origin, 30, "build", "test");
+      const held = yield* op.take("original", first, before);
+      const change = { _tag: "if_empty", brief: before } as const;
+      const prior = yield* op.prepare("original", change, first);
+      const answer = yield* prior.assigning.call(prior.input);
+      const fresh = yield* op.prepare("next", change, job);
+      const control = Effect.fnUntraced(function* (target: typeof job, action: "pause" | "resume") {
+        const { project, computer, room, senders } = origin;
+        const { name, id } = target.owner;
+        const { issuer, local } = request(action + id);
+        const key = EntryId.make(issuer + ":" + local);
+        const claim = {
+          issuer,
+          project,
+          computer,
+          senders,
+          request: { _tag: action, local, name, to: { name, id, room, computer } },
+        };
+        const policy = { room, project: "allow", everyone: "neutral", roles: [], individuals: [] };
+        const metadata = { writer: { _tag: "runner" }, identity: { _tag: "stamped", senders } };
+        const prior = action === "pause" ? null : EntryId.make(issuer + ":pause" + id);
+        const { revision, position } = yield* db.ledger.append("os/pauses", key, {
+          type: action,
+          body: { claim, policy, prior },
+          metadata,
+        });
+        yield* db.ledger.append("os/controls", key, {
+          type: "pause",
+          metadata,
+          body: { claim, policy, decision: { _tag: "accepted", entry: key, revision, position } },
+        });
+      });
+      yield* control(first, "pause");
+      yield* control(job, "pause");
+      expect(yield* op.take("original", first, before)).toEqual(held);
+      expect(yield* prior.assigning.call(prior.input)).toEqual(answer);
+      const previous = yield* env.api.rows;
+      expect(yield* op.take("next", job, before)).toEqual({ _tag: "unavailable" });
+      expect(yield* fresh.assigning.call(fresh.input)).toEqual({ _tag: "unavailable" });
+      expect(yield* op.current()).toBeUndefined();
+      expect(yield* env.api.rows).toEqual(previous);
+      yield* control(job, "resume");
+      expect(yield* op.take("next", job, before)).toMatchObject({ _tag: "held" });
+      expect(yield* fresh.assigning.call(fresh.input)).toMatchObject({ _tag: "landing" });
+      expect(yield* op.current()).toMatchObject({ holder: job.owner.id, version: 1 });
+    }),
+  depth,
+);

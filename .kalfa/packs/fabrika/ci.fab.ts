@@ -2,11 +2,13 @@ import { Program, Tool } from "@kalfa/program";
 
 const { Schema } = Program;
 const Commit = Schema.NonEmptyString.annotate({ identifier: "commit" });
+// Null means the host could not say who canceled.
+const Account = Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" });
 const CommitBody = Schema.Struct({ commit: Commit });
 const events = {
   passed: CommitBody,
   failed: Schema.Struct({ why: Schema.NonEmptyString }),
-  canceled: Schema.Struct({ account: Schema.NonEmptyString.annotate({ identifier: "account" }) }),
+  canceled: Schema.Struct({ account: Account }),
 };
 const observations = { ...events, unchecked: CommitBody };
 const Input = Schema.Struct({ commit: Commit, id: Program.DeliveryId });
@@ -47,7 +49,7 @@ export const observed: Tool.Deferred<
     }),
 });
 
-const request = { role: "ci", path: [], version: "2", answer: Schema.Void } as const;
+const request = { role: "ci", path: [], version: "3", answer: Schema.Void } as const;
 export const observe = {
   ...request,
   operation: "observe",

@@ -34,9 +34,13 @@ export const Evidence = Schema.Struct({
   request: Request,
   actual: Schema.optionalKey(CommitId),
   outcomes: Outcomes,
+  /** The end of what each finished job printed. A job whose output could not be read has none. */
+  logs: Schema.optionalKey(Schema.Record(JobName, Schema.String)),
+  /** The account that first asked to cancel. It proves nothing until the state is `HostCanceled`. */
+  cancelAccount: Schema.optionalKey(Schema.NonEmptyString),
   state: Schema.Union([HostRunning, HostEnded, HostCanceled]),
 }).check(
-  Schema.makeFilter(({ request, actual, outcomes, state }) => {
+  Schema.makeFilter(({ request, actual, outcomes, logs = {}, cancelAccount, state }) => {
     if (request.build !== state.build || (actual !== undefined && actual !== request.commit))
       return false;
     const count = Object.keys(outcomes).length;
@@ -46,6 +50,8 @@ export const Evidence = Schema.Struct({
       if (Object.hasOwn(outcomes, name) !== present) return false;
       if (i < count - 1 && Predicate.isTagged(outcomes[name], "Signaled")) return false;
     }
+    if (!Object.keys(logs).every((name) => Object.hasOwn(outcomes, name))) return false;
+    if (Predicate.isTagged(state, "HostCanceled")) return state.account === cancelAccount;
     if (!Predicate.isTagged(state, "HostEnded")) return true;
     const expected = report(request.jobs, outcomes);
     return (
@@ -154,8 +160,11 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
       throw new HostError();
     return row;
   };
-  const cancelNow = (data: Evidence, at: DateTime.Utc) =>
-    save({ ...data, state: new HostCanceled({ build: data.request.build, at }) }, at, true);
+  const cancelNow = (data: Evidence, at: DateTime.Utc) => {
+    const { request, cancelAccount: account } = data;
+    const state = new HostCanceled({ build: request.build, at, ...(account ? { account } : {}) });
+    save({ ...data, state }, at, true);
+  };
   return {
     read: (id: BuildId) => sql(() => Option.fromUndefinedOr(find(id)?.data)),
     start: (input: Request) =>
@@ -169,14 +178,18 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         }
         save({ request, outcomes: {}, state: new HostRunning({ build, at }) }, at, true);
       }),
-    cancel: (id: BuildId) =>
+    // The first ask stands whole: a later one neither replaces its account nor fills in a missing one.
+    cancel: (id: BuildId, account?: string) =>
       write((at) => {
         const row = find(id);
-        if (!row || !Predicate.isTagged(row.data.state, "HostRunning")) return;
-        if (row.claimed) run("UPDATE builds SET canceling=1 WHERE id=?", [id]);
-        else {
+        if (!row || row.canceling || !Predicate.isTagged(row.data.state, "HostRunning")) return;
+        const data = account ? { ...row.data, cancelAccount: account } : row.data;
+        if (row.claimed) {
+          save(data, at, false);
+          run("UPDATE builds SET canceling=1 WHERE id=?", [id]);
+        } else {
           run("UPDATE builds SET claimed=1 WHERE id=?", [id]);
-          cancelNow(row.data, at);
+          cancelNow(data, at);
         }
       }),
     canceling: (request: Request) => sql(() => active(request).canceling),
@@ -203,9 +216,17 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         if (actual !== request.commit) throw new HostError();
         save({ ...data, actual }, at, false);
       }),
-    record: (request: Request, job: JobName, status: typeof Status.Type, stopped = false) =>
+    record: (
+      request: Request,
+      job: JobName,
+      status: typeof Status.Type,
+      { log, stopped = false }: { readonly log?: string; readonly stopped?: boolean } = {},
+    ) =>
       write((at) => {
-        const { data, canceling } = active(request);
+        const row = active(request);
+        const { canceling } = row;
+        const data =
+          log === undefined ? row.data : { ...row.data, logs: { ...row.data.logs, [job]: log } };
         if (
           data.actual !== request.commit ||
           request.jobs[Object.keys(data.outcomes).length] !== job

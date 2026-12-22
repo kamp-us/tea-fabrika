@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./ci": "./src/CI.ts",
+    "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts"
   },
   "scripts": {
