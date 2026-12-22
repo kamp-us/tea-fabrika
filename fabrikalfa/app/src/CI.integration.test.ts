@@ -3132,28 +3132,23 @@ for (const [ending, result, said] of [
           .split("\n")
           .slice(0, -1)
           .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(line));
-        const [row] = rows;
+        const from = { author: "after", job: files.target.id, starter: "member" };
+        const saved = { at: expect.any(Number), occurrence: expect.any(String) };
         expect(rows).toEqual([
-          {
-            _tag: "step",
-            result,
-            text,
-            author: "after",
-            job: files.target.id,
-            starter: "member",
-            at: expect.any(Number),
-            occurrence: expect.any(String),
-          },
+          { ...from, ...saved, _tag: "notice", text: "running" },
+          { ...from, ...saved, _tag: "step", result, text },
         ]);
         expect(plain!.split("\n").slice(1)).toEqual([
-          [
-            row!.occurrence,
-            row!.at,
-            "step",
-            "after",
-            files.target.id,
-            "started by member: " + text,
-          ].join(" · "),
+          ...rows.map((row) =>
+            [
+              row.occurrence,
+              row.at,
+              row._tag,
+              "after",
+              files.target.id,
+              "started by member: " + String(row.text),
+            ].join(" · "),
+          ),
           "",
         ]);
         for (const body of files.bodies) expect(body).not.toContain("sentinel");
