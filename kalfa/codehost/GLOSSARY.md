@@ -16,8 +16,13 @@ _Avoid_: fake GitHub, stand-in (the memory host's word), mock, server, local Git
 
 **Host account**:
 A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
-when their ids are. Identity says which human or agent is behind it.
+when their ids are. It holds its account kind when the host said one. Identity says which human or agent is behind it.
 _Avoid_: user, account, login, app, installation
+
+**Account kind**:
+Whether the host says an account is a person or a bot. Absent means the host did not say, and nothing guesses it: where a
+person's review is needed, an account with no kind does not count.
+_Avoid_: type, role
 
 **Gone**:
 The repository a change request's source branch was in, once the host no longer has it. The host still answers the
@@ -369,6 +374,7 @@ _Avoid_: linked issue, fixed issue, resolved issue, closing reference, developme
 **Ref rule**:
 A limit the host puts on the refs it matches: who may push, whether a force push is allowed, which checks must pass,
 how many approvals a change request needs. A ref rule names who may do what, so there is no separate bypass.
+`RefRule` says two of these today: the checks, and the reviews a change needs by the paths it touches.
 _Avoid_: rule, ruleset, branch protection, protection, bypass
 
 **Unrecognized limit**:

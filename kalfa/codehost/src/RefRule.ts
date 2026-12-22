@@ -1,0 +1,172 @@
+/**
+ * The host's rule for one target branch, and the one judge of whether a commit may land under it.
+ *
+ * **Details**
+ *
+ * The rule is data the host keeps: which checks must pass, and which paths need whose reviews. `missing` answers what a commit still lacks,
+ * and only the empty list is a yes, so everyone who asks it judges alike. It takes host reviews and host checks only: a verdict posted as a
+ * check, or given in a room, is no review.
+ */
+import type { CommitId } from "@kalfa/git/CommitId";
+import type { Path } from "@kalfa/git/Tree";
+import { Glob, Option, Schema } from "effect";
+
+import * as Author from "./Author.ts";
+import { CheckName, type CheckSet } from "./Check.ts";
+import { AccountId } from "./HostAccount.ts";
+import * as Review from "./Review.ts";
+
+/** Whether a pattern can match no path at all: no path ends in `/` or in a part `.`, and none holds a part `..`. */
+const isDead = (pattern: string): boolean =>
+  /(?:^|\/)\.?$/u.test(pattern) ||
+  // Braces may hold the step up in one of their parts alone.
+  (!pattern.includes("{") && pattern.split("/").includes(".."));
+
+/**
+ * A path pattern, as Effect's `Glob` reads one. It is matched with `dot`, so a wildcard covers names that start with a dot. One that can
+ * match no path is refused: a need on it would ask nothing, and nobody would be told.
+ */
+const Pattern = Schema.NonEmptyString.check(
+  Schema.makeFilter((pattern) => !isDead(pattern), { title: "a pattern some path can match" }),
+);
+
+/**
+ * Schema for the reviews a change to some paths needs: how many approvals, from which accounts, and whether the host must say that each is a
+ * person's.
+ *
+ * @category models
+ */
+export const Need = Schema.Struct({
+  paths: Schema.NonEmptyArray(Pattern),
+  approvals: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  from: Schema.Union([Schema.Literal("any"), Schema.NonEmptyArray(AccountId)]),
+  person: Schema.Boolean,
+});
+
+export type Need = typeof Need.Type;
+
+/**
+ * Schema for a host's rule for one target branch: the checks that must pass, and the reviews a change needs by its paths.
+ *
+ * @category models
+ */
+export const RefRule = Schema.Struct({
+  checks: Schema.Array(CheckName),
+  needs: Schema.Array(Need),
+});
+
+export type RefRule = typeof RefRule.Type;
+
+/**
+ * Schema for one thing a commit still lacks.
+ *
+ * **Details**
+ *
+ * `rule`: the host holds no rule or the changed paths cannot be read (`paths` is empty), or the rule does not ask a listed person's review of
+ * these CI paths. `checks`: these required checks have not passed. `review`: a change to these patterns still needs reviews, a person's when
+ * `person` is true.
+ *
+ * @category models
+ */
+export const Missing = Schema.Union([
+  Schema.TaggedStruct("rule", { paths: Schema.Array(Schema.String) }),
+  Schema.TaggedStruct("checks", { names: Schema.Array(CheckName) }),
+  Schema.TaggedStruct("review", { paths: Schema.Array(Schema.String), person: Schema.Boolean }),
+]).pipe(Schema.toTaggedUnion("_tag"));
+
+export type Missing = typeof Missing.Type;
+
+/**
+ * What `missing` judges: the rule and the CI paths it must cover, the commit and who opened its change request, and what the host holds.
+ *
+ * @category models
+ */
+export interface Facts {
+  /** The host's rule for the target branch, or none. */
+  readonly rule: Option.Option<RefRule>;
+  /** The CI patterns the rule must ask a listed person's review for. None: the rule is judged as it is. */
+  readonly ci: ReadonlyArray<string>;
+  readonly commit: CommitId;
+  /** Who opened the change request: their own approval never counts. */
+  readonly author: Author.Author;
+  readonly reviews: Review.ReviewList;
+  /** The checks on the commit. */
+  readonly checks: CheckSet;
+  /** Every path the change touches, or none when they cannot be read. */
+  readonly paths: Option.Option<ReadonlyArray<Path>>;
+}
+
+/**
+ * Whether a path matches one of the patterns. Without `dot` a wildcard passes over `.github` and every name like it. Without `./` before
+ * both, a first folder such as `C:` is read as a root, which no wildcard matches.
+ */
+const matching = (patterns: ReadonlyArray<string>) => {
+  // @effect-diagnostics-next-line experimentalApiUsage:off -- Effect's own glob, at the lockfile's version; laws Q1 and R4 hold what it matches
+  const globs = patterns.map((each) => Glob.make(`./${each}`, { dot: true }));
+
+  // @effect-diagnostics-next-line experimentalApiUsage:off -- as above
+  return (path: Path): boolean => globs.some((glob) => Glob.match(glob, `./${path}`));
+};
+
+/** Whether a need asks for a listed person's review: what a CI path needs. */
+const asksPerson = (need: Need): boolean =>
+  need.person && need.approvals >= 1 && need.from !== "any";
+
+/** Whether a need is met: enough counting approvals of the commit, and no newest answer of an account it names asks for changes. */
+const isMet = (need: Need, at: Facts): boolean => {
+  const named = at.reviews
+    .newestPerReviewer()
+    .filter(({ reviewer }) => need.from === "any" || need.from.includes(reviewer.id));
+  const approvals = named.filter(
+    (review) =>
+      Review.Review.guards.Approve(review) &&
+      review.commit === at.commit &&
+      (!need.person || review.reviewer.kind === "person") &&
+      !(Author.Author.guards.Account(at.author) && at.author.account.id === review.reviewer.id),
+  );
+
+  return approvals.length >= need.approvals && !named.some(Review.Review.guards.AskForChanges);
+};
+
+/**
+ * What a commit still lacks under a rule. The empty list is the only yes.
+ *
+ * **Details**
+ *
+ * Each account counts by its newest answer on the change request. An approval counts for a need when it is of this very commit, from an
+ * account the need names, not the change request's author, and, when the need asks for persons, that review says the account is a person's:
+ * one the host did not say of does not count. A ghost is no account, so no approval of its change is taken as its own. An ask for changes from an account the need names holds the change back, on any commit, until that
+ * account answers again or the host takes it back.
+ *
+ * Every changed path on the CI list needs one need that asks a listed person's review of it, else `rule` names the path, whatever the
+ * reviews say. A list no account can satisfy is still a rule: it waits as `review`.
+ *
+ * @category predicates
+ */
+export const missing = (at: Facts): ReadonlyArray<Missing> => {
+  if (Option.isNone(at.rule)) {
+    return [{ _tag: "rule", paths: [] }];
+  }
+
+  const { checks, needs } = at.rule.value;
+  const { passed } = at.checks.tally(checks);
+  const names = checks.filter((name) => !passed.includes(name));
+  const red: ReadonlyArray<Missing> = names.length > 0 ? [{ _tag: "checks", names }] : [];
+
+  if (Option.isNone(at.paths)) {
+    return [{ _tag: "rule", paths: [] }, ...red];
+  }
+
+  const paths = at.paths.value;
+  const touched = needs.filter((need) => paths.some(matching(need.paths)));
+  const isCovered = matching(touched.filter(asksPerson).flatMap((need) => need.paths));
+  const loose = paths.filter(matching(at.ci)).filter((path) => !isCovered(path));
+
+  return [
+    ...(loose.length > 0 ? [{ _tag: "rule", paths: loose } as const] : []),
+    ...red,
+    ...touched
+      .filter((need) => !isMet(need, at))
+      .map((need) => ({ _tag: "review", paths: need.paths, person: need.person }) as const),
+  ];
+};
