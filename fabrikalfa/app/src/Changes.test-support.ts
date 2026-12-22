@@ -14,22 +14,20 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import type { Repository } from "@kalfa/git/Repository";
 import * as GitSettings from "@kalfa/git/Settings";
-import { Change, Membership, Sender, Signed } from "@kalfa/identity";
-import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, type Ledger, LedgerMiddleware, RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { type Ledger, StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { BranchHosts, ChangeHosts, type ControlAuthority, SendDoor, Tree } from "@kalfa/os";
+import { BranchHosts, ChangeHosts, type ControlAuthority, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import { ProgramVersion } from "@kalfa/os/version";
-import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Context, type Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 
 import { installChanges } from "./Changes.ts";
-import { computer, database, mounted, place, project, read } from "./CI.test-support.ts";
+import { computer, database, mounted, place, project, read, Target } from "./CI.test-support.ts";
+import { handsOn } from "./Runner.test-support.ts";
 
 export const repository = RepositoryPath.RepositoryPath.make("local/try");
 export const account = "bot";
@@ -144,7 +142,6 @@ export const changeHost = Effect.fnUntraced(function* (
   return { context, changesOf, historyOf };
 });
 
-export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner: Process.Id });
 /** One use of the publish tool as the program hands it over, with the host's own binding for its process. A law that asks for
  * these makes the call itself. */
 export interface Handed {
@@ -226,7 +223,6 @@ export const prepare = Effect.fnUntraced(function* (
   ) {
     const sender = people[who];
     const senders = [sender] as const;
-    const door = SendDoor.bound(project, place, senders);
     let trusted: Node.PublishingHost | undefined;
     let outcome: Context.Service.Shape<typeof changerequest.Outcome> | undefined;
     let looks = 0;
@@ -298,165 +294,29 @@ export const prepare = Effect.fnUntraced(function* (
     );
     if (!trusted) return yield* Effect.die("installer missing");
     const { ledger } = trusted;
-    /** The program's published events, once there are `count` of them. */
-    const events = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
-      const started = (yield* read(ledger, ProcessLedger.streamOf(target.name)))
-        .map((row) => row.body)
-        .filter(Schema.is(ProcessLedger.Started))
-        .find((row) => row.id === target.id);
-      if (!started) return yield* Effect.die("missing process journal");
-      const stream = "journal/" + started.journal;
-      for (;;) {
-        const revision = yield* ledger.transaction((tx) => tx.head(stream).revision);
-        const { found } = yield* ledger.transaction((tx) => ({
-          found: ProcessLedger.publications(tx, { ...target, program, version }),
-        }));
-        const rows = Option.getOrUndefined(yield* found)?.events ?? [];
-        if (rows.length >= count)
-          return rows.map(({ event, metadata }) => ({ event, identity: metadata.identity }));
-        yield* ledger.wait(stream, revision).pipe(
-          Effect.timeoutOrElse({
-            duration: "8 seconds",
-            orElse: () => Effect.die(`${rows.length} of ${count} events came`),
-          }),
-        );
-      }
+    const hands = handsOn({
+      runner,
+      ledger,
+      pack: installed,
+      name: "changerequest",
+      program,
+      version,
+      sender,
+      alternate,
+      device,
     });
     /** Starts one `changerequest` process for a branch. */
-    const start = Effect.fnUntraced(
-      function* (
-        alias: string,
-        branch: string,
-        { target = "main", path = String(repository), room = "/public" } = {},
-      ) {
-        const prompt = yield* runner
-          .fabsh({ packs: new Map([["fabrika", installed]]) })
-          .prompt(room);
-        const imported = yield* prompt.line("from /packs/fabrika use changerequest");
-        if (imported._tag !== "local") return yield* Effect.die(imported);
-        const line = yield* prompt.line(
-          `changerequest --repository ${path} --branch ${branch} --target ${target} as ${alias}`,
-        );
-        if (line._tag !== "accepted") return yield* Effect.die(line);
-        const accepted = (yield* runner.find()).find(
-          (row) => row.decision._tag === "accepted" && row.decision.entry === line.entry,
-        )!;
-        const step = yield* Effect.repeat(runner.step(accepted.send), {
-          until: (value) => !!value,
-        });
-        if (step?.result._tag !== "started") return yield* Effect.die("no started decision");
-        const { to } = step.result;
-        return { to, target: Target.make({ name: to.name, id: to.id, owner: step.to.id }) };
-      },
-      Effect.provideService(SendDoor, door),
-    );
-    const submit = (to: Parameters<typeof runner.submit>[0], id: string, message: Schema.Json) =>
-      runner
-        .submit(to, Program.DeliveryId.make(id), message)
-        .pipe(Effect.provideService(SendDoor, door));
-    /** Pauses or resumes the process a `start` gave this alias. */
-    const control = (
-      action: "pause" | "resume",
+    const start = (
       alias: string,
-      to: Parameters<typeof runner.submit>[0],
+      branch: string,
+      { target = "main", path = String(repository), room = "/public" } = {},
     ) =>
-      runner.control(`${action} @${alias}`, "prompt", {
-        _tag: action,
-        name: Process.Name.make(alias),
-        to,
-        local: Program.DeliveryId.make(crypto.randomUUID()),
-      });
-    /** Changes the project's rooms or who may use them, as this runner's sender. */
-    const append = Effect.fnUntraced(function* (stream: string, type: string, body: Schema.Json) {
-      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-        Effect.provide(Identity.stamp),
-        Effect.provideService(Identity.Senders, Effect.succeed(senders)),
+      hands.start(
+        `changerequest --repository ${path} --branch ${branch} --target ${target} as ${alias}`,
+        room,
       );
-      yield* ledger.append(
-        stream,
-        EntryId.make(crypto.randomUUID()),
-        stamp({ type, body, metadata: { tree: { project, sentAt: 1 } } }),
-      );
-    });
-    const change = (body: Schema.Json) => append(Tree.stream, "changed", body);
-    /** A room whose use a law can take away. Every member may always use `/public` itself. */
-    const team = {
-      add: change({
-        _tag: "added",
-        parent: "public",
-        entry: { name: "team", kind: "room", id: "team" },
-        access: "inherited",
-      }),
-      /** From now on nobody may use the room, though all stay members. */
-      close: change({ _tag: "restricted", room: "team" }),
-      /** Every member may use the closed room again. */
-      reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
-        append(Permissions.STREAM, relation === "owner" ? "First" : "Write", {
-          object: "room:team",
-          relation,
-          subject: "human:" + sender.actsFor,
-        }),
-      ),
-    };
-    /** Takes the alternate sender's key away for good. The caller stays a member. */
-    const revoke = Effect.gen(function* () {
-      if (!device || !Sender.guards.command(alternate)) return yield* Effect.die("no device");
-      const members = yield* Membership.make.pipe(
-        Effect.provide(Identity.layer),
-        Effect.provideService(RemoteLedger, ledger),
-      );
-      const change = Change.Revoked.make({ project, key: alternate.key });
-      yield* members.submit(yield* Signed.make(change, device));
-    });
-    /** Saves one fact of a process, as the runner itself does. */
-    const state = Effect.fnUntraced(function* (
-      name: typeof Process.Name.Type,
-      key: string,
-      body: Schema.Json & { readonly _tag: string },
-    ) {
-      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
-        Effect.provide(Identity.stamp),
-        Effect.provideService(Identity.Senders, Effect.succeed(senders)),
-      );
-      yield* ledger.append(
-        ProcessLedger.streamOf(name),
-        EntryId.make(key),
-        stamp({ type: body._tag, body, metadata: { writer: { _tag: "runner" } } }),
-      );
-    });
-    /** Closes a process for good, by the fact the runner writes when it stops one. */
-    const close = ({ name, id }: typeof Target.Type, type: "closing" | "released" = "closing") =>
-      state(name, type + ":" + id, { _tag: type, process: name, id });
-    /** The newest start of a process. */
-    const lifeOf = Effect.fnUntraced(function* ({ name, id }: typeof Target.Type) {
-      const life = (yield* read(ledger, ProcessLedger.streamOf(name)))
-        .map((row) => row.body)
-        .filter(Schema.is(ProcessLedger.Started))
-        .findLast((row) => row.id === id);
-      return life ?? (yield* Effect.die("missing process life"));
-    });
-    /** One of its restarts went wrong and none is left: no pid is live, and it still holds its name. */
-    const fall = Effect.fnUntraced(function* (target: typeof Target.Type) {
-      const { pid } = yield* lifeOf(target);
-      const reason = { _tag: "defect", class: "Stop" };
-      const exited = { _tag: "exited", pid, down: true, reason };
-      yield* state(target.name, "exited:" + pid, exited);
-      yield* state(target.name, "ended:" + pid, { _tag: "ended", pid });
-    });
-    /** The same process under a new pid, as an approved restart starts it. */
-    const rise = Effect.fnUntraced(function* (target: typeof Target.Type) {
-      const life = yield* lifeOf(target);
-      const pid = Process.Pid.make(crypto.randomUUID());
-      yield* state(target.name, "started:" + pid, {
-        ...Schema.decodeUnknownSync(Schema.JsonObject)(life),
-        _tag: "started",
-        pid,
-      });
-    });
     return {
-      events,
-      fall,
-      rise,
+      ...hands,
       /** What the host tells this process about one of its requests. */
       outcomeOf: ({ id }: typeof Target.Type, request: string) =>
         outcome!
@@ -473,12 +333,7 @@ export const prepare = Effect.fnUntraced(function* (
           }),
         ),
       start,
-      submit,
-      control,
       ledger,
-      close,
-      team,
-      revoke,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
       /** The installer reads its processes as they were before their life was saved as started, until it is told that they are. */

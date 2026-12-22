@@ -10,8 +10,8 @@ import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { Context, Duration, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { changeHost, gitSettings, pack, prepare, propose, Target } from "./Changes.test-support.ts";
-import { database } from "./CI.test-support.ts";
+import { changeHost, gitSettings, pack, prepare, propose } from "./Changes.test-support.ts";
+import { database, Target } from "./CI.test-support.ts";
 
 /** Each mode that is killed, and the host write it is killed after. */
 export const kills = { branch: "commit 1", later: "commit 2", open: "open 1" } as const;
