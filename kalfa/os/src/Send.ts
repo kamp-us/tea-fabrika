@@ -929,7 +929,7 @@ export function commands(
     const actor = readersOf(senders)[0].id;
     for (const { send, outcome } of history) {
       if (!outcome) continue;
-      show("send:" + keyOf(send), actor, sentence(send, outcome._tag), outcome.risks);
+      show("send:" + keyOf(send), actor, sentence(send, outcome), outcome.risks);
     }
     const endings = yield* ledger
       .transaction((tx) => controlsHere.ended(tx, pin.room))

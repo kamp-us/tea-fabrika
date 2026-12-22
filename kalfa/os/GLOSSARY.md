@@ -75,6 +75,10 @@ never stops, replaces or brings back a process. Nobody stands behind a process t
 lets it set timers and call tools for itself, but not send to another process or start one.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
+**Project programs**:
+The packs and the hosts they need, given to a project as one value.
+_Avoid_: registry, plugin list, catalog
+
 **Start message**:
 The empty input a **program** gets once from whoever started it, sent as the person behind the start: by the room for a
 typed line, by the script for its step. Only a program that declares the input `@wake` gets it, and a script always does.
@@ -270,6 +274,11 @@ _Avoid_: receipt (Program's word for an accepted inbox send), dispatch, RPC
 The process a **provider call** was sent to, once it has ended for good. The job then ends with `BindingLost`, because a
 replacement cannot know what the first one did. A process that restarts is not lost: it gets the call again.
 _Avoid_: replacement, timeout, expired
+
+**Ask wait**:
+How long a step asks a service that is not reachable again before the step is refused: one minute. No host reads the
+`scripts.ask-wait` setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A restart starts it again.
+_Avoid_: timeout, recovery deadline (that one is the job's, and is saved)
 
 **Approval page**:
 The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it

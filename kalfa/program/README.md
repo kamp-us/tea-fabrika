@@ -87,6 +87,10 @@ the same request safely. Keep the original delivery id. The interruptible wait u
 backoff with jitter. It ends when the provider returns a definitive answer. Pending replies use
 none of the supervisor's restarts. A stopped process recovers its unfinished step from the Journal.
 
+A program that answers once should use `Program.ask(() => provider.call(request))` instead. It asks an unavailable provider
+again for a minute. A refusal then ends the program on purpose. Whoever follows it learns that it ended. Only
+the sender learns why. See [`ask`](./docs/reference/Program.md#ask).
+
 A host can bind a service to one running process and save which one a call was sent to. What holds for your calls then:
 
 - **Ask inside a tool's `execute` when you try again.** All tries of one tool use are one request with one saved

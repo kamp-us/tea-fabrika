@@ -30,6 +30,9 @@ const counter = Program.make("counter").pipe(
 );
 ```
 
+To end a program that has one answer to give when its provider refuses, ask with `Program.ask`. See
+[A program that answers once](../reference/failures.md#a-program-that-answers-once).
+
 ## Hear each typed error
 
 A step's typed error goes to Effect's `ErrorReporter`, never to the stream. Provide the reporters your app uses:

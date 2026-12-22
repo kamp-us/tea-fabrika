@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import type { Step, Traced } from "@kalfa/fabsh";
-import { Process } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
@@ -20,7 +20,14 @@ import {
 import { TestClock } from "effect/testing";
 
 import { inputs, slots, world } from "./Bindings.test-support.ts";
-import { BindingSettings, type Borrowed, childName, resolve, sliceFor } from "./Bindings.ts";
+import {
+  BindingSettings,
+  BindingWait,
+  type Borrowed,
+  childName,
+  resolve,
+  sliceFor,
+} from "./Bindings.ts";
 import { Script } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
 import {
@@ -549,6 +556,22 @@ it.effect.prop(
         }),
     ),
   times,
+);
+
+// Plant: give `AskWait` its own default in the layer instead of the setting's value, and a set value is red.
+it.effect.prop(
+  "O8 property: the scripts.ask-wait setting sets how long a provider is asked, and with no value it is one minute",
+  { seconds: pick(600) },
+  ({ seconds }) =>
+    Effect.gen(function* () {
+      expect(Duration.toSeconds(yield* Program.AskWait)).toBe(seconds === 0 ? 60 : seconds);
+      expect(Duration.toMinutes(yield* BindingWait)).toBe(15);
+    }).pipe(
+      Effect.provide(
+        configured(seconds === 0 ? "" : `[scripts]\nask-wait = "${seconds} seconds"\n`),
+      ),
+    ),
+  depth,
 );
 
 // O34. Plants: read a launch's borrowed list only in the shape this build writes, or only with a role; or save an entry that had no

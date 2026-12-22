@@ -31,7 +31,8 @@ export type Inspection = typeof Selection.Type & (Script | Native);
 export interface Loaded {
   readonly name: string;
   readonly version: ProgramVersion;
-  readonly program: Program.Plain;
+  /** Plain as the pack is read. In a project's own packs it is the supervised program the registry holds. */
+  readonly program: Program.Any;
   readonly supervise: (options: Program.SuperviseOptions<never>) => Program.Any;
   readonly declaration: Program.Declaration;
   readonly implementation: unknown;

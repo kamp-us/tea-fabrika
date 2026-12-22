@@ -133,6 +133,9 @@ export function standaloneDoors() {
   };
 }
 
+/** Whether the project's start file started this process. */
+export type Starts = (tx: Transaction, job: Job) => boolean;
+
 /**
  * The wait happens after the transaction. Only the retry decides whether the job can proceed. `starts` says whether a process is one its
  * project's start file started: nobody stands behind such a process, so the saved start line is what lets it work.
@@ -144,7 +147,7 @@ export function guardFor(
   installed?: SendDoor["Service"],
   doors = standaloneDoors(),
   operations: ReadonlyMap<string, "stop" | "kill"> = new Map(),
-  starts?: (tx: Transaction, job: Job) => boolean,
+  starts?: Starts,
 ) {
   const scope = { project: computer.project, computer: computer.place };
   const byProject = (metadata: Program.Metadata) =>

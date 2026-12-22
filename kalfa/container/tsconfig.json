@@ -1,0 +1,7 @@
+{
+  "extends": "@kalfa/quality/tsconfig",
+  "compilerOptions": {
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src", "vitest.config.ts", "vitest.integration.config.ts"]
+}
