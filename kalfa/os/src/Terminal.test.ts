@@ -27,7 +27,7 @@ import { SendDoor, type SendFailed } from "./index.ts";
 import { setup } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
 import { terminal } from "./node.ts";
-import { history, inputs, interrupt } from "./Posts.test-support.ts";
+import { history, inputs, interrupt, join } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
 import { laptop } from "./Project.test-support.ts";
 import { storage } from "./ProjectFile.ts";
@@ -1892,6 +1892,61 @@ it.effect.prop(
       expect(yield* check).toMatchObject({ unread: 2 });
       yield* tab.end;
       yield* Fiber.join(tab.fiber);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "U9 a project prompt, a snapshot and an earlier room client offer no Mark read",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, A, b, B, open } = yield* network(draw);
+      const remote = A.remote(yield* open(a));
+      const { unread: _, ...posts } = remote.posts;
+      const installed = f.p.fabsh({ remote });
+      const snapshot = {
+        prompt: (path: string) =>
+          Effect.map(installed.prompt(path), (prompt) => ({
+            ...prompt,
+            display: Effect.map(prompt.display, ({ pin, issuer, answered, read }) => ({
+              pin,
+              issuer,
+              answered,
+              read,
+            })),
+          })),
+      };
+      const plain = Effect.fnUntraced(function* (
+        on: typeof f,
+        shell: Parameters<typeof inTerminal>[0],
+        header: string,
+      ) {
+        const tab = yield* screen(on, shell);
+        const words = "mine" + draw.word;
+        yield* tab.send(type("# " + words), enter);
+        yield* tab.see("#   " + words);
+        yield* tab.send(key("pageup"));
+        const shown = yield* tab.see(header);
+        yield* tab.send(type("M"));
+        yield* tab.wake();
+        const after = yield* tab.latest;
+        for (const frame of [shown, after]) {
+          expect(frame).toContain(words);
+          expect(frame).not.toMatch(/Mark read|unread/u);
+        }
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+      });
+      const project = yield* network(draw);
+      yield* plain(project.f, project.f.p.fabsh({}), "Join for updates");
+      yield* remote.posts.change(join(yield* remote.posts.open("/public"), draw.id));
+      const peer = B.remote(yield* open(b)).posts;
+      yield* peer.submit(yield* peer.open("/public"), delivery("peer"), draw.text);
+      yield* plain(f, snapshot, "My requests");
+      yield* plain(f, f.p.fabsh({ remote: { ...remote, posts } }), "Joined for updates");
+      const saved = yield* history(a.ledger);
+      expect(saved.filter((entry) => entry.stream.startsWith("os/post-unread/"))).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
