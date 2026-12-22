@@ -346,11 +346,12 @@ it.effect.prop(
         );
         p.state.cut = undefined;
         p.state.hangs = false;
-        // A lost grant still stops the open. Only a member does not.
+        // A lost grant holds the start too: the project opens, and its init does not run.
         p.denied.add("/packs/fabrika/sync_tickets");
-        expect((yield* Effect.scoped(Effect.flip(p.open))).reason).toBe("invalid");
-        p.denied.clear();
         p.seen.length = 0;
+        yield* Effect.scoped(p.open);
+        expect(p.seen, "a start without its grant does not run").toEqual([]);
+        p.denied.clear();
         changed();
         const reports = yield* (yield* p.open).deploy(file("one", both));
         expect(reports.map((r) => r.status)).toEqual(["started", "started", "refused", "started"]);
