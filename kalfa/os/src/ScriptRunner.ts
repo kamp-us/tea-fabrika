@@ -409,8 +409,6 @@ export function runner(
         const binding = own && (message.ref === blocked?.ends || message.ref === blocked?.recheck);
         if (timer && !binding && (!own || !prior || prior.timer !== message.ref)) return;
         const paused = blocked?.waiting ? blocked : undefined;
-        // The job went on before the deadline, so this timer has nothing to end.
-        if (binding && !paused) return;
         // The deadline ends a waiting job whatever its sender may read now and whatever storage answers.
         if (paused && (yield* clock({})) >= paused.deadline)
           return yield* ProcessLedger.propagate(BindingExpired);
@@ -435,6 +433,11 @@ export function runner(
             : step.metadata;
           if (!(yield* host.verify(metadata, args.room))) {
             if (paused) return yield* stay(paused);
+            // Only this input's sender lost access. The ones behind it go on.
+            if (timer && blocked && held.length) {
+              yield* Wait.set({ ...blocked, held: held.slice(1) });
+              return yield* save(continuing(prior!), "again");
+            }
             if (timer)
               return yield* save(
                 { ...continuing(prior!), waiting: { source: id, reason: "access" } },
@@ -498,7 +501,6 @@ export function runner(
                 now + Duration.toMillis(yield* BindingWait),
               ));
             if (now >= deadline) return yield* ProcessLedger.propagate(BindingExpired);
-            if (blocked) yield* Process.cancelTimer(blocked.ends);
             // The last turn's actions are sent. Kept here, each step of the wait would send them again, for a sender who may have lost access.
             if (prior) yield* Current.set(continuing(prior));
             return yield* Wait.set({
@@ -534,10 +536,12 @@ export function runner(
           return yield* forward(id, state, contract, String(message._tag), message.data!);
         });
         return yield* run.pipe(
-          // Only a step that ended the wait clears its recheck. A failed read keeps it, under the first sender's authority.
+          // Only a step that ended the wait clears its timers. A failed read keeps them, under the first sender's authority.
           Effect.andThen(
             Effect.gen(function* () {
-              if (paused && !(yield* Wait)?.waiting) yield* Process.cancelTimer(paused.recheck);
+              if (!paused || (yield* Wait)?.waiting) return;
+              yield* Process.cancelTimer(paused.recheck);
+              yield* Process.cancelTimer(paused.ends);
             }),
           ),
           Effect.catchIf(
