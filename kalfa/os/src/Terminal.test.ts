@@ -3,18 +3,14 @@ import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import {
-  type Cause,
   Deferred,
   Effect,
   Fiber,
   Option,
   type PlatformError,
-  Queue,
   Schema,
   Stream,
-  Terminal,
 } from "effect";
-import { TerminalCapabilities } from "effect/cli";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
@@ -36,80 +32,10 @@ import { decisions } from "./RoomFlow.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
-import { inTerminal, type Update } from "./Terminal.ts";
+import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 
-const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => ({
-  input: Option.fromUndefinedOr(input),
-  key: { name, ctrl, meta: false, shift: false },
-});
-const enter = key("return");
 const select = { ...key("right"), key: { ...key("right").key, shift: true } };
-const type = (text: string) => key("", text);
-const screen = Effect.fnUntraced(function* (
-  f: Pick<Effect.Success<ReturnType<typeof network>>["f"], "run">,
-  shell: Parameters<typeof inTerminal>[0],
-  path = "/public",
-  interactive = true,
-  preferences: Parameters<typeof inTerminal>[3] = {},
-  pause: (bytes: string) => Effect.Effect<void> = () => Effect.void,
-) {
-  const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
-  const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
-  const updates = yield* Queue.unbounded<Update>();
-  const frames = yield* Queue.unbounded<string>();
-  const log: string[] = [];
-  const output: string[] = [];
-  let last = "";
-  yield* Queue.offer(sizes, { columns: 100, rows: 6 });
-  const terminal = Terminal.make({
-    rows: Effect.succeed(6),
-    columns: Effect.succeed(100),
-    size: Effect.succeed(sizes),
-    readInput: Effect.succeed(keys),
-    readLine: Effect.die("line"),
-    display: (frame) =>
-      Effect.gen(function* () {
-        output.push(frame);
-        last = frame;
-        log.push(...frame.split(/\r?\n/u).slice(0, -1));
-        yield* Queue.offer(frames, frame);
-        yield* pause(frame);
-      }),
-  });
-  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates), preferences)).pipe(
-    Effect.provideService(Terminal.Terminal, terminal),
-    Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
-      canPrompt: interactive,
-      canColor: false,
-      canAnimate: interactive,
-    }),
-    Effect.forkScoped,
-  );
-  const see = (part: string) =>
-    Effect.raceFirst(
-      Effect.gen(function* () {
-        for (;;) {
-          const frame = yield* Queue.take(frames);
-          if (frame.includes(part)) return frame;
-        }
-      }),
-      Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal ended early"))),
-    );
-  if (interactive) yield* see("> ");
-  return {
-    log,
-    output,
-    resize: (columns: number, rows = 6) => Queue.offer(sizes, { columns, rows }),
-    latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
-    end: Queue.end(keys),
-    see,
-    fiber,
-    wake: (update?: Update) => Queue.offer(updates, update),
-    send: (...keysIn: Terminal.UserInput[]) => Queue.offerAll(keys, keysIn),
-  };
-});
-
 type Screen = Effect.Success<ReturnType<typeof screen>>;
 const joinRoom = Effect.fnUntraced(function* (s: Screen) {
   yield* s.send(key("pageup"));
@@ -1490,7 +1416,7 @@ it.effect(
 );
 
 it.effect.prop(
-  "C6 the previous three-argument terminal accepts a display without a projection",
+  "C6 F12 the previous three-argument terminal accepts a display without a projection or starts",
   inputs,
   (draw) =>
     Effect.gen(function* () {
