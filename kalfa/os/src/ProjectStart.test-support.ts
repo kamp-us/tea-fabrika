@@ -324,6 +324,8 @@ export const lab = Effect.fnUntraced(function* (
       Context.add(ScriptHost, caller.p.scripts),
       Context.add(Program.Follow, caller.p.observer),
     );
+    /** The services every process of this project is given. */
+    let given = Context.empty() as Context.Context<never>;
     const startup = yield* start(
       { installation },
       {
@@ -345,19 +347,22 @@ export const lab = Effect.fnUntraced(function* (
             ? { ...provider(bound.id, contract.role), contract }
             : undefined;
         },
-        registry: ({ runner, services: chosen, starts }) =>
-          (unguarded
-            ? ProcessLedger.recoverOn(runner, {
-                place: f.computer,
-                programs: all,
-                versions: new Map([
-                  ...installation.versions,
-                  [shared.program, shared.version] as const,
-                ]),
-                root,
-              })
-            : rooms.recover(caller.p.sendFrom, caller.p.scripts, { runner, starts })
-          ).pipe(Effect.provideContext(Context.merge(services, chosen))),
+        registry: ({ runner, services: chosen, starts }) => {
+          given = chosen;
+          return (
+            unguarded
+              ? ProcessLedger.recoverOn(runner, {
+                  place: f.computer,
+                  programs: all,
+                  versions: new Map([
+                    ...installation.versions,
+                    [shared.program, shared.version] as const,
+                  ]),
+                  root,
+                })
+              : rooms.recover(caller.p.sendFrom, caller.p.scripts, { runner, starts })
+          ).pipe(Effect.provideContext(Context.merge(services, chosen)));
+        },
       },
     );
     const stop = (target: { name: typeof Process.Name.Type; id: Id }) =>
@@ -385,7 +390,7 @@ export const lab = Effect.fnUntraced(function* (
       if (step?.result._tag !== "started") return yield* Effect.die(step);
       return step.result.to;
     });
-    return { ...startup, ...caller, connect, rooms, job, stop };
+    return { ...startup, ...caller, connect, rooms, job, stop, given: () => given };
   });
   /** A start file that names each program once more: `lines` are its summon lines. */
   const file = (request: string, lines: readonly string[]) => ({

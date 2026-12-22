@@ -302,6 +302,21 @@ describe("L2: where oxlint's configs sit", () => {
               ],
             },
           ],
+          "no-restricted-globals": [
+            "error",
+            ...[
+              "Buffer",
+              "process",
+              "global",
+              "require",
+              "module",
+              "exports",
+              "__dirname",
+              "__filename",
+              "setImmediate",
+              "clearImmediate",
+            ].map((name) => ({ name, message: expect.any(String) })),
+          ],
         },
       },
       {

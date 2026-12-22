@@ -42,10 +42,16 @@ const build = async (root: string, output: string) => {
 };
 const children = new Set<ReturnType<typeof spawn>>();
 /** One command in a home folder: each line it says, and its exit. */
-const run = (home: string, ...args: string[]) => {
+const run = (home: string, ...args: string[]) => runWith({}, home, ...args);
+const runWith = (variables: Record<string, string>, home: string, ...args: string[]) => {
   const child = spawn(process.execPath, [join(kalfa, "kalfa"), ...args], {
     cwd: home,
-    env: { HOME: home, PATH: process.env["PATH"], NODE_COMPILE_CACHE: join(temp, "cache") },
+    env: {
+      HOME: home,
+      PATH: process.env["PATH"],
+      NODE_COMPILE_CACHE: join(temp, "cache"),
+      ...variables,
+    },
   });
   children.add(child);
   const ended = once(child, "close").then(([code, signal]) => {
@@ -240,6 +246,20 @@ it("L9 a missing ci.jobs stops serve before anything starts, and every other ref
   const served = run(home, ...serve);
   expect((await served.upTo("ready"))[0]).toMatchObject({ name: "one", status: "started" });
   await served.stop();
+  // A fault in the person's own file, or in a variable, is not the project's file to mend.
+  const theirs = join(home, ".kalfa");
+  await mkdir(theirs, { mode: 0o700 });
+  await writeFile(join(theirs, "kalfa.toml"), '[ci]\nlook-every = "soon"\n', { mode: 0o600 });
+  const ownFile = (await run(home, ...serve).all(1))[0]!["reason"];
+  expect(ownFile).toMatch(/^~\/\.kalfa\/kalfa\.toml, line 2: ci\.look-every /u);
+  expect(ownFile).toMatch(/ Fix that file and run this again\.$/u);
+  await rm(theirs, { recursive: true });
+  const variable = (await runWith({ KALFA_CI_LOOK_EVERY: "soon" }, home, ...serve).all(1))[0]![
+    "reason"
+  ];
+  expect(variable).toMatch(
+    /^KALFA_CI_LOOK_EVERY .* Change or unset that variable and run this again\.$/u,
+  );
   // A copy that is not the one the setup saved.
   await writeFile(join(home, ".kalfa-mini", ".kalfa", "start.fab"), start("late"), { mode: 0o600 });
   await refused(serve, lines.unfinished);
