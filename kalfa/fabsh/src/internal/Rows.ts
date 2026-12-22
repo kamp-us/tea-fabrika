@@ -11,7 +11,7 @@ const spoken = { ...fields, senders: Schema.NonEmptyArray(Actor) };
 export const Row = Schema.TaggedUnion({
   line: spoken,
   talk: spoken,
-  notice: spoken,
+  notice: { ...spoken, transient: Schema.optionalKey(Schema.Boolean) },
   question: spoken,
   /** `step` names the nested step that speaks, when it is not the sender itself. */
   step: {

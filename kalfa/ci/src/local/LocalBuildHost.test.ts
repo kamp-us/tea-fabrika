@@ -1,6 +1,7 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type { Repository } from "@kalfa/git/Repository";
+import type { Database } from "@kalfa/ledger/sqlite";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
@@ -14,6 +15,7 @@ import {
   Exit,
   type FileSystem,
   Layer,
+  Logger,
   Option,
   Schema,
   Scope,
@@ -236,6 +238,92 @@ it.effect.prop(
         ...jobs,
       ]);
       expect(machine.checkouts).toEqual(machine.calls.map(() => commit));
+    }),
+  check,
+);
+
+// Plants: a new place for each ask; the place of the last row; take an ask for a start; let `ofCommit` give a build that is only asked for.
+it.effect.prop(
+  "A1 an ask keeps its place among all asks, whatever is asked again, started or reopened, and starts nothing by itself",
+  {
+    ...draw,
+    moves: Arbitrary.array(
+      Arbitrary.all({
+        does: pick(["ask", "ask", "again", "start", "reopen"]),
+        at: between(0, 9),
+      }),
+      { minLength: 2, maxLength: 12 },
+    ),
+  },
+  ({ moves, ...input }) =>
+    Effect.gen(function* () {
+      const { commit, other, jobs, db, reopen } = yield* scene(input);
+      const { after } = yield* Local.history({ database: db });
+      const workOf = (n: number) =>
+        new Start({ build: asBuildId(buildText(`${input.id}.${99 - n}`)), commit, jobs });
+      let { host, read, ofCommit } = yield* reopen;
+      const ask = (work: Start) => host.ask?.(work) ?? Effect.die("the local host takes an ask");
+      const places: number[] = [];
+      const started = new Set<number>();
+      for (const { does, at } of moves) {
+        const n = places.length === 0 ? 0 : at % places.length;
+        if (does === "ask" || places.length === 0) {
+          const place = yield* ask(workOf(places.length));
+          expect(place, "a later ask has a later place").toBeGreaterThan(places.at(-1) ?? 0);
+          places.push(place);
+        } else if (does === "start") {
+          yield* host.start(workOf(n).build, commit, jobs);
+          started.add(n);
+        } else if (does === "reopen") ({ host, read, ofCommit } = yield* reopen);
+        else expect(yield* ask(workOf(n)), "a repeat").toBe(places[n]);
+      }
+      for (const [n, place] of places.entries()) {
+        const work = workOf(n);
+        expect(yield* ask(work)).toBe(place);
+        expect(Option.isSome(yield* read(work.build)), "started").toBe(started.has(n));
+        expect(Option.isSome(yield* host.lookup!(work))).toBe(started.has(n));
+        expect(yield* rejected(ask(new Start({ ...work, commit: other })))).toBe("HostError");
+        expect(yield* rejected(host.start(work.build, other, jobs))).toBe("HostError");
+      }
+      const running = places.flatMap((_place, n) => (started.has(n) ? [workOf(n).build] : []));
+      expect(yield* ofCommit(commit)).toEqual(running.toSorted());
+      expect(
+        (yield* host.list(DateTime.makeUnsafe(0))).map(({ build }) => build).toSorted(),
+      ).toEqual(running.toSorted());
+      const rows = yield* after(0);
+      expect(
+        places.map((place) => rows.find(({ position }) => position === place)),
+        "another process reads each ask in its place",
+      ).toMatchObject(
+        places.map((_place, n) => ({
+          request: { build: workOf(n).build, commit, jobs },
+          state: { _tag: "HostWaiting" },
+        })),
+      );
+    }),
+  check,
+);
+
+// Plants: take a waiting row with a result; read a row that cannot be read as an ask.
+it.effect.prop(
+  "A2 a damaged row is an error and never an ask: one that waits and holds a result, or one that is no JSON",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, read, ofCommit } = yield* scene(input);
+      const { after } = yield* Local.history({ database: db });
+      yield* host.ask?.(new Start({ build, commit, jobs })) ?? Effect.void;
+      const [row] = db.run("SELECT evidence FROM changes", []);
+      const asked = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(
+        row?.["evidence"],
+      );
+      const damage = (evidence: string) => db.run("UPDATE changes SET evidence=?", [evidence]);
+      damage(JSON.stringify({ ...asked, actual: commit }));
+      expect(yield* rejected(after(0))).toBe("HostError");
+      damage("no json");
+      expect(yield* rejected(after(0))).toBe("HostError");
+      expect(yield* rejected(read(build))).toBe("HostError");
+      expect(yield* ofCommit(commit)).toEqual([build]);
     }),
   check,
 );
@@ -921,6 +1009,104 @@ it.effect.prop(
       expect(yield* ofCommit(commit)).toEqual([]);
       yield* Scope.close(scope, Exit.void);
       expect(yield* rejected(ofCommit(commit))).toBe("HostError");
+    }),
+  check,
+);
+
+/** The host's connection, whose writes meet the SQLite fault the law sets while its reads go on. */
+const faulty = (database: Database) => {
+  const fault = { errcode: 0, met: 0 };
+  const connection: Database = {
+    run: database.run,
+    transaction: (body) => {
+      if (fault.errcode === 0) return database.transaction(body);
+      fault.met++;
+      throw Object.assign(new Error(), { errcode: fault.errcode, errstr: "planned" });
+    },
+  };
+  return { fault, connection };
+};
+const ticks = Effect.andThen(tick, Effect.andThen(tick, tick));
+
+// Plants: claim in the forked run; drop a result whose save failed; say every try; try again only a busy file.
+it.effect.prop(
+  "W1 a file that takes reads and no writes is waited for by one claimer, and each job runs once and keeps its result",
+  // SQLite's numbers for busy, locked, I/O, disk full, cannot open, protocol, and busy while it recovers.
+  { ...draw, errcode: pick([5, 6, 10, 13, 14, 15, 261]) },
+  (input) =>
+    Effect.gen(function* () {
+      const { build, commit, jobs, db, host, saved, code } = yield* scene(input);
+      const gate = yield* Deferred.make<void>();
+      // Only the last job waits, so its result is the build's ending.
+      const last = jobs.at(-1);
+      const machine = platform({
+        job: (name) => ({
+          status: Effect.as(name === last ? Deferred.await(gate) : Effect.void, exited(code(name))),
+        }),
+      });
+      const { fault, connection } = faulty(db);
+      const said: Array<string> = [];
+      const server = yield* machine
+        .serve(connection, jobs)
+        .pipe(
+          Effect.provide(Logger.layer([Logger.make(({ message }) => said.push(String(message)))])),
+        );
+      yield* tick;
+
+      fault.errcode = input.errcode;
+      yield* host.start(build, commit, jobs);
+      yield* ticks;
+      expect(machine.calls).toEqual([]);
+      expect(fault.met, "one try for each look").toBeLessThanOrEqual(4);
+      fault.errcode = 0;
+      yield* ticks;
+      expect(machine.calls.map((call) => call.job)).toEqual(jobs);
+
+      fault.errcode = input.errcode;
+      yield* Deferred.succeed(gate, undefined);
+      yield* ticks;
+      expect(Object.keys((yield* saved()).outcomes)).toEqual(jobs.slice(0, -1));
+      expect(server.pollUnsafe(), "the host goes on").toBeUndefined();
+      const freed = yield* DateTime.now;
+      fault.errcode = 0;
+      yield* ticks;
+
+      expect((yield* saved()).outcomes).toEqual(
+        Object.fromEntries(jobs.map((job) => [job, exited(code(job))])),
+      );
+      const { state } = yield* saved();
+      expect(state._tag).toBe("HostEnded");
+      expect(yield* host.list(freed), "listed by when it was saved").toEqual([state]);
+      expect(machine.calls.map((call) => call.job)).toEqual(jobs);
+      // A held file (busy) is said as that, with the file's name, which a memory database has none of.
+      const line = [5, 261].includes(input.errcode)
+        ? "The build host waits: another process holds its file . It goes on by itself once the file is free."
+        : "The build host hit an error and will try again: planned.";
+      expect(said).toEqual([line, line]);
+    }),
+  check,
+);
+
+// Plants: try every failure again; take a file of another kind for one not yet free.
+it.effect.prop(
+  "W2 a fault that does not pass ends the host: a file of another kind, and SQLite's other errors",
+  // Error, read-only, corrupt, constraint and not a database.
+  { ...draw, errcode: pick([1, 8, 11, 19, 26]) },
+  (input) =>
+    Effect.gen(function* () {
+      const { jobs, db } = yield* scene(input);
+      const machine = platform({ job: () => undefined });
+      const { fault, connection } = faulty(db);
+      fault.errcode = input.errcode;
+      const refused = yield* machine.serve(connection, jobs);
+      yield* tick;
+      expect(yield* rejected(Fiber.join(refused))).toBe("HostError");
+
+      const other = yield* connect(":memory:");
+      other.run("CREATE TABLE notes(text TEXT)", []);
+      const foreign = yield* machine.serve(other, jobs);
+      yield* tick;
+      expect(yield* rejected(Fiber.join(foreign))).toBe("HostError");
     }),
   check,
 );

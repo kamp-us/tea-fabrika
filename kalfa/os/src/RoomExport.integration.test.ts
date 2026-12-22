@@ -212,6 +212,8 @@ const scripted = Effect.fnUntraced(function* (
   return { f, computer, options, file, shell, without };
 });
 
+const receipt = (row: Schema.JsonObject) => String(row.text).startsWith("Your input ");
+
 /** Save both formats, check that they agree, and return the rows. */
 const rowsIn = Effect.fnUntraced(function* (
   posts: ReturnType<typeof projectPosts>["client"],
@@ -276,16 +278,31 @@ it.effect.prop(
       const job = { starter: f.owner, author: "job", job: child };
       const gap = { ...job, _tag: "gap", text: lost };
       const whole = yield* files(f.host, programs);
+      // The starter's file also holds a receipt for each input, theirs and the ones sent for them.
+      const Sent = Schema.Struct({ send: Schema.Struct({ local: Schema.String }) });
+      const texts = (yield* read(ledger, "os/sends")).map(
+        ({ body }) =>
+          "Your input " + Schema.decodeUnknownSync(Sent)(body).send.local + " was answered.",
+      );
+      const receipts = whole.filter(receipt);
+      expect(receipts.map((row) => row.text).sort()).toEqual(texts.sort());
+      expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(4);
+      const mine = Effect.fnUntraced(function* (held: typeof programs) {
+        const rows = yield* files(f.host, held);
+        expect(rows.filter(receipt)).toEqual(receipts);
+        return rows.filter((row) => !receipt(row));
+      });
+      const shared = whole.filter((row) => !receipt(row));
       // The script's own rows: its first work, and its own event by its bare name.
-      const own = whole.filter((row) => row.job === outer.id);
+      const own = shared.filter((row) => row.job === outer.id);
       expect(own).toMatchObject([
         { starter: f.owner, author: "after", text: "running" },
         { starter: f.owner, author: "after", text: "seen-worker" },
       ]);
       const [begun, seen] = own;
-      const first = whole[0];
-      const last = whole.at(-1);
-      expect(whole).toMatchObject([
+      const first = shared[0];
+      const last = shared.at(-1);
+      expect(shared).toMatchObject([
         { text: "first" },
         begun!,
         { ...job, text: "running" },
@@ -294,7 +311,7 @@ it.effect.prop(
         { text: "last" },
       ]);
       const worker = root + "/tools/worker";
-      expect(yield* files(f.host, without(worker))).toEqual([
+      expect(yield* mine(without(worker))).toEqual([
         first,
         { ...gap, at: inner!.arrivedAt, occurrence: expect.any(String) },
         begun,
@@ -303,7 +320,7 @@ it.effect.prop(
       ]);
       const covered = { ...gap, author: "after", job: outer.id, at: started!.arrivedAt };
       for (const held of [without(root + "/task"), without(root + "/task", worker)])
-        expect(yield* files(f.host, held)).toEqual([
+        expect(yield* mine(held)).toEqual([
           first,
           { ...covered, occurrence: expect.any(String) },
           last,
@@ -358,6 +375,15 @@ it.effect.prop(
       const gap = (name: keyof typeof words) => ({ _tag: "gap", author: jobOf[name], text: lost });
       const [first, last] = [{ text: "first" }, { text: "last" }];
       const tools = (name: string) => root + "/tools/" + name;
+      // The start reaches the room's flow and the script. Each input reaches the script and its step.
+      const receipts = (yield* reopened(f.host, options.programs)).filter(receipt);
+      expect(new Set(receipts.map((row) => row.occurrence)).size).toBe(6);
+      expect(receipts.every((row) => String(row.text).endsWith(" was answered."))).toBe(true);
+      const mine = Effect.fnUntraced(function* (programs: typeof options.programs) {
+        const whole = yield* reopened(f.host, programs);
+        expect(whole.filter(receipt)).toEqual(receipts);
+        return whole.filter((row) => !receipt(row));
+      });
       for (const [programs, held] of [
         [without(tools("worker")), { worker: false, helper: true }],
         [without(tools("helper")), { worker: true, helper: false }],
@@ -376,14 +402,14 @@ it.effect.prop(
           ...(held[name] ? [ran(name), row(name)] : []),
           own("seen-" + name),
         ]);
-        expect(yield* reopened(f.host, programs)).toEqual(
+        expect(yield* mine(programs)).toEqual(
           [first, ...gaps, begun, ...told, last].map((row) => expect.objectContaining(row)),
         );
       }
       const alone = without(root + "/task");
       expect(yield* reopened(f.guest, alone)).toMatchObject([first, last]);
       const whole = [first, { ...gap("worker"), author: "after" }, last];
-      expect(yield* reopened(f.host, alone)).toMatchObject(whole);
+      expect(yield* mine(alone)).toMatchObject(whole);
       yield* reopened(f.host, without(tools("worker")), "@after help");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
@@ -421,6 +447,7 @@ it.effect.prop(
           own("sub", "seen-worker"),
         ];
         const gap = { _tag: "gap", author: "sub", text: lost };
+        let mine: Schema.JsonObject[] | undefined;
         for (const [programs, inside] of [
           [options.programs, [...outer, ...step]],
           [without(root + "/inner"), [gap, ...outer]],
@@ -430,7 +457,8 @@ it.effect.prop(
             [f.host, true],
             [f.guest, readable],
           ] as const) {
-            const rows = yield* files(sender, programs);
+            const all = yield* files(sender, programs);
+            const rows = all.filter((each) => !receipt(each));
             // The outer script and the one inside it are readable. Only the step's own folder is not.
             const shown = sees
               ? inside
@@ -440,6 +468,11 @@ it.effect.prop(
             expect(rows).toEqual(
               [first, ...shown, seen, last].map((row) => expect.objectContaining(row)),
             );
+            // The host sent the script's inputs. Its own results stay, whichever version is missing, and are only in its file.
+            const receipts = all.filter(receipt);
+            mine ??= receipts;
+            expect(mine.length).toBeGreaterThan(0);
+            expect(receipts).toEqual(sender === f.host ? mine : []);
           }
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -674,6 +707,7 @@ for (const [way, name] of [
         const a = yield* laptop(f.owner);
         const prepared = yield* a.home.prepare(f.project, f.owner, f.device);
         const choice = { format: "jsonl", includeMine: true } as const;
+        const answered: { _tag: "reply"; text: string }[] = [];
         const binding = yield* Effect.scoped(
           Effect.gen(function* () {
             const p = yield* open(options);
@@ -684,6 +718,14 @@ for (const [way, name] of [
             expect(yield* prompt.line(f.first)).toMatchObject({ _tag: "accepted" });
             const [saved] = yield* p.find();
             yield* Effect.repeat(p.step(saved!.send), { until: (r) => !!r });
+            // Each accepted input leaves its sender one private reply where its answer was saved.
+            const settle = Effect.gen(function* () {
+              const { send } = (yield* p.find()).at(-1)!;
+              const done = yield* Effect.repeat(p.result(send), { until: (r) => !!r, times: 5000 });
+              expect(done).toMatchObject({ _tag: "answered" });
+              answered.push({ _tag: "reply", text: "Your input " + send.local + " was answered." });
+            });
+            yield* settle;
             for (const commit of ["ask", "answer"]) {
               expect(yield* prompt.line("@after check --commit " + commit)).toMatchObject({
                 _tag: "accepted",
@@ -694,6 +736,7 @@ for (const [way, name] of [
               yield* Effect.repeat(posts.exportRoom(pin, choice), {
                 until: (file) => file.body.includes(expected),
               });
+              yield* settle;
             }
             return yield* p.gateway!.register(prepared);
           }).pipe(Effect.provideService(SendDoor, sendDoor)),
@@ -768,6 +811,7 @@ for (const [way, name] of [
                 );
               expect(rows).toMatchObject([
                 ...(live ? [{ _tag: "post", text: words, author: f.owner }] : []),
+                answered[0],
                 { ...job, _tag: "notice", text: "running" },
                 {
                   ...job,
@@ -787,6 +831,7 @@ for (const [way, name] of [
                   text: "Proceed?",
                 })),
                 ...(live ? [{ ...job, _tag: "line", at, text: words, author: f.owner }] : []),
+                answered[1],
                 ...links.map((link) => ({
                   ...job,
                   _tag: "answer",
@@ -803,6 +848,7 @@ for (const [way, name] of [
                   at: when(1, 0),
                   text: "later success",
                 },
+                answered[2],
                 ...(!live ? [{ _tag: "reply", text: "Message not posted." }] : []),
               ]);
               expect(new Set(rows.map((r) => r.occurrence)).size).toBe(rows.length);

@@ -17,6 +17,7 @@ import { stepDecision, type Rooms } from "./RoomFlow.ts";
 import type { ExportChoice, ExportFile, Owner, PostAttempt } from "./RoutingLedger.ts";
 import { Choice } from "./ScriptRunner.ts";
 import { Decision, evidence, failure, type SendFailed, verify } from "./Send.ts";
+import { ownSends, sendRows, type Sends } from "./SendExport.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -63,7 +64,14 @@ export function launchOf(message: Schema.Json | undefined) {
   };
 }
 type Head = ReturnType<Transaction["head"]>;
-type Cut = { steps: Head; mentions: Head; decisions: Head; posts: Head; jobs: Job[] };
+type Cut = {
+  steps: Head;
+  mentions: Head;
+  decisions: Head;
+  posts: Head;
+  jobs: Job[];
+  sends: Sends | undefined;
+};
 
 function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head, previous?: Cut) {
   const result: Job[] = [];
@@ -171,6 +179,7 @@ function snapshot(
   host: Host,
   read: Read,
   choice: typeof ExportChoice.Type,
+  issuer: typeof ProcessLedger.Recipient.Service,
   previous?: Cut,
 ) {
   const stream = Result.getOrThrow(roomAt(read.room, gate).read((name) => name));
@@ -201,6 +210,7 @@ function snapshot(
       )
     : undefined;
   if (replies) trace.push(...replies.rows);
+  const sends = choice.includeMine ? ownSends(tx, read, issuer, previous?.sends) : undefined;
   const selected = jobs(tx, gate, host, read, steps, previous);
   const facts = ({ point, facts, journal, inbox }: Gap) => ({
     point,
@@ -225,16 +235,19 @@ function snapshot(
   return {
     visible,
     trace,
-    cut: { steps, mentions, posts, decisions, jobs: selected },
-    proof: { bindings, trace, evidence, details: replies?.details },
+    cut: { steps, mentions, posts, decisions, jobs: selected, sends },
+    proof: { bindings, trace, evidence, details: replies?.details, sends: sends?.found },
   };
 }
 
 export const exportRoom = Effect.fnUntraced(
   function* (host: Host, read: Read, choice: typeof ExportChoice.Type) {
+    const issuer = yield* ProcessLedger.Recipient;
     const inspect = (cut?: Cut) =>
       host.check((tx, gate) =>
-        Result.map(host.verify(tx, read), () => snapshot(tx, gate, host, read, choice, cut)),
+        Result.map(host.verify(tx, read), () =>
+          snapshot(tx, gate, host, read, choice, issuer, cut),
+        ),
       );
     const first = yield* inspect();
     const rows = [...first.trace];
@@ -244,6 +257,7 @@ export const exportRoom = Effect.fnUntraced(
       for (const source of sources)
         rows.push(...(yield* jobRows(source, step.senders[0], read, first.visible)));
     }
+    if (first.cut.sends) rows.push(...(yield* sendRows(first.cut.sends)));
     const file = formatHistory(read.room, choice.format, rows);
     const final = yield* inspect(first.cut);
     if (!Equal.equals(first.proof, final.proof)) return yield* failure("denied");

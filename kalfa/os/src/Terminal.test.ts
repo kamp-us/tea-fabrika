@@ -32,6 +32,7 @@ import type { inTerminal } from "./Terminal.ts";
 import { depth } from "./Tree.test-support.ts";
 
 const select = { ...key("right"), key: { ...key("right").key, shift: true } };
+
 type Screen = Effect.Success<ReturnType<typeof screen>>;
 const joinRoom = Effect.fnUntraced(function* (s: Screen) {
   yield* s.send(key("pageup"));
@@ -122,7 +123,10 @@ it.effect.prop(
         _tag: "notPosted",
       });
       yield* s.wake();
-      yield* s.send(type("// quiet"), enter, type("stop @x"), enter);
+      yield* s.send(type("stop @x"), enter);
+      yield* s.see("No such job");
+      expect(controls).toEqual([]);
+      yield* s.send(type("// quiet"), enter, type("stop --request r1"), enter);
       yield* s.see("confirm");
       yield* s.send(type("use bad"), enter);
       yield* s.see("to you");
@@ -133,8 +137,8 @@ it.effect.prop(
         key("d", undefined, true),
       );
       yield* Fiber.join(s.fiber);
-      expect(controls).toEqual(["stop @x"]);
-      expect(s.log.filter((row) => row.includes("to you"))).toHaveLength(4);
+      expect(controls).toEqual(["stop --request r1"]);
+      expect(s.log.filter((row) => row.includes("to you"))).toHaveLength(5);
       expect(s.log.filter((row) => row.includes("#  "))).toHaveLength(3);
       expect(s.log.join("")).not.toContain(left.sender.key);
       expect(s.log.join("")).not.toContain("accepted");
@@ -520,20 +524,14 @@ it.effect.prop(
       const s = yield* screen(
         f,
         f.p.fabsh({
-          remote,
-          control: (line) =>
-            Effect.sync(() => {
+          remote: {
+            ...remote,
+            prepare: (prompt, path, line, pin) => {
               sent.push(line.source);
-              return {
-                _tag: "refused",
-                fault: {
-                  code: "unknown-actor",
-                  explanation: "missing",
-                  range: { start: 5, end: line.source.length },
-                  related: [],
-                },
-              };
-            }),
+              return remote.prepare(prompt, path, line, pin);
+            },
+          },
+          control: () => Effect.die("installed stop must not use the optional callback"),
         }),
       );
       const source = "stop @test" + draw.id;
@@ -581,6 +579,9 @@ it.effect.prop(
       yield* s.send(enter);
       yield* s.see("to you");
       expect(sent).toEqual([draft]);
+      expect(link.sent.filter((op) => op._tag === "prepareControl")).toMatchObject([
+        { source: draft },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -1310,6 +1311,43 @@ for (const first of ["membership", "readPosts"] as const)
   );
 
 it.effect.prop(
+  "F1 the original shell display paints, delivers each line once and closes",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, open } = yield* network(draw);
+      const called: string[] = [];
+      const shell = f.p.fabsh({ remote: A.remote(yield* open(a)) });
+      const original = {
+        prompt: (path: string) =>
+          shell.prompt(path).pipe(
+            Effect.map((p) => ({
+              ...p,
+              line: (source: string) =>
+                Effect.sync(() => {
+                  called.push(source);
+                  return { _tag: "local" } as const;
+                }),
+              display: p.display.pipe(
+                Effect.map(({ pin, read, issuer, answered }) => ({ pin, read, issuer, answered })),
+              ),
+            })),
+          ),
+      };
+      // Construct the exported Node effect. Run the same caller with the test terminal.
+      void terminal(original, "/public", Stream.empty);
+      const ui = yield* screen(f, original);
+      expect(called).toEqual([]);
+      const text = "test" + draw.id;
+      yield* ui.send(type(text), enter);
+      yield* ui.end;
+      yield* Fiber.join(ui.fiber);
+      expect(called).toEqual([text]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "C4 Right rechecks room and accepted own aliases on every binding change",
   inputs,
   (draw) =>
@@ -1933,7 +1971,8 @@ it.effect.prop(
       const b = yield* screen(f, shell);
       for (const t of [a, b]) yield* t.see(chosen);
       yield* a.send(back);
-      expect(yield* a.see("Joined for updates")).toContain("1 unread");
+      // The first count can arrive after the view opens.
+      expect(yield* a.see("1 unread")).toContain("Joined for updates");
       yield* a.send(type("A"));
       yield* a.see("All");
       yield* post("second", held);

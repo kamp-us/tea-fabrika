@@ -120,8 +120,7 @@ export const programFor = Effect.fnUntraced(function* (
           yield* Queue.offer(delivered, undefined);
           const at = args.ticket;
           const spoken: Record<string, typeof RoomPublication.Type> = {
-            publish: { _tag: "step", at, result: "failed", text: "job-words" },
-            whole: { _tag: "step", at, result: "failed", text: "failed job-words" },
+            publish: { _tag: "step", at, result: "failed", text: "failed job-words" },
             note: { _tag: "notice", at, text: "noted" },
             ask: { _tag: "question", at, question: "q1", text: "Proceed?" },
             empty: { _tag: "step", at, text: "", result: "passed" },

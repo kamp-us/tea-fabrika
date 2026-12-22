@@ -71,6 +71,8 @@
           "effect/http/HttpClientError",
           "effect/http/HttpClientRequest",
           "effect/http/HttpClientResponse",
+          "effect/http/HttpEffect",
+          "effect/http/HttpMiddleware",
           "effect/http/HttpServer",
           "effect/http/HttpServerRequest",
           "effect/http/HttpServerResponse",

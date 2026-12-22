@@ -1,0 +1,301 @@
+import { expect, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
+
+import { NoSession, type TurnId } from "./index.ts";
+import { zero } from "./Ledger.test-support.ts";
+import { fixture } from "./Mac.test-support.ts";
+import { inputs, runs, services } from "./Program.test-support.ts";
+import { Turns } from "./program.ts";
+import { reach } from "./ProgramTurn.test-support.ts";
+import { rest } from "./ProgramTurnStart.test-support.ts";
+
+type Draw = Parameters<typeof fixture>[0];
+/** Long enough for one look at the turns that wait. */
+const look = Effect.andThen(TestClock.adjust("5 seconds"), rest);
+const looks = Effect.gen(function* () {
+  for (let i = 0; i < 4; i++) yield* look;
+});
+
+/** The real guard, with one turn that waits for the project's yes. */
+const waiting = Effect.fnUntraced(function* (draw: Draw) {
+  const f = yield* fixture(draw);
+  const { parts } = f.paid;
+  let yes = false;
+  let wake: (() => void) | undefined;
+  parts.decide = () =>
+    Effect.sync(() =>
+      yes ? { _tag: "yes" } : { _tag: "wait", after: { pauses: zero, turns: zero, budgets: zero } },
+    );
+  parts.changed = () =>
+    Effect.callback<void>((resume) => {
+      wake = () => resume(Effect.void);
+    });
+  const reference = yield* f.send();
+  yield* reach("a wait for news", () => wake !== undefined);
+  yield* rest;
+  let inspected = 0;
+  for (const j of f.jobs)
+    j.after.inspect = () => {
+      inspected++;
+    };
+  return {
+    ...f,
+    says: (next: boolean) => {
+      yes = next;
+    },
+    reference,
+    inspected: () => inspected,
+    /** The project changed. It may say yes now. */
+    news: Effect.gen(function* () {
+      const ring = wake;
+      wake = undefined;
+      ring?.();
+      yield* rest;
+    }),
+    outcomes: () => f.replies.filter((r) => r.reference === reference).map((r) => r.outcome),
+    prompts: () => f.p.calls.filter((c) => c.method === "session/prompt").length,
+  };
+});
+type World = Effect.Success<ReturnType<typeof waiting>>;
+
+/** Ways a look at the workers' folders can fail and say nothing about who may. */
+const breaks: Readonly<Record<string, (f: World) => () => void>> = {
+  "this worker's folder": (f) => full(f, 0),
+  "another worker's folder": (f) => full(f, 1),
+  "a worker that is not clean": (f) => {
+    Object.assign(f.job.config, { inherited: ["memory"] });
+    return () => Object.assign(f.job.config, { inherited: [] });
+  },
+  "the service's folders": (f) => {
+    const { storage } = f.workers;
+    Object.assign(f.workers, { storage: Effect.fail(new NoSession()) });
+    return () => Object.assign(f.workers, { storage });
+  },
+};
+/** Every file this worker opens meets a full table. */
+const full = (f: World, worker: number) => {
+  const { disk } = f.jobs[worker]!;
+  const { stat } = disk;
+  disk.stat = () =>
+    Promise.reject(Object.assign(new Error("too many open files"), { code: "EMFILE" }));
+  return () => {
+    disk.stat = stat;
+  };
+};
+
+for (const at of ["a look at waiting turns", "its own step"] as const)
+  for (const [name, fail] of Object.entries(breaks))
+    it.effect.prop(
+      "A24 one failed check of the folders refuses no waiting turn: " + name + ", at " + at,
+      inputs,
+      (draw) =>
+        Effect.gen(function* () {
+          const f = yield* waiting(draw);
+          yield* look;
+          const looked = f.inspected();
+          const mend = fail(f);
+          if (at === "its own step") {
+            f.says(true);
+            yield* f.news;
+          } else yield* look;
+          mend();
+          expect(f.outcomes()).toEqual([]);
+          expect(f.prompts()).toBe(0);
+          f.says(true);
+          yield* f.news;
+          yield* looks;
+          expect(f.outcomes()).toEqual(["ended"]);
+          expect(f.prompts()).toBe(1);
+          expect(f.refusals).toEqual(at === "its own step" ? ["separation"] : []);
+          // A look at a turn that waits for news asks who may, and leaves the folders alone.
+          expect(looked).toBe(0);
+        }).pipe(Effect.provide(services)),
+      runs,
+    );
+
+for (const act of ["mend", "cancel", "stop", "lost access"] as const)
+  it.effect.prop(
+    "A24 a check of the folders that keeps failing holds the turn and is told once: " + act,
+    { ...inputs, how: Schema.Literals(Object.keys(breaks)) },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* waiting(draw);
+        const ends = () => f.paid.reports.map((report) => report._tag);
+        const fail = breaks[draw.how]!;
+        let mend = fail(f);
+        f.says(true);
+        yield* f.news;
+        yield* looks;
+        expect(f.outcomes()).toEqual([]);
+        expect(f.prompts()).toBe(0);
+        expect(f.paid.asks).toHaveLength(1);
+        expect(f.refusals).toEqual(["separation"]);
+        if (act === "mend") {
+          // It passes, but the project says wait. Then it fails once more, and that is news.
+          mend();
+          f.says(false);
+          yield* look;
+          expect(f.paid.asks).toHaveLength(2);
+          mend = fail(f);
+          f.says(true);
+          yield* f.news;
+          yield* looks;
+          expect(f.refusals).toEqual(["separation", "separation"]);
+          expect(f.prompts()).toBe(0);
+          mend();
+          yield* looks;
+          expect(f.outcomes()).toEqual(["ended"]);
+          expect(f.prompts()).toBe(1);
+          expect(f.refusals).toHaveLength(2);
+          return;
+        }
+        if (act === "cancel") {
+          // The guard takes a cancel only while the check passes. It fails again before the look.
+          const { turn } = Object(f.calls[0]) as { turn: TurnId };
+          mend();
+          const { reference } = yield* f.host.issue(f.origin, { _tag: "cancel", turn });
+          f.origins.set(reference, f.origin);
+          yield* f.process.send(
+            f.address,
+            { _tag: "cancel", data: { reference } },
+            { id: reference },
+          );
+          yield* reach("the cancel", () => f.calls.some((c) => c.reference === reference));
+          yield* rest;
+          mend = fail(f);
+        }
+        if (act === "stop")
+          yield* f.stop(draw.id).pipe(Effect.provideService(Turns, f.provider), Effect.orDie);
+        if (act === "lost access") f.change.current = (o) => ({ ...f.current(o), payer: f.other });
+        yield* looks;
+        // A stopped agent has no step left to hear it. The project still does.
+        if (act !== "stop") expect(f.outcomes()).toEqual(["refused"]);
+        expect(ends()).toEqual(["refused"]);
+        mend();
+        f.change.current = f.current;
+        yield* looks;
+        expect(ends()).toEqual(["refused"]);
+        expect(f.prompts()).toBe(0);
+        expect(f.refusals).toEqual(
+          act === "lost access" ? ["separation", "access"] : ["separation"],
+        );
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+for (const at of ["asked", "launch", "opened"] as const)
+  it.effect.prop(
+    "A24 a check of the folders that fails while the worker opens holds the turn: " + at,
+    { ...inputs, how: Schema.Literals(Object.keys(breaks)) },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* fixture(draw);
+        let mend: (() => void) | undefined;
+        let opens = 0;
+        // One check asks twice who may. The launch comes after a second whole check.
+        const ready = () => {
+          if (at === "opened") return f.p.calls.some((c) => c.method === "session/new");
+          return opens > (at === "launch" ? 2 : 0);
+        };
+        f.change.before = (action) =>
+          Effect.sync(() => {
+            if (action === "open") opens++;
+            if (!mend && ready()) mend = breaks[draw.how]!(f as World);
+          });
+        yield* f.send();
+        yield* reach("the check fails", () => mend !== undefined);
+        yield* looks;
+        expect(f.replies).toEqual([]);
+        expect(f.refusals).toEqual(["separation"]);
+        expect(f.p.calls.filter((c) => c.method === "session/prompt")).toEqual([]);
+        if (at !== "opened") expect(f.p.started).toEqual([]);
+        f.change.before = () => Effect.void;
+        mend!();
+        yield* looks;
+        expect(f.p.started).toHaveLength(at === "opened" ? 2 : 1);
+        expect(f.replies.map((r) => r.outcome)).toEqual(["ended"]);
+        expect(f.p.calls.filter((c) => c.method === "session/prompt")).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+it.effect.prop(
+  "A24 a worker that was used before its first launch holds the turn and is told once",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* fixture(draw);
+      f.change.before = (action) =>
+        Effect.sync(() => {
+          if (action === "open") Object.assign(f.job.config, { clean: false });
+        });
+      yield* f.send();
+      yield* reach("the refusal", () => f.refusals.length > 0);
+      yield* looks;
+      expect(f.replies).toEqual([]);
+      expect(f.refusals).toEqual(["separation"]);
+      expect(f.p.started).toEqual([]);
+      f.change.before = () => Effect.void;
+      Object.assign(f.job.config, { clean: true });
+      yield* looks;
+      expect(f.replies.map((r) => r.outcome)).toEqual(["ended"]);
+      expect(f.refusals).toEqual(["separation"]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+const lost: Readonly<Record<string, (f: World) => Effect.Effect<unknown>>> = {
+  "another payer": (f) =>
+    Effect.sync(() => {
+      f.change.current = (o) => ({ ...f.current(o), payer: f.other });
+    }),
+  "a revoked key": (f) => Effect.orDie(f.revoke()),
+  "the room": (f) =>
+    Effect.sync(() => {
+      f.contributors.push(f.senders[0]!);
+      f.grants.room = false;
+    }),
+};
+for (const [name, lose] of Object.entries(lost))
+  it.effect.prop(
+    "A24 lost access refuses a waiting turn once: " + name,
+    { ...inputs, news: Schema.Boolean },
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* waiting(draw);
+        yield* lose(f);
+        f.says(true);
+        if (draw.news) yield* f.news;
+        yield* looks;
+        expect(f.outcomes()).toEqual(["refused"]);
+        expect(f.refusals).toEqual(["access"]);
+        expect(f.prompts()).toBe(0);
+        expect(f.paid.asks).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+
+it.effect.prop(
+  "A24 a place that changes under the check refuses no waiting turn",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* waiting(draw);
+      let moved = 0;
+      f.job.after.inspect = () => {
+        if (moved++) return;
+        f.change.current = (o) => ({ ...f.current(o), place: f.jobs[1]!.place });
+      };
+      f.says(true);
+      yield* f.news;
+      expect(moved).toBeGreaterThan(0);
+      expect(f.outcomes()).toEqual([]);
+      f.change.current = f.current;
+      yield* looks;
+      expect(f.outcomes()).toEqual(["ended"]);
+      expect(f.prompts()).toBe(1);
+      expect(f.refusals).toEqual([]);
+    }).pipe(Effect.provide(services)),
+  runs,
+);

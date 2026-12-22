@@ -2308,7 +2308,11 @@ it.effect.prop(
       Effect.gen(function* () {
         const f = yield* scene(commit, quick);
         const asker = yield* savedOnly(f, commit, (app, _, build) =>
-          app.local.start(build, commit, [jobs[0]]),
+          Effect.suspend(() => {
+            // The host refuses another request under an id it was asked for, so this one must have come without the ask.
+            f.db.run("DELETE FROM changes WHERE id=?", [build]);
+            return app.local.start(build, commit, [jobs[0]]);
+          }),
         );
         const app = yield* f.openProject();
         yield* passing.serve(f.db, jobs);
@@ -3060,13 +3064,13 @@ it.effect(
     ),
 );
 
-/** Both files a member can save of the project's room, as text. */
+/** Both files a member can save of the project's room, as text, without the private receipts of their own inputs. */
 const exported = (f: Effect.Success<ReturnType<typeof scene>>, app: SceneApp) =>
   Effect.gen(function* () {
     const posts = app.runner.posts!;
     const pin = yield* posts.open("/public");
     return yield* Effect.forEach(["jsonl", "text"] as const, (format) =>
-      posts.exportRoom(pin, { format, includeMine: true }).pipe(Effect.map(({ body }) => body)),
+      posts.exportRoom(pin, { format, includeMine: false }).pipe(Effect.map(({ body }) => body)),
     );
   }).pipe(Effect.provideService(SendDoor, f.door));
 

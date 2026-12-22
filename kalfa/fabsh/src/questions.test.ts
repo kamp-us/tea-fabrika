@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Queue, Schema, Stream } from "effect";
+import { Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { open, key, type, enter, escape, clear, strip } from "./terminal.test-support.ts";
@@ -216,4 +216,204 @@ it.effect.prop(
       expect(selected.split("waiting ")).toHaveLength(waiting + 1);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 3 } },
+);
+
+it.effect.prop(
+  "S10 F15 Tab reaches both waiting questions and Enter answers only the displayed one",
+  { n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })), kill: Schema.Boolean },
+  ({ n, kill }) =>
+    Effect.gen(function* () {
+      const file = question(n);
+      const job = {
+        id: "job-" + n,
+        line: (kill ? "kill" : "stop") + " @job" + n + " --yes",
+        details: ["Ends this job"],
+      } as const;
+      const answers: string[] = [];
+      const t = yield* open(
+        (text, _id, ref) =>
+          Effect.sync(() => {
+            expect(text).toBe(job.line);
+            answers.push("job " + ref);
+            return { _tag: "local" } as const;
+          }),
+        pane,
+        {},
+        {
+          changes: Stream.empty,
+          read: Effect.succeed([file]),
+          answer: (offer, action) =>
+            Effect.sync(() => {
+              answers.push(action + " " + offer);
+              return "Closed" as const;
+            }),
+        },
+        { recovered: Effect.succeed([job]) },
+      );
+      const latest = Effect.repeat(Effect.yieldNow, { times: 100 }).pipe(
+        Effect.map(() => strip(t.output.at(-1)!)),
+      );
+      expect(yield* latest).toContain(job.line);
+      expect(yield* latest).toContain(file.agent);
+      yield* t.send(forward);
+      expect(yield* latest).toContain("> " + job.line);
+      yield* t.send(forward);
+      expect(yield* latest).toContain(file.text);
+      yield* t.send(key("right"), backward);
+      expect(yield* latest).toContain("> " + job.line);
+      yield* t.send(backward);
+      expect(yield* latest).not.toContain(file.text);
+      yield* t.send(backward);
+      expect(yield* latest).toContain(file.text);
+      yield* t.send(enter);
+      expect(yield* latest).toContain("Choose with left or right");
+      expect(answers).toEqual([]);
+      yield* t.send(key("left"), enter);
+      expect(yield* latest).toContain("Closed");
+      expect(answers).toEqual(["cancel " + file.offer]);
+      yield* t.send(forward, enter);
+      yield* t.end;
+      yield* Fiber.join(t.fiber);
+      expect(answers).toEqual(["cancel " + file.offer, "job " + job.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 3 } },
+);
+
+it.effect.prop(
+  "S10 F15 Tab leaves a pending read alive, ignores its stale answer and closes it on exit",
+  { n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })), kill: Schema.Boolean },
+  ({ n, kill }) =>
+    Effect.gen(function* () {
+      const source = (kill ? "kill" : "stop") + " @job" + n;
+      const line = source + " --yes";
+      const offer = (detail: string) =>
+        ({
+          _tag: "confirmationRequired",
+          question: { id: "job-" + n, line, details: [detail] },
+        }) as const;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const closing = yield* Deferred.make<void>();
+      const interrupted = yield* Deferred.make<void>();
+      let refresh = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.as(offer("obsolete")),
+      );
+      const t = yield* open(
+        () => Effect.succeed(offer("original cost")),
+        pane,
+        () => refresh.pipe(Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined))),
+        {
+          read: Effect.succeed([question(n)]),
+          changes: Stream.empty,
+          answer: () => Effect.die("unexpected answer"),
+        },
+      );
+      yield* t.send(type(source), enter);
+      yield* t.until("original cost");
+      yield* t.send(forward);
+      yield* Deferred.await(started);
+      refresh = Effect.succeed(offer("current cost"));
+      yield* t.send(forward);
+      yield* t.until(question(n).text);
+      yield* t.send(backward);
+      yield* t.until("> " + line);
+      yield* Deferred.succeed(release, undefined);
+      yield* t.until("current cost");
+      expect(yield* Deferred.isDone(interrupted)).toBe(false);
+      expect(t.output.join("")).not.toContain("obsolete");
+      refresh = Deferred.succeed(closing, undefined).pipe(Effect.andThen(Effect.never));
+      yield* t.send(backward);
+      yield* Deferred.await(closing);
+      yield* Fiber.interrupt(t.fiber);
+      expect(yield* Deferred.isDone(interrupted)).toBe(true);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 3 } },
+);
+
+// Plants: give the count its row first, and the question loses one. Drop the alert while the questions load, and nothing rings. Leave the
+// question on the screen unchecked when the count changes, and no second read comes.
+it.effect.prop(
+  "S10 F15 the unread count takes only a spare row beside a stop question, a new count keeps the question and its answer, and an alert before the first prompt still rings once",
+  {
+    n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })),
+    rows: Schema.Int.check(Schema.isBetween({ minimum: 3, maximum: 6 })),
+    kill: Schema.Boolean,
+  },
+  ({ n, rows, kill }) =>
+    Effect.gen(function* () {
+      const job = {
+        id: "job-" + n,
+        line: (kill ? "kill" : "stop") + " @job" + n + " --yes",
+        details: ["Ends this job"],
+      } as const;
+      const count = (unread: number, alert: boolean) =>
+        ({
+          unread,
+          mentions: 0,
+          mode: "all",
+          flagged: true,
+          alert,
+          waiting: false,
+          gap: undefined,
+        }) as const;
+      const counts = yield* Queue.unbounded<ReturnType<typeof count>>();
+      const release = yield* Deferred.make<void>();
+      const answers: (string | undefined)[] = [];
+      let reads = 0;
+      const quiet = Effect.repeat(Effect.yieldNow, { times: 200 });
+      const opening = yield* open(
+        (text, _id, ref) =>
+          Effect.sync(() => {
+            answers.push(text + " " + ref);
+            return { _tag: "local" } as const;
+          }),
+        { label: "room", destination: "public", size: { columns: 60, rows } },
+        {},
+        undefined,
+        {
+          membership: { joined: true, revision: 1 },
+          reminders: { changes: Stream.fromQueue(counts), act: () => Effect.void },
+          readNotices: Effect.succeed([]),
+          recovered: Effect.suspend(() => {
+            reads++;
+            return Effect.as(Deferred.await(release), [job]);
+          }),
+        },
+      ).pipe(Effect.forkScoped);
+      yield* quiet;
+      yield* Queue.offer(counts, count(n, true));
+      yield* quiet;
+      yield* Deferred.succeed(release, undefined);
+      const t = yield* Fiber.join(opening);
+      const shown = Effect.map(quiet, () => strip(t.output.at(-1)!));
+      const spare = rows > job.details.length + 2;
+      const check = Effect.fnUntraced(function* (unread: number) {
+        const frame = yield* shown;
+        expect(frame).toContain("? Tab  " + job.line);
+        expect(frame).toContain(job.details[0]);
+        if (spare) expect(frame).toContain(unread + " unread · 0 mentions\r\n");
+        else expect(frame).not.toContain("unread");
+      });
+      yield* check(n);
+      const bells = () => t.output.join("").split("\x07").length - 1;
+      expect(bells()).toBe(1);
+      const before = reads;
+      const drawn = t.output.length;
+      yield* Queue.offer(counts, count(n + 1, false));
+      if (spare) {
+        yield* check(n + 1);
+        expect(reads).toBeGreaterThan(before);
+      } else {
+        // With no room for the count nothing above the prompt is drawn again, so the question stays where it is.
+        yield* quiet;
+        expect(t.output.slice(drawn).join("")).not.toMatch(/\p{Cc}\[\d+A/u);
+      }
+      expect(bells()).toBe(1);
+      yield* t.send(key("tab"), enter);
+      yield* t.end;
+      yield* Fiber.join(t.fiber);
+      expect(answers).toEqual([job.line + " " + job.id]);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 8 } },
 );

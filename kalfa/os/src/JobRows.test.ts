@@ -17,6 +17,12 @@ import { depth, draws } from "./Tree.test-support.ts";
 import { stamped } from "./Writers.ts";
 
 const settle = TestClock.adjust("10 seconds");
+/** Move the clock until `done`. A job on a busy machine can start to wait for its next look after a single step. */
+const until = <A, E, R>(done: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    done,
+    Effect.forever(Effect.andThen(settle, Effect.repeat(Effect.yieldNow, { times: 300 }))),
+  );
 const without =
   (name: string, drop: (row: { readonly revision: number; readonly body: unknown }) => boolean) =>
   (tx: Transaction): Transaction => ({
@@ -79,8 +85,7 @@ it.effect.prop(
       const jobs = draw.order ? [f, two] : [two, f];
       for (const [i, job] of [...jobs, ...jobs].entries())
         yield* job.publish(i % 2, "k" + i, "head" + draw.word, 1 + (draw.id % 2));
-      yield* settle;
-      yield* f.received(4 + 4 * (draw.id % 2));
+      yield* until(f.received(4 + 4 * (draw.id % 2)));
       const guest = yield* f.reader();
       const host = yield* f.reader([f.host]);
       const a = yield* guest.all();
@@ -209,8 +214,7 @@ it.effect.prop(
       yield* f.save(f.to);
       const left = slot === 0 ? 1 : 0;
       yield* f.publish(left, "one", "a" + draw.word);
-      yield* settle;
-      yield* f.received(0, 1);
+      yield* until(f.received(0, 1));
       const host = yield* (yield* f.reader([f.host])).all();
       expect(host.rows.map((r) => r.text)).toContain("worker: running");
       yield* f.change({ _tag: "restricted", room: secret });
@@ -490,10 +494,11 @@ it.effect.prop(
         word: string,
       ) {
         yield* job.submit("finish" + job.to.name);
-        yield* settle;
-        yield* Effect.repeat(f.said(f.steps(job)), {
-          until: (said) => said.some(({ text }) => text === word),
-        });
+        yield* until(
+          Effect.repeat(f.said(f.steps(job)), {
+            until: (said) => said.some(({ text }) => text === word),
+          }),
+        );
       });
       yield* f.save(f.to);
       yield* f.publish(0, "one", "a", 1 + (draw.id % 2));
@@ -747,7 +752,7 @@ it.effect.prop(
       // The program's own words and result stand in place of the event's name.
       expect(told(first)).toEqual([
         { text: "running", name: "after" },
-        { text: "job-words", result: "failed", name: "after" },
+        { text: "failed job-words", result: "failed", name: "after" },
       ]);
       const gone = draw.order ? "missing" : "updated";
       for (const after of [undefined, first.after]) {
@@ -781,7 +786,7 @@ it.effect.prop(
       const f = yield* world(draw, ["after", "next"]);
       const words = (name: string) => [
         { text: "running", name },
-        { text: "job-words", result: "failed", name },
+        { text: "failed job-words", result: "failed", name },
       ];
       // The version is there, and the runner still holds the job back.
       const { executable } = f.memory.rooms;
