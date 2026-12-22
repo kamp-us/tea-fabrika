@@ -191,6 +191,7 @@ function choose(
     let waiting: Missing | undefined;
     const plan = host.installation.entries.get(def.program)?.plan;
     const borrowed = [];
+    const chosen: string[] = [];
     for (const need of needs) {
       const provider = resolve(need.name);
       if ("_tag" in provider) {
@@ -208,11 +209,13 @@ function choose(
           : actor.room !== target.room
             ? "room"
             : actor.version !== target.version && "version");
-      if (differs)
+      // A script's own role means the project's program, unless the line's `with` chose another one.
+      if (differs && !need.chosen)
         return refused(
           name,
           `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
         );
+      if (differs) chosen.push(need.role);
       // Every operation a nested step needs of this role, before anything starts.
       const { program: registration, version } = target;
       const declaration = host.installation.entries.get(registration)?.declaration;
@@ -228,7 +231,7 @@ function choose(
         continue;
       }
       if (status(tx, provider) !== "running") waiting ??= { _tag: "pending", name: need.name };
-      bindings.push({ ...need, id: provider.id });
+      bindings.push({ role: need.role, name: need.name, id: provider.id });
       // A script hands every role on, its steps' operations too, so a nested step can reach its provider.
       if (plan)
         borrowed.push({
@@ -252,7 +255,7 @@ function choose(
         strict,
       )(def.args ?? {});
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
-      const spec = plan.spec(name, def.room, args.success, borrowed);
+      const spec = plan.spec(name, def.room, args.success, borrowed, chosen);
       if (Result.isFailure(spec)) return refused(name, "Invalid script arguments.");
       launch = spec.success.args;
     }

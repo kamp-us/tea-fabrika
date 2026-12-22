@@ -23,12 +23,13 @@ const Requirement = Schema.TaggedUnion({
   operation: { role: Schema.NonEmptyString, contract: Schema.Json },
   /**
    * From a script's `use @role`, with the program it means: the project's for that role, or the one a caller's `with` chose. It asks for
-   * no operation of its own. The steps' needs under the role are uses of their own.
+   * no operation of its own. The steps' needs under the role are uses of their own. With neither, no program is named yet: a caller
+   * further out still has to supply the role.
    */
   actor: {
     role: Schema.NonEmptyString,
-    program: Schema.NonEmptyString,
-    version: Schema.NonEmptyString,
+    program: Schema.optionalKey(Schema.NonEmptyString),
+    version: Schema.optionalKey(Schema.NonEmptyString),
   },
 });
 
@@ -102,6 +103,7 @@ export interface Provider {
 export function serves(use: Traced, provider: Provider): Result.Result<void, Aspect> {
   if (!("need" in use)) {
     const { program, version } = use.requirement;
+    if (program === undefined) return Result.void;
     if (provider.registration !== program) return Result.fail("program");
     return provider.version === version ? Result.void : Result.fail("version");
   }
@@ -147,24 +149,31 @@ const within =
       use.choice._tag === "step" ? { ...use.choice, at: [step, ...use.choice.at] } : use.choice,
   });
 
+/** What a script's `use @role` asks for, once its program is known. */
+export const actorOf = (role: string, provider?: Provider) => ({
+  _tag: "actor" as const,
+  role,
+  ...(provider && { program: provider.registration, version: provider.version }),
+});
+
 /** The use with its actor's program decided by the caller's explicit binding. An operation use names no program. */
-const decidedBy = (use: Traced, { registration: program, version }: Provider): Traced =>
-  "need" in use ? use : { ...use, requirement: { ...use.requirement, program, version } };
+const decidedBy = (use: Traced, provider?: Provider): Traced =>
+  "need" in use ? use : { ...use, requirement: actorOf(use.requirement.role, provider) };
 
 /**
  * Every use of a script: its own `use @role` lines, then each start's uses in slot order. A start's `with` reaches only
  * the uses its program leaves outstanding, and decides their program: the earlier step's, or that of the script's own
  * `use @x`, where the role stays outstanding as `x`. That program must serve every operation used under the role, with no
- * fallback.
+ * fallback. `actors` has every role of the script's own, also one the project names no program for: whoever supplies it is checked.
  */
 export function usesOf(
-  actors: ReadonlyMap<string, Provider>,
+  actors: ReadonlyMap<string, Provider | undefined>,
   calls: ReadonlyArray<Call>,
 ): Result.Result<ReadonlyArray<Traced>, Fault> {
-  const uses: Traced[] = [...actors].map(([role, { registration, version }]) => ({
+  const uses: Traced[] = [...actors].map(([role, provider]) => ({
     path: [],
     role,
-    requirement: { _tag: "actor", role, program: registration, version },
+    requirement: actorOf(role, provider),
     choice: outstanding,
   }));
   for (const [slot, { start, selected }] of calls.entries()) {
@@ -182,13 +191,13 @@ export function usesOf(
         return refuse(field.range, "The program leaves no use of this role to its caller.");
       const earlier = calls.slice(0, slot).find((c) => c.start.alias?.text === value.text);
       const provider = earlier?.selected ?? actors.get(value.text);
-      if (!provider)
+      if (!provider && !actors.has(value.text))
         return refuse(
           value.range,
           `Name an earlier step, or add "use @${value.text}" to this script.`,
         );
       for (const use of open) {
-        if (!("need" in use)) continue;
+        if (!provider || !("need" in use)) continue;
         const served = serves(use, provider);
         if (Result.isFailure(served))
           return refuse(value.range, unserved(use, value.text, served.failure), served.failure);
@@ -203,6 +212,7 @@ export function usesOf(
   const programs = new Map<string, Extract<Use["requirement"], { readonly _tag: "actor" }>>();
   for (const use of uses) {
     if (use.choice._tag !== "outstanding" || use.requirement._tag !== "actor") continue;
+    if (use.requirement.program === undefined) continue;
     const prior = programs.get(use.role);
     if (
       prior &&

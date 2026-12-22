@@ -84,6 +84,8 @@ export const Launch = Schema.Struct({
     }),
   ),
   borrowed: BorrowedList,
+  /** The roles whose program the start line's `with` chose over the project's. Their operations were checked at the start. */
+  chosen: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 });
 /** A runner's wait for a provider to come back, and what is left of an earlier one. */
 const Waiting = Schema.Struct({
@@ -219,7 +221,7 @@ const check = Effect.fnUntraced(function* (
       const entry = launch.borrowed.find((b) => b.role === use.role);
       // A role with no entry is only a step's operation, which its own calls refuse.
       if (!entry && "need" in use) return [];
-      const asked = nested ? chosen(tx, entry, use) : use;
+      const asked = nested || launch.chosen?.includes(use.role) ? chosen(tx, entry, use) : use;
       return [{ ...resolve(tx, entry, asked, ownerOf(entry), declarations), role: use.role }];
     }),
   );

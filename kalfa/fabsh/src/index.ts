@@ -6,6 +6,7 @@ export { isName, mentions } from "./internal/cursor.ts";
 export { LineHost, openPrompt, type Reply } from "./Prompt.ts";
 export { checkScript, inspectScript, importPath, type ScriptFile } from "./Script.ts";
 export {
+  actorOf,
   needsOf,
   rowOf,
   Segment,

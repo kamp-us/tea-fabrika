@@ -45,6 +45,8 @@ interface Plan extends Child {
     room: string,
     args: unknown,
     borrowed: readonly Borrowed[],
+    /** The roles whose program an explicit `with` chose over the project's. */
+    chosen?: readonly string[],
   ) => Result.Result<Spec, Fault>;
 }
 
@@ -228,7 +230,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
     const bind: Plan["bind"] = (children, catalogVersions) => {
       if (!Equal.equals(ownedOf(children), choice.owned))
         throw new Error("invalid supervised script binding");
-      const spec: Plan["spec"] = (name, room, args, borrowed) =>
+      const spec: Plan["spec"] = (name, room, args, borrowed, chosen = []) =>
         Result.map(checkScript(file, args), (checked) => ({
           name,
           room,
@@ -242,6 +244,7 @@ const prepare = Effect.fn("os.script.prepare")(function* (
             args: checked.encoded,
             selections: structuredClone(selections),
             borrowed: structuredClone(borrowed),
+            ...(chosen.length ? { chosen } : {}),
           },
         }));
       const check: NonNullable<Child["validate"]> = (launch, metadata) =>

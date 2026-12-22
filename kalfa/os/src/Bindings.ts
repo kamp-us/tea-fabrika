@@ -1,5 +1,5 @@
 import { Setting, SettingGroup } from "@kalfa/config";
-import { serves, type Step, type Traced } from "@kalfa/fabsh";
+import { actorOf, serves, type Step, type Traced } from "@kalfa/fabsh";
 import type { Ledger, Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -139,7 +139,7 @@ export function chosen(tx: Reads, entry: Borrowed | undefined, use: Traced): Tra
   const original = Result.isSuccess(read) ? read.success.original : undefined;
   if (!original?.version) return use;
   const { program, version } = original;
-  return { ...use, requirement: { ...use.requirement, program, version } };
+  return { ...use, requirement: actorOf(use.requirement.role, { registration: program, version }) };
 }
 
 /** A nested script's view of its enclosing script: its uses, its steps' names and versions. */
