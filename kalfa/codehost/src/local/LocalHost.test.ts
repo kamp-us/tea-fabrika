@@ -588,6 +588,214 @@ describe("local host: change requests", () => {
     run,
   );
 
+  // The change whose open was cut off. Plant: save the row before patch set 1 is recorded.
+  it.effect.prop(
+    "an open whose source branch is deleted before patch set 1 is recorded leaves every other change readable",
+    { drawn: changeScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const world = changeWorld(drawn);
+        const held = yield* World;
+        yield* commitsOn(world, world.second, ["new file"], 10);
+        const healthy = Result.getOrThrow(yield* open(world, world.second));
+        yield* commitsOn(world, world.source, ["new file"]);
+
+        const pause = {
+          paused: yield* Deferred.make<void>(),
+          resume: yield* Deferred.make<void>(),
+        };
+        yield* held.hook({ pause: Option.some(pause) });
+        const opening = yield* Effect.forkChild(open(world, world.source));
+        yield* Deferred.await(pause.paused);
+        // The open has read the source's head. A person deletes the branch before the open records it.
+        yield* pointBranch(world.repository, world.source, Option.none());
+        yield* Deferred.succeed(pause.resume, undefined);
+        const opened = yield* Fiber.join(opening);
+
+        const listed = yield* Effect.result(
+          read(Read.changeRequests(world.repository, everything)),
+        );
+        expect(tagOf(listed), `the list, after the open answered ${tagOf(opened)}`).toBe(
+          "answered",
+        );
+        expect(
+          Result.getOrThrow(listed).some((each) => each.id.number === healthy.id.number),
+          "the other change is listed",
+        ).toBe(true);
+      }).pipe(Effect.provide(hostAndWorld(changeWorld(drawn).seed, settings))),
+    run,
+  );
+
+  // Plant: save the row before patch set 1 is recorded; take a ref that is there at another commit as the new change's patch set 1.
+  it.effect.prop(
+    "an open cut off at any step, killed or with its source branch deleted under it, leaves no change or one that reads with the commit the open checked; every other change is listed and found, another source opens, and the same source opens again, at the same commit or a new one, as one live change with only its own patch sets",
+    { drawn: changeScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const world = changeWorld(drawn);
+
+        /** Cuts one open at a step, and says whether the open had a step that late. */
+        const cutAt = (after: number, killed: boolean, moved: boolean) =>
+          Effect.gen(function* () {
+            const label = `${killed ? "killed" : "branch deleted"} at step ${after}, ${moved ? "opened again at a new commit" : "opened again"}`;
+            const held = yield* World;
+            const stop = {
+              after,
+              paused: yield* Deferred.make<void>(),
+              resume: yield* Deferred.make<void>(),
+            };
+            const { healthy, checked, opened, stopped } = yield* Effect.gen(function* () {
+              yield* commitsOn(world, world.second, ["new file"], 10);
+              const other = Result.getOrThrow(yield* open(world, world.second));
+              const [commit = world.base] = yield* commitsOn(world, world.source, ["new file"]);
+              yield* held.hook({ stop: Option.some(stop) });
+              const opening = yield* Effect.forkChild(open(world, world.source));
+              const reached = yield* Effect.raceFirst(
+                Effect.as(Deferred.await(stop.paused), true),
+                Effect.as(Fiber.await(opening), false),
+              );
+              yield* held.hook({ stop: Option.none() });
+              yield* pointBranch(world.repository, world.source, Option.none());
+
+              if (killed && reached) {
+                yield* Fiber.interrupt(opening);
+
+                return {
+                  healthy: other,
+                  checked: commit,
+                  opened: Option.none(),
+                  stopped: reached,
+                };
+              }
+
+              yield* Deferred.succeed(stop.resume, undefined);
+
+              return {
+                healthy: other,
+                checked: commit,
+                opened: Result.getSuccess(yield* Fiber.join(opening)),
+                stopped: reached,
+              };
+            }).pipe(Effect.provide(host(settings)));
+
+            // A process that knows nothing of the cut looks next.
+            yield* Effect.gen(function* () {
+              const looked = yield* Effect.result(
+                read(Read.changeRequests(world.repository, everything)),
+              );
+              expect(tagOf(looked), `${label}: the list`).toBe("answered");
+              const listed = Result.getOrThrow(looked);
+              const cut = listed.filter((each) => each.source.name === world.source);
+              expect(
+                listed.filter((each) => each.source.name !== world.source),
+                `${label}: the other change is listed`,
+              ).toEqual([healthy]);
+              expect(
+                cut.map((each) => each.newest),
+                `${label}: no change, or one with the commit the open checked`,
+              ).toEqual(cut.length === 0 ? [] : [checked]);
+
+              for (const each of cut) {
+                expect(
+                  Option.getOrUndefined(yield* read(Read.changeRequest(each.id))),
+                  `${label}: the change reads as listed`,
+                ).toEqual(each);
+              }
+
+              if (Option.isSome(opened)) {
+                expect(cut, `${label}: an open that answered is there`).toEqual([opened.value]);
+              }
+
+              expect(
+                yield* ChangeRequests.openOrFind(world.repository, openAsk(world, world.second)),
+                `${label}: the other change is found`,
+              ).toEqual(healthy);
+
+              const [third] = world.racers;
+              yield* commitsOn(world, third, ["new file"], 20);
+              expect(tagOf(yield* open(world, third)), `${label}: another source opens`).toBe(
+                "answered",
+              );
+
+              // The person puts the branch back, at the same commit or with one more on it.
+              yield* pointBranch(world.repository, world.source, Option.some(checked));
+              const head = moved
+                ? Result.getOrThrow(yield* commitOnHead(world, world.source, 30))
+                : checked;
+              const again = yield* ChangeRequests.openOrFind(
+                world.repository,
+                openAsk(world, world.source),
+              );
+              expect(again.newest, `${label}: opened again at the branch's commit`).toBe(head);
+              const own =
+                cut.length === 0 || !moved
+                  ? [{ set: 1, commit: head }]
+                  : [
+                      { set: 1, commit: checked },
+                      { set: 2, commit: head },
+                    ];
+              expect(
+                plainSets(yield* patchSets(again.id)),
+                `${label}: only its own patch sets`,
+              ).toEqual(Option.some(own));
+              expect(
+                (yield* read(Read.changeRequests(world.repository, everything))).filter(
+                  (each) => each.source.name === world.source,
+                ),
+                `${label}: one change for the source`,
+              ).toEqual([again]);
+            }).pipe(Effect.provide(host(settings)));
+
+            return stopped;
+          }).pipe(Effect.provide(worldOf(world.seed)));
+
+        for (const [killed, moved] of [
+          [true, false],
+          [true, true],
+          [false, false],
+        ] as const) {
+          let after = 0;
+
+          while (yield* cutAt(after, killed, moved)) {
+            after += 1;
+          }
+
+          // Two branch reads, the patch set's ref and the catch-up's three reads, each with a step before and after.
+          expect(after, "every step of the open was cut").toBeGreaterThanOrEqual(12);
+        }
+      }),
+    run,
+  );
+
+  // Plant: save a row without asking, in its transaction, whether its number is still free.
+  it.effect.prop(
+    "two sources at one commit opened at once both open, each with its own number and its own patch set 1",
+    { drawn: changeScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const world = changeWorld(drawn);
+        const held = yield* World;
+        const [, left, right] = world.racers;
+        yield* pointBranch(world.repository, left, Option.some(world.stray));
+        yield* pointBranch(world.repository, right, Option.some(world.stray));
+        yield* held.hook({ turns: true });
+
+        const both = yield* Effect.all([open(world, left), open(world, right)], {
+          concurrency: "unbounded",
+        });
+        expect(both.map(tagOf), "both open").toEqual(["answered", "answered"]);
+        const ids = both.map((each) => Result.getOrThrow(each).id);
+        expect(ids.map((id) => id.number).toSorted(), "each its own number").toEqual([1, 2]);
+
+        for (const id of ids) {
+          expect(plainSets(yield* patchSets(id)), "each its own patch set 1").toEqual(
+            Option.some([{ set: 1, commit: world.stray }]),
+          );
+        }
+      }).pipe(Effect.provide(hostAndWorld(changeWorld(drawn).seed, settings))),
+    run,
+  );
+
   // L6. Plant: stamp a review with the current set's commit; refuse a review on an older set; skip the membership check; read the reviews of
   // an unknown change without asking for the change.
   it.effect.prop(

@@ -138,13 +138,20 @@ interface Pause {
   readonly resume: Deferred.Deferred<void>;
 }
 
+/** A pause armed for one step from now, each repository call being two: the step before it and the step after it. */
+interface Stop extends Pause {
+  /** How many steps pass before the one that waits. */
+  readonly after: number;
+}
+
 /**
- * What the next calls meet: a trouble of the repositories, a pause after the next ref read, whether each repository call first lets other
- * fibers run, and whether every write of the database throws.
+ * What the next calls meet: a trouble of the repositories, a pause after the next ref read, a pause at a step, whether each repository
+ * call first lets other fibers run, and whether every write of the database throws.
  */
 interface Hooks {
   readonly trouble: Option.Option<Trouble>;
   readonly pause: Option.Option<Pause>;
+  readonly stop: Option.Option<Stop>;
   readonly turns: boolean;
   readonly storeFailing: boolean;
 }
@@ -164,6 +171,7 @@ const unavailable = new Repository.GitUnavailable({
  * A repository that answers as `real` does, but for what the hooks say: `HostUnavailable` makes every commit read fail `GitUnavailable`,
  * `HostUnreadable` makes it fail `UnreadableCommit`, and `Unclear` makes a branch move fail `TimedOut`, moved or not as it says, while a
  * move the lease refuses still fails `RefMoved`. A pause answers the next ref read and then waits; `turns` lets other fibers run first.
+ * A stop waits before or after the ref read, commit read or ref move its count reaches.
  */
 const watched = (
   real: Repository.Repository["Service"],
@@ -171,61 +179,92 @@ const watched = (
   box: Box,
 ): Repository.Repository["Service"] => {
   const gate = Effect.suspend(() => (box.current.turns ? Effect.yieldNow : Effect.void));
+  const step = Effect.suspend(() => {
+    const stop = Option.getOrUndefined(box.current.stop);
+
+    if (stop === undefined) {
+      return Effect.void;
+    }
+
+    if (stop.after > 0) {
+      box.current = {
+        ...box.current,
+        stop: Option.some({ ...stop, after: stop.after - 1 }),
+      };
+
+      return Effect.void;
+    }
+
+    box.current = { ...box.current, stop: Option.none() };
+
+    return Effect.andThen(Deferred.succeed(stop.paused, undefined), Deferred.await(stop.resume));
+  });
+  const stepped = <A, E>(call: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    step.pipe(
+      Effect.andThen(call),
+      Effect.tap(() => step),
+    );
 
   return {
     ...real,
     readCommit: (id) =>
-      Effect.gen(function* () {
-        yield* gate;
-        const trouble = Option.getOrUndefined(box.current.trouble);
+      stepped(
+        Effect.gen(function* () {
+          yield* gate;
+          const trouble = Option.getOrUndefined(box.current.trouble);
 
-        if (trouble?._tag === "HostUnavailable") {
-          return yield* unavailable;
-        }
+          if (trouble?._tag === "HostUnavailable") {
+            return yield* unavailable;
+          }
 
-        if (trouble?._tag === "HostUnreadable") {
-          return yield* new Repository.UnreadableCommit({ id, reason: "message" });
-        }
+          if (trouble?._tag === "HostUnreadable") {
+            return yield* new Repository.UnreadableCommit({ id, reason: "message" });
+          }
 
-        return yield* real.readCommit(id);
-      }),
+          return yield* real.readCommit(id);
+        }),
+      ),
     readRefs: (under) =>
-      Effect.gen(function* () {
-        yield* gate;
-        const refs = yield* real.readRefs(under);
-        const pause = box.current.pause;
+      stepped(
+        Effect.gen(function* () {
+          yield* gate;
+          const refs = yield* real.readRefs(under);
+          const pause = box.current.pause;
 
-        if (Option.isSome(pause)) {
-          box.current = { ...box.current, pause: Option.none() };
-          yield* Deferred.succeed(pause.value.paused, undefined);
-          yield* Deferred.await(pause.value.resume);
-        }
+          if (Option.isSome(pause)) {
+            box.current = { ...box.current, pause: Option.none() };
+            yield* Deferred.succeed(pause.value.paused, undefined);
+            yield* Deferred.await(pause.value.resume);
+          }
 
-        return refs;
-      }),
+          return refs;
+        }),
+      ),
     moveRef: (move) =>
-      Effect.gen(function* () {
-        yield* gate;
-        const trouble = Option.getOrUndefined(box.current.trouble);
+      stepped(
+        Effect.gen(function* () {
+          yield* gate;
+          const trouble = Option.getOrUndefined(box.current.trouble);
 
-        if (trouble?._tag !== "Unclear" || !move.ref.startsWith(HEADS)) {
-          return yield* real.moveRef(move);
-        }
+          if (trouble?._tag !== "Unclear" || !move.ref.startsWith(HEADS)) {
+            return yield* real.moveRef(move);
+          }
 
-        const timedOut = new Repository.TimedOut({ after: Duration.minutes(1) });
+          const timedOut = new Repository.TimedOut({ after: Duration.minutes(1) });
 
-        if (trouble.applies) {
-          yield* real.moveRef(move);
+          if (trouble.applies) {
+            yield* real.moveRef(move);
 
-          return yield* timedOut;
-        }
+            return yield* timedOut;
+          }
 
-        const at = (yield* store.get).refs.get(move.ref);
+          const at = (yield* store.get).refs.get(move.ref);
 
-        return at === Option.getOrUndefined(move.from)
-          ? yield* timedOut
-          : yield* real.moveRef(move);
-      }),
+          return at === Option.getOrUndefined(move.from)
+            ? yield* timedOut
+            : yield* real.moveRef(move);
+        }),
+      ),
   };
 };
 
@@ -256,6 +295,7 @@ export class World extends Context.Service<
 const NO_HOOKS: Hooks = {
   trouble: Option.none(),
   pause: Option.none(),
+  stop: Option.none(),
   turns: false,
   storeFailing: false,
 };
