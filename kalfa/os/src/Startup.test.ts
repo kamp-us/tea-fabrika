@@ -7,6 +7,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Duration, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { job as jobOf, line as command } from "./Confirmation.test-support.ts";
 import { Script } from "./index.ts";
 import { waitFor } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
@@ -861,6 +862,35 @@ it.effect.prop(
         }).pipe(Effect.scoped),
       { discard: true },
     ),
+  depth,
+);
+
+// Plant: read the starter only from a person's stamp, and it is red: the question fails as unavailable.
+it.effect.prop(
+  "S8 a person is asked about, and can stop or kill, a job no person started, and the question names the start file",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw.id);
+      const p = yield* f.open;
+      const [report] = yield* p.deploy(deployed("repo"));
+      const { id: job, room } = report!.actual!;
+      const { submit } = yield* f.controller;
+      const to = { name: changes, id: job, room, computer: f.host.computer.place };
+      const action = draw.order ? "stop" : "kill";
+      const ask = jobOf(to, action, "ask", { _tag: "ask" });
+      expect(yield* submit(command(ask), "prompt", ask)).toMatchObject({
+        _tag: "confirmationRequired",
+        question: {
+          details: expect.arrayContaining([action + " @changes · started by the start file"]),
+        },
+      });
+      const yes = jobOf(to, action, "yes");
+      expect((yield* submit(command(yes), "prompt", yes))._tag).toBe("ending");
+      const rows = yield* read(f.ledger, "os/endings");
+      expect(rows).toMatchObject([{ body: { choice: { target: { id: job } } } }]);
+      expect(JSON.stringify(rows)).not.toContain('"starter"');
+    }).pipe(Effect.scoped),
   depth,
 );
 

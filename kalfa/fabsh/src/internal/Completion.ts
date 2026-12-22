@@ -30,7 +30,9 @@ interface Advice {
 function reusable(text: string, taken: Visible["taken"]) {
   const { nodes, faults, tokens } = parse(text, "prompt").reading;
   const node = nodes[0];
-  if (!node || faults.length || Line.guards.post(node)) return;
+  // A suffix cannot carry the original question into a new draft.
+  if (!node || faults.length || Line.guards.post(node) || (Line.guards.control(node) && node.yes))
+    return;
   const alias = Line.matchOrElse(
     node,
     { start: (n) => n.alias, summon: (n) => n.start.alias },

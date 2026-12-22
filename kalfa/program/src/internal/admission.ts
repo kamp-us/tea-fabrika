@@ -89,6 +89,8 @@ export const liveName = (read: ReturnType<typeof history>) =>
       const summary = read(name, tx, prefix);
       if (summary.unreadable) return Result.fail(`the facts of ${name} do not read`);
       const { holder, fate } = summary.life;
+      if (summary.life.stopping && !entry.type.startsWith("exit:"))
+        return Result.fail("no process");
       if (
         entry.type === "addressed" &&
         (!validAddress(entry.body) ||

@@ -19,7 +19,7 @@ const receipts = "os/controls";
 const Ask = Schema.Struct({ ...Claim.fields, request: PauseRequest });
 type Ask = typeof Ask.Type;
 const Rule = Schema.Literals(["allow", "deny", "neutral"]);
-const Rules = Schema.Struct({
+export const Rules = Schema.Struct({
   room: Schema.String,
   project: Rule,
   everyone: Rule,
@@ -50,10 +50,10 @@ const stable = ({ senders, ...rest }: Ask) => ({ ...rest, senders: readersOf(sen
 function history(tx: Transaction, scope: Scope) {
   const active = new Map<Id, EntryId>();
   const saved = new Map<EntryId, ReturnType<typeof record>>();
-  const changes = Result.getOrThrow(rows(tx, pauses));
+  const changes = Result.getOrThrow(rows(tx, pauses)).filter((row) => row.type !== "ending");
   let index = 0;
   for (const row of Result.getOrThrow(rows(tx, receipts))) {
-    if (row.type === "decision") continue;
+    if (row.type === "decision" || row.type === "job") continue;
     const value = record(row.body);
     const { claim, decision, policy } = value;
     const key = keyOf(claim);
@@ -118,7 +118,7 @@ function state(
     if (!holder || holder.id !== current.id || !original || holder.place !== scope.computer)
       throw new Error("missing process owner");
     // A known shutdown is final. Retrying it would keep the owner waiting for this child.
-    if (life.closing) return;
+    if (life.closing || life.stopping) return;
     const parent = holder.parent;
     if (!parent?.id) {
       if (root !== undefined) throw new Error("missing installed root");
@@ -169,6 +169,7 @@ function target(tx: Transaction, { to, name }: Target, scope: Scope, root: Id) {
     holder.room !== to.room ||
     holder.place !== to.computer ||
     life.closing ||
+    life.stopping ||
     life.started?.id !== to.id ||
     (life.fate._tag !== "live" && life.fate._tag !== "owed")
   )
