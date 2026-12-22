@@ -251,7 +251,7 @@ const CUTS = ["killed", "killed, then a new commit", "branch deleted"] as const;
 // ---------------------------------------------------------------------------------------------------------
 
 describe("local host: change requests", () => {
-  // L3. Plant: number patch sets per repository; record the first commit; save a number without checking it in the transaction; open a
+  // L3. Plant: number patch sets per repository; record the first commit; open a
   // fork source.
   it.effect.prop(
     "L3 open records patch set 1 at the source's newest commit, and Git's walk from it excluding the base is the made commits in order; a second open of one source is AlreadyOpen, also when two race; two opens of two sources at once both open; a fork source or a missing branch writes nothing",
