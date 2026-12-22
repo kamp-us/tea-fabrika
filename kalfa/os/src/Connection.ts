@@ -2,6 +2,7 @@ import { ProjectId, Sender, SignIn, type Signer } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { ConnectWait, Format, Transport } from "@kalfa/transport";
 import {
+  Deferred,
   type Duration,
   Effect,
   Equal,
@@ -160,6 +161,8 @@ export const connect = Effect.fnUntraced(
     const replies = yield* Queue.bounded<typeof Response.Type, ConnectionFailed>(1);
     const reader = yield* link.socket.reader;
     const writer = yield* link.socket.writer;
+    // Set when a write was stopped halfway. Nobody knows if a reply will come.
+    const cut = yield* Deferred.make<never, ConnectionFailed>();
     const pump = Effect.gen(function* () {
       for (;;)
         for (const frame of yield* reader.pull) {
@@ -168,6 +171,7 @@ export const connect = Effect.fnUntraced(
         }
     }).pipe(
       Effect.mapError(classify),
+      Effect.raceFirst(Deferred.await(cut)),
       Effect.tapError((error) => Queue.fail(replies, error)),
     );
     const running = yield* Effect.forkScoped(pump);
@@ -191,8 +195,12 @@ export const connect = Effect.fnUntraced(
         const frame = yield* encode(format, "call", { ref, op }).pipe(Effect.mapError(access));
         const attempt = Effect.gen(function* () {
           if (owed) yield* receive(owed);
+          if (yield* Deferred.isDone(cut)) return yield* temporary();
+          yield* writer.write(frame).pipe(
+            Effect.mapError(classify),
+            Effect.onInterrupt(() => Deferred.fail(cut, temporary())),
+          );
           owed = { ref, op };
-          yield* writer.write(frame).pipe(Effect.mapError(classify));
           return yield* receive(owed);
         });
         return yield* op._tag === "submit"
