@@ -40,7 +40,8 @@ const show = (draft: Draft) =>
  * lines, caps of 1 to 3, own and foreign refills, notices beside endings in any line order, and saved counts from none to all.
  * The truth is the most sends over every order of native events, taken through the runner's own `select`. A job with more
  * than `states` states is skipped and counted. `unknown` is the most jobs in a thousand with a finite truth that may print
- * no number. Measured at full depth: see the numbers beside each row.
+ * no number. Measured over four seed sets: 0 to 3, 34 to 45, 14 to 24 and 14 to 45 in a thousand, in the order of the rows. With
+ * questions most of them have a line that always asks: the arithmetic lets the event come again, the runner stops there.
  */
 it.each([
   { levels: 1, questions: false, count: 500, states: 8000, unknown: 5 },
@@ -54,7 +55,12 @@ it.each([
     let finite = 0;
     let unproved = 0;
     let skipped = 0;
-    for (const { random, draft } of cases(levels, count * times, levels, questions)) {
+    let drawn = 0;
+    const floor = (count * times) / 4;
+    // Many drawn jobs have no finite total. Draw on until enough of them do, so no seed decides how much this law sees.
+    for (const { random, draft } of cases(levels, 4 * count * times, levels, questions)) {
+      if (drawn >= count * times && finite > floor) break;
+      drawn++;
       const step = inspect(draft);
       if (Result.isFailure(step)) continue;
       const { contract } = step.success;
@@ -75,8 +81,8 @@ it.each([
       if (worstCase._tag === "unknown" && truth !== Infinity) unproved++;
     }
     expect(wrong.length, JSON.stringify(wrong[0], null, 1)).toBe(0);
-    expect(finite).toBeGreaterThan((count * times) / 4);
-    expect(skipped).toBeLessThan((count * times) / 10);
+    expect(finite).toBeGreaterThan(floor);
+    expect(skipped).toBeLessThan(drawn / 10);
     expect((1000 * unproved) / finite).toBeLessThanOrEqual(unknown);
   },
   slow,
@@ -316,6 +322,23 @@ sink as s
       },
     ];
   }),
+  {
+    name: "a refill taken before each spare send of a line that can end the job",
+    rounds: 7,
+    job: job([
+      "top",
+      `from . use editor, sink
+inputs go a.go
+       other b.go
+outputs z { commit }
+editor as a
+editor as b
+sink as s
+@a: edited -> ${record} max 1 per @b: edited then -> ${record}
+@b: edited -> x
+@a: edited -> ${record} max 3 then -> z!`,
+    ]),
+  },
   ...([12, 13] as const).map((rounds) => ({
     name: `a landing flow of ${rounds} rounds`,
     rounds,

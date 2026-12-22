@@ -28,7 +28,7 @@ interface Stretch extends World {
 interface Turn extends Stretch {
   /** 2 when it fills a send line that had run out, 1 when it only tops one up. */
   readonly rearmed: number;
-  /** The sends its refills throw away unspent. */
+  /** The sends its refills throw away unspent, and the endings they make possible again. */
   readonly waste: number;
   readonly asked: boolean;
 }
@@ -84,6 +84,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
             const n = counts.get(line)!;
             if (route.send && n < limit.count) rearmed = Math.max(rearmed, n ? 1 : 2);
             if (route.send && !matches) waste += n;
+            if (Target.guards.ending(target) && !n) waste++;
             counts.set(line, limit.count);
             refilled.add(line);
           }
@@ -147,7 +148,7 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
   // each one covers. A stretch reads a line once for each notice of the event that reaches it. A run that needs more stretches
   // proves nothing: a chain of eight or more caps, each refilled by the next, can be such a run.
   const budget = triggers.length * (counts.size + 1) ** 2;
-  const run = (start: World, ahead: boolean): number => {
+  const run = (start: World, refillFirst: boolean, ahead: boolean): number => {
     let world = start;
     let past: Stretch[] = [];
     const seen = new Set([keyOf(world)]);
@@ -170,38 +171,40 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
       stretches++;
       seen.add(keyOf(world));
     };
+    // The run may stop at any point. A turn that asks can only be its last.
+    let most = 0;
     for (;;) {
-      if (world.rounds > rounds) return Infinity;
-      if (stretches > budget) return world.rounds;
       const turns = possible(world);
+      for (const t of [world, ...turns]) most = Math.max(most, t.rounds);
+      if (most > rounds) return Infinity;
+      if (most === rounds || stretches > budget) return most;
       const gain = (t: Turn) => t.rounds - world.rounds;
-      let best: Turn | undefined;
-      // Take what costs nothing first: a send that ends no one and wastes least, then a refill of an empty line.
-      for (const t of turns)
+      // Take what costs nothing first: a send that ends no one and wastes least, or a refill of an empty line.
+      const refill = turns.find((t) => safe(world, t) && t.rearmed === 2);
+      let best = refillFirst && !refill?.waste ? refill : undefined;
+      for (const t of best ? [] : turns)
         if (
           safe(world, t) &&
           gain(t) &&
           (!best || t.waste < best.waste || (t.waste === best.waste && gain(t) > gain(best)))
         )
           best = t;
-      best ??= turns.find((t) => safe(world, t) && t.rearmed === 2);
+      best ??= refill;
       if (best) {
         step(best);
         continue;
       }
       // Every turn left ends someone, wastes something or sends nothing.
       const open = turns.filter((t) => !t.asked && !seen.has(keyOf(t)));
-      let last = world.rounds;
-      for (const t of turns) if (t.asked) last = Math.max(last, t.rounds);
-      if (!open.length) return last;
+      if (!open.length) return most;
       if (ahead) {
-        let most = -1;
+        let further = most;
         for (const t of open) {
-          const n = run(t, false);
+          const n = run(t, refillFirst, false);
           if (n === rounds || n === Infinity) return n;
-          if (n > most) [most, best] = [n, t];
+          if (n > further) [further, best] = [n, t];
         }
-        if (most <= last) return last;
+        if (further === most) return most;
       } else {
         // Weigh what a turn sends, plus the best next turn it leaves to each producer.
         const rank = (t: Turn) => {
@@ -222,6 +225,14 @@ export function attains(flows: readonly Flow[], events: readonly Trigger[], roun
   };
   // First the ranked choice alone. If that falls short, try every choice at each such point, and finish each by rank.
   const start = { counts, ended: new Set<string>(), rounds: 0 };
-  const first = run(start, false);
-  return first === rounds || (first !== Infinity && run(start, true) === rounds);
+  const plans = [false, true].flatMap((ahead) => [
+    { refillFirst: false, ahead },
+    { refillFirst: true, ahead },
+  ]);
+  for (const { refillFirst, ahead } of plans) {
+    const sent = run(start, refillFirst, ahead);
+    if (sent === rounds) return true;
+    if (sent === Infinity) return false;
+  }
+  return false;
 }
