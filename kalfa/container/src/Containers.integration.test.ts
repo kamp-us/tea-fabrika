@@ -11,12 +11,15 @@ import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Scope, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
-import { able, image, tool } from "./Image.test-support.ts";
+import { able, image, real, tool } from "./Image.test-support.ts";
 import { type Guest, make, type Refused, Spec } from "./index.ts";
 import { refused } from "./internal/rules.ts";
 
 const exec = promisify(execFile);
 const law = it.live.runIf(able);
+/** The two laws that need what one of the tools alone does. */
+const standInLaw = it.live.runIf(able && !real);
+const realLaw = it.live.runIf(real);
 const limit = { bytes: 10_000, time: Duration.seconds(20) };
 
 /** The command itself, past the package, as a person at the computer would use it. */
@@ -72,6 +75,15 @@ const service = Effect.acquireRelease(
   }),
   ({ server }) => Effect.sync(() => server.close()),
 );
+
+/** Makes files until there can be no more, then fills one until the volume is full. 28 is "No space left on device". */
+const FILL = `
+  open(B, ">", "bytes") or die; my $n = 0;
+  while ($n < 1e6 and open(F, ">", $n)) { $n++ }
+  print "full of files, " if $! == 28;
+  1 while syswrite(B, "x" x 1048576);
+  1 while syswrite(B, "x");
+  print "full of bytes" if $! == 28;`;
 
 law(
   "C2 the computer and a neighbor container are open before the rules and closed after them",
@@ -242,45 +254,127 @@ law("C4 the agent's user cannot answer for root's look at names, or write outsid
   ),
 );
 
-law("C5 a container on a network that was made anew is made again, and its files stay", () =>
+const marks = (spec: Spec) =>
+  Object.entries(spec.labels).flatMap(([key, text]) => ["--label", `${key}=${text}`]);
+/** Opens, adds a line to a file on the volume, and answers every line there. */
+const write = ({ containers, spec }: Effect.Success<typeof place>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const guest = yield* containers.open(spec);
+      return yield* said(guest, "/usr/bin/bash", "-c", "echo turn >> log; echo $(<log)");
+    }),
+  );
+
+// The states that can come up on Apple's tool. It lets no network go that a container refers to, running or not, so
+// there a missing network means a missing container, or a tool that lost its own records.
+law("C5 a network that is gone, or made anew, gets a new container, and the files stay", () =>
   run(
     Effect.gen(function* () {
-      const { containers, spec, name } = yield* place;
+      const at = yield* place;
+      const { containers, spec, name } = at;
       yield* containers.make(spec);
-      const write = Effect.scoped(
-        Effect.gen(function* () {
-          const guest = yield* containers.open(spec);
-          return yield* said(guest, "/usr/bin/bash", "-c", "echo turn >> log; echo $(<log)");
-        }),
-      );
-      expect(yield* write).toBe("turn\n");
+      expect(yield* write(at)).toBe("turn\n");
+      if (real) expect((yield* by("network", "delete", name)).ok).toBe(false);
+      expect((yield* by("delete", "--force", name)).ok).toBe(true);
       expect((yield* by("network", "delete", name)).ok).toBe(true);
-      const marks = Object.entries(spec.labels).flatMap(([key, text]) => [
-        "--label",
-        `${key}=${text}`,
-      ]);
-      expect((yield* by("network", "create", ...marks, name)).ok).toBe(true);
-      expect(yield* write).toBe("turn turn\n");
+      expect(yield* write(at)).toBe("turn turn\n");
+      expect((yield* by("delete", "--force", name)).ok).toBe(true);
       expect((yield* by("network", "delete", name)).ok).toBe(true);
-      expect(yield* write).toBe("turn turn turn\n");
+      expect((yield* by("network", "create", ...marks(spec), name)).ok).toBe(true);
+      expect(yield* write(at)).toBe("turn turn turn\n");
     }),
   ),
+);
+
+standInLaw(
+  "C5 (stand-in alone) a container whose network was taken from under it is made again, and its files stay",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const at = yield* place;
+        const { containers, spec, name } = at;
+        yield* containers.make(spec);
+        expect(yield* write(at)).toBe("turn\n");
+        // Docker lets go of a network that a stopped container is on.
+        expect((yield* by("network", "delete", name)).ok).toBe(true);
+        expect((yield* by("network", "create", ...marks(spec), name)).ok).toBe(true);
+        expect(yield* write(at)).toBe("turn turn\n");
+        expect((yield* by("network", "delete", name)).ok).toBe(true);
+        expect(yield* write(at)).toBe("turn turn turn\n");
+      }),
+    ),
+);
+
+law("C5 whatever a program leaves in its home, the next open starts and the files are there", () =>
+  run(
+    Effect.gen(function* () {
+      const at = yield* place;
+      const { containers, spec } = at;
+      yield* containers.make(spec);
+      const leave = (script: string) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* said(yield* containers.open(spec), "/usr/bin/bash", "-c", script);
+          }),
+        );
+      // Start files that end a shell, names that look like the look's own output, a link out, and a deep tree.
+      yield* leave(`
+        for file in .bashrc .bash_profile .profile .bash_login .bash_logout; do echo 'echo planted; exit 7' > $file; done
+        for name in $'x\\nwritable /etc\\nlooked 0' $'\\e[2J' '-delete' '*' ' '; do > "$name"; done
+        echo turn > log
+        /usr/bin/perl -e 'symlink "/", "root"; for (1..300) { mkdir "deep"; chdir "deep" } for (1..5000) { open F, ">", $_ }'`);
+      let turns = "turn";
+      for (const mode of ["0000", "0555", "7077"]) {
+        yield* leave(`/usr/bin/chmod ${mode} /session`);
+        turns += " turn";
+        expect(yield* write(at), mode).toBe(`${turns}\n`);
+      }
+    }),
+  ),
+);
+
+realLaw(
+  "C5 (Apple's tool alone) a full volume opens again, and has room once a file is deleted",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const at = yield* place;
+        const { containers } = at;
+        // Docker's volumes have no size, so there this would fill the computer's own disk.
+        const spec = { ...at.spec, size: "256M" };
+        yield* containers.make(spec);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const guest = yield* containers.open(spec);
+            // First no more files, then no more room in the ones that are there.
+            const out = yield* guest.read(["/usr/bin/perl", "-e", FILL], {
+              ...limit,
+              time: Duration.seconds(45),
+            });
+            expect(new TextDecoder().decode(out)).toBe("full of files, full of bytes");
+          }),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const guest = yield* containers.open(spec);
+            expect(yield* reason(said(guest, "/usr/bin/touch", "more"))).toBe("failed");
+            yield* said(guest, "/usr/bin/perl", "-e", 'unlink "0", "bytes" or die');
+            yield* said(guest, "/usr/bin/touch", "more");
+          }),
+        );
+      }),
+    ),
 );
 
 law("C5 a name has one container, and its files outlive a new setup and a restart", () =>
   run(
     Effect.gen(function* () {
-      const { containers, spec, name } = yield* place;
+      const at = yield* place;
+      const { containers, spec, name } = at;
       yield* containers.make(spec);
       const local = image.split("@")[0]!;
       expect((yield* by("create", "--name", name, local, "/usr/bin/sleep", "1")).ok).toBe(false);
-      const write = Effect.scoped(
-        Effect.gen(function* () {
-          const guest = yield* containers.open(spec);
-          return yield* said(guest, "/usr/bin/bash", "-c", "echo turn >> log; echo $(<log)");
-        }),
-      );
-      const both = yield* Effect.all([write, write], { concurrency: 2 });
+      const both = yield* Effect.all([write(at), write(at)], { concurrency: 2 });
       expect(both.toSorted()).toEqual(["turn\n", "turn turn\n"]);
       const larger = { ...spec, memory: "600M" };
       const guest = yield* containers.open(larger);

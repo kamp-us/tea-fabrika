@@ -4,7 +4,7 @@ import { Clock, Duration, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import samples from "./fixtures/container-1.8.0.json" with { type: "json" };
-import { Refused } from "./index.ts";
+import { type Guest, Refused } from "./index.ts";
 import * as Answers from "./internal/answers.ts";
 import {
   bytes,
@@ -121,7 +121,8 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ],
     ["has a gateway that is no address", changed(GATEWAY, "10.1.0.1 } accept"), "failed"],
   ],
-  own: [...errs("failed"), ["does nothing", says(""), "rights"]],
+  own: [...errs("failed"), ["does nothing", says(""), "failed"]],
+  home: [...errs("failed")],
   rights: [
     ...errs("failed"),
     ...babbles("rights"),
@@ -217,7 +218,7 @@ const BAD: Record<(typeof STEPS)[number], ReadonlyArray<Bad>> = {
     ["counted too few", changed(/packets \d+/, "packets 1"), "rules"],
   ],
 };
-// The answer of `load`, `own`, `start`, `stop` and `unload` is their exit code alone.
+// The answer of `load`, `own`, `home`, `start`, `stop` and `unload` is their exit code alone.
 const CASES = STEPS.flatMap((step) =>
   [HANGS, MISSING, ...BAD[step]].map((bad) => ({ step, bad, name: `${step} ${bad[0]}` })),
 );
@@ -254,13 +255,25 @@ it.effect("C1 a guest starts nothing once its scope has closed, though its conta
     const containers = yield* w.make();
     yield* containers.make(s);
     w.breakAt((step) => (step === "stop" && w.steps().includes("count") ? { code: 1 } : undefined));
-    const guest = yield* Effect.scoped(containers.open(s));
+    const cat = ChildProcess.make("cat");
+    const calls = ({ read, spawner }: Guest) =>
+      [
+        read(["cat"], { bytes: 9, time: Duration.seconds(1) }),
+        Effect.asVoid(spawner.exitCode(cat)),
+        Effect.asVoid(spawner.string(cat)),
+        Effect.asVoid(Effect.scoped(spawner.spawn(cat))),
+      ] as const;
+    // One set is built while the guest is open, and run only after its end.
+    const [guest, early] = yield* Effect.scoped(
+      containers.open(s).pipe(Effect.map((one) => [one, calls(one)] as const)),
+    );
     expect(w.things.container.get(s.name)?.running).toBe(true);
     w.calls.length = 0;
-    const read = guest.read(["cat"], { bytes: 9, time: Duration.seconds(1) });
-    expect((yield* Effect.flip(read)).reason).toBe("failed");
-    const spawned = yield* Effect.flip(guest.spawner.exitCode(ChildProcess.make("cat")));
-    expect(spawned).toMatchObject({ reason: { _tag: "BadArgument" } });
+    for (const [read, ...spawns] of [early, calls(guest)]) {
+      expect((yield* Effect.flip(read)).reason).toBe("failed");
+      for (const spawn of spawns)
+        expect(yield* Effect.flip(spawn)).toMatchObject({ reason: { _tag: "BadArgument" } });
+    }
     expect(w.calls).toEqual([]);
   }),
 );
@@ -643,6 +656,119 @@ it.effect(
     }),
 );
 
+const LABELS = {
+  key: Schema.Union([
+    Schema.Literals(["job", "a.b/c-d", "a_b", "a..b", "a.-b", "a-", "-a", "a=b", "", "A"]),
+    Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._/-]{0,12}$/)),
+  ]),
+  value: Schema.Union([
+    // `\u0301` puts an accent on the letter or sign before it, and `\ud800` is half a character.
+    Schema.Literals(["7", " 7 ", "YWJj=", "=x", "a=b", "=", "", "\u0301x", "\ud800", "ü", "a\nb"]),
+    Schema.String,
+  ]),
+};
+it.effect.prop(
+  "C5 a label the tool would not keep is refused, and with any other the three are found and removed",
+  LABELS,
+  ({ key, value }) =>
+    Effect.gen(function* () {
+      const w = world();
+      const s = { ...spec(), labels: { "test.owner": "one", [key]: value } };
+      const containers = yield* w.make();
+      if (!Schema.is(Spec)(s)) {
+        for (const call of ["make", "open", "remove"] as const)
+          expect((yield* refusal(containers[call](s))).reason).toBe("failed");
+        return expect(w.calls).toEqual([]);
+      }
+      yield* containers.make(s);
+      yield* Effect.scoped(containers.open(s));
+      for (const kind of KINDS)
+        expect(w.things[kind].get(s.name)?.labels, kind).toMatchObject(s.labels);
+      expect((yield* containers.find(s.labels)).map(({ name }) => name)).toEqual([s.name]);
+      yield* containers.remove(s);
+      for (const kind of KINDS) expect(w.things[kind].size, kind).toBe(0);
+    }),
+);
+
+it("C5 vector: the labels and names a spec takes", () => {
+  const takes = (more: Partial<typeof Spec.Type>) => Schema.is(Spec)({ ...spec(), ...more });
+  const long = "a".repeat(63);
+  for (const key of ["a", "7", "example.job", "a.b-c.d", "a--b", long, SETUP.replace("setup", "x")])
+    expect(takes({ labels: { [key]: "7" } }), key).toBe(true);
+  for (const key of [
+    "",
+    "a_b",
+    "a..b",
+    "a.-b",
+    "a-.b",
+    "-a",
+    "a-",
+    ".a",
+    "A",
+    "a b",
+    `${long}a`,
+    SETUP,
+  ])
+    expect(takes({ labels: { [key]: "7" } }), key).toBe(false);
+  // The tool's own marks: one of them makes a network that nobody can remove.
+  for (const key of ["resource.role", "plugin", "x"])
+    expect(takes({ labels: { [`com.apple.container.${key}`]: "builtin" } }), key).toBe(false);
+  for (const value of ["7", " a b ", "--ssh", "YWJj", "~", "a".repeat(512)])
+    expect(takes({ labels: { job: value } }), value).toBe(true);
+  for (const value of ["", "=", "YWJj=", "=x", "a=b", "\u0301x", "\ud800", "a\nb", "a".repeat(513)])
+    expect(takes({ labels: { job: value } }), JSON.stringify(value)).toBe(false);
+  expect(takes({ labels: {} })).toBe(false);
+  // A network's name may not end with a dash, and a container's name has two characters or more.
+  for (const name of ["a1", "a-b", long]) expect(takes({ name }), name).toBe(true);
+  for (const name of ["a", "a-", "-a", "A1", "a.b", "a_b", `${long}a`])
+    expect(takes({ name }), name).toBe(false);
+});
+
+it.effect.prop(
+  "C5 whatever mode a program gives its home, the next open has it back",
+  { mode: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0o7777 })) },
+  ({ mode }) =>
+    Effect.gen(function* () {
+      for (const locked of new Set([mode, 0, 0o555])) {
+        const w = world();
+        const s = spec();
+        const containers = yield* w.make();
+        yield* containers.make(s);
+        yield* Effect.scoped(containers.open(s));
+        const volume = w.things.volume.get(s.name)!;
+        volume.mode = locked;
+        yield* Effect.scoped(containers.open(s));
+        expect(w.things.volume.get(s.name)).toBe(volume);
+        // The rest of the mode is the program's own affair.
+        expect(volume.mode).toBe(locked | 0o700);
+      }
+    }),
+);
+
+it.effect("C4 no shell of the start test reads what a program left in its home", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const s = spec();
+    const containers = yield* w.make();
+    yield* containers.make(s);
+    yield* Effect.scoped(containers.open(s));
+    // Bash reads `~/.bashrc` even for one command, if its input is a socket.
+    const shells = w.calls.flatMap(({ args }) =>
+      args.flatMap((arg, at) =>
+        arg.includes("/usr/bin/bash") &&
+        args.includes("HOME=/session") &&
+        at > args.indexOf("HOME=/session")
+          ? arg === "/usr/bin/bash"
+            ? [args[at + 1]]
+            : [...arg.matchAll(/\/usr\/bin\/bash (\S+)/g)].map(([, option]) => option)
+          : [],
+      ),
+    );
+    expect(shells.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(shells)).toEqual(new Set(["--norc"]));
+  }),
+);
+
 const AWKWARD = ["--ssh", "/srv/a:/b", "-v", "a=b", "$(id)", "'\";", "", "--publish=1:1", "ü ş"];
 const words = Schema.Union([Schema.Literals(AWKWARD), Schema.String]);
 const SECRET = "s3cret-from-stdin";
@@ -737,10 +863,18 @@ it.effect(
         ChildProcess.make("cat", [], { shell: true }),
         ChildProcess.make("cat", [], { additionalFds: { fd3: { type: "output" } } }),
         ChildProcess.make("cat").pipe(ChildProcess.pipeTo(ChildProcess.make("cat"))),
+        // `env` would take these for variables.
+        ChildProcess.make(`TOKEN=${SECRET}`, ["cat"]),
+        ChildProcess.make("=", ["cat"]),
       ])
         expect(yield* Effect.flip(Effect.scoped(guest.spawner.spawn(command)))).toMatchObject({
           reason: { _tag: "BadArgument" },
         });
+      const read = guest.read([`TOKEN=${SECRET}`, "cat"], {
+        bytes: 9,
+        time: Duration.seconds(1),
+      });
+      expect((yield* Effect.flip(read)).reason).toBe("failed");
       expect(w.calls).toEqual([]);
       // What is left goes through the check of the rules, then the change of user, then the program.
       yield* guest.spawner.exitCode(ChildProcess.make("cat", ["--ssh"], { cwd: "/session/a" }));
@@ -810,5 +944,80 @@ it.effect("C7 a stop that hangs does not hold up the end of a session for good",
     expect(w.children()).toBe(0);
     w.breakAt(undefined);
     yield* Effect.scoped(containers.open(s));
+  }),
+);
+
+/** How long a call takes on a tool that answers one step, and all that come after it, too late or never. */
+const slowFrom = Effect.fnUntraced(function* (
+  call: "make" | "open" | "remove",
+  from: Step,
+  late: Reply | "hang",
+) {
+  const w = world();
+  const old = spec();
+  const s = call === "open" ? { ...old, memory: "3G" } : old;
+  const containers = yield* w.make();
+  if (call !== "make") yield* containers.make(old);
+  // An open that has to make as much as it can.
+  if (call === "open") w.things.network.delete(s.name);
+  let slow = false;
+  w.breakAt((step) => {
+    slow ||= step === from;
+    return slow ? late : undefined;
+  });
+  const start = yield* Clock.currentTimeMillis;
+  expect((yield* inTime(refusal(containers[call](s)))).reason).toBe("failed");
+  expect(w.children()).toBe(0);
+  return (yield* Clock.currentTimeMillis) - start;
+});
+const MAKES = ["image", "delete container", "create network", "create container"] as const;
+const CALLS = [
+  ...[...STEPS, ...MAKES].map((from) => ["open", from, 60] as const),
+  ...(["list container", "list volume", "list network"] as const).flatMap((from) => [
+    ["make", from, 30] as const,
+    ["remove", from, 30] as const,
+  ]),
+  ...(["image", "create network", "create volume", "create container"] as const).map(
+    (from) => ["make", from, 30] as const,
+  ),
+  ...(["delete container", "delete volume", "delete network"] as const).map(
+    (from) => ["remove", from, 30] as const,
+  ),
+];
+it.effect.each(CALLS)(
+  "C7 %s ends in time on a tool that hangs from %s on: %i seconds",
+  ([call, from, most]) =>
+    Effect.gen(function* () {
+      // The clock runs on while other work goes on, so a few seconds are the test's own.
+      expect(yield* slowFrom(call, from, "hang")).toBeLessThanOrEqual((most + 3) * 1000);
+    }),
+);
+
+it.effect("C7 the first program's tries share one limit of time, however each of them fails", () =>
+  Effect.gen(function* () {
+    // It says no after 20 seconds, 21 times.
+    const no = Stream.fromEffect(Effect.as(Effect.sleep("20 seconds"), new Uint8Array()));
+    expect(yield* slowFrom("open", "own", { code: 1, out: no })).toBeLessThanOrEqual(63_000);
+  }),
+);
+
+it.effect("C7 an open runs at most 30 commands, however much it has to make", () =>
+  Effect.gen(function* () {
+    const w = world();
+    const old = spec();
+    const s = { ...old, memory: "3G" };
+    const containers = yield* w.make();
+    yield* containers.make(old);
+    w.things.network.delete(s.name);
+    w.calls.length = 0;
+    let failed = false;
+    w.breakAt((step) => {
+      if (step !== "start" || failed) return undefined;
+      failed = true;
+      w.things.network.delete(s.name);
+      return { code: 1 };
+    });
+    yield* Effect.scoped(containers.open(s));
+    expect(w.calls).toHaveLength(30);
   }),
 );

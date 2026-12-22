@@ -8,10 +8,12 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const ci = !!process.env["CI"];
-const real = process.env["KALFA_CONTAINER_TOOL"];
+const named = process.env["KALFA_CONTAINER_TOOL"];
 
-/** The real command where `KALFA_CONTAINER_TOOL` names it, else the stand-in over Docker. */
-export const tool = real ?? fileURLToPath(new URL("./docker.test-support.ts", import.meta.url));
+/** Whether the laws run on the real command, which `KALFA_CONTAINER_TOOL` names. */
+export const real = named !== undefined;
+/** That command, else the stand-in over Docker. */
+export const tool = named ?? fileURLToPath(new URL("./docker.test-support.ts", import.meta.url));
 
 const answers = (command: string, ...args: ReadonlyArray<string>) =>
   exec(command, args).then(
@@ -20,7 +22,7 @@ const answers = (command: string, ...args: ReadonlyArray<string>) =>
   );
 
 /** Whether the laws run. In CI they always do, so a runner that has no Docker fails them. */
-export const able = ci || real !== undefined || (await answers("docker", "info"));
+export const able = ci || real || (await answers("docker", "info"));
 
 const TAG = "kalfa-container-test:1";
 
@@ -84,7 +86,7 @@ const make = async () => {
   try {
     await shipped();
   } catch (cause) {
-    if (ci || real !== undefined) throw cause;
+    if (ci || real) throw cause;
     await copied();
   }
   const { stdout } = await exec(tool, ["image", "inspect", TAG]);

@@ -29,6 +29,7 @@ export const STEPS = [
   "start",
   "inspect running",
   "own",
+  "home",
   "rights",
   "reach",
   "load",
@@ -62,8 +63,9 @@ interface Thing {
   running: boolean;
   /** The network it was created on, which it keeps. Another one of that name is not it. */
   readonly network?: number | undefined;
-  /** Whether the agent's user got a volume from root. */
+  /** A volume's top folder: whether the agent's user got it from root, and its mode, which stays with the files. */
   owned?: boolean;
+  mode?: number;
   table: { name: string; text: string; packets: number } | undefined;
 }
 
@@ -78,6 +80,55 @@ export const closes = (rules: string, address: string) => {
 };
 
 const text = new TextDecoder();
+
+/** Swift compares whole characters, so `=` with an accent on it is not `=`. */
+const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** Swift's `split`, which both of the tool's label readers use: empty parts are dropped, and cost no split. */
+const split = (label: string, most: number) => {
+  const parts: Array<string> = [];
+  let part = "";
+  for (const { segment } of characters.segment(label))
+    if (segment !== "=" || parts.length === most) part += segment;
+    else if (part !== "") {
+      parts.push(part);
+      part = "";
+    }
+  return part === "" ? parts : [...parts, part];
+};
+const KEY = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?([./][a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+/** The labels as container 1.8.0 keeps them, or nothing where it refuses them. It has one reader for each kind. */
+const LABELS: Record<Kind, (pairs: ReadonlyArray<string>) => Record<string, string> | undefined> = {
+  // `Parser.labels`
+  container: (pairs) => {
+    const all = pairs.map((pair) => split(pair, 2));
+    return all.every(({ length }) => length === 1 || length === 2)
+      ? Object.fromEntries(all.map(([key = "", value = ""]) => [key, value]))
+      : undefined;
+  },
+  // `Utility.parseKeyValuePairs`
+  volume: (pairs) =>
+    Object.fromEntries(
+      pairs.map((pair) => {
+        const [key = "", value] = split(pair, 1);
+        return value === undefined ? [pair, ""] : [key, value];
+      }),
+    ),
+  // The same, and then `ResourceLabels`
+  network: (pairs) => {
+    const labels = LABELS.volume(pairs) ?? {};
+    return Object.entries(labels).every(
+      ([key, value]) => key.length <= 128 && KEY.test(key) && `${key}=${value}`.length <= 4096,
+    )
+      ? labels
+      : undefined;
+  },
+};
+/** The names it takes for each kind. */
+const NAMES: Record<Kind, RegExp> = {
+  container: /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,62}$/,
+  volume: /^[A-Za-z0-9][A-Za-z0-9_.-]*$/,
+  network: /^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$/,
+};
 export const bytes = (value: string) => new TextEncoder().encode(value);
 
 export const RIGHTS = [
@@ -115,19 +166,12 @@ export const world = () => {
   let children = 0;
   let removedImage = false;
 
-  const labels = (args: ReadonlyArray<string>) =>
-    Object.fromEntries(
-      args.flatMap((arg, at) => {
-        const pair = args[at - 1] === "--label" ? arg : undefined;
-        const cut = pair?.indexOf("=") ?? 0;
-        return pair === undefined ? [] : [[pair.slice(0, cut), pair.slice(cut + 1)]];
-      }),
-    );
   const add = (kind: Kind, name: string, args: ReadonlyArray<string>, network?: number): Reply => {
-    if (things[kind].has(name)) return { code: 1 };
+    const labels = LABELS[kind](args.filter((_, at) => args[at - 1] === "--label"));
+    if (things[kind].has(name) || !NAMES[kind].test(name) || !labels) return { code: 1 };
     things[kind].set(name, {
       id: ++ids,
-      labels: labels(args),
+      labels,
       args,
       running: false,
       table: undefined,
@@ -145,6 +189,7 @@ export const world = () => {
         status: {},
       })),
     );
+  const modeOf = ({ mode = 0o755 }: Thing) => mode;
   const stop = (one: Thing) => {
     one.running = false;
     one.table = undefined;
@@ -170,6 +215,7 @@ export const world = () => {
     if (args.some((arg) => arg.includes("/proc/self/status"))) return agent ? "rights" : "other";
     if (has("connect")) return has("/usr/bin/setpriv") && gated(args) ? "refused" : "reach";
     if (has("/usr/bin/chown")) return "own";
+    if (has("/usr/bin/chmod")) return "home";
     if (has("-f")) return "load";
     if (args.some((arg) => /\bdelete\b/.test(arg))) return agent ? "unload" : "other";
     if (has("/usr/sbin/nft") && !agent) return "count";
@@ -205,8 +251,12 @@ export const world = () => {
       case "delete container":
         return { code: things.container.delete(name) ? 0 : 1 };
       case "delete volume":
-      case "delete network":
-        return { code: !one && things[step.slice(7) as Kind].delete(name) ? 0 : 1 };
+      case "delete network": {
+        const kind = step.slice(7) as Kind;
+        // It keeps what a container still refers to, and its own network.
+        const own = things[kind].get(name)?.labels["com.apple.container.resource.role"];
+        return { code: !one && own !== "builtin" && things[kind].delete(name) ? 0 : 1 };
+      }
       case "stop":
         if (!one) return { code: 1 };
         stop(one);
@@ -249,11 +299,22 @@ export const world = () => {
       case "own":
         things.volume.get(name)!.owned = true;
         return { code: 0 };
-      case "rights":
-        return {
-          code: 0,
-          out: things.volume.get(name)?.owned ? RIGHTS : RIGHTS.replace("writable /session\n", ""),
-        };
+      case "home": {
+        const volume = things.volume.get(name)!;
+        // Only an owner may change a mode, whatever the mode is. Root has no right past that here.
+        const owner = (volume.owned ?? false) === args.includes("/usr/bin/setpriv");
+        if (!owner || !args.includes("u+rwx")) return { code: 1 };
+        volume.mode = modeOf(volume) | 0o700;
+        return { code: 0 };
+      }
+      case "rights": {
+        const volume = things.volume.get(name)!;
+        const may = volume.owned ? modeOf(volume) : 0;
+        // A look into a home that is closed to writing finds what is open in it.
+        const seen =
+          may & 0o200 ? "writable /session\n" : may & 0o100 ? "writable /session/deep\n" : "";
+        return { code: 0, out: RIGHTS.replace("writable /session\n", seen) };
+      }
       case "reach":
       case "refused":
         return {
@@ -296,7 +357,8 @@ export const world = () => {
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
       if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("a pipe");
-      const args = command.args.filter(Predicate.isString);
+      // What is not whole Unicode does not survive the way to another program.
+      const args = command.args.filter(Predicate.isString).map((arg) => text.decode(bytes(arg)));
       const step = classify(args);
       const { stdin } = command.options;
       const input = text.decode(
