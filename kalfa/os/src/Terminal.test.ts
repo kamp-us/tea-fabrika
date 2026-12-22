@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import {
   type Cause,
@@ -6,6 +7,7 @@ import {
   Effect,
   Fiber,
   Option,
+  type PlatformError,
   Queue,
   Schema,
   Stream,
@@ -13,13 +15,18 @@ import {
 } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 
 import { connect } from "./Connection.ts";
 import { setup as setupShell } from "./Fabsh.test-support.ts";
 import { projectHost } from "./Gateway.ts";
+import * as HostSettings from "./HostSettings.ts";
+import { SendDoor, type SendFailed } from "./index.ts";
 import { setup } from "./Mentions.test-support.ts";
+import { terminal } from "./node.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
+import { storage } from "./ProjectFile.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
@@ -787,6 +794,105 @@ it.effect.prop(
           expect((yield* s.latest).split("> ").at(-1)).toBe(result);
         }
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect(
+  "C6 the Node terminal carries a settings failure through SendFailed before opening a prompt",
+  () =>
+    Effect.gen(function* () {
+      const connection = storage();
+      const setting = vi
+        .spyOn(HostSettings, "settings", "get")
+        .mockReturnValue(Effect.fail(connection));
+      const shell = { prompt: () => Effect.die("unexpected prompt") };
+      const call: Effect.Effect<void, PlatformError.PlatformError | SendFailed, SendDoor> =
+        terminal(shell, "/work", Stream.empty);
+      const failure = yield* call.pipe(
+        Effect.provideService(SendDoor, () => expect.fail("unexpected admission")),
+        Effect.flip,
+        Effect.ensuring(Effect.sync(() => setting.mockRestore())),
+      );
+      expect(failure).toMatchObject({ _tag: "SendFailed", reason: "unavailable", connection });
+    }),
+);
+
+it.effect.prop(
+  "C6 the previous three-argument terminal accepts a display without a projection",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupShell(draw);
+      const current = f.shell();
+      const legacy = {
+        prompt: (path: string) =>
+          current.prompt(path).pipe(
+            Effect.map((prompt) => ({
+              ...prompt,
+              display: Effect.map(prompt.display, ({ pin, read, issuer, answered }) => ({
+                pin,
+                read,
+                issuer,
+                answered,
+              })),
+            })),
+          ),
+      };
+      for (const shell of [current, legacy]) {
+        const call: Effect.Effect<void, PlatformError.PlatformError | SendFailed, SendDoor> =
+          terminal(shell, "/public", Stream.empty);
+        expect(Effect.isEffect(call)).toBe(true);
+      }
+      const s = yield* screen(f, legacy);
+      const post = "sent" + draw.id;
+      yield* s.send(type("# " + post), enter);
+      expect(yield* s.see("#   " + post)).toContain("public> ");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "C2 generic ActorName lists every visible binding in a mixed room",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setupShell(draw);
+      yield* f.installEntry("/bin", "bin", "land", {
+        ticket: Schema.Int,
+        builder: ActorName,
+        note: Schema.String,
+      });
+      const visible = ["scout", "forge", "t7", "t8", "t9"];
+      const hidden = "hidden" + draw.id;
+      const s = yield* screen(
+        f,
+        f.shell({
+          actorNames: () => [...visible, hidden],
+          local: (room, name) =>
+            name === hidden
+              ? { ...f.binding, to: { ...f.binding.to, room: "other" } }
+              : room === "public" && visible.includes(name)
+                ? f.binding
+                : undefined,
+        }),
+        "/public",
+        true,
+        { open: "at" },
+      );
+      const clear = key("c", undefined, true);
+      yield* s.send(type("land --ticket 7 --builder @"));
+      const frame = yield* s.latest;
+      expect(frame).toContain("@forge  @scout  @t7  @t8  @t9  (5)");
+      expect(frame).not.toContain(hidden);
+      yield* s.send(clear, type("stop @t"));
+      expect(yield* s.latest).toContain("@t7  @t8  @t9  (3)");
+      yield* s.send(clear, type("land --ticket 7 --note @"));
+      expect(yield* s.latest).not.toContain("@forge");
+      expect(f.routeCalls).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
