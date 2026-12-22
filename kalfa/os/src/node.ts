@@ -41,6 +41,7 @@ export { Computer, OpenFailed };
 export { bin } from "./InspectHost.ts";
 export { terminal, type Update as TerminalUpdate } from "./Terminal.ts";
 export { Owner } from "./RoutingLedger.ts";
+export { RoomPublication } from "./ExportRows.ts";
 export { prepare } from "./Personal.ts";
 export { connectProject, confirmTrust } from "./ProjectConnection.ts";
 
