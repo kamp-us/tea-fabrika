@@ -44,7 +44,7 @@ const answered = <A, E, R>(work: Effect.Effect<A, E, R>, missing: string) =>
     Option.match({ onNone: () => Effect.die(new Error(missing)), onSome: Effect.succeed }),
   );
 
-/** One listener line, deployed, watched by a member and reopened. Each life waits until the listener's own timer has asked for more reads. */
+/** One listener line, deployed, watched by a member and reopened. Each life waits until more reads its listener's own timer asked for are answered. */
 export const catchesUp = Effect.gen(function* () {
   const pack = yield* Built;
   const installation = yield* prepareStartup({
@@ -76,19 +76,24 @@ export const catchesUp = Effect.gen(function* () {
 
   const computer = { _tag: "project" as const, project: f.project, place: f.computer };
   const root = id();
-  const steps: string[] = [];
-  const broken = yield* Deferred.make<never, unknown>();
+  const asked = new Set<string>();
   /** A code host that answers each read as the app does, through the door of the person who watches. */
   const answer = Effect.fnUntraced(function* (person: Member, input: unknown) {
     const { read, token } = Schema.decodeUnknownSync(Asked)(input);
-    steps.push(read.step);
+    const isNew = !asked.has(read.step);
+    asked.add(read.step);
     const bound = yield* person.bind(listener, entry.version, read.watch, watch);
     const reply = { read, answer: { n: 1 }, hash: "a".repeat(64) };
     const result = { _tag: "success", value: reply };
     const data = { _tag: "tool_answer", token, result };
     yield* bound.answer("read:" + token.id, { _tag: "@read", data });
+    return isNew && read.step.startsWith("timer:");
   });
   const open = Effect.gen(function* () {
+    // Each life has its own answers. They end before its file closes, so one still on its way fails no later life.
+    const scope = yield* Effect.scope;
+    const broken = yield* Deferred.make<never, unknown>();
+    let count = 0;
     const admission = rules(installation.programs);
     const raw = yield* Layer.build(
       Sqlite.layer(Sqlite.fromNodeSqlite(yield* acquire(file)), defaults, admission.list).pipe(
@@ -107,25 +112,27 @@ export const catchesUp = Effect.gen(function* () {
         supply: (_choice, contract) => ({
           contract,
           call: (input) =>
-            Effect.asVoid(
-              Effect.forkDetach(
-                Deferred.into(answer(person, input).pipe(Effect.andThen(Effect.never)), broken),
-              ),
+            answer(person, input).pipe(
+              Effect.tap((counts) => Effect.sync(() => void (count += counts ? 1 : 0))),
+              Effect.andThen(Effect.never),
+              Deferred.into(broken),
+              Effect.forkIn(scope),
+              Effect.asVoid,
             ),
         }),
       },
       person,
     );
-    return { ...startup, person, ledger: Context.get(raw, Ledger) };
-  });
-  /** Waits until the listener's own timer has asked for this many more reads. */
-  const caughtUp = Effect.fnUntraced(function* (more: number) {
-    const count = () => steps.filter((step) => step.startsWith("timer:")).length;
-    const before = count();
-    const asked = Effect.gen(function* () {
-      while (count() < before + more) yield* Effect.sleep("50 millis");
-    }).pipe(Effect.raceFirst(Deferred.await(broken)));
-    yield* answered(asked, "the listener's timer asked for no read");
+    /** Waits until this many more reads the listener's own timer asked for have their answer. One that an earlier life asked does not count. */
+    const caughtUp = (more: number) =>
+      Effect.suspend(() => {
+        const wanted = count + more;
+        const all = Effect.gen(function* () {
+          while (count < wanted) yield* Effect.sleep("50 millis");
+        }).pipe(Effect.raceFirst(Deferred.await(broken)));
+        return answered(all, "the listener's timer asked for no read");
+      });
+    return { ...startup, person, caughtUp, ledger: Context.get(raw, Ledger) };
   });
 
   yield* Effect.scoped(
@@ -148,13 +155,13 @@ export const catchesUp = Effect.gen(function* () {
       expect(reports.map((r) => r.status)).toEqual(["started", "started"]);
       const job = { ...reports[1]!.actual!, name: name("changes") };
       expect(yield* p.person.send(job, "watch", watch)).toMatchObject({ _tag: "accepted" });
-      yield* caughtUp(2);
+      yield* p.caughtUp(2);
     }),
   );
   yield* Effect.scoped(
     Effect.gen(function* () {
       const p = yield* open;
-      yield* caughtUp(2);
+      yield* p.caughtUp(2);
       const lives = yield* read(p.ledger, ProcessLedger.streamOf(name("changes")));
       expect(lives.filter((e) => e.type === "starting")).toHaveLength(1);
     }),
