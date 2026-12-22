@@ -317,7 +317,7 @@ it.effect.prop(
   depth,
 );
 
-// Short, because every runner also wakes on its own ten-second timer, and the clock moves to three times the deadline.
+// Short, because a host also looks at every runner each ten seconds, and the clock moves to three times the deadline.
 const wait = Duration.seconds(30);
 const deadline = Duration.toMillis(wait);
 /** Longer than the time to the last look, so a wait looks once, just before the deadline. */

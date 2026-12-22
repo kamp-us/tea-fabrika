@@ -65,6 +65,8 @@ const probe = { probe: Schema.String.annotate({ actions: [] }) };
 const go = { go: Schema.Struct({ n: Schema.Int }).annotate({ actions: [] }) };
 
 export const room = "public";
+/** Whether this runs in a look of the host, beside the job's turns. */
+const Looking = Context.Reference("bindings-test/looking", { defaultValue: () => false });
 const wake = { _tag: "@wake" } as const;
 
 /**
@@ -95,7 +97,7 @@ interface Options {
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name and the message. */
   readonly beforeDispatch?: (name: string, message: Schema.Json) => Effect.Effect<void>;
-  /** Runs after a runner checked a sender's access to this room. */
+  /** Runs after a turn of a runner checked a sender's access to this room. A look of the host, which checks it too, runs nothing. */
   readonly afterVerify?: (room: string) => Effect.Effect<void>;
   /** Runs once a runner has put a message it set aside on record. */
   readonly afterAside?: Effect.Effect<void>;
@@ -369,9 +371,18 @@ export const world = Effect.fnUntraced(function* (
           const answer = options.verify?.(metadata, at);
           return Effect.tap(
             answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer),
-            () => options.afterVerify?.(at) ?? Effect.void,
+            () =>
+              Effect.flatMap(Looking, (looking) =>
+                looking ? Effect.void : (options.afterVerify?.(at) ?? Effect.void),
+              ),
           );
         },
+        watch: (to, metadata, wait) =>
+          p.scripts.watch(
+            to,
+            metadata,
+            wait && { ...wait, look: Effect.provideService(wait.look, Looking, true) },
+          ),
         setAside: (to, id) =>
           Effect.andThen(p.scripts.setAside(to, id), options.afterAside ?? Effect.void),
         dispatch: (issuer, action) =>
