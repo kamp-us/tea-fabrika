@@ -416,16 +416,17 @@ const Turn = Arbitrary.all({
     "short reply",
   ] as const),
   n: between(0, 100),
-  ends: Arbitrary.array(pick(["same", "changed", "failed", "rest"] as const), {
+  ends: Arbitrary.array(pick(["same", "changed", "failed", "large", "rest"] as const), {
     minLength: 5,
     maxLength: 5,
   }),
 });
 
 // JR3. Plants: match a reply by its watch and not its step, and a reply of an older read ends a newer one; skip `rest` for a closing watch, and
-// its place is never freed; or let a short reply cover its step whoever asked, and the other asker's watches are read again too.
+// its place is never freed; leave a watch whose answer was too large out of what follows, and the delivery or the new life that came meanwhile is
+// lost; or let a short reply cover its step whoever asked, and the other asker's watches are read again too.
 it.effect.prop(
-  "JR3 property: over any drawn run of catch-ups, deliveries, cancels, new lives, restarts and joint replies for two askers, a reply counts for each watch by itself: a repeated reply, or one of an older read, changes nothing; a canceled watch's place is freed by the reply that names it, in whichever list, or by a short reply of its step, and once; a short reply reads each watch of its asker and step alone; a watch a delivery touched during its read is read once more; and a new life's pass comes once, after the last read of the life before, with a `rest` counted as ended",
+  "JR3 property: over any drawn run of catch-ups, deliveries, cancels, new lives, restarts and joint replies for two askers, a reply counts for each watch by itself: a repeated reply, or one of an older read, changes nothing; a canceled watch's place is freed by the reply that names it, in whichever list, or by a short reply of its step, and once; a short reply reads each watch of its asker and step alone; a watch a delivery touched during its read is read once more, though its answer was too large; and a new life's pass comes once, after the last read of the life before, with a `rest` counted as ended",
   {
     askers: Arbitrary.array(between(1, 2), { minLength: 2, maxLength: 5 }),
     turns: Arbitrary.array(Turn, { minLength: 4, maxLength: 24 }),
@@ -438,6 +439,8 @@ it.effect.prop(
         reading?: string;
         waited: boolean;
         more: boolean;
+        /** Told that its last answer was too large: it has no answer saved, so `same` says nothing of it. */
+        large?: boolean;
       }
       const open = new Map<WatchId, Open>();
       const closing = new Map<WatchId, string>();
@@ -474,7 +477,7 @@ it.effect.prop(
           sorted([...alone.map((w) => [w]), ...groups].map((watches) => ({ step, watches }))),
         );
         for (const w of [...alone, ...together]) {
-          open.set(w, { reading: step, waited: false, more: false });
+          open.set(w, { ...open.get(w), reading: step, waited: false, more: false });
           unread.delete(w);
         }
         owed.push(...requests);
@@ -501,7 +504,7 @@ it.effect.prop(
         yield* f.send(reply);
         const alone: Array<WatchId> = [];
         const again: Array<WatchId> = [];
-        const answers: Array<WatchId> = [];
+        const told: Array<WatchId> = [];
         let waited = false;
         for (const [each, end] of ends) {
           if (closing.get(each) === request.step) {
@@ -511,16 +514,23 @@ it.effect.prop(
           const one = open.get(each);
           if (one?.reading !== request.step) continue;
           waited ||= one.waited;
-          if (end.kind === "rest") alone.push(each);
+          const large = end.kind === "failed" && end.reason === "tooMany";
+          if (end.kind === "rest" || (end.kind === "same" && one.large)) alone.push(each);
           else if (one.more && !one.waited) again.push(each);
-          if (end.kind === "changed") answers.push(each);
-          open.set(each, { waited: false, more: false });
+          if (end.kind === "changed" || (large && !one.large)) told.push(each);
+          open.set(each, {
+            waited: false,
+            more: false,
+            large: large || (one.large === true && end.kind !== "changed"),
+          });
         }
         const others = (over(waited) ? idle() : again).filter((each) => !alone.includes(each));
         expect(
-          emitted(f.take()).map((event) => event.watch),
+          emitted(f.take())
+            .map((event) => event.watch)
+            .toSorted(),
           `${step}: each change once, and none of a canceled watch`,
-        ).toEqual(answers);
+        ).toEqual(told.toSorted());
         settle(step, alone, others, `${step}: a reply to ${request.step}`);
         for (const each of open.keys())
           if (!ends.has(each) && !others.includes(each))
@@ -599,7 +609,9 @@ it.effect.prop(
                     ? { kind, answer: n }
                     : kind === "failed"
                       ? { kind, reason: "refused" }
-                      : { kind },
+                      : kind === "large"
+                        ? { kind: "failed", reason: "tooMany" }
+                        : { kind },
                 ];
               }),
             );
@@ -638,10 +650,10 @@ it.effect.prop(
       // (a run starts with every watch in one read, so a drawn turn finds a read to cancel or to answer)
       yield* play({ kind: "catch-up", n: 0, ends: [] }, n++);
       for (const turn of turns) yield* play(turn, n++);
-      // Every read still in flight ends, and none is owed after.
+      // Every read still in flight ends, and none is owed after. (a read asked alone ends `changed`: `same` for a watch with no answer is asked again)
       for (let left = 0; left < 60 && owed.length > 0; left += 1)
         yield* play(
-          { kind: "reply", n: 0, ends: ["same", "changed", "failed", "same", "same"] },
+          { kind: "reply", n: 0, ends: ["changed", "same", "failed", "same", "same"] },
           n++,
         );
       expect([...unread], "no watch is left unread after the newest life").toEqual([]);

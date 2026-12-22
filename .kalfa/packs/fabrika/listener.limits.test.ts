@@ -608,6 +608,52 @@ it.effect(
     }),
 );
 
+// LW23. Plant: stop once `tooMany` is told, before what waits for the read, and no read follows in either.
+it.effect(
+  "LW23 vector: a watch whose read ends too large, with a delivery that came during it, is read again at once",
+  () =>
+    Effect.gen(function* () {
+      const w = id("w");
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.seconds(10),
+        catchUp: Duration.hours(1),
+      });
+      yield* f.send(watchMsg(w, reviews(1), 0), deliver("d", about(reviews(1)), SECOND));
+      f.take();
+      yield* f.send(failure(readOf("w", w), 2 * SECOND, "tooMany", id("r")));
+      const calls = f.take();
+      expect(emitted(calls).map(({ _tag }) => _tag)).toEqual(["tooMany"]);
+      expect(only(calls, "read").map(({ read }) => read)).toEqual([readOf("r", w)]);
+    }),
+);
+it.effect(
+  "LW23 vector: after a restart, when the last read of the life before ends too large, every watch is read",
+  () =>
+    Effect.gen(function* () {
+      const [w, other] = [id("w"), id("other")];
+      const f = yield* started({
+        repo: REPO,
+        minimum: Duration.seconds(10),
+        catchUp: Duration.hours(1),
+      });
+      yield* f.send(
+        watchMsg(w, reviews(1), 0),
+        watchMsg(other, reviews(2), 0),
+        answer(readOf(other, other), "first"),
+        newLife("n", SECOND),
+      );
+      f.take();
+      yield* f.send(failure(readOf("w", w), 2 * SECOND, "tooMany", id("r")));
+      const calls = f.take();
+      expect(emitted(calls).map(({ _tag }) => _tag)).toEqual(["tooMany"]);
+      expect(only(calls, "read").map(({ read }) => read)).toEqual([
+        readOf("r", w),
+        readOf("r", other),
+      ]);
+    }),
+);
+
 // LW23. Plant: have `retried` treat a known answer as none, and the deadline of the two large ones moves.
 it.effect.each(["whole", "outlined", "hashed"] as const)(
   "LW23 vector: an interval of 30 seconds, a minimum of 10 and an answer at 0 saved %s: a read asked at 11 that ends `unavailable` at 12 leaves the deadline at 30",
