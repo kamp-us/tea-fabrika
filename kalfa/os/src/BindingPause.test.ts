@@ -183,7 +183,8 @@ it.effect.prop(
       yield* f.stop(next.name);
       yield* job.submit({ _tag: inputs[leaf], data: { n: 2 } }, "owner");
       yield* f.blocked(job.to, 1);
-      yield* TestClock.adjust(deadline * 3);
+      // To the deadline itself, between two rechecks: only its own timer can end the job now.
+      yield* TestClock.adjust(deadline - Duration.toMillis(recheck));
       expect(yield* outcome(f, 2)).toBe("ended");
       expect(yield* expired(f, job.to)).toBe(true);
     }).pipe(Effect.scoped),
