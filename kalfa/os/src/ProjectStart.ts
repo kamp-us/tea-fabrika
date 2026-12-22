@@ -231,10 +231,11 @@ function choose(
           name,
           `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
         );
-      if (differs) chosen.push(need.role);
+      // Saved also when both are the same now: the project may name another one before the script first runs.
+      if (need.chosen && plan) chosen.push(need.role);
       // Every operation a nested step needs of this role, before anything starts.
       const { program: registration, version } = target;
-      const declaration = host.installation.entries.get(registration)?.declaration;
+      const declaration = entryOf(host, target)?.declaration;
       for (const use of plan?.uses ?? []) {
         if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
           continue;

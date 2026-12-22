@@ -87,12 +87,23 @@ export type Resolved =
 /** The declaration of a registered program at a version, for checking a replacement's offers. */
 export type Declarations = (program: string, version: string) => Program.Declaration | undefined;
 
+type Registered = Result.Result.Success<ReturnType<typeof ProcessLedger.registration>>;
+/** What a saved process ran when its launch was saved at `at`: a change of version after that is not what the caller chose. */
+const launched = ({ original, selections }: Registered, at: number) => {
+  if (!original) return;
+  let { version } = original;
+  for (const { fact, position } of selections.values())
+    if (fact.id === original.id && position <= at) version = fact.version;
+  return { program: original.program, version };
+};
+
 /**
  * Resolve a role's provider for one use. A saved process keeps its id while it holds the name. A replacement is used only
  * when it serves the use. A script's own `use @role` asks only that the saved process was started as the program chosen for
  * the role: the operations its steps need are uses of their own, and they decide whether a replacement serves. A sibling is
  * only the owner's own step with the selected version, never a project name. `owner` is the script that made the entry, as
- * `ownerOf` reads it, not the script that passed it on.
+ * `ownerOf` reads it, not the script that passed it on. `at` is where the job's launch was saved: a saved process that has
+ * changed version since is waited for, until it runs the launch's version again.
  */
 export function resolve(
   tx: Reads,
@@ -100,6 +111,7 @@ export function resolve(
   use: Traced,
   owner: Id | undefined,
   declarations: Declarations,
+  at = Infinity,
 ): Resolved {
   const role = use.role;
   if (entry === undefined) return { _tag: "refused", role, cause: "missing" };
@@ -114,8 +126,9 @@ export function resolve(
   // A saved id that never held the name was never a choice to wait for.
   if (entry._tag === "process" && original === undefined)
     return { _tag: "refused", role, cause: "unknown" };
-  if (original && !("need" in use)) {
-    const { program: registration, version = "" } = original;
+  const choice = launched(read.success, at);
+  if (choice && !("need" in use)) {
+    const { program: registration, version = "" } = choice;
     if (Result.isFailure(serves(use, { registration, version })))
       return { _tag: "refused", role, cause: "program" };
   }
@@ -133,7 +146,10 @@ export function resolve(
   if (holder.room !== entry.to.room || holder.place !== entry.to.computer)
     return { _tag: "waiting", role };
   const current = holder.id === entry.to.id ? entry.to : to;
-  if (!("need" in use)) return { _tag: "ready", to: current };
+  if (!("need" in use))
+    return current === entry.to && holder.version !== choice?.version
+      ? { _tag: "waiting", role }
+      : { _tag: "ready", to: current };
   const { version, program: registration } = holder;
   // Only a program started without a version stands on its start's own check: it has none to look up.
   if (version === undefined)
@@ -150,13 +166,17 @@ export function resolve(
  * A nested script's own `use @role` in terms of its caller's choice. The caller named the program, and its checker and
  * runner compared it, so the saved process stands for that choice, whatever the nested script's own project names for the role.
  */
-export function chosen(tx: Reads, entry: Borrowed | undefined, use: Traced): Traced {
+export function chosen(tx: Reads, entry: Borrowed | undefined, use: Traced, at = Infinity): Traced {
   if ("need" in use || entry?._tag !== "process") return use;
   const read = ProcessLedger.registration(tx, entry.to.name, entry.to.id);
-  const original = Result.isSuccess(read) ? read.success.original : undefined;
-  if (!original?.version) return use;
-  const { program, version } = original;
-  return { ...use, requirement: actorOf(use.requirement.role, { registration: program, version }) };
+  const choice = Result.isSuccess(read) ? launched(read.success, at) : undefined;
+  if (!choice) return use;
+  // A process started without a version has none to compare: the caller's choice of it is enough.
+  const { program: registration, version } = choice;
+  return {
+    ...use,
+    requirement: actorOf(use.requirement.role, version ? { registration, version } : undefined),
+  };
 }
 
 /** A nested script's view of its enclosing script: its uses, its steps' names and versions. */
