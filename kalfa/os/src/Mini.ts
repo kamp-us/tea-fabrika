@@ -223,6 +223,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   let sync: Effect.Effect<void, ConnectionFailed> | undefined;
   const attached = yield* Deferred.make<"ready" | "offline">();
   let blocked = false;
+  // Done once the receiver knows why its latest link ended: to wait, or for good.
+  let ended = Deferred.makeUnsafe<void>();
   const work = (first: boolean) =>
     calls
       .run(undefined, () => Effect.void)
@@ -238,15 +240,25 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
             : {}),
           waiting: () => {
             Deferred.doneUnsafe(attached, Effect.succeed("offline"));
+            Deferred.doneUnsafe(ended, Effect.void);
           },
           connected: (value) => {
             sync = value;
-            if (value) Deferred.doneUnsafe(attached, Effect.succeed("ready"));
+            if (!value) return;
+            // The project has accepted this sign-in, so an earlier end no longer counts.
+            blocked = false;
+            ended = Deferred.makeUnsafe<void>();
+            Deferred.doneUnsafe(attached, Effect.succeed("ready"));
           },
         }),
         Effect.tapError(() =>
           Effect.sync(() => {
             blocked = true;
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            Deferred.doneUnsafe(ended, Effect.void);
           }),
         ),
         Effect.forkScoped,
@@ -321,7 +333,18 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
       const message = yield* Schema.decodeUnknownEffect(Process.Name)(name);
       if (op === "send") {
         if (!peer || blocked) return yield* access();
-        if (sync) yield* sync;
+        const link = sync;
+        const over = ended;
+        // A link that stopped answering is like none: save the call and let it wait.
+        // A link that closed meanwhile may have closed on a refusal, so ask which.
+        if (link)
+          yield* link.pipe(
+            Effect.catchIf(
+              (error) => error.reason === "temporary",
+              () => (sync === link ? Effect.void : Deferred.await(over)),
+            ),
+          );
+        if (blocked) return yield* access();
       }
       const dest = op === "edit" ? self : peer;
       if (!dest) return yield* access();
