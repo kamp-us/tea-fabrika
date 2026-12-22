@@ -69,7 +69,7 @@ export interface Snapshot {
  *
  * **Details**
  *
- * `worktree`: the place is not a plain worktree on the branch `work`, or could not be read whole. `bundle`: the bytes are no bundle of one ref, or git refused an object in it. `parent`: it does not stand on the parent, or this side lacks the parent. `order`: the commits are not in one line. `mode`: a commit adds, changes or removes an executable, a link or a submodule, or changes a mode. `path`: a name is not UTF-8, or a file takes the place of a folder. `text`: a changed text file is not UTF-8, before or after. `size`: it is over a limit.
+ * `worktree`: the place is not a plain worktree on the branch `work`, or could not be read whole. `bundle`: the bytes are no bundle of one ref, or git refused an object in it. `parent`: it does not stand on the parent, or this side lacks the parent. `order`: the commits are not in one line. `mode`: a commit adds an executable, changes a mode, or adds, changes or removes a link or a submodule. `path`: a name is not UTF-8, or a file takes the place of a folder. `text`: a changed text file is not UTF-8, before or after. `size`: it is over a limit.
  *
  * @category errors
  */
@@ -205,11 +205,15 @@ const carried = Effect.fnUntraced(function* (before: CommitId, commit: Commit.Co
 
   const edit = new Map<Path, Uint8Array | "absent">();
 
-  const plain = (file: FileChange) =>
-    (Predicate.isTagged(file, "New") || file.before.mode === "100644") &&
-    (Predicate.isTagged(file, "Deleted") || file.after.mode === "100644");
+  // An edit makes a new file plain and keeps the mode of one it replaces.
+  const keeps = (file: FileChange) => {
+    const before = Predicate.isTagged(file, "New") ? "100644" : file.before.mode;
+    const after = Predicate.isTagged(file, "Deleted") ? before : file.after.mode;
 
-  if (!changed.every(plain)) {
+    return before === after && before !== "120000";
+  };
+
+  if (!changed.every(keeps)) {
     return yield* refused("mode");
   }
 
