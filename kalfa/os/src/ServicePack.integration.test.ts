@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
 import { buildProgram } from "@kalfa/os/build";
@@ -123,6 +123,16 @@ it.effect(
       };
       expect((yield* check(entry, digest))?.get("listening")).toBe("Listening");
       expect(yield* check(entry, "different")).toBeUndefined();
+      // The compiler records the physical directory, even under a linked checkout.
+      yield* tree.fs.symlink(dirname(entry), tree.file("checkout"));
+      const linked = tree.file("checkout", basename(entry));
+      const inputs = new Map([[entry, digest]]);
+      expect((yield* bindings(linked, inputs))?.get("listening")).toBe("Listening");
+      expect(yield* bindings(linked, new Map([[entry, "different"]]))).toBeUndefined();
+      // Only directories are interchangeable. Never borrow another filename's proof.
+      const other = tree.file("other.fab.ts");
+      yield* tree.fs.symlink(entry, other);
+      expect(yield* bindings(other, inputs)).toBeUndefined();
       const copy = tree.file("listener.fab.ts");
       yield* tree.fs.writeFile(copy, bytes);
       expect(yield* check(copy, digest)).toBeUndefined();
