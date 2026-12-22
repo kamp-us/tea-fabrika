@@ -1,7 +1,7 @@
 /** A repository's host database. The caller owns the connection. No transaction crosses an Effect suspension. */
 import { CommitId } from "@kalfa/git/CommitId";
 import type { Database } from "@kalfa/ledger/sqlite";
-import { DateTime, Effect, Option, Predicate, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Predicate, Schedule, Schema } from "effect";
 
 import { BuildId, JobName, type JobVerdict, type Report } from "../Build.ts";
 import { HostCanceled, HostEnded, HostRunning, HostWaiting } from "../BuildHost.ts";
@@ -72,11 +72,56 @@ const decodeCommands = Schema.decodeUnknownSync(commandsJson, { onExcessProperty
 export const failure = (reason: string) =>
   Effect.andThen(Effect.annotateCurrentSpan("error.type", reason), Effect.fail(new HostError()));
 
-const sql = <A>(body: () => A) =>
-  Effect.try({ try: body, catch: () => "StorageFailed" }).pipe(
-    Effect.catch(failure),
-    Effect.withSpan("ci.local.store"),
-  );
+// SQLite's own numbers for a fault that passes: busy, locked, I/O, disk full, cannot open and protocol.
+const PASSING = new Set([5, 6, 10, 13, 14, 15]);
+const isSqliteError = Schema.is(Schema.Struct({ errcode: Schema.Int, errstr: Schema.String }));
+// Busy: another connection holds the file.
+const HELD = 5;
+/** A fault that passes, with SQLite's words for it, or none. An extended number holds its plain one in the low byte. */
+const passing = (thrown: unknown) => {
+  if (!isSqliteError(thrown)) return undefined;
+  const code = thrown.errcode & 0xff;
+  return PASSING.has(code) ? { held: code === HELD, words: thrown.errstr } : undefined;
+};
+const attempt = <A>(body: () => A) => Effect.try({ try: body, catch: passing });
+type Trouble = NonNullable<ReturnType<typeof passing>>;
+type Attempt<A> = Effect.Effect<A, Trouble | undefined>;
+
+/** Tries each read or write of one connection again while its fault passes, and says each new trouble once. */
+const patient = (wait: Duration.Duration, line: (trouble: Trouble) => string) => {
+  const said = new Set<string>();
+  let waiting = 0;
+  return <A>(once: Attempt<A>): Attempt<A> =>
+    Effect.suspend(() => {
+      let waits = false;
+      return once.pipe(
+        Effect.tapError((trouble) => {
+          if (trouble === undefined) return Effect.void;
+          if (!waits) waiting++;
+          waits = true;
+          const words = line(trouble);
+          if (said.has(words)) return Effect.void;
+          said.add(words);
+          return Effect.logWarning(words);
+        }),
+        Effect.retry({
+          while: (trouble) => trouble !== undefined,
+          schedule: Schedule.spaced(wait),
+        }),
+        // While another still waits, the trouble is not over.
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (waiting === Number(waits)) said.clear();
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (waits) waiting--;
+          }),
+        ),
+      );
+    });
+};
 
 /** A row of `changes` that tells of a started build, or that cannot say. Any other only asks for one. */
 const TOLD =
@@ -88,8 +133,27 @@ const checked = (id: BuildId, raw: unknown) => {
   return data;
 };
 
-export const open = Effect.fn("ci.local.open")(function* (database: Database) {
+/**
+ * With `wait`, a read or write whose fault passes, as of a file another process holds, is tried again after that long for as long as it
+ * fails. Without it, the first failure is the answer.
+ */
+export const open = Effect.fn("ci.local.open")(function* (
+  database: Database,
+  { wait }: { readonly wait?: Duration.Duration } = {},
+) {
   const { run, transaction } = database;
+  // SQLite names the file without reading it, so also while another holds it.
+  const line = ({ held, words }: Trouble) =>
+    held
+      ? `The build host waits: another process holds its file ${String(run("PRAGMA database_list", [])[0]?.["file"])}. It goes on by itself once the file is free.`
+      : `The build host hit an error and will try again: ${words}.`;
+  const again = wait ? patient(wait, line) : <A>(once: Attempt<A>) => once;
+  const settle = <A>(once: Attempt<A>) =>
+    again(once).pipe(
+      Effect.catch(() => failure("StorageFailed")),
+      Effect.withSpan("ci.local.store"),
+    );
+  const sql = <A>(body: () => A) => settle(attempt(body));
   yield* sql(() =>
     transaction(() => {
       // One row. A file from before the host saved its commands gains the table here.
@@ -160,8 +224,9 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     );
     if (notify) tell(data);
   };
+  // Each try takes its own time, so a late write is not listed as an old one.
   const write = <A>(body: (now: DateTime.Utc) => A) =>
-    Effect.flatMap(DateTime.now, (now) => sql(() => transaction(() => body(now))));
+    settle(Effect.flatMap(DateTime.now, (now) => attempt(() => transaction(() => body(now)))));
   const active = (request: Request) => {
     const row = find(request.build);
     if (
