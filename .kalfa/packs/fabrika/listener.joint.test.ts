@@ -1,7 +1,7 @@
 // JR1 to JR5: the joint read, one request for the reads of several watches of one asker, with one reply that says how each ended. JR1 to JR4
 // run `step` on recording ports, which leave out the journal, the askers' own access and timers that really fire; JR5 runs the real program
 // on one memory journal. How the host answers a joint read is JR6 and JR7 in `fabrikalfa/app`, and the records, the access and the restarts on
-// a real project file are LJ9 and LJ12 to LJ14 there.
+// a real project file are LJ9 and LJ14 to LJ17 there.
 import { expect, it } from "@effect/vitest";
 import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";

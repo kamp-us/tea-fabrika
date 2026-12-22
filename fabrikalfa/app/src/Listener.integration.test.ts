@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11 to LJ14: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11 to LJ16: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -830,9 +830,117 @@ const covered = ({ same, changed, failed }: listeners.Ends) => [
   ...failed.map(({ watch }) => watch),
 ];
 
-// LJ12. Plant: ask one read for each watch, and 30 watches write six times the records of 5.
+// LJ11. Plants: tell `tooMany` without saving that it was told; or keep the old answer, and the one that comes back is never told.
+it.effect.prop(
+  "LJ11 property: an answer that grows over the largest size and shrinks back to what it was is told as `answered`, one `tooMany` and `answered`, with the computer stopped or not at any point between, idle or with its read in flight",
+  {
+    pace: pick(["shared", "early"] as const),
+    stops: Arbitrary.array(pick(["no", "idle", "in flight"] as const), {
+      minLength: 3,
+      maxLength: 3,
+    }),
+  },
+  ({ pace, stops }) => {
+    const host = sized();
+    host.held.size = 1000;
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          let life = yield* Scope.make();
+          yield* Effect.addFinalizer(() => Scope.close(life, Exit.void));
+          let app = yield* f.open().pipe(Scope.provide(life));
+          const stop = Effect.gen(function* () {
+            yield* Scope.close(life, Exit.void);
+            f.gate.before = Effect.void;
+            life = yield* Scope.make();
+            app = yield* f.open().pipe(Scope.provide(life));
+          });
+          const listener = yield* app.start("10min");
+          const every = pace === "early" ? millis(600_000) : undefined;
+          const watch = yield* app.send(listener, "w", watchOf(checksOf(0), every));
+          yield* told(app, listener, watch, 1);
+          const answer = host.answer();
+          const rest = resting(listener);
+          // Over the limit twice, then back.
+          for (const [n, size] of [CAP + 1, CAP + 5000, 1000].entries()) {
+            if (stops[n] === "idle") yield* stop;
+            host.held.size = size;
+            if (stops[n] === "in flight") f.gate.before = Effect.never;
+            const reads = f.reads.length;
+            yield* app.send(listener, "again" + n, { _tag: "catch_up", data: {} });
+            if (stops[n] === "in flight") {
+              yield* when(() => f.reads.length > reads);
+              yield* stop;
+            }
+            yield* rest(app, n + 2);
+          }
+          expect(yield* app.events(listener)).toEqual([
+            { name: "answered", watch, answer },
+            { name: "tooMany", watch },
+            { name: "answered", watch, answer },
+          ]);
+        }),
+      { host: host.host, readTimeout: Setting.DurationText.make("30 seconds") },
+    );
+  },
+  depth,
+);
+
+// LJ12. Plant: offer the same answer again when the project refuses it for its size.
+it.effect(
+  "LJ12 scenario: an answer the listener may give but the project's message limit refuses is told once as tooMany, and is not offered again",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        for (let n = 0; n < 60; n++) yield* f.local.change("checks");
+        const app = yield* f.open(undefined, undefined, undefined, undefined, 2_000);
+        const listener = yield* app.start("10min");
+        const watch = yield* app.send(listener, "w", watchOf({ ...f.local.subjects.checks }));
+        expect((yield* app.due(listener, watch)).checked, "unchecked").toBeUndefined();
+        // (longer than many of the lab's retries, 20 milliseconds apart)
+        yield* Effect.sleep("500 millis");
+        const { token, read } = app.asked[0]!;
+        expect(app.offers.map(({ took }) => took)).toEqual(["failed", true]);
+        expect(app.offers[1]!.message).toEqual({
+          _tag: "@read",
+          data: {
+            _tag: "tool_answer",
+            token,
+            result: { _tag: "failure", error: { read, reason: "tooMany" } },
+          },
+        });
+        expect(yield* app.events(listener)).toEqual([{ name: "tooMany", watch }]);
+      }),
+    ),
+);
+
+// LJ13. Plant: raise the default limit, and it is red on the larger one.
+it.effect(
+  "LJ13 scenario: the listener answers the next watch after a message of exactly the size limit, and a larger one is refused and changes nothing",
+  () =>
+    lab((f) =>
+      Effect.gen(function* () {
+        const app = yield* f.open();
+        const listener = yield* app.start("10min");
+        const message = (size: number) => {
+          const make = (x: string) => ({
+            _tag: "delivered",
+            data: { touches: { _tag: "repository", repository: REPO }, shows: { x } },
+          });
+          return make("x".repeat(size - JSON.stringify(make("")).length));
+        };
+        yield* settle(f, app, listener, "before");
+        const large = yield* Effect.flip(app.send(listener, "large", message(200_001)));
+        expect(large.reason).toBe("too-large");
+        yield* app.send(listener, "fits", message(200_000));
+        yield* settle(f, app, listener, "after");
+      }),
+    ),
+);
+
+// LJ14. Plant: ask one read for each watch, and 30 watches write six times the records of 5.
 it.effect.each(["shared", "early"] as const)(
-  "LJ12 scenario: a catch-up over 30 unchanged %s watches of one asker adds as many journal records as one over 5, with one answer offered, and moves the last check of each",
+  "LJ14 scenario: a catch-up over 30 unchanged %s watches of one asker adds as many journal records as one over 5, with one answer offered, and moves the last check of each",
   (pace) =>
     Effect.gen(function* () {
       const added = yield* Effect.forEach([5, 30], (count) =>
@@ -873,9 +981,9 @@ it.effect.each(["shared", "early"] as const)(
     }),
 );
 
-// LJ13. Plant: leave the identity check out of the provider, and a reply under one asker's access carries the other's watch.
+// LJ15. Plant: leave the identity check out of the provider, and a reply under one asker's access carries the other's watch.
 it.effect(
-  "LJ13 scenario: with three watches each of two people, one of whom may no longer use the room when the answers come, the other's three are told and due and the first one's stay in flight; and a joint read that names watches of both, which only a wrong `asker` can ask, is answered for the first watch's asker alone, with the other's in `rest`",
+  "LJ15 scenario: with three watches each of two people, one of whom may no longer use the room when the answers come, the other's three are told and due and the first one's stay in flight; and a joint read that names watches of both, which only a wrong `asker` can ask, is answered for the first watch's asker alone, with the other's in `rest`",
   () => {
     let open = true;
     const host = sized(
@@ -952,9 +1060,9 @@ it.effect(
   },
 );
 
-// LJ14. Plant: drop the answers that do not fit, and they are never told.
+// LJ16. Plant: drop the answers that do not fit, and they are never told.
 it.effect(
-  "LJ14 scenario: 30 changed answers that are over the joint limit together, one of them of the largest size, are each told exactly once, with the computer stopped during the joint read and again during the single reads of the ones left out",
+  "LJ16 scenario: 30 changed answers that are over the joint limit together, one of them of the largest size, are each told exactly once, with the computer stopped during the joint read and again during the single reads of the ones left out",
   () => {
     const over = Math.ceil(jointBytes / 20);
     let allowed = Infinity;
@@ -1025,60 +1133,4 @@ it.effect(
       { host: host.host, readWait: LONG, readTimeout: LONG },
     );
   },
-);
-
-// LJ11. Plants: tell `tooMany` without saving that it was told; or keep the old answer, and the one that comes back is never told.
-it.effect.prop(
-  "LJ11 property: an answer that grows over the largest size and shrinks back to what it was is told as `answered`, one `tooMany` and `answered`, with the computer stopped or not at any point between, idle or with its read in flight",
-  {
-    pace: pick(["shared", "early"] as const),
-    stops: Arbitrary.array(pick(["no", "idle", "in flight"] as const), {
-      minLength: 3,
-      maxLength: 3,
-    }),
-  },
-  ({ pace, stops }) => {
-    const host = sized();
-    host.held.size = 1000;
-    return lab(
-      (f) =>
-        Effect.gen(function* () {
-          let life = yield* Scope.make();
-          yield* Effect.addFinalizer(() => Scope.close(life, Exit.void));
-          let app = yield* f.open().pipe(Scope.provide(life));
-          const stop = Effect.gen(function* () {
-            yield* Scope.close(life, Exit.void);
-            f.gate.before = Effect.void;
-            life = yield* Scope.make();
-            app = yield* f.open().pipe(Scope.provide(life));
-          });
-          const listener = yield* app.start("10min");
-          const every = pace === "early" ? millis(600_000) : undefined;
-          const watch = yield* app.send(listener, "w", watchOf(checksOf(0), every));
-          yield* told(app, listener, watch, 1);
-          const answer = host.answer();
-          const rest = resting(listener);
-          // Over the limit twice, then back.
-          for (const [n, size] of [CAP + 1, CAP + 5000, 1000].entries()) {
-            if (stops[n] === "idle") yield* stop;
-            host.held.size = size;
-            if (stops[n] === "in flight") f.gate.before = Effect.never;
-            const reads = f.reads.length;
-            yield* app.send(listener, "again" + n, { _tag: "catch_up", data: {} });
-            if (stops[n] === "in flight") {
-              yield* when(() => f.reads.length > reads);
-              yield* stop;
-            }
-            yield* rest(app, n + 2);
-          }
-          expect(yield* app.events(listener)).toEqual([
-            { name: "answered", watch, answer },
-            { name: "tooMany", watch },
-            { name: "answered", watch, answer },
-          ]);
-        }),
-      { host: host.host, readTimeout: Setting.DurationText.make("30 seconds") },
-    );
-  },
-  depth,
 );

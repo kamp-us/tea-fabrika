@@ -201,6 +201,7 @@ export const scene = Effect.fnUntraced(function* (
     other?: "name" | "version",
     checking: Checking = { call: (check) => check, read: Effect.void },
     giving: Giving = "an app",
+    messageBytes?: number,
   ) {
     const selected = yield* install(other);
     const { version } = selected;
@@ -221,6 +222,7 @@ export const scene = Effect.fnUntraced(function* (
         versions: new Map([[program, version]]),
         senders,
         authorityHome,
+        ...(messageBytes === undefined ? {} : { messageBytes }),
       },
       (opened) => {
         trusted = opened;
