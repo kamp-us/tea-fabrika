@@ -698,9 +698,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     );
     const saved = yield* home.saved;
     if (saved.key !== binding.sender.key || saved.grant !== binding.grant) return yield* access();
+    const calls = routing({ ...route, binding, inputs, mounts });
     return connection(
       home,
-      routing({ ...route, binding, inputs, mounts }),
+      { ...calls, door: personal.joined(calls.door) },
       (link) => personal.shares(link, binding),
       (link, room) => personal.questions(link, binding, room),
     );
