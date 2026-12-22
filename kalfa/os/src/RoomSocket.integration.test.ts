@@ -136,7 +136,7 @@ it.live("RP12 a tab that stops reading does not hold up a stopping receiver", ()
         yield* Effect.addFinalizer(() => Effect.ignore(terminal.display("last words")));
         if (++drawing === 2) yield* Deferred.succeed(shown, undefined);
         for (let frame = 0; room === "/full" && frame < 100; frame++)
-          yield* terminal.display("x".repeat(100_000));
+          yield* Effect.orDie(terminal.display("x".repeat(100_000)));
         return yield* Effect.never;
       }, Effect.scoped),
     ).pipe(Scope.provide(receiver));

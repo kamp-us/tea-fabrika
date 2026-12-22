@@ -13,6 +13,7 @@
             "include": ["src/RoomSocket.ts"],
             "options": {
               "allowedUnstableApis": [
+                "@effect/platform-node-shared/NodeSocket#NetSocket",
                 "@effect/platform-node-shared/NodeSocket#makeNet",
                 "@effect/platform-node-shared/NodeSocketServer",
                 "effect/Terminal",

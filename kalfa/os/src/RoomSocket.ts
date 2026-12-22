@@ -268,7 +268,27 @@ export const listen = Effect.fnUntraced(function* <R>(folder: string, prompt: Pr
     },
     catch: storage,
   });
-  yield* Effect.forkScoped(server.run((socket) => answer(socket, prompt)));
+  const tabs = new Set<NodeSocket.NetSocket["Service"]>();
+  yield* Effect.forkScoped(
+    server.run(
+      Effect.fnUntraced(function* (socket) {
+        // The server gives each handler its connection, which its type does not say.
+        const tab = Option.getOrThrow(yield* Effect.serviceOption(NodeSocket.NetSocket));
+        tabs.add(tab);
+        tab.once("close", () => tabs.delete(tab));
+        yield* answer(socket, prompt);
+      }),
+    ),
+  );
+  // Closing waits until each tab has read its last text, and a frozen tab never does. Whatever
+  // is left a second after the stop begins is cut off.
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      setTimeout(() => {
+        for (const tab of tabs) tab.destroy();
+      }, 1000).unref();
+    }),
+  );
 });
 
 /**
