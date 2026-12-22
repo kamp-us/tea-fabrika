@@ -41,12 +41,13 @@ import { Input } from "./programs/Flow.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
-import { ScriptHost } from "./ScriptRunner.ts";
+import { ScriptHost, wake } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
 import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { watcher } from "./Watcher.ts";
 import { isMention, stamped } from "./Writers.ts";
 
 const stream = "os/sends";
@@ -95,6 +96,15 @@ const Saved = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
 });
 type Saved = typeof Saved.Type;
+/**
+ * Whether this is the message by which a host tells a waiting job that it has news. It goes out in the name of the person behind the job, who
+ * neither sent it nor hears of it. Its id proves nothing, since a sender chooses that. Only a job's own host sends as the job to the job itself.
+ */
+export const isWakeUp = ({
+  saved,
+  message,
+}: Pick<Evidence, "saved"> & { readonly message?: Schema.Json | undefined }) =>
+  saved.send.issuer === saved.to.id && (message === undefined || Equal.equals(message, wake));
 export const permitted = (
   tx: Transaction,
   { saved, message }: Evidence,
@@ -102,6 +112,7 @@ export const permitted = (
 ) =>
   saved.post === undefined &&
   !isMention(message) &&
+  !isWakeUp({ saved, message }) &&
   Option.isNone(tx.get("os/post-mentions", keyOf(saved.send))) &&
   (Equal.equals(saved.requester, requester) ||
     (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester))));
@@ -867,7 +878,60 @@ export function commands(
   });
   const chainOf = (metadata: Program.Metadata) =>
     Option.getOrUndefined(stamp(metadata.identity))?.senders;
+  const watches = watcher(ledger);
+  /** Where the wake-up with this id stands. One refused or set aside, since its sender had lost access, leaves its place to the next id. */
+  const standing = (tx: Transaction, job: typeof To.Type, first: Program.DeliveryId) => {
+    let id = first;
+    for (;;) {
+      const key = keyOf({ issuer: job.id, local: id });
+      const row = Option.getOrUndefined(tx.get(stream, key));
+      if (!row) return { id, sent: false };
+      const { decision } = evidence(tx, row).saved;
+      if (decision._tag === "accepted" && Option.isNone(tx.get(refusals, key)))
+        return { id, sent: true };
+      id = Program.DeliveryId.make(child(EntryName.make("again"), EntryId.make(id)));
+    }
+  };
   const scripts = ScriptHost.of({
+    unwatch: watches.end,
+    watch: (job, metadata, wait) =>
+      watches.set(
+        job,
+        wait && {
+          ...wait,
+          tell: Effect.fnUntraced(function* (first) {
+            const chain = chainOf(metadata);
+            if (!chain) return yield* Effect.die(failure("unauthenticated"));
+            const { id, sent, paused } = yield* ledger
+              .transaction((tx) => ({
+                ...standing(tx, job, first),
+                paused: held(tx, job, { project, computer: home }),
+              }))
+              .pipe(Effect.orDie);
+            if (sent) return "told";
+            if (paused === false) return "gone";
+            // A paused job hears its news after the resume, so nothing is saved for it before.
+            if (paused !== undefined) return "later";
+            const door = SendDoor.bound(project, home, chain);
+            const reply = yield* execute(
+              job.id,
+              job,
+              id,
+              wake,
+              door,
+              chain,
+              false,
+              undefined,
+              false,
+              "step",
+              job.name,
+            ).pipe(Effect.orDie);
+            if (reply._tag === "accepted") return "told";
+            // Lost access can come back. Nothing else that refuses a wake-up can.
+            return reply._tag === "refused" && reply.reason !== "denied" ? "gone" : "later";
+          }),
+        },
+      ),
     ...(rooms ? { resolveChild: rooms.resolveChild } : {}),
     ledger,
     place: home,
@@ -928,7 +992,7 @@ export function commands(
     const actor = readersOf(senders)[0].id;
     for (const { send, outcome } of history) {
       if (!outcome) continue;
-      show("send:" + keyOf(send), actor, sentence(send, outcome._tag), outcome.risks);
+      show("send:" + keyOf(send), actor, sentence(send, outcome), outcome.risks);
     }
     const endings = yield* ledger
       .transaction((tx) => controlsHere.ended(tx, pin.room))

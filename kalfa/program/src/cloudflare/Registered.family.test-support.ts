@@ -27,6 +27,8 @@ export const family = Effect.fnUntraced(function* (
     leaf?: boolean;
     blind?: boolean;
     fail?: boolean;
+    /** Run a declared program that answers once as `name`, in place of the owner. */
+    once?: boolean;
     policy?: Parameters<typeof supervise>[1];
   } = {},
 ) {
@@ -92,6 +94,23 @@ export const family = Effect.fnUntraced(function* (
     },
   });
   const source = Result.getOrThrow(Program.bind({ declaration, implementation }));
+  const only = Program.make("once", {
+    args: {},
+    outputs: { seed: Schema.Int },
+    startup: { actions: [] },
+    needs: [],
+    inputs: { go: Schema.Int.annotate({ actions: [] }) },
+    events: { done: Schema.Int.annotate({ final: true }) },
+  });
+  const once = Result.getOrThrow(
+    Program.bind({
+      declaration: only,
+      implementation: Program.implement(only, {
+        inputs: { go: () => Effect.fail(new Program.Refused({ reason: "denied" })) },
+        outputs: () => Effect.succeed({ seed: draw.seed }),
+      }),
+    }),
+  );
   const alias = "installed/" + draw.seed;
   const restartPolicy = options.policy ?? ({ waits: [0], exhaustion: "end" } as const);
   const bounded = supervise(
@@ -103,6 +122,7 @@ export const family = Effect.fnUntraced(function* (
     { program: owner, version },
     { program: worker, version, selection: alias },
     { program: source, version, selection: alias + "/source" },
+    { program: once, version },
   ];
   const fault: {
     reply: string;
@@ -168,11 +188,13 @@ export const family = Effect.fnUntraced(function* (
       },
     }),
   };
-  const start = (process = name, request = crypto.randomUUID().toString()) =>
-    startHosted({ place, runners }, { name: process, request, room, version, program: owner }).pipe(
+  const start = (process = name, request = crypto.randomUUID().toString()) => {
+    const program = options.once && process === name ? once : owner;
+    return startHosted({ place, runners }, { name: process, request, room, version, program }).pipe(
       Effect.provideService(RemoteLedger, writer),
       Effect.map(started),
     );
+  };
   const wake = (id: string) => Effect.promise(async () => build(id).alarm());
   const post = (target: Name, key: string, body: Schema.Json = key) =>
     writer.append("inbox/" + target, EntryId.make(key), { type: "message", body });

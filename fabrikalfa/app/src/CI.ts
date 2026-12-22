@@ -4,7 +4,7 @@ import { BuildRequests, layer, RequestBuild } from "@kalfa/ci/program";
 import { Setting } from "@kalfa/config";
 import * as ci from "@kalfa/fabrika/ci";
 import { CommitId } from "@kalfa/git/CommitId";
-import { Sender } from "@kalfa/identity";
+import { ProjectId, Sender } from "@kalfa/identity";
 import { child, defaults, EntryId, EntryName, RemoteLedger, Revision } from "@kalfa/ledger";
 import {
   acceptedOn,
@@ -135,23 +135,32 @@ interface Waiting {
   why: Wait | Judged | undefined;
 }
 
-/** Runs the `ci` program's checks and observes on this app's build host. The hosts it takes must outlive each runner opened on it. */
-export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
-  pack: Effect.Success<ReturnType<typeof buildPacks>>,
-  repository: Build.Repository,
-  values: Settings.Values,
-  poll: Duration.Duration,
-  why: number,
-) {
-  const selected = yield* pack.inspect("/packs/fabrika", "ci");
-  const loaded = yield* pack.resolve(selected);
-  if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
-  const { program, version, name } = loaded;
-  const { project, computer } = selected.read;
+/** The services the pack's `ci` needs, for one installed copy of the program in one project. The hosts it takes must outlive each runner opened on it. */
+export const ciServices = Effect.fnUntraced(function* ({
+  name,
+  version,
+  program,
+  project,
+  computer,
+  repository,
+  values,
+  poll,
+  why,
+}: {
+  readonly name: string;
+  readonly version: ProgramVersion;
+  readonly program: Program.Any;
+  readonly project: ProjectId;
+  readonly computer: typeof Process.Place.Type;
+  readonly repository: Build.Repository;
+  readonly values: Settings.Values;
+  readonly poll: Duration.Duration;
+  readonly why: number;
+}) {
   // Taken now, as `installDelivery` does, so that whoever opens the runner need not hold them.
   const builds = yield* Local.Builds;
   const host = Layer.succeed(BuildHost.BuildHost, yield* BuildHost.BuildHost);
-  const services = Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
+  return Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
     const scope = yield* Effect.scope;
     const context = yield* Layer.build(
       CI.layer(values, repository).pipe(Layer.provide([Layer.succeed(RemoteLedger, ledger), host])),
@@ -458,6 +467,32 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         call: (input) => dispatch("observe", input),
       }),
     );
+  });
+});
+
+/** Runs the `ci` program's checks and observes on this app's build host. The hosts it takes must outlive each runner opened on it. */
+export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
+  pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  repository: Build.Repository,
+  values: Settings.Values,
+  poll: Duration.Duration,
+  why: number,
+) {
+  const selected = yield* pack.inspect("/packs/fabrika", "ci");
+  const loaded = yield* pack.resolve(selected);
+  if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
+  const { program, version, name } = loaded;
+  const { project, computer } = selected.read;
+  const services = yield* ciServices({
+    name,
+    version,
+    program,
+    project,
+    computer,
+    repository,
+    values,
+    poll,
+    why,
   });
   return { program, version, services };
 });

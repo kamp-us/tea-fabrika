@@ -3,6 +3,8 @@ import { type Duration, Effect, Result } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import type { ProgramUnavailable } from "../JournalLedger.ts";
+import type { Metadata } from "../Step.ts";
+import { Guard } from "./guard.ts";
 import { readFacts, unavailable } from "./ledgerFacts.ts";
 import { scopedId } from "./ledgerInbox.ts";
 import {
@@ -38,9 +40,13 @@ const save = Effect.fnUntraced(function* (
   id: EntryId,
   body: Operation,
   signal: Sender,
+  source?: Metadata,
 ) {
+  // Only a guard asks whom a step acts for, so only under one does the row say who asked for this operation.
+  const initiator = (yield* Guard) && source;
+  const metadata = { signal, ...(initiator ? { initiator } : {}) };
   const result = yield* Effect.result(
-    ledger.append(SIGNALS, id, { type: body._tag, body, metadata: { signal } }),
+    ledger.append(SIGNALS, id, { type: body._tag, body, metadata }),
   );
   if (Result.isSuccess(result)) return { body, position: result.success.position };
   const entry = (yield* readSignals(ledger)).find((e) => e.id === id);
@@ -80,6 +86,7 @@ export const signalsOn = (
               id,
               { _tag: "monitor", target, ref: Ref.make(SecureRandom.uuidV4Unsafe()) },
               sender,
+              options.caller.source,
             )).body;
           if (body._tag !== "monitor")
             return yield* Effect.die(new Error("invalid monitor receipt"));
@@ -96,7 +103,8 @@ export const signalsOn = (
       link: (process, caller) =>
         Effect.gen(function* () {
           const sender = from(caller, yield* linkerOf("program.link", caller));
-          const { position } = yield* save(ledger, fresh(), { _tag: "link", process }, sender);
+          const operation = { _tag: "link", process } as const;
+          const { position } = yield* save(ledger, fresh(), operation, sender, caller.source);
           const pid = bound((yield* readFacts(ledger, process)).entries, process, position);
           return pid === undefined
             ? ({ _tag: "noproc" } as const)

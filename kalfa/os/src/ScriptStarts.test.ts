@@ -8,6 +8,7 @@ import { expectTypeOf } from "vitest";
 import { connect, type Link } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import type { Fabsh, SendDoor, SendFailed } from "./index.ts";
+import { delivery } from "./node.test-support.ts";
 import { type Runner, terminal } from "./node.ts";
 import { history, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
@@ -16,6 +17,7 @@ import { routing } from "./Routing.ts";
 import { Operation } from "./RoutingLedger.ts";
 import { known, startLines, startsHost, unknown } from "./ScriptStarts.test-support.ts";
 import { read, wrap } from "./Send.test-support.ts";
+import { underRoot } from "./StartOwner.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
@@ -38,9 +40,12 @@ const slow = { ...depth, timeout: 240_000 };
 type Tab = Effect.Success<ReturnType<typeof screen>>;
 const submit = (tab: Tab, ...lines: string[]) =>
   tab.send(...lines.flatMap((line) => [type(line), enter]));
-/** Wait on what the terminal has written so far, so an earlier frame counts too. */
+/** Wait on what the terminal has written so far, so an earlier frame counts too. Answers the frame that matched: a later look can find another. */
 const shows = Effect.fnUntraced(function* (tab: Tab, done: (last: string) => boolean) {
-  for (let turn = 0; turn < 400; turn++) if (done(yield* tab.latest)) return;
+  for (let turn = 0; turn < 400; turn++) {
+    const last = yield* tab.latest;
+    if (done(last)) return last;
+  }
   return yield* Effect.die("the terminal never showed the text");
 });
 const draft = (tab: Tab) => shows(tab, (last) => last.includes("> draft"));
@@ -101,24 +106,49 @@ it.effect.prop(
       const job = yield* f.job(name);
       yield* tab.wake();
       yield* printed(tab, 1);
+      // The prompt can print the start before the script has started its step. The question names a step once its start is saved, and the
+      // script looks at the step only once it has started.
+      yield* Effect.repeat(read(f.ledger, "processes/flow/" + job.id + "/0"), {
+        until: (rows) => rows.some((row) => row.type === "started"),
+      });
       yield* submit(tab, `${action} @${name}`);
-      yield* shows(tab, (last) => last.includes(`? Tab  ${action} @${name} --yes`));
-      const question = yield* tab.latest;
+      // A line that arrives under an open question clears it, and a later frame draws it again.
+      const asked = shows(tab, (last) => last.includes(`? Tab  ${action} @${name} --yes`));
+      const question = yield* asked;
       expect(question, "its step").toContain("Step flow/" + job.id + "/0");
       expect(question).not.toContain("Admitted work");
       const endings = read(f.ledger, "os/endings");
       expect(yield* endings).toEqual([]);
-      // A person takes a while to read. The script looks at its step several times meanwhile.
+      // A person takes a while to read. The host looks at the script's step several times meanwhile, and wakes the script once.
       const looks = Effect.map(
         read(f.ledger, "journal/" + job.name + "#" + job.id),
         (rows) => rows.length,
       );
+      const rounds = Effect.fnUntraced(function* (count: number) {
+        for (let round = 0; round < count; round++) {
+          yield* TestClock.adjust("10 seconds");
+          yield* tab.latest;
+        }
+      });
+      // The turn that started the step may still be saving its end.
+      yield* rounds(2);
       const before = yield* looks;
-      for (let round = 0; round < 6; round++) {
-        yield* TestClock.adjust("10 seconds");
-        yield* tab.latest;
+      yield* rounds(6);
+      expect(yield* looks).toBe(before);
+      const [start] = yield* read(f.ledger, "inbox/" + job.name);
+      for (const news of ["news", "news-aside"]) {
+        const last = yield* looks;
+        yield* f.p.scripts.watch(job, start!.metadata, {
+          streams: Effect.succeed([]),
+          look: Effect.succeed({ id: delivery(news) }),
+        });
+        yield* rounds(2);
+        expect(yield* looks).toBeGreaterThan(last);
       }
-      expect(yield* looks).toBeGreaterThan(before);
+      // One of them is set aside, as when its sender loses access for a moment. It is no work either.
+      yield* f.p.scripts.setAside(job, delivery("news-aside"));
+      yield* f.p.scripts.watch(job, start!.metadata);
+      yield* asked;
       yield* tab.send(key("tab"), enter);
       yield* f.released(job);
       const [ending, ...more] = yield* endings;
@@ -130,6 +160,46 @@ it.effect.prop(
       yield* close(tab);
       expect(yield* told).toHaveLength(1);
       expect(startLines(tab.log)).toEqual([known(name, f.count)]);
+      // The wake-up went out in the person's name, and they hear nothing of it.
+      expect(tab.log.join("\n")).not.toContain("news");
+    }).pipe(Effect.scoped),
+  slow,
+);
+
+it.effect.prop(
+  "W4 every start from a prompt is under the project's root: the room, a program, a script and its step, a start again after a stop, and a reopen",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* startsHost(draw);
+      const owner = { place: f.computer, root: f.root };
+      const name = "a" + draw.id;
+      const action = draw.order ? "stop" : "kill";
+      const tab = yield* screen(f, f.p.fabsh(f.options), "/public", true, 30);
+      yield* submit(tab, f.use, "plain as empty", "task as " + name);
+      yield* f.decided(2);
+      const first = yield* f.job(name);
+      yield* tab.wake();
+      yield* printed(tab, 2);
+      yield* submit(tab, `${action} @${name}`);
+      yield* shows(tab, (last) => last.includes(`? Tab  ${action} @${name} --yes`));
+      yield* tab.send(key("tab"), enter);
+      yield* f.released(first);
+      yield* submit(tab, "task as " + name);
+      yield* f.decided(3);
+      const second = yield* f.job(name);
+      expect(second.id).not.toBe(first.id);
+      yield* close(tab);
+      const starts = yield* underRoot(f.ledger, owner);
+      const names = starts.map((start) => start.process);
+      expect(starts[0]!.process).toMatch(/^rooms\//u);
+      expect(names.filter((found) => found === first.name)).toHaveLength(2);
+      expect(names).toContain("flow/" + first.id + "/0");
+      expect(names).toContain("flow/" + second.id + "/0");
+      const again = yield* f.reopen;
+      for (const start of starts.filter(({ id }) => id === second.id || id === starts[0]!.id))
+        expect(Option.getOrUndefined(yield* again.whereis(start.process))?.id).toBe(start.id);
+      expect(yield* underRoot(f.ledger, owner)).toEqual(starts);
     }).pipe(Effect.scoped),
   slow,
 );
@@ -200,7 +270,11 @@ it.effect.prop(
       yield* tab.wake();
       yield* draft(tab);
       expect(startLines(tab.log)).toEqual([]);
-      const before = (yield* history(f.ledger)).length;
+      // A joined prompt also saves how far it has read each job. Nothing else may be written.
+      const saved = Effect.map(history(f.ledger), (rows) =>
+        rows.filter(({ stream }) => !stream.startsWith("os/follows/")),
+      );
+      const before = yield* saved;
 
       f.controls.hidden = false;
       yield* tab.wake();
@@ -217,7 +291,7 @@ it.effect.prop(
         known("job", f.repeated),
         known("lost", 1),
       ]);
-      expect(yield* history(f.ledger)).toHaveLength(before);
+      expect(yield* saved).toEqual(before);
       expect(f.calls).toEqual(["retry"]);
     }).pipe(Effect.scoped),
   slow,

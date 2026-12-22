@@ -127,13 +127,21 @@ export const programFor = Effect.fnUntraced(function* (
             child: yield* ProcessLedger.Recipient,
           });
           yield* Queue.offer(delivered, undefined);
-          if (data.commit === "publish")
-            yield* runtime.Program.emit(declaration, "published", {
-              _tag: "step",
-              at: args.ticket,
-              result: "failed",
-              text: "failed job-words",
-            });
+          const at = args.ticket;
+          const spoken: Record<string, typeof RoomPublication.Type> = {
+            publish: { _tag: "step", at, result: "failed", text: "failed job-words" },
+            note: { _tag: "notice", at, text: "noted" },
+            ask: { _tag: "question", at, question: "q1", text: "Proceed?" },
+            empty: { _tag: "step", at, text: "", result: "passed" },
+            answer: { _tag: "answer", at, question: "q1", text: "Yes" },
+            echo: {
+              _tag: "line",
+              at,
+              submission: { send: { issuer: Process.Id.make(id), local: id }, content: "echoed" },
+            },
+          };
+          const words = spoken[data.commit];
+          if (words) yield* runtime.Program.emit(declaration, "published", words);
           if (data.commit === "tell")
             for (const one of telling)
               if (one === "no words") yield* runtime.Program.emit(declaration, "progress", {});
