@@ -21,7 +21,8 @@ import {
 import { runOf } from "./ScriptRun.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
 
-const slow = 120_000;
+// Only a guard against a test that hangs. At full depth the longest row takes about two minutes.
+const slow = runsFor({ fast: 120_000, full: 360_000 });
 const times = runsFor({ fast: 3, full: 18 });
 
 /** `count` jobs drawn from one to `levels` levels, keeping only those of the real `depths`. */
