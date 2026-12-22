@@ -1,25 +1,26 @@
 import { expect, it } from "@effect/vitest";
 import { read as parse } from "@kalfa/fabsh";
-import { defaults, EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
-import * as Memory from "@kalfa/ledger/memory";
+import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Exit, Layer, Result, Schema, Scope, Stream } from "effect";
+import { Arbitrary, Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
 
 import { status } from "./Fabsh.test-support.ts";
 import { Request } from "./Fabsh.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { delivery, started } from "./node.test-support.ts";
+import { copy, delivery, started } from "./node.test-support.ts";
 import { install, native, root, script, version } from "./Pack.test-support.ts";
 import { Input } from "./programs/Flow.ts";
 import { decisions, facts, mailOf } from "./RoomFlow.test-support.ts";
 import { roomHost, shared } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
-import { commands, ScriptHost } from "./Send.ts";
+import { commands, refusals, ScriptHost } from "./Send.ts";
 import { ended } from "./ServiceBinding.test-support.ts";
+import { joined } from "./Startup.test-support.ts";
 import { depth, draws, fixture } from "./Tree.test-support.ts";
 import { installation } from "./Versions.ts";
-import { projectWriter, rules, stamped } from "./Writers.ts";
+import { projectWriter, stamped } from "./Writers.ts";
 
 const blank = {
   args: {},
@@ -43,38 +44,21 @@ class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
 ) {}
 
 /** A script whose caller supplies `role`: from its step's need, or from its own `use`. */
-const scripts = {
-  changes: "from . use push\ninputs go p.go\npush as p",
-  own: "from . use push\nuse @own\ninputs go p.go\npush with { changes: @own } as p",
-} as const;
-
-/** The same entries on a ledger that keeps only the rules for programs. */
-const copied = Effect.fnUntraced(function* (
-  from: Ledger["Service"],
-  programs: readonly Program.Any[],
-  resolve: Parameters<typeof rules>[2],
-) {
-  const admitted = rules(programs, undefined, resolve);
-  const ledger = yield* Ledger.pipe(
-    Effect.provide(Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer))),
-  );
-  const streams = yield* Stream.runCollect(from.streams(""));
-  const rows = (yield* Effect.forEach(streams, (stream) => read(from, stream))).flat();
-  for (const { stream, id, type, body, metadata } of rows.sort((a, b) => a.position - b.position))
-    yield* ledger.append(stream, id, { type, body, metadata });
-  return ledger;
-});
+const text = (role: string) =>
+  role === "changes"
+    ? "from . use push\ninputs go p.go\npush as p"
+    : `from . use push\nuse @${role}\ninputs go p.go\npush with { changes: @${role} } as p`;
 
 /** A room host with a script, its native step, a service that serves the step and one that does not. */
 const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
-  role: keyof typeof scripts = draw.order ? "changes" : "own",
-  /** A ledger the project's runner may switch a service on. No one can join or get access on it any more. */
+  role = draw.order ? "changes" : "own",
+  /** On a ledger the project's runner may switch a service on, as a project's host has one. */
   switches = false,
 ) {
   const push = Program.make("push", { ...blank, needs: [{ service: Watch, contract: watch }] });
   const { pack, tree } = yield* install(draw, [
-    script("task", scripts[role]),
+    script("task", text(role)),
     native("push", {
       declaration: push,
       implementation: Program.implement(push, { inputs: { go: () => Effect.void } }),
@@ -109,8 +93,15 @@ const lab = Effect.fnUntraced(function* (
   const known = installation(all, new Map(versions).set(shared.program, shared.version));
   const f = yield* fixture(draw, all, undefined, known.resolve);
   for (const change of pack.changes) yield* f.change(change);
-  // The membership check on a project's own ledger takes no write of the project's runner yet. Here its members are copied.
-  const ledger = switches ? yield* copied(f.ledger, all, known.resolve) : f.ledger;
+  // The membership check on the members' ledger takes no write of the project's runner. A project's host holds a copy of it.
+  const ledger = switches
+    ? Context.get(yield* joined(all, f.ledger, known.resolve), Ledger)
+    : f.ledger;
+  /** Give or take a member's use of a room, also on that copy. */
+  const use = Effect.fnUntraced(function* (room: string, type: "Write" | "Delete" = "Write") {
+    yield* f.grant(room, "user", f.them, type);
+    if (switches) yield* copy(f.ledger, ledger);
+  });
   const place = { project: f.project, place: f.computer };
   const computer = { _tag: "project", ...place } as const;
   const top = id();
@@ -272,6 +263,7 @@ const lab = Effect.fnUntraced(function* (
     ...f,
     ledger,
     role,
+    use,
     run,
     p: () => live.p,
     host,
@@ -531,6 +523,66 @@ it.effect.prop(
       expect(yield* read(f.ledger, InboxLedger.streamOf(to.name))).toEqual([]);
       status(yield* host.admit(delivery("again" + draw.word), work.request), "accepted");
       expect(yield* f.asked(yield* f.job(1))).toBe("goes on");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I5. Plant: look the role up as a plain property of the saved changes.
+it.effect.prop(
+  "I5 property: a role is looked up by its own name only, whatever its script calls it, on a service that switched and on one that did not",
+  {
+    ...draws,
+    role: Arbitrary.schema(Schema.Literals(["constructor", "toString", "valueOf", "__proto__"])),
+  },
+  ({ role, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, role, true);
+      const first = yield* f.serve("svc");
+      const svc = draw.order ? yield* f.change(first, "newer") : first;
+      const p = yield* f.prompt({ chosen: svc });
+      status(yield* p.line(start(role, "job")), "accepted");
+      const { metadata } = yield* f.accepted(1);
+      expect(Object.keys(metadata["changes"] ?? {})).toEqual(draw.order ? [role] : []);
+      const job = yield* f.job(1);
+      expect(yield* f.asked(job)).toBe("goes on");
+      yield* f.change(svc, draw.order ? "listener" : "newer");
+      expect(yield* f.asked(job)).toBe("waits");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I5. Plants: end the wait when a message is set aside, or start the wait anew after one.
+it.effect.prop(
+  "I5 property: a message set aside for its sender's access leaves the wait for a version and its deadline as they were",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, "own", true);
+      const at = "closed" + draw.id;
+      yield* f.add("public", at, at, "own");
+      yield* f.setup(at);
+      yield* f.use(at);
+      let svc = yield* f.serve("svc", "listener", at);
+      const p = yield* f.prompt({ chosen: svc });
+      status(yield* p.line(start(f.role, "job")), "accepted");
+      const job = yield* f.job(1);
+      if (draw.order) expect(yield* f.asked(job)).toBe("goes on");
+      svc = yield* f.change(svc, "newer");
+      expect(yield* f.asked(job)).toBe("waits");
+      const before = yield* f.deadlines(job);
+      expect(before.size).toBe(1);
+      svc = yield* f.change(svc, "listener");
+      yield* f.use(at, "Delete");
+      yield* TestClock.adjust("1 minute");
+      const aside = (yield* read(f.ledger, refusals)).length;
+      expect(yield* f.asked(job)).toBe("waits");
+      expect((yield* read(f.ledger, refusals)).length).toBe(aside + 1);
+      expect(yield* f.deadlines(job)).toEqual(before);
+      yield* f.use(at);
+      expect(yield* f.asked(job)).toBe("goes on");
+      yield* f.change(svc, "newer");
+      expect(yield* f.asked(job)).toBe("waits");
+      expect(yield* f.deadlines(job)).toEqual(before);
     }).pipe(Effect.scoped),
   depth,
 );
