@@ -257,7 +257,10 @@ it.live(
           on.mac = true;
           await pair();
           // What the first start of an earlier kalfa left: its authority, before the first row.
-          const db = new DatabaseSync(join(mini, ".kalfa-mini", "history.db"), { readOnly: true });
+          const db = new DatabaseSync(join(mini, ".kalfa-mini", "history.db"), {
+            readOnly: true,
+            timeout: 5000,
+          });
           const row = db
             .prepare("SELECT body FROM ledger_entries WHERE stream = 'computer'")
             .get()?.["body"];

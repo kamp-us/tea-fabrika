@@ -129,23 +129,33 @@ it.live(
       yield* Effect.promise(async () => {
         await laptop.stop();
         // On its own, the same command gives the same answer.
-        const alone = run(a, "passkey");
-        await alone.until("you already have a passkey for project, added " + date);
+        // Each command holds its home's history until it exits, and that is a moment after its last line.
+        const ends = async (home: string, args: string, line: string) => {
+          const alone = run(home, args);
+          await alone.until(line);
+          await alone.close();
+        };
+        await ends(a, "passkey", "you already have a passkey for project, added " + date);
         for (const args of ["trust", "trust stop"])
-          await run(a, args).until("kalfa can change this only on a Mac · nothing changed");
+          await ends(a, args, "kalfa can change this only on a Mac · nothing changed");
         await next.stop();
         // The project computer, and a laptop that never held the person's own key, can't add one.
         const bare = join(b, "..", "bare");
         await mkdir(join(bare, ".kalfa", "personal"), { recursive: true, mode: 0o700 });
         await Promise.all(
           [mini, bare].map((home) =>
-            run(home, "passkey").until(
+            ends(
+              home,
+              "passkey",
               "this computer can't add a passkey · use the one you set up first",
             ),
           ),
         );
       });
-      const db = new DatabaseSync(join(mini, ".kalfa-mini", "history.db"), { readOnly: true });
+      const db = new DatabaseSync(join(mini, ".kalfa-mini", "history.db"), {
+        readOnly: true,
+        timeout: 5000,
+      });
       const count = (stream: string, text: string) =>
         db
           .prepare("SELECT count(*) AS n FROM ledger_entries WHERE stream = ? AND body LIKE ?")
