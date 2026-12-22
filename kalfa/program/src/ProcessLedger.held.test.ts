@@ -187,32 +187,42 @@ it.effect.prop(
 // A takeover frees the name before the old job is released. A cut between the two lets the next job
 // start first, and the hosted registry then finishes the old release.
 it.effect.prop(
-  "S7 a late release ends the job it names, and never the next job of that name",
+  "S7 a late closing and release end the job they name, and never the next job of that name",
   { n: between(1, 999) },
   ({ n }) =>
     Effect.gen(function* () {
-      for (const one of kinds) {
-        const { kind } = one;
-        const old = yield* begun(n, one);
-        yield* old.save("taken_over");
-        const next = yield* begun(n + 1, one, old.ledger);
-        expect(yield* old.seen, kind).toEqual(Option.none());
-        yield* old.save("released");
-        const over = {
-          exited: true,
-          events: [tick(n), { _tag: "ended", reason: { _tag: "shutdown" } }],
-        };
-        expect(Option.getOrThrow(yield* old.seen), kind).toEqual(over);
-        // The next job is live. It would still apply its own saved answer.
-        expect(yield* next.seen, kind).toEqual(Option.none());
-        for (const fact of ["exited", "ended", "closing", "released"] as const)
-          yield* next.save(fact);
-        expect(Option.getOrThrow(yield* next.seen), kind).toEqual({
-          exited: true,
-          events: [tick(n + 1), { _tag: "ended", reason }],
-        });
-        expect(Option.getOrThrow(yield* old.seen), kind).toEqual(over);
-      }
+      const last = ["closing", "released"] as const;
+      const over = (at: number, why: Schema.Json) => ({
+        exited: true,
+        events: [tick(at), { _tag: "ended", reason: why }],
+      });
+      for (const one of kinds)
+        for (const when of ["before the next start", "while it is live", "after it ended"]) {
+          const label = one.kind + " " + when;
+          const old = yield* begun(n, one);
+          yield* old.save("taken_over");
+          const late = Effect.gen(function* () {
+            for (const fact of last) yield* old.save(fact);
+            expect(Option.getOrThrow(yield* old.seen), label).toEqual(
+              over(n, { _tag: "shutdown" }),
+            );
+          });
+          if (when === "before the next start") yield* late;
+          else expect(yield* old.seen, label).toEqual(Option.none());
+          const next = yield* begun(n + 1, one, old.ledger);
+          if (when === "while it is live") yield* late;
+          // It would still apply its own saved answer.
+          expect(yield* next.seen, label).toEqual(Option.none());
+          yield* next.save("exited");
+          yield* next.save("ended");
+          const ended = yield* next.seen;
+          expect(Option.getOrThrow(ended).exited, label).toBe(!one.held);
+          if (when === "after it ended") yield* late;
+          expect(yield* next.seen, label).toEqual(ended);
+          for (const fact of last) yield* next.save(fact);
+          expect(Option.getOrThrow(yield* next.seen), label).toEqual(over(n + 1, reason));
+          expect(Option.getOrThrow(yield* old.seen), label).toEqual(over(n, { _tag: "shutdown" }));
+        }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 12 } },
 );

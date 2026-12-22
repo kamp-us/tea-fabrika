@@ -462,61 +462,86 @@ for (const role of ["flow", "root"] as const)
             ).toEqual(texts);
           expect(yield* reader.notices, label).toEqual(texts);
           expect(yield* reader.results, label).toEqual(over ? ["interrupted", "untouched"] : []);
-          // ps may wait for the release of a job whose results its exit already settled.
           const [job] = yield* ps.jobs;
-          if (has("released") || !over) expect(job?.state === "ended", label).toBe(over);
+          expect(job?.state === "ended", label).toBe(over);
         }
       }).pipe(Effect.scoped),
     depth,
   );
 
 it.effect.prop(
-  "F10 a late release of an older job leaves the next job's results alone",
+  "F10 a late closing and release settle the old job of a name, and never the next one",
   draws,
   (draw) =>
     Effect.gen(function* () {
       const f = yield* rig(draw);
-      const to = yield* f.begin();
       const { send } = yield* f.sender([f.guest]);
-      yield* f.operator.control(to, "pause");
-      const quick = yield* send(to, "quick");
-      yield* send(to, "running", "block");
-      const waiting = yield* send(to, "waiting");
-      yield* f.operator.control(to, "resume");
-      const item = yield* f.settled(to, "quick", quick);
-      yield* f.blocked;
-      // The local registry never saves this order, so the older job's entries are written by hand:
-      // it was taken over, and its release came after this job had accepted its inputs.
-      const old = id();
-      const stream = "processes/" + to.name;
-      const rows = yield* read(f.ledger, stream);
-      const [starting, ready] = rows;
-      if (!starting || !ready) return yield* Effect.die("missing start");
-      const { parent } = json(starting.body);
-      const past = { process: to.name, id: old, journal: to.name + "#" + old };
-      const owner = json(parent!).id!;
-      const hand = (row: Entry, position: number, type: string, body: Schema.JsonObject) => ({
-        ...row,
-        id: EntryId.make(type + ":" + old),
-        type,
-        position: Position.make(position),
-        body: { ...body, _tag: type },
+      // Each job has an answered, a refused, a running and a waiting input.
+      const job = Effect.fnUntraced(function* (key: string) {
+        yield* f.fresh;
+        const to = yield* f.begin();
+        const ok = yield* send(to, key + "-ok");
+        const wrong = yield* send(to, key + "-wrong", "fail");
+        const open = yield* send(to, key + "-open", "block");
+        yield* f.blocked;
+        const waiting = yield* send(to, key + "-waiting");
+        const items = [
+          yield* f.settled(to, key + "-ok", ok),
+          yield* f.settled(to, key + "-wrong", wrong, "step_err"),
+        ];
+        return { to, items, open, waiting };
       });
-      const history = [
-        hand(starting, 1, "starting", {
-          ...json(starting.body),
-          ...past,
-          request: JSON.stringify([owner, "old"]),
-        }),
-        hand(ready, 2, "started", { ...json(ready.body), ...past, pid: "old" }),
-        hand(ready, 3, "taken_over", { pid: "old" }),
-        ...rows,
-        hand(ready, waiting.position + 1, "released", { process: to.name, id: old }),
+      const old = yield* job("old");
+      yield* f.end(old.to, "stop");
+      const next = yield* job("next");
+      // Both jobs are real. The local registry never lets a name go before its release, so the takeover
+      // and the place of the old job's last two entries are written by hand.
+      const stream = "processes/" + next.to.name;
+      const rows = yield* read(f.ledger, stream);
+      const split = rows.findLastIndex((row) => row.type === "starting");
+      const pick = (type: string) => rows.slice(0, split).find((row) => row.type === type)!;
+      const { pid } = json(pick("started").body);
+      const before = [
+        pick("starting"),
+        pick("started"),
+        pick("stopping"),
+        { ...pick("closing"), type: "taken_over", body: { _tag: "taken_over", pid: pid! } },
       ];
-      const reader = yield* f.reader([f.guest], saved(f.ledger, stream, history));
-      check(yield* reader.files(), [item]);
-      expect(yield* reader.results).toEqual(["answered"]);
-      expect(yield* reader.notices).toEqual([item.text]);
+      const after = rows.slice(split);
+      // Each entry in turn: before the next job, just after its start, once it is ready, and last.
+      const spots = [undefined, ...after.map((row) => row.position), 1_000_000];
+      const place = (type: "closing" | "released", spot: number) => {
+        const row =
+          type === "closing" ? { ...pick(type), position: pick("exited").position } : pick(type);
+        const near = spots[spot];
+        const gap = type === "closing" ? 1 : 2;
+        return near === undefined ? row : { ...row, position: Position.make(near + gap) };
+      };
+      for (const closing of spots.keys())
+        for (const released of spots.keys()) {
+          if (released < closing) continue;
+          const end = place("released", released);
+          const history = [...before, ...after, place("closing", closing), end].sort(
+            (a, b) => a.position - b.position,
+          );
+          const reader = yield* f.reader([f.guest], saved(f.ledger, stream, history));
+          const items = [
+            ...old.items,
+            f.place(interrupted("old-open"), old.open, end),
+            f.place(untouched("old-waiting"), old.waiting, end),
+            ...next.items,
+          ].sort((a, b) => a.position - b.position || a.accepted - b.accepted);
+          check(yield* reader.files(), items);
+          // Notices also prove the operator's stop, which a job that was really taken over never had.
+          expect(yield* reader.results).toEqual([
+            "answered",
+            "refused",
+            "interrupted",
+            "untouched",
+            "answered",
+            "refused",
+          ]);
+        }
     }).pipe(Effect.scoped),
   depth,
 );
