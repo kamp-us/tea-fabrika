@@ -112,14 +112,16 @@ export const watched = (
 
 // A send hashes its content on Node's thread pool, and no number of yields waits for a thread. The
 // same hash made in place leaves all work of these laws to the yields, on a busy machine too.
-vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
-  const bytes = ArrayBuffer.isView(data)
-    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-    : new Uint8Array(data);
-  const name = typeof algorithm === "string" ? algorithm : algorithm.name;
-  return new Uint8Array(createHash(name.replace("-", "")).update(bytes).digest()).buffer;
-});
-// A send runs its step within 2 yields, so 100 are enough to see that nothing more happens.
+// The product keeps the pool, and so do the SQLite laws, which wait for each result itself.
+export const hashInPlace = () =>
+  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    const name = typeof algorithm === "string" ? algorithm : algorithm.name;
+    return new Uint8Array(createHash(name.replace("-", "")).update(bytes).digest()).buffer;
+  });
+// With `hashInPlace` a send runs its step within 2 yields, so 100 are enough to see that nothing more happens.
 export const settle = Effect.repeat(Effect.yieldNow, { times: 100 });
 /** Let the runner work and the clock pass, with no reopen, until the name is free. */
 export const ends = Effect.fnUntraced(function* (ledger: Store, name: string) {

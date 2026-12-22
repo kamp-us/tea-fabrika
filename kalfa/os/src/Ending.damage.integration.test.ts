@@ -93,7 +93,9 @@ const world = Effect.fnUntraced(function* (
 });
 const until = (done: () => boolean) =>
   Effect.gen(function* () {
-    for (let i = 0; i < 500 && !done(); i++)
+    // Sends hash on the real thread pool here, so the bound is real time and no number of yields.
+    const end = performance.now() + 20_000;
+    while (!done() && performance.now() < end)
       yield* Effect.andThen(TestClock.adjust("100 millis"), Effect.yieldNow);
     expect(done()).toBe(true);
   });

@@ -24,6 +24,7 @@ import {
   crashing,
   ends,
   type Kind,
+  hashInPlace,
   settle,
   watched,
 } from "./EndingRestart.test-support.ts";
@@ -37,6 +38,7 @@ import { depth, draws } from "./Tree.test-support.ts";
 
 const room = "public";
 const kinds: readonly Kind[] = ["service", "flow"];
+hashInPlace();
 const wait = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9000 })));
 const cases = { ...draws, wait };
 
@@ -586,19 +588,38 @@ it.effect.prop(
         });
         yield* w.send;
         yield* ran(w, 1);
-        for (let i = 0; i < 360; i++) {
+        for (let i = 0; i < 60; i++) {
           yield* settle;
-          yield* TestClock.adjust("10 seconds");
+          yield* TestClock.adjust("1 minute");
         }
         // Every run repeats the outside work of the step. Waits of 10, 20, 40 seconds and so on
         // leave room for 9 repeats in an hour, after the first run.
         expect(w.seen.runs).toBeLessThanOrEqual(10);
+        const hour = Effect.gen(function* () {
+          const before = w.seen.runs;
+          yield* TestClock.adjust("1 hour");
+          for (let i = 0; i < 5; i++) yield* settle;
+          return w.seen.runs - before;
+        });
+        // The wait grows to one hour and no further.
+        yield* hour;
+        for (let i = 0; i < 5; i++) expect(yield* hour).toBe(1);
         full = false;
         const runs = w.seen.runs;
-        yield* TestClock.adjust("2 hours");
+        yield* TestClock.adjust("1 hour");
         yield* ran(w, runs + 1);
+        // Once the job is ready again, a new failure starts over at 10 seconds.
+        w.seen.die = true;
         yield* w.sendAgain;
         yield* ran(w, runs + 2);
+        yield* settle;
+        yield* TestClock.adjust(draw.wait);
+        yield* settle;
+        for (const wait of ["10 seconds", "20 seconds"] as const) {
+          yield* TestClock.adjust(wait);
+          yield* settle;
+        }
+        expect(w.seen.runs).toBe(runs + 5);
       }
     }).pipe(Effect.scoped),
   depth,

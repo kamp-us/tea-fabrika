@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing";
 
 import { job, line, released } from "./Confirmation.test-support.ts";
 import { denied, signals } from "./Control.test-support.ts";
-import { settle } from "./EndingRestart.test-support.ts";
+import { hashInPlace, settle } from "./EndingRestart.test-support.ts";
 import { guardFor } from "./Execution.ts";
 import { type ControlRules, Script, SendDoor } from "./index.ts";
 import { version } from "./Pack.test-support.ts";
@@ -16,6 +16,8 @@ import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
+
+hashInPlace();
 
 it.effect.prop(
   "P2 prompt and exec bind the public room name and skip shell callbacks",
