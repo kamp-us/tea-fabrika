@@ -91,7 +91,7 @@ const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => 
   let now = 0;
   const next = () => String(1 + Math.max(0, ...rows.map(({ id }) => Number(id))));
   const row = ({ id, guid, at, redelivery, event, code }: Attempt) => {
-    // (`status` says nothing about success: only a plain 200 reads "OK")
+    // (GitHub's docs do not say what `status` reads for a 202, so the code goes by `status_code`)
     const told = {
       guid,
       delivered_at: new Date(at).toISOString(),

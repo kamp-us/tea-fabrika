@@ -17,7 +17,9 @@ import { events } from "./Deliveries.ts";
 // GitHub's largest page.
 const PAGE = 100;
 
-/** One attempt at a delivery, as GitHub lists it. Its `status` text is for people: only a plain 200 reads "OK". */
+/**
+ * One attempt at a delivery, as GitHub lists it. GitHub's docs do not say what `status` reads for a 202, so the code goes by `status_code`.
+ */
 const Attempt = Schema.Struct({
   id: Schema.Finite,
   /** The delivery's own id, the same for each attempt at it. */
@@ -95,7 +97,7 @@ export const redeliverer = Effect.fnUntraced(function* (
 
   const late = () => new HostUnavailable({});
 
-  /** Every attempt since `from`, and the rest of the page `from` is on. The list is newest first. */
+  /** Every attempt since `from`, and the rest of the page `from` is on. GitHub's own redelivery script relies on the list being newest first. */
   const listed = (from: number) =>
     GitHub.pages(ListDeliveries, { query: { per_page: PAGE } }).pipe(
       Stream.mapError(readError),

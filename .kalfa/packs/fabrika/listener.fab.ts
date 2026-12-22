@@ -1,7 +1,8 @@
 // The listener: one process per repository, which keeps its watches. A watch request gets one first answer, then only changes.
-// Each watch saves its own subject, last answer, last successful check and read in flight; one shared catch-up reads every watch and asks the
-// host for its failed deliveries again, and a watch that asks for an earlier check gets its own durable deadline. A webhook delivery makes the listener read at once, and names whom
-// to credit if the read shows what it told of; the read alone is the answer.
+// Each watch saves its own subject, last answer, last successful check and read in flight; one shared catch-up reads every
+// watch and asks the host for its failed deliveries again, and a watch that asks for an earlier check gets its own durable
+// deadline. A webhook delivery makes the listener read at once, and names whom to credit if the read shows what it told of;
+// the read alone is the answer.
 //
 // The first half is the watch bookkeeping: what each watch saves, and how one message changes it. `step` does its outside work
 // only through the ports it is given, so the shell below hands it the real timers, reads and events, and a law hands it
