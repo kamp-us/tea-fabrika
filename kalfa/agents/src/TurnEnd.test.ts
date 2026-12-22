@@ -1,10 +1,13 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { AgentName, Sender } from "@kalfa/identity";
+import { Process } from "@kalfa/program";
+import { Duration, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { reasons } from "./Peer.test-support.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { reach, settle } from "./ProgramTurn.test-support.ts";
-import { quiet, world } from "./ProgramTurnStart.test-support.ts";
+import { quiet, rest, world } from "./ProgramTurnStart.test-support.ts";
 
 const cost = (n: number) => (n % 4096) / 8 + 0.125;
 
@@ -166,3 +169,87 @@ for (const [name, turns] of Object.entries(accounts)) {
     runs,
   );
 }
+
+it.effect.prop(
+  "A15 the tools of a stopped job refuse while its harness finishes the cancel",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const { host } = yield* w.life();
+      host.bindPickup(() => Effect.succeed({ name: "land", text: draw.text, receipt: "one" }));
+      const sender = Sender.cases.agent.make({
+        id: w.work.agent,
+        name: AgentName.make("helper"),
+        actsFor: w.work.starter,
+      });
+      const script = {
+        name: "land",
+        issuer: Process.Id.make(crypto.randomUUID()),
+        senders: [sender] as const,
+      };
+      yield* w.send({ ...w.prompt, script });
+      const wire = yield* w.next;
+      const [ordinary, pickup] = w.clients;
+      if (!ordinary || !pickup) return expect.fail("no tools");
+      const call = (client: typeof ordinary, name: string, args: { data?: { line: string } }) =>
+        client.callTool({ name, arguments: args }).pipe(Effect.map((r) => r.structuredContent));
+      const tools = Effect.all([
+        call(ordinary, "note", { data: { line: draw.text } }),
+        call(ordinary, "read", {}),
+        call(pickup, "read", {}),
+      ]);
+      expect(yield* tools).toMatchObject([
+        { _tag: "taken" },
+        { _tag: "taken", output: { count: draw.n } },
+        { _tag: "taken", output: { script: { available: true } } },
+      ]);
+      const sent = w.messages.length;
+      yield* host.provider.retire(w.origin.start, "stop");
+      yield* rest;
+      // The harness is still there. It heard the cancel and has not answered.
+      expect(w.p.notifications.map((n) => n.method)).toEqual(["session/cancel"]);
+      expect(w.p.released).toEqual([]);
+      const refused = { _tag: "refused", reason: "not_allowed" };
+      expect(yield* tools).toEqual([refused, refused, refused]);
+      expect(w.messages).toHaveLength(sent);
+      yield* w.answer(wire, { stopReason: "cancelled" });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+const Wait = Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 200 }));
+it.effect.prop(
+  "A16 a host sets both waits after a stop",
+  { ...inputs, cancel: Wait, cost: Wait, answers: Schema.Boolean },
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const waits = { cancel: Duration.seconds(draw.cancel), cost: Duration.seconds(draw.cost) };
+      const { host } = yield* w.life({ changes: { waits } });
+      const reference = yield* w.send();
+      const wire = yield* w.next;
+      const amount = cost(draw.n);
+      w.spend(wire, amount);
+      yield* rest;
+      yield* host.provider.retire(w.origin.start, "stop");
+      yield* rest;
+      const passes = (seconds: number) =>
+        Effect.andThen(TestClock.adjust(Duration.seconds(seconds)), rest);
+      yield* passes(draw.cancel - 1);
+      expect(w.p.released).toEqual([]);
+      if (draw.answers) {
+        // The other wait starts at the ending.
+        yield* w.answer(wire, { stopReason: "cancelled" });
+        yield* rest;
+        yield* passes(draw.cost - 1);
+        expect(w.p.released).toEqual([]);
+        w.spend(wire, amount + 1);
+        yield* rest;
+        expect(w.paid.shown(reference).cost).toEqual({ amount: amount + 1, currency: "USD" });
+      }
+      yield* passes(1);
+      expect(w.p.released).toHaveLength(1);
+    }).pipe(Effect.provide(services)),
+  runs,
+);

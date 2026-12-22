@@ -1,12 +1,21 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import type { TurnId } from "./index.ts";
 import { memory, zero } from "./Ledger.test-support.ts";
 import { AgentsUnavailable } from "./ledger.ts";
 import { inputs, runs, services } from "./Program.test-support.ts";
 import { all, reach, settle } from "./ProgramTurn.test-support.ts";
-import { copy, older, type Point, quiet, world } from "./ProgramTurnStart.test-support.ts";
+import {
+  away,
+  copy,
+  older,
+  type Point,
+  quiet,
+  rest,
+  world,
+} from "./ProgramTurnStart.test-support.ts";
 
 // Amounts a double holds exactly, so a difference of two totals is exact too.
 const cost = (n: number) => (n % 4096) / 8 + 0.125;
@@ -579,6 +588,137 @@ for (const at of holds) {
         expect(
           w.paid.reports.filter((r) => r.reference === reference && r._tag === "ended"),
         ).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+const orders = [
+  "the older one gets no request",
+  "the older one begins first",
+  "the older one begins during the newer one's turn",
+  "both begin at the same moment",
+] as const;
+for (const order of orders) {
+  it.effect.prop(
+    "A12 the worker made last is the newest life: " + order,
+    {
+      ...inputs,
+      // Storage can be away while a worker is made, and come back before it begins.
+      out: Schema.Literals(["neither", "older", "newer", "both"]),
+      swap: Schema.Boolean,
+    },
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const make = Effect.fnUntraced(function* (which: "older" | "newer") {
+          const book = away(w.local, w.outage);
+          book.at.away = draw.out === which || draw.out === "both";
+          const life = yield* w.life({ book: book.book });
+          yield* rest;
+          book.at.away = false;
+          return life;
+        });
+        const one = yield* make("older");
+        const two = yield* make("newer");
+        const sent: string[] = [];
+        // Whichever worker a turn started on, its harness answers it.
+        const over = Effect.gen(function* () {
+          yield* quiet;
+          while (w.queued() > 0) {
+            yield* w.answer(yield* w.next);
+            yield* quiet;
+          }
+        });
+        if (order === "the older one begins first") {
+          w.route.to = one.host.provider;
+          sent.push(yield* w.send());
+          yield* w.answer(yield* w.next);
+          yield* w.hears(sent[0]!);
+          yield* one.crash;
+        }
+        if (order === "the older one begins during the newer one's turn") {
+          w.route.to = two.host.provider;
+          sent.push(yield* w.send());
+          const wire = yield* w.next;
+          yield* one.again;
+          yield* quiet;
+          expect(w.told(sent[0]!)).toEqual([]);
+          yield* w.answer(wire);
+          yield* w.hears(sent[0]!);
+          expect(w.told(sent[0]!)).toEqual(["end_turn"]);
+        }
+        if (order === "both begin at the same moment") {
+          // The request reaches both at once, as when Program sends it again to a new worker.
+          const both = draw.swap ? [two, one] : [one, two];
+          w.route.to = {
+            ...two.host.provider,
+            call: (input) =>
+              Effect.all(
+                both.map((l) => l.host.provider.call(input)),
+                { concurrency: "unbounded" },
+              ).pipe(Effect.map((taken) => taken.some(Boolean))),
+          };
+          sent.push(yield* w.send());
+          yield* over;
+        }
+        w.route.to = two.host.provider;
+        sent.push(yield* w.send());
+        yield* over;
+        for (const reference of sent) expect(w.told(reference)).toHaveLength(1);
+        expect(w.prompts().length).toBeLessThanOrEqual(sent.length);
+        expect(w.load.overlap).toBe(false);
+        expect(two.counts.sent).toBeGreaterThan(0);
+        // A job of its own shows that the newest worker still starts turns.
+        const fresh = yield* w.send(undefined, { ...w.work, job: "fresh" });
+        yield* over;
+        expect(w.told(fresh)).toEqual(["end_turn"]);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+for (const left of ["claimed", "asked"] as const) {
+  it.effect.prop(
+    "A14 a new worker takes over with no request: " + left,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const claimed = left === "claimed";
+        const one = yield* w.life(claimed ? {} : { at: "answer on its way" });
+        const reference = yield* w.send();
+        if (claimed) yield* w.next;
+        else yield* one.reached;
+        yield* one.crash;
+        w.load.running = 0;
+        const two = yield* w.life({ exited: () => true });
+        const retired = Effect.map(
+          all(w.local),
+          (rows) => rows.filter((r) => r.type === "retired").length,
+        );
+        // Until then an older worker may still be the one that answers.
+        yield* TestClock.adjust("4 seconds");
+        yield* rest;
+        expect(w.paid.reports).toEqual([]);
+        expect(yield* retired).toBe(0);
+        yield* TestClock.adjust("1 second");
+        yield* rest;
+        if (claimed) {
+          expect(w.paid.reports.map((r) => r._tag)).toEqual(["unknown", "stuck", "cost"]);
+          yield* two.again;
+          yield* w.hears(reference);
+          expect(w.told(reference)).toEqual(["stuck"]);
+          expect(w.prompts()).toHaveLength(1);
+          return;
+        }
+        expect(yield* retired).toBe(1);
+        expect(w.paid.reports).toEqual([]);
+        yield* two.again;
+        yield* w.answer(yield* w.next);
+        yield* w.hears(reference);
+        expect(w.told(reference)).toEqual(["end_turn"]);
+        expect(w.prompts()).toHaveLength(1);
       }).pipe(Effect.provide(services)),
     runs,
   );

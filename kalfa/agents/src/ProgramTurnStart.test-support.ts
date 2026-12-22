@@ -1,4 +1,4 @@
-import { type Entry, Ledger, Revision } from "@kalfa/ledger";
+import { type Entry, Ledger, Revision, type StorageFailed } from "@kalfa/ledger";
 import { Context, Deferred, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -303,6 +303,27 @@ export const copy = Effect.fnUntraced(function* (
 ) {
   for (const { stream, id, type, body } of rows) yield* book.append(stream, id, { type, body });
   return Revision.make(rows.length);
+});
+
+/** A book whose storage is away until the law brings it back. */
+export const away = (book: Ledger["Service"], reason: StorageFailed) => {
+  const at = { away: true };
+  return {
+    at,
+    book: Ledger.of({
+      ...book,
+      transaction: (step) =>
+        Effect.suspend(() => (at.away ? Effect.fail(reason) : book.transaction(step))),
+    }),
+  };
+};
+
+/** Give everything that is ready real time to finish, and leave the clock alone. */
+export const rest = Effect.gen(function* () {
+  for (let i = 0; i < 12; i++) {
+    yield* settle;
+    yield* pause;
+  }
 });
 
 /** Long enough for every wait a worker has, with nothing else to wake it. */
