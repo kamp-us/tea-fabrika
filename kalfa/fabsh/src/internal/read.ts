@@ -28,7 +28,7 @@ import { normalize } from "./normalize.ts";
 import { scan } from "./scan.ts";
 
 const controls = ["pause", "resume", "stop", "kill"] as const;
-const words = ["ps", "summon", ...controls, "exit"] as const;
+export const words = ["ps", "summon", ...controls, "exit"] as const;
 const declarations = ["args", "inputs", "outputs"] as const;
 const reserved = new Set<string>(["from", "use", ...words, ...declarations]);
 const roomPath = /^(?:\/|~\/|\.\.?\/)|^\.{1,2}$/u;
@@ -38,9 +38,9 @@ const isActor = (text: string) => text.startsWith("@");
 const isEdge = Line.isAnyOf(["edge"]);
 const isStep = Value.isAnyOf(["step"]);
 
-type ReadingEntry = { readonly reading: Reading; readonly completion?: Hint };
+type ReadingEntry = { readonly reading: Reading; readonly completion?: Cursor["completion"] };
 
-function parse(
+export function parse(
   source: string,
   entry: Entry,
   handle?: SourceHandle,
@@ -185,7 +185,10 @@ export function hint(source: string, entry: Entry, cursor: number, handle?: Sour
       ...(room === undefined ? {} : { room }),
     };
   }
-  if (completion !== undefined) return completion;
+  if (completion !== undefined) {
+    const { call: _call, ...hint } = completion;
+    return hint;
+  }
   const range = locate(handle)(position, position);
   if (source.trim() === "" && entry === "prompt") return { range, expected: "waiting question" };
   return { range };
@@ -282,8 +285,8 @@ function program(cursor: Cursor): ProgramWord {
 
 function start(cursor: Cursor): Start {
   const name = program(cursor);
-  const args = argumentsOf(cursor);
-  if (cursor.lineEnd()) cursor.offer({ expected: "argument, with or as" });
+  const args = argumentsOf(cursor, { program: name.text });
+
   const bindings = cursor.eat("with") ? pairs(cursor, true) : undefined;
   const alias = cursor.eat("as") ? cursor.name("", { expected: "new actor name" }) : undefined;
   return {
@@ -307,15 +310,22 @@ function simpleValue(cursor: Cursor): Value {
   return { _tag: "word", ...cursor.word({ expected: "value" }) };
 }
 
-function argumentsOf(cursor: Cursor): ReadonlyArray<Argument> {
+function argumentsOf(
+  cursor: Cursor,
+  owner: { program: string } | { actor: string; input: string },
+): ReadonlyArray<Argument> {
   const args: Array<Argument> = [];
   // Each frame is an argument waiting for its child to close. No source string is parsed again.
   const stack: Array<{ name: Text; open: Range; program: ProgramWord; args: Array<Argument> }> = [];
   while (true) {
     const frame = stack.at(-1);
     const fields = frame?.args ?? args;
+    cursor.call = frame
+      ? { program: frame.program.text, args: fields }
+      : { ...owner, args: fields };
     if (cursor.flag()) {
       const name = cursor.name("--", { expected: "argument name" });
+      cursor.call = { ...cursor.call, field: name.text };
       if (cursor.lineEnd() || cursor.flag() || cursor.at(")")) {
         cursor.reject("missing-value", "Supply a value for this argument.", {
           expected: "value",
@@ -340,6 +350,11 @@ function argumentsOf(cursor: Cursor): ReadonlyArray<Argument> {
       }
       continue;
     }
+    if (cursor.lineEnd() || cursor.at(")"))
+      cursor.offer({
+        expected: !frame && "program" in owner ? "argument, with or as" : "argument name",
+      });
+    cursor.call = undefined;
     if (frame === undefined) return args;
 
     const bindings = cursor.eat("with") ? pairs(cursor, true) : undefined;
@@ -447,7 +462,7 @@ function addressed(cursor: Cursor, entry: Entry): Line {
       _tag: "input",
       actor,
       input,
-      args: argumentsOf(cursor),
+      args: argumentsOf(cursor, { actor: actor.text, input: input.text }),
       range: cursor.span(actor.range),
     };
   }

@@ -15,8 +15,11 @@ export const screen = Effect.fnUntraced(function* (
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
   interactive = true,
-  rows = 6,
+  display: number | Parameters<typeof inTerminal>[3] = 6,
 ) {
+  const rows = typeof display === "number" ? display : 6;
+  const preferences = typeof display === "number" ? {} : display;
+  let last = "";
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
   const updates = yield* Queue.unbounded<Update>();
@@ -31,11 +34,12 @@ export const screen = Effect.fnUntraced(function* (
     readLine: Effect.die("line"),
     display: (frame) =>
       Effect.gen(function* () {
+        last = frame;
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
       }),
   });
-  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates))).pipe(
+  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates), preferences)).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
     Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
       canPrompt: interactive,
@@ -57,6 +61,7 @@ export const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
+    latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
     see,
     fiber,
