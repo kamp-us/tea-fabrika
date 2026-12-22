@@ -293,7 +293,7 @@ describe.each(policies)("P9 the address $origin", (policy) => {
     "P11 two people with their own links to one failure get one row and one answer, and neither ends the other's page",
     {
       draw: Arbitrary.all(draws),
-      ends: Arbitrary.array(Arbitrary.schema(Schema.Literals(["yes", "no", "close", "late"])), {
+      ends: Arbitrary.array(Arbitrary.schema(Schema.Literals(["yes", "yes", "yes", "no", "close", "late"])), {
         minLength: 2,
         maxLength: 2,
       }),
@@ -337,7 +337,7 @@ describe.each(policies)("P9 the address $origin", (policy) => {
           if (how === "late") expect((yield* service.look(who.human, asked))._tag).toBe("expired");
         yield* saves(s, yes ? 1 : 0);
       }).pipe(Effect.scoped),
-    depth,
+    { arbitrary: { runs: runsFor({ fast: 12, full: 40 }) } },
   );
 
   // Plants: make a new link on every open; keep the older page of the same row.
