@@ -770,7 +770,11 @@ it.effect.prop(
       const answer = wrong.find((r) => r.name === relay);
       expect(answer).toMatchObject({ status: "refused" });
       // The reason names the role, the operation and what about it did not fit.
-      for (const word of ["provider", contract.operation, order ? "version" : "operation"])
+      for (const word of [
+        "provider",
+        contract.operation,
+        "differs: " + (order ? "version" : "operation"),
+      ])
         expect(answer?.reason).toContain(word);
       expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
       const reports = yield* p.deploy(
@@ -800,7 +804,44 @@ it.effect.prop(
         ),
       );
       expect(other).toMatchObject({ name: name("mine"), status: "refused" });
-      for (const word of ["provider", "program"]) expect(other?.reason).toContain(word);
+      for (const word of ["provider", "differs: program"]) expect(other?.reason).toContain(word);
+    }),
+  depth,
+);
+
+// O39. Plant: start the project's programs without what each installed version serves, and the job waits for its provider for good.
+it.effect.prop(
+  "O39 property: in an opened project a script job knows what its running provider serves, and starts the step that needs it",
+  draws,
+  ({ id }) =>
+    Effect.gen(function* () {
+      const { open, ledger, raw } = yield* lab(id, 0, "relay");
+      const p = yield* open;
+      const [, relay] = yield* p.deploy(
+        file(
+          "bound",
+          "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\nsummon relay with { provider: @board } as relay",
+        ),
+      );
+      const client = Sender.cases.command.make({
+        actsFor: HumanId.make("member"),
+        key: (yield* Sheet.make(Sheet.Label.make("command"))).key,
+      });
+      yield* (yield* stamped(raw, [client])).runner.append(
+        "inbox/" + relay!.actual!.name,
+        key("wake"),
+        { type: "message", body: { _tag: "@wake" } },
+      );
+      const leaf = Script.childName(relay!.actual!.id, 0);
+      // Real time, for a step that should have started and did not.
+      const pause = Effect.promise(() => new Promise((done) => setTimeout(done, 20)));
+      const rows = read(ledger, ProcessLedger.streamOf(leaf));
+      let found = yield* rows;
+      for (let n = 0; found.length === 0 && n < 150; n++) {
+        yield* pause;
+        found = yield* rows;
+      }
+      expect(found[0]?.type, "the step's start").toBe("starting");
     }),
   depth,
 );
