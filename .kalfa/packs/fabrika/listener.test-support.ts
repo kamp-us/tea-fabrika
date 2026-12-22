@@ -3,7 +3,7 @@
 import { Process } from "@kalfa/program";
 import { Arbitrary, DateTime, Duration, Effect, Schema } from "effect";
 
-import type { Event, Limits, Ports, ReadId, Subject } from "./listener.fab.ts";
+import type { Event, Limits, Ports, ReadId, Subject, WatchRequest } from "./listener.fab.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 3827;
@@ -75,6 +75,25 @@ export const everyOf = (interval: Interval, { minimum, catchUp }: Limits, extra:
   }
 };
 
+/** An interval a watch may ask: none, whole milliseconds, or a fraction of a millisecond, which is saved as nanoseconds. */
+export const everies: Arbitrary.Arbitrary<Duration.Duration | undefined> = Arbitrary.all({
+  kind: pick(["absent", "millis", "nanos"] as const),
+  millis: between(120_000, 600_000),
+  part: between(1, 999_999),
+}).pipe(
+  Arbitrary.map(({ kind, millis, part }) =>
+    kind === "absent"
+      ? undefined
+      : kind === "millis"
+        ? Duration.millis(millis)
+        : Duration.nanos(BigInt(millis) * 1_000_000n + BigInt(part)),
+  ),
+);
+
+/** A watch request, with `every` only when one is asked. */
+export const requestOf = (subject: Subject, every?: Duration.Duration): WatchRequest =>
+  every === undefined ? { subject } : { subject, every };
+
 // ---- (a) answers
 
 /** The same JSON value with every object's keys in reverse order: a fresh equal value whose text differs. */
@@ -113,7 +132,7 @@ type Ref = typeof Process.Ref.Type;
 export type Call =
   | { readonly _tag: "arm"; readonly at: number; readonly ref: Ref }
   | { readonly _tag: "disarm"; readonly ref: Ref }
-  | { readonly _tag: "read"; readonly read: ReadId; readonly subject: Subject }
+  | { readonly _tag: "read"; readonly read: ReadId; readonly request: WatchRequest }
   | { readonly _tag: "emit"; readonly event: Event };
 
 /** Ports that note each call and hand out refs `r1`, `r2`, ... */
@@ -132,9 +151,9 @@ export const recording = () => {
       Effect.sync(() => {
         calls.push({ _tag: "disarm", ref });
       }),
-    read: (read, subject) =>
+    read: (read, request) =>
       Effect.sync(() => {
-        calls.push({ _tag: "read", read, subject });
+        calls.push({ _tag: "read", read, request });
       }),
     emit: (event) =>
       Effect.sync(() => {
