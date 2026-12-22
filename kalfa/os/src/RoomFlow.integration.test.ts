@@ -10,7 +10,7 @@ import { status } from "./Fabsh.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
 import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { open } from "./node.ts";
-import { build, native, root, script, version } from "./Pack.test-support.ts";
+import { build, native, root, script, source, version } from "./Pack.test-support.ts";
 import { decide, Input } from "./programs/Flow.ts";
 import { decisions, facts, mailOf, setup } from "./RoomFlow.test-support.ts";
 import { shared } from "./RoomFlow.ts";
@@ -374,8 +374,8 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* setup(draw);
       const pack = yield* build([
-        native("ci", f, f.release),
-        script("task", "from . use ci\nci --ticket 1"),
+        native("helper", source("helper", "accepted", []), f.release),
+        script("task", "from . use helper\nhelper"),
       ]);
       for (const change of pack.changes) yield* f.change(change);
       const { tree, door } = yield* f.bind(f.chain);
