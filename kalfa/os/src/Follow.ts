@@ -1,7 +1,7 @@
 import type { ProjectId, Sender } from "@kalfa/identity";
-import { EntryId, type Ledger, type Transaction } from "@kalfa/ledger";
+import { type Entry, EntryId, type Ledger, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { type Array, Effect, Equal, Result, Schema } from "effect";
+import { type Array, Effect, Equal, Option, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { readersOf } from "./Access.ts";
@@ -69,19 +69,45 @@ type Snapshot = {
 };
 type Release = { snapshot: Snapshot; reply: Reply };
 type Read = Snapshot | Reply | undefined;
+type Picture = Effect.Success<ReturnType<typeof project>>;
+/** What the host itself may read beside a released reply. None of it is part of the reply. */
+type Seen =
+  | {
+      readonly _tag: "seen";
+      readonly reply: Reply;
+      readonly picture?: Picture;
+      readonly end?: Entry;
+    }
+  /** Access was checked, and the steps cannot be read right now. */
+  | { readonly _tag: "later" };
+
+/** The place just before a job's first step, for a reader whose access has held since the job was claimed. */
+function beginning(scope: typeof Scope.Type, root: Boundary["sources"][0]): Boundary | undefined {
+  if (!root.reads.every(({ since }) => since <= root.start)) return;
+  const zero = Revision.make(0);
+  return {
+    ...scope,
+    target: root.id,
+    name: root.name,
+    through: scope.id,
+    sources: [{ ...root, facts: root.before, journal: zero, inbox: zero }],
+    finished: false,
+  };
+}
 
 // Read and validate outside the store. Only the final synchronous step can
 // install a successor. A concurrent winner is read again at its original cut.
-export function followOn(
+function observe(
   ledger: Ledger["Service"],
   computer: { project: ProjectId; place: typeof Process.Place.Type },
   senders: Array.NonEmptyReadonlyArray<Sender>,
   follower: typeof Process.Id.Type,
   executable: Rooms["executable"] | undefined,
-  watcher?: { stream: string; initiating: Program.DeliveryId },
+  watcher: { stream: string; initiating: Program.DeliveryId } | undefined,
+  whole: boolean,
 ) {
   return Effect.fn("os.follow")(
-    function* (input: Request): Effect.fn.Return<Reply, SendFailed, SendDoor> {
+    function* (input: Request): Effect.fn.Return<Seen, SendFailed, SendDoor> {
       const request = yield* Schema.decodeUnknownEffect(
         Program.FollowRequest,
         strict,
@@ -124,17 +150,21 @@ export function followOn(
                   winner ?? (previous?.finished ? previous : release?.snapshot.boundary);
                 if (release && release.snapshot.boundary.through !== bound?.through) return;
                 try {
-                  const data = capture(
-                    tx,
-                    authenticated.success,
-                    senders,
-                    scope,
-                    name,
-                    target,
-                    executable,
-                    previous,
-                    bound,
-                  );
+                  const read = (from: Boundary | undefined) =>
+                    capture(
+                      tx,
+                      authenticated.success,
+                      senders,
+                      scope,
+                      name,
+                      target,
+                      executable,
+                      from,
+                      bound,
+                    );
+                  const current = read(previous);
+                  const from = whole && !previous ? beginning(scope, current.points[0]) : undefined;
+                  const data = from ? read(from) : current;
                   if (release) {
                     const { snapshot, reply } = release;
                     if (!Equal.equals(data.points, snapshot.data.points)) return;
@@ -183,9 +213,24 @@ export function followOn(
       for (;;) {
         const snapshot = yield* transact();
         if (!snapshot) continue;
-        if ("_tag" in snapshot) return snapshot;
+        if ("_tag" in snapshot) {
+          if (!whole || snapshot._tag !== "ended") return { _tag: "seen", reply: snapshot };
+          const end = yield* ledger
+            .transaction((tx) => Option.getOrUndefined(tx.get(stream, EntryId.make("ended"))))
+            .pipe(Effect.mapError(unavailable));
+          return { _tag: "seen", reply: snapshot, ...(end ? { end } : {}) };
+        }
         const { data, boundary, previous, drained } = snapshot;
-        const { steps, changes, finished } = yield* project(data.sources, boundary, previous);
+        const projected = yield* project(data.sources, boundary, previous).pipe(
+          Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
+          Effect.result,
+        );
+        if (Result.isFailure(projected)) {
+          if (whole) return { _tag: "later" };
+          return yield* projected.failure;
+        }
+        const picture = projected.success;
+        const { steps, changes, finished } = picture;
         const reply: Reply = {
           _tag: finished ? "finished" : previous ? "updated" : "opened",
           id,
@@ -195,9 +240,36 @@ export function followOn(
           changes: drained ? [] : changes,
         };
         const ready = yield* transact({ snapshot, reply });
-        if (ready && "_tag" in ready) return ready;
+        if (!ready || !("_tag" in ready)) continue;
+        // The access check can end the follow here, after the steps were read.
+        return { _tag: "seen", reply: ready, ...("steps" in ready ? { picture } : {}) };
       }
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
 }
+
+export function followOn(
+  ledger: Ledger["Service"],
+  computer: { project: ProjectId; place: typeof Process.Place.Type },
+  senders: Array.NonEmptyReadonlyArray<Sender>,
+  follower: typeof Process.Id.Type,
+  executable: Rooms["executable"] | undefined,
+  watcher?: { stream: string; initiating: Program.DeliveryId },
+) {
+  const run = observe(ledger, computer, senders, follower, executable, watcher, false);
+  return Effect.fnUntraced(function* (input: Request) {
+    const seen = yield* run(input);
+    // Only a whole follow answers later.
+    if (seen._tag === "later") return yield* failure("unavailable");
+    return seen.reply;
+  });
+}
+
+/**
+ * The same follow for a host that shows one job to one person. It opens at the job's first step, so its opening has
+ * changes. A program's follow never does, since its opening must start no reaction.
+ */
+export const followWhole = (
+  ...[ledger, computer, senders, follower, executable]: Parameters<typeof followOn>
+) => observe(ledger, computer, senders, follower, executable, undefined, true);

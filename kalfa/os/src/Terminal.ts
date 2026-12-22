@@ -28,6 +28,7 @@ import { SecureRandom } from "effect/crypto";
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
 import { settings } from "./HostSettings.ts";
+import type { JobQuery, JobRow } from "./JobRows.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import type { Snapshot } from "./Requests.ts";
@@ -223,6 +224,16 @@ function requests({ local, team, jobs, available }: Snapshot) {
   ];
 }
 
+const jobLine = (pin: Read, { source, occurrence, at, job, text }: JobRow): Row => ({
+  _tag: "notice",
+  project: pin.project,
+  room: pin.room,
+  // Its own id. A caller's update can describe the same event in other words.
+  id: JSON.stringify(["job", source, occurrence]),
+  at,
+  senders: [job],
+  text,
+});
 const zero = Revision.make(0);
 const status = (state: Membership) => ({
   joined: state._tag === "joined",
@@ -263,6 +274,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     issuer,
     inspect,
     refresh: project,
+    followJobs,
   } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
@@ -388,6 +400,32 @@ export const inTerminal = Effect.fnUntraced(function* (
   let history: Revision | undefined = opened?.head;
   let requested = !opened;
   let opening = opened;
+  const followId = () => Program.DeliveryId.make(SecureRandom.uuidV4Unsafe());
+  // The place moves only with a reply that arrived. A lost one is asked for again.
+  let place: Omit<JobQuery, "read"> = { follow: followId(), history: true };
+  // Another person's live row shows only while the join it was read under still holds.
+  const jobs: { row: JobRow; peer: boolean; join?: string }[] = [];
+  const pullJobs = Effect.fnUntraced(
+    function* (state: Membership) {
+      if (!followJobs) return;
+      for (;;) {
+        const { rows, after, more } = yield* followJobs(place);
+        for (const row of rows)
+          jobs.push({
+            row,
+            peer: !place.history && row.job.starter !== pin.readers[0].id,
+            ...(state._tag === "joined" ? { join: state.join } : {}),
+          });
+        place = { ...place, after };
+        if (more) continue;
+        const { history: _, ...live } = place;
+        place = live;
+        return;
+      }
+    },
+    // Posts go on without the jobs of a busy or lost connection.
+    Effect.catchTag("SendFailed", (cause) => (temporary(cause) ? Effect.void : Effect.fail(cause))),
+  );
   const refreshRows = Effect.fnUntraced(function* (
     update: Update,
     closing: boolean,
@@ -412,7 +450,11 @@ export const inTerminal = Effect.fnUntraced(function* (
       requested = false;
       history = current.head;
       covered = zero;
+      place = { follow: followId(), history: true };
     }
+    yield* serial(pullJobs(current.state));
+    // Kept until every page is shown, so a stale page can be read again.
+    const ready = jobs.toSorted((a, b) => a.row.position - b.row.position);
     const final: Row[] = [];
     let checkFinal: Effect.Effect<boolean, SendFailed, SendDoor> | undefined;
     let held = false;
@@ -443,9 +485,25 @@ export const inTerminal = Effect.fnUntraced(function* (
       }
       const part = result.success;
       state = part.state;
-      const rows = part.rows.flatMap((row) =>
-        posts(pin, row, answered(row.send.issuer, row.send.local)),
-      );
+      // A job's row goes after the last post saved before it.
+      const last = part.through === current.head;
+      const rows: Row[] = [];
+      const peers = new Set<string>();
+      const job = ({ row, peer, join }: (typeof jobs)[number]) => {
+        const line = jobLine(pin, row);
+        if (peer) {
+          if (personal || held || state._tag !== "joined") return;
+          if (join !== undefined && join !== state.join) return;
+          peers.add(line.id);
+        }
+        rows.push(line);
+      };
+      for (const row of part.rows) {
+        if (PostRow.guards.posted(row))
+          while (ready[0] && ready[0].row.position < row.position) job(ready.shift()!);
+        rows.push(...posts(pin, row, answered(row.send.issuer, row.send.local)));
+      }
+      if (last) ready.splice(0).forEach(job);
       for (const report of part.reports) {
         for (const item of mentionRows(report))
           rows.push({
@@ -457,10 +515,9 @@ export const inTerminal = Effect.fnUntraced(function* (
             reader: identity(pin),
           });
       }
-      if (part.through === current.head) {
+      if (last) {
         for (const item of delayed) rows.push(...occurrences(pin, item));
       }
-      const peers = new Set<string>();
       if (pull._tag === "updates") {
         for (const row of part.rows) {
           if (row.words !== undefined && !Equal.equals(pin.readers[0], readersOf([row.author])[0]))
@@ -470,9 +527,9 @@ export const inTerminal = Effect.fnUntraced(function* (
       const valid = serial(membership(pin)).pipe(
         Effect.map(
           (now) =>
-            pull._tag === "updates" &&
             now.state._tag === "joined" &&
-            now.state.join === pull.join &&
+            part.state._tag === "joined" &&
+            now.state.join === part.state.join &&
             now.lastRemoval === part.lastRemoval &&
             now.head >= part.head,
         ),
@@ -484,7 +541,6 @@ export const inTerminal = Effect.fnUntraced(function* (
         // A held page pins coverage. Still scan through the head for removals
         // and private outcomes, without fetching any more peer words.
         // Do not use held or stale peer rows as completion candidates.
-        const last = part.through === current.head;
         if (project) {
           observe(
             rows.filter((row) => !peers.has(row.id)),
@@ -524,6 +580,8 @@ export const inTerminal = Effect.fnUntraced(function* (
       if (after === current.head) {
         if (checkFinal && !(yield* checkFinal)) return;
         delayed.length = 0;
+        // A held row waits here, as a held post waits on the project.
+        if (!held) jobs.length = 0;
         if (!closing && part.current > current.head) yield* Queue.offer(refresh, undefined);
         return final;
       }

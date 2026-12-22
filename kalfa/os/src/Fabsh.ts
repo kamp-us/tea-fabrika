@@ -11,6 +11,7 @@ import { Effect, Equal, Match, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
+import type { JobQuery, JobReply } from "./JobRows.ts";
 import { oversize } from "./MessageSize.ts";
 import type { Inspection, mount, PackRefused } from "./Pack.ts";
 import type { PostClient } from "./Posts.ts";
@@ -40,6 +41,7 @@ export interface Fabsh {
     >;
     readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
+    readonly followJobs?: (query: JobQuery) => Effect.Effect<JobReply, SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -176,6 +178,9 @@ interface Admission {
     work: Work,
   ) => Effect.Effect<To | "required" | undefined, SendFailed, SendDoor>;
   readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed, SendDoor>;
+  readonly followJobs?:
+    | ((query: JobQuery) => Effect.Effect<JobReply, SendFailed, SendDoor>)
+    | undefined;
   readonly open: Effect.Effect<void, SendFailed, SendDoor>;
   readonly send: (
     issuer: typeof Process.Id.Type,
@@ -218,7 +223,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (!posts || !pinned) return yield* new SendFailed({ reason: "unavailable" });
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
-      const inspect = (options.remote ?? admission).inspect;
+      const { inspect, followJobs } = options.remote ?? admission;
       const privateView = options.remote?.questions?.(pin.room);
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
@@ -230,6 +235,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ? {
               inspect: (job?: string) =>
                 inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
+        ...(followJobs
+          ? {
+              followJobs: (query: Omit<JobQuery, "read">) =>
+                check(followJobs({ ...query, read: pin })),
             }
           : {}),
         ...(privateView

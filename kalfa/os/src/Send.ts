@@ -33,6 +33,7 @@ import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
 import { followOn } from "./Follow.ts";
 import { Boundary } from "./FollowLedger.ts";
+import { jobRows, type JobQuery } from "./JobRows.ts";
 import { oversize } from "./MessageSize.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
@@ -803,11 +804,14 @@ export function commands(
     }),
   });
   const inspect = inspection(ledger, computer, senders, executable);
-  const shell = (options: Fabsh) =>
-    fabsh(options, reader(ledger, project, home, senders), {
+  const followJobs = jobRows(ledger, computer, senders, root, executable);
+  const shell = (options: Fabsh) => {
+    const client = posts?.(options);
+    return fabsh(options, reader(ledger, project, home, senders), {
       limit: computer.messageBytes,
       rooms,
       inspect,
+      followJobs: client && ((query: JobQuery) => followJobs(query, client.membership)),
       control: rooms
         ? (issuer, line, mode, ask) =>
             Effect.flatMap(
@@ -815,7 +819,7 @@ export function commands(
               (installed) => installed.forRunner(ledger, issuer, root)(line, mode, ask),
             )
         : undefined,
-      posts: posts?.(options),
+      posts: client,
       personal,
       resolve: Effect.fnUntraced(function* (work) {
         const door = yield* SendDoor;
@@ -860,6 +864,7 @@ export function commands(
         return outcome;
       }),
     });
+  };
   const step = Effect.fnUntraced(function* (send: Send) {
     const key = yield* Schema.decodeUnknownEffect(
       Send,
@@ -970,6 +975,7 @@ export function commands(
     sendFrom,
     find,
     inspect,
+    followJobs,
     lookup,
     step,
     follow,

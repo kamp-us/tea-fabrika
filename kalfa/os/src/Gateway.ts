@@ -278,8 +278,8 @@ export const projectHost = Effect.fnUntraced(function* (
       const chain = agent ? ([agent, sender] as const) : ([sender] as const);
       const { runner } = yield* Effect.scoped(stamped(raw, chain, installed?.host));
       const door = SendDoor.bound(project, computer.place, chain);
-      if (Schema.is(RoomOperation)(op)) {
-        return yield* projectPosts(
+      const room = () =>
+        projectPosts(
           runner,
           computer.place,
           origin,
@@ -288,9 +288,9 @@ export const projectHost = Effect.fnUntraced(function* (
           installed?.options,
           installed?.rooms,
           computer.messageBytes,
-        )
-          .exchange(op)
-          .pipe(Effect.provideService(SendDoor, door));
+        );
+      if (Schema.is(RoomOperation)(op)) {
+        return yield* room().exchange(op).pipe(Effect.provideService(SendDoor, door));
       }
       const command = (root: typeof Process.Id.Type) =>
         commands(
@@ -308,6 +308,14 @@ export const projectHost = Effect.fnUntraced(function* (
           .inspect({ read, ...(job ? { job } : {}) })
           .pipe(Effect.provideService(SendDoor, door));
         return { _tag: "requests", snapshot };
+      }
+      if (op._tag === "followJobs") {
+        const { _tag, agent: _, ...query } = op;
+        const { client } = room();
+        const reply = yield* command(root)
+          .followJobs(query, client.membership)
+          .pipe(Effect.provideService(SendDoor, door));
+        return { _tag: "jobRows", reply };
       }
       if (op._tag === "prepare") {
         if (!installed) return yield* failure("denied");

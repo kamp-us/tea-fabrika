@@ -8,6 +8,7 @@ import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
 import { Request } from "./Fabsh.ts";
+import { JobQuery, JobReply } from "./JobRows.ts";
 import { Read } from "./Read.ts";
 import { Query, Snapshot } from "./Requests.ts";
 import { canonical, Decision, failure, keyOf, receipt } from "./Send.ts";
@@ -185,6 +186,7 @@ export type RoomOutcome = typeof RoomOutcome.Type;
 export const Operation = Schema.TaggedUnion({
   ...roomOperations,
   inspect: { ...Query.fields, agent },
+  followJobs: { ...JobQuery.fields, agent },
   ...operations,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
@@ -214,6 +216,7 @@ export const Operation = Schema.TaggedUnion({
 export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
+  Schema.TaggedStruct("jobRows", { reply: JobReply }),
   ShareReply,
   RoomOutcome,
   Reply,
