@@ -53,7 +53,11 @@ it.effect.prop(
       yield* quiet;
       // Enter answers only a question that is on the screen now.
       yield* s.send(enter);
-      yield* until(Effect.sync(() => s.opened.length === 1));
+      // The prompt asks the project over its connection first, and a busy machine takes its time.
+      for (let i = 0; i < 40 && s.opened.length === 0; i++) {
+        yield* quiet;
+        yield* TestClock.adjust("1 second");
+      }
       expect(s.opened).toHaveLength(1);
       expect(yield* f.rows).toEqual([]);
       yield* Effect.flatMap(f.press(s.opened[0]!, f.people.member.key), ({ answer }) => answer);
