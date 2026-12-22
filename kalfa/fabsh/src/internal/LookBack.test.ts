@@ -52,7 +52,7 @@ const shapes = Arbitrary.array(
   }),
   { minLength: 1, maxLength: 6 },
 );
-const room = { columns: integer(2, 60), rows: integer(1, 14), controls: integer(0, 4) };
+const room = { columns: integer(1, 60), rows: integer(1, 14), controls: integer(0, 4) };
 
 // Every character belongs to one row only, so the screen itself says what was shown.
 function build() {
@@ -81,7 +81,7 @@ function build() {
   return { log, posts, add };
 }
 const header = (n: number, columns: number) =>
-  Array.from({ length: n }, () => "-".repeat(Math.min(columns, 20)));
+  Array.from({ length: n }, () => "-".repeat(Math.min(columns, 40)));
 
 it.prop(
   "U3 a choice lists only posts whose every part this view left on the screen",
@@ -119,7 +119,8 @@ it.prop(
     let size = { columns, rows };
     let through = log.length;
     const seen = new Set<string>();
-    const lead = () => header(Math.min(controls, size.rows - 1), size.columns);
+    // The controls can be wider or taller than the screen here.
+    const lead = () => header(controls, 60);
     const view = () =>
       look.view(
         { text: "", cursor: 0, revision: 0, focus: { _tag: "history", offset: 0 }, ...size },
@@ -177,6 +178,8 @@ it.prop(
       const choice = look.choice();
       if (!choice) continue;
       const end = posts.find((post) => post.id === choice.through)!;
+      const at = log.findIndex((row) => row.selection && row.selection === look.selected());
+      if (at >= 0) expect(end).toBe(posts.findLast((p) => p.index <= at && !removed.has(p.id)));
       expect(end.index).toBeLessThan(through);
       for (const id of choice.displayed) {
         const post = posts.find((post) => post.id === id)!;
@@ -258,3 +261,26 @@ it.prop(
   },
   depth,
 );
+
+it("U3 scenario: a screen one cell wide cannot show 界, and a wider one can", () => {
+  const look = lookBack([
+    { display: "Ada # a界", selection: { id: "one", text: "#a界", source: "#a界", post: true } },
+  ]);
+  look.open(1);
+  const paint = (columns: number) => {
+    const edit = {
+      text: "",
+      cursor: 0,
+      revision: 0,
+      focus: { _tag: "history", offset: 0 },
+    } as const;
+    look.painted(clear + look.view({ ...edit, columns, rows: 4 }, ["-"]));
+  };
+  for (let part = 0; part < 20; part++) {
+    paint(1);
+    look.move({ _tag: "insert", text: "]" }, 1);
+  }
+  expect(look.choice()).toEqual({ through: "one", displayed: [] });
+  paint(9);
+  expect(look.choice()).toEqual({ through: "one", displayed: ["one"] });
+});
