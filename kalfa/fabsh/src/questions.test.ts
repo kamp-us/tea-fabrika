@@ -248,7 +248,7 @@ it.effect.prop(
               return "Closed" as const;
             }),
         },
-        Effect.succeed([job]),
+        { recovered: Effect.succeed([job]) },
       );
       const latest = Effect.repeat(Effect.yieldNow, { times: 100 }).pipe(
         Effect.map(() => strip(t.output.at(-1)!)),

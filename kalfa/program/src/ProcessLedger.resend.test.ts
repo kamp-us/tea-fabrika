@@ -10,6 +10,7 @@ import { ProcessLedger } from "./ledger.ts";
 const allowing: Guard = {
   timer: () => Effect.succeed({}),
   parked: Effect.void,
+  begin: () => Effect.succeed(true),
   input: () => Effect.succeed(true),
   retry: () => Effect.succeed(true),
   handoff: () => Effect.succeed(true),

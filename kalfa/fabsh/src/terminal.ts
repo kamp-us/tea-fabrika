@@ -3,15 +3,7 @@ import { Clock, Deferred, Effect, Equal, Match, Queue, Schema, Stream, Terminal 
 import { CliOutput, TerminalCapabilities } from "effect/cli";
 
 import { complete, Preferences, type Visible } from "./internal/Completion.ts";
-import {
-  Action,
-  Change,
-  type Edit,
-  graphemes,
-  initial,
-  keyboard,
-  openEditor,
-} from "./internal/Editor.ts";
+import { Action, Change, graphemes, initial, keyboard, openEditor } from "./internal/Editor.ts";
 import { exportMenu, type Save } from "./internal/Export.ts";
 import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
