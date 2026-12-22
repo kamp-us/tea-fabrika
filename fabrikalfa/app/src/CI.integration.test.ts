@@ -2284,7 +2284,11 @@ it.effect.prop(
       Effect.gen(function* () {
         const f = yield* scene(commit, quick);
         const asker = yield* savedOnly(f, commit, (app, _, build) =>
-          app.local.start(build, commit, [jobs[0]]),
+          Effect.suspend(() => {
+            // The host refuses another request under an id it was asked for, so this one must have come without the ask.
+            f.db.run("DELETE FROM changes WHERE id=?", [build]);
+            return app.local.start(build, commit, [jobs[0]]);
+          }),
         );
         const app = yield* f.openProject();
         yield* passing.serve(f.db, jobs);

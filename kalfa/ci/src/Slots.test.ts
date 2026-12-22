@@ -4,9 +4,9 @@
 import { expect, it } from "@effect/vitest";
 import { Ledger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Effect, Equal, Hash, Match, Option, Result, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Equal, Hash, Match, Option, Result, Schema, Stream } from "effect";
 
-import { asBuildId, buildText } from "./BuildHost.test-support.ts";
+import { asBuildId, between, buildText } from "./BuildHost.test-support.ts";
 import type { NoSuchBuild, UnknownClass } from "./Errors.ts";
 import { Seated, type Fact, fromEntry, Requested, toEntry } from "./Fact.ts";
 import {
@@ -17,7 +17,9 @@ import {
   missed,
   observe,
   refusedFacts,
+  requestFact,
   type Row,
+  seatFact,
   valuesFor,
 } from "./Slots.test-support.ts";
 import { Slots } from "./Slots.ts";
@@ -307,6 +309,68 @@ it.effect.prop(
           }
         }
       }
+    }),
+  { arbitrary: { runs: 100 } },
+);
+
+// Plants: keep the order of the record; sort by the place but put a build on record again at the end; leave the place out of the kept entry.
+it.effect.prop(
+  "A11 places: requests a host gave places are kept in the order of their places and seated in it, whatever order they came on record in, and a request with no place comes after those before it",
+  {
+    drawn: historyTexture,
+    rolls: Arbitrary.array(between(0, 999), { minLength: 2, maxLength: 9 }),
+    seats: between(0, 8),
+  },
+  ({ drawn, rolls, seats }) =>
+    Effect.gen(function* () {
+      const history = histories(drawn)[0]!;
+      const values = (yield* valuesFor([history]))(history);
+      const [klass] = values.classes;
+      const id = (n: number) => `place.${n}`;
+      const requested = (n: number, place?: number) => {
+        const fact = requestFact(id(n), "a".repeat(40), klass, [{ name: "job", counts: true }]);
+        return place === undefined || !isRequested(fact)
+          ? fact
+          : Requested.make({ ...fact, place });
+      };
+      const order = rolls.map((roll, n) => ({ roll, n })).toSorted((a, b) => a.roll - b.roll);
+      let slots = Slots.empty({ ...values, slots: values.slots });
+      const take = (fact: Fact) => {
+        const { id: entry, entry: made } = toEntry(fact);
+        const back = fromEntry({
+          id: entry,
+          stream: "ci/a",
+          revision: Revision.make(1),
+          position: 1 as never,
+          arrivedAt: 0,
+          type: made.type,
+          body: made.body,
+          metadata: {},
+        });
+        slots = Result.getOrThrow(slots.apply(Result.getOrThrow(back))).slots;
+      };
+      const waiting = new Set<number>();
+      // One from before the host gave places.
+      const first = requestFact("old", "a".repeat(40), klass, [{ name: "job", counts: true }]);
+      take(first);
+      take(seatFact(buildText("old")));
+      for (const [index, { n }] of order.entries()) {
+        take(requested(n, 10 * (n + 1)));
+        waiting.add(n);
+        const next = slots.seat();
+        // Some builds start while later requests still come on record.
+        if (index < seats && Option.isSome(next)) {
+          const oldest = Math.min(...waiting);
+          expect(next.value.build).toBe(buildText(id(oldest)));
+          take(seatFact(next.value.build));
+          waiting.delete(oldest);
+        }
+      }
+      take(requested(rolls.length));
+      expect(slots.builds.map(({ asked }) => asked.build)).toEqual([
+        buildText("old"),
+        ...Array.from({ length: rolls.length + 1 }, (_, n) => buildText(id(n))),
+      ]);
     }),
   { arbitrary: { runs: 100 } },
 );
