@@ -55,10 +55,13 @@ for (const [input, notes] of [
         const mail = Effect.map(read(f.ledger, "inbox/" + to.name), (rows) =>
           rows.map((row) => decodeMail(row.body)),
         );
-        // This prompt's person started the job, and that wake is all they have in its inbox.
+        // This prompt's person started the job. Its host wakes it in their name, and they press nothing for that.
         const [wake] = yield* mail;
         const mine = Effect.map(mail, (rows) =>
-          rows.filter(({ senders }) => Equal.equals(senders, wake!.senders)),
+          rows.filter(
+            ({ senders, message }) =>
+              message._tag !== "@wake" && Equal.equals(senders, wake!.senders),
+          ),
         );
         let open = 1;
         const two = draw.word % 2 === 1;
@@ -78,7 +81,7 @@ for (const [input, notes] of [
           else yield* press(clear, type(move === "bare" ? "@t7  " + input : bare + notes));
         }
         expect(yield* f.rows).toEqual([]);
-        expect(yield* mine).toEqual([wake]);
+        expect(yield* mine).toEqual([]);
         expect(yield* f.inbox(to)).toEqual([]);
         expect((yield* f.latest(to)).questions).toHaveLength(open);
         // Somebody else answers everything from outside this prompt. The line in it was for that, and goes nowhere.
@@ -93,11 +96,11 @@ for (const [input, notes] of [
           if (input === "end") break;
         }
         // The prompt reads its question again by itself here. That sends nothing either.
-        expect(yield* mine).toEqual([wake]);
+        expect(yield* mine).toEqual([]);
         yield* press(enter);
         yield* press(clear, type(`@t7  ${input}${notes}`), enter);
         yield* press(enter);
-        expect(yield* mine).toEqual([wake]);
+        expect(yield* mine).toEqual([]);
         expect(yield* f.rows).toHaveLength(input === "end" ? 1 : answered);
       }).pipe(Effect.scoped),
     depth,
