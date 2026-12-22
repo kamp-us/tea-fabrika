@@ -41,6 +41,7 @@ type Shape = {
   length: number;
   wide: boolean;
   color: boolean;
+  detail: number;
 };
 const boolean = Arbitrary.schema(Schema.Boolean);
 const shapes = Arbitrary.array(
@@ -49,6 +50,7 @@ const shapes = Arbitrary.array(
     length: integer(1, 45),
     wide: boolean,
     color: boolean,
+    detail: integer(0, 6),
   }),
   { minLength: 1, maxLength: 6 },
 );
@@ -59,7 +61,7 @@ function build() {
   const log: Printed[] = [];
   const posts: Post[] = [];
   let next = 0;
-  const add = ({ kind, length, wide, color }: Shape) => {
+  const add = ({ kind, length, wide, color, detail }: Shape) => {
     const index = log.length;
     const chars = Array.from({ length }, () =>
       String.fromCodePoint((wide ? 0x4e00 : 0x100) + next++),
@@ -72,6 +74,8 @@ function build() {
     const selection: Selection = {
       id,
       text: kind === "post" ? "#" + text : text,
+      // Selecting text lists these too, and they must not push a row out of sight.
+      detail: Array.from({ length: detail }, () => "detail"),
       ...(kind === "post" ? { source: "#" + text, post: true } : {}),
       ...(kind === "report" ? { post: true } : {}),
     };
@@ -89,6 +93,8 @@ it.prop(
     shapes,
     late: shapes,
     ...room,
+    // The first frame can fail, or come only once a post is being selected.
+    first: from("paint", "select", "fail"),
     steps: Arbitrary.array(
       Arbitrary.all({
         act: from(
@@ -100,19 +106,20 @@ it.prop(
           "select",
           "resize",
           "hidden",
-          "failed",
           "arrive",
           "remove",
           "requests",
+          "filter",
           "reopen",
         ),
+        frame: from("lands", "lands", "fails"),
         columns: room.columns,
         rows: room.rows,
       }),
       { maxLength: 14 },
     ),
   },
-  ({ shapes, late, columns, rows, controls, steps }) => {
+  ({ shapes, late, columns, rows, controls, first, steps }) => {
     const { log, posts, add } = build();
     for (const shape of shapes) add(shape);
     const look = lookBack(log);
@@ -128,15 +135,19 @@ it.prop(
       );
     const paint = () => {
       const frame = view();
-      for (const char of visible(frame, size.columns, size.rows)) seen.add(char);
+      const cells = visible(frame, size.columns, size.rows);
+      for (const char of cells) seen.add(char);
       look.painted(clear + frame);
+      return cells;
     };
     look.open(through);
-    paint();
+    expect(look.choice()).toBeUndefined();
+    if (first === "select") look.move({ _tag: "right", shift: true }, size.rows);
+    if (first !== "fail") paint();
     const arrivals = [...late];
     const removed = new Set<string>();
     for (const step of steps) {
-      let selectable = true;
+      let covered = false;
       if (step.act === "arrive") {
         const shape = arrivals.shift();
         if (shape) add(shape);
@@ -153,10 +164,14 @@ it.prop(
       else if (step.act === "reopen") {
         through = log.length;
         look.open(through);
+        expect(look.choice()).toBeUndefined();
         seen.clear();
       } else if (step.act === "requests") {
         look.show([{ id: "request", text: "request" }]);
-        selectable = false;
+        covered = true;
+      } else if (step.act === "filter") {
+        look.move({ _tag: "insert", text: "/" }, size.rows);
+        covered = true;
       } else if (step.act === "select") look.move({ _tag: "right", shift: true }, size.rows);
       else if (step.act === "page")
         look.move({ _tag: "history" }, Math.max(1, size.rows - controls));
@@ -164,13 +179,19 @@ it.prop(
       else if (step.act === "]" || step.act === "[")
         look.move({ _tag: "insert", text: step.act }, size.rows);
       // A frame that never reached the screen, or another view over this one, proves nothing.
-      if (step.act === "failed") view();
-      else if (step.act === "hidden") {
+      if (step.act === "hidden") {
         look.painted(clear + "private question");
         expect(look.choice()).toBeUndefined();
-      } else paint();
-      if (!selectable) {
+      } else if (covered) {
         expect(look.choice()).toBeUndefined();
+        const cells = paint();
+        expect(cells).not.toContain("-");
+        if (step.act === "requests")
+          expect(posts.flatMap((post) => post.chars.filter((char) => cells.has(char)))).toEqual([]);
+        expect(look.choice()).toBeUndefined();
+      } else if (step.frame === "lands") paint();
+      else view();
+      if (covered) {
         look.open(through);
         seen.clear();
         paint();
@@ -193,13 +214,13 @@ it.prop(
 );
 
 it.prop(
-  "U3 the arrows and ] reach every part of every post at any usable size",
-  { shapes, ...room },
-  ({ shapes, columns, rows, controls }) => {
+  "U3 the arrows, PageUp, ] and [ reach every part of every post at any usable size",
+  { shapes, ...room, pageUp: boolean },
+  ({ shapes, columns, rows, controls, pageUp }) => {
     const { log, posts, add } = build();
     for (const shape of shapes) add(shape);
     const look = lookBack(log);
-    const size = { columns: Math.max(3, columns), rows: Math.max(3, rows) };
+    const size = { columns: Math.max(2, columns), rows: Math.max(3, rows) };
     const lead = header(Math.min(controls, size.rows - 1), size.columns);
     const paint = () => {
       const bytes = look.view(
@@ -209,51 +230,78 @@ it.prop(
       look.painted(clear + bytes);
       return bytes;
     };
-    look.open(log.length);
-    paint();
-    if (!posts.length) {
-      expect(look.choice()).toBeUndefined();
-      return;
-    }
-    for (let i = 0; i < log.length; i++) look.move({ _tag: "up" }, 1);
-    for (let i = 0; i < log.length; i++) {
-      const own = posts.find((post) => post.index === i);
-      const shown = new Set<string>();
-      let last = "";
-      for (let bytes = paint(); bytes !== last; bytes = paint()) {
-        for (const char of visible(bytes, size.columns, size.rows)) shown.add(char);
-        look.move({ _tag: "insert", text: "]" }, 1);
-        last = bytes;
+    const press = (text: string) => look.move({ _tag: "insert", text }, 1);
+    // Every part of the selected row, and the same parts on the way back.
+    const parts = () => {
+      const views = [paint()];
+      for (let more = true; more;) {
+        press("]");
+        const next = paint();
+        more = next !== views.at(-1);
+        if (more) views.push(next);
       }
-      if (own) expect(own.chars.filter((char) => !shown.has(char))).toEqual([]);
-      look.move({ _tag: "down" }, 1);
+      for (const view of views.toReversed()) {
+        expect(paint()).toBe(view);
+        press("[");
+      }
+      expect(paint()).toBe(views[0]);
+      return views.map((view) => visible(view, size.columns, size.rows));
+    };
+    const shown = new Set<string>();
+    look.open(log.length);
+    // The oldest row is a page or a row away in the end, whichever key is held.
+    for (let i = log.length - 1, turns = 0; i >= 0 && turns < log.length; turns++) {
+      expect(look.selected()).toBe(log[i]!.selection);
+      const views = parts();
+      for (const cells of views) for (const char of cells) shown.add(char);
+      // The last part ends with the last words of the row, and is never empty.
+      expect(views.at(-1)).toContain(graphemes(log[i]!.display).at(-1));
+      if (i === 0) break;
+      look.move({ _tag: pageUp ? "history" : "up" }, Math.max(1, size.rows - (lead.length || 2)));
+      const at = log.findIndex((row) => row.selection === look.selected());
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(at).toBeLessThan(i);
+      i = at;
     }
+    expect(look.selected()).toBe(log[0]!.selection);
+    expect(posts.flatMap((post) => post.chars.filter((char) => !shown.has(char)))).toEqual([]);
+    for (let i = 0; i < log.length; i++) look.move({ _tag: "down" }, 1);
     paint();
-    expect(look.choice()).toEqual({
-      through: posts.at(-1)!.id,
-      displayed: posts.map((post) => post.id),
-    });
+    expect(look.choice()).toEqual(
+      posts.length
+        ? { through: posts.at(-1)!.id, displayed: posts.map((post) => post.id) }
+        : undefined,
+    );
   },
   depth,
 );
 
 it.prop(
   "U3 a post that wraps past the view starts at its first words and needs its other parts",
-  { length: integer(80, 200), columns: integer(20, 40), rows: integer(3, 6), wide: boolean },
-  ({ length, columns, rows, wide }) => {
+  {
+    length: integer(80, 200),
+    columns: integer(20, 40),
+    rows: integer(3, 6),
+    wide: boolean,
+    one: boolean,
+  },
+  ({ length, columns, rows, wide, one }) => {
     const { log, posts, add } = build();
-    add({ kind: "post", length, wide, color: false });
+    add({ kind: "post", length, wide, color: false, detail: 0 });
     const look = lookBack(log);
     look.open(1);
     const [post] = posts;
-    const lead = header(rows - 2, columns);
+    // One long control takes as many lines as several short ones.
+    const lead = one
+      ? ["!" + "-".repeat(columns * (rows - 2) - 1)]
+      : ["!" + "-".repeat(columns - 1), ...header(rows - 3, columns)];
     const bytes = look.view(
       { text: "", cursor: 0, revision: 0, focus: { _tag: "history", offset: 0 }, columns, rows },
       lead,
     );
     const shown = visible(bytes, columns, rows);
     // The controls stay put, whatever the post needs.
-    expect(shown.has("-") || !lead.length).toBe(true);
+    expect(shown).toContain("!");
     expect(shown).toContain(post!.chars[0]);
     expect(shown).not.toContain(post!.chars.at(-1));
     look.painted(clear + bytes);
@@ -283,4 +331,33 @@ it("U3 scenario: a screen one cell wide cannot show 界, and a wider one can", (
   expect(look.choice()).toEqual({ through: "one", displayed: [] });
   paint(9);
   expect(look.choice()).toEqual({ through: "one", displayed: ["one"] });
+});
+
+it("U3 scenario: details that take the whole view hide the older posts, which do not count", () => {
+  const { log, add } = build();
+  for (const detail of [0, 0, 5])
+    add({ kind: "post", length: 3, wide: false, color: false, detail });
+  const look = lookBack(log);
+  look.open(3);
+  const paint = () =>
+    look.painted(
+      clear +
+        look.view(
+          {
+            text: "",
+            cursor: 0,
+            revision: 0,
+            focus: { _tag: "history", offset: 0 },
+            columns: 40,
+            rows: 4,
+          },
+          ["-"],
+        ),
+    );
+  look.move({ _tag: "right", shift: true }, 3);
+  paint();
+  expect(look.choice()).toBeUndefined();
+  look.move({ _tag: "left" }, 3);
+  paint();
+  expect(look.choice()).toEqual({ through: "row:2", displayed: ["row:0", "row:1", "row:2"] });
 });
