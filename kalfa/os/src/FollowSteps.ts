@@ -53,17 +53,13 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
   } satisfies Details;
 });
 
-// Join the decision, exact inbox entry and original sender before considering a
-// delivery taken. A colliding local id can land under a different entry id.
-const receipts = Effect.fnUntraced(function* (
-  details: Details,
+/** Join each decision, exact inbox entry and original sender. This needs no program. */
+export const deliveries = Effect.fnUntraced(function* (
+  { start, inbox }: Pick<Source, "start" | "inbox">,
   boundary: Pick<Boundary, "project" | "place">,
 ) {
-  const { source, view, taken } = details;
-  const { start, program, inbox } = source;
   const to = { name: start.process, id: start.id, computer: start.place, room: start.room };
-  const declaration = Program.binding(program).declaration;
-  for (const [key, { row, mail, decision }] of inbox) {
+  for (const { row, mail, decision } of inbox.values()) {
     const record = evidence(
       {
         get: (stream, id) =>
@@ -82,6 +78,20 @@ const receipts = Effect.fnUntraced(function* (
       !Equal.equals(record.message, mail.message)
     )
       return yield* unavailable();
+  }
+});
+
+// Consider a delivery taken only after its records agree. A colliding local id
+// can land under a different entry id.
+const receipts = Effect.fnUntraced(function* (
+  details: Details,
+  boundary: Pick<Boundary, "project" | "place">,
+) {
+  const { source, view, taken } = details;
+  const { start, program, inbox } = source;
+  const declaration = Program.binding(program).declaration;
+  yield* deliveries(source, boundary);
+  for (const [key, { row, mail }] of inbox) {
     const input = view.inputs.find((i) => EntryId.make(i.input.id) === row.id);
     if (!input) continue;
     if (

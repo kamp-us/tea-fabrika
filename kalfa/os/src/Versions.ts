@@ -36,7 +36,7 @@ const Code = Schema.TaggedUnion({
   "code.refused": { ...Required.fields, reason: Schema.NonEmptyString },
 });
 const launchOf = Schema.decodeUnknownOption(Launch, strict);
-const choiceOf = Schema.decodeUnknownSync(Choice);
+export const choiceOf = Schema.decodeUnknownSync(Choice);
 const key = (name: string, version?: string) => JSON.stringify([name, version]);
 /** The choices a script saved at its start. They need no installed version. */
 export const readChoice = (start: Start) => {

@@ -6,8 +6,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import type { Source } from "./FollowLedger.ts";
-import { observations } from "./FollowSteps.ts";
+import type { Gap, Source } from "./FollowLedger.ts";
+import { deliveries, observations } from "./FollowSteps.ts";
 import { resources, scopeOf } from "./MentionAccess.ts";
 import { mentionRows } from "./MentionRows.ts";
 import { projectMentions } from "./Mentions.ts";
@@ -57,6 +57,7 @@ const Row = Schema.TaggedUnion({
   answer: { ...question, ...job },
   line: { ...words, ...job },
   notice: { ...words, ...job },
+  gap: { ...words, ...job },
 });
 type Row = typeof Row.Type;
 type Occurrence = { position: number; index: number; row: Row };
@@ -225,6 +226,23 @@ export const jobRows = Effect.fnUntraced(function* (
     rows.push({ position, index, row: { ...base, ...publication } });
   }
   return rows;
+});
+
+/** One row stands for all the steps of a job whose version is not installed. */
+export const gapRow = Effect.fnUntraced(function* (gap: Gap, starter: Sender, read: Read) {
+  yield* deliveries(gap, { project: read.project, place: read.computer });
+  const { start: position, id: job } = gap.point;
+  const { arrivedAt: at } = gap.facts.find((row) => row.position === position)!;
+  const row: Row = {
+    _tag: "gap",
+    at,
+    text: "This job's steps cannot be read, because its program version is no longer installed. It may have had none.",
+    author: gap.label,
+    occurrence: opaque(["job", job, "gap"]),
+    job,
+    starter: author(starter),
+  };
+  return { position, index: 0, row };
 });
 
 const safe = (text: string) =>

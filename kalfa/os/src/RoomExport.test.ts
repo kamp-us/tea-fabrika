@@ -794,6 +794,21 @@ it.effect.prop(
           const file = yield* one(reader, f.path, rooms, ledger, i);
           if (Result.isSuccess(file)) released.push(from + " to " + to);
         }
+        let checks = 0;
+        const altered = wrap(runner, (tx) => {
+          const second = ++checks > 1;
+          return {
+            ...tx,
+            read: (stream, after, options) => {
+              const page = tx.read(stream, after, options);
+              if (!second || stream !== f.started.stream) return page;
+              const entries = page.entries.map((row) => ({ ...row, arrivedAt: row.arrivedAt + 1 }));
+              return { ...page, entries };
+            },
+          };
+        });
+        const file = yield* one(reader, f.path, updated, altered, i);
+        if (Result.isSuccess(file)) released.push("altered record");
       }
       expect(released.join("; ")).toBe("");
     }).pipe(Effect.scoped),
@@ -855,7 +870,9 @@ it.effect.prop(
             ? { ...row, position: Position.make(1) }
             : row,
         "saved launch": (row) =>
-          row.stream === start && row.type === "starting" ? body(row, { args: launchLike }) : row,
+          row.stream === start && row.type === "starting"
+            ? body(row, { role: "flow", args: launchLike })
+            : row,
       };
       const launchLike = {
         name: job.name,

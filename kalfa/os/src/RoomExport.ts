@@ -6,8 +6,8 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, FileSystem, Layer, Option, Path, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { formatHistory, jobRows, postRows, privateReplies } from "./ExportRows.ts";
-import { capture, Revoked, type Source } from "./FollowLedger.ts";
+import { formatHistory, gapRow, jobRows, postRows, privateReplies } from "./ExportRows.ts";
+import { capture, type Gap, Revoked, type Source } from "./FollowLedger.ts";
 import { roomName } from "./Pause.ts";
 import type { Content } from "./PostContent.ts";
 import { projectRoom, records, unavailable } from "./PostLedger.ts";
@@ -15,6 +15,7 @@ import { Input } from "./programs/Flow.ts";
 import type { Read } from "./Read.ts";
 import { stepDecision, type Rooms } from "./RoomFlow.ts";
 import type { ExportChoice, ExportFile, Owner, PostAttempt } from "./RoutingLedger.ts";
+import { Choice } from "./ScriptRunner.ts";
 import { Decision, evidence, failure, type SendFailed, verify } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -33,10 +34,16 @@ type Host = {
 };
 type Job = {
   sources: Source[];
+  gaps: Gap[];
   points: ReturnType<typeof capture>["points"];
   step: ReturnType<typeof stepDecision>;
   record: ReturnType<typeof evidence>;
 };
+const Selected = Schema.Struct({
+  registration: Schema.String,
+  room: Schema.String,
+  choice: Schema.optionalKey(Choice),
+});
 type Head = ReturnType<Transaction["head"]>;
 type Cut = { steps: Head; mentions: Head; decisions: Head; posts: Head; jobs: Job[] };
 
@@ -97,6 +104,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
       throw unavailable();
     const launch = Schema.decodeUnknownSync(Input.cases.start, strict)(record.message);
     const selected = launch.start.program;
+    const selections = launch.selections.map((item) => Schema.decodeUnknownSync(Selected)(item));
     let data: ReturnType<typeof capture>;
     try {
       data = capture(
@@ -109,6 +117,10 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
         rooms?.executable,
         undefined,
         prior ? { sources: prior.points } : undefined,
+        {
+          rooms: [selected.source.room, ...selections.map((item) => item.room)],
+          choice: selections.find((s) => s.registration === selected.source.registration)?.choice,
+        },
       );
     } catch (cause) {
       if (!previous && cause instanceof Revoked) continue;
@@ -116,7 +128,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
     }
     // The room's own version, too, is looked up after access is checked.
     if (!rooms?.executable(flow)) throw unavailable();
-    const first = data.sources[0]!;
+    const first = data.sources[0] ?? data.gaps[0]!;
     const { start, point } = first;
     if (
       start.parent?.id !== to.id ||
@@ -175,15 +187,17 @@ function snapshot(
     : undefined;
   if (replies) trace.push(...replies.rows);
   const selected = jobs(tx, gate, host, read, steps, previous);
-  const evidence = selected.map(({ step, record, sources }) => ({
+  const facts = ({ point, facts, journal, inbox }: Gap) => ({
+    point,
+    facts,
+    journal,
+    inbox: [...inbox],
+  });
+  const evidence = selected.map(({ step, record, sources, gaps }) => ({
     step,
     record,
-    sources: sources.map(({ point, facts, journal, inbox }) => ({
-      point,
-      facts,
-      journal,
-      inbox: [...inbox],
-    })),
+    sources: sources.map(facts),
+    gaps: gaps.map(facts),
   }));
   const bindings = [...items.values()].filter(
     (item) =>
@@ -209,8 +223,9 @@ export const exportRoom = Effect.fnUntraced(
       );
     const first = yield* inspect();
     const rows = [...first.trace];
-    for (const { step, record, sources } of first.cut.jobs) {
+    for (const { step, record, sources, gaps } of first.cut.jobs) {
       yield* verify(record);
+      for (const gap of gaps) rows.push(yield* gapRow(gap, step.senders[0], read));
       for (const source of sources)
         rows.push(...(yield* jobRows(source, step.senders[0], read, first.visible)));
     }

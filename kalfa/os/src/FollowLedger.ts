@@ -12,7 +12,7 @@ import { scriptStart } from "./Script.ts";
 import { childName, type Child } from "./ScriptRunner.ts";
 import { failure, keyOf } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
-import { readChoice } from "./Versions.ts";
+import { choiceOf, readChoice } from "./Versions.ts";
 
 const Point = Schema.Struct({
   id: Process.Id,
@@ -59,6 +59,8 @@ export type Source = {
   journal: readonly Entry[];
   inbox: ReadonlyMap<string, Delivery>;
 };
+/** A permitted job whose recorded version is not installed. Damage never makes one. */
+export type Gap = Omit<Source, "program" | "previous">;
 export class Lost extends Error {}
 export class Revoked extends Error {}
 
@@ -141,6 +143,8 @@ export function capture(
   executable: Rooms["executable"] | undefined,
   previous?: Boundary,
   replay?: Pick<Boundary, "sources">,
+  /** The launch behind `target`. With it, a missing version is a gap, not a refusal. */
+  launched?: { readonly rooms: readonly string[]; readonly choice: Child["choice"] },
 ) {
   const { project, place, readers } = scope;
   const state = Result.getOrThrow(access(tx, project, senders));
@@ -164,6 +168,8 @@ export function capture(
   const root = previous ?? replay;
   const seen = new Set<string>();
   const sources: Source[] = [];
+  const gaps: Gap[] = [];
+  const points: Point[] = [];
   const visit = (name: typeof Process.Name.Type, binding?: Binding) => {
     // A private selection hides even the existence of its registration.
     const selected = binding && permitted(binding.room);
@@ -219,22 +225,38 @@ export function capture(
         if (!binding) throw new Revoked();
         continue;
       }
+      const program = executable?.(start);
+      const missing = !program && !!launched;
+      const rooms = missing
+        ? [...(binding ? [] : launched.rooms), ...(launch?.selections ?? []).map((s) => s.room)]
+        : [];
+      const recorded = rooms.map(permitted);
+      if (recorded.some((read) => !read)) {
+        if (!binding) throw new Revoked();
+        continue;
+      }
       const reads = [
         ...new Set([
           ...(binding?.reads ?? [job]),
           ...(selected ? [selected] : []),
           ...(source ? [source] : []),
           ...(direct ? [direct] : []),
+          ...recorded.flatMap((read) => read ?? []),
         ]),
       ];
       const prior = old?.find((s) => s.id === id);
       const bound = saved?.find((s) => s.id === id);
       if (!binding && root && !Equal.equals(root.sources[0].reads, reads)) throw new Revoked();
       if (replay && (!bound || !Equal.equals(bound.reads, reads))) continue;
-      const program = executable?.(start);
-      if (!program) throw failure("unavailable");
-      const script = scriptStart(program);
-      if (!!script !== !!launch || (binding && !Equal.equals(script?.choice, binding.choice)))
+      if (!program && !missing) throw failure("unavailable");
+      const script = program && scriptStart(program);
+      // The saved launch must still agree with its choice when no code can say so.
+      const choice = script ? script.choice : launch && choiceOf(launch);
+      if (
+        (program && !!script !== !!launch) ||
+        (binding && !Equal.equals(choice, binding.choice)) ||
+        (!binding && missing && !Equal.equals(choice, launched.choice))
+      )
         throw failure("unavailable");
       const ready = facts.some((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);
       if (!ready && facts.some((r) => r.type === "released" && r.revision > revision)) continue;
@@ -254,6 +276,7 @@ export function capture(
         reads,
       };
       if (bound && !Equal.equals(point, bound)) throw failure("unavailable");
+      points.push(point);
       const fresh = previous && !prior && reads.every((r) => r.since <= position);
       const from =
         prior && Equal.equals(prior.reads, reads)
@@ -269,16 +292,12 @@ export function capture(
         binding?.label ??
         alias ??
         (name.startsWith("unnamed/") ? start.program.split("/").at(-1)! : name);
-      sources.push({
-        point,
-        start,
-        label,
-        program,
-        facts,
-        journal,
-        inbox: deliveries(tx, inbox, id),
-        ...(from ? { previous: from } : {}),
-      });
+      const found = { point, start, label, facts, journal, inbox: deliveries(tx, inbox, id) };
+      if (!program) {
+        gaps.push(found);
+        continue;
+      }
+      sources.push({ ...found, program, ...(from ? { previous: from } : {}) });
       if (!script) continue;
       for (const [slot, child] of script.children.entries()) {
         const chosen = script.selections.find((s) => s.registration === child.registration);
@@ -297,7 +316,7 @@ export function capture(
     }
   };
   visit(name);
-  if (!sources.length) throw failure("unavailable");
-  const points: [Point, ...Point[]] = [sources[0]!.point, ...sources.slice(1).map((s) => s.point)];
-  return { sources, points };
+  const [first, ...rest] = points;
+  if (!first) throw failure("unavailable");
+  return { sources, gaps, points: [first, ...rest] satisfies [Point, ...Point[]] };
 }
