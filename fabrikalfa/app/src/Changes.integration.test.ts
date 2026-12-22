@@ -798,6 +798,76 @@ for (const other of ["job", "message", "id", "process"] as const)
     depth,
   );
 
+for (const when of [
+  "the first look",
+  "the answer, which is then sent",
+  "the answer, which is cut off",
+] as const)
+  it.effect.prop(
+    `A5 a sender who loses room use before ${when} gets no event, and the host is sent nothing more, a reopened app included`,
+    { first: chain, job: Arbitrary.schema(word) },
+    ({ first, job }) =>
+      Effect.gen(function* () {
+        const f = yield* scene;
+        const branch = "fabrikalfa/" + job;
+        const early = when === "the first look";
+        const proposed = commitsOf("first", first);
+        const sent = early ? 0 : proposed.length + 1;
+        const stays = Effect.fnUntraced(function* (
+          app: Effect.Success<ReturnType<typeof f.open>>,
+          target: Parameters<typeof app.events>[0],
+        ) {
+          // It looks again and again, so what is asserted below is not only late.
+          const before = app.looks();
+          const events = yield* Effect.repeat(
+            Effect.andThen(Effect.sleep("5 millis"), app.events(target, 0)),
+            { until: (found) => found.length > 0 || app.looks() > before + 12 },
+          );
+          expect(events).toEqual([]);
+          expect(f.writes()).toBe(sent);
+          expect(yield* f.historyOf(branch, f.root)).toHaveLength(early ? 0 : proposed.length);
+          expect(yield* f.changesOf(branch)).toHaveLength(early ? 0 : 1);
+        });
+        const target = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const reached = yield* Deferred.make<void>();
+            const lost = yield* Deferred.make<void>();
+            const loses = Effect.andThen(
+              Deferred.succeed(reached, undefined),
+              Deferred.await(lost),
+            );
+            const app = yield* f.open(
+              "caller",
+              early
+                ? { handed: ({ input }, call) => Effect.andThen(loses, call(input)) }
+                : {
+                    answering: Effect.andThen(
+                      loses,
+                      when === "the answer, which is cut off" ? Effect.die("cut") : Effect.void,
+                    ),
+                  },
+            );
+            yield* app.team.add;
+            const { to, target } = yield* app.start("one", branch, { room: "/public/team" });
+            const data = { job, turn: "turn", base: f.root, commits: proposed };
+            const answer = yield* app.submit(to, "d1", { _tag: "propose", data });
+            expect(answer._tag).toBe("accepted");
+            yield* Deferred.await(reached);
+            yield* app.team.close;
+            yield* Deferred.succeed(lost, undefined);
+            yield* stays(app, target);
+            return target;
+          }),
+        );
+        yield* stays(yield* f.open("caller"), target);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)),
+        TestClock.withLive,
+      ),
+    depth,
+  );
+
 for (const why of ["closed", "never started", "name", "version"] as const)
   it.effect.prop(
     `A5 the work for a process that ended, or runs another program or version, stops (${why})`,
@@ -1017,7 +1087,7 @@ it.live(
         "refs/changes/1/1 " + commit,
       );
       expect(Schema.decodeUnknownSync(Seen)(readFileSync(root + "/seen", "utf8"))).toEqual({
-        changes: [{ number: 1, title: "Tea", sets: [{ number: 1, commit }] }],
+        changes: [{ number: 1, title: "Tea", description: "", sets: [{ number: 1, commit }] }],
         events: [
           {
             _tag: "event",

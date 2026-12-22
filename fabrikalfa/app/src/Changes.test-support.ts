@@ -213,8 +213,11 @@ export const prepare = Effect.fnUntraced(function* (
     who: keyof typeof people,
     {
       handed,
+      answering,
       as,
     }: {
+      /** Runs just before the installer sends an answer, when its publish is over. */
+      readonly answering?: Effect.Effect<void>;
       readonly handed?: (
         use: Handed,
         call: (input: Handed["input"]) => Effect.Effect<void>,
@@ -263,7 +266,13 @@ export const prepare = Effect.fnUntraced(function* (
             ledger: watched(host.ledger),
             bind: (...args) => {
               looks++;
-              return host.bind(...args);
+              return host.bind(...args).pipe(
+                Effect.map((bound) => ({
+                  ...bound,
+                  answer: (...reply: Parameters<typeof bound.answer>) =>
+                    Effect.andThen(answering ?? Effect.void, bound.answer(...reply)),
+                })),
+              );
             },
           });
           const real = Context.get(provided, changerequest.Publish);
@@ -315,11 +324,11 @@ export const prepare = Effect.fnUntraced(function* (
       function* (
         alias: string,
         branch: string,
-        { target = "main", path = String(repository) } = {},
+        { target = "main", path = String(repository), room = "/public" } = {},
       ) {
         const prompt = yield* runner
           .fabsh({ packs: new Map([["fabrika", installed]]) })
-          .prompt("/public");
+          .prompt(room);
         const imported = yield* prompt.line("from /packs/fabrika use changerequest");
         if (imported._tag !== "local") return yield* Effect.die(imported);
         const line = yield* prompt.line(
@@ -354,6 +363,29 @@ export const prepare = Effect.fnUntraced(function* (
         to,
         local: Program.DeliveryId.make(crypto.randomUUID()),
       });
+    /** Changes the project's rooms, as this runner's sender. */
+    const change = Effect.fnUntraced(function* (body: Schema.Json) {
+      const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+        Effect.provide(Identity.stamp),
+        Effect.provideService(Identity.Senders, Effect.succeed(senders)),
+      );
+      yield* ledger.append(
+        Tree.stream,
+        EntryId.make(crypto.randomUUID()),
+        stamp({ type: "changed", body, metadata: { tree: { project, sentAt: 1 } } }),
+      );
+    });
+    /** A room whose use a law can take away. Every member may always use `/public` itself. */
+    const team = {
+      add: change({
+        _tag: "added",
+        parent: "public",
+        entry: { name: "team", kind: "room", id: "team" },
+        access: "inherited",
+      }),
+      /** From now on nobody may use the room, though all stay members. */
+      close: change({ _tag: "restricted", room: "team" }),
+    };
     /** Closes a process for good, by the fact the runner itself writes when it stops one. */
     const close = Effect.fnUntraced(function* (
       { name, id }: typeof Target.Type,
@@ -380,6 +412,7 @@ export const prepare = Effect.fnUntraced(function* (
       control,
       ledger,
       close,
+      team,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
       /** The installer reads its processes as they were before their life was saved as started. */

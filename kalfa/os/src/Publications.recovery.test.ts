@@ -5,6 +5,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Deferred, Effect, Exit, Fiber, Option } from "effect";
 
 import {
+  attempts,
   depth,
   draws,
   type Failing,
@@ -631,6 +632,62 @@ it.effect.prop(
           expect(w.sends()).toBe(0);
           expect(yield* openings(w, b)).toHaveLength(1);
           if (Exit.isSuccess(first)) expect(answer).toEqual(first.value);
+        }
+    }),
+  depth,
+);
+
+/** Every row a publish may write: its own, and those of its commits. */
+const written = (w: World) => Effect.all([w.rowsOf(attempts), w.rowsOf(outcomes)]);
+
+it.effect.prop(
+  "P16 a request that arrives when its job is paused or its sender lost room use writes nothing until it may, and an answered one does nothing again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const nothing = Effect.fnUntraced(function* (at: Site) {
+        expect(w.sends()).toBe(0);
+        expect(yield* w.headOf(at.branch)).toBe(undefined);
+        expect(yield* w.changesOf(at.branch)).toEqual([]);
+      });
+      for (const met of ["its own pause", "its parent's pause", "lost room use"] as const)
+        for (const before of ["never received", "answered"] as const) {
+          const parent = yield* w.site();
+          const at = yield* w.site(parent);
+          const holder = met === "its own pause" ? at : parent;
+          const b = w.bindingOf(at, w.request());
+          const asked = w.propose(chain.commits);
+          w.meet({});
+          const saved = before === "answered" ? yield* w.publish(b, asked) : undefined;
+          // All of it comes before this arrival, not during it.
+          yield* met === "lost room use"
+            ? w.grant(w.room, "user", w.them, "Delete")
+            : w.hold("pause", holder);
+          const parked = yield* Deferred.make<void>();
+          w.meet({ parked: Deferred.succeed(parked, undefined) });
+          if (saved) {
+            const rows = yield* written(w);
+            const again = yield* Effect.exit(w.publish(b, asked));
+            expect(w.calls().filter((name) => name !== "ledger")).toEqual([]);
+            expect(yield* written(w)).toEqual(rows);
+            yield* whole(w, at, chain, saved);
+            // Who may still be given the answer is for the caller to settle, so only a paused job's is looked at.
+            if (met !== "lost room use") expect(again).toEqual(Exit.succeed(saved));
+          } else if (met === "lost room use") {
+            expect(yield* w.publish(b, asked)).toEqual(refused("denied"));
+            yield* nothing(at);
+          } else {
+            const task = yield* Effect.forkChild(w.publish(b, asked));
+            yield* Deferred.await(parked).pipe(Effect.raceFirst(Fiber.join(task)));
+            expect(yield* Deferred.isDone(parked)).toBe(true);
+            yield* Effect.repeat(Effect.yieldNow, { times: 10 });
+            yield* nothing(at);
+            yield* w.hold("resume", holder);
+            yield* whole(w, at, chain, yield* Fiber.join(task));
+          }
+          if (met === "lost room use") yield* w.grant(w.room, "user");
         }
     }),
   depth,
