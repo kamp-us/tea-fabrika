@@ -30,7 +30,7 @@ export interface Wait {
  * The first look at a process comes at once, since its host may have slept through the news. The next ones come at the recheck.
  */
 export function watcher(ledger: Ledger["Service"]) {
-  // A process between two waits keeps its place here, so its next wait is not its first.
+  // A process between two waits keeps its place here until its life ends, so its next wait is not its first.
   const watches = new Map<To["id"], Fiber.Fiber<void> | undefined>();
   const watch = Effect.fnUntraced(function* (
     to: To,
@@ -82,17 +82,8 @@ export function watcher(ledger: Ledger["Service"]) {
       const last = watches.get(to.id);
       watches.set(to.id, undefined);
       if (last) yield* Fiber.interrupt(last);
-      if (!wait) return;
-      const fiber: Fiber.Fiber<void> = yield* watch(to, wait, first).pipe(
-        // Over, or its host closed. A watch replaced by a newer one is no longer the one kept here.
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (watches.get(to.id) === fiber) watches.delete(to.id);
-          }),
-        ),
-        Effect.forkScoped,
-      );
-      watches.set(to.id, fiber);
+      if (first) yield* Effect.addFinalizer(() => Effect.sync(() => watches.delete(to.id)));
+      if (wait) watches.set(to.id, yield* Effect.forkScoped(watch(to, wait, first)));
     }),
     /** This process has ended. */
     end: (id: To["id"]) =>

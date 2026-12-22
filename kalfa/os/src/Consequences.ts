@@ -169,14 +169,15 @@ export function inspect(
     const record = evidence(tx, receipt);
     const { senders, to: destination, decision } = record.saved;
     const job = jobs.find((j) => j.id === destination.id);
-    if (!job || decision._tag !== "accepted" || Option.isSome(tx.get("os/refusals", receipt.id)))
-      continue;
-    if (!senders.length) throw new Error("missing sender");
-    const { entry, position, revision } = decision;
+    if (!job || decision._tag !== "accepted") continue;
+    // One set aside ran no more than it had to, so it is no work either.
     if (isWakeUp(record)) {
-      wakeUps.get(job.id)!.add(entry);
+      wakeUps.get(job.id)!.add(decision.entry);
       continue;
     }
+    if (Option.isSome(tx.get("os/refusals", receipt.id))) continue;
+    if (!senders.length) throw new Error("missing sender");
+    const { entry, position, revision } = decision;
     waiting.push({
       key: receipt.id,
       requester: senders[0],

@@ -502,10 +502,12 @@ const committed = (
     if (state.answer) return yield* host.unwatch(id);
     const { name, room } = launch;
     const to = { name, id, room, computer: host.place };
-    const { activation, turn, timer } = state;
-    // A turn of its own comes by itself: the next event, or a check of the wait for a service.
+    const { activation, timer } = state;
+    // The wait for a service has checks of its own.
     const blocked = yield* Wait;
-    if (timer || !turn || blocked?.waiting) return yield* host.watch(to, activation);
+    if (blocked?.waiting) return yield* host.watch(to, activation);
+    // The guard skips a timer whose sender lost access, and it never comes again. So a job is watched beside its timer too.
+    const turn = state.turn ?? Program.DeliveryId.make("timer:" + (timer ?? id));
     const streams = [
       ...state.children.flatMap((c) => [
         ProcessLedger.streamOf(c.name),
