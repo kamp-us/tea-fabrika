@@ -231,29 +231,33 @@ it("D11 type: a need lists exactly the optional members of its service, each wit
   });
   expectTypeOf(good.name).toEqualTypeOf<"good">();
 
+  // Needs in one plain array, some with members and some without, are each judged alone.
+  const mixed = [
+    { ...wide, optional: { more: watch, last: other } },
+    { service: Watches, contract: watch },
+  ];
+  expectTypeOf(
+    Program.make("mixed", { ...blank, args, needs: mixed }).name,
+  ).toEqualTypeOf<"mixed">();
+
+  const needs = {
+    none: [wide],
+    some: [{ ...wide, optional: { more: watch } }],
+    swapped: [{ ...wide, optional: { more: other, last: watch } }],
+    extra: [{ ...wide, optional: { more: watch, last: other, none: other } }],
+    plain: [{ service: Reads, contract: read, optional: { more: watch } }],
+  } as const;
   const negative = () => {
     // @ts-expect-error A member no need lists would be dropped.
-    Program.make("none", { ...blank, args, needs: [wide] });
+    Program.make("none", { ...blank, args, needs: needs.none });
     // @ts-expect-error Every member has to be listed.
-    Program.make("some", { ...blank, args, needs: [{ ...wide, optional: { more: watch } }] });
-    Program.make("swapped", {
-      ...blank,
-      args,
-      // @ts-expect-error Each member has its own contract.
-      needs: [{ ...wide, optional: { more: other, last: watch } }],
-    });
-    Program.make("extra", {
-      ...blank,
-      args,
-      // @ts-expect-error The service has no such member.
-      needs: [{ ...wide, optional: { more: watch, last: other, none: other } }],
-    });
+    Program.make("some", { ...blank, args, needs: needs.some });
+    // @ts-expect-error Each member has its own contract.
+    Program.make("swapped", { ...blank, args, needs: needs.swapped });
+    // @ts-expect-error The service has no such member.
+    Program.make("extra", { ...blank, args, needs: needs.extra });
     // @ts-expect-error A service with no optional member lists none.
-    Program.make("plain", {
-      ...blank,
-      args,
-      needs: [{ service: Reads, contract: read, optional: { more: watch } }],
-    });
+    Program.make("plain", { ...blank, args, needs: needs.plain });
   };
   expectTypeOf(negative).toEqualTypeOf<() => void>();
 
@@ -261,12 +265,12 @@ it("D11 type: a need lists exactly the optional members of its service, each wit
     Required,
     Program.Provider<typeof read> & { readonly more: Program.Provider<typeof watch> }
   >()("declaration-test/required") {}
+  // A member every host has is no optional one. Startup refuses a provider it cannot pass on.
+  const kept = [{ service: Required, contract: read }] as const;
+  expectTypeOf(Program.make("kept", { ...blank, args, needs: kept }).name).toEqualTypeOf<"kept">();
+  const counted = [{ service: Required, contract: read, optional: { more: watch } }] as const;
   const required = () =>
-    Program.make("required", {
-      ...blank,
-      args,
-      // @ts-expect-error A host may leave out every member but `call`, so a program cannot count on one.
-      needs: [{ service: Required, contract: read, optional: { more: watch } }],
-    });
+    // @ts-expect-error A host may leave out every member but `call`, so a program cannot count on one.
+    Program.make("required", { ...blank, args, needs: counted });
   expectTypeOf(required).toBeFunction();
 });

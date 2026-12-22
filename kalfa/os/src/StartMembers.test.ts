@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Exit, Option, Schema } from "effect";
+import { Arbitrary, Context, Effect, Exit, Option, Schema, type Scope } from "effect";
 
 import { id as newId } from "./Send.test-support.ts";
 import type { Choice } from "./Start.ts";
@@ -26,6 +26,19 @@ const between = (minimum: number, maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 /** Any of the members, none and all among them, and a turn that picks one. */
 const some = { ...draws, bits: between(0, 7), turn: between(0, 5) };
+interface Drawn {
+  readonly id: number;
+  readonly bits: number;
+  readonly turn: number;
+}
+/** Every class in every run, each with a project of its own. */
+const each =
+  <C, E>(
+    classes: (drawn: Drawn) => ReadonlyArray<C>,
+    law: (drawn: Drawn, one: C) => Effect.Effect<void, E, Scope.Scope>,
+  ) =>
+  (drawn: Drawn) =>
+    Effect.forEach(classes(drawn), (one) => Effect.scoped(law(drawn, one)), { discard: true });
 const chosen = (bits: number) => all.filter((_, i) => bits & (1 << i));
 const lines = (words: string) =>
   [
@@ -56,7 +69,7 @@ const project = Effect.fnUntraced(function* (
       StartupHost,
       StartupHost.of({
         ...host,
-        offers: new Map([[Watch.key, offered as Record<string, Program.Operation>]]),
+        optional: new Map([[Watch.key, offered as Record<string, Program.Operation>]]),
         registry: (given) => {
           services = given.services;
           return host.registry(given);
@@ -98,8 +111,9 @@ const project = Effect.fnUntraced(function* (
 it.effect.prop(
   "SO1 property: a process gets each member its host offers, from the provider its own line chose, and none its host does not offer",
   some,
-  ({ id, bits, turn }) =>
-    Effect.gen(function* () {
+  each(
+    ({ bits }) => [0, bits, 7],
+    Effect.fnUntraced(function* ({ id, turn }, bits) {
       const offered = chosen(bits);
       const p = yield* project(id, Object.fromEntries(offered.map((key) => [key, parts[key]])));
       const started = yield* p.open;
@@ -126,6 +140,7 @@ it.effect.prop(
         );
       expect(p.seen).toEqual(turned.map(({ key, by, input }) => [key, by, input]));
     }),
+  ),
   depth,
 );
 
@@ -141,9 +156,10 @@ const losses = [
 // SO2. Plants: pass the provider's own member on as it is; look only once, at the open; leave out the check of the grants.
 it.effect.prop(
   "SO2 property: a process that lost its name, its grants or its provider, or never had them, is answered by no member and by no call",
-  { ...some, how: Arbitrary.schema(Schema.Literals(losses)) },
-  ({ id, turn, how }) =>
-    Effect.gen(function* () {
+  some,
+  each(
+    () => losses,
+    Effect.fnUntraced(function* ({ id, turn }, how) {
       const p = yield* project(id, parts);
       const started = yield* p.open;
       const reports = yield* started.deploy(file("one", both));
@@ -165,6 +181,7 @@ it.effect.prop(
       for (const use of uses) expect(Exit.isFailure(yield* p.as(who, use.call(1)))).toBe(true);
       expect(p.seen).toEqual([]);
     }),
+  ),
   depth,
 );
 
@@ -209,9 +226,10 @@ const wrong = [
 // SO3. Plants: each guard of the check left out, one at a time.
 it.effect.prop(
   "SO3 property: a provider with a member that cannot be passed on, or without one its host offers, is refused at the start by the member's name, and its program never runs",
-  { ...some, how: Arbitrary.schema(Schema.Literals(wrong)) },
-  ({ id, turn, how }) =>
-    Effect.gen(function* () {
+  some,
+  each(
+    () => wrong,
+    Effect.fnUntraced(function* ({ id, turn }, how) {
       const key = all[turn % all.length]!;
       const p = yield* project(id, how in offers ? offers[how as keyof typeof offers](key) : parts);
       let named: string = how === "offered unknown" ? "my_" + key : key;
@@ -242,5 +260,6 @@ it.effect.prop(
         reason: tracker!.reason,
       });
     }),
+  ),
   depth,
 );

@@ -158,7 +158,7 @@ export const started = Effect.fnUntraced(function* (
         ledger: host.ledger,
         installation,
         contracts: new Map([[listener.Reader.key, listener.read]]),
-        offers: new Map([
+        optional: new Map([
           [
             listener.Reader.key,
             {
