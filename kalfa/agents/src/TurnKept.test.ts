@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { HumanId } from "@kalfa/identity";
 import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
-import { Cause, Effect, Result, Schema, Stream } from "effect";
+import { Cause, Deferred, Effect, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { type SessionId, type TurnId, type Update } from "./index.ts";
@@ -989,6 +989,59 @@ for (const act of ["nothing more", "a cancel", "a stop"] as const) {
         yield* quiet;
         expect(w.told(reference)).toEqual(act === "a stop" ? [] : ["stuck"]);
         expect(w.prompts()).toHaveLength(1);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
+
+for (const act of ["no cancel", "a cancel"] as const) {
+  it.effect.prop(
+    "A26 a claimed turn is never refused when another job's cancel is looked at first: " + act,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        let gone = false;
+        yield* w.life({ exited: () => gone });
+        const reference = yield* w.send();
+        yield* w.next;
+        const turnOf = (of: string) =>
+          (
+            Object(w.calls.find((c) => c._tag === "prompt" && c.reference === of)) as {
+              turn: TurnId;
+            }
+          ).turn;
+        const cancel = Effect.fnUntraced(function* (of: string, work = w.work) {
+          const sent = yield* w.send({ _tag: "cancel", turn: turnOf(of) }, work);
+          yield* reach("a cancel", () => w.calls.some((c) => c.reference === sent));
+          yield* rest;
+        });
+        yield* w.hangUp;
+        yield* rest;
+        w.paid.parts.decide = () =>
+          Effect.succeed({ _tag: "wait", after: { pauses: zero, turns: zero, budgets: zero } });
+        const waits = { ...w.work, job: "waits" };
+        const second = yield* w.send(undefined, waits);
+        yield* reach("the second ask", () => w.paid.asks.length === 2);
+        yield* rest;
+        // The third ask takes long, so what comes in meanwhile is looked at in its own order.
+        const slow = yield* Deferred.make<void>();
+        w.paid.parts.decide = () => Effect.as(Deferred.await(slow), { _tag: "no" });
+        yield* w.send(undefined, { ...w.work, job: "slow" });
+        yield* reach("the third ask", () => w.paid.asks.length === 3);
+        if (act === "a cancel") yield* cancel(reference);
+        yield* cancel(second, waits);
+        w.grants.access = false;
+        gone = true;
+        w.load.running = 0;
+        yield* TestClock.adjust("5 seconds");
+        yield* rest;
+        expect(w.paid.shown(reference).ends).toEqual(["stuck"]);
+        yield* Deferred.succeed(slow, undefined);
+        yield* quiet;
+        expect(w.told(reference)).toEqual(["stuck"]);
+        expect(w.paid.shown(reference).ends).toEqual(["stuck"]);
+        expect(w.told(second)).toEqual(["refused"]);
       }).pipe(Effect.provide(services)),
     runs,
   );

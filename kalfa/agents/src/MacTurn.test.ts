@@ -184,7 +184,7 @@ for (const act of ["mend", "cancel", "stop", "lost access"] as const)
     runs,
   );
 
-for (const at of ["launch", "opened"] as const)
+for (const at of ["asked", "launch", "opened"] as const)
   it.effect.prop(
     "A24 a check of the folders that fails while the worker opens holds the turn: " + at,
     { ...inputs, how: Schema.Literals(Object.keys(breaks)) },
@@ -192,12 +192,15 @@ for (const at of ["launch", "opened"] as const)
       Effect.gen(function* () {
         const f = yield* fixture(draw);
         let mend: (() => void) | undefined;
-        const ready = () =>
-          at === "launch"
-            ? f.clients.length > 0
-            : f.p.calls.some((c) => c.method === "session/new");
-        f.change.before = () =>
+        let opens = 0;
+        // One check asks twice who may. The launch comes after a second whole check.
+        const ready = () => {
+          if (at === "opened") return f.p.calls.some((c) => c.method === "session/new");
+          return opens > (at === "launch" ? 2 : 0);
+        };
+        f.change.before = (action) =>
           Effect.sync(() => {
+            if (action === "open") opens++;
             if (!mend && ready()) mend = breaks[draw.how]!(f as World);
           });
         yield* f.send();
@@ -206,11 +209,11 @@ for (const at of ["launch", "opened"] as const)
         expect(f.replies).toEqual([]);
         expect(f.refusals).toEqual(["separation"]);
         expect(f.p.calls.filter((c) => c.method === "session/prompt")).toEqual([]);
-        if (at === "launch") expect(f.p.started).toEqual([]);
+        if (at !== "opened") expect(f.p.started).toEqual([]);
         f.change.before = () => Effect.void;
         mend!();
         yield* looks;
-        expect(f.p.started).toHaveLength(at === "launch" ? 1 : 2);
+        expect(f.p.started).toHaveLength(at === "opened" ? 2 : 1);
         expect(f.replies.map((r) => r.outcome)).toEqual(["ended"]);
         expect(f.p.calls.filter((c) => c.method === "session/prompt")).toHaveLength(1);
       }).pipe(Effect.provide(services)),
