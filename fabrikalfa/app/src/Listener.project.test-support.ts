@@ -11,13 +11,7 @@ import * as listener from "@kalfa/fabrika/listener";
 import type { GitHub } from "@kalfa/github";
 import { Change, HumanId, Membership, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import {
-  EntryId,
-  LedgerMiddleware,
-  RemoteLedger,
-  Revision,
-  type StorageFailed,
-} from "@kalfa/ledger";
+import { RemoteLedger, Revision, type StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";

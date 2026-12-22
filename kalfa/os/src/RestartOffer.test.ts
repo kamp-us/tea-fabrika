@@ -35,69 +35,75 @@ const shuffled = (keys: readonly number[]) =>
     .sort((a, b) => a.key - b.key)
     .map(({ step }) => step);
 
-// Plant: key the saved approval by the request, and two people get two lives.
+// Plants: key the saved approval by the request, and two people who say yes at once get two; let the waiting fiber start a life
+// without an approval. A stop is looked for in more than one place, and M3 shows the one at the admission.
 it.effect.prop(
   "M1 two approvals, a stop, old alarms and a reopen, in any order, give at most one life, and none after a stop",
   { ...draws, keys, kill: Arbitrary.schema(Schema.Boolean) },
   ({ keys, kill, ...draw }) =>
     Effect.gen(function* () {
-      const f = yield* world(draw);
-      const failed = yield* f.exhaust;
-      const offer = keyOf(f.actual.id, failed);
-      const { member, owner } = f.people;
-      const links = new Map<string, string>();
-      const open = Effect.fnUntraced(function* (who: typeof member, name: string) {
-        const page = yield* f.ask(who, name, { offer });
-        if (page._tag === "restartPage") links.set(name, page.link);
-        return page;
-      });
-      // Both pages are open before anybody says yes.
-      expect((yield* open(member, "ada"))._tag).toBe("restartPage");
-      expect((yield* open(owner, "noor"))._tag).toBe("restartPage");
-      const mail = yield* f.stream(InboxLedger.streamOf(service));
-      const [lives, starts, ran] = [yield* f.lives, yield* f.count("started"), f.ran.length];
-      const done: string[] = [];
-      let winner: string | undefined;
-      const press = Effect.fnUntraced(function* (name: "ada" | "noor") {
-        const who = name === "ada" ? member : owner;
-        if (!links.has(name)) yield* open(who, name);
-        const link = links.get(name);
-        if (!link) return;
-        const end = yield* Effect.flatMap(f.press(link, who.key), ({ answer }) => answer);
-        expect(end._tag).toBe("done");
-        if (!done.includes("stop")) winner ??= who === member ? f.member : f.owner;
-      });
-      for (const step of shuffled(keys)) {
-        if (step === "ada" || step === "noor") yield* press(step);
-        if (step === "again") yield* f.ask(member, "ada", { offer });
-        if (step === "stop") yield* f.end(kill ? "kill" : "stop");
-        if (step === "time") yield* TestClock.adjust("20 seconds");
-        if (step === "reopen") {
-          links.clear();
-          yield* f.reopen();
+      // Two people say yes one after the other, and at the same moment.
+      for (const together of [false, true]) {
+        const f = yield* world(draw);
+        const failed = yield* f.exhaust;
+        const offer = keyOf(f.actual.id, failed);
+        const { member, owner } = f.people;
+        const links = new Map<string, string>();
+        const open = Effect.fnUntraced(function* (who: typeof member, name: string) {
+          const page = yield* f.ask(who, name, { offer });
+          if (page._tag === "restartPage") links.set(name, page.link);
+          return page;
+        });
+        // Both pages are open before anybody says yes.
+        expect((yield* open(member, "ada"))._tag).toBe("restartPage");
+        expect((yield* open(owner, "noor"))._tag).toBe("restartPage");
+        const mail = yield* f.stream(InboxLedger.streamOf(service));
+        const [lives, starts, ran] = [yield* f.lives, yield* f.count("started"), f.ran.length];
+        const done: string[] = [];
+        let winner: string | undefined;
+        const press = Effect.fnUntraced(function* (name: "ada" | "noor") {
+          const who = name === "ada" ? member : owner;
+          if (!links.has(name)) yield* open(who, name);
+          const link = links.get(name);
+          if (!link) return;
+          const end = yield* Effect.flatMap(f.press(link, who.key), ({ answer }) => answer);
+          expect(end._tag).toBe("done");
+          if (!done.includes("stop")) winner ??= who === member ? f.member : f.owner;
+        });
+        for (const step of shuffled(keys)) {
+          if (step === "ada" && together)
+            yield* Effect.all([press("ada"), press("noor")], { concurrency: "unbounded" });
+          else if (step === "ada" || (step === "noor" && !together)) yield* press(step);
+          if (step === "again") yield* f.ask(member, "ada", { offer });
+          if (step === "stop") yield* f.end(kill ? "kill" : "stop");
+          if (step === "time") yield* TestClock.adjust("20 seconds");
+          if (step === "reopen") {
+            links.clear();
+            yield* f.reopen();
+          }
+          done.push(step);
+          yield* quiet;
         }
-        done.push(step);
+        yield* TestClock.adjust("1 minute");
         yield* quiet;
+        const rows = yield* f.rows;
+        const why = done.join(" ");
+        expect(
+          rows.map((row) => row.body),
+          why,
+        ).toMatchObject(
+          winner === undefined ? [] : [{ failed, by: { _tag: "member", human: winner } }],
+        );
+        const added = (yield* f.lives).slice(lives.length);
+        const begun = (yield* f.count("started")) - starts;
+        expect(added.length, why).toBeLessThanOrEqual(rows.length);
+        expect(begun, why).toBeLessThanOrEqual(added.length);
+        expect(f.ran.length - ran, why).toBeLessThanOrEqual(begun);
+        // A reopen may cut the life before its step, and it is then the same life that goes on.
+        if (winner !== undefined && done.indexOf("stop") > done.indexOf("ada"))
+          expect(added, why).toEqual([fields(rows[0]!)["next"]]);
+        expect(yield* f.stream(InboxLedger.streamOf(service)), why).toEqual(mail);
       }
-      yield* TestClock.adjust("1 minute");
-      yield* quiet;
-      const rows = yield* f.rows;
-      const why = done.join(" ");
-      expect(
-        rows.map((row) => row.body),
-        why,
-      ).toMatchObject(
-        winner === undefined ? [] : [{ failed, by: { _tag: "member", human: winner } }],
-      );
-      const added = (yield* f.lives).slice(lives.length);
-      const begun = (yield* f.count("started")) - starts;
-      expect(added.length, why).toBeLessThanOrEqual(rows.length);
-      expect(begun, why).toBeLessThanOrEqual(added.length);
-      expect(f.ran.length - ran, why).toBeLessThanOrEqual(begun);
-      // A reopen may cut the life before its step, and it is then the same life that goes on.
-      if (winner !== undefined && done.indexOf("stop") > done.indexOf("ada"))
-        expect(added, why).toEqual([fields(rows[0]!)["next"]]);
-      expect(yield* f.stream(InboxLedger.streamOf(service)), why).toEqual(mail);
     }).pipe(Effect.scoped),
   many,
 );
@@ -107,39 +113,44 @@ const moment = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, 
 it.effect.prop(
   "M3 a stop saved before the approved life is admitted leaves no life, and one saved after it leaves that one alone",
   { ...draws, moment },
-  ({ moment, ...draw }) =>
+  ({ moment: drawn, ...draw }) =>
     Effect.gen(function* () {
-      const hook = { left: Infinity, act: Effect.void as Effect.Effect<void> };
-      const f = yield* world(draw, {
-        over: (ledger): Ledger["Service"] => ({
-          ...ledger,
-          transaction: (run) =>
-            Effect.suspend(() => (hook.left-- === 0 ? hook.act : Effect.void)).pipe(
-              Effect.andThen(ledger.transaction(run)),
-            ),
-        }),
-      });
-      yield* f.exhaust;
-      yield* quiet;
-      const before = yield* f.lives;
-      let admitted = -1;
-      hook.act = Effect.gen(function* () {
+      // The first two are before the life is admitted. The others are at it or after it.
+      for (const moment of new Set([0, 1, drawn])) {
+        const hook = { left: Infinity, act: Effect.void as Effect.Effect<void> };
+        const f = yield* world(draw, {
+          over: (ledger): Ledger["Service"] => ({
+            ...ledger,
+            transaction: (run) =>
+              Effect.suspend(() => (hook.left-- === 0 ? hook.act : Effect.void)).pipe(
+                Effect.andThen(ledger.transaction(run)),
+              ),
+          }),
+        });
+        yield* f.exhaust;
+        yield* quiet;
+        const before = yield* f.lives;
+        // The person who stops it is no part of the life's own work, so the stop comes from this fiber.
+        const reached = yield* Deferred.make<void>();
+        const stopped = yield* Deferred.make<void>();
+        hook.act = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(stopped));
+        const ran = f.ran.length;
+        hook.left = moment;
+        yield* f.approve(f.people.member, "r1");
+        yield* until(Deferred.isDone(reached));
         yield* f.end();
-        admitted = (yield* f.lives).length - before.length;
-      }).pipe(Effect.scoped, Effect.orDie);
-      const ran = f.ran.length;
-      hook.left = moment;
-      yield* f.approve(f.people.member, "r1");
-      yield* until(Effect.sync(() => admitted >= 0));
-      if (admitted < 0) yield* hook.act;
-      yield* TestClock.adjust("1 minute");
-      yield* quiet;
-      const lives = (yield* f.lives).length - before.length;
-      expect(lives).toBe(admitted);
-      expect(f.ran.length - ran).toBeLessThanOrEqual(admitted);
-      yield* f.reaches("released", 0);
-      yield* until(Effect.map(f.facts, (all) => all.at(-1)?.type === "released"));
-      expect((yield* f.facts).at(-1)?.type).toBe("released");
+        const admitted = (yield* f.lives).length - before.length;
+        // The first look is after the stop, and the second one is the admission itself.
+        if (moment < 2) expect(admitted, "at " + moment).toBe(0);
+        yield* Deferred.succeed(stopped, undefined);
+        yield* TestClock.adjust("1 minute");
+        yield* quiet;
+        const lives = (yield* f.lives).length - before.length;
+        expect(lives).toBe(admitted);
+        expect(f.ran.length - ran).toBeLessThanOrEqual(admitted);
+        yield* until(Effect.map(f.facts, (all) => all.at(-1)?.type === "released"));
+        expect((yield* f.facts).at(-1)?.type).toBe("released");
+      }
     }).pipe(Effect.scoped),
   many,
 );
@@ -279,7 +290,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: run the newest installed build; start the process anew and not from its saved start.
+// Plant: approve a process whose build is not installed.
 it.effect.prop(
   "M7 the same process comes back on the same build, with its journal, its pause, its mail and its one send",
   { ...draws, gone: Arbitrary.schema(Schema.Boolean) },
@@ -385,7 +396,7 @@ it.effect.prop(
   depth,
 );
 
-// Plant: let the approver's own computer write the life it approved.
+// Plant: write one more row under the approver's name.
 it.effect.prop(
   "M11 the approver's name is on the approval alone: the rerun has the rights of the message it runs",
   draws,
@@ -415,7 +426,8 @@ it.effect.prop(
   depth,
 );
 
-// Plants: list a room's flow too; keep an offer after a stop.
+// Plants: offer a service that still runs; say when it was asked and not when it failed. The facts take an offer away in more
+// than one place, so no single fault keeps it after an approval or a stop.
 it.effect.prop(
   "M12 one offer for one failure, read from what is saved: the same after a reopen, on both ways in, and gone after an approval or a stop",
   { ...draws, stopped: Arbitrary.schema(Schema.Boolean) },

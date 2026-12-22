@@ -3366,57 +3366,60 @@ const standing = () => {
 };
 
 // Plants: read held as gone, and the first one's work ends while it is down; look again each poll while it is held.
+// Handed over again only while it is down, nothing repairs a work that ended, so that case is in each run.
 it.effect.prop(
   "AC12 while one check's process is down another check is answered, the first is looked at no more as time goes by, and is answered once when it is back, though it is handed over again around the restart",
   { commit: CommitId, again: Schema.Literals(["while down", "once back", "both"]) },
-  ({ commit: drawn, again }) =>
-    hosted((log) =>
-      Effect.gen(function* () {
-        const [commit, other] = commitsFrom(drawn, 2);
-        const f = yield* scene(commit!, quick, [other!]);
-        const standings = standing();
-        const app = yield* f.openProject(false, false, false, standings.wrap);
-        const first = yield* app.begin("first");
-        const second = yield* app.begin("second");
-        const { fall, rise } = yield* falling(f, app, first);
-        const mail = Effect.map(
-          Stream.runCollect(
-            app.ledger.read(InboxLedger.streamOf(first.target.name), Revision.make(0)),
-          ),
-          (rows) => rows.length,
-        );
-        yield* ask(f, app, first, "check", commit!);
-        yield* f.nextStart;
-        const saved = yield* mail;
-        const resend = app.hand(first.target.id, app.asked[0]!);
-        yield* fall;
-        yield* passing.serve(f.db, jobs);
-        yield* ask(f, app, second, "check", other!);
-        expect(yield* answersOf(app, second, 1)).toEqual(only(f, "passed", other!));
-        if (again !== "once back") yield* resend;
-        const held = { _tag: "Held", process: first.target.name };
-        yield* until(() => log.whys("check").some((why) => Equal.equals(why, held)));
-        yield* settled;
-        expect(log.whys("check"), "it says whom it waits for").toContainEqual(held);
-        const looks = standings.of(first);
-        expect(looks).toBeGreaterThan(0);
-        yield* settled;
-        yield* settled;
-        expect(standings.of(first), "a longer hold costs no more looks").toBe(looks);
-        expect(yield* mail, "nothing while it is down").toBe(saved);
-        yield* rise;
-        if (again !== "while down") yield* resend;
-        yield* mail.pipe(
-          Effect.repeat({
-            until: (count) => count > saved,
-            schedule: Schedule.spaced(quick),
-          }),
-          Effect.timeoutOption("10 seconds"),
-        );
-        yield* settled;
-        expect(yield* mail, "one answer").toBe(saved + 1);
-        expect(new Set(f.starts).size, "one build each").toBe(2);
-      }),
+  ({ commit: drawn, again: other }) =>
+    Effect.forEach(new Set(["while down", other] as const), (again) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const [commit, theirs] = commitsFrom(drawn, 2);
+          const f = yield* scene(commit!, quick, [theirs!]);
+          const standings = standing();
+          const app = yield* f.openProject(false, false, false, standings.wrap);
+          const first = yield* app.begin("first");
+          const second = yield* app.begin("second");
+          const { fall, rise } = yield* falling(f, app, first);
+          const mail = Effect.map(
+            Stream.runCollect(
+              app.ledger.read(InboxLedger.streamOf(first.target.name), Revision.make(0)),
+            ),
+            (rows) => rows.length,
+          );
+          yield* ask(f, app, first, "check", commit!);
+          yield* f.nextStart;
+          const saved = yield* mail;
+          const resend = app.hand(first.target.id, app.asked[0]!);
+          yield* fall;
+          yield* passing.serve(f.db, jobs);
+          yield* ask(f, app, second, "check", theirs!);
+          expect(yield* answersOf(app, second, 1)).toEqual(only(f, "passed", theirs!));
+          if (again !== "once back") yield* resend;
+          const held = { _tag: "Held", process: first.target.name };
+          yield* until(() => log.whys("check").some((why) => Equal.equals(why, held)));
+          yield* settled;
+          expect(log.whys("check"), "it says whom it waits for").toContainEqual(held);
+          const looks = standings.of(first);
+          expect(looks).toBeGreaterThan(0);
+          yield* settled;
+          yield* settled;
+          expect(standings.of(first), "a longer hold costs no more looks").toBe(looks);
+          expect(yield* mail, "nothing while it is down").toBe(saved);
+          yield* rise;
+          if (again !== "while down") yield* resend;
+          yield* mail.pipe(
+            Effect.repeat({
+              until: (count) => count > saved,
+              schedule: Schedule.spaced(quick),
+            }),
+            Effect.timeoutOption("10 seconds"),
+          );
+          yield* settled;
+          expect(yield* mail, "one answer").toBe(saved + 1);
+          expect(new Set(f.starts).size, "one build each").toBe(2);
+        }),
+      ),
     ),
   whole,
 );

@@ -211,6 +211,7 @@ export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
   const computer = { project: f.project, place: f.computer };
   const rooms = roomHost(
     {
+      build: undefined,
       programs: [...plan.programs, program],
       versions: new Map([...plan.versions, [program, release]]),
       computer,

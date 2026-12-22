@@ -29,7 +29,7 @@ import type { fixture } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
-export type Draw = Parameters<typeof fixture>[0];
+type Draw = Parameters<typeof fixture>[0];
 export const depth = { arbitrary: { runs: runsFor({ fast: 4, full: 10 }) } };
 export const many = { arbitrary: { runs: runsFor({ fast: 10, full: 30 }) } };
 /** The message it dies on. */

@@ -520,7 +520,7 @@ it.effect.prop(
   depth,
 );
 
-// Plants: look again on a clock while it is held; leave a held asker for ended; wait from the revision before the look's.
+// Plants: look again on a clock while it is held; leave a held asker for ended.
 it.effect.prop(
   "SB9 who answers a held process waits for that process's own facts, is told its name once, and looks no more often over days than over a second",
   {

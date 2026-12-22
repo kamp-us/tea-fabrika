@@ -318,6 +318,7 @@ export const lab = Effect.fnUntraced(function* (
     const { runner } = yield* stamped(raw, opener);
     const rooms = roomHost(
       {
+        build: undefined,
         computer: { place: f.computer, project: f.project },
         programs: installation.programs,
         versions: installation.versions,

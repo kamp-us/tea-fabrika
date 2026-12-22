@@ -55,8 +55,8 @@ it.effect(
     ),
 );
 
-// LS2. The approval here is the one fact a member's yes saves; the page and its passkey have their laws in `@kalfa/os`. Plants: read held as
-// gone, and the unfinished read is never answered; send `catch_up` without `again`, and 41 has no second read.
+// LS2. The approval here is the one fact a member's yes saves; the page and its passkey have their laws in `@kalfa/os`. Plants: let no
+// approved life start; send `catch_up` without `again`, and every watch is read before the old read has ended.
 it.effect(
   "LS2 scenario: a listener misses two deliveries and crashes with a read unfinished until its restarts run out, and is brought back by an approved restart long before its timer: the unfinished read ends first, once, and then every watch is read once at once",
   () =>

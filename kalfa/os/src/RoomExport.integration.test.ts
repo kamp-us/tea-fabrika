@@ -236,7 +236,7 @@ it.effect.prop(
         held: typeof programs,
       ) {
         const rooms = roomHost(
-          { ...options, programs: held },
+          { build: undefined, ...options, programs: held },
           ledger,
           id,
           Context.make(Ledger, ledger),
@@ -663,7 +663,12 @@ for (const [way, name] of [
         const remote = yield* Effect.scoped(
           Effect.gen(function* () {
             const { db, ledger, root } = yield* rootOf();
-            const rooms = roomHost(options, ledger, root, Context.make(Ledger, ledger));
+            const rooms = roomHost(
+              { ...options, build: undefined },
+              ledger,
+              root,
+              Context.make(Ledger, ledger),
+            );
             const paged = wrap(ledger, (tx) => ({
               ...tx,
               read: (name, after) => tx.read(name, after, { limit: draw.order ? 1 : 2 }),

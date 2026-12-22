@@ -3,7 +3,7 @@ import { type Entry, EntryId, Ledger, Position, Revision, type Transaction } fro
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Deferred, Effect, Option, Schedule, Schema } from "effect";
+import { Context, Deferred, Effect, Option, Result, Schedule, Schema } from "effect";
 
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
@@ -852,11 +852,11 @@ it.effect.prop(
         expect(job?.id).toBe(to.id);
         return job?.next;
       });
-      expect(yield* next()).toBe("wait");
+      expect(yield* next()).toBe("stop");
       // A job can also break outside an input. This is the same real failure, with every row that
       // the input saved hidden, so that nothing is taken or waiting.
       const quiet = until(f.ledger, () => ready.position, stream);
-      expect(yield* next(quiet)).toBe("wait");
+      expect(yield* next(quiet)).toBe("stop");
       const live = until(f.ledger, () => ready.position);
       expect(yield* next(live)).toBe("send input");
     }).pipe(Effect.scoped),
@@ -1310,24 +1310,31 @@ it.effect.prop(
       });
       const held = yield* facts;
       const failed = json(held.findLast((r) => r.type === "started")!.body);
-      const add = Effect.fnUntraced(function* (type: string, body: Schema.JsonObject) {
-        const key = EntryId.make(type + ":by-hand");
-        yield* f.operator.runner.append(stream, key, { type, body: { _tag: type, ...body } });
-        return (yield* facts).at(-1)!;
-      });
       const says = Effect.fnUntraced(function* (...rows: readonly Entry[]) {
         const reader = yield* f.reader([f.guest], saved(f.ledger, stream, rows));
         const [job] = yield* reader.jobs;
         return [job?.state, job?.next];
       });
-      expect(yield* says(...held)).toEqual(["exhausted", "wait"]);
+      expect(yield* says(...held)).toEqual(["exhausted", "stop"]);
+      const started = held.findLast((r) => r.type === "started")!;
       const approval = { id: to.id, request: "row", next: "another" };
-      const owed = yield* add("owed", { pid: failed.pid!, approval });
+      // The approval and the life it names are saved in one step, so the host that waits for an approval finds nothing to start.
+      yield* f.operator.runner.transaction((tx) => {
+        const add = (type: string, body: Schema.JsonObject) =>
+          Result.getOrThrow(
+            tx.append(stream, EntryId.make(type + ":by-hand"), {
+              type,
+              body: { ...body, _tag: type },
+            }),
+          );
+        add("owed", { pid: failed.pid!, approval });
+        add("started", { ...failed, pid: "another" });
+      });
+      const owed = (yield* facts).findLast((r) => r.type === "owed")!;
       expect(yield* says(...held, owed)).toEqual(["restarting", "wait"]);
       // Only a job with a life may be paused, so it is paused now and read as it was before.
       expect((yield* f.operator.control(to, "pause"))._tag).not.toBe("refused");
-      expect(yield* says(...held)).toEqual(["exhausted", "wait"]);
-      const started = held.findLast((r) => r.type === "started")!;
+      expect(yield* says(...held)).toEqual(["exhausted", "stop"]);
       // Rows written by hand come after every real one.
       let at = 1_000_000;
       const after = (row: Entry) => ({ ...row, position: Position.make(++at) });

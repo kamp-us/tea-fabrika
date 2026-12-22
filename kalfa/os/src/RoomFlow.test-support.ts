@@ -210,12 +210,7 @@ const install = Effect.fnUntraced(function* <
       operator,
       build === undefined ? undefined : { registration: "/bin/runner", version: build },
     );
-    const rooms = roomHost(
-      { ...installed, rootAvailable, ...(build ? { build } : {}) },
-      runner,
-      root,
-      raw,
-    );
+    const rooms = roomHost({ ...installed, rootAvailable, build }, runner, root, raw);
     const connect = Effect.fnUntraced(function* (senders: Array.NonEmptyReadonlyArray<Sender>) {
       const { runner } = yield* stamped(raw, senders);
       const p = commands(runner, place, senders, rooms.programs, root, raw, rooms);
@@ -324,7 +319,7 @@ export const builds = (
   const other = (changes: object) => ({
     ...rooms,
     executable: roomHost(
-      { ...f.installed, ...changes },
+      { build: undefined, ...f.installed, ...changes },
       runner,
       f.root,
       Context.make(Ledger, f.ledger),

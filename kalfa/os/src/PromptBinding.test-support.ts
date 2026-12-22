@@ -138,7 +138,7 @@ export const lab = Effect.fnUntraced(function* (
   const outer = yield* Effect.scope;
   const open = Effect.gen(function* () {
     const scope = yield* Scope.fork(outer);
-    const rooms = roomHost({ computer, programs, versions }, runner, top, raw);
+    const rooms = roomHost({ build: undefined, computer, programs, versions }, runner, top, raw);
     const p = commands(runner, place, [f.guest], rooms.programs, top, raw, rooms);
     /** The same commands on a host whose prompt does not check a start, as one that saved it before this check existed. */
     const unchecked = commands(runner, place, [f.guest], rooms.programs, top, raw, {
