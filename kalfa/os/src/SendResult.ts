@@ -1,4 +1,4 @@
-import { EntryId, type Ledger, Position, Revision } from "@kalfa/ledger";
+import { type Entry, EntryId, type Ledger, Position, Revision } from "@kalfa/ledger";
 import { type Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Schema } from "effect";
@@ -20,6 +20,55 @@ export const SendResult = Schema.TaggedUnion({
 });
 export type SendResult = typeof SendResult.Type;
 
+const words = {
+  untouched: "was never taken.",
+  interrupted: "was interrupted. Its result is unknown.",
+  refused: "was refused.",
+  answered: "was answered.",
+};
+export const sentence = (send: { local: string }, result: SendResult["_tag"]) =>
+  "Your input " + send.local + " " + words[result];
+
+/** The runner saves a take or a refusal after the receipt, for the same inbox entry. */
+export function admission(
+  row: Entry,
+  { send, to }: Pick<ReturnType<typeof evidence>["saved"], "send" | "to">,
+  entry: Entry,
+  take?: Entry,
+  refusal?: Entry,
+) {
+  const fact = { send, to, entry: entry.id, revision: entry.revision };
+  if (
+    (take &&
+      (take.type !== "taken" ||
+        take.position <= row.position ||
+        !Equal.equals(take.body, fact) ||
+        !Equal.equals(take.metadata.writer, { _tag: "runner" }))) ||
+    (refusal &&
+      (take ||
+        refusal.type !== "refused" ||
+        !Equal.equals(refusal.body, { ...fact, reason: "denied" }) ||
+        !Equal.equals(refusal.metadata.writer, { _tag: "runner" })))
+  )
+    throw new Error("invalid take or refusal");
+}
+
+/** A saved result wins over the job's end. With neither, the send is not settled. */
+export function settle(
+  {
+    answered,
+    refused,
+    ending,
+    taken,
+  }: Option.Option.Value<Effect.Success<ReturnType<typeof ProcessLedger.deliveryResult>>>,
+  admitted: boolean,
+) {
+  if (answered) return { _tag: "answered", position: answered } as const;
+  if (refused) return { _tag: "refused", position: refused } as const;
+  if (ending)
+    return { _tag: admitted || taken ? "interrupted" : "untouched", position: ending } as const;
+}
+
 export const outcomeOf = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   send: Parameters<typeof keyOf>[0],
@@ -36,20 +85,7 @@ export const outcomeOf = Effect.fnUntraced(function* (
       const entry = Option.getOrThrow(tx.get(decision.stream, decision.entry));
       const take = Option.getOrUndefined(tx.get("os/takes", key));
       const refusal = Option.getOrUndefined(tx.get("os/refusals", key));
-      const fact = { send, to: saved.to, entry: entry.id, revision: entry.revision };
-      if (
-        (take &&
-          (take.type !== "taken" ||
-            take.position <= row.position ||
-            !Equal.equals(take.body, fact) ||
-            !Equal.equals(take.metadata.writer, { _tag: "runner" }))) ||
-        (refusal &&
-          (take ||
-            refusal.type !== "refused" ||
-            !Equal.equals(refusal.body, { ...fact, reason: "denied" }) ||
-            !Equal.equals(refusal.metadata.writer, { _tag: "runner" })))
-      )
-        throw new Error("invalid take or refusal");
+      admission(row, saved, entry, take, refusal);
       return {
         read: ProcessLedger.deliveryResult(tx, job.name, job.id, entry, message),
         taken: !!take,
@@ -59,8 +95,9 @@ export const outcomeOf = Effect.fnUntraced(function* (
     .pipe(Effect.mapError((cause) => failure("unavailable", cause)));
   if (refused) return { _tag: "refused", entry: refused };
   const result = Option.getOrUndefined(yield* read);
-  if (!result) return;
-  if (result.answered) return { _tag: "answered", position: result.answered };
-  if (result.refused) return { _tag: "refused", entry: decision.entry };
-  if (result.exited) return taken || result.taken ? { _tag: "interrupted" } : { _tag: "untouched" };
+  const settled = result && settle(result, taken);
+  if (!settled) return;
+  const { _tag } = settled;
+  if (_tag === "answered") return settled;
+  return _tag === "refused" ? { _tag, entry: decision.entry } : { _tag };
 });

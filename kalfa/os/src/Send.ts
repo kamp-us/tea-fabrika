@@ -38,7 +38,7 @@ import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
-import { type Notice, outcomeOf, type SendResult } from "./SendResult.ts";
+import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
 import { SendDoor } from "./Tree.ts";
 import { rows, strict } from "./TreeLedger.ts";
@@ -99,7 +99,7 @@ export const permitted = (
   (Equal.equals(saved.requester, requester) ||
     (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester))));
 type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: SendResult };
-const readSaved = Schema.decodeUnknownSync(Saved, strict);
+export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
 export const stamp = Schema.decodeUnknownOption(
@@ -803,18 +803,7 @@ export function commands(
     const actor = readersOf(senders)[0].id;
     for (const { send, outcome } of history) {
       if (!outcome) continue;
-      const state = {
-        untouched: "was never taken.",
-        interrupted: "was interrupted. Its result is unknown.",
-        refused: "was refused.",
-        answered: "was answered.",
-      };
-      show(
-        "send:" + keyOf(send),
-        actor,
-        "Your input " + send.local + " " + state[outcome._tag],
-        outcome.risks,
-      );
+      show("send:" + keyOf(send), actor, sentence(send, outcome._tag), outcome.risks);
     }
     const endings = yield* ledger
       .transaction((tx) => controlsHere.ended(tx, pin.room))

@@ -17,7 +17,7 @@ import { commands } from "./Send.ts";
 import { stamped } from "./Writers.ts";
 
 export const formats = ["text", "jsonl"] as const;
-export type Draw = Parameters<typeof lab>[0];
+type Draw = Parameters<typeof lab>[0];
 type To = PauseRequest["to"];
 export type Chain = Array.NonEmptyReadonlyArray<Sender>;
 /** What one action of the fixture must leave in the file, and the saved entry that settled it. */
@@ -88,7 +88,7 @@ const Answer = Schema.Struct({
   }),
 });
 /** The saved end of a step: of this delivery, or of any. */
-export const answer = Effect.fnUntraced(function* (
+const answer = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   job: Pick<To, "name" | "id">,
   type: "step_ok" | "step_err",
@@ -112,7 +112,7 @@ const Input = Schema.Struct({
   note: Schema.String,
 });
 export const secret = "body-sentinel";
-export const target = nameOf("worker");
+const target = nameOf("worker");
 
 export const rig = Effect.fnUntraced(function* (draw: Draw) {
   let deaths = 0;
@@ -221,11 +221,7 @@ export const rig = Effect.fnUntraced(function* (draw: Draw) {
   });
   return {
     ...f,
-    registry,
     operator: host,
-    worker,
-    relay,
-    content,
     reader,
     sender,
     settled,

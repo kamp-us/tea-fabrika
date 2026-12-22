@@ -331,6 +331,7 @@ export function deliveryResult(
         answered: answers[0]?.position,
         refused: rejected[0]?.position,
         exited: !!snapshot.exit,
+        ending: snapshot.exit?.position,
       });
     }),
   );
