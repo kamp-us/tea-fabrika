@@ -41,6 +41,10 @@ const TWO = ["pack-2.idx", "pack-1.idx", "tmp_pack_x", "pack-2.pack", "pack-1.re
 const checks = (calls: ReadonlyArray<Call>): ReadonlyArray<Call> =>
   calls.filter((call) => call.verb === "index-pack");
 
+/** Whether git is told to use one thread for a pack. A `-c` on `git fetch` reaches the `index-pack` it starts. */
+const isOneThreaded = (call: Call): boolean =>
+  call.args.some((word, at) => word === "pack.threads=1" && call.args[at - 1] === "-c");
+
 const renames = (events: ReadonlyArray<Event>): ReadonlyArray<Event> =>
   events.filter((event) => event.op === "rename" || event.op === "refusedRename");
 
@@ -57,9 +61,9 @@ const LISTINGS: ReadonlyArray<readonly [ReadonlyArray<string>, ReadonlyArray<str
 ];
 
 // Plant (F22): drop `--strict`; run the check in the repository's own `--git-dir`; check only the first pack; check after the stow; check the `tmp_pack_*` too;
-// give the check the transfer's environment; run it when the call is not strict; leave the limit off the transfer, or off the check; set it on every fetch.
+// give the check the transfer's environment; run it when the call is not strict; leave the limit off the transfer, or off the check; set it on every fetch; leave `pack.threads=1` off the transfer, or off the check; set it on every fetch.
 it.effect.prop(
-  "F22 a strict fetch asks git, in the fresh directory and after everything else a fetch asks, to check each whole pack before any is renamed, with GIT_ALLOC_LIMIT on each command there, and answers as one that is not strict; with strict false or not given no check runs and no command has the limit",
+  "F22 a strict fetch asks git, in the fresh directory and after everything else a fetch asks, to check each whole pack before any is renamed, with GIT_ALLOC_LIMIT on each command there and one thread for each that indexes or checks a pack, and answers as one that is not strict; with strict false or not given no check runs and no command has the limit or a thread count",
   {
     id: commitIdArb,
     part: partArb,
@@ -109,6 +113,12 @@ it.effect.prop(
 
           const others = yield* before.stand.calls;
           expect(verbs(others), `${label}: no check`).toEqual(plain);
+
+          expect(
+            calls.filter(isOneThreaded).map((call) => call.verb),
+            `${label}: the commands that index or check a pack have one thread`,
+          ).toEqual(["fetch", ...packs.map(() => "index-pack")]);
+          expect(others.filter(isOneThreaded), `${label}: no thread count is set`).toEqual([]);
 
           // Every command that can read what came in is under the limit; the rest, and a fetch that is not strict, have the ordinary environment.
           for (const [index, call] of calls.entries()) {
