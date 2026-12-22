@@ -120,6 +120,17 @@ A supervised **process** starting again after a **defect** with a new **pid**. I
 **args**, **journal**, name and healthy children. It runs the interrupted **step** first.
 _Avoid_: Retry, respawn, reboot
 
+**Held**:
+What a **process** with a kept registration is once its automatic **restarts** have run out: no live **pid**, no new
+messages, and all of its own work kept. A **system restart** or a **manual restart** gives it one more life, and a stop
+ends it. `ps` calls it `exhausted`.
+_Avoid_: Paused (a person's own wait), dead, ended
+
+**System restart**:
+One more life the host gives a room's **held** flow by itself, on a saved deadline, with no person. The host gives a few
+in a row while the flow gets nothing done, and then leaves it for a repair.
+_Avoid_: Manual restart (a person approves that one), retry
+
 **Manual restart**:
 In the design, one more attempt a person approves with a **passkey** for one **process** and its failed **pid**.
 The **supervisor** offers it for the **root program** or a shared project service after automatic **restarts**
