@@ -420,7 +420,7 @@ const scene = Effect.gen(function* () {
             yield* changes.services(opened),
             yield* delivery.services(opened),
           ).pipe(Context.merge(ticketServices(opened)));
-        }).pipe(Effect.provideContext(hosts)),
+        }),
     ).pipe(Effect.provideService(Tree, tree));
     yield* Effect.addFinalizer(() => Effect.sync(() => void (holder = undefined)));
     const { ledger } = trusted!;
