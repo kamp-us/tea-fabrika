@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, it } from "@effect/vitest";
 import { buildProgram } from "@kalfa/os/build";
-import { Effect, Result } from "effect";
+import { Effect, Redacted, Result } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { compile } from "./build-compiler.ts";
@@ -149,6 +149,126 @@ it.effect.prop(
       yield* write("package.json", packageJson(name, "1", { dependencies: { [name]: "1" } }));
       const missing = matches(file(), { [name]: proof.dep! });
       expect((yield* Effect.flip(missing)).reason).toBe("input");
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+const depManifest = "node_modules/dep/package.json";
+const depEntry = "node_modules/dep/index.js";
+const depHelper = "node_modules/dep/src/helper.js";
+const packedEntry = "dist/host/index.js";
+const installedPaths = { sample: number, name: word };
+
+const linkedCheckout = Effect.fnUntraced(function* (sample: number, name: string) {
+  const { file, fs, write } = yield* checkout(name);
+  const tree = yield* fs.realPath(file());
+  const root = join(tree, "host");
+  const alias = join(tree, "alias");
+  const put = (file: string, data: string) => write("host/" + file, data);
+  const bytes = "export const x = " + sample;
+  const manifest = packageJson("dep", "1.0.0");
+  yield* put("package.json", packageJson(name, "1.0.0", { dependencies: { dep: "1.0.0" } }));
+  yield* put(packedEntry, 'import "dep";');
+  yield* put(depManifest, manifest);
+  yield* put(depEntry, bytes);
+  yield* put(depHelper, "export default " + sample);
+  yield* fs.symlink(root, alias);
+  return { root, alias, fs, put, bytes, manifest };
+});
+
+it.effect.prop(
+  "Installed dependencies have one portable proof through either spelling",
+  installedPaths,
+  ({ sample, name }) =>
+    Effect.gen(function* () {
+      const { root, alias } = yield* linkedCheckout(sample, name);
+      const files = [packedEntry, depHelper, depEntry];
+      const original = yield* externalInputs(
+        root,
+        files.map((file) => join(root, file)),
+      );
+      for (const [host, source, main, helper] of [
+        [root, root, root, root],
+        [alias, alias, alias, alias],
+        [root, alias, root, alias],
+        [alias, root, alias, root],
+      ] as const) {
+        const inputs = [join(source, packedEntry), join(helper, depHelper), join(main, depEntry)];
+        inputs.push(join(main === root ? alias : root, depEntry));
+        const proof = yield* externalInputs(host, inputs);
+        expect(Object.keys(proof)).toEqual(["dep"]);
+        expect(proof.dep?.files).toEqual(["src/helper.js", "index.js"]);
+        expect(proof).toEqual(original);
+        for (const importer of [root, alias])
+          expect(yield* matches(importer, proof, join(importer, packedEntry))).toBe(true);
+      }
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "A proof made through a link rejects changed dependencies",
+  installedPaths,
+  ({ sample, name }) =>
+    Effect.gen(function* () {
+      const { alias, put, bytes, manifest } = yield* linkedCheckout(sample, name);
+      const proof = yield* externalInputs(alias, [join(alias, depEntry), join(alias, depHelper)]);
+      const entry = join(alias, packedEntry);
+      const compare = matches(alias, proof, entry);
+      expect(yield* compare).toBe(true);
+      yield* put(depEntry, bytes + "+ 1");
+      expect(yield* compare).toBe(false);
+      yield* put(depEntry, bytes);
+      yield* put(depManifest, packageJson("dep", "2.0.0"));
+      expect(yield* compare).toBe(false);
+      yield* put(depManifest, manifest);
+      yield* put("dist/host/" + depManifest, manifest);
+      yield* put("dist/host/" + depEntry, bytes);
+      yield* put("dist/host/" + depHelper, "export default " + (sample + 1));
+      expect(yield* compare).toBe(false);
+      const installed = installedPackage(entry, proof, { version: sample });
+      expect(yield* Effect.flip(installed)).toMatchObject({ _tag: "BuildError", reason: "input" });
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Two physical dependency copies stay distinct even when their bytes agree",
+  installedPaths,
+  ({ sample, name }) =>
+    Effect.gen(function* () {
+      const { root, alias, put, bytes, manifest } = yield* linkedCheckout(sample, name);
+      const entry = join(alias, depEntry);
+      const original = yield* externalInputs(root, [join(root, depEntry)]);
+      expect(yield* externalInputs(alias, [entry])).toEqual(original);
+      yield* put("dist/host/" + depManifest, manifest);
+      yield* put("dist/host/" + depEntry, bytes);
+      const duplicate = externalInputs(alias, [entry, join(root, "dist/host", depEntry)]);
+      expect(yield* Effect.flip(duplicate)).toMatchObject({ _tag: "BuildError", reason: "input" });
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Missing installed proof inputs retain their typed filesystem cause",
+  installedPaths,
+  ({ sample, name }) =>
+    Effect.gen(function* () {
+      const { root, alias, fs } = yield* linkedCheckout(sample, name);
+      const file = join(alias, depEntry);
+      const proof = yield* externalInputs(root, [join(root, depEntry)]);
+      yield* fs.remove(file);
+      for (const error of [
+        yield* Effect.flip(externalInputs(alias, [file])),
+        yield* Effect.flip(externalInputs(join(alias, name), [])),
+        yield* Effect.flip(matches(alias, proof, join(alias, packedEntry))),
+      ]) {
+        expect(error).toMatchObject({ _tag: "BuildError", reason: "input" });
+        expect(error.cause && Redacted.value(error.cause)).toMatchObject({
+          _tag: "PlatformError",
+          reason: { _tag: "NotFound" },
+        });
+      }
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );
