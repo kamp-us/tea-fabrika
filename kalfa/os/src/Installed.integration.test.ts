@@ -283,7 +283,7 @@ it.effect("scenario: the first binding captures startup before its public export
       "Installed.ts",
       'import {Effect} from "effect"; export const installed=Effect.succeed({startup:"first"});',
     );
-    yield* write("Start.ts", "export const fail=()=>()=>0; export const StartupFailed=0;");
+    yield* write("Start.ts", "export const fail=()=>()=>0; export const Change=0, ChangeResult=0, StartupFailed=0;");
     yield* write("StartFile.ts", "export const prepareStartup=0;");
     yield* write("InterpreterBuild.ts", "export const implementation=0;");
     yield* write("RunnerBuild.ts", "export const implementation=0, declaration=0;");
