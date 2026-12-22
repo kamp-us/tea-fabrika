@@ -56,7 +56,7 @@ export const answerRetry = Setting.make("listener.answer-retry", Setting.Duratio
 
 /**
  * The largest answer a watch gets. An entry of the listener's journal with a checkpoint can hold an answer three times, beside its saved state
- * five times, so the default is also the most a setting may say. With the 2,000 bytes its message adds around it, it fits a project's default
+ * five times, so the default is also the most a setting may say. With what its message adds around it, under 1,000 bytes, it fits a project's default
  * `project.message-bytes`.
  */
 export const answerBytes = Setting.make(
@@ -202,7 +202,8 @@ const keyOf = (token: string, message: Schema.Json) =>
 
 type Asked = typeof listener.read.input.Type;
 
-const messageOf = ({ read, token }: Asked, told: Reply) =>
+/** The message that brings a read's reply to the listener. */
+export const messageOf = ({ read, token }: Asked, told: Reply) =>
   Schema.decodeUnknownSync(Schema.Json)({
     _tag: "@read",
     data:
