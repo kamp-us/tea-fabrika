@@ -18,7 +18,7 @@
 // there from the plan's tables, never from the code under test.
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Cause, ConfigProvider, Effect, Exit, Option, Redacted, Schema } from "effect";
 
 import {
