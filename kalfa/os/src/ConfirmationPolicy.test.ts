@@ -14,7 +14,7 @@ import { delivery } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
 import { interrupt } from "./Posts.test-support.ts";
 import { connected } from "./ProjectConnection.ts";
-import { network } from "./Routing.test-support.ts";
+import { network, register } from "./Routing.test-support.ts";
 import { Operation } from "./RoutingLedger.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
 import { enter, key, screen, type } from "./Terminal.test-support.ts";
@@ -167,6 +167,7 @@ it.effect.prop(
               state: revision === 3 ? "unknown" : revision > 3 ? "merged" : "queued",
               revision: String(revision),
             },
+            { _tag: "handoff", id: "admitted", revision: "1", room: "public" },
           ],
         };
         const driver = yield* controls(
@@ -179,6 +180,22 @@ it.effect.prop(
         const preview = yield* send(line(ask), "prompt", ask);
         expect(preview._tag).toBe("confirmationRequired");
         expect(JSON.stringify(preview)).not.toContain(privateHead);
+        // A charge nobody reported is not a charge of nothing. A kill cannot take a queued change back.
+        expect(preview).toMatchObject({
+          question: {
+            details: expect.arrayContaining([
+              "Turn turn · payer · not reported · a later charge is possible",
+              "change · new-head · queued · " +
+                (action === "stop" ? "withdrawal may lose to a merge" : "may still merge"),
+              "Admitted work may continue.",
+              expect.stringMatching(
+                action === "kill"
+                  ? /^Kill ends the job immediately\. All/u
+                  : /^All owned work ends/u,
+              ),
+            ]),
+          },
+        });
         revision++;
         const yes = job(to, action, id());
         const changed = yield* send(line(yes), "exec", yes);
@@ -213,35 +230,6 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
-
-const register = Effect.fnUntraced(function* (
-  n: Effect.Success<ReturnType<typeof network>>,
-  room = "public",
-) {
-  const registration = id();
-  const life = {
-    process: n.f.name,
-    id: registration,
-    journal: n.f.name + "#" + registration,
-    program: "text",
-    place: n.f.computer,
-    parent: { id: n.f.root, process: "root", pid: "root" },
-  };
-  yield* n.f.fact({
-    ...life,
-    _tag: "starting",
-    room,
-    shutdown: 1,
-    request: JSON.stringify([JSON.stringify(["root", n.f.root]), registration]),
-  });
-  yield* n.f.runner.append("journal/" + life.journal, EntryId.make("opened:1"), {
-    type: "opened",
-    body: { record: { _tag: "opened", count: 1, id: "first" } },
-  });
-  const pid = id();
-  yield* n.f.fact({ ...life, _tag: "started", pid });
-  return { registration, pid };
-});
 
 const projectJob = Effect.fnUntraced(function* (
   draw: Parameters<typeof network>[0],

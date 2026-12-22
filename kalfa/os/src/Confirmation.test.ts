@@ -188,6 +188,7 @@ it.effect.prop(
         yield* f.fact(role, "member", f.them);
         yield* f.fact(role, "agentMember", who);
       }
+      const enders: [(typeof actions)[number], Parameters<typeof job>[0]][] = [];
       for (const action of actions) {
         const { to } = yield* f.fake(nameOf(action + "t"), "nested");
         const check = Effect.fnUntraced(function* () {
@@ -220,6 +221,7 @@ it.effect.prop(
           expect(yield* check()).toEqual(denied);
           yield* f.grant(f.room, relation);
         }
+        enders.push([action, to]);
       }
       expect(yield* read(f.ledger, signals)).toEqual([]);
       for (const stream of [
@@ -232,6 +234,19 @@ it.effect.prop(
         yield* Effect.flip(
           f.client.append(stream, EntryId.make("forged"), { type: "decision", body: {} }),
         );
+      // A job that already ended still answers only somebody who may end it.
+      for (const [action, to] of enders) {
+        const answer = Effect.fnUntraced(function* (rule: "allow" | "deny") {
+          f.book.set(() => ({ everyone: rule }));
+          const input = job(to, action, id());
+          return yield* chain.submit(line(input), "prompt", input);
+        });
+        // The rules changed since the questions above, so the first answer asks again.
+        yield* answer("allow");
+        expect((yield* answer("allow"))._tag).toBe("ending");
+        expect(yield* answer("deny")).toEqual(denied);
+        expect((yield* answer("allow"))._tag).toBe("ending");
+      }
     }).pipe(Effect.scoped),
   depth,
 );

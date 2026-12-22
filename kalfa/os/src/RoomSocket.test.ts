@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 
 import { expect, it } from "@effect/vitest";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import * as Memory from "@kalfa/transport/memory";
 import {
   Arbitrary,
@@ -24,8 +25,9 @@ import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { failed } from "./ProjectFile.ts";
 import { type Line, prompts, share } from "./RoomPrompt.ts";
 import { answer, show, version } from "./RoomSocket.ts";
-import { network } from "./Routing.test-support.ts";
+import { network, register } from "./Routing.test-support.ts";
 import type { Operation } from "./RoutingLedger.ts";
+import { read } from "./Send.test-support.ts";
 import { depth } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
 
@@ -126,7 +128,7 @@ const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
       see,
       reading: () => reading,
       send: (...input: Terminal.UserInput[]) => Queue.offerAll(keys, input),
-      resize: (columns: number) => Queue.offer(sizes, { columns, rows: 6 }),
+      resize: (columns: number, rows = 6) => Queue.offer(sizes, { columns, rows }),
     };
   });
   const other = B.remote(yield* open(b)).posts;
@@ -517,4 +519,60 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: depth.arbitrary.runs * 3 } },
+);
+
+// Plants: let a prompt's own exchange end with the prompt, and the connection is cut. Ask the project again with a new reference, and a
+// second exit is saved.
+it.effect.prop(
+  "RP14 a stop or kill typed in a command's prompt asks first and ends the job once, also when the tab dies with its answer on the way",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const action of ["stop", "kill"] as const)
+        for (const end of ["stays", "before", "after"] as const) {
+          const at = action + " " + end;
+          const net = yield* laptop(draw);
+          const { A, f, third, command, connect, link } = net;
+          yield* f.fact({ _tag: "released", process: f.name, id: third.to.id });
+          yield* register(net);
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          let cut = 0;
+          const hold = Effect.andThen(Deferred.succeed(held, undefined), Deferred.await(release));
+          const exchange: typeof link.exchange = (op) =>
+            op._tag !== "decideControl" || end === "stays"
+              ? link.exchange(op)
+              : (end === "before"
+                  ? Effect.andThen(hold, link.exchange(op))
+                  : Effect.tap(link.exchange(op), () => hold)
+                ).pipe(Effect.onInterrupt(() => Effect.sync(() => cut++)));
+          connect({ _tag: "live", link: { ...link, exchange } });
+          const signals = read(f.ledger, ProcessLedger.SIGNALS);
+          const s = yield* command();
+          yield* s.resize(100, 13);
+          yield* s.see("> ");
+          const line = action + " @" + f.name;
+          yield* s.send(type(line), enter);
+          yield* s.see("? Tab  " + line + " --yes");
+          expect(yield* signals, at).toHaveLength(0);
+          yield* s.send(key("tab"), enter);
+          if (end === "stays") yield* s.see("Ending @" + f.name);
+          else {
+            yield* Deferred.await(held);
+            yield* Fiber.interrupt(s.fiber);
+            yield* Fiber.interrupt(s.host);
+            expect(cut, at).toBe(0);
+            // A catch-up meets the answer that is still on its way.
+            yield* A.sync(link);
+            yield* Deferred.succeed(release, undefined);
+            const next = yield* command();
+            yield* next.see("Ending @" + f.name);
+            yield* Fiber.interrupt(next.fiber);
+          }
+          yield* A.sync(link);
+          expect(yield* signals, at).toHaveLength(1);
+          expect(yield* read(f.ledger, "os/endings"), at).toHaveLength(1);
+        }
+    }).pipe(Effect.scoped),
+  depth,
 );
