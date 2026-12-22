@@ -164,7 +164,8 @@ const serve = Effect.fnUntraced(function* (
   yield* pin(ledger, "published", connection);
   yield* publish("connection", connection);
   yield* say("ready", { role: words.computer });
-  if (limit(connection.ca, options.hostname) === "none") yield* Console.log(trust.oldHome);
+  if (limit(connection.ca, { ...connection, hostname: options.hostname }) === "none")
+    yield* Console.log(trust.oldHome);
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "pair a.json b.json") {

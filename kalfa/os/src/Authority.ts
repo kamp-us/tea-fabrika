@@ -53,6 +53,9 @@ const fields = (hostname: string, key: KeyObject) => [
 /** The authority's name in a list of certificates, so a person can find it and two projects stay apart. */
 export const authorityName = (project: string) => `Kalfa project ${project}`;
 
+const named = (project: string) =>
+  new x509.Name([{ CN: [{ utf8String: authorityName(project) }] }]);
+
 export const makeAuthority = async (options: {
   readonly project: string;
   readonly hostname: string;
@@ -70,7 +73,7 @@ export const makeAuthority = async (options: {
   serial[0] = (serial[0]! & 0x7f) | 0x40;
   const cert = await x509.X509CertificateGenerator.createSelfSigned({
     serialNumber: serial.toString("hex"),
-    name: [{ CN: [authorityName(options.project)] }],
+    name: named(options.project),
     notBefore: new Date(),
     notAfter: new Date(options.expires),
     signingAlgorithm: algorithm,
@@ -84,21 +87,27 @@ export const makeAuthority = async (options: {
 };
 
 /**
- * What a certificate authority can vouch for: `exact` is this host name and nothing else, in the very bytes that
- * `makeAuthority` writes. `none` has no limit on names at all, as homes from before the limit have. Everything else is
+ * What a certificate authority can vouch for: `exact` is this project's own, for this host name and nothing else, in the
+ * very bytes that `makeAuthority` writes. `none` has no limit on names at all, as homes from before the limit have. Everything else is
  * `other`, also when one field more or less is all that differs.
  */
-export const limit = (pem: string, hostname: string): "exact" | "none" | "other" => {
+export const limit = (
+  pem: string,
+  { project, hostname }: { readonly project: string; readonly hostname: string },
+): "exact" | "none" | "other" => {
   try {
     const cert = new X509Certificate(pem);
     const parsed = AsnConvert.parse(cert.raw, Certificate);
+    const { subject, issuer } = parsed.tbsCertificate;
     const extensions = Array.from(parsed.tbsCertificate.extensions ?? []);
     if (!extensions.some(({ extnID }) => extnID === id_ce_nameConstraints)) return "none";
     const bytes = (value: unknown) => Buffer.from(AsnConvert.serialize(value));
+    const name = Buffer.from(named(project).toArrayBuffer());
     const wanted = fields(hostname, cert.publicKey);
     return bytes(parsed).equals(cert.raw) &&
       extensions.length === wanted.length &&
       wanted.every(({ rawData }, index) => bytes(extensions[index]).equals(Buffer.from(rawData))) &&
+      [subject, issuer].every((one) => bytes(one).equals(name)) &&
       cert.publicKey.asymmetricKeyDetails?.namedCurve === "prime256v1" &&
       cert.signatureAlgorithm === "ecdsa-with-SHA256" &&
       cert.checkIssued(cert) &&

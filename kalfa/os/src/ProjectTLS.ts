@@ -363,10 +363,10 @@ export function projectService(
     if (config.policy && config.policy.origin !== at)
       return yield* storage(new Error("a page's address has the name and port it listens on"));
     const { ca, publish } = yield* authority(action, config, options.hostname);
-    const reach = limit(ca.cert, options.hostname);
+    const reach = limit(ca.cert, { ...host, hostname: options.hostname });
     // A browser would refuse every page of another name, so say it here.
     if (reach === "other")
-      return yield* trust(new Error("the project's authority is limited to another name"));
+      return yield* trust(new Error("the project's authority is for another name"));
     const scope = yield* Scope.fork(yield* Effect.scope);
     return yield* listen(host, ca, config, options, publish, reach === "exact").pipe(
       Scope.provide(scope),

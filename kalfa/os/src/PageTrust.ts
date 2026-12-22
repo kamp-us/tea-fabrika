@@ -177,7 +177,8 @@ export const pageTrust = (options: Trusting): PageTrust => {
       return new Map(
         Array.from(list, ([hash, setting]) => [
           hash.toUpperCase(),
-          trusting(items(entries(setting).get("trustSettings"))),
+          // Apple leaves the list out where it would be empty.
+          trusting(items(entries(setting).get("trustSettings") ?? [])),
         ]),
       );
     }).pipe(Effect.orElseSucceed(() => undefined));
@@ -231,7 +232,7 @@ export const pageTrust = (options: Trusting): PageTrust => {
     const file = yield* current;
     const { name, address, cert } = file;
     const host = new URL(address).hostname;
-    const reach = limit(file.ca, host);
+    const reach = limit(file.ca, { ...file, hostname: host });
     if (reach !== "exact") return yield* say(reach === "none" ? words.oldHome : words.tooWide);
     if (place === "not a Mac") return yield* say(words.notMac);
     yield* certificate(file.ca);
