@@ -8,6 +8,7 @@ export const Listed = Schema.Struct({
   number: Schema.Int,
   human: HumanId,
   added: Schema.Int,
+  /** When its own key first went out. */
   removed: Schema.optionalKey(Schema.Int),
   /** The project keeps this in memory alone, so a computer that fell asleep can still show for a while. */
   connected: Schema.Boolean,
@@ -15,6 +16,8 @@ export const Listed = Schema.Struct({
   here: Schema.Boolean,
   /** It belongs to the project's owner. */
   owner: Schema.Boolean,
+  /** Something of it that a removal may take is still in the project. */
+  left: Schema.Boolean,
   removal: Schema.optionalKey(Leaving),
 });
 export type Listed = typeof Listed.Type;

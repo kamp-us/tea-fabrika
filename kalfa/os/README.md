@@ -82,8 +82,9 @@ Do this from another laptop that is connected. The lost one can be off. Each rep
 
 You remove your own computers from another of your own. The person who created the project may also remove a member's. Nobody else may, and nobody removes the owner's for them ([the owner's answer](https://github.com/kamp-us/tea-fabrika/issues/4218#issuecomment-7946398959)).
 
-- `refused` changed nothing, and its line says why. `already` means someone removed it before.
+- `refused` changed nothing, and its line says why. `already` means nothing of it is left to take out.
 - `waiting` means this laptop can't tell yet. Type the same line again.
+- A removal takes out whatever of that computer is still in the project, also when the computer ended its own access with `revoke-self`.
 - The agents that laptop's device key let in leave with it. If that key also let in another computer that is still in, or the project computer's own key, only the lost computer's key goes and the agents stay.
 - `connected now` is kept in memory. A laptop that fell asleep can still show it until its connection ends.
 - An owner whose only laptop is lost can't use this. See [4216](https://github.com/kamp-us/tea-fabrika/issues/4216).

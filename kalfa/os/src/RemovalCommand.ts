@@ -41,7 +41,7 @@ export const removing = Effect.fnUntraced(
     const target = reply.computers.find((each) => each.number === number);
     if (!target) return told("refused", words.missing(number));
     if (target.here) return told("refused", words.here);
-    if (target.removed !== undefined) return told("already", words.already(number));
+    if (!target.left) return told("already", words.already(number));
     if (!target.removal) return told("refused", words.notAllowed(target));
     const signer = yield* Effect.result(device);
     if (Result.isFailure(signer) || signer.success.key !== author)

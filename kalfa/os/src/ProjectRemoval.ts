@@ -18,9 +18,9 @@ type Asked = Omit<typeof Operation.cases.removeComputer.Type, "_tag">;
 type Ended = typeof Reply.cases.computerRemoval.Type.result;
 
 /**
- * The key a removal of this computer names. The device key takes the computer's key and the agents it let in with it.
- * When it also let in another key a client works with, such as a second computer or the project's own, only the
- * computer's key goes.
+ * The key a removal of this computer names, while something of it is still in the project. The device key takes the
+ * computer's key and the agents it let in with it. When it also let in another key a client works with, such as a
+ * second computer or the project's own, only the computer's key goes.
  */
 function leaving(project: Project, { key, author }: Prepared) {
   const isIn = (id: string) => project.keys.some((k) => k.id === id && k.state._tag === "in");
@@ -31,7 +31,7 @@ function leaving(project: Project, { key, author }: Prepared) {
   const shared = project.keys.some(
     (k) => k.id !== key && k.kind !== "agent" && Option.isSome(project.sender(k.id)) && from(k.id),
   );
-  if (shared || !isIn(author)) return { key, agents: [] };
+  if (shared || !isIn(author)) return isIn(key) ? { key, agents: [] } : undefined;
   const agents = project.agents.filter(
     (agent) =>
       project.agentsFor(agent.human).includes(agent) &&
@@ -71,6 +71,7 @@ function computers(
       const out = removed.get(key);
       const here = key === sender.key;
       const allowed = !here && mayRemove(now, sender.actsFor, human);
+      const removal = leaving(now, prepared);
       const listed: Listed = {
         number: row.revision,
         human,
@@ -78,8 +79,9 @@ function computers(
         connected: out === undefined && connected(key),
         here,
         owner: human === owner,
+        left: removal !== undefined,
         ...(out === undefined ? {} : { removed: out }),
-        ...(allowed && out === undefined ? { removal: leaving(now, prepared) } : {}),
+        ...(allowed && removal ? { removal } : {}),
       };
       return { listed, prepared, allowed };
     });
@@ -138,7 +140,7 @@ export const projectRemoval = (
     if (done.failure.reason !== "access") return yield* failure("unavailable", done.failure);
     // Something else changed the project first. This read says whether the asking computer or the target is out.
     const now = yield* find;
-    return answer(now?.listed.removed === undefined ? "refused" : "already");
+    return answer(now?.listed.left ? "refused" : "already");
   });
   return { list, remove };
 };
