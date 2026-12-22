@@ -355,10 +355,16 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+/** The controls that a laptop cannot ask for yet: 4188 brings them. */
+const notFromLaptops: readonly (typeof actions)[number][] = ["pause", "resume"];
+// F2 draws the same four controls on the host itself.
 it.live.prop(
-  "F9 property: a member at a laptop may stop and kill a job only where the file lets them",
-  { stop: Arbitrary.schema(Schema.Boolean), kill: Arbitrary.schema(Schema.Boolean), ...draw },
-  ({ stop, kill, ...drawn }) =>
+  "F9 property: a member at a laptop may control a job only where the file lets them",
+  {
+    given: Arbitrary.schema(Schema.Record(Schema.Literals(actions), Schema.Boolean)),
+    ...draw,
+  },
+  ({ given, ...drawn }) =>
     Effect.gen(function* () {
       const f = yield* lab(drawn);
       const rule = (yes: boolean) => (yes ? "allow" : "deny");
@@ -370,7 +376,7 @@ it.live.prop(
         'repository = "acme/shop"',
         "roles = []",
         "relationships = []",
-        `controls = { pause = "allow", resume = "allow", stop = "${rule(stop)}", kill = "${rule(kill)}" }`,
+        `controls = { ${actions.map((action) => `${action} = "${rule(given[action])}"`).join(", ")} }`,
         "[[access.rooms]]",
         'id = "plain"',
         'path = "/public/plain"',
@@ -379,8 +385,7 @@ it.live.prop(
         'id = "own"',
         'path = "/public/own"',
         ...people,
-        `stop = { ${rule(!stop)} = ["${b}"] }`,
-        `kill = { ${rule(!kill)} = ["${b}"] }`,
+        ...actions.map((action) => `${action} = { ${rule(!given[action])} = ["${b}"] }`),
       ].join("\n");
       const access = yield* f.set(text);
       const { runner, door } = yield* f.open(f.chains.a, access);
@@ -400,10 +405,7 @@ it.live.prop(
         ["plain", false],
         ["own", true],
       ] as const)
-        for (const [action, given] of [
-          ["stop", stop],
-          ["kill", kill],
-        ] as const) {
+        for (const action of actions) {
           const name = Process.Name.make(room + "-" + action);
           const target = { name, room, id: delivery(name) };
           const answer = yield* runner
@@ -419,17 +421,24 @@ it.live.prop(
             path,
             prompt: Process.Id.make(crypto.randomUUID()),
             local: delivery("c-" + name),
-            source: `${action} @${name} --yes`,
+            source: `${action} @${name}${notFromLaptops.includes(action) ? "" : " --yes"}`,
             entry: "prompt",
           });
           const last =
             reply._tag === "controlPrepared"
               ? yield* link.exchange({ _tag: "decideControl", reference: reply.reference })
               : reply;
-          expect(last, `${path} ${action}`).toMatchObject({
-            _tag: "controlReply",
-            reply: given === turned ? { _tag: "refused", reason: "denied" } : { _tag: "ending" },
-          });
+          expect(last, `${path} ${action}`).toMatchObject(
+            notFromLaptops.includes(action)
+              ? { _tag: "failed" }
+              : {
+                  _tag: "controlReply",
+                  reply:
+                    given[action] === turned
+                      ? { _tag: "refused", reason: "denied" }
+                      : { _tag: "ending" },
+                },
+          );
         }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   { ...depth, timeout: 60_000 },

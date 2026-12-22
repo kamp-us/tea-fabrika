@@ -320,16 +320,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
   const { access: applied } = options;
-  const bound = yield* controls(
-    computer,
-    senders,
-    applied
-      ? {
-          verify: options.authority?.verify ?? (() => Result.fail("denied")),
-          policy: applied.policy,
-        }
-      : options.authority,
-  );
+  // One value for every way in: the host's own controls and the gateway that laptops reach.
+  const authority: ControlAuthority | undefined = applied
+    ? {
+        verify: () => Result.fail("denied"),
+        ...options.authority,
+        policy: applied.policy,
+      }
+    : options.authority;
+  const bound = yield* controls(computer, senders, authority);
   const admitted = rules([...installed, (options.flow ?? shared).program], bound.mayStop, (start) =>
     rooms.executable(start),
   );
@@ -466,7 +465,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         {
           rooms,
           host: build,
-          ...(options.authority ? { authority: options.authority } : {}),
+          ...(authority ? { authority } : {}),
           options: shell(options.shell),
         },
         content,
