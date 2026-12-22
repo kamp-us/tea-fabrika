@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { Door } from "@kalfa/kernel";
 import { Process, Program } from "@kalfa/program";
 import { Deferred, Effect, FileSystem, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { acquire } from "./Computer.ts";
 import { job, line } from "./Confirmation.test-support.ts";
@@ -138,7 +139,10 @@ it.effect.prop(
           const r = yield* open(options);
           const { id } = started(
             yield* r
-              .start({ name, room, id: delivery("start") }, { name, program, role: "flow" })
+              .start(
+                { name, room, id: delivery("start") },
+                { name, program, role: "flow", shutdown: 1 },
+              )
               .pipe(Effect.provideService(Door, door)),
           );
           const to = { name, id, room, computer: f.computer };
@@ -151,11 +155,15 @@ it.effect.prop(
             accepted.push(receipt);
             if (input === "block") yield* Deferred.await(busy);
           }
-          const yes = job(to, "kill", "end");
+          const yes = job(to, draw.order ? "stop" : "kill", "end");
           const answer = yield* r.control(line(yes), "exec", yes);
           expect(answer._tag).toBe("ending");
+          // The SQLite reader can start the shutdown timer after the control returns.
           const complete = yield* Effect.repeat(
-            Effect.andThen(Effect.yieldNow, r.control(line(yes), "exec", yes)),
+            Effect.andThen(
+              TestClock.adjust("1 millis"),
+              Effect.andThen(Effect.yieldNow, r.control(line(yes), "exec", yes)),
+            ),
             { until: (a) => a._tag === "ended", times: 2000 },
           );
           expect(complete).toEqual({ ...answer, _tag: "ended" });
@@ -171,7 +179,10 @@ it.effect.prop(
           expect(cleanup.filter((row) => row.type === "released").map((row) => row.stream)).toEqual(
             ["processes/" + step, "processes/" + name],
           );
-          expect(cleanup.filter((row) => row.type === "exited")).toHaveLength(2);
+          expect(cleanup.filter((row) => row.type === "exited")).toMatchObject([
+            { stream: "processes/" + name, body: { reason: { _tag: "killed" } } },
+            { stream: "processes/" + step, body: { reason: { _tag: "shutdown" } } },
+          ]);
           return {
             committed,
             starts: rows.filter((row) => row.type === "started"),

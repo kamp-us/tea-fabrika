@@ -1,10 +1,11 @@
 import { expect, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import { setup } from "./Mentions.test-support.ts";
+import { terminal } from "./node.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
@@ -512,6 +513,43 @@ it.effect.prop(
       expect(s.log.filter((line) => line.includes("#  @ready @missing"))).toHaveLength(1);
       expect(s.sent.some((op) => op._tag === "post")).toBe(false);
       expect(yield* read(f.ledger, "os/rooms/public")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F1 the original shell display paints, delivers each line once and closes",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, open } = yield* network(draw);
+      const called: string[] = [];
+      const shell = f.p.fabsh({ remote: A.remote(yield* open(a)) });
+      const original = {
+        prompt: (path: string) =>
+          shell.prompt(path).pipe(
+            Effect.map((p) => ({
+              ...p,
+              line: (source: string) =>
+                Effect.sync(() => {
+                  called.push(source);
+                  return { _tag: "local" } as const;
+                }),
+              display: p.display.pipe(
+                Effect.map(({ pin, read, issuer, answered }) => ({ pin, read, issuer, answered })),
+              ),
+            })),
+          ),
+      };
+      // Construct the exported Node effect. Run the same caller with the test terminal.
+      void terminal(original, "/public", Stream.empty);
+      const ui = yield* screen(f, original);
+      expect(called).toEqual([]);
+      const text = "test" + draw.id;
+      yield* ui.send(type(text), enter);
+      yield* ui.end;
+      yield* Fiber.join(ui.fiber);
+      expect(called).toEqual([text]);
     }).pipe(Effect.scoped),
   depth,
 );

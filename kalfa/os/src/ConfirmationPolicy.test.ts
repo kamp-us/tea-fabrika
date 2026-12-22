@@ -473,6 +473,9 @@ it.effect.prop(
         expect(yield* read(n.f.ledger, signals)).toHaveLength(1);
         yield* reopened.sync;
         const history = yield* read(n.a.ledger, outgoing);
+        expect(history.findLast((row) => row.type === "control")?.body).toMatchObject({
+          line: { source: source + " --yes", question: questions[0]!.id },
+        });
         const offered = history.find((row) => row.type === "offered");
         expect(offered).toBeDefined();
         expect(

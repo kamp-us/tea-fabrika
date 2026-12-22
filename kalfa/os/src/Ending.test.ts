@@ -289,6 +289,11 @@ it.effect.prop(
       expect(end.at(-1)?.type).toBe("released");
       expect((yield* read(f.ledger, "processes/slow")).at(-1)?.type).not.toBe("released");
       yield* TestClock.adjust("20 seconds");
+      const final = yield* released(f.ledger, slow.name);
+      expect(final.filter((r) => r.type === "exited")).toMatchObject([
+        { body: { reason: { _tag: "killed" } } },
+      ]);
+      expect((yield* f.submit(line(stop), "prompt", stop))._tag).toBe("ended");
     }).pipe(Effect.scoped),
   depth,
 );
