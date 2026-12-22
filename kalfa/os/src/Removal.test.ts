@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { AgentId, AgentName, Change, HumanId, ProjectId, Sender, Signed } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger } from "@kalfa/ledger";
-import { Context, Effect, Result } from "effect";
+import { Context, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 
 import { projectHost } from "./Gateway.ts";
@@ -75,8 +75,10 @@ it.effect.prop(
           const ledger = yield* copy(w.ledger);
           const host = yield* w.open(ledger);
           expect(yield* removes(w, yield* w.enter(host, by), by, target.number)).toBe("removed");
-          yield* Effect.flip(w.enter(host, target));
-          for (const other of w.computers) if (other !== target) yield* works(w, other, host);
+          const now = Option.getOrThrow(yield* (yield* membership(ledger)).view);
+          expect(w.computers.filter((c) => Option.isNone(now.sender(c.prepared.key)))).toEqual([
+            target,
+          ]);
         }
       }
     }).pipe(Effect.scoped),

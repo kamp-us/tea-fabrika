@@ -8,6 +8,7 @@ import { Effect, Layer, Option, Result, Schema, Stream } from "effect";
 import { connect } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import { membership } from "./MiniMember.ts";
+import type { Personal, Prepared } from "./Preparation.ts";
 import { laptop } from "./Project.test-support.ts";
 import { shared } from "./RoomFlow.ts";
 import { wire } from "./Routing.test-support.ts";
@@ -86,6 +87,10 @@ export const everyPlace = Effect.fnUntraced(function* <E, R>(
   return at;
 });
 
+interface Laptop {
+  readonly home: Personal;
+  readonly prepared: Prepared;
+}
 export type Draw = { id: number; word: number; order: boolean };
 /** `a` created the project. The rest came by an invite. Each person has as many devices as asked, one computer on each. */
 export const world = Effect.fnUntraced(function* (draw: Draw, counts: Record<string, number>) {
@@ -156,7 +161,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw, counts: Record<str
   const computers = yield* Effect.forEach(draw.order ? devices : devices.toReversed(), (each) =>
     add(each.human, each.device),
   );
-  const enter = Effect.fnUntraced(function* (on: typeof host, { home, prepared }: Computer) {
+  const enter = Effect.fnUntraced(function* (on: typeof host, { home, prepared }: Laptop) {
     return yield* connect(yield* wire(on), prepared, yield* home.signer(prepared));
   });
   const revoke = Effect.fnUntraced(function* (named: string, signer: Key, scope = project) {
