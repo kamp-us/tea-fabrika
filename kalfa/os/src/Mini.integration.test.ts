@@ -340,7 +340,15 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     await projectHost.ask("forward a r43", "absent");
     await right.ask("sync", "synced");
     await left.stop();
+    // A removed laptop must not keep the project down for the other one.
+    await projectHost.stop();
+    projectHost = run(mini, "mini serve");
+    await projectHost.ask("", "ready");
+    await right.until("sync", "synced");
     await step(a, "up", false);
+    await projectHost.ask("forward a r42", "accepted");
+    await projectHost.ask("apply remove.json", "revoked");
+    await right.ask("sync", "synced");
     await right.close();
     expect(names()).toEqual(["local", "remote", "newer", "away"]);
     await projectHost.stop();
