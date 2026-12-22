@@ -38,6 +38,7 @@ import { mentionInstaller, type MentionTarget } from "./MentionAccess.ts";
 import { recovery } from "./Mentions.ts";
 import { messageBytes } from "./MessageSize.ts";
 import { failed, OpenFailed } from "./OpenFailed.ts";
+import { type Binding as Asker, PaidTurns, type TurnHosts } from "./PaidTurns.ts";
 import { attachPersonal, directory } from "./Personal.ts";
 import { sqliteContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
@@ -208,6 +209,43 @@ export interface AgentHost {
   };
   readonly services: Context.Context<Process | Journal | Supervisor>;
 }
+/** Paid turns on the runner's Ledger. Only `ask` and `raise` name a saved request, and its people are looked up here. */
+const payments =
+  (runner: Ledger["Service"], computer: typeof Computer.Type, root: typeof Process.Id.Type) =>
+  (hosts: TurnHosts) => {
+    const { ask, raise, admit, status, record, changed, facts } = PaidTurns.make(
+      { project: computer.project, computer: computer.place, root },
+      hosts,
+    );
+    const on = <A, E>(run: Effect.Effect<A, E, Ledger>) =>
+      Effect.provideService(run, Ledger, runner);
+    const asked =
+      <A, E>(use: (asker: Asker, input: unknown) => Effect.Effect<A, E, Ledger>) =>
+      (request: Request, input: unknown) =>
+        on(
+          Effect.flatMap(requesterOf(runner, computer, request), (asker) =>
+            use(
+              {
+                ...asker,
+                program: request[0],
+                version: request[1],
+                request: EntryId.make(request[2]),
+              },
+              input,
+            ),
+          ),
+        );
+    return {
+      ask: asked(ask),
+      raise: asked(raise),
+      admit: (...args: Parameters<typeof admit>) => on(admit(...args)),
+      status: (reference: string) => on(status(reference)),
+      record: (...args: Parameters<typeof record>) => on(record(...args)),
+      changed: (after: Parameters<typeof changed>[0]) => on(changed(after)),
+      facts: (job: Parameters<typeof facts>[0]) => on(facts(job)),
+    };
+  };
+
 /** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
   /** A summoned worker must write through the project's stamped process ledger
@@ -247,8 +285,17 @@ export interface QueueingHost extends PublishingHost {
    */
   readonly queue: ReturnType<typeof queuer>;
 }
+/** The same host, which can also decide and count paid turns. */
+export interface PayingHost extends QueueingHost {
+  /**
+   * `PaidTurns` on the runner's Ledger. A step saves its request with `ask` before it sends the prompt. The computer that pays
+   * then asks with `admit` and reports with `record`, each time as itself. `status` and `facts` check no reader: whoever shows
+   * them checks the room first.
+   */
+  readonly turns: ReturnType<typeof payments>;
+}
 type Services<P extends Programs, R> = (
-  host: QueueingHost,
+  host: PayingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 /** The one command key a project is opened with. Any other caller changes no room and no right. */
 const isAlone = (
@@ -341,16 +388,15 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
   const binding = yield* installedCommand;
   const db = yield* acquire(options.file);
   const { access: applied } = options;
-  const bound = yield* controls(
-    computer,
-    senders,
-    applied
-      ? {
-          verify: options.authority?.verify ?? (() => Result.fail("denied")),
-          policy: applied.policy,
-        }
-      : options.authority,
-  );
+  // One value for every way in: the host's own controls and the gateway that laptops reach.
+  const authority: ControlAuthority | undefined = applied
+    ? {
+        verify: () => Result.fail("denied"),
+        ...options.authority,
+        policy: applied.policy,
+      }
+    : options.authority;
+  const bound = yield* controls(computer, senders, authority);
   const admitted = rules([...installed, (options.flow ?? shared).program], bound.mayStop, (start) =>
     rooms.executable(start),
   );
@@ -487,7 +533,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         {
           rooms,
           host: build,
-          ...(options.authority ? { authority: options.authority } : {}),
+          ...(authority ? { authority } : {}),
           options: shell(options.shell),
         },
         content,
@@ -503,6 +549,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         bind,
         publish: publisher(runner, computer),
         queue: queuer(runner, computer, limited.messageBytes),
+        turns: payments(runner, computer, root),
         messageBytes: limited.messageBytes,
         ...(applied
           ? { access: { repository: applied.repository, relationships: applied.relationships } }
