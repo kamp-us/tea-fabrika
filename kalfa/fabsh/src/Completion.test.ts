@@ -665,7 +665,7 @@ it.effect.prop(
           const offer = () => ({
             id: "original",
             line,
-            details: [changed ? "new cost" : "old cost"],
+            details: [changed ? "new cost" : "old cost"] as const,
           });
           const question = () =>
             ({
@@ -696,7 +696,11 @@ it.effect.prop(
             ...Array.from(line + " ", () => key("backspace")),
             ...(draft ? [type(draft)] : []),
           );
-          yield* Effect.repeat(Effect.yieldNow, { times: 1200 });
+          // Wait for the erasure itself, including the blank draft.
+          let frame: string;
+          do {
+            frame = strip(yield* s.next);
+          } while (!frame.split("\r\n").some((line) => line.endsWith("> " + draft)));
           expect(strip(s.output.at(-1) ?? "")).toContain("> " + draft);
           changed = true;
           yield* s.send(escape, enter);

@@ -578,10 +578,14 @@ it.effect.prop(
       const retry = yield* n.open(n.a);
       const trace = interrupt(retry, "complete", false);
       const cut = interrupt(retry, "readControl", false);
+      const failed = yield* Deferred.make<void>();
       let offline = false;
       const reopened = connected(n.A, {
         ...retry,
-        exchange: (op) => (offline ? cut.link.exchange(op) : trace.link.exchange(op)),
+        exchange: (op) =>
+          offline
+            ? cut.link.exchange(op).pipe(Effect.tapError(() => Deferred.succeed(failed, undefined)))
+            : trace.link.exchange(op),
       });
       yield* reopened.sync;
       const questions = yield* reopened.remote.questions!(query.pin);
@@ -590,10 +594,9 @@ it.effect.prop(
       const shell = n.f.p.fabsh({ remote: reopened.remote });
       const ui = yield* screen(n.f, shell, query.path, true, 13);
       if (!ui.log.some((row) => row.includes("? Tab"))) yield* ui.see("? Tab");
-      yield* ui.latest;
       offline = true;
       yield* ui.wake();
-      yield* ui.latest;
+      yield* Deferred.await(failed);
       yield* ui.send(type("local draft"));
       const frame = yield* ui.see("> local draft");
       expect(frame).not.toContain("? Tab");
@@ -602,6 +605,7 @@ it.effect.prop(
       offline = false;
       yield* ui.wake();
       expect(yield* ui.see("? Tab")).toContain("> local draft");
+      yield* ui.latest;
       yield* ui.send(key("c", undefined, true), key("tab"), type(" "), key("tab"));
       yield* ui.see("> " + yes);
       yield* ui.send(...Array.from(yes, () => key("backspace")), type("z"));
