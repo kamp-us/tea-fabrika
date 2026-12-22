@@ -309,16 +309,19 @@ function decide(
     )
       return refuse("denied");
   }
+  const canUse = Result.isSuccess(gate.check(to.room, "use"));
+  // Use may come back, and the program still waits for this one answer. A saved refusal would stand for good.
+  const deny = () => (mode === "answer" ? Result.fail(failure("denied")) : refuse("denied"));
   const target = rooms?.executable(holder);
   if (life.fate._tag === "down" || (rooms && !target)) {
+    // A send that already waits keeps waiting. Its use is checked again once the job can take it.
+    if (!original && !canUse) return deny();
     if (!original) append(tx, waiting, key, "pending", claim);
     if (rooms && !target) return Result.succeed(pending);
     return Result.succeed({ ...pending, after: tx.head(ProcessLedger.streamOf(to.name)).revision });
   }
   if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
-  if (Result.isFailure(gate.check(to.room, "use")))
-    // Use may come back, and the program still waits for this one answer. A saved refusal would stand for good.
-    return mode === "answer" ? Result.fail(failure("denied")) : refuse("denied");
+  if (!canUse) return deny();
   if (
     send.local.startsWith("timer:") ||
     !ProcessLedger.acceptsInput(
