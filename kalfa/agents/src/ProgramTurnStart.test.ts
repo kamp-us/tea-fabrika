@@ -681,14 +681,18 @@ for (const order of orders) {
 
 it.effect.prop(
   "A12 a worker made after the machine's clock went back still takes over",
-  { ...inputs, ahead: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1e9 })) },
+  {
+    ...inputs,
+    ahead: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1e9 })),
+    seen: Schema.NullOr(Schema.Literal(0)),
+  },
   (draw) =>
     Effect.gen(function* () {
       const w = yield* world(draw);
       // An earlier worker began before this one was made, and its clock was far ahead.
       yield* w.local.append("agents/lives", EntryId.make(crypto.randomUUID()), {
         type: "life",
-        body: { made: Number.MAX_SAFE_INTEGER - draw.ahead },
+        body: { made: Number.MAX_SAFE_INTEGER - draw.ahead, seen: draw.seen },
       });
       yield* w.life();
       const reference = yield* w.send();
@@ -698,6 +702,51 @@ it.effect.prop(
     }).pipe(Effect.provide(services)),
   runs,
 );
+
+for (const older of ["had begun", "had begun, made without storage", "had not begun"] as const) {
+  it.effect.prop(
+    "A12 a worker gives way to one that saw a later life, though the clock went back: " + older,
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const w = yield* world(draw);
+        const begun = older !== "had not begun";
+        const book = away(w.local, w.outage);
+        book.at.away = older === "had begun, made without storage";
+        const one = yield* w.life({ book: book.book });
+        yield* rest;
+        book.at.away = false;
+        // Another process saves its rows by hand here. The clock reads less than when `one` was made.
+        const begins = Effect.fnUntraced(function* (seen: number) {
+          const body = { made: 0, seen };
+          const id = EntryId.make(crypto.randomUUID());
+          yield* w.local.append("agents/lives", id, { type: "life", body });
+        });
+        if (begun) {
+          const first = yield* w.send();
+          yield* w.answer(yield* w.next);
+          yield* w.hears(first);
+        } else yield* begins(0);
+        const count = (type: string) =>
+          Effect.map(all(w.local), (rows) => rows.filter((r) => r.type === type).length);
+        expect(yield* count("life")).toBe(1);
+        yield* begins(1);
+        const [attempts, prompts, told] = [
+          yield* count("ready"),
+          w.prompts().length,
+          one.counts.sent,
+        ];
+        const reference = yield* w.send(undefined, { ...w.work, job: "after" });
+        yield* quiet;
+        expect(yield* count("ready")).toBe(attempts);
+        expect(w.prompts()).toHaveLength(prompts);
+        expect(one.counts.sent).toBe(told);
+        expect(w.told(reference)).toEqual([]);
+        expect(yield* count("life")).toBe(2);
+      }).pipe(Effect.provide(services)),
+    runs,
+  );
+}
 
 for (const left of ["claimed", "asked"] as const) {
   it.effect.prop(
