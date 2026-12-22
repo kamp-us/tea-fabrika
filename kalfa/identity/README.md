@@ -191,7 +191,7 @@ The last three rows are GitHub saying no to our app itself, so nothing GitHub an
 an "Enable Device Flow" box: with it off, GitHub answers `device_flow_disabled`, and the command's hint says to turn on device flow.
 Nothing here can read or change that box. On such a refusal the `identity.authorize` span holds `kalfa.github.refused`: GitHub's OAuth
 code when it is one plain word (`device_flow_disabled`), else the reason's tag (`ClientError`, `Undecodable`). GitHub's free text, its
-`error_description`, goes on no span of Identity's.
+`error_description`, goes on no span.
 
 ## Link an outside account
 

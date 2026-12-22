@@ -8,7 +8,7 @@ import {
 } from "@kalfa/kernel";
 import { Process, type Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Console, Effect, Equal, Schema } from "effect";
+import { Console, Effect, Equal, Match, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 
@@ -161,6 +161,9 @@ interface Admission {
         input: JobBinding,
       ) => Effect.Effect<JobRequest, ControlFailed>)
     | undefined;
+  readonly personal?:
+    | ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"]
+    | undefined;
   readonly control?:
     | ((
         issuer: typeof Process.Id.Type,
@@ -245,11 +248,26 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
+    const personal = admission.personal?.();
     const uncertain = new Set<Program.DeliveryId>();
     const waiting = new Map<Program.DeliveryId, Work>();
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
+        if (
+          personal &&
+          node &&
+          Match.value(node).pipe(
+            Match.tag("imports", "start", "summon", "input", () => true),
+            Match.orElse(() => false),
+          )
+        ) {
+          const prepared = yield* personal
+            .prepare(issuer, path, line, node)
+            .pipe(Effect.provideContext(proof));
+          if (!("line" in prepared)) return prepared;
+          line = prepared.line;
+        }
         if (node?._tag === "control" && (node.action === "pause" || node.action === "resume")) {
           if (uncertain.has(line.id)) return { _tag: "confirmationRequired" } as const;
           uncertain.add(line.id);
@@ -270,11 +288,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           !/^\/users\/[^/]+\/computers\//u.test(source)
         ) {
           yield* admission.open.pipe(Effect.provideContext(proof));
-          const selected = line.choices.filter((c) =>
-            node?._tag === "imports"
-              ? node.names.some((n) => n.text === c.name)
-              : c.name === program,
-          );
+          const selected = personal
+            ? line.choices
+            : line.choices.filter((c) =>
+                node?._tag === "imports"
+                  ? node.names.some((n) => n.text === c.name)
+                  : c.name === program,
+              );
           return yield* options.remote.prepare(issuer, path, { ...line, choices: selected });
         }
         if (opened._tag === "Failure" && opened.failure.reason === "unavailable")
@@ -446,6 +466,12 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               : cause._tag === "SchemaError"
                 ? refuse("invalid", node?.range ?? { start: 0, end: line.source.length })
                 : trouble(cause, node?.range ?? { start: 0, end: line.source.length }),
+          ),
+        ),
+        Effect.tap((answer) =>
+          Match.value(answer).pipe(
+            Match.tag("pending", () => Effect.void),
+            Match.orElse(() => Effect.sync(() => personal?.settle(line.id))),
           ),
         ),
       );

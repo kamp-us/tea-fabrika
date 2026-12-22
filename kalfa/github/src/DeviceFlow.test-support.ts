@@ -1,4 +1,4 @@
-// What the laws of the device flow share (ticket 1958): the generators (a) to (k) of the plan, GitHub's own JSON for each answer,
+// What the laws of the device flow share (ticket 1958): the generators (a) to (n) of the plans, GitHub's own JSON for each answer,
 // a model of when each poll goes out and how the flow ends, and a hand-built `GitHub` service that answers from a script and
 // keeps each request with the Clock's time. Each law applies, to each value it draws, one case of every class it names, so every
 // case a law must reach is in every run and no run can pass on less. No law calls the real GitHub: every token, code and host is
@@ -51,7 +51,7 @@ interface Secrets {
 }
 
 /** Letters and digits of a drawn word, after a prefix no message of ours holds, so a marker is never a common text. */
-const markerOf = (drawn: string): string => `qz9${drawn.replace(/[^A-Za-z0-9]/gu, "")}`;
+export const markerOf = (drawn: string): string => `qz9${drawn.replace(/[^A-Za-z0-9]/gu, "")}`;
 
 /** The secrets of one run, each a distinct text built on `drawn`. */
 export const secretsOf = (drawn: string, onHost: string): Secrets => {
@@ -585,6 +585,57 @@ export const expiryCases = (
       ends: "LoggedIn",
       endsAt: (limited + LIMIT_WAIT) * 1000,
     },
+  ];
+};
+
+// ---- (m) and (n): GitHub's own words, each field holding the marker
+
+/** A refusal in GitHub's own words, and the fields the caller's `ClientError` must hold of them, by name. */
+interface Worded {
+  readonly name: string;
+  readonly reply: GitHub.Reply;
+  readonly reason: {
+    readonly _tag: "ClientError";
+    readonly status: number;
+    readonly message?: string;
+    readonly documentationUrl?: string;
+    readonly errors: string | ReadonlyArray<{ readonly [key: string]: string }>;
+  };
+}
+
+/**
+ * (m) An OAuth refusal at 200 and at 400: each code the flow does not handle, with the marker in its description and its address,
+ * and a code that itself holds the marker. (n) A 4xx in GitHub's REST words, with the marker in its message, its address and its
+ * errors, which GitHub sends as a list of objects or as a text.
+ */
+export const wordedOf = (marker: string, status4xx: number): ReadonlyArray<Worded> => {
+  const message = `GitHub says ${marker} is not allowed.`;
+  const documentationUrl = `https://docs.github.com/${marker}`;
+
+  return [
+    ...[200, 400].flatMap((status): ReadonlyArray<Worded> => [
+      ...OTHER_CODES.map((code): Worded => ({
+        name: `m: ${code} at ${status}, its description and address holding the marker`,
+        reply: json(
+          { error: code, error_description: message, error_uri: documentationUrl },
+          status,
+        ),
+        reason: { _tag: "ClientError", status, message, documentationUrl, errors: code },
+      })),
+      {
+        name: `m: a code at ${status} that holds the marker`,
+        reply: json({ error: `odd ${marker}` }, status),
+        reason: { _tag: "ClientError", status, errors: `odd ${marker}` },
+      },
+    ]),
+    ...[
+      { form: "a list of objects", errors: [{ resource: "App", message: `no ${marker}` }] },
+      { form: "a text", errors: `no ${marker}` },
+    ].map(({ form, errors }): Worded => ({
+      name: `n: a ${status4xx} in REST words, its errors ${form}`,
+      reply: json({ message, documentation_url: documentationUrl, errors }, status4xx),
+      reason: { _tag: "ClientError", status: status4xx, message, documentationUrl, errors },
+    })),
   ];
 };
 

@@ -311,6 +311,7 @@ export function commands(
   executable = rooms?.executable,
   posts?: (options: Fabsh) => PostClient<SendDoor>,
   bound?: Effect.Success<ReturnType<typeof controls>>,
+  personal?: ReturnType<typeof import("./PersonalScript.ts").personalScripts>["select"],
 ) {
   const { place: home, project } = computer;
   const validWork = (tx: Transaction, source: Chain, checked: Work) => {
@@ -744,6 +745,7 @@ export function commands(
             )
         : undefined,
       posts: posts?.(options),
+      personal,
       resolve: Effect.fnUntraced(function* (work) {
         const door = yield* SendDoor;
         return yield* rooms!.resolve(
