@@ -7,6 +7,7 @@ import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "ef
 import { SecureRandom } from "effect/crypto";
 
 import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { onlyStarts } from "./ScriptRunner.ts";
 import {
   type Choice,
   type Decision,
@@ -200,6 +201,11 @@ function choose(
       return operation === "deploy" || allowed(tx, host, known)
         ? known
         : refused(name, "Startup denied.");
+    if (onlyStarts(host.installation.entries.get(def.program)!.declaration))
+      return refused(
+        name,
+        "This program works for the person who starts it. Nobody stands behind a line here.",
+      );
     if (!granted(tx, host, def)) return refused(name, "Startup denied.");
     const claim = saved.pending.get(name);
     if (claim) {
