@@ -71,7 +71,8 @@ jobs:
   # The plan (ticket 3552): which test tasks this change reaches, and how to split them. Turbo's own dry run lists every
   # task and what it depends on, so no list of packages lives here: a new package lands in a job the day it appears. The
   # split (split.ts) weighs each task that misses the cache 1 and a hit nothing, heaviest unit first, and refuses a dry
-  # run it cannot read, so no test job runs on nothing. The `fast-times` label
+  # run it cannot read, so no test job runs on nothing. A pull request also plans @kalfa/os's integration tests when it
+  # reaches that package (INTEGRATION below). The `fast-times` label
   # lists every task, to measure the whole repo. TURBO_API, TURBO_TEAM and TURBO_TOKEN are Turborepo's own variables; a
   # wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
   # commit: a pull request's base, a merge queue group's base, or what main held before a push.
@@ -105,16 +106,24 @@ jobs:
         name: split the tests
         env:
           FORCED: ${{ contains(github.event.pull_request.labels.*.name, 'fast-times') }}
+          # One package's integration tests before merge, since main broke twice there unseen (ticket 4115). `--affected`
+          # drops the task when a change does not reach the package. Pull requests alone, as approved there. The merge
+          # queue does not run it: turbo keeps no result of an integration task, so each group would wait about 2 more
+          # minutes for a fresh run, where a plain test replays the pull request's. A break only two changes together make
+          # shows after merge, in main's full run (scheduled.yaml). A push to main starts that run, so it plans the
+          # plain tests alone too.
+          INTEGRATION: ${{ github.event_name == 'pull_request' && '@kalfa/os#test:integration' || '' }}
         run: |-
+          # shellcheck disable=SC2086 # INTEGRATION is one task id or nothing, so an empty one must add no argument.
           if [ "$FORCED" = true ]; then
-            pnpm exec turbo run test --dry=json > "$RUNNER_TEMP/dry.json"
+            pnpm exec turbo run test $INTEGRATION --dry=json > "$RUNNER_TEMP/dry.json"
             node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --most 8 --per-job 4 --ignore-cache
           else
-            pnpm exec turbo run test --affected --dry=json > "$RUNNER_TEMP/dry.json"
+            pnpm exec turbo run test $INTEGRATION --affected --dry=json > "$RUNNER_TEMP/dry.json"
             node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --most 8 --per-job 4
           fi
 
-  # The package tests, one matrix entry per test job, each running its own task ids on turbo's remote cache
+  # The planned tests, one matrix entry per test job, each running its own task ids on turbo's remote cache
   # (kalfa/turbo-cache; its README is the token's runbook). Turbo hashes a task the same whether it runs alone or with
   # every other, and `--only` would change it, so a test job's tasks replay for an agent box's `turbo run test` and no
   # step passes arguments after `--` (turbo hashes them too). Vitest reads its workers from VITEST_MAX_WORKERS, and each
