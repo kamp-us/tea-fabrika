@@ -55,6 +55,7 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
+import { removing } from "./RemovalCommand.ts";
 import { type Line, prompts } from "./RoomPrompt.ts";
 import { listen } from "./RoomSocket.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
@@ -347,6 +348,15 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         yield* publish("remove", Setup.cases.remove.make({ project: p.project, revoked }));
         return yield* say("saved");
       }
+      const removal = yield* removing(line, {
+        exchange: (op) =>
+          project._tag === "live"
+            ? project.link.exchange(op)
+            : failed(blocked ? "access" : "temporary")(),
+        device: credential(ledger, p.human, false, "os/device"),
+        prepared: p,
+      });
+      if (removal) return yield* say(removal.state, { say: removal.say });
       const [op, id, name, ...extra] = line.split(" ");
       if (extra.length) return yield* invalid();
       if (op === "inspect" && name !== undefined) {
