@@ -73,10 +73,31 @@ const brief = Schema.Struct({
 });
 
 const args = { work: Schema.NonEmptyString };
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([["Request refused", "the request was refused"]]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to reserve the work: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
 const events = {
-  held: Schema.Struct({ brief }).annotate({ final: true }),
-  busy: Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
-  failed: Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+  held: Program.say(Schema.Struct({ brief }).annotate({ final: true }), ({ brief }) => ({
+    _tag: "notice",
+    text: "reserved the work on ticket " + brief.ticket,
+  })),
+  busy: Program.say(
+    Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+    () => ({
+      _tag: "step",
+      result: "failed",
+      text: "failed to reserve the work: another job already has this work",
+    }),
+  ),
+  failed: Program.say(
+    Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+    failure,
+  ),
 };
 const results = {
   held: events.held.fields,

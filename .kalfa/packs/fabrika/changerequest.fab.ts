@@ -94,11 +94,41 @@ const Moved = Schema.Struct({
   expected: Schema.NullOr(Commit),
   found: Schema.NullOr(Commit),
 });
+/** The first seven characters of a commit: all of it that a room shows. */
+const short = (commit: string) => commit.slice(0, 7);
+/** Each reason as a room shows it. */
+const reasons = {
+  mode: "an edit needs an executable file or a symlink",
+  exists: "the change request is already open",
+  none: "there is no change request yet",
+  busy: "another publish is still running",
+  stale: "it builds on an older commit of the branch",
+  moved: "the branch was moved, and nobody has answered that yet",
+  empty: "there is nothing to publish",
+  path: "a file path is not allowed",
+  denied: "this program may not write that branch",
+  host: "the code host refused it",
+} satisfies Record<Why, string>;
+const failed = (reason: string) =>
+  ({ _tag: "step", result: "failed", text: "failed to publish: " + reason }) as const;
 const events = {
-  pushed: Schema.Struct({ ...PushReceipt.fields, account: Words }),
+  pushed: Program.say(
+    Schema.Struct({ ...PushReceipt.fields, account: Words }),
+    ({ commit, patchSet, change }) => ({
+      _tag: "notice",
+      text: "pushed " + short(commit) + ", patch set " + patchSet + " of change " + change,
+    }),
+  ),
   /** `head` is the last commit this writer knows it put on the branch. After a move the branch is at another one. */
-  refused: Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Commit) }),
-  moved: Moved,
+  refused: Program.say(
+    Schema.Struct({ ...asker, why: Why, head: Schema.NullOr(Commit) }),
+    ({ why }) => failed(reasons[why]),
+  ),
+  moved: Program.say(Moved, ({ found }) =>
+    failed(
+      found === null ? "the branch is gone" : "someone else moved the branch to " + short(found),
+    ),
+  ),
 };
 const Event = Schema.TaggedUnion({
   pushed: events.pushed.fields,
