@@ -271,6 +271,15 @@ export const stop = Effect.gen(function* () {
   });
   return { here, reached: Effect.raceFirst(Deferred.await(reached), never(undefined)) };
 });
+/** How a process ended by its saved facts: the reason of each exit, then whether its name was released. */
+export const ends = (f: Pick<World, "rows">, name: Parameters<World["rows"]>[0]) =>
+  Effect.map(f.rows(name), (rows) =>
+    rows.flatMap(({ type, body }) => {
+      if (type === "released") return [type];
+      const { reason } = body as { reason?: { _tag: string; class?: string } };
+      return type === "exited" ? [reason?.class ?? reason?._tag ?? "no reason"] : [];
+    }),
+  );
 /** Whose calls these are: the first provider's, or another's. */
 export const whose = (s: Scene) =>
   s.f.calls.map((call) => (call.id === s.provider.id ? "first" : "another"));

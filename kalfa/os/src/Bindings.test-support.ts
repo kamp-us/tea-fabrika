@@ -459,12 +459,11 @@ export const world = Effect.fnUntraced(function* (
           call: (n) => Effect.sync(() => options.own!.push(n)),
         })
       : Context.empty(),
-    // No registry ends a job yet (ticket 4066), so a job that must end only says so here.
     end: Effect.fnUntraced(function* (reason) {
       const me = yield* ProcessLedger.acting;
       const at = yield* Clock.currentTimeMillis;
       if (reason) asked.push({ step: me!.job.name, reason: reason.class, at });
-      return yield* Effect.never;
+      return yield* ProcessLedger.endFlow(reason);
     }),
   });
   const book = approvals();
