@@ -59,6 +59,10 @@ export interface Ask<A extends Approvable, I extends Schema.Json, R> {
   readonly schema: Schema.Codec<A, I>;
   readonly value: A;
   readonly words: (value: A) => Words;
+  /**
+   * `proof.check` proves the person, and says nothing about the computer that asked. So in the same transaction the
+   * caller must also check that this computer is still in the project.
+   */
   readonly decide: (proof: Proof<A>) => Effect.Effect<R, DecideFailed>;
   readonly result: (answer: R) => Told;
 }

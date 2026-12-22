@@ -4,7 +4,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Effect } from "effect";
 
 import { installed } from "./Installed.test-support.ts";
-import { house, ownKey, removals } from "./Passkey.test-support.ts";
+import { house, leavings, ownKey, removals, stillIn } from "./Passkey.test-support.ts";
 
 // Plants: leave out the comparison with the computer's own device key; submit straight to Identity.
 it.live.prop(
@@ -15,4 +15,15 @@ it.live.prop(
       yield* ownKey(yield* house(draw, { open: installed }), at);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: runsFor({ fast: 12, full: 25 }) } },
+);
+
+// Plants: drop the check that the asking computer is still in the project; make it before the transaction.
+it.live.prop(
+  "K3 the installed project saves a check only for a computer that is still in the project, and the page and the laptop both say so",
+  leavings,
+  ({ draw, ...at }) =>
+    Effect.gen(function* () {
+      yield* stillIn(yield* house(draw, { open: installed }), at);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: runsFor({ fast: 16, full: 40 }) } },
 );

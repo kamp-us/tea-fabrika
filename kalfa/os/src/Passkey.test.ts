@@ -540,8 +540,11 @@ it.effect.prop(
           rows.length ? Effect.die(new Error("the disk is gone")) : Effect.void,
         );
       const ended = yield* drive(first.prompt.code(code)).pipe(Effect.exit);
-      expect(ended._tag).toBe("Failure");
-      expect(first.said).toHaveLength(1);
+      const gone = lost === "the terminal is gone";
+      expect(ended._tag).toBe(gone ? "Failure" : "Success");
+      expect(first.said.slice(1)).toEqual(
+        gone ? [] : ["can't tell yet · run the same line again to see"],
+      );
       h.calls.saved = Effect.void;
       yield* count(h, 1);
       const [row] = yield* h.saved;

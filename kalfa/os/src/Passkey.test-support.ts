@@ -6,6 +6,7 @@ import { type Entry, type Ledger, Revision } from "@kalfa/ledger";
 import {
   Arbitrary,
   Clock,
+  Deferred,
   type Duration,
   Effect,
   Exit,
@@ -17,7 +18,14 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { grace, passkey, type Passkey, policies, wait } from "./Approval.test-support.ts";
+import {
+  challengeOf,
+  grace,
+  passkey,
+  type Passkey,
+  policies,
+  wait,
+} from "./Approval.test-support.ts";
 import type { Pages } from "./Approval.ts";
 import { Reply, type Operation } from "./ApprovalWire.ts";
 import { connect } from "./Connection.ts";
@@ -109,16 +117,25 @@ export const house = Effect.fnUntraced(function* (
     return yield* connect(socket, from.prepared, yield* from.home.signer(from.prepared));
   });
   const replies: Reply[] = [];
-  const ask = (from: Computer, op: Operation) =>
+  /** One question on a connection of its own, as `MiniPasskey.ts` asks it. */
+  const reach = (from: Computer, op: Operation): Effect.Effect<Reply, ConnectionFailed> =>
     open(from).pipe(
       // A question takes a real moment, as on a network, so a law that hurries its clock always fails.
       Effect.tap(() => Effect.promise(() => new Promise((resume) => setImmediate(resume)))),
       Effect.flatMap((link) => link.exchange(op)),
-      Effect.flatMap((outcome) => Schema.decodeUnknownEffect(Reply)(outcome)),
-      Effect.orDie,
+      Effect.flatMap((outcome) =>
+        outcome._tag === "failed"
+          ? Effect.fail(failed(outcome.reason === "unavailable" ? "storage" : "access")())
+          : Effect.orDie(Schema.decodeUnknownEffect(Reply)(outcome)),
+      ),
       Effect.tap((reply) => Effect.sync(() => replies.push(reply))),
       Effect.scoped,
+      Effect.catchIf(
+        (error) => error._tag !== "ConnectionFailed",
+        (error) => Effect.die(error),
+      ),
     );
+  const ask = (from: Computer, op: Operation) => Effect.orDie(reach(from, op));
   /** One run of the prompt on a laptop. `fault` sees each question's number and says what becomes of it. */
   const session = (
     from: Computer,
@@ -143,7 +160,7 @@ export const house = Effect.fnUntraced(function* (
             ? Effect.die(new Error("stopped"))
             : Effect.fail(failed("temporary")());
           if (fault?.endsWith("question")) return lost;
-          const reply = ask(from, op);
+          const reply = reach(from, op);
           return fault ? Effect.andThen(reply, lost) : reply;
         }).pipe(Effect.provideService(Clock.Clock, clock)),
       say: (line) =>
@@ -352,4 +369,92 @@ export const ownKey = Effect.fnUntraced(function* (h: House, { at, call, other, 
   if (!removed) expect(first).toBeGreaterThan(0);
   if (first >= 0 && removed) expect(first).toBeLessThan(types.indexOf("revoked"));
   expect(types.filter((type) => type === "passkey").length).toBeLessThanOrEqual(1);
+});
+
+/** When a computer leaves while its check is open, and by which key. */
+export const leavings = {
+  draw: Arbitrary.all(draws),
+  // While the link is unopened, while the page is open, before each Ledger call of the answer, and after the row.
+  at: Arbitrary.schema(Schema.Literals(["link", "page", "save", "save", "save", "after"])),
+  call: int(3),
+  how: Arbitrary.schema(Schema.Literals(["computer", "device"])),
+};
+type Leaving = {
+  readonly at: "link" | "page" | "save" | "after";
+  readonly call: number;
+  readonly how: "computer" | "device";
+};
+/** Whenever its computer leaves, a check is saved only before that, however good the person's passkey is. */
+export const stillIn = Effect.fnUntraced(function* (h: House, { at, call, how }: Leaving) {
+  const { mine, f } = h;
+  const own = yield* f.key("second");
+  yield* h.submit(
+    Change.Granted.make({ project: f.project, kind: "human", key: own.key }),
+    f.other,
+  );
+  const key = passkey();
+  yield* h.submit(key.granted(f.project), own);
+  // The rows that were there when the computer left. None may come after.
+  let before: number | undefined;
+  const leave = h
+    .submit(
+      Change.Revoked.make({
+        project: f.project,
+        key: how === "computer" ? mine.prepared.key : mine.device.key,
+      }),
+      own,
+    )
+    .pipe(
+      Effect.andThen(h.checks),
+      Effect.map((rows) => {
+        before = rows.length;
+      }),
+      Effect.orDie,
+    );
+  // The laptop's own prompt sleeps until the page has its end, whatever clock the law runs on.
+  const link = yield* Deferred.make<string>();
+  const ended = yield* Deferred.make<void>();
+  const laptop = h.session(mine, {
+    opener: (url) => Effect.as(Deferred.succeed(link, url), true),
+  });
+  const clock: Clock.Clock = Object.create(yield* Clock.Clock, {
+    sleep: { value: () => Deferred.await(ended) },
+  });
+  const prompt = yield* Effect.forkChild(
+    Effect.provideService(laptop.prompt.check, Clock.Clock, clock),
+  );
+  const url = yield* Deferred.await(link);
+  if (at === "link") yield* leave;
+  const { view, tab, pages } = yield* h.claim(url);
+  if (view.kind !== "approve") return expect.fail("not an approval");
+  if (at === "page") yield* leave;
+  if (at === "save") {
+    const from = h.calls.count;
+    h.calls.before = (n) =>
+      Effect.suspend(() => (before === undefined && n - from >= call ? leave : Effect.void));
+  }
+  const end = yield* pages.answer(
+    tab,
+    key.approve(challengeOf(view.stream, view.id, view.body), h.policy),
+  );
+  h.calls.before = () => Effect.void;
+  if (at === "after") yield* leave;
+  const rows = yield* h.checks;
+  expect(rows, "a row after the computer left").toHaveLength(before ?? 1);
+  const left = {
+    title: "Not approved",
+    lines: ["This computer is no longer in the project. You can close this page."],
+  };
+  expect(end).toMatchObject({
+    _tag: "done",
+    told: { page: rows.length ? { title: "Approved" } : left },
+  });
+  yield* Deferred.succeed(ended, undefined);
+  yield* Fiber.join(prompt);
+  // A computer that left is refused every question, so it can't hear how the page ended.
+  expect(laptop.said.at(-1)).toBe(
+    before === undefined
+      ? "approved · your passkey works"
+      : "not approved · this computer is no longer in the project",
+  );
 });
