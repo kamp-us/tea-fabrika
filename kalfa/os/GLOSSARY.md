@@ -243,6 +243,14 @@ _Avoid_: name (a room's name is part of its path), title, topic
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
 
+**Confirmation**:
+The caller's choice about one action on an exact job and its observed effects.
+_Avoid_: permission, script answer
+
+**Send outcome**:
+What happened to a previously accepted input.
+_Avoid_: receipt, exit reason
+
 **Recovery deadline**:
 The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
 the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even
@@ -252,3 +260,13 @@ setting yet ([4009](https://github.com/kamp-us/tea-fabrika/issues/4009)). A wait
 still opening after a restart has a limit of its own, as long, which is not saved as the job's. It ends the job with
 `BindingExpired` too.
 _Avoid_: timeout, lease, retry limit, freshness
+
+**Approval page**:
+The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it
+works once, for one person.
+_Avoid_: consent screen, login page
+
+**Request code**:
+The short text that the prompt and the **approval page** both show for one request, so a person sees that the two belong
+together. When a person adds a passkey, only the page shows it and the person types it.
+_Avoid_: PIN, one-time password

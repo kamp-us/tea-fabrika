@@ -1,18 +1,20 @@
 import { createHash } from "node:crypto";
 
 import { HumanId, ProjectId, Sender } from "@kalfa/identity";
-import { RoomId } from "@kalfa/kernel";
+import { RoomId, ControlOutcome } from "@kalfa/kernel";
 import { EntryId, Position, Revision, type Ledger, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Result, Schema } from "effect";
 
+import { operations as approvals, Reply as ApprovalReply } from "./ApprovalWire.ts";
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
 import { operations as removal, Reply as RemovalReply } from "./Removal.ts";
 import { Query, Snapshot } from "./Requests.ts";
 import { Query as Starts, Reply as StartsReply } from "./ScriptStarts.ts";
 import { canonical, Decision, failure, keyOf, receipt, type SendFailed } from "./Send.ts";
+import { Notice, SendResult } from "./SendResult.ts";
 import { operations, Reply as ShareReply } from "./Share.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
@@ -199,9 +201,24 @@ export const RoomOutcome = Schema.TaggedUnion({
 export type RoomOutcome = typeof RoomOutcome.Type;
 export const Operation = Schema.TaggedUnion({
   ...roomOperations,
+  prepareControl: {
+    pin: Read,
+    path: Schema.NonEmptyString,
+    prompt: Process.Id,
+    local: Program.DeliveryId,
+    entry: Schema.Literals(["prompt", "exec"]),
+    source: Schema.NonEmptyString,
+    question: Schema.optionalKey(Schema.NonEmptyString),
+    agent,
+  },
+  decideControl: { reference: EntryId, agent },
+  readControl: { reference: EntryId, agent },
+  readResult: { send: Send, agent },
+  readNotices: { pin: Read, agent },
   inspect: { ...Query.fields, agent },
   starts: { ...Starts.fields, agent },
   ...operations,
+  ...approvals,
   ...removal,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
@@ -233,8 +250,13 @@ export const Outcome = Schema.Union([
   Schema.TaggedStruct("requests", { snapshot: Snapshot }),
   StartsReply,
   ShareReply,
+  ApprovalReply,
   RemovalReply,
   RoomOutcome,
+  Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
+  Schema.TaggedStruct("controlReply", { reply: ControlOutcome }),
+  Schema.TaggedStruct("notices", { items: Schema.Array(Notice) }),
+  Schema.TaggedStruct("sendResult", { result: Schema.optionalKey(SendResult) }),
   Reply,
   Schema.TaggedStruct("deliver", { calls: Schema.Array(Call) }),
   Schema.TaggedStruct("prepared", { call: Call }),

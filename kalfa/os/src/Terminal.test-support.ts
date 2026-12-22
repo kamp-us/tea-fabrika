@@ -15,20 +15,22 @@ export const screen = Effect.fnUntraced(function* (
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
   interactive = true,
-  preferences: Parameters<typeof inTerminal>[3] = {},
+  display: number | Parameters<typeof inTerminal>[3] = 6,
   pause: (bytes: string) => Effect.Effect<void> = () => Effect.void,
   run: typeof inTerminal = inTerminal,
 ) {
+  const rows = typeof display === "number" ? display : 6;
+  const preferences = typeof display === "number" ? {} : display;
+  let last = "";
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
   const updates = yield* Queue.unbounded<Update>();
   const frames = yield* Queue.unbounded<string>();
   const log: string[] = [];
   const output: string[] = [];
-  let last = "";
-  yield* Queue.offer(sizes, { columns: 100, rows: 6 });
+  yield* Queue.offer(sizes, { columns: 100, rows });
   const terminal = Terminal.make({
-    rows: Effect.succeed(6),
+    rows: Effect.succeed(rows),
     columns: Effect.succeed(100),
     size: Effect.succeed(sizes),
     readInput: Effect.succeed(keys),
@@ -65,7 +67,7 @@ export const screen = Effect.fnUntraced(function* (
   return {
     log,
     output,
-    resize: (columns: number, rows = 6) => Queue.offer(sizes, { columns, rows }),
+    resize: (columns: number, height = rows) => Queue.offer(sizes, { columns, rows: height }),
     latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),
     see,

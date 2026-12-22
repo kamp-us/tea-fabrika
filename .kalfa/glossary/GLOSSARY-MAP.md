@@ -168,7 +168,8 @@ words are ours. The client names no operation: each entry point declares the Git
   it covers. An agent's verdict is a Code hosting check on the commit it read, never a review.
 - **Approval vs passkey proof:** an approval is Delivery's word, a yes on one patch set. A passkey signing one message
   gives Identity's passkey proof. Decisions 1857 and 1911 say a passkey approves a message in the everyday sense; that
-  is a passkey proof, never an approval, and Identity's grant is not one either.
+  is a passkey proof, never an approval, and Identity's grant is not one either. Kalfa OS's _approval page_ and its
+  `Approvals` service use the everyday sense: they show one request and hand on a passkey proof.
 - **Presence vs passkey proof:** presence is Transport's word, read at the gateway: whether a person or agent is
   online, away or offline. Rooms shows it and does not own it. A passkey signing one message is Identity's passkey
   proof, never presence.

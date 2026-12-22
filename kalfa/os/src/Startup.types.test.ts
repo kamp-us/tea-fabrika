@@ -21,3 +21,8 @@ it("L1 type: only trusted startup requires recoverable waits", () => {
     Program.SuperviseOptions<never>["restart"]
   >();
 });
+it("U1 type: only the trusted startup handle can request a service change", () => {
+  expectTypeOf<Effect.Success<typeof openStartup>>().toHaveProperty("changeService");
+  expectTypeOf<import("@kalfa/program").Process["Service"]>().not.toHaveProperty("changeService");
+  expectTypeOf<Door["Service"]>().not.toHaveProperty("changeService");
+});

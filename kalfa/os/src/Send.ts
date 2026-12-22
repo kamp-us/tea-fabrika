@@ -28,6 +28,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
+import { lend } from "./Bindings.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
 import { fabsh, type Fabsh, type Request, type Work } from "./Fabsh.ts";
@@ -36,10 +37,12 @@ import { Boundary } from "./FollowLedger.ts";
 import { oversize } from "./MessageSize.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
-import { access, proof, reader } from "./Read.ts";
+import { Input } from "./programs/Flow.ts";
+import { type Read, access, proof, reader } from "./Read.ts";
 import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
+import { type Notice, outcomeOf, sentence, type SendResult } from "./SendResult.ts";
 export { ScriptHost };
 import { startReader } from "./ScriptStarts.ts";
 import { SendDoor } from "./Tree.ts";
@@ -102,8 +105,8 @@ export const permitted = (
   Option.isNone(tx.get("os/post-mentions", keyOf(saved.send))) &&
   (Equal.equals(saved.requester, requester) ||
     (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester))));
-type Visible = Pick<Saved, "send" | "to" | "decision">;
-const readSaved = Schema.decodeUnknownSync(Saved, strict);
+type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: SendResult };
+export const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
 const readAddress = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict);
 export const stamp = Schema.decodeUnknownOption(
@@ -245,6 +248,7 @@ export function current(tx: Transaction, to: Destination) {
     !first ||
     life.started?.id !== to.id ||
     life.closing ||
+    life.stopping ||
     life.fate._tag === "gone"
   )
     return undefined;
@@ -265,6 +269,18 @@ export const standingOf = (
 
 // A `step`, `route` or `private` send is work its sender already saved, so a refusal is saved too: a failure would offer it again.
 type Mode = "normal" | "answer" | "step" | "route" | "private";
+
+// A room reads its lines strictly, so a line with anything more is refused here.
+const readLine = Schema.decodeUnknownOption(Input, strict);
+/** The version each process of a line's `with` runs when the line is accepted. The room starts the job with it, however late. */
+const changesIn = (tx: Transaction, line: typeof Input.Type) => {
+  if (!Input.guards.start(line)) return {};
+  const changes = line.start.bindings.flatMap((b) => {
+    const change = "to" in b ? lend(tx, b.role, b.to).change : undefined;
+    return change === undefined ? [] : [[b.role, change] as const];
+  });
+  return changes.length ? { changes: Object.fromEntries(changes) } : {};
+};
 
 function decide(
   tx: Transaction,
@@ -353,6 +369,8 @@ function decide(
   }
   if (check && !check(tx, holder.program, holder.version)) return refuse("denied");
   if (!canUse) return deny();
+  const line = shared ? Option.getOrUndefined(readLine(message)) : undefined;
+  if (shared && !line) return refuse("invalid");
   if (
     send.local.startsWith("timer:") ||
     !ProcessLedger.acceptsInput(
@@ -369,7 +387,11 @@ function decide(
       claim,
       to,
       message,
-      shared ? { flow: { send, to } } : tx.head(STREAM).revision === 0 ? { delegated: true } : {},
+      line
+        ? { flow: { send, to }, ...changesIn(tx, line) }
+        : tx.head(STREAM).revision === 0
+          ? { delegated: true }
+          : {},
     ),
   );
 }
@@ -758,8 +780,10 @@ export function commands(
   });
 
   const read = Effect.fnUntraced(
-    function* (room: string | undefined, send: Send | undefined) {
+    function* (room: string | undefined, send: Send | undefined, outcomes = false) {
       const door = yield* SendDoor;
+      const recipient = outcomes ? yield* ProcessLedger.Recipient : undefined;
+      if (recipient && send && recipient !== send.issuer) return yield* failure("denied");
       const requester = readersOf(senders)[0];
       const visible = yield* ledger
         .transaction((tx) =>
@@ -779,6 +803,7 @@ export function commands(
               if (
                 saved.project !== project ||
                 !mine ||
+                (recipient && recipient !== saved.send.issuer) ||
                 (original !== undefined && Result.isFailure(gate.check(original, "read")))
               ) {
                 if (send) return yield* Result.fail(failure("denied"));
@@ -790,13 +815,47 @@ export function commands(
           }),
         )
         .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
-      return yield* Effect.forEach(visible, (record) =>
-        Effect.map(verify(record), ({ send, to, decision }): Visible => ({ send, to, decision })),
+      const checked = yield* Effect.forEach(
+        visible,
+        Effect.fnUntraced(function* (record): Effect.fn.Return<Visible, SendFailed> {
+          const { send, to, decision } = yield* verify(record);
+          const outcome =
+            outcomes && decision._tag === "accepted" && to.id && record.message !== undefined
+              ? yield* outcomeOf(
+                  ledger,
+                  send,
+                  { name: to.name, id: to.id },
+                  decision,
+                  record.message,
+                )
+              : undefined;
+          return { send, to, decision, ...(outcome ? { outcome } : {}) };
+        }),
       );
+      return yield* ledger
+        .transaction((tx) =>
+          Result.map(authenticate(tx, door, computer, senders), (gate) =>
+            checked
+              .filter((row) => !row.to.room || Result.isSuccess(gate.check(row.to.room, "read")))
+              .map((row) => {
+                if (!bound || !row.outcome || !row.to.id) return row;
+                const risks = bound.risks(tx, row.to.id);
+                return risks.length ? { ...row, outcome: { ...row.outcome, risks } } : row;
+              }),
+          ),
+        )
+        .pipe(Effect.mapError(unavailable), Effect.flatMap(Effect.fromResult));
     },
     Effect.catchDefect((cause) => Effect.fail(unavailable(cause))),
   );
-  const find = (room?: string) => read(room, undefined);
+  const find = (room?: string) => read(room, undefined, true);
+  const result = Effect.fnUntraced(function* (send: Send) {
+    const key = yield* Schema.decodeUnknownEffect(
+      Send,
+      strict,
+    )(send).pipe(Effect.mapError(invalid));
+    return (yield* read(undefined, key, true))[0]?.outcome;
+  });
   const lookup = Effect.fnUntraced(function* (
     send: Send,
   ): Effect.fn.Return<Outcome, SendFailed, SendDoor> {
@@ -853,12 +912,45 @@ export function commands(
       if (reply._tag === "pending") return yield* Effect.die(failure("unavailable"));
     }),
   });
+  const notices = Effect.fnUntraced(function* (
+    pin: Read,
+  ): Effect.fn.Return<readonly Notice[], SendFailed, SendDoor> {
+    const original = reader(ledger, project, home, senders);
+    yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
+    const controlsHere = bound ?? (yield* controls(computer, senders));
+    const history = yield* find(pin.room);
+    const output: Notice[] = [];
+    const show = (id: string, actor: string, text: string, risks?: readonly string[]) => {
+      output.push({ id, actor, text });
+      for (const risk of risks ?? [])
+        output.push({ id: JSON.stringify([id, risk]), actor, text: risk });
+    };
+    const actor = readersOf(senders)[0].id;
+    for (const { send, outcome } of history) {
+      if (!outcome) continue;
+      show("send:" + keyOf(send), actor, sentence(send, outcome._tag), outcome.risks);
+    }
+    const endings = yield* ledger
+      .transaction((tx) => controlsHere.ended(tx, pin.room))
+      .pipe(Effect.mapError(unavailable));
+    for (const item of endings) show("end:" + item.id, item.actor, item.text, item.risks);
+    yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
+    return output;
+  });
   const inspect = inspection(ledger, computer, senders, executable);
   const starts = startReader(ledger, computer, senders, executable);
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
+      notices,
       limit: computer.messageBytes,
       rooms,
+      bind: rooms
+        ? (issuer, input) =>
+            Effect.flatMap(
+              bound ? Effect.succeed(bound) : controls(computer, senders),
+              (installed) => installed.bind(ledger, issuer, root, input),
+            )
+        : undefined,
       inspect,
       starts,
       control: rooms
@@ -1022,6 +1114,7 @@ export function commands(
     send,
     sendFrom,
     find,
+    result,
     inspect,
     starts,
     lookup,
@@ -1031,6 +1124,7 @@ export function commands(
     scripts,
     bind,
     prepare,
+    notices,
     fabsh: client,
   };
 }
@@ -1070,6 +1164,14 @@ export const deliveryOf = Effect.fnUntraced(function* (
     return yield* failure("invalid");
   return senders;
 });
+
+/** The room a process works in, by its id: where its accepted messages were sent. */
+export const landing = (tx: Transaction, recipient: typeof Process.Id.Type) => {
+  for (const row of Result.getOrThrow(rows(tx, stream))) {
+    const { to, decision } = readSaved(row.body);
+    if (to.id === recipient && Decision.guards.accepted(decision)) return to.room;
+  }
+};
 
 /** Whether these senders may use the room now. */
 const mayUse = (tx: Transaction, computer: Computer, room: string, senders: Chain) =>
@@ -1205,7 +1307,7 @@ export interface Accepted {
 
 /**
  * Lists the accepted messages that fit, of each process of this program, whose step can still use a tool: it has not run, or it
- * ended well. Left out are those of a process that is gone, one the process refused to take in, and one whose step failed. A step
+ * ended well. Left out are those of a process that is gone, one the process refused to take in or moved past, and one whose step failed. A step
  * that hands a deferred use over and then fails is left out too, though that use goes on: a program that can do so needs its own
  * record of it. It says nothing of access or life, which `askers` reads.
  */
@@ -1248,22 +1350,25 @@ export const acceptedOn = (
           return [
             {
               accepted: { process: to.name, recipient: to.id, id },
+              place: decision.revision,
               journal: ProcessLedger.observation(tx, source, undefined, "history"),
             },
           ];
         });
       });
       const open: Accepted[] = [];
-      for (const { accepted, journal } of found) {
+      for (const { accepted, place, journal } of found) {
         const { id } = accepted;
-        const failed = Option.exists(
+        const over = Option.exists(
           yield* journal,
-          ({ inputs, busy, turns }) =>
-            inputs.some(({ input }) => input.id === id) &&
-            !busy.has(id) &&
-            !turns.some(({ answer }) => answer.cmd.id === id),
+          ({ inputs, busy, turns, ignored }) =>
+            // After a crash a job can move past a message with no refusal saved, since its take was saved before.
+            ignored.has(place) ||
+            (inputs.some(({ input }) => input.id === id) &&
+              !busy.has(id) &&
+              !turns.some(({ answer }) => answer.cmd.id === id)),
         );
-        if (!failed) open.push(accepted);
+        if (!over) open.push(accepted);
       }
       return open;
     },

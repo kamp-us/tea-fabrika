@@ -1,0 +1,17 @@
+// Records a landed commit as evidence of one criterion. It never decides that a ticket is done.
+from ../tickets use verify_landing, record_evidence
+
+args    --ticket --criterion --opening
+inputs  landed check.verify
+outputs closed { close }
+        remaining { remaining }
+        rejected { why }
+
+verify_landing --ticket $ticket --criterion $criterion --opening $opening as check
+record_evidence --ticket $ticket --criterion $criterion --opening $opening as save
+
+@check: checked  -> @save.record
+@check: rejected -> rejected!
+@save: closed    -> closed!
+@save: remaining -> remaining!
+@save: rejected  -> rejected!

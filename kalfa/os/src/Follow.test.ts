@@ -857,12 +857,10 @@ it.effect.prop(
       const first = yield* reading(before.position)(q.open);
       expect(first.steps).toMatchObject([{ id: shared.id }]);
       const now = yield* reading(held.position)(q.next(first.through));
-      // It runs nothing and may come back. Its follow closes only with its end, never in silence.
-      const heard = now.changes.filter((c) => c._tag === "event" && c.source === shared.id).length;
-      expect(now.steps[0]!.activity).not.toBe("working");
-      expect([now._tag, now.steps[0]!.activity === "ended"]).toEqual(
-        heard ? ["finished", true] : ["updated", false],
-      );
+      // It runs nothing and may come back. Its follow stays open until a stop has released it.
+      const heard = (view: typeof now) =>
+        view.changes.filter((c) => c._tag === "event" && c.source === shared.id).length;
+      expect([now._tag, now.steps[0]!.activity, heard(now)]).toEqual(["updated", "idle", 0]);
       // A process with no steps has answered for good before it exits. Only its exit ends the follow.
       yield* line.line("@after verify");
       const exited = (yield* until(worker.name, "exited")).find((row) => row.type === "exited")!;
@@ -873,6 +871,18 @@ it.effect.prop(
           _tag: cut === applied.position ? "opened" : "finished",
           steps: [{ activity: "ended", ending: { _tag: "ending", name: "done" } }],
         });
+      // Its stop lets go of it. Until then nothing says that it ended.
+      yield* host.registry.terminateChild(shared.name, {
+        root: f.root,
+        id: "stop",
+        caller: { name: "root", pid: Process.Pid.make(id()) },
+      });
+      const gone = yield* until(shared.name, "released");
+      const { position: released } = gone.find((row) => row.type === "released")!;
+      const during = yield* reading(released - 1)(q.next(now.through));
+      expect([during._tag, heard(during)]).toEqual(["updated", 0]);
+      const over = yield* reading(released)(q.next(during.through));
+      expect([over._tag, over.steps[0]!.activity, heard(over)]).toEqual(["finished", "ended", 1]);
     }).pipe(Effect.scoped),
   depth,
 );
