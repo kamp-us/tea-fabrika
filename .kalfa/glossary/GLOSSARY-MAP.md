@@ -294,6 +294,11 @@ words are ours. The client names no operation: each entry point declares the Git
   to the writer's span by default.
 - **Harness vs agent:** a harness (Agents) is the maker's program we start; an agent (Identity) is who acts for a
   human. The Agent Client Protocol calls the harness an "agent" and us a "client", and we use neither word that way.
+- **Container** means two things: in Containers, a small Linux machine of its own on this computer; in Kalfa OS, a name
+  in the tree that holds other names. Neither context says it for the other's.
+- **Guest vs harness:** a guest (Containers) is the running container that passed its start test; a harness (Agents) is
+  a program that may run in one. Containers knows no session and no build: Agents and CI say which guest is whose.
+- **Guest** is never a person. An unknown speaker in Conversation is not a guest.
 - **No context owns a summoned agent** (decision 1815). It is Identity's join, a process Program starts under the
   name `<human>/<agent>`, and a session Agents opens, joined in `@kalfa/agents/program`. Program's registry is the
   only list of live agents, and Identity answers which agents a human has.

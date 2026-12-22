@@ -56,6 +56,11 @@ const group = SettingGroup.make(
     Setting.withDescription("How long to wait between later reconnects."),
     Setting.files(["user"]),
   ),
+  Setting.make("project.restart-after", Schema.Array(Setting.DurationText)).pipe(
+    Setting.withDefault(["1 second", "10 seconds", "1 minute"]),
+    Setting.withDescription("How long a start file's program waits before each new start."),
+    Setting.files(["user"]),
+  ),
   Setting.make("approval.address", Schema.String).pipe(
     Setting.withDefault(""),
     Setting.withDescription("The https address of this project's approval page. Empty: no page."),
@@ -135,6 +140,7 @@ export const settings = Effect.gen(function* () {
     ping,
     connectWait,
     messageBytes: values.messageBytes,
+    restartAfter: values.restartAfter.map((wait) => Duration.toMillis(read(wait))),
     /** Nothing without an address: then no page is served and nothing offers an approval. */
     page: policy ? { policy, wait, grace, bytes: values.bodyBytes } : undefined,
   };

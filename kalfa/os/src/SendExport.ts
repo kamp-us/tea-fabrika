@@ -135,14 +135,14 @@ export const sendRows = Effect.fnUntraced(function* ({ found }: Sends) {
       if (!takenAt || refusal.position <= takenAt) return yield* unavailable();
     const refused = inTime(refusal, delivery.ending);
     if (refused) {
-      output.push(sendRow(send, refused, sentence(send, "refused"), accepted));
+      output.push(sendRow(send, refused, sentence(send, { _tag: "refused" }), accepted));
       continue;
     }
     const result = settle(delivery, !!inTime(take, delivery.ending));
     if (!result) continue;
     const saved = [...facts, ...journal].find((r) => r.position === result.position);
     if (!saved) return yield* unavailable();
-    output.push(sendRow(send, saved, sentence(send, result._tag), accepted));
+    output.push(sendRow(send, saved, sentence(send, result), accepted));
   }
   return output;
 });

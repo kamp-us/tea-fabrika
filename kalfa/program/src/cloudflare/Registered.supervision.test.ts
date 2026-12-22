@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
-import { Arbitrary, Clock, Effect, Layer, Schedule, Schema } from "effect";
+import { Arbitrary, Clock, Effect, Layer, Result, Schedule, Schema } from "effect";
 
 import { admittingLedger } from "../InboxLedger.test-support.ts";
 import { Journal, Process, Program, State, Tool } from "../index.ts";
@@ -33,6 +33,8 @@ const world = Effect.fnUntraced(function* (
   exhaustion: "end" | "hold" | "room" = "hold",
   outputs = true,
   supplied?: RemoteLedger["Service"],
+  /** Run a declared program that answers once, and whose provider refuses it. */
+  once = false,
 ) {
   const f = yield* project(draw, false, supplied);
   const calls: string[] = [];
@@ -67,11 +69,39 @@ const world = Effect.fnUntraced(function* (
     }),
     Program.init(({ args }) => total.set(args.seed)),
   );
-  const plain = body.pipe(
+  const summed = body.pipe(
     Program.outputs(Schema.Int, function* () {
       return yield* total;
     }),
   );
+  const asker = Program.make("service", {
+    args: { seed: Schema.Int },
+    outputs: { total: Schema.Int },
+    startup: { actions: [] },
+    needs: [],
+    inputs: { go: Schema.Int.annotate({ actions: [] }) },
+    events: { done: Schema.Int.annotate({ final: true }) },
+  });
+  const asking = Program.bind({
+    declaration: asker,
+    implementation: Program.implement(asker, {
+      inputs: {
+        go: () =>
+          Effect.gen(function* () {
+            calls.push((yield* Program.Step).id);
+            if (control.die) return yield* Effect.die(new RangeError("crash"));
+            yield* Program.ask(() =>
+              Effect.succeed<{ _tag: "found" } | { _tag: "failed"; reason: "denied" }>({
+                _tag: "failed",
+                reason: "denied",
+              }),
+            );
+          }),
+      },
+      outputs: () => Effect.map(total, (value) => ({ total: value })),
+    }),
+  });
+  const plain = once ? (Result.getOrThrow(asking) as unknown as typeof summed) : summed;
   const policy = { waits, exhaustion };
   const program = outputs ? supervise(plain, policy) : supervise(body, policy);
   const spec = { ...f.spec, program };
@@ -668,6 +698,35 @@ it.effect.prop(
                 : { _tag: "shown", answers: [interrupted], value: draw.seed + draw.n },
             ]);
           }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: read the last values for it, and the page reads an answer from a program that was refused.
+it.effect.prop(
+  "A15 a step that died, ran again and was refused is told as refused, though the life stops before that is written",
+  cases,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const cut of ["pending", "before", "after"] as const) {
+        const w = yield* world(draw, [draw.wait], "hold", true, undefined, true);
+        const { id } = started(yield* w.launch());
+        yield* w.mail(id, "go", { _tag: "go", data: 1 } as never);
+        yield* w.wake(id);
+        expect(yield* w.outputs).toEqual([]);
+        w.control.now += draw.wait;
+        w.control.die = false;
+        if (cut === "pending") w.storage(id).cut.pending = true;
+        else w.faults[cut] = "refused";
+        yield* w.wake(id, draw.order);
+        if (cut === "pending") w.storage(id).cut.pending = false;
+        else w.faults[cut] = "";
+        w.faults.offline = false;
+        yield* w.wake(id, true);
+        yield* w.wake(id);
+        expect(w.calls).toEqual(["go", "go"]);
+        expect(yield* w.outputs).toEqual([{ _tag: "refused", answers: "go", error: "Refused" }]);
+      }
     }).pipe(Effect.scoped),
   depth,
 );

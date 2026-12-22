@@ -43,6 +43,7 @@ const each =
   ) =>
   (drawn: Drawn) =>
     Effect.forEach(classes(drawn), (one) => Effect.scoped(law(drawn, one)), { discard: true });
+type Entries = StartupHost["Service"]["installation"]["entries"];
 const chosen = (bits: number) => all.filter((_, i) => bits & (1 << i));
 const lines = (words: string) =>
   [
@@ -59,10 +60,16 @@ const both = lines(
 /** A project whose host offers `offered`, and supplies each process with what `supplying` makes of a good provider. */
 const project = Effect.fnUntraced(function* (
   n: number,
-  offered: Readonly<Record<string, unknown>>,
+  offered: Readonly<Record<string, unknown>> | undefined,
+  /** The members of the project's own service, when it has one. No program lists `my_part`. */
+  own?: ReadonlyArray<Part | "my_part">,
+  /** What the installed programs say they need, when it is not what the lab gave them. */
+  needing: (entries: Entries) => Entries = (entries) => entries,
 ) {
   const made = yield* lab(n, 0, "shared");
-  const { host } = made;
+  const { installation } = made.host;
+  const entries = needing(installation.entries);
+  const host = { ...made.host, installation: { ...installation, entries } };
   const seen: Array<readonly [who: string, by: string | undefined, input: number]> = [];
   const state = {
     supplying: (good: Good, _choice: Choice): unknown => good,
@@ -72,12 +79,29 @@ const project = Effect.fnUntraced(function* (
     hangs: false,
   };
   let services: Context.Context<never> | undefined;
+  const ownOf = (keys: ReadonlyArray<Part | "my_part">) => {
+    const one = (who: string, contract: Program.Operation) => ({
+      contract,
+      call: (input: unknown) =>
+        Effect.sync(() => {
+          seen.push([who, "the project", input as number]);
+          return input;
+        }),
+    });
+    const members = keys.map(
+      (key) => [key, one(key, key === "my_part" ? contract : parts[key])] as const,
+    );
+    return Object.assign(one("call", contract), Object.fromEntries(members));
+  };
   const open = openStartup.pipe(
     Effect.provideService(
       StartupHost,
       StartupHost.of({
         ...host,
-        optional: new Map([[Watch.key, offered as Record<string, Program.Operation>]]),
+        ...(offered && {
+          optional: new Map([[Watch.key, offered as Record<string, Program.Operation>]]),
+        }),
+        ...(own && { services: Context.make(Watch, ownOf(own) as unknown as Watch["Service"]) }),
         registry: (given) => {
           services = given.services;
           return Effect.map(host.registry(given), (registry) => ({
@@ -104,7 +128,7 @@ const project = Effect.fnUntraced(function* (
           const good = Object.assign(
             one("call", need, 0),
             Object.fromEntries(
-              Object.entries(offered).map(([key, contract], i) => [
+              Object.entries(offered ?? parts).map(([key, contract], i) => [
                 key,
                 one(key, contract as Program.Operation, 100 * (i + 1)),
               ]),
@@ -358,6 +382,148 @@ it.effect.prop(
       expect(yield* ask, "the grant is lost too").toMatchObject({
         reason: "The program no longer has its grants.",
       });
+    }),
+  ),
+  depth,
+);
+
+// SO5. Plants: let the project's service stand in for a chosen provider without the member; look at the project's service, not the chosen one.
+it.effect.prop(
+  "SO5 property: a line that names a provider without a member is refused by the member's name, and the project's own service never stands in, whether it has that member or not",
+  some,
+  each(
+    () =>
+      [true, false].flatMap((has) =>
+        [true, false].flatMap((later) => [true, false].map((named) => ({ has, later, named }))),
+      ),
+    Effect.fnUntraced(function* ({ id, turn }, { has, later, named }) {
+      const key = all[turn % all.length]!;
+      // Without a name, only the member of the project's own service says that the project has it.
+      if (!has && !named) return;
+      const own = has ? all : all.filter((each) => each !== key);
+      const p = yield* project(id, named ? parts : undefined, own);
+      const less = () => {
+        p.state.supplying = (good, { program }) =>
+          program.endsWith("/mirror") ? good : without(good, key);
+      };
+      if (!later) less();
+      const reports = yield* (yield* p.open).deploy(file("one", both));
+      const [first, second, tracker] = reports;
+      if (later) {
+        less();
+        const service = p.watch();
+        p.seen.length = 0;
+        for (const use of [service, ...all.map((each) => service[each]!)])
+          expect(Exit.isFailure(yield* p.as(tracker!.actual!.id, use.call(1)))).toBe(true);
+        expect(p.seen).toEqual([]);
+        return;
+      }
+      expect([first, second, tracker].map((r) => r!.status)).toEqual([
+        "started",
+        "started",
+        "refused",
+      ]);
+      expect(tracker!.reason).toContain(JSON.stringify(key));
+      expect(p.seen.map(([, by]) => by)).toEqual([second!.actual!.id]);
+    }),
+  ),
+  depth,
+);
+
+// SO6. Plants: a host that names nothing has nothing; it has every listed member; a room's copy goes past the check.
+it.effect.prop(
+  "SO6 property: where a host names no optional members, a program finds those the project's own service has before any call, and no other",
+  some,
+  each(
+    ({ bits }) => [0, bits, 7],
+    Effect.fnUntraced(function* ({ id, turn }, bits) {
+      const own = chosen(bits);
+      const p = yield* project(id, undefined, own);
+      const started = yield* p.open;
+      const [tracker] = yield* started.deploy(
+        file("one", "from /packs/fabrika use sync_tickets\nsummon sync_tickets as tracker"),
+      );
+      expect(tracker).toMatchObject({ status: "started" });
+      const service = p.watch();
+      for (const key of all)
+        expect(service[key]?.contract, key).toBe(own.includes(key) ? parts[key] : undefined);
+      // The line's own process, and another process of the project, such as a room's copy.
+      for (const who of [tracker!.actual!.id, newId()]) {
+        p.seen.length = 0;
+        for (const key of own)
+          expect(yield* p.as(who, service[key]!.call(turn))).toEqual(Exit.succeed(turn));
+        expect(p.seen).toEqual(own.map((key) => [key, "the project", turn]));
+      }
+      yield* stop(started, p.root, tracker!.actual!);
+      p.seen.length = 0;
+      for (const use of [service, ...own.map((key) => service[key]!)])
+        expect(Exit.isFailure(yield* p.as(tracker!.actual!.id, use.call(1)))).toBe(true);
+      expect(p.seen).toEqual([]);
+    }),
+  ),
+  depth,
+);
+
+// SO7. Plants: the first program's need speaks for the key; a key whose first need does not fit is left as the project's bare service.
+it.effect.prop(
+  "SO7 property: two programs that share a service, with another contract or another list of members, each get what they list and never the bare service",
+  some,
+  each(
+    () =>
+      (["other contract", "no list"] as const).flatMap((how) =>
+        [true, false].map((first) => ({ how, first })),
+      ),
+    Effect.fnUntraced(function* ({ id, turn }, { how, first }) {
+      const p = yield* project(id, undefined, all, (entries) => {
+        type Pair = readonly [string, Entries extends ReadonlyMap<string, infer E> ? E : never];
+        const changed = Array.from(entries, ([path, entry]): Pair => {
+          if (!path.endsWith("/sync_tickets")) return [path, entry];
+          const needs = entry.declaration.needs.map((need) => {
+            if (need.service.key !== Watch.key) return need;
+            const { optional: _, ...bare } = need;
+            return how === "no list"
+              ? bare
+              : { ...need, contract: { ...need.contract, input: Schema.String } };
+          });
+          return [path, { ...entry, declaration: { ...entry.declaration, needs } }];
+        });
+        const last = (path: string) => Number(path.endsWith("/sync_tickets") !== first);
+        return new Map(changed.toSorted(([a], [b]) => last(a) - last(b)));
+      });
+      const started = yield* p.open;
+      const [copy] = yield* started.deploy(
+        file("one", "from /packs/fabrika use mirror\nsummon mirror as copy"),
+      );
+      expect(copy).toMatchObject({ status: "started" });
+      const service = p.watch();
+      const uses = [service, ...all.map((key) => service[key]!)];
+      for (const who of [copy!.actual!.id, newId()])
+        for (const use of uses)
+          expect(yield* p.as(who, use.call(turn))).toEqual(Exit.succeed(turn));
+      yield* stop(started, p.root, copy!.actual!);
+      p.seen.length = 0;
+      for (const use of uses)
+        expect(Exit.isFailure(yield* p.as(copy!.actual!.id, use.call(1)))).toBe(true);
+      expect(p.seen).toEqual([]);
+    }),
+  ),
+  depth,
+);
+
+// SO8. Plant: leave out whether the project's own service fits the program, for a process no line started.
+it.effect.prop(
+  "SO8 property: a room's copy gets no answer from the project's own service while that has a part no program lists",
+  some,
+  each(
+    () => [true, false],
+    Effect.fnUntraced(function* ({ id, bits, turn }, extra) {
+      const listed = chosen(bits);
+      const p = yield* project(id, undefined, extra ? [...listed, "my_part"] : listed);
+      yield* p.open;
+      const service = p.watch();
+      for (const use of [service, ...listed.map((key) => service[key]!)])
+        expect(Exit.isSuccess(yield* p.as(newId(), use.call(turn)))).toBe(!extra);
+      expect(p.seen).toHaveLength(extra ? 0 : listed.length + 1);
     }),
   ),
   depth,

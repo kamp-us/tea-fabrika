@@ -655,3 +655,81 @@ it.effect("PB1 the draws reach no step to three steps, a flow inside a flow and 
     expect(drawn.some((t) => t.includes("plain") && t.some((s) => s !== "plain"))).toBe(true);
   }),
 );
+
+// Plant: take the bare end of a refused step from every program, and a program that goes on after a failure is read as ended.
+it.effect("S7 the end of a refused step counts only for a program that answers once", () =>
+  local(
+    Effect.gen(function* () {
+      const made = (events: Program.Declaration["events"]) => {
+        const declaration = Program.make("asker", {
+          args: {},
+          outputs: {},
+          startup: { actions: [] },
+          needs: [],
+          inputs: { go: Schema.Int.annotate({ actions: [] }) },
+          events,
+        });
+        const implementation = Program.implement(declaration, {
+          inputs: { go: () => Effect.fail(new Program.Refused({ reason: "denied" })) },
+        });
+        return Result.getOrThrow(Program.bind({ declaration, implementation }));
+      };
+      const done = Schema.Int.annotate({ final: true });
+      const once = made({ done });
+      const p = yield* ProcessLedger.recover({
+        place,
+        programs: [once],
+        versions: new Map([[once, version]]),
+      });
+      const name = nameOf("asker");
+      const { id } = ready(yield* p.startChild({ name, program: once, version }, { id: "start" }));
+      const ledger = yield* Ledger;
+      const remote = yield* RemoteLedger;
+      yield* p.send(name, { _tag: "go", data: 1 }, { id: "go" });
+      yield* untilEffect(
+        entriesOf(remote, ProcessLedger.streamOf(name)),
+        (rows) => rows.some((e) => e.type === "released"),
+        "the refused job is over",
+      );
+      const read = (program: Program.Any) =>
+        ledger
+          .transaction((tx) => ({
+            view: ProcessLedger.publications(tx, { name, id, version, program }),
+          }))
+          .pipe(Effect.flatMap(({ view }) => view));
+      expect(Option.getOrThrow(yield* read(once)).events.map((e) => e.event)).toEqual([
+        { _tag: "ended", reason: { _tag: "defect", class: "Refused" } },
+      ]);
+      // The end is bare. One that says more proves nothing, so no reason can reach a reader this way.
+      const altered = ledger
+        .transaction((tx) => ({
+          view: ProcessLedger.publications(
+            {
+              ...tx,
+              read: (stream, after) => {
+                const page = tx.read(stream, after);
+                const entries = page.entries.map((entry) => ({
+                  ...entry,
+                  body: Schema.decodeUnknownSync(Schema.Json)(
+                    JSON.parse(
+                      JSON.stringify(entry.body).replaceAll(
+                        '"class":"Refused"',
+                        '"class":"denied"',
+                      ),
+                    ),
+                  ),
+                }));
+                return { ...page, entries };
+              },
+            },
+            { name, id, version, program: once },
+          ),
+        }))
+        .pipe(Effect.flatMap(({ view }) => view));
+      expect(yield* altered).toEqual(Option.none());
+      // The same record under a declaration that goes on after a failure, or has no event, proves nothing.
+      for (const events of [{ done, tick: Schema.Int }, {}])
+        expect(yield* read(made(events))).toEqual(Option.none());
+    }).pipe(Effect.scoped),
+  ),
+);
