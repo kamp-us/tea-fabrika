@@ -137,8 +137,8 @@ law(
         gateways.delete(name);
         const others = new Set(gateways.values());
         const before = real ? own.filter((one) => !others.has(one)) : own;
-        // At least one address of this computer is on no container network, so the law asks more than the gateway.
-        expect(own.filter((one) => one !== gateway && !others.has(one))).not.toEqual([]);
+        // At least one that is on no container network is asked, so the law asks more than the gateway.
+        expect(before.filter((one) => one !== gateway && !others.has(one))).not.toEqual([]);
         const way = (address: string, to: number) => root(name, TRY, "try", address, String(to));
 
         for (const address of [gateway, ...before])
