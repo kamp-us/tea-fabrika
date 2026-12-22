@@ -300,71 +300,76 @@ it.effect.prop(
     refusal: pick(readErrors.filter(([error]) => error._tag === "HostRefused")),
   },
   ({ kind, refusal }) =>
-    lab((f) =>
-      Effect.gen(function* () {
-        const app = yield* f.open();
-        const listener = yield* app.start("10min");
-        // (every kind of end, and one drawn reason of a refusal; LA1 holds the reasons apart)
-        const ways = [
-          ...readErrors
-            .filter((each) => each === refusal || each[0]._tag !== "HostRefused")
-            .map(([error, reason]) => [error._tag, Effect.fail(error), reason] as const),
-          ...Object.entries(defects).map(([name, way]) => [name, way, "unreadable"] as const),
-          ["never", Effect.never, "unavailable"] as const,
-        ];
-        const healed: string[] = [];
-        /** The answer offered for a watch's one read says why there is none, in the listener's own words. */
-        const says = (watch: string, reason: string, label: string) => {
-          const { read, token } = app.asked.find((input) => input.read.watch === watch)!;
-          const sent = app.offers.filter((offer) => offer.watch === watch);
-          expect(
-            sent.map(({ message }) => message),
-            label + ": its reason",
-          ).toEqual([
-            {
-              _tag: "@read",
-              data: {
-                _tag: "tool_answer",
-                token,
-                result: { _tag: "failure", error: { read, reason } },
+    lab(
+      (f) =>
+        Effect.gen(function* () {
+          const app = yield* f.open();
+          const listener = yield* app.start("10min");
+          // (every kind of end, and one drawn reason of a refusal; LA1 holds the reasons apart)
+          const ways = [
+            ...readErrors
+              .filter((each) => each === refusal || each[0]._tag !== "HostRefused")
+              .map(([error, reason]) => [error._tag, Effect.fail(error), reason] as const),
+            ...Object.entries(defects).map(([name, way]) => [name, way, "unreadable"] as const),
+            ["never", Effect.never, "unavailable"] as const,
+          ];
+          const healed: string[] = [];
+          /** The answer offered for a watch's one read says why there is none, in the listener's own words. */
+          const says = (watch: string, reason: string, label: string) => {
+            const { read, token } = app.asked.find((input) => input.read.watch === watch)!;
+            const sent = app.offers.filter((offer) => offer.watch === watch);
+            expect(
+              sent.map(({ message }) => message),
+              label + ": its reason",
+            ).toEqual([
+              {
+                _tag: "@read",
+                data: {
+                  _tag: "tool_answer",
+                  token,
+                  result: { _tag: "failure", error: { read, reason } },
+                },
               },
-            },
-          ]);
-        };
-        for (const [n, [label, way, reason]] of ways.entries()) {
-          f.gate.before = way;
-          const watch = yield* app.send(
+            ]);
+          };
+          for (const [n, [label, way, reason]] of ways.entries()) {
+            f.gate.before = way;
+            const watch = yield* app.send(
+              listener,
+              "bad" + n,
+              watchOf({ ...f.local.subjects[kind] }),
+            );
+            expect(
+              (yield* app.due(listener, watch)).checked,
+              label + ": unchecked",
+            ).toBeUndefined();
+            says(watch, reason, label);
+            healed.push(watch);
+          }
+          f.gate.before = Effect.void;
+          const reads = f.reads.length;
+          const refused = yield* app.send(
             listener,
-            "bad" + n,
-            watchOf({ ...f.local.subjects[kind] }),
+            "refused",
+            watchOf({ _tag: "checks", repository: REPO, commit: "abc123" }),
           );
-          expect((yield* app.due(listener, watch)).checked, label + ": unchecked").toBeUndefined();
-          says(watch, reason, label);
-          healed.push(watch);
-        }
-        f.gate.before = Effect.void;
-        const reads = f.reads.length;
-        const refused = yield* app.send(
-          listener,
-          "refused",
-          watchOf({ _tag: "checks", repository: REPO, commit: "abc123" }),
-        );
-        expect(
-          (yield* app.due(listener, refused)).checked,
-          "a refused subject: unchecked",
-        ).toBeUndefined();
-        says(refused, "subject", "a refused subject");
-        expect(f.reads.length, "the host is not asked for a refused subject").toBe(reads);
-        const large = healed[ways.findIndex(([, , reason]) => reason === "tooMany")];
-        expect(yield* app.events(listener), "only the one too large is told").toEqual([
-          { name: "tooMany", watch: large },
-        ]);
-        yield* app.send(listener, "again", { _tag: "catch_up", data: {} });
-        const answer = yield* f.local.answer(kind);
-        expect(yield* app.told(listener, healed, 1)).toEqual(healed.map(() => [answer]));
-        yield* app.due(listener, refused);
-        expect(yield* app.answered(listener, refused)).toEqual([]);
-      }),
+          expect(
+            (yield* app.due(listener, refused)).checked,
+            "a refused subject: unchecked",
+          ).toBeUndefined();
+          says(refused, "subject", "a refused subject");
+          expect(f.reads.length, "the host is not asked for a refused subject").toBe(reads);
+          const large = healed[ways.findIndex(([, , reason]) => reason === "tooMany")];
+          expect(yield* app.events(listener), "only the one too large is told").toEqual([
+            { name: "tooMany", watch: large },
+          ]);
+          yield* app.send(listener, "again", { _tag: "catch_up", data: {} });
+          const answer = yield* f.local.answer(kind);
+          expect(yield* app.told(listener, healed, 1)).toEqual(healed.map(() => [answer]));
+          yield* app.due(listener, refused);
+          expect(yield* app.answered(listener, refused)).toEqual([]);
+        }),
+      { readTimeout: Setting.DurationText.make("500 millis") },
     ),
   depth,
 );
@@ -489,7 +494,8 @@ it.effect.prop(
         yield* app.send(listener, "cancel", { _tag: "cancel", data: { watch: canceled } });
         yield* app.event(listener, "canceled");
         released = true;
-        yield* when(() => app.offers.filter(({ took }) => took === true).length === 3);
+        // (a fourth answer is caught below, not waited past)
+        yield* when(() => app.offers.filter(({ took }) => took === true).length >= 3);
         yield* settle(f, app, listener, "after");
         expect(f.reads.length, "one read of the host for each token, and the last watch's").toBe(4);
         expect(app.offers.map((offer) => offer.watch).toSorted()).toEqual(["after", "c", "w", "w"]);
