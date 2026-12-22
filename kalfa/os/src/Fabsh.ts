@@ -42,7 +42,7 @@ type Contract = Described & { readonly version: string };
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
-type Paging = "membership" | "change" | "page" | "pages";
+type Paging = "exportRoom" | "membership" | "change" | "page" | "pages";
 
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
@@ -580,6 +580,13 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           ),
         ),
       );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) =>
+      Effect.gen(function* () {
+        if (!posts?.exportRoom || !pinned) return yield* new SendFailed({ reason: "unavailable" });
+        if (pinned._tag === "Failure") return yield* pinned.failure;
+        yield* admission.open;
+        return yield* posts.exportRoom(pinned.success, { format, includeMine });
+      }).pipe(Effect.provideContext(proof));
     const service = LineHost.of({
       prepare,
       post,
@@ -632,12 +639,30 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         );
       },
     });
-    return { ...service, display };
+    return { ...service, display, exportHistory, canExport: !!posts?.exportRoom };
   });
   const open = Effect.fnUntraced(function* (path: string, entry: "prompt" | "exec") {
     const service = yield* host(path);
     const prompt = yield* openPrompt(entry).pipe(Effect.provideService(LineHost, service));
-    return { ...prompt, display: service.display };
+    let active = true;
+    let current = 0;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        active = false;
+      }),
+    );
+    const exportHistory = (format: "text" | "jsonl", includeMine = false) => {
+      let used = false;
+      return Effect.gen(function* () {
+        if (!active || used) return yield* new SendFailed({ reason: "denied" });
+        used = true;
+        const attempt = ++current;
+        const file = yield* service.exportHistory(format, includeMine);
+        if (!active || attempt !== current) return yield* new SendFailed({ reason: "denied" });
+        return file;
+      });
+    };
+    return { ...prompt, display: service.display, exportHistory, canExport: service.canExport };
   });
   const prompt = (room: string) => open(room, "prompt");
   const exec = (room: string, source: string) =>

@@ -270,7 +270,7 @@ function collect(
       throw failure("unavailable");
     if (room && (original.parent?.id !== room.id || original.parent.process !== room.name))
       throw failure("unavailable");
-    if (!original.version || !executable?.(original)) return;
+    if (!original.version) return;
     try {
       const { sources } = capture(
         tx,
@@ -302,8 +302,10 @@ function collect(
         ...(args === undefined ? {} : { args }),
       });
     } catch (cause) {
-      if (!(cause instanceof Revoked)) throw cause;
-      hidden.add(job.id);
+      // Access is checked before the program version is looked up. With access but
+      // no installed version, the reader's lines stay with no job to describe.
+      if (cause instanceof Revoked) hidden.add(job.id);
+      else if (executable?.(original)) throw cause;
     }
   };
   for (const row of Result.getOrThrow(rows(tx, "os/sends"))) {

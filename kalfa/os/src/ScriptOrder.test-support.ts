@@ -52,6 +52,7 @@ export const packOf = Effect.fnUntraced(function* (
   routes: readonly string[],
   cancel = "stopped!",
   audit: Audit = "local",
+  init?: Effect.Effect<void, string>,
 ) {
   const slots = ["source as left", "source as right", "target as sink"];
   const separate = audit === true || typeof audit === "number";
@@ -72,6 +73,8 @@ export const packOf = Effect.fnUntraced(function* (
     native("source", {
       declaration: source,
       implementation: Program.implement(source, {
+        // Only a pack that asks for one has an init, since an init saves its own journal rows.
+        ...(init ? { init: () => init } : {}),
         inputs: {
           report: ({ head, count }) =>
             Effect.gen(function* () {
@@ -202,8 +205,9 @@ export const setup = Effect.fnUntraced(function* (
   routes: readonly string[],
   cancel?: string,
   audit: Audit = "local",
+  init?: Effect.Effect<void, string>,
 ) {
-  const sample = yield* packOf(routes, cancel, audit);
+  const sample = yield* packOf(routes, cancel, audit, init);
   const view = yield* lab(draw);
   for (const change of sample.pack.changes) yield* view.change(change);
   const plan = yield* Script.prepare(sample.pack, root, "task").pipe(

@@ -32,6 +32,7 @@ import { writerOf } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import type * as MemoryHost from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
+import type * as RefRule from "./RefRule.ts";
 import type * as RepositoryPath from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
 import * as Write from "./Write.ts";
@@ -455,6 +456,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
     | "CloseWriter"
     | "CloseNoteWriter"
     | "PostCheckWriter"
+    | "QueueWriter"
     | "RepositoryVariables"
     | "Watching"
     | "make"
@@ -691,6 +693,45 @@ const postCheckTypes = ({ host, repository }: Parts, commit: CommitId, post: Che
 
 it("PC8 type: posting a check has the exact answer, errors and sole writer requirement", () => {
   expectTypeOf(postCheckTypes).toBeFunction();
+});
+
+const queueTypes = (
+  { host }: Parts,
+  change: ChangeRequest.ChangeRequestId,
+  expected: CommitId,
+  terms: RefRule.Terms,
+) => {
+  const write = Write.Write.queue({ request: "ask-1", change, expected, terms });
+  expectTypeOf(write).toEqualTypeOf<Write.Write<"queue">>();
+  expectTypeOf<keyof typeof write>().toEqualTypeOf<"name" | "attributes" | "answered">();
+  expectTypeOf(writerOf<"queue">).returns.toEqualTypeOf<CodeHost.QueueWriter["Service"]>();
+  expectTypeOf<CodeHost.QueueWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"queue">,
+    ) => Effect.Effect<ChangeRequest.QueueEntry, Errors.QueueError>;
+  }>();
+  expectTypeOf<Errors.QueueError>().toEqualTypeOf<
+    | Errors.WriteError
+    | Errors.NotReady
+    | Errors.AlreadyQueued
+    | Errors.NoSuchChangeRequest
+    | Errors.ChangeRequestEnded
+  >();
+  return [
+    // @ts-expect-error readers do not queue
+    host.write(write),
+    // @ts-expect-error a queue write cannot go to the close writer
+    CodeHost.CloseWriter.use((writer) => writer.write(write)),
+    // @ts-expect-error a structural copy is not a queue write
+    CodeHost.QueueWriter.use((writer) => writer.write({ ...write })),
+    // @ts-expect-error an ask with no terms is not one
+    Write.Write.queue({ request: "ask-1", change, expected }),
+  ];
+};
+
+it("QW1 type: queueing a change request has the exact answer, errors and sole writer requirement, and needs its terms", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(queueTypes).toBeFunction();
 });
 
 const deletion = (writer: CodeHost.DeleteBranchWriter["Service"], ask: HostCommit.HostCommit) => {

@@ -2878,3 +2878,30 @@ for (const reason of ["another use has its choice", "its process ended"] as cons
       ),
     whole,
   );
+
+// The build has no other way to start: nobody asks again, nothing else runs, and the project stays open.
+it.effect("CA12 scenario: a check whose build could not be seated once is still answered", () =>
+  hosted(() =>
+    Effect.gen(function* () {
+      const commit = CommitId.make("1".repeat(40));
+      let failed = 0;
+      const f = yield* scene(commit, quick);
+      const app = yield* f.openProject(false, false, false, (host) => ({
+        ...host,
+        ledger: {
+          ...host.ledger,
+          append: (stream, id, entry, options) =>
+            entry.type === "Seated" && failed++ === 0
+              ? Effect.fail(new StorageFailed({ cause: Redacted.make("planned") }))
+              : host.ledger.append(stream, id, entry, options),
+        },
+      }));
+      yield* passing.serve(f.db, jobs);
+      const asker = yield* app.begin();
+      yield* ask(f, app, asker, "check", commit);
+      expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit));
+      expect(f.starts, "one start").toHaveLength(1);
+      expect(failed, "the save that failed, and the one that worked").toBe(2);
+    }),
+  ),
+);
