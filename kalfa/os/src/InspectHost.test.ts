@@ -279,12 +279,19 @@ pull --age $age as p`;
       yield* closing(f, ["inner"], "inner", running, told);
 
       const config = Program.make("config", {
-        ...{ args: {}, inputs: {}, outputs: {}, events: {}, needs: [] },
+        args: {},
+        inputs: {},
+        outputs: {},
+        events: {},
+        needs: [],
         startup: { actions: [] },
         provides: [maxAge],
       });
       const step = Program.make("pull", {
-        ...{ inputs: {}, outputs: {}, events: {}, needs: [] },
+        inputs: {},
+        outputs: {},
+        events: {},
+        needs: [],
         args: { age: Schema.Duration },
         startup: { actions: [] },
       });

@@ -186,7 +186,12 @@ const bed = Effect.fnUntraced(function* (
         tx.append(ProcessLedger.streamOf(name), EntryId.make("selected:" + at), {
           type: "selected",
           body: ProcessLedger.Selected.make({
-            ...{ process: name, id, program: registration, change: at, from, version: to },
+            process: name,
+            id,
+            program: registration,
+            change: at,
+            from,
+            version: to,
             waits: [],
             journalRevision: tx.head("journal/" + name + "#" + id).revision,
             inboxRevision: tx.head(InboxLedger.streamOf(name)).revision,
