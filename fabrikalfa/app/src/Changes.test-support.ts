@@ -27,7 +27,7 @@ import { Base64 } from "effect/encoding";
 
 import { installChanges } from "./Changes.ts";
 import { computer, database, mounted, place, project, read, Target } from "./CI.test-support.ts";
-import { handsOn } from "./Runner.test-support.ts";
+import { type Beside, besideFrom, handsOn } from "./Runner.test-support.ts";
 
 export const repository = RepositoryPath.RepositoryPath.make("local/try");
 export const account = "bot";
@@ -55,9 +55,13 @@ const authority: ControlAuthority = {
 
 // The reviewed program itself, under a fixed version, so every process of one law installs the same one.
 const version = ProgramVersion.make("c".repeat(64));
-export const pack = assemble("fabrika", [
-  { path: "changerequest.fab.ts", version, load: Effect.succeed({ ...changerequest, version }) },
-]);
+/** The reviewed program, beside what else a law puts in its room. */
+export const packWith = (others: readonly Parameters<typeof assemble>[1][number][] = []) =>
+  assemble("fabrika", [
+    { path: "changerequest.fab.ts", version, load: Effect.succeed({ ...changerequest, version }) },
+    ...others,
+  ]);
+export const pack = packWith();
 type Pack = Effect.Success<typeof pack>;
 
 /** What the host does around a call: a law makes it fail, or stops the process just after it. */
@@ -180,22 +184,27 @@ export const prepare = Effect.fnUntraced(function* (
   const { caller, alternate, device } = yield* mounted(file, installed, initial);
   const people = { caller, alternate };
   const tree = Tree.layer({ project, computer: place, senders: [people.caller] });
-  /** What the app's installer makes of a pack. */
-  const select = (from: Pack) =>
+  /** Runs on the project's tree, while no runner has the file open. */
+  const onTree = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.scoped(
       Effect.gen(function* () {
         const db = Sqlite.fromNodeSqlite(yield* database(file));
-        return yield* installChanges(from, {
-          repository,
-          relationships: [
-            {
-              subject: "program:fabrika/changerequest",
-              relation: "pusher",
-              object: `branches:${repository}/fabrikalfa/**`,
-            },
-          ],
-          poll,
-        }).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+        return yield* effect.pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+      }),
+    );
+  /** What the app's installer makes of a pack. */
+  const select = (from: Pack) =>
+    onTree(
+      installChanges(from, {
+        repository,
+        relationships: [
+          {
+            subject: "program:fabrika/changerequest",
+            relation: "pusher",
+            object: `branches:${repository}/fabrikalfa/**`,
+          },
+        ],
+        poll,
       }),
     );
   const selected = yield* select(installed);
@@ -210,6 +219,7 @@ export const prepare = Effect.fnUntraced(function* (
       handed,
       answering,
       as,
+      beside = { programs: [], versions: new Map() },
     }: {
       /** Runs just before the installer sends an answer, when its publish is over. */
       readonly answering?: Effect.Effect<void>;
@@ -219,6 +229,7 @@ export const prepare = Effect.fnUntraced(function* (
       ) => Effect.Effect<void>;
       /** The installer holds the program under another name or version than the runner does. */
       readonly as?: "name" | "version";
+      readonly beside?: Beside;
     } = {},
   ) {
     const sender = people[who];
@@ -251,8 +262,8 @@ export const prepare = Effect.fnUntraced(function* (
       {
         file,
         computer,
-        programs: [program],
-        versions: new Map([[program, version]]),
+        programs: [program, ...beside.programs],
+        versions: new Map<Program.Any, string>([[program, version], ...beside.versions]),
         senders,
         authority,
       },
@@ -333,6 +344,8 @@ export const prepare = Effect.fnUntraced(function* (
           }),
         ),
       start,
+      /** Starts one process of any program in the pack. */
+      startOther: hands.start,
       ledger,
       /** How often the installer read its Ledger or asked to bind. */
       looks: () => looks,
@@ -347,7 +360,7 @@ export const prepare = Effect.fnUntraced(function* (
       },
     };
   });
-  return { open, select, ...people };
+  return { open, select, beside: (name: string) => onTree(besideFrom(installed, name)), ...people };
 });
 
 export const write = (path: string, text: string) => ({

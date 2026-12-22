@@ -24,6 +24,7 @@ import * as Sqlite from "@kalfa/ledger/sqlite";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
+import { ProgramVersion } from "@kalfa/os/version";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { type Process, Program } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
@@ -49,12 +50,15 @@ import { Digest } from "effect/crypto";
 import { ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
 
+import type { Beside } from "./Runner.test-support.ts";
+
 const load = createRequire(import.meta.url);
 const { database, jobs, place, prepare, project, start }: typeof import("./CI.test-support.ts") =
   load("./CI.test-support.ts");
 const { installCI }: typeof import("./CI.ts") = load("./CI.ts");
 const ci: typeof import("@kalfa/fabrika/ci") = load("@kalfa/fabrika/ci");
-const { buildProgram }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
+const { assemble, buildProgram }: typeof import("@kalfa/os/build") = load("@kalfa/os/build");
+const { probe }: typeof import("./Runner.test-support.ts") = load("./Runner.test-support.ts");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 /** What a build is read with: its id, and the commit and jobs its asker saved. */
 const startOf = (build: Build.BuildId, commit: string) =>
@@ -179,10 +183,11 @@ const scene = Effect.fnUntraced(function* (
   poll = Trial.poll,
   others: readonly CommitId[] = [],
   why?: number,
+  from = pack,
 ) {
   const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   const file = dir + "/project.db";
-  const installation = yield* prepare(file, pack, true, poll, false, why);
+  const installation = yield* prepare(file, from, true, poll, false, why);
   const db = fromNodeSqlite(yield* database(":memory:"));
   const commits = new Set([commit, ...others]);
   const as = (account?: string) =>
@@ -197,12 +202,13 @@ const scene = Effect.fnUntraced(function* (
     wrap?: (host: ProjectHost) => ProjectHost,
     asked?: (builds: Local.Builds["Service"]) => Local.Builds["Service"],
     messageBytes?: number,
+    beside?: Beside,
   ) {
-    const install = uncounted ? yield* prepare(file, pack, false, poll, uncounted) : installation;
+    const install = uncounted ? yield* prepare(file, from, false, poll, uncounted) : installation;
     const ctx = yield* Layer.build(host);
     const local = Context.get(ctx, BuildHost.BuildHost);
     const builds = Context.get(ctx, Local.Builds);
-    const app = yield* install.open(different, hold, wrap, messageBytes).pipe(
+    const app = yield* install.open(different, hold, wrap, messageBytes, beside).pipe(
       Effect.provideContext(
         ctx.pipe(
           Context.add(Local.Builds, asked ? asked(builds) : builds),
@@ -2970,4 +2976,37 @@ it.effect(
         expect(f.starts).toHaveLength(5);
       }),
     ),
+);
+
+// Plants: take the hosts when a runner opens; return them with the ports.
+it.live(
+  "L8 scenario: the installer takes its hosts when it is installed, so the services of the runner name none of them",
+  () =>
+    Effect.gen(function* () {
+      const probed = probe();
+      const version = ProgramVersion.make("c".repeat(64));
+      const both = yield* assemble("fabrika", [
+        { path: "ci.fab.ts", version, load: Effect.succeed({ ...ci, version }) },
+        probed.file,
+      ]);
+      const f = yield* scene(CommitId.make("a".repeat(40)), quick, [], undefined, both);
+      const app = yield* f.openProject(
+        false,
+        false,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        yield* f.beside("probe"),
+      );
+      const prompt = yield* app.prompt.pipe(Effect.provideService(SendDoor, f.door));
+      const type = (line: string) =>
+        prompt.line(line).pipe(Effect.provideService(SendDoor, f.door));
+      expect((yield* type("from /packs/fabrika use probe"))._tag).toBe("local");
+      expect((yield* type("probe as p"))._tag).toBe("accepted");
+      const [keys] = yield* probed.found(1);
+      expect(keys).toContain(ci.Check.key);
+      expect(keys).not.toContain(Local.Builds.key);
+      expect(keys).not.toContain(BuildHost.BuildHost.key);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
 );

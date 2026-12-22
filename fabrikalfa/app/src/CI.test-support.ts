@@ -24,6 +24,7 @@ import { Context, Duration, Effect, Layer, Option, Result, Schema, Stream } from
 
 import { installCI } from "./CI.ts";
 import type { buildPacks } from "./Packs.ts";
+import { type Beside, besideFrom } from "./Runner.test-support.ts";
 
 export const jobs = [Build.JobName.make("lint"), Build.JobName.make("tests")] as const;
 const values = {
@@ -169,20 +170,22 @@ export const prepare = Effect.fnUntraced(function* (
       { name: jobs[1], counts: jobs[1] !== uncounted },
     ],
   };
-  const selected = yield* Effect.scoped(
-    Effect.gen(function* () {
-      const db = Sqlite.fromNodeSqlite(yield* database(file));
-      return yield* installCI(pack, repository, settings, poll, why).pipe(
-        Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))),
-      );
-    }),
-  );
+  /** Runs on the project's tree, while no runner has the file open. */
+  const onTree = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const db = Sqlite.fromNodeSqlite(yield* database(file));
+        return yield* effect.pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+      }),
+    );
+  const selected = yield* onTree(installCI(pack, repository, settings, poll, why));
   const { program, version } = selected;
   const open = Effect.fnUntraced(function* (
     different = false,
     hold = false,
     wrap: (host: Node.ProjectHost) => Node.ProjectHost = (host) => host,
     messageBytes?: number,
+    beside: Beside = { programs: [], versions: new Map() },
   ) {
     let trusted: Node.ProjectHost | undefined;
     let provider: ci.Check["Service"] | undefined;
@@ -191,8 +194,8 @@ export const prepare = Effect.fnUntraced(function* (
       {
         file,
         computer,
-        programs: [program],
-        versions: new Map([[program, version]]),
+        programs: [program, ...beside.programs],
+        versions: new Map<Program.Any, string>([[program, version], ...beside.versions]),
         senders: different ? [alternate] : senders,
         ...(messageBytes === undefined ? {} : { messageBytes }),
       },
@@ -254,7 +257,13 @@ export const prepare = Effect.fnUntraced(function* (
       resultsAt: at("ci-results/" + repository),
     };
   });
-  return { open, caller, door: SendDoor.bound(project, place, senders), version };
+  return {
+    open,
+    beside: (name: string) => onTree(besideFrom(pack, name)),
+    caller,
+    door: SendDoor.bound(project, place, senders),
+    version,
+  };
 });
 
 export const Target = Schema.Struct({ name: Process.Name, id: Process.Id, owner: Process.Id });
