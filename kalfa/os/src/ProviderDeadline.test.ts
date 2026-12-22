@@ -102,7 +102,7 @@ it.effect.prop(
                 Effect.gen(function* () {
                   both++;
                   yield* Effect.repeat(Effect.yieldNow, { until: () => both === 2 });
-                  if (n === 1) yield* Effect.orDie(s.leave);
+                  if (n === 1) yield* s.outside(s.leave);
                   else yield* Deferred.await(second);
                 }),
             },
@@ -129,11 +129,13 @@ it.effect.prop(
           limits: [limit],
         });
         yield* until(limit);
-        const steps = how === "at once" ? [s.leaf(0), s.leaf(1)] : [s.leaf(0)];
+        // Whoever sees the limit first ends the job: a step's call, or the runner's own timer. The others then find it over.
+        expect(yield* s.reasons, why).toEqual(["BindingExpired"]);
         expect(
-          s.f.asked.toSorted((a, b) => (a.step < b.step ? -1 : 1)),
+          s.f.asked.filter((one) => one.at !== limit),
           why,
-        ).toEqual(steps.map((step) => ({ step, reason: "BindingExpired", at: limit })));
+        ).toEqual([]);
+        expect(yield* saved(s.f), why).toHaveLength(how === "at once" ? 2 : 3);
         const waits = (yield* saved(s.f)).filter((row) => row.type === "waiting");
         expect(new Set(waits.map((row) => row.body["deadline"])), why).toEqual(new Set([limit]));
         expect(yield* deadlines(s.f), why).toEqual([limit]);

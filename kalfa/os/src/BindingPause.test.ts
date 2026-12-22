@@ -689,7 +689,7 @@ it.effect.prop(
                 if (said) late.push(n);
               }),
             // The leaf reads the ledger next. `armed` counts its reads down to the one the stop comes before.
-            reading: () => (armed-- === 0 ? Effect.orDie(says) : Effect.void),
+            reading: () => (armed-- === 0 ? s.outside(says) : Effect.void),
           });
           const says: Effect.Effect<unknown, unknown> = Effect.andThen(
             what === "stop" ? Effect.orDie(s.stopping) : Effect.orDie(s.hold("pause")),

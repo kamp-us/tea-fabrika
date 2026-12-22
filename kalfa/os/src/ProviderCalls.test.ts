@@ -263,10 +263,13 @@ it.effect.prop(
           expect(yield* reopen(s.f), why).toBe("open");
         }
         yield* until(20_000);
-        expect({ calls: s.f.calls.length, reasons: yield* s.reasons }, why).toEqual({
-          calls: early,
-          reasons: [],
-        });
+        const seen = { calls: s.f.calls.length, reasons: yield* s.reasons };
+        // The runner still waits for its init, so it runs its own first check again, and that refuses a sender who may not (O15).
+        if (stage === "replay" && way === "init") {
+          expect(seen, why).toEqual({ calls: early, reasons: ["BindingRefused"] });
+          return;
+        }
+        expect(seen, why).toEqual({ calls: early, reasons: [] });
         if (back) yield* s.regain;
         yield* until(limit + 1000);
         expect({ calls: s.f.calls.length, reasons: yield* s.reasons }, why).toEqual(
@@ -311,7 +314,7 @@ it.effect.prop(
   "B17 property: an init asks for the sender whose message started its step, with the access of now: with it one call, also after a wait or a crash, without it none, and at the limit the job says why",
   draws,
   (draw) =>
-    each(["there", "crash", "back", "gone", "denied"] as const, (what) =>
+    each(["there", "crash", "back", "gone", "denied", "denied, then a crash"] as const, (what) =>
       Effect.gen(function* () {
         const point = yield* stop;
         const s = yield* scene(draw, "init", {
@@ -319,12 +322,21 @@ it.effect.prop(
           onCall: () => (what === "crash" ? point.here : Effect.void),
         });
         if (what === "back" || what === "gone") s.before(() => s.leave);
-        if (what === "denied") s.before(() => s.lose);
+        if (what.startsWith("denied")) s.before(() => s.lose);
         yield* s.ask();
         if (what === "crash") yield* point.reached;
         yield* still;
-        if (what !== "there") expect(yield* reopen(s.f), what).toBe("open");
+        if (what !== "there" && what !== "denied") expect(yield* reopen(s.f), what).toBe("open");
         yield* until(3000);
+        if (what === "denied, then a crash") {
+          // The runner runs its first check again, and that refuses a sender who may not (O15).
+          yield* until(limit + 1000);
+          expect({ calls: s.f.calls, reasons: yield* s.reasons }).toEqual({
+            calls: [],
+            reasons: ["BindingRefused"],
+          });
+          return;
+        }
         if (what === "back") yield* s.come();
         yield* until(limit - 1);
         expect(yield* s.reasons, what).toEqual([]);
@@ -393,7 +405,7 @@ it.effect.prop(
       Effect.gen(function* () {
         const why = JSON.stringify({ way, how });
         const point = yield* stop;
-        const swap = Effect.suspend(() => Effect.orDie(Effect.andThen(s.leave, s.come())));
+        const swap = Effect.suspend(() => s.outside(Effect.andThen(s.leave, s.come())));
         const from: Array<string | undefined> = [];
         const between = how.startsWith("crash after")
           ? point.here
@@ -402,7 +414,7 @@ it.effect.prop(
             : Effect.void;
         const s: Scene = yield* scene(draw, way, {
           asks: { way, twice: how.startsWith("together") ? "together" : Effect.asVoid(between) },
-          onCall: Effect.fnUntraced(function* (_: Call) {
+          onCall: Effect.fnUntraced(function* () {
             const nth = from.push((yield* ProcessLedger.currentDelivery)?.id);
             if (how.endsWith("in the second") && nth === 2) yield* point.here;
           }),
@@ -449,7 +461,7 @@ it.effect.prop(
         const fails = Effect.suspend(() => {
           if (!first) return Effect.void;
           first = false;
-          return Effect.andThen(Effect.orDie(goes), away);
+          return Effect.andThen(s.outside(goes), away);
         });
         const s: Scene = yield* scene(draw, kind, {
           ...fragile([5000]),

@@ -1,7 +1,9 @@
+import { performance } from "node:perf_hooks";
+
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Clock, Context, Deferred, Duration, Effect, Result, Schema, Stream } from "effect";
+import { Clock, Context, Deferred, Duration, Effect, Fiber, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { blank, endedAs, served, type Way, world } from "./Bindings.test-support.ts";
@@ -73,9 +75,16 @@ export const fragile = (waits: readonly number[]) => {
 /** What a client says when the process it sends to is not up. */
 export const away = Effect.die({ _tag: "SendFailed", reason: "unavailable" });
 
-/** Let everything that can run at this time run. The clock stands still. */
+/**
+ * Let everything that can run at this time run. The clock stands still. It ends once the event loop had nothing to do for six turns, so a
+ * busy machine only makes it longer. The bound is for a test that keeps the loop busy itself.
+ */
 export const still = Effect.promise(async () => {
-  for (let i = 0; i < 12; i++) await new Promise<void>((done) => setTimeout(done, 3));
+  for (let i = 0, quiet = 0; i < 300 && quiet < 6; i++) {
+    const before = performance.eventLoopUtilization();
+    await new Promise<void>((done) => setTimeout(done, 3));
+    quiet = performance.eventLoopUtilization(before).active < 0.5 ? quiet + 1 : 0;
+  }
 });
 /** Real time, for something that should have happened and did not. A passing run never waits for it. */
 export const never = <A>(answer: A, millis = 10_000) =>
@@ -83,6 +92,8 @@ export const never = <A>(answer: A, millis = 10_000) =>
 
 /** Move the clock to `at` through every second on the way, and to `stops`, so each look runs at its own time. */
 export const until = Effect.fnUntraced(function* (at: number, stops: readonly number[] = []) {
+  // What was asked for before this belongs to the time before it.
+  yield* still;
   for (;;) {
     const now = yield* Clock.currentTimeMillis;
     if (now >= at) return;
@@ -125,6 +136,13 @@ export const scene = Effect.fnUntraced(function* (
     ...options
   }: Options & { far?: boolean; two?: boolean; service?: Program.Any } = {},
 ) {
+  /** Run what the world does from the test, not from inside the body that asks: what a body starts is that body's own. */
+  const test = yield* Effect.context();
+  const outside = (run: Effect.Effect<unknown, unknown>) =>
+    Effect.suspend(() => Fiber.join(Effect.runForkWith(test)(run))).pipe(
+      Effect.orDie,
+      Effect.asVoid,
+    );
   let job: Effect.Success<ReturnType<World["launch"]>> | undefined;
   let next: (n: number) => Effect.Effect<unknown, unknown> = () => Effect.void;
   const f = yield* world(draw, {
@@ -140,7 +158,7 @@ export const scene = Effect.fnUntraced(function* (
           next = () => Effect.void;
           // An init can ask before the test holds its job.
           const ready = Effect.repeat(Effect.yieldNow, { until: () => job !== undefined });
-          return Effect.asVoid(Effect.orDie(Effect.andThen(ready, run(n))));
+          return outside(Effect.andThen(ready, run(n)));
         }),
       ...options.asks,
     },
@@ -225,14 +243,19 @@ export const scene = Effect.fnUntraced(function* (
     before: (run: typeof next) => {
       next = run;
     },
+    outside,
     lose: f.grant("far", "user", f.them, "Delete"),
     regain: f.grant("far", "user"),
   };
 });
 
-/** Run every case in a world of its own. */
+/** Run every case in a world of its own, whose clock starts at 0. */
 export const each = <A, R>(cases: readonly A[], run: (one: A) => Effect.Effect<void, unknown, R>) =>
-  Effect.forEach(cases, (one) => Effect.scoped(run(one)), { discard: true });
+  Effect.forEach(
+    cases,
+    (one) => Effect.scoped(run(one)).pipe(Effect.provide(TestClock.layer(), { local: true })),
+    { discard: true },
+  );
 /** Every pair, so no class depends on a draw. */
 export const cross = <A, B>(as: readonly A[], bs: readonly B[]) =>
   as.flatMap((a) => bs.map((b) => [a, b] as const));
