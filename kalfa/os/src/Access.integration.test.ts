@@ -1,5 +1,7 @@
 // Ticket 4190 on an opened project: real SQLite, `setUp` and then `openWith`, as `kalfa project serve` joins them. F2, F6,
-// F7 and F8. The expected access comes from the model in the test support.
+// F7 and F8. F6 opens the project with the host that `serve` itself uses. The expected access comes from the model in the test support.
+import { dirname, join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, Sender } from "@kalfa/identity";
@@ -27,10 +29,12 @@ import {
 import type { Applied } from "./AccessSetup.ts";
 import { approvals } from "./Control.test-support.ts";
 import { SendDoor, Tree } from "./index.ts";
+import { host } from "./MiniReceiver.ts";
 import { delivery, disk, fileOf, seed, started } from "./node.test-support.ts";
 import { Computer, openWith, type ProjectHost, setUp } from "./node.ts";
 import { native, source, version } from "./Pack.test-support.ts";
 import { prepare, withoutActions } from "./Project.ts";
+import type { ProjectPlace } from "./ProjectSetup.ts";
 import { draws, fixture } from "./Tree.test-support.ts";
 
 const draw = { id: draws.id, word: draws.word };
@@ -74,6 +78,35 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
   });
   yield* Effect.scoped(open([f.host]));
   yield* seed(file, f.ledger);
+  /** The project as `kalfa project serve` opens it, with a pack and a start file. */
+  const serve = Effect.fnUntraced(function* (access: Applied, sender: Sender = f.host) {
+    let opened: ProjectHost | undefined;
+    const files = [native("worker", source("worker", "v1", []), version(1))];
+    const prepared = yield* prepare<ProjectPlace>(
+      {
+        packs: [{ name: "sample", files }],
+        install: (_place, host) => {
+          opened = host;
+          return Effect.succeed(Context.empty());
+        },
+      },
+      { restart: ProcessLedger.restartAfter([10]) },
+    );
+    const folder = dirname(file);
+    const place = {
+      project: f.project,
+      computer: computer.place,
+      repository: access.repository,
+      settings: folder,
+      git: join(folder, "repository.git"),
+    };
+    const { ledger, startup } = yield* host(computer, sender, folder, { prepared, place, access });
+    const start = "from /packs/sample use worker\nsummon worker as one\n";
+    const reports = yield* startup!.deploySource(start);
+    expect(reports.map(({ status }) => status)).not.toContain("refused");
+    if (!opened?.agentLedger) return yield* Effect.die("no host");
+    return { ledger, agentLedger: opened.agentLedger };
+  });
   const set = (text: string, n = 1, installed: Parameters<typeof setUp>[0]["installed"] = []) =>
     setUp({ file, computer, sender: f.host, approved: approve(text, n), installed });
   const chains: Record<Caller, Arrays.NonEmptyReadonlyArray<Sender>> = {
@@ -86,7 +119,7 @@ const lab = Effect.fnUntraced(function* (drawn: { id: number; word: number }) {
       Stream.runCollect(ledger.read(stream, Revision.make(0))),
     ),
   ).pipe(Effect.scoped);
-  return { ...f, helper, people, computer, file, book, open, set, chains, held };
+  return { ...f, helper, people, computer, file, book, open, serve, set, chains, held };
 });
 
 it.effect.prop(
@@ -223,7 +256,7 @@ it.effect.prop(
         return stamp({ ...entry, metadata: { ...more, tree: scope } });
       });
       yield* Effect.gen(function* () {
-        const { ledger, agentLedger } = yield* f.open([f.host], access);
+        const { ledger, agentLedger } = yield* f.serve(access);
         for (const [stream, make] of entries) {
           const id = "x" + drawn.id;
           const entry = make(id);
@@ -295,7 +328,7 @@ it.effect.prop(
         }).pipe(Effect.scoped);
       expect(yield* f.held).toEqual(before);
       yield* Effect.gen(function* () {
-        const { ledger } = yield* f.open([f.host], access);
+        const { ledger } = yield* f.serve(access);
         for (const [stream, make] of entries)
           yield* ledger.append(stream, EntryId.make("own"), yield* stamped([f.host], make("own")));
       }).pipe(Effect.scoped);

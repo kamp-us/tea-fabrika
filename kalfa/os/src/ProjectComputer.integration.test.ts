@@ -11,8 +11,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { afterAll, beforeAll, expect, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { Revision } from "@kalfa/ledger";
+import { Effect, Option, Schema, Stream } from "effect";
 
+import { Tree } from "./index.ts";
+import { disk } from "./node.test-support.ts";
 import { computer, lines, usage } from "./ProjectLines.ts";
 
 const os = resolve(import.meta.dirname, "..");
@@ -169,6 +172,24 @@ const paired = async (label: string) => {
   await first.stop();
   return project;
 };
+/** The names that a project's saved tree adds to one of its first rooms. */
+const namesIn = (home: string, parent: string) =>
+  Effect.runPromise(
+    Effect.flatMap(disk(join(home, ".kalfa-mini", "history.db")), (ledger) =>
+      Stream.runCollect(ledger.read(Tree.stream, Revision.make(0))),
+    ).pipe(
+      Effect.scoped,
+      Effect.map((rows) =>
+        rows.flatMap(({ body }) =>
+          Option.toArray(Option.filter(added(body), (row) => row.parent === parent)),
+        ),
+      ),
+      Effect.map((rows) => rows.map(({ entry }) => entry.name)),
+    ),
+  );
+const added = Schema.decodeUnknownOption(
+  Schema.Struct({ parent: Schema.String, entry: Schema.Struct({ name: Schema.String }) }),
+);
 const work = (home: string) =>
   readFile(join(home, ".kalfa-mini", "work"), "utf8").catch(() => "none");
 
@@ -358,6 +379,8 @@ it("M1 the installed kalfa applies the approved file before it starts anything, 
     ["ready", undefined],
   ]);
   await second.stop();
+  // The project lists `help` and `deps`, and the second serve did not add them again.
+  expect((await namesIn(home, "bin")).toSorted()).toEqual(["deps", "help"]);
   // A copy that somebody swapped by hand.
   const copy = join(home, ".kalfa-mini", ".kalfa", "kalfa.toml");
   await writeFile(copy, file + "#", { mode: 0o600 });
