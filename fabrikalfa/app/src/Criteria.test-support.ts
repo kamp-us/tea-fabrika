@@ -5,7 +5,7 @@ import { Journal, Program } from "@kalfa/program";
 import { Effect, Result, Stream } from "effect";
 
 import { unavailable } from "./TicketHistory.ts";
-import { help, key, type memory, project, request, world } from "./Tracker.test-support.ts";
+import { help, key, type memory, once, project, request, world } from "./Tracker.test-support.ts";
 import { EvidenceSource } from "./Tracker.ts";
 
 type Store = Effect.Success<typeof memory>;
@@ -121,6 +121,7 @@ export const closes = Effect.fnUntraced(function* <E>(
       )(screen),
       Stream.runCollect,
       Effect.provideService(record.RecordEvidence, service),
+      once,
       Effect.provide(Journal.layerMemory),
     );
   });

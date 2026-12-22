@@ -390,7 +390,7 @@ export const lab = Effect.fnUntraced(function* (
         versions,
         root,
         place: computer.place,
-        guard,
+        guard: yield* guard,
       }).pipe(Effect.provideContext(runtime));
     }),
     available: () => state.root,

@@ -184,7 +184,7 @@ export const started = Effect.fnUntraced(function* (
             versions,
             root: host.root,
             place,
-            guard,
+            guard: yield* guard,
           }).pipe(
             Effect.provideContext(
               Context.merge(Context.add(saved, Scope.Scope, yield* Effect.scope), services),

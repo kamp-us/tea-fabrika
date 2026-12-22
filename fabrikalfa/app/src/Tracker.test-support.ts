@@ -16,7 +16,7 @@ import { SendDoor, TreeRefused, type Access } from "@kalfa/os";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Journal, Process, Program } from "@kalfa/program";
 import { JournalLedger } from "@kalfa/program/ledger";
-import { Effect, Layer, Result, Schema, Stream } from "effect";
+import { Duration, Effect, Layer, Result, Schema, Stream } from "effect";
 
 import { TicketAdmission, tracker } from "./Tracker.ts";
 
@@ -74,6 +74,8 @@ const startFile = Result.getOrThrow(
 const startRead = Result.getOrThrow(
   Program.bind({ declaration: read.declaration, implementation: read.implementation }),
 );
+/** Ask a provider once. How long it is asked again is a law of the program package. */
+export const once = Effect.provideService(Program.AskWait, Duration.zero);
 export const world = Effect.fnUntraced(function* (many = true) {
   const human = yield* author;
   const senders: readonly [Sender, ...Sender[]] = many
@@ -143,8 +145,17 @@ export const world = Effect.fnUntraced(function* (many = true) {
         startFile(args),
         Stream.runCollect,
         Effect.provideService(file.FileTicket, filing),
+        once,
         Effect.provide(Journal.layerMemory),
       );
+    });
+    const readTicket = Effect.fnUntraced(function* (ticket: number) {
+      const send = request("read");
+      const args = { ticket };
+      const { reading } = yield* host
+        .bind({ ...binding(send), _tag: "read_ticket", args })
+        .pipe(Effect.provide(live));
+      return yield* reading.call({ args, ...delivery(send, "read_ticket") });
     });
     const runRead = Effect.fnUntraced(function* (ticket: number) {
       const send = request("read");
@@ -156,6 +167,7 @@ export const world = Effect.fnUntraced(function* (many = true) {
         startRead(args),
         Stream.runCollect,
         Effect.provideService(read.ReadTicket, reading),
+        once,
         Effect.provide(Journal.layerMemory),
       );
     });
@@ -166,7 +178,18 @@ export const world = Effect.fnUntraced(function* (many = true) {
       value = plan(""),
     ) =>
       host.recordPlan(binding(send), { ticket, expected, plan: value }).pipe(Effect.provide(live));
-    return { rows, activate, fileTicket, runFile, runRead, record, binding, delivery, live };
+    return {
+      rows,
+      activate,
+      fileTicket,
+      runFile,
+      readTicket,
+      runRead,
+      record,
+      binding,
+      delivery,
+      live,
+    };
   };
   return { connect, deny, origin, door, clear: () => denied.clear() };
 });
@@ -244,7 +267,7 @@ export const runWithJournal = Effect.fnUntraced(function* <A, E, R>(
 ) {
   const ledger = yield* RemoteLedger.pipe(Effect.provide(Memory.layer()));
   const journal = JournalLedger.layer().pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger)));
-  const outputs = yield* run.pipe(Effect.provide(journal));
+  const outputs = yield* run.pipe(once, Effect.provide(journal));
   const rows = yield* Stream.runCollect(ledger.read("journal/" + program, Revision.make(0)));
   const events = rows.flatMap(({ body }) => {
     const saved = step(body);

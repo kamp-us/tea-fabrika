@@ -161,7 +161,10 @@ it.effect.prop(
             (path === wrong ? "from /packs/fabrika/other use listener\n" : imports) + line("x"),
           ),
         );
-        expect(reports.at(-1)?.status).toBe("refused");
+        expect(reports.at(-1)).toMatchObject({
+          status: "refused",
+          reason: "The project may not start this program here.",
+        });
         denied.delete(path);
       }
       expect(calls).toHaveLength(0);
@@ -332,6 +335,7 @@ it.effect.prop(
       expect(yield* p.use(key("lastDenied"), two)).toMatchObject({
         _tag: "refused",
         name: changes,
+        reason: "The project may not start this program here.",
       });
       expect(calls).toHaveLength(2);
       denied.clear();
@@ -342,7 +346,10 @@ it.effect.prop(
       expect(yield* p.use(key("await"), [board])).toEqual({ _tag: "pending", name: board });
       state.root = true;
       denied.add("/etc/config");
-      expect((yield* p.use(key("unauthorized"), [board]))._tag).toBe("refused");
+      expect(yield* p.use(key("unauthorized"), [board])).toMatchObject({
+        _tag: "refused",
+        reason: "The project may not start this program here.",
+      });
       expect(calls).toHaveLength(2);
       denied.clear();
       expect((yield* p.use(key("await"), [board]))._tag).toBe("ready");
@@ -750,7 +757,11 @@ it.effect.prop(
       const prefix = "from . use config\nfrom /packs/fabrika use relay\nsummon config as board\n";
       const missing = yield* p.deploy(file("missing", prefix + "summon relay as relay"));
       expect(missing.at(-1)).toMatchObject({ status: "refused" });
-      expect(missing.at(-1)).not.toMatchObject({ reason: "Startup denied." });
+      // The missing role is the reason, not a right the project lacks.
+      expect(missing.at(-1)?.reason).toContain('"provider"');
+      expect(missing.at(-1)).not.toMatchObject({
+        reason: "The project may not start this program here.",
+      });
       expect(yield* read(ledger, ProcessLedger.streamOf(relay))).toEqual([]);
       const wrong = yield* p.deploy(
         file(

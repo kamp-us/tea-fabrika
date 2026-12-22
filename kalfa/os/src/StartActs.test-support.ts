@@ -54,7 +54,7 @@ export const opened = Effect.fnUntraced(function* (
         available: () => true,
         authorize: () => true,
         registry: Effect.fnUntraced(function* (given) {
-          guard = given.guard;
+          guard = yield* given.guard;
           const saved = yield* Layer.build(
             Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
               Layer.provide(Layer.succeed(RemoteLedger, given.runner)),

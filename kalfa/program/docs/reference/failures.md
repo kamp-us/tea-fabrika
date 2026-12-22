@@ -16,6 +16,24 @@ A typed error on that retry is reported, but the saved success still supplies th
 | A typed error **beside a defect** in one `Cause`                                                                     | A defect too: it becomes a defect that holds the same error value, as `Effect.orDie` does.                                                                                                            |
 | A step that **interrupts itself**: an `Effect.interrupt` in its body, or a child fiber it joins that was interrupted | A defect. The stream ends with `program <program>: a step interrupted itself`, an `Error` whose `cause` is the step's `Cause`.                                                                        |
 
+### A program that answers once
+
+A declared program **answers once** when it declares at least one event and every event is final. Such a program asks its
+provider with [`Program.ask`](./Program.md#ask). When the provider refuses, `ask` ends the program on purpose, since no answer
+can come any more. A typed error of any other kind leaves this program open, as it leaves every other.
+
+- The journal keeps one record: the end, and no write, timer, output or event of the step. The refusal is still reported.
+- Its only event is `{ _tag: "ended", reason: { _tag: "defect", class: "Refused" } }`. It is the same for every reason, so
+  whoever follows the program learns that it ended, never why.
+- The same record keeps the reason for whoever sent the message. `ProcessLedger.deliveryResult` gives it to a host, which
+  shows it to that sender alone.
+- **Who can end it this way:** anyone whose message it takes, when the provider refuses that message. That is the job's own
+  sender, or another member who may use its room. A message that works ends it too, and use of the room also allows a stop.
+- In a program with an event that is not final, one with no event, a script, and a program made with `Program.inputs`, a refusal
+  of `ask` is a typed error like any other: the process goes on. So use `ask` only in a program that answers once.
+
+### What the stream and the reporter see
+
 - The stream's error is the input's and the init's, never a step's. So the stream's `Cause` holds no typed error of a
   step, and a `Stream.mapError` or `Stream.tapError` on it never sees one.
 - `ErrorReporter.make` never reports one error object twice, so a step that fails twice with one shared object is

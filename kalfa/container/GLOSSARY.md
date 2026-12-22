@@ -1,0 +1,30 @@
+# Containers
+
+Programs run apart from this computer, each in a container of its own. The words are those of Apple's `container`
+command: container, volume, network, image, exec. It knows no session and no build. Those are Agents' and CI's.
+
+## Language
+
+**Guest**:
+A running container that passed the **start test**, with what it takes to run programs inside it. It ends with the
+open that gave it.
+_Avoid_: VM, box, sandbox, worker
+
+**Start test**:
+The check, made on every start, that a program in the container could reach this computer before the **rules** and is
+refused by them after. Without a passed one there is no **guest**.
+_Avoid_: health check, probe, self test
+
+**Rules**:
+The firewall rules root loads inside a container on each start. They close this computer, its networks and all other
+containers to the **agent's user**, and leave the public internet open. They are gone when the container stops.
+_Avoid_: policy, sandbox profile, network settings
+
+**Agent's user**:
+The one user every program of a **guest** runs as. It has no rights and no way to get any.
+_Avoid_: worker account, root
+
+**Setup**:
+What a container was created with, kept on it as a label. A container with another setup is made again on the same
+volume.
+_Avoid_: config, version

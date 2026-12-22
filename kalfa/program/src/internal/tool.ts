@@ -10,13 +10,18 @@ import type { Answered, Part, Requested } from "./machine.ts";
 import { SelfKey } from "./self.ts";
 import type { Link } from "./timers.ts";
 
-/** An inconclusive reply keeps the same tool use open. Recheck before polling again. */
-export const beforeRetry = Effect.gen(function* () {
+/** Whether the process may still ask for whoever sent its message. A paused job waits here. */
+export const mayRetry = Effect.gen(function* () {
   const guard = yield* Guard;
-  if (!guard) return;
+  if (!guard) return true;
   const self = yield* Effect.serviceOption(SelfKey);
   const metadata = Option.getOrUndefined(self)?.source;
-  if (!metadata || !(yield* guard.retry(metadata))) return yield* Effect.die(new HandoffDenied({}));
+  return !!metadata && (yield* guard.retry(metadata));
+}).pipe(hostWork);
+
+/** An inconclusive reply keeps the same tool use open. Recheck before polling again. */
+export const beforeRetry = Effect.gen(function* () {
+  if (!(yield* mayRetry)) return yield* Effect.die(new HandoffDenied({}));
 });
 
 /** A tool's key: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, a Ledger entry id as it is. `Tool.Key` is this schema. */

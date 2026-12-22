@@ -399,35 +399,47 @@ it.effect.prop(
   depth,
 );
 
-// DE10. Plant: do not count a refused hand-off as the host's, and each of them ends the program.
-for (const at of ["a later try", "the first use"] as const)
+// DE10. Plants: do not count a refused hand-off as the host's, and the first two end the program; take the mark off the check before a
+// later try, and the other two do.
+for (const [at, trouble] of [
+  ["a later try", "is refused"],
+  ["the first use", "is refused"],
+  ["a later try", "cannot be checked"],
+  ["a later try by `Program.ask`", "cannot be checked"],
+] as const)
   it.effect.prop(
-    "DE10 property: a program whose sender is refused at " +
-      at +
-      " of a tool saves no end, also when it turns the refusal into a death",
+    `DE10 property: a program whose sender ${trouble} at ${at} of a tool saves no end, also when it turns that into a death`,
     draw,
     ({ drawn }) =>
       Effect.gen(function* () {
         const ledger = yield* memoryLedger();
         const name = nameOf(drawn);
-        const refused = at === "a later try" ? { retry: false } : { handoff: false };
+        const broken = Effect.die(new TypeError("no connection"));
+        let tries = 0;
         const ask = Tool.make("ask", { parameters: Schema.Void, execute: () => Effect.void });
         const program = Program.make("asks").pipe(
           Program.inputs(Schema.Int, () =>
-            at === "a later try"
-              ? Program.retryWhile(
-                  () => Effect.succeed("pending" as string),
-                  (answer): answer is "pending" => answer === "pending",
+            at === "a later try by `Program.ask`"
+              ? Program.ask(() =>
+                  Effect.sync(() => {
+                    tries += 1;
+                    return { _tag: "unavailable" as const };
+                  }),
                 )
-              : Effect.orDie(ask(undefined)),
+              : at === "a later try"
+                ? Program.retryWhile(
+                    () => Effect.succeed("pending" as string),
+                    (answer): answer is "pending" => answer === "pending",
+                  )
+                : Effect.orDie(ask(undefined)),
           ),
         );
         const guard = {
           timer: () => Effect.succeed({}),
           parked: Effect.void,
           input: () => Effect.succeed(true),
-          retry: () => Effect.succeed(refused.retry ?? true),
-          handoff: () => Effect.succeed(refused.handoff ?? true),
+          retry: () => (trouble === "is refused" ? Effect.succeed(false) : broken),
+          handoff: () => Effect.succeed(at !== "the first use"),
         };
         const forJob = (owner: Guard["owner"]) => ({
           ...guard,
@@ -450,6 +462,7 @@ for (const at of ["a later try", "the first use"] as const)
             yield* settle(500);
           }),
         );
+        if (at === "a later try by `Program.ask`") expect(tries).toBe(1);
         expect(yield* kinds(ledger, name)).toEqual(["starting", "started"]);
       }).pipe(Effect.scoped),
     depth,
