@@ -399,7 +399,7 @@ export function inspection(
       const pictures = new Map<Id, Picture>();
       const team: Item[] = [];
       for (const [id, target] of snapshot.targets) {
-        const picture = yield* project(target.sources, computer);
+        const picture = yield* project(target.sources, computer, undefined, "history");
         pictures.set(id, picture);
         const detail = details(target, picture);
         if (
