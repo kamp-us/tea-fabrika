@@ -55,7 +55,11 @@ const group = SettingGroup.make(
     Setting.withDescription("How long to wait between later reconnects."),
     Setting.files(["user"]),
   ),
-  Setting.make("project.message-bytes", Schema.Int.check(Schema.isGreaterThan(0))).pipe(
+  // The least still holds the small answers that programs and providers send.
+  Setting.make(
+    "project.message-bytes",
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000)),
+  ).pipe(
     Setting.withDefault(messageBytes),
     Setting.withDescription("How many bytes one message may hold."),
     Setting.files(["user"]),

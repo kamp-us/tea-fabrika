@@ -29,7 +29,7 @@ import {
 
 import type { buildPacks } from "./Packs.ts";
 import { Stored, storedMessages, unavailable } from "./StoredMessage.ts";
-import { Judged, judge, select, size } from "./Verdict.ts";
+import { Judged, judge, select, shorten, size } from "./Verdict.ts";
 
 const normal = Build.PriorityClass.make("normal");
 const strict = { onExcessProperty: "error" } as const;
@@ -99,6 +99,8 @@ const named = (error: { readonly _tag: string; readonly reason?: unknown }): str
   if (Schema.is(SendFailed)(error)) return _tag + ": " + error.reason;
   return Predicate.hasProperty(reason, "_tag") ? _tag + ": " + String(reason._tag) : _tag;
 };
+
+const isConflict = (cause: unknown) => Schema.is(SendFailed)(cause) && cause.reason === "conflict";
 
 /** One input this process is answering. */
 interface Waiting {
@@ -254,20 +256,25 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
           : ci.observed.success.isAnyOf(["canceled", "failed", "passed"])(outcome)
             ? { _tag: "@checked", data: Tool.succeed(token, outcome) }
             : undefined;
+      const wrapping = size(messageOf({ _tag: "failed", why: "" })) - size("");
       const send = Effect.fnUntraced(function* (record: typeof ResultRecord.Type) {
         if (!Equal.equals(record, { ...record, ...choice }))
           return Wait.Disagrees({ record: "result" });
-        const whole = messageOf(record.outcome);
-        // A result saved under a higher limit keeps its failed jobs and loses their logs.
-        const large = messageBytes !== undefined && size(whole) > messageBytes;
-        const message =
-          large && ci.observed.success.guards.failed(record.outcome)
-            ? messageOf({ ...record.outcome, why: record.outcome.why.split("\n\n")[0]! })
-            : whole;
+        const { outcome } = record;
+        // A result saved under a higher limit is cut again to fit this one.
+        const message = messageOf(
+          messageBytes !== undefined && ci.observed.success.guards.failed(outcome)
+            ? { ...outcome, why: shorten(outcome.why, messageBytes - wrapping) }
+            : outcome,
+        );
         if (!message) return Wait.Disagrees({ record: "result" });
         const data = yield* Schema.decodeUnknownEffect(Schema.Json)(message);
         yield* ledger.append(results, entry, { type: "result", body: record });
-        return (yield* original.answer(token.id, data)) ? undefined : Wait.Refused();
+        const taken = yield* original.answer(token.id, data).pipe(
+          // Its answer was taken before, cut to another limit. Offered again, it would be refused again.
+          Effect.catchIf(isConflict, () => Effect.succeed(true)),
+        );
+        return taken ? undefined : Wait.Refused();
       });
       const previous = yield* read(results);
       if (previous)
@@ -342,8 +349,7 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
         // The `ci` program's own rows must fit the Ledger, and one of them holds the why twice. A
         // script that forwards the answer saves a bigger row, which this does not cover.
         const row = Math.floor(defaults.limits.bytes / 3) - size(record);
-        const empty = messageOf({ _tag: "failed", why: "" });
-        const room = Math.min(row, (messageBytes ?? row) - size(empty));
+        const room = Math.min(row, (messageBytes ?? row) - wrapping);
         const judged = judge({
           build: current,
           evidence,

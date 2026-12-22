@@ -772,7 +772,7 @@ for (const [change, before, after] of [
         );
         const input = yield* Effect.scoped(
           Effect.gen(function* () {
-            const app = yield* f.openProject(false, false, false, undefined, before);
+            const app = yield* f.openProject(false, false, false, undefined, undefined, before);
             yield* app.published(target, 1);
             return app.asked[0]!;
           }),
@@ -790,7 +790,7 @@ for (const [change, before, after] of [
                 }),
             })),
         });
-        const app = yield* f.openProject(false, false, false, counted, after);
+        const app = yield* f.openProject(false, false, false, counted, undefined, after);
         yield* app.hand(target.id, input);
         yield* Effect.sleep(quick).pipe(
           Effect.repeat({ until: () => offers > 0 }),

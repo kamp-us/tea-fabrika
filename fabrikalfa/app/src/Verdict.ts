@@ -44,6 +44,24 @@ const endOf = (text: string, room: number) => {
   return characters[start - 1] === "\n" ? cut : cut.slice(cut.indexOf("\n") + 1);
 };
 
+/** Said above the end of a log whose start is left out. */
+const cut = "(cut, this is the end)\n";
+
+/** As much of the text's end as `room` holds under its title, with the cut said, or nothing. */
+const ending = (title: string, text: string, room: number) => {
+  const tail = endOf(text, room - cost(title + cut));
+  return tail && title + cut + tail;
+};
+
+/** A saved failure's why in at most `bytes` as JSON: its failed jobs, then the end of its logs. */
+export const shorten = (why: string, bytes: number) => {
+  if (size(why) <= bytes) return why;
+  const at = why.indexOf("\n\n");
+  const jobs = at < 0 ? why : why.slice(0, at);
+  if (size(jobs) > bytes) return endOf(jobs, bytes - size(""));
+  return jobs + (at < 0 ? "" : ending("\n\n", why.slice(at + 2), bytes - size(jobs)));
+};
+
 /** The failed jobs' exits on one line, then the end of each one's log in what room is left. */
 const explain = (
   [first, ...rest]: Arr.NonEmptyReadonlyArray<{
@@ -69,11 +87,14 @@ const explain = (
   // The shortest goes first, so what it leaves of its equal share is there for the longer ones.
   let room = bytes - size(why);
   const kept = new Map<Build.JobName, string>();
-  for (const [i, { name, title, text }] of blocks.toSorted((a, b) => a.whole - b.whole).entries()) {
-    const tail = endOf(text, Math.floor(room / (blocks.length - i)) - cost(title));
-    if (!tail) continue;
-    kept.set(name, title + tail);
-    room -= cost(title + tail);
+  for (const [i, { name, title, text, whole }] of blocks
+    .toSorted((a, b) => a.whole - b.whole)
+    .entries()) {
+    const share = Math.floor(room / (blocks.length - i));
+    const block = whole <= share ? title + text : ending(title, text, share);
+    if (!block) continue;
+    kept.set(name, block);
+    room -= cost(block);
   }
   return why + blocks.map(({ name }) => kept.get(name) ?? "").join("");
 };
