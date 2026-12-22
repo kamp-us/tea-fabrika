@@ -498,7 +498,7 @@ it("the words a person types and reads about a setup", () => {
     notSaved: "The project's setup could not be saved. Run it again: " + run,
     unfinished: "The project's setup is not finished. Run: " + run,
     otherCopy:
-      "The project's files are not the approved ones: a new setup was cut, or somebody changed a copy. The approved commit is 1f. Run: " +
+      "The project's files are not the approved ones: a new setup stopped halfway, or somebody changed a copy. The approved commit is 1f. Run: " +
       run,
     noPrograms:
       "This kalfa holds no programs for the start file. Use the one that was built with them.",

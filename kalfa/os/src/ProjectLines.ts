@@ -52,7 +52,7 @@ export const lines = {
   unfinished: `The project's setup is not finished. Run: ${usage}`,
   /** Beside a finished setup. A cut one and a copy changed by hand look the same. */
   otherCopy: (commit: string) =>
-    `The project's files are not the approved ones: a new setup was cut, or somebody changed a copy. The approved commit is ${commit}. Run: ${usage}`,
+    `The project's files are not the approved ones: a new setup stopped halfway, or somebody changed a copy. The approved commit is ${commit}. Run: ${usage}`,
   noPrograms:
     "This kalfa holds no programs for the start file. Use the one that was built with them.",
   notLoaded: "The programs in this kalfa do not load. Install this kalfa again.",
