@@ -344,7 +344,7 @@ it.live(
 
           const plain = yield* planted;
           // Twice: the first one lists a new repository's commit, and the second one looks into it.
-          yield* agent(plain.folder, "git add -A 2>/dev/null; git add -A 2>/dev/null || :");
+          yield* agent(plain.folder, "git add -A 2>/dev/null || :; git add -A 2>/dev/null || :");
           expect(
             (yield* fs.readDirectory(`${plain.outside}/ran`)).toSorted(),
             `${label}: a plain git add starts it`,
