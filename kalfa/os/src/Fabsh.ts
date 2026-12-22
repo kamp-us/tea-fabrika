@@ -215,6 +215,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
       const { membership, change, page } = posts;
+      const unread = posts.unread?.(pin);
       return {
         pin,
         read: check(posts.read(pin.room)),
@@ -236,6 +237,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
         ...(membership && change && page
           ? {
               membership: (read: Read) => check(membership(read)),
+              ...(unread
+                ? { unread: (...args: Parameters<typeof unread>) => check(unread(...args)) }
+                : {}),
               change: (input: Parameters<typeof change>[0]) => check(change(input)),
               page: (input: Parameters<typeof page>[0]) => check(page(input)),
             }
