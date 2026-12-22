@@ -66,10 +66,12 @@ The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a 
 starts. CI sends no cancel of its own yet, so every cancel the host reports is a person's. An ending or a cancel of a
 build that is not running is not written. If the live reader's first ending append gets `Unreachable` or
 `StorageFailed`, it logs the original warning and resends the same append once. Only the resend has a one-second
-deadline, per failed change. The reader runs seating rounds only when the Ledger acknowledges the write. If the
-resend fails or times out, the reader moves on without another warning. A later delivery or catch-up may keep a
-missed ending. If the ending landed without an acknowledgment, seating waits for another round. Other keep and
-round failures still warn and read on; a failed round is then owed. Catch-up still tries each ending append only once per pass.
+deadline, per failed change. The reader runs seating rounds at once only when the Ledger acknowledges the write. If the
+resend fails or times out, the reader moves on without another warning, and CI owes one round, below: the ending may
+be on record all the same. That round sends no ending. A later delivery or catch-up may keep a missed ending. On a
+host with `lookup`, CI reads the seat again instead and saves its ending until it is on record, and a seat it then
+finds over owes a round too. Other keep and round failures still warn and read on; a failed round is then owed.
+Catch-up still tries each ending append only once per pass.
 
 Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
 running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,
@@ -332,6 +334,26 @@ An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `
 A step whose answer proves nothing yet ends with `error.type` `OtherCommit`, `ShortList` or `StillGoing`.
 `@kalfa/github`'s `github.call` and `github.pages` spans are their children.
 
+## The local host
+
+`@kalfa/ci/local` runs builds on one computer, in a process of its own (`serve`). A project reaches it through one
+SQLite file (`layer`). `history({ database })` is for a third process that acts on finished builds. It has two reads
+and starts, cancels and writes no build:
+
+| Read              | What it gives                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `after(position)` | every state a build was told in past that position, in order, each with its position and the build's id, commit and jobs. From 0, all of them. |
+| `commands`        | what the build host runs for each job, as it said when it last started. None: it never started.                                                |
+
+A row that cannot be read is `HostError`, never left out.
+
+`ci.local.commands` holds each job's program and arguments. It is required, and only the project's own file may set it:
+
+```toml
+[ci.local.commands]
+lint = ["pnpm", "lint"]
+```
+
 ## The values
 
 - A **request id** is the asker's own Ledger entry id, with no format of its own. A **build id** is
@@ -425,6 +447,8 @@ the reason first: a retry never helps after `BadRow`.
 lint = { counts = true }
 e2e = { counts = false }
 ```
+
+Only the project's own file may set `ci.jobs`. A personal file or a variable that names it stops the start.
 
 An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take, with the jobs
 as a list of `{ name, counts }`. Each of these settings has an exact JSON Schema form, so the editor takes what the start

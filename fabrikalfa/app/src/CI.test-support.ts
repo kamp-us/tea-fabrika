@@ -16,7 +16,7 @@ import {
 import * as Identity from "@kalfa/identity/ledger";
 import { EntryId, Ledger, LedgerMiddleware, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
-import { SendDoor, Tree, treeAdmissions } from "@kalfa/os";
+import { Door, SendDoor, Tree, treeAdmissions } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
@@ -36,7 +36,8 @@ export const project = ProjectId.make("trial");
 export const place = Process.Place.make("local");
 export const computer = Node.Computer.cases.project.make({ project, place });
 const repository = Build.Repository.make("sample");
-const key = Effect.fnUntraced(function* (name: string) {
+/** A key pair that signs, made from a sheet of its own. */
+export const key = Effect.fnUntraced(function* (name: string) {
   const label = Sheet.Label.make(name);
   const sheet = yield* Sheet.make(label);
   return Result.getOrThrow(Sheet.signer(sheet.words, label));
@@ -112,13 +113,16 @@ export const mounted = Effect.fnUntraced(function* (
   return { caller, alternate, device: undefined };
 }, Effect.scoped);
 
+/** A process to read the events of. One the project itself started has no owner. */
+type Watched = Omit<typeof Target.Type, "owner"> & Partial<Pick<typeof Target.Type, "owner">>;
+
 /** What one process shows and the events it published, read from its own journal, and a wait for the first `count` events. */
 export const publicationsOf = (
   ledger: Ledger["Service"],
   program: Program.Any,
   version: string,
 ) => {
-  const view = (target: typeof Target.Type) =>
+  const view = (target: Watched) =>
     ledger
       .transaction((tx) => ({
         view: ProcessLedger.publications(tx, { ...target, program, version }),
@@ -127,11 +131,10 @@ export const publicationsOf = (
         Effect.flatMap(({ view }) => view),
         Effect.map(Option.getOrUndefined),
       );
-  const events = (target: typeof Target.Type) =>
-    Effect.map(view(target), (seen) => seen?.events ?? []);
+  const events = (target: Watched) => Effect.map(view(target), (seen) => seen?.events ?? []);
   // Wait on the actual journal head. Reprojecting an unchanged journal
   // repeatedly can use the time the recipient needs to publish its answer.
-  const published = Effect.fnUntraced(function* (target: typeof Target.Type, count: number) {
+  const published = Effect.fnUntraced(function* (target: Watched, count: number) {
     const process = yield* read(ledger, ProcessLedger.streamOf(target.name));
     const started = process
       .map((row) => row.body)
@@ -182,7 +185,13 @@ export const prepare = Effect.fnUntraced(function* (
     hold = false,
     wrap: (host: Node.ProjectHost) => Node.ProjectHost = (host) => host,
     messageBytes?: number,
+    handing: (call: ci.Check["Service"]["call"]) => ci.Check["Service"]["call"] = (call) => call,
+    restarts?: readonly number[],
   ) {
+    const supervised = Program.supervise(program, {
+      restart: ProcessLedger.restartAfter(restarts ?? []),
+    });
+    const hosted = restarts ? supervised : program;
     let trusted: Node.ProjectHost | undefined;
     let provider: ci.Check["Service"] | undefined;
     const asked: Parameters<ci.Check["Service"]["call"]>[0][] = [];
@@ -190,8 +199,8 @@ export const prepare = Effect.fnUntraced(function* (
       {
         file,
         computer,
-        programs: [program],
-        versions: new Map([[program, version]]),
+        programs: [hosted],
+        versions: new Map([[hosted, version]]),
         senders: different ? [alternate] : senders,
         ...(messageBytes === undefined ? {} : { messageBytes }),
       },
@@ -215,12 +224,13 @@ export const prepare = Effect.fnUntraced(function* (
           );
           const real = Context.get(given, ci.Check);
           provider = real;
+          const handed = handing(real.call);
           const services = Context.add(given, ci.Check, {
             ...real,
             call: (input) =>
               Effect.suspend(() => {
                 asked.push(input);
-                return real.call(input);
+                return handed(input);
               }),
           });
           const agents = yield* Effect.serviceOption(Agents);
@@ -236,12 +246,34 @@ export const prepare = Effect.fnUntraced(function* (
       call(input).pipe(Effect.provideService(ProcessLedger.Recipient, id));
     const prompt = runner.fabsh({ packs: new Map([["fabrika", pack]]) }).prompt("/public");
     const { events, published } = publicationsOf(ledger, program, version);
+    /** Starts the program as a service of the project, which keeps its name when its restarts run out. */
+    const serve = Effect.fnUntraced(function* (service: string) {
+      const name = Process.Name.make(service);
+      const target = { room: "public", name, id: Program.DeliveryId.make("serve-" + service) };
+      const answer = yield* runner
+        .start(target, { name, program: hosted, version, role: "root" })
+        .pipe(
+          Effect.provideService(Door, {
+            check: () => Effect.succeed({ project, sender: caller, senders }),
+          }),
+        );
+      if (answer._tag !== "started" || !answer.id) return yield* Effect.die(answer);
+      const { id } = answer;
+      const owner = (yield* ProcessLedger.registrationsOn(ledger)).find(
+        ({ holder }) => holder?.id === id,
+      )?.holder?.parent?.id;
+      return {
+        target: { name, id, ...(owner ? { owner } : {}) },
+        to: { name, id, room: target.room, computer: place },
+      };
+    });
     const at = (stream: string) => (count: number) =>
       ledger.wait(stream, Revision.make(count - 1)).pipe(Effect.andThen(read(ledger, stream)));
     return {
       runner,
       asked,
       hand,
+      serve,
       prompt,
       events,
       published,

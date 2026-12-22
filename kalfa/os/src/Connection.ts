@@ -105,6 +105,7 @@ export const gateway = Effect.fnUntraced(
           : Effect.fail(error),
       ),
     );
+    if (answer._tag === "SignedIn") yield* host.attend(answer.binding);
     yield* writer.write(yield* Transport.answer(Answer)({ version: hello.version, ping, answer }));
     if (answer._tag === "Refused") return yield* access();
     const frames = yield* Transport.pingFrames;

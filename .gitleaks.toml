@@ -1,6 +1,6 @@
 # Decision 2486: no em dash and no real home folder path in what goes public. GitHub's secret scanning covers secrets,
 # so these two rules are the whole config: gitleaks' own default rules are not loaded. CI runs `gitleaks dir` on the
-# checkout (.github/workflows/text-rules.yaml) with `--max-decode-depth 0`: a decoded escape such as \u2014 is how a
+# checkout (.github/workflows/check.yaml) with `--max-decode-depth 0`: a decoded escape such as \u2014 is how a
 # file spells the character on purpose.
 
 # Git's own folder is not the tree. Images are bytes, not text: a byte run can look like the character.

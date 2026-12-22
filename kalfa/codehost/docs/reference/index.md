@@ -17,7 +17,7 @@ The root exports namespaces: `import { CodeHost, Read, Write } from "@kalfa/code
 | [`Subject`](Subject.md)         | What a listener's watch reads, as data, and `Subject.read`, which reads it once as JSON.                                                    |
 | [`AccessGrant`](AccessGrant.md) | The ask, the rule a grant keeps, what is given, and the parts an adapter fills.                                                             |
 | [Errors](errors.md)             | Every error, `HostRefused`'s reasons, the hidden cause, and the unions.                                                                     |
-| [`Settings`](settings.md)       | The three settings and the values the layers take.                                                                                          |
+| [`Settings`](settings.md)       | The three settings, the values the layers take, and `RefRuleSettings`.                                                                      |
 
 ## The other entry points
 

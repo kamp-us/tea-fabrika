@@ -91,6 +91,12 @@ function inputsOf(
   });
 }
 
+type Need = Program.Declaration["needs"][number];
+/** Whether two needs list the same optional members. A program knows a member by its contract object, so a copy is another one. */
+const sameMembers = ({ optional: one = {} }: Need, { optional: two = {} }: Need) =>
+  Object.keys(one).length === Object.keys(two).length &&
+  Object.entries(one).every(([name, member]) => two[name] === member);
+
 /** Inspect the entire original file without starting any step or needing concrete argument values. */
 export function inspectScript(file: ScriptFile) {
   return Result.gen(function* () {
@@ -176,7 +182,11 @@ export function inspectScript(file: ScriptFile) {
       if (use.choice._tag !== "outstanding") continue;
       if ("need" in use) {
         const prior = needs.get(use.need.service.key);
-        if (prior && !Equal.equals(prior.contract, use.need.contract)) return yield* invalid(range);
+        if (
+          prior &&
+          (!Equal.equals(prior.contract, use.need.contract) || !sameMembers(prior, use.need))
+        )
+          return yield* invalid(range);
         needs.set(use.need.service.key, use.need);
       } else if (use.requirement.program !== undefined && !exposed.has(use.role)) {
         // A child's actor role keeps its name, so the host's actor map names its program.

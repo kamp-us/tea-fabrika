@@ -432,6 +432,8 @@ it.effect(
               yield* app.told(listener, [w41], 2);
               yield* settle(f, app, listener, "settle");
               yield* settle(f, app, listener, "settle-again");
+              // (the last life's pass may still wait for its turn, and it is to be counted before the end)
+              yield* when(github.isQuiet);
               const last = (yield* livesOf(app, listener)).at(-1)!;
               const inbox = (yield* inboxOf(app, listener.to.name)).map(({ send }) => send.local);
               expect(inbox, "the last life sent its own").toContain("life:" + last);
