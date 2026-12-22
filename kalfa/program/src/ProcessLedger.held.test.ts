@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
+import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema, Stream } from "effect";
 
 import { Journal, Process, Program } from "./index.ts";
 import { stopped } from "./laws/deferred.test-support.ts";
@@ -138,7 +138,6 @@ const cuts: readonly (readonly Fact[])[] = [
   ["exited"],
   ["closing"],
   ["ended", "closing"],
-  ["taken_over"],
   [],
 ];
 it.effect.prop(
@@ -203,9 +202,8 @@ it.effect.prop(
           yield* old.save("taken_over");
           const late = Effect.gen(function* () {
             for (const fact of last) yield* old.save(fact);
-            expect(Option.getOrThrow(yield* old.seen), label).toEqual(
-              over(n, { _tag: "shutdown" }),
-            );
+            // A takeover is not an ending. The new place can still apply the saved answer.
+            expect(yield* old.seen, label).toEqual(Option.none());
           });
           if (when === "before the next start") yield* late;
           else expect(yield* old.seen, label).toEqual(Option.none());
@@ -221,8 +219,80 @@ it.effect.prop(
           expect(yield* next.seen, label).toEqual(ended);
           for (const fact of last) yield* next.save(fact);
           expect(Option.getOrThrow(yield* next.seen), label).toEqual(over(n + 1, reason));
-          expect(Option.getOrThrow(yield* old.seen), label).toEqual(over(n, { _tag: "shutdown" }));
+          expect(yield* old.seen, label).toEqual(Option.none());
         }
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 12 } },
+);
+
+it.effect.prop(
+  "S7 a release after a takeover settles each input once, whatever the new place saves later",
+  { n: between(1, 999) },
+  ({ n }) =>
+    Effect.gen(function* () {
+      for (const { kind, name: at, start } of kinds) {
+        const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
+        const name = Process.Name.make(at);
+        const id = Process.Id.make(crypto.randomUUID());
+        const life = {
+          process: name,
+          id,
+          journal: name + "#" + id,
+          program: "task",
+          place: "test",
+        };
+        const append = (type: string, data: Schema.JsonObject) =>
+          ledger.append(ProcessLedger.streamOf(name), EntryId.make(type), {
+            type,
+            body: { _tag: type, ...data },
+          });
+        const open = Effect.flatMap(Journal, (all) => all.open(life.journal)).pipe(
+          Effect.provide(JournalLedger.layer()),
+          Effect.provideService(RemoteLedger, ledger),
+        );
+        const message = { _tag: "go", data: n } as const;
+        const mail = Effect.fnUntraced(function* (key: string) {
+          yield* ledger.append("inbox/" + name, EntryId.make(key), { type: "go", body: message });
+          return Program.deliver(message, { id: Program.DeliveryId.make(key) });
+        });
+        const results = Effect.gen(function* () {
+          const rows = yield* Stream.runCollect(ledger.read("inbox/" + name, Revision.make(0)));
+          return yield* Effect.forEach(rows, (row) =>
+            ledger
+              .transaction((tx) => ({
+                read: ProcessLedger.deliveryResult(tx, name, id, row, message),
+              }))
+              .pipe(Effect.flatMap(({ read }) => read)),
+          );
+        });
+        yield* append("starting", {
+          ...life,
+          ...start,
+          version: "v",
+          shutdown: 1,
+          request: JSON.stringify(["app", "start"]),
+        });
+        const first = yield* open;
+        yield* append("started", { ...life, pid: "old" });
+        const running = yield* mail("running");
+        const waiting = yield* mail("waiting");
+        // The old place is lost before its step's answer is saved.
+        yield* live(program(), stopped(first, "step_ok", false), [running]);
+        const second = yield* open;
+        yield* append("taken_over", { pid: "old" });
+        const [one, two] = yield* results;
+        expect(Option.getOrThrow(one!).ending, kind).toBeUndefined();
+        expect(Option.getOrThrow(two!).ending, kind).toBeUndefined();
+        const { position } = yield* append("released", { process: name, id });
+        const settled = yield* results;
+        expect(settled, kind).toMatchObject([
+          Option.some({ taken: true, answered: undefined, ending: position }),
+          Option.some({ taken: false, answered: undefined, ending: position }),
+        ]);
+        const next = yield* live(program(), second, [waiting]);
+        expect(next.exit._tag, kind).toBe("Success");
+        expect(yield* results, kind).toEqual(settled);
+      }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 12 } },
 );

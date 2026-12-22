@@ -547,6 +547,53 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "S7 ps never calls a job that was taken over ended, and never asks it for input",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const { send } = yield* f.sender([f.guest]);
+      const old = yield* f.begin();
+      yield* f.settled(old, "old", yield* send(old, "old"));
+      yield* f.end(old, "stop");
+      const next = yield* f.begin();
+      yield* f.settled(next, "next", yield* send(next, "next"));
+      // Both jobs are real. The takeover is written by hand in place of the old job's stop.
+      const stream = "processes/" + old.name;
+      const rows = (yield* read(f.ledger, stream)).map(versioned);
+      const split = rows.findLastIndex((row) => row.type === "starting");
+      const [starting, started, stopping] = rows;
+      if (!starting || !started || !stopping) return yield* Effect.die("missing start");
+      const over = {
+        ...stopping,
+        type: "taken_over",
+        body: { _tag: "taken_over", pid: json(started.body).pid! },
+      };
+      const released = rows.slice(0, split).find((row) => row.type === "released")!;
+      const late = { ...released, position: Position.make(1_000_000) };
+      const taken = [starting, started, over];
+      const after = rows.slice(split);
+      const cases = [
+        [...taken, ...after],
+        [...taken, released, ...after],
+        [...taken, ...after, late],
+      ];
+      for (const history of cases) {
+        const reader = yield* f.reader([f.guest], saved(f.ledger, stream, history));
+        const jobs = (yield* reader.jobs).map(({ id: job, state, next: ask }) => ({
+          job,
+          state,
+          ask,
+        }));
+        const label = history.map((row) => row.type).join(" ");
+        expect(jobs, label).toContainEqual({ job: old.id, state: "idle", ask: "wait" });
+        expect(jobs, label).toContainEqual({ job: next.id, state: "idle", ask: "send input" });
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "S7 ps never asks for input to a held job",
   draws,
   (draw) =>
