@@ -16,7 +16,18 @@ import { assemble } from "@kalfa/os/build";
 import { ProgramVersion } from "@kalfa/os/version";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
+import {
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { Digest } from "effect/crypto";
 
 import { database, jobs, prepare, start, Target } from "./CI.test-support.ts";
@@ -106,8 +117,8 @@ const project = Effect.gen(function* () {
     assert.equal(existsSync(file("jobs")), false);
     assert.equal(existsSync(file("turns")), false);
   }
-  const app = yield* installed.open(mode === "recover").pipe(
-    Effect.provideService(BuildHost.BuildHost, {
+  const hosts = Context.make(Local.Builds, builds).pipe(
+    Context.add(BuildHost.BuildHost, {
       ...host,
       start: (id, head, names) =>
         Effect.gen(function* () {
@@ -120,6 +131,7 @@ const project = Effect.gen(function* () {
         }),
     }),
   );
+  const app = yield* installed.open(hosts, mode === "recover");
   yield* Effect.gen(function* () {
     if (lost) {
       const after = yield* start(app);
