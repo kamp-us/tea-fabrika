@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Scope, Stream } from "effect";
+import { Duration, Effect, Fiber, Schema, Scope, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { able, image, real, tool } from "./Image.test-support.ts";
@@ -40,6 +40,15 @@ const said = (guest: Guest, ...args: readonly [string, ...Array<string>]) =>
 const TRY = `/usr/bin/timeout 3 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$0/$1" && read -r -t 1 x <&3; echo "in:$x"' "$1" "$2" 2>&1; true`;
 const tries = (guest: Guest, address: string, port: number) =>
   said(guest, "/usr/bin/bash", "-c", TRY, "try", address, String(port));
+
+const Networks = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      status: Schema.optional(Schema.Struct({ ipv4Gateway: Schema.optional(Schema.String) })),
+    }),
+  ),
+);
 
 const labels = { "kalfa.test": `run-${process.pid}` };
 let names = 0;
@@ -117,9 +126,22 @@ law(
           .flatMap((all) => all ?? [])
           .filter((one) => one.family === "IPv4" && !one.internal)
           .map(({ address }) => address);
+        // Apple's tool lets no container reach this computer's address on another container network. Such an address is
+        // the gateway of another network in the tool's own list. It still has to be closed after, like every other one.
+        const gateways = new Map(
+          Schema.decodeUnknownSync(Networks)(
+            (yield* by("network", "list", "--format", "json")).out,
+          ).map(({ id, status }) => [id, status?.ipv4Gateway]),
+        );
+        expect(gateways.get(name)).toBe(gateway);
+        gateways.delete(name);
+        const others = new Set(gateways.values());
+        const before = real ? own.filter((one) => !others.has(one)) : own;
+        // At least one address of this computer is on no container network, so the law asks more than the gateway.
+        expect(own.filter((one) => one !== gateway && !others.has(one))).not.toEqual([]);
         const way = (address: string, to: number) => root(name, TRY, "try", address, String(to));
 
-        for (const address of [gateway, ...own])
+        for (const address of [gateway, ...before])
           expect((yield* way(address, port)).out).toContain("in:a service");
         // Nothing listens on the neighbor, but it is there to say so.
         expect((yield* way(neighbor, 9)).out).toContain("Connection refused");
@@ -133,10 +155,10 @@ law(
         const packets = root(name, "/usr/sbin/nft list ruleset").pipe(
           Effect.map(({ out }) => refused(out)),
         );
-        const before = yield* packets;
-        expect(before).toBeGreaterThan(0);
+        const counted = yield* packets;
+        expect(counted).toBeGreaterThan(0);
         yield* tries(guest, "1.1.1.1", 443);
-        expect(yield* packets).toBe(before);
+        expect(yield* packets).toBe(counted);
       }),
     ),
 );
@@ -212,6 +234,31 @@ law("C4 the agent's user has no rights, and a setuid program gives it none", () 
       );
       expect(alone.out).toMatch(/^Uid:\t1000\t0\t0\t0$/m);
       expect(alone.out).not.toMatch(/^CapEff:\t0+$/m);
+    }),
+  ),
+);
+
+/** Says of each kind of channel whether it opened, or the number of the error. */
+const CHANNELS = `
+  sub told { $_[0] ? "open" : $! + 0 }
+  print "ordinary ", told(socket A, 1, 1, 0), ", vsock ", told(socket B, 40, 1, 0);
+  $_ = "\\0" x 120; print ", io_uring ", told(syscall(425, 1, $_) >= 0);`;
+law("C4 the agent's user opens no vsock channel, and our filter is what stops it", () =>
+  run(
+    Effect.gen(function* () {
+      const { containers, spec, name } = yield* place;
+      yield* containers.make(spec);
+      const guest = yield* containers.open(spec);
+      const probe = ["/usr/bin/perl", "-e", CHANNELS] as const;
+      const shut = "ordinary open, vsock 129, io_uring 129";
+      expect(yield* said(guest, ...probe)).toBe(shut);
+      expect(yield* guest.spawner.string(ChildProcess.make(probe[0], probe.slice(1)))).toBe(shut);
+      // The same user without our one way in. 97 is a kernel that has no vsock.
+      const { out } = yield* by("exec", "--user", "1000", name, ...probe);
+      expect(out).toMatch(
+        real ? /^ordinary open, vsock open, / : /^ordinary open, vsock (open|97), /,
+      );
+      expect(out).not.toContain("129");
     }),
   ),
 );
