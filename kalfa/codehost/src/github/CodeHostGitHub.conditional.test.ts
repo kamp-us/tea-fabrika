@@ -1,10 +1,11 @@
-// D7: every repeat of a watch goes conditional through the live client. `CodeHostGitHub.layer` runs over `GitHubLive.layer` with a
+// D7 and D8: every repeat of a watch, and of a listener's `Subject.read`, goes conditional through the live client. `CodeHostGitHub.layer` runs over `GitHubLive.layer` with a
 // synthetic token, whose HTTP client is a stand-in `fetch`: it gives each page an ETag, keeps the `If-None-Match` of each request,
 // and answers 304 when that is the page's ETag now. No request leaves the process.
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubLive from "@kalfa/github/live";
 import * as GitHubSettings from "@kalfa/github/Settings";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Duration,
@@ -25,6 +26,7 @@ import { between, finished, SEED, turns, withMost } from "../CodeHost.test-suppo
 import * as CodeHost from "../CodeHost.ts";
 import { Read } from "../Read.ts";
 import { reviewCheckScene } from "../ReviewCheck.test-support.ts";
+import * as Subject from "../Subject.ts";
 import { toPull } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 import { deliver } from "./Deliveries.test-support.ts";
@@ -283,4 +285,47 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 },
+);
+
+// D8. Plant: send the adapter's reads with `singleAttempt: true`, so none is remembered and the second read sends no tag.
+it.effect.prop(
+  "D8 two reads of one subject of each kind, as the listener reads it, through one live client: the second sends on each GET the tag the first got, GitHub's 304 costs no budget and gives an equal answer, and a changed page gives a new one",
+  { world: reviewCheckScene, pages: between(1, 3), weak: between(0, 3), changed: between(0, 3) },
+  ({ world, pages, weak, changed }) =>
+    Effect.gen(function* () {
+      const first = world.seed.changeRequests.find(Schema.is(ChangeRequest.Draft));
+      if (first === undefined) return yield* Effect.die("the world holds a draft");
+      const row = new ChangeRequest.Draft({ ...first, id: world.id });
+      const { repository, number } = world.id;
+      const subjects: ReadonlyArray<Subject.Subject> = [
+        { _tag: "changeRequest", repository, number },
+        { _tag: "reviews", repository, number },
+        { _tag: "checks", repository, commit: world.head },
+      ];
+      for (const subject of subjects) {
+        const host: Host = { versions: new Map(), given: new Map(), asked: [] };
+        const source = yield* PubSub.unbounded<CodeHostGitHub.Delivery>();
+        yield* Effect.gen(function* () {
+          const opening = yield* Subject.read(subject);
+          const asked = host.asked.splice(0);
+          expect(
+            asked.every((each) => each.ifNoneMatch === null),
+            `${subject._tag}: the first read sends no tag`,
+          ).toBe(true);
+          const given = new Map(host.given);
+          expect(yield* Subject.read(subject), `${subject._tag}: an equal answer`).toEqual(opening);
+          expect(
+            host.asked.splice(0),
+            `${subject._tag}: each page again, with the tag it last got`,
+          ).toEqual(asked.map(({ page }) => ({ page, ifNoneMatch: given.get(page) })));
+          const keys = [...host.versions.keys()];
+          const page = keys[changed % keys.length]!;
+          host.versions.set(page, (host.versions.get(page) ?? 0) + 1);
+          expect(yield* Subject.read(subject), `${subject._tag}: a changed page`).not.toEqual(
+            opening,
+          );
+        }).pipe(Effect.provide(live(standIn(world, row, pages, weak, host), source)));
+      }
+    }),
+  { arbitrary: { runs: runsFor({ fast: 30, full: 100 }), seed: SEED } },
 );

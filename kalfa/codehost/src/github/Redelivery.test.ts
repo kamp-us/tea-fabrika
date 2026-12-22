@@ -1,0 +1,490 @@
+// RD1 to RD4 of ticket 3521: one pass over the App's own deliveries, against a scripted GitHub that keeps a list of attempts and pages it by
+// cursor, newest first, as GitHub's docs say. It proves the choice made here, not GitHub: its real order, how long a new attempt takes to be
+// listed, the code it lists for a refused connection and its limits stay unproven. No request leaves the process, and every key is made up.
+import { generateKeyPairSync } from "node:crypto";
+
+import { expect, it } from "@effect/vitest";
+import * as GitHub from "@kalfa/github";
+import * as GitHubLive from "@kalfa/github/live";
+import * as GitHubSettings from "@kalfa/github/Settings";
+import * as GitHubTest from "@kalfa/github/test";
+import { runsFor } from "@kalfa/quality/vitest";
+import {
+  Arbitrary,
+  Array as Arr,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Redacted,
+  Schema,
+} from "effect";
+import { TestClock } from "effect/testing";
+
+import { between, SEED } from "../CodeHost.test-support.ts";
+import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+
+const check = (fast: number, full: number) => ({
+  arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
+});
+
+const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
+  between(0, choices.length - 1).pipe(Arbitrary.map((n) => Arr.getUnsafe(choices, n)));
+const flip = Arbitrary.schema(Schema.Boolean);
+
+const SECOND = 1000;
+const HOUR = 3600 * SECOND;
+const DAY = 24 * HOUR;
+/** When the first pass of every law begins. */
+const NOW = 20 * DAY;
+const options = {
+  window: Duration.days(3),
+  overlap: Duration.minutes(1),
+  pause: Duration.seconds(1),
+  timeout: Duration.seconds(30),
+};
+
+const LIST = "GET /app/hook/deliveries";
+const ATTEMPT = "POST /app/hook/deliveries/{delivery_id}/attempts";
+
+/** One attempt as GitHub lists it. Its id is text, since GitHub's may be larger than a JavaScript number holds. */
+interface Attempt {
+  readonly id: string;
+  readonly guid: string;
+  readonly at: number;
+  readonly redelivery: boolean;
+  readonly event: string;
+  /** The code of the answer; `null` or none where GitHub got none. */
+  readonly code?: number | null;
+  /** When the attempt shows in the list. */
+  readonly listed: number;
+}
+
+/** The codes a delivery may end with: the ones GitHub counts as a success, and every other, a refused connection's zero, null or none among them. */
+const PASSED = [200, 201, 202, 204, 302, 399] as const;
+const FAILED = [0, 100, 199, 400, 401, 404, 429, 499, 500, 502, 503, 504, null, undefined] as const;
+/** The six events the receiver takes, by the law's own list, and others an App can get. */
+const TAKEN = [
+  "pull_request",
+  "pull_request_review",
+  "check_run",
+  "status",
+  "repository_ruleset",
+  "repository",
+] as const;
+const OTHERS = ["push", "issues", "ping", "check_suite", "installation"] as const;
+
+type Fault = "none" | "outage" | "limited" | "hangs" | "refused";
+
+/** A scripted GitHub: its list, every request it was sent, and what goes wrong with the next ones. */
+const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => {
+  const rows = [...attempts];
+  const lists: Array<string | undefined> = [];
+  const asked: Array<{ readonly id: string; readonly at: number }> = [];
+  /** What happens to the request, by its route and how many of that route came before it. */
+  const faults = {
+    list: (_n: number): Fault => "none",
+    ask: (_id: string, _n: number): Fault => "none",
+  };
+  let now = 0;
+  const next = () => String(1 + Math.max(0, ...rows.map(({ id }) => Number(id))));
+  const row = ({ id, guid, at, redelivery, event, code }: Attempt) => {
+    // (`status` says nothing about success: only a plain 200 reads "OK")
+    const told = {
+      guid,
+      delivered_at: new Date(at).toISOString(),
+      redelivery,
+      duration: 0.1,
+      status: code === 200 ? "OK" : code === 202 ? "Accepted" : "failed to connect",
+      ...(code === undefined ? {} : { status_code: code }),
+      event,
+      action: null,
+      installation_id: null,
+      repository_id: null,
+    };
+    return `{"id":${id},${JSON.stringify(told).slice(1)}`;
+  };
+  const reply = (fault: Fault): GitHub.Reply | undefined =>
+    fault === "outage"
+      ? { status: 503, headers: {}, body: "" }
+      : fault === "limited"
+        ? { status: 429, headers: {}, body: '{"message":"slow down"}' }
+        : fault === "refused"
+          ? { status: 422, headers: {}, body: '{"message":"no such delivery"}' }
+          : undefined;
+  const answers: ReadonlyArray<GitHubTest.Answer> = [
+    {
+      route: LIST,
+      reply: (request) => {
+        const cursor = request.query["cursor"];
+        lists.push(cursor === undefined ? undefined : String(cursor));
+        const broken = reply(faults.list(lists.length - 1));
+        if (broken) return broken;
+        const seen = rows
+          .filter((one) => one.listed <= now)
+          .toSorted((a, b) => b.at - a.at || Number(b.id) - Number(a.id));
+        const from = cursor === undefined ? 0 : seen.findIndex(({ id }) => id === cursor) + 1;
+        const part = seen.slice(from, from + page);
+        const more = from + page < seen.length;
+        const link = `<https://api.github.com/app/hook/deliveries?per_page=100&cursor=${part.at(-1)?.id}>; rel="next"`;
+        return {
+          status: 200,
+          headers: { "content-type": "application/json; charset=utf-8", ...(more ? { link } : {}) },
+          body: `[${part.map(row).join(",")}]`,
+        };
+      },
+    },
+    {
+      route: ATTEMPT,
+      reply: (request) => {
+        const id = String(request.params["delivery_id"]);
+        const broken = reply(faults.ask(id, asked.length));
+        if (broken) return broken;
+        asked.push({ id, at: now });
+        const first = rows.find((one) => one.id === id);
+        if (first === undefined) throw new Error(`no delivery ${id}`);
+        rows.push({
+          id: next(),
+          guid: first.guid,
+          at: now,
+          redelivery: true,
+          event: first.event,
+          code: 202,
+          listed: now + delay,
+        });
+        return { status: 202, headers: {}, body: "{}" };
+      },
+    },
+  ];
+  /** The fake client; a request that hangs is one it never answers. */
+  const layer = Layer.effect(
+    GitHub.GitHub,
+    Effect.gen(function* () {
+      const fake = yield* GitHub.GitHub;
+      let asks = 0;
+      return GitHub.GitHub.of({
+        ...fake,
+        send: (request) =>
+          Effect.gen(function* () {
+            now = yield* Clock.currentTimeMillis;
+            const fault =
+              request.route === LIST
+                ? faults.list(lists.length)
+                : faults.ask(String(request.params["delivery_id"]), asks++);
+            if (fault === "hangs") return yield* Effect.never;
+            return yield* fake.send(request);
+          }),
+      });
+    }),
+  ).pipe(Layer.provide(GitHubTest.layer(answers, { longestWait: "0 seconds" })));
+  return { rows, lists, asked, faults, layer, next };
+};
+
+/** Runs an effect to its end while the test's clock goes on second by second. */
+const running = Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
+  const fiber = yield* Effect.forkChild(effect, { startImmediately: true });
+  for (let n = 0; n < 2000 && fiber.pollUnsafe() === undefined; n += 1)
+    yield* TestClock.adjust(Duration.seconds(1));
+  const exit = fiber.pollUnsafe();
+  if (exit === undefined) return yield* Effect.die("the pass never ended");
+  yield* Fiber.interrupt(fiber);
+  return exit;
+});
+
+/** A delivery's whole history: when it first came, against the window's edge, and how each attempt ended. */
+const History = Arbitrary.all({
+  event: pick([...TAKEN, ...TAKEN, ...OTHERS]),
+  at: pick(["fresh", "old", "just inside", "just outside", "outside"] as const),
+  n: between(0, 10_000),
+  codes: Arbitrary.array(
+    Arbitrary.all({ passed: pick([false, false, true]), n: between(0, 100) }).pipe(
+      Arbitrary.map(({ passed, n }) =>
+        passed ? PASSED[n % PASSED.length] : FAILED[n % FAILED.length],
+      ),
+    ),
+    { minLength: 1, maxLength: 3 },
+  ),
+  large: pick([false, false, false, false, true]),
+});
+type History = typeof History extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+const START = NOW - 3 * DAY;
+const ages: Record<History["at"], (n: number) => number> = {
+  fresh: (n) => NOW - 5 * SECOND - (n % 50) * SECOND,
+  old: (n) => START + HOUR + (n % 60) * HOUR,
+  "just inside": () => START + SECOND,
+  "just outside": () => START - SECOND,
+  outside: (n) => START - HOUR - n * SECOND,
+};
+
+/** The attempts of every history, and which of them GitHub never tried again though they failed: the law's own marks. */
+const listOf = (histories: ReadonlyArray<History>) => {
+  const wanted = new Set<string>();
+  const attempts = histories.flatMap(({ event, at, n, codes, large }, h) =>
+    codes.map((code, k): Attempt => {
+      // (past 2^53 a JavaScript number cannot hold the id, and another delivery's would be asked for)
+      const id = large
+        ? String(9_007_199_254_740_993n + BigInt(h * 10 + k * 2))
+        : String(1000 + h * 10 + k);
+      const failed = code === null || code === undefined || code < 200 || code > 399;
+      const inside = at !== "outside" && at !== "just outside";
+      const taken = (TAKEN as ReadonlyArray<string>).includes(event);
+      if (codes.length === 1 && failed && inside && taken && !large) wanted.add(id);
+      const when = Math.min(NOW - 1, ages[at](n) + k * 3 * SECOND);
+      return {
+        id,
+        guid: `guid-${h}`,
+        at: when,
+        redelivery: k > 0,
+        event,
+        ...(code === undefined ? {} : { code }),
+        listed: when,
+      };
+    }),
+  );
+  return { attempts, wanted };
+};
+
+const passing = Effect.fnUntraced(function* (made = options) {
+  yield* TestClock.setTime(NOW);
+  return yield* CodeHostGitHub.redeliverer(made);
+});
+
+// RD1. Plants: judge an attempt by `status === "OK"`, and a 202 is asked for; drop the grouping by guid, and one already tried again is asked for;
+// round a large id, and another delivery is asked for.
+it.effect.prop(
+  "RD1 property: over any history of deliveries, however GitHub pages it, a pass asks once for exactly the originals inside the window, of the six events the receiver takes, that failed and were never tried again, at least a pause apart, and says how many",
+  {
+    histories: Arbitrary.array(History, { minLength: 0, maxLength: 12 }),
+    page: between(1, 5),
+  },
+  ({ histories, page }) =>
+    Effect.gen(function* () {
+      const { attempts, wanted } = listOf(histories);
+      const host = scripted(attempts, page);
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing();
+        const exit = yield* running(pass);
+        expect(exit, "it says how many").toEqual(Exit.succeed({ requested: wanted.size }));
+        expect(host.asked.map(({ id }) => id).toSorted(), "asked for").toEqual(
+          [...wanted].toSorted(),
+        );
+        for (const [n, { at }] of host.asked.entries())
+          if (n > 0)
+            expect(at - host.asked[n - 1]!.at, "a pause between two").toBeGreaterThanOrEqual(
+              Duration.toMillis(options.pause),
+            );
+      }).pipe(Effect.provide(host.layer));
+    }),
+  check(80, 600),
+);
+
+/** A failed original of one of the six events. */
+const failedAt = (id: number, at: number, listed = at): Attempt => ({
+  id: String(id),
+  guid: `guid-${id}`,
+  at,
+  redelivery: false,
+  event: "status",
+  code: 503,
+  listed,
+});
+const quiet = (id: number, at: number): Attempt => ({ ...failedAt(id, at), code: 202 });
+
+// RD2. Plants: forget the guids already asked for, and one whose new attempt is not listed yet is asked for twice; drop the overlap, and a
+// failure GitHub listed late is never asked for; keep no mark, and the second pass reads every page again.
+it.effect.prop(
+  "RD2 property: later passes of one life ask for nothing twice, even while the new attempt is not listed yet, ask for each new failure, one listed late among them, and read fewer pages; a pass with its memory lost asks for nothing twice once the attempts are listed",
+  {
+    old: Arbitrary.array(flip, { minLength: 8, maxLength: 20 }),
+    fresh: between(0, 3),
+    page: between(1, 4),
+    slow: flip,
+    wait: pick([1 * SECOND, 20 * SECOND, 5 * 60 * SECOND]),
+  },
+  ({ old, fresh, page, slow, wait }) =>
+    Effect.gen(function* () {
+      const past = old.map((failed, n) =>
+        (failed ? failedAt : quiet)(1000 + n, START + HOUR + n * HOUR),
+      );
+      const near = Array.from({ length: fresh }, (_, n) =>
+        failedAt(2000 + n, NOW - (n + 1) * SECOND),
+      );
+      // (an attempt GitHub finished before the pass, and listed only after it)
+      const late = failedAt(3000, NOW - 20 * SECOND, NOW + 40 * SECOND);
+      const host = scripted([...past, ...near, late], page, slow ? 30 * SECOND : 0);
+      const failures = [...past, ...near].filter(({ code }) => code === 503).map(({ id }) => id);
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing();
+        yield* running(pass);
+        const asked = () => host.asked.map(({ id }) => id).toSorted();
+        // (a long first pass can see the late one itself)
+        const first = asked().filter((id) => id !== late.id);
+        expect(first, "the first pass").toEqual(failures.toSorted());
+        const pages = host.lists.length;
+        yield* TestClock.adjust(Duration.millis(wait));
+        const again = host.lists.length;
+        yield* running(pass);
+        expect(
+          asked().filter((id) => id !== late.id),
+          "nothing twice",
+        ).toEqual(first);
+        expect(host.lists.length - again, "a later pass reads less").toBeLessThan(pages);
+        yield* TestClock.adjust(Duration.seconds(41));
+        const then = yield* Clock.currentTimeMillis;
+        host.rows.push(failedAt(9000, then - SECOND));
+        yield* running(pass);
+        const all = [...failures, late.id, "9000"].toSorted();
+        expect(asked(), "and each new failure once").toEqual(all);
+        // The host starts again: the memory is lost, and every attempt is listed.
+        yield* TestClock.adjust(Duration.minutes(5));
+        const reborn = yield* CodeHostGitHub.redeliverer(options);
+        expect(yield* running(reborn.pass), "a new life finds all of it done").toEqual(
+          Exit.succeed({ requested: 0 }),
+        );
+        expect(asked()).toEqual(all);
+      }).pipe(Effect.provide(host.layer));
+    }),
+  check(30, 200),
+);
+
+// RD3. Plants: move the mark before the pass ends, and the rest is never asked for; stop at a delivery GitHub refuses, and the ones after it wait
+// for as long as it does.
+it.effect.prop(
+  "RD3 property: a page or a request that GitHub does not answer, or answers with an outage or a rate limit, ends the pass with its error and nothing more is asked in it; one delivery GitHub refuses does not hold up the others, and that pass fails too; the next pass asks for all that was left, once each",
+  {
+    failures: between(1, 6),
+    page: between(1, 3),
+    at: pick(["list", "ask"] as const),
+    fault: pick(["outage", "limited", "hangs", "refused"] as const),
+    n: between(0, 20),
+    warm: flip,
+  },
+  ({ failures, page, at, fault, n, warm }) =>
+    Effect.gen(function* () {
+      const rows = Array.from({ length: failures }, (_, k) =>
+        failedAt(1000 + k, NOW - (k + 1) * 10 * 60 * SECOND),
+      );
+      // (warm: a pass that ended well came before, so the broken one starts from its mark)
+      const host = scripted(warm ? [] : rows, page);
+      yield* Effect.gen(function* () {
+        const { pass } = yield* passing();
+        if (warm) {
+          yield* TestClock.setTime(NOW - 2 * HOUR);
+          yield* running(pass);
+          yield* TestClock.setTime(NOW);
+          host.rows.push(...rows);
+        }
+        const from = host.lists.length;
+        const pages = Math.ceil(failures / page);
+        const broken = at === "list" ? from + (n % pages) : n % failures;
+        if (at === "list") host.faults.list = (k) => (k === broken ? fault : "none");
+        else {
+          let bad: string | undefined;
+          host.faults.ask = (id, k) => {
+            if (k === broken) bad ??= id;
+            return id === bad ? fault : "none";
+          };
+        }
+        const exit = yield* running(pass);
+        expect(Exit.isFailure(exit), "the pass fails").toBe(true);
+        const tag = fault === "refused" ? "HostRefused" : "HostUnavailable";
+        expect(Exit.isFailure(exit) && String(exit.cause), "with the host's error").toContain(tag);
+        expect(host.asked.length, "asked for in the broken pass").toBe(
+          at === "list" ? 0 : fault === "refused" ? failures - 1 : broken,
+        );
+        host.faults.list = () => "none";
+        host.faults.ask = () => "none";
+        yield* TestClock.adjust(Duration.minutes(5));
+        const left = failures - host.asked.length;
+        expect(yield* running(pass), "the next pass asks for what was left").toEqual(
+          Exit.succeed({ requested: left }),
+        );
+        expect(host.asked.map(({ id }) => id).toSorted(), "once each").toEqual(
+          rows.map(({ id }) => id).toSorted(),
+        );
+      }).pipe(Effect.provide(host.layer));
+    }),
+  check(60, 400),
+);
+
+const keys = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: "spki", format: "pem" },
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+});
+const settings: GitHubSettings.Values = {
+  apiUrl: Schema.decodeUnknownSync(GitHubSettings.ApiUrl)("https://api.github.com"),
+  webUrl: Schema.decodeUnknownSync(GitHubSettings.WebUrl)("https://github.com"),
+  pollInterval: Schema.decodeUnknownSync(GitHubSettings.PollInterval)("30 seconds"),
+  redirects: Schema.decodeUnknownSync(GitHubSettings.Redirects)(0),
+  longestWait: Schema.decodeUnknownSync(GitHubSettings.LongestWait)("0 seconds"),
+  rememberedAnswers: GitHubSettings.RememberedAnswers.make(500),
+};
+
+// RD4. Plant: drop `auth: "app"` from a route, and an installation's token goes out.
+it.effect(
+  "RD4 scenario: under the App's own login and under an installation's, the list and the request both go out with the App's JWT, through the live client",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const key = Redacted.make(keys.privateKey);
+      const INSTALLATION = "ghs_made-up-installation-token";
+      for (const login of [
+        new GitHub.Login.App({ appId: 7, key }),
+        new GitHub.Login.Installation({ appId: 7, key, installationId: 9 }),
+      ]) {
+        const row = {
+          ...JSON.parse(
+            '{"id":42,"guid":"g","redelivery":false,"status_code":503,"event":"status"}',
+          ),
+          delivered_at: new Date(NOW - SECOND).toISOString(),
+        };
+        const answers: ReadonlyArray<GitHubTest.Answer> = [
+          { route: LIST, reply: () => ({ status: 200, headers: {}, body: JSON.stringify([row]) }) },
+          { route: ATTEMPT, reply: () => ({ status: 202, headers: {}, body: "{}" }) },
+          {
+            route: "GET /app/installations/{installation_id}",
+            reply: () => ({ status: 200, headers: {}, body: '{"id":9,"app_id":7}' }),
+          },
+          {
+            route: "GET /app",
+            reply: () => ({ status: 200, headers: {}, body: '{"id":7}' }),
+          },
+          {
+            route: "POST /app/installations/{installation_id}/access_tokens",
+            reply: () => ({
+              status: 201,
+              headers: {},
+              body: JSON.stringify({
+                token: INSTALLATION,
+                expires_at: new Date(NOW + HOUR).toISOString(),
+                permissions: {},
+              }),
+            }),
+          },
+        ];
+        const client = GitHubTest.httpClient(answers, {
+          app: { appId: 7, publicKey: keys.publicKey },
+        });
+        const exit = yield* Effect.gen(function* () {
+          const { pass } = yield* CodeHostGitHub.redeliverer(options);
+          return yield* running(pass);
+        }).pipe(
+          Effect.provide(GitHubLive.layer({ login, settings }).pipe(Layer.provide(client.layer))),
+        );
+        expect(exit, login._tag).toEqual(Exit.succeed({ requested: 1 }));
+        for (const route of [LIST, ATTEMPT]) {
+          const sent = client.sent().filter((request) => request.route === route);
+          expect(sent, `${login._tag}: ${route}`).toHaveLength(1);
+          for (const { auth } of sent)
+            expect(
+              auth._tag === "Token" && Redacted.value(auth.token).split("."),
+              `${login._tag}: ${route} goes with a JWT`,
+            ).toHaveLength(3);
+        }
+      }
+    }),
+);
