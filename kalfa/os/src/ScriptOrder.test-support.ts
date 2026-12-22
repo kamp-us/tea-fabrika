@@ -144,6 +144,7 @@ const applied = Schema.Struct({ record: Schema.Struct({ sourceId: Schema.String 
 const written = Schema.Struct({
   counts: Schema.Array(Schema.JsonObject),
   questions: Schema.optionalKey(Schema.Array(Schema.JsonObject)),
+  held: Schema.optionalKey(Schema.Array(Schema.JsonObject)),
   choice: Schema.optionalKey(
     Schema.Struct({
       trigger: Schema.JsonObject,
