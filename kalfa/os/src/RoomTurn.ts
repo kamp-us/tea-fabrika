@@ -40,7 +40,7 @@ import {
   Saved,
   ScriptAction,
 } from "./ScriptDecision.ts";
-import type { ScriptHost } from "./ScriptRunner.ts";
+import { lostAccess, type ScriptHost } from "./ScriptRunner.ts";
 import { current, stamp } from "./Send.ts";
 import { rows, stream as tree } from "./TreeLedger.ts";
 
@@ -389,7 +389,7 @@ export interface Rooming extends Context.Service.Shape<typeof ScriptHost> {
   ) => Effect.Effect<void, never, Scope.Scope>;
 }
 /** One look: offer again what the room owes, then take the oldest event. A look that finds nothing decides nothing. */
-export const look = Effect.fnUntraced(function* (room: Room, { offer }: Rooming) {
+export const look = Effect.fnUntraced(function* (room: Room, { offer, setAside }: Rooming) {
   const delivery = yield* ProcessLedger.currentDelivery;
   const id = yield* ProcessLedger.Recipient;
   if (!delivery || !id) return yield* Effect.die("missing room flow");
@@ -403,7 +403,13 @@ export const look = Effect.fnUntraced(function* (room: Room, { offer }: Rooming)
     })
     .pipe(Effect.orDie);
   const prior = yield* Current;
-  const decided = yield* decide(room, flow)({ until });
+  const decision = yield* Effect.result(decide(room, flow)({ until }));
+  // Whoever asks may lose use during this turn. It is set aside then, so the host can ask again in another name.
+  if (Result.isFailure(decision))
+    return lostAccess(decision.failure)
+      ? yield* setAside({ name, id }, delivery.id)
+      : yield* Effect.die(decision.failure);
+  const decided = decision.success;
   const owed = [];
   for (const action of [...(prior?.actions ?? []), ...(decided?.sends ?? [])]) {
     const { since, metadata } = action;
