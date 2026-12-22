@@ -51,6 +51,7 @@ export const writer = (
     stream !== "os/code" &&
     stream !== "os/sends" &&
     stream !== "os/files" &&
+    stream !== "os/shares" &&
     !stream.startsWith("os/follows/") &&
     stream !== "os/steps" &&
     stream !== "os/controls" &&
@@ -63,6 +64,7 @@ export const writer = (
     !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
     !stream.startsWith("os/rooms/") &&
     !stream.startsWith("os/post-") &&
+    stream !== "os/room-membership" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&

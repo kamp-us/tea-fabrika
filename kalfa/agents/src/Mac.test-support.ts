@@ -34,11 +34,11 @@ const windowKey = () =>
         .toString("base64url"),
   );
 const keys = [windowKey(), windowKey()] as const;
-const target = (role: string) =>
+const target = (role: string, input = "note") =>
   Program.make(role, {
     args: {},
     inputs: {
-      note: Schema.Struct({ line: Schema.String }).annotate({
+      [input]: Schema.Struct({ line: Schema.String }).annotate({
         actions: [],
         description: "Record a line.",
       }),
@@ -97,6 +97,8 @@ export const fixture = Effect.fnUntraced(function* (
   draw: Draw,
   script?: Parameters<typeof peer>[1],
   count = 2,
+  requester: "window" | "computer" = "window",
+  opened?: { name: string; input: string },
 ) {
   const session = yield* setup(draw);
   const { request, human, other, process, address, members } = session;
@@ -107,7 +109,10 @@ export const fixture = Effect.fnUntraced(function* (
     [keys[1], second],
   ] as const)
     yield* members.submit(
-      yield* Signed.make(Change.Granted.make({ project, key, kind: "window" }), signer),
+      yield* Signed.make(
+        Change.Granted.make({ project, key, kind: signer === second ? requester : "window" }),
+        signer,
+      ),
     );
   const membership = yield* view;
   const senders = keys.map((k) => Option.getOrThrow(membership.sender(k)));
@@ -178,7 +183,7 @@ export const fixture = Effect.fnUntraced(function* (
     open: (o) => ({
       folder: locate(o).place.folder.path,
       permissions: grants.permissions,
-      declaration: target(o.work.role),
+      declaration: target(opened?.name ?? o.work.role, opened?.input),
       caller: {
         sender: o.work.agent,
         check: () => Effect.sync(() => grants.tool),
@@ -223,11 +228,18 @@ export const fixture = Effect.fnUntraced(function* (
     place: locate(o).place,
   });
   const contributors: Sender[] = [];
-  const change: { current: (o: Origin) => ReturnType<typeof current> } = { current };
+  const change: {
+    current: (o: Origin) => ReturnType<typeof current>;
+    before?: (action: Parameters<Mac.Workers["current"]>[1]) => Effect.Effect<void>;
+  } = { current };
   const workers: Mac.Workers = {
     rows: jobs.map((j) => j.row),
     storage: Effect.succeed(roots),
-    current: (o) => Effect.sync(() => change.current(o)),
+    current: (o, action) =>
+      Effect.gen(function* () {
+        if (change.before) yield* change.before(action);
+        return change.current(o);
+      }),
     mayUse: (s) => Effect.sync(() => grants.room || s.actsFor === other),
   };
   const connect = (book: Ledger["Service"] = local, pool = workers) =>
@@ -288,6 +300,7 @@ export const fixture = Effect.fnUntraced(function* (
     clients,
     messages,
     grants,
+    origins,
     current,
     change,
     contributors,
