@@ -14,7 +14,7 @@ const body = Schema.Struct({ n: Schema.Int });
 const last = body.annotate({ final: true });
 const seen = State.make("seen", { schema: Schema.Int, defaultValue: () => 0 });
 const reasons = ["denied", "invalid", "unavailable"] as const;
-type Fail = Effect.Effect<never, unknown>;
+type Fail = Effect.Effect<unknown, unknown>;
 
 /** One program of each kind: `once` has only final events, `more` one that is not final, `none` no event. */
 const events = { once: { done: last, other: last }, more: { tick: body, done: last }, none: {} };
@@ -231,6 +231,32 @@ it.effect.prop(
       expect({ ...(yield* Fiber.join(asked)) }).toMatchObject({ reason: "denied" });
       // With nobody to check, the first check already refuses.
       expect(calls).toBe(known ? tries : 1);
+    }),
+  { arbitrary: { runs: 20 } },
+);
+
+// The line decision 0005 draws. RF1 holds its other half: a program that fails with a typed error of its own stays open.
+// Plant: end the program inside `ask`, whatever it does with the refusal, and it takes no second message.
+it.effect.prop(
+  "RF7 a program that catches the refusal of `ask` has decided otherwise: it keeps its writes and goes on",
+  { n: between(1, 99), reason: pick(reasons) },
+  ({ n, reason }) =>
+    Effect.gen(function* () {
+      const opened = yield* placeIn(memoryText(), "journal/asker");
+      const refused = Program.ask(() => Effect.succeed<Asked>({ _tag: "failed", reason })).pipe(
+        Effect.provideService(Program.AskWait, Duration.zero),
+      );
+      const caught = made("once", () =>
+        Effect.asVoid(Effect.catchTag(refused, "Refused", () => Effect.void)),
+      );
+      const run = yield* live(caught(), opened, [go(n), go(n)]);
+      expect(run.outputs).toEqual([{ seen: n }, { seen: 2 * n }]);
+      expect(run.heard).toEqual([]);
+      // Without the catch, the same call ends the same program at its first message.
+      const place = yield* placeIn(memoryText(), "journal/asker");
+      const ended = yield* live(made("once", () => refused)(), place, [go(n), go(n)]);
+      expect(ended.outputs).toEqual([]);
+      expect(ended.heard).toHaveLength(1);
     }),
   { arbitrary: { runs: 20 } },
 );
