@@ -383,8 +383,8 @@ const Senders = Arbitrary.schema(
   ),
 );
 
-// O43. Plants: end a running job for an input whose sender may not use the service's room; when the script's own timer meets that,
-// end the job or drop its turn.
+// O43. Plants: end a running job for an input whose sender may not use the service's room, or only when the script's own timer meets that; or
+// go idle there, and the inputs held behind that one are never answered.
 it.effect.prop(
   "O43 property: in a running job an input whose sender may use the job's room but not the service's is dropped alone, held behind a wait or not, and every other sender's is answered in order",
   { ...draws, senders: Senders },

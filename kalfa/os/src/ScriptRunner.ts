@@ -442,25 +442,26 @@ export function runner(
             : wait.recheck;
           yield* Wait.set({ ...wait, held, recheck });
         });
+        /** This step's sender may not go on. A wait goes on, a running job loses this one input or waits for the access, and nothing else. */
+        const without = Effect.fnUntraced(function* () {
+          if (paused) return yield* stay(paused);
+          // Only this input's sender lost access. The ones behind it go on.
+          if (timer && blocked && held.length) {
+            yield* Wait.set({ ...blocked, held: held.slice(1) });
+            return yield* save(continuing(prior!), "again");
+          }
+          if (timer)
+            return yield* save(
+              { ...continuing(prior!), waiting: { source: id, reason: "access" } },
+              "idle",
+            );
+        });
         const run = Effect.gen(function* () {
           // A timer acts for the sender who started the wait, else for the oldest input held back, else for the script's starter.
           const metadata = timer
             ? (paused?.asker ?? held[0]?.metadata ?? prior!.activation)
             : step.metadata;
-          if (!(yield* host.verify(metadata, args.room))) {
-            if (paused) return yield* stay(paused);
-            // Only this input's sender lost access. The ones behind it go on.
-            if (timer && blocked && held.length) {
-              yield* Wait.set({ ...blocked, held: held.slice(1) });
-              return yield* save(continuing(prior!), "again");
-            }
-            if (timer)
-              return yield* save(
-                { ...continuing(prior!), waiting: { source: id, reason: "access" } },
-                "idle",
-              );
-            return;
-          }
+          if (!(yield* host.verify(metadata, args.room))) return yield* without();
           const input = waking
             ? undefined
             : { input: String(message._tag), data: message.data!, turn: step.id, metadata };
@@ -496,10 +497,10 @@ export function runner(
           );
           if (verdict._tag === "refused") {
             const { role, cause } = verdict;
-            // Access can come back during a wait. The sender's own input is not kept.
-            if (paused && cause === "access") {
-              held = paused.held;
-              return yield* stay(paused);
+            // Access can come back, and other senders may have it. This input is not kept. Only a job that never started ends here.
+            if (cause === "access" && (paused || prior)) {
+              held = blocked?.held ?? [];
+              return yield* without();
             }
             yield* Effect.logWarning("Refused a borrowed service").pipe(
               Effect.annotateLogs({ role, cause }),
