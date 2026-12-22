@@ -24,8 +24,8 @@ const attempt = <A>(step: string, run: () => Promise<A>) =>
 
 const days = (count: number) => new Date(Date.now() + Duration.toMillis(Duration.days(count)));
 
-/** An authority and its certificate for `hostname`, with the fields `ProjectTLS.ts` gives its own. */
-export const certificates = (hostname: string) =>
+/** An authority and its certificate for these names, with the fields `ProjectTLS.ts` gives its own. */
+export const certificates = (hostname: string, ...others: readonly string[]) =>
   attempt("make the certificates", async () => {
     const root = await generate([{ name: "commonName", value: "browser-law" }], {
       keyType: "ec",
@@ -45,7 +45,10 @@ export const certificates = (hostname: string) =>
         { name: "basicConstraints", cA: false, critical: true },
         { name: "keyUsage", digitalSignature: true },
         { name: "extKeyUsage", serverAuth: true },
-        { name: "subjectAltName", altNames: [{ type: 2, value: hostname }] },
+        {
+          name: "subjectAltName",
+          altNames: [hostname, ...others].map((value) => ({ type: 2, value })),
+        },
       ],
     });
     return { ca: root.cert, key: leaf.private, cert: leaf.cert };

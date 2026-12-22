@@ -225,8 +225,12 @@ const int = (maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
 export const encode = Schema.encodeSync(Signed.Json);
 export const request = delivery("r1");
-export const granted = (h: House, key: Passkey, signer = h.mine.device, project = h.f.project) =>
-  Signed.make(key.granted(project), signer).pipe(Effect.map(encode));
+export const granted = (
+  h: House,
+  key: Pick<Passkey, "granted">,
+  signer = h.mine.device,
+  project = h.f.project,
+) => Signed.make(key.granted(project), signer).pipe(Effect.map(encode));
 /** A page opened on this laptop, answered by a browser, with its code. */
 export const proposed = Effect.fnUntraced(function* (h: House, from = h.mine, local = request) {
   const page = yield* h.ask(from, { _tag: "addPasskey", request: local });
