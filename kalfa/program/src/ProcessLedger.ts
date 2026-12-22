@@ -421,7 +421,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
     if (options.guard?.consume) {
-      const consume = options.guard.consume((start, operation, action) =>
+      const consume = options.guard.consume((start, operation, action, source) =>
         options.installation?.waiting.has(start.id)
           ? finishMissing(start, operation, action)
           : registry
@@ -433,6 +433,7 @@ export const recoverOn = <const P extends readonly Any[]>(
                   ),
                 ),
                 action,
+                source,
               )
               .pipe(
                 Effect.catchDefect((cause) =>
