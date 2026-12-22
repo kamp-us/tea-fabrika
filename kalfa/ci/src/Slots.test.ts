@@ -329,7 +329,9 @@ it.effect.prop(
       const id = (n: number) => `place.${n}`;
       const requested = (n: number, place?: number) => {
         const fact = requestFact(id(n), "a".repeat(40), klass, [{ name: "job", counts: true }]);
-        return place === undefined || !isRequested(fact) ? fact : Requested.make({ ...fact, place });
+        return place === undefined || !isRequested(fact)
+          ? fact
+          : Requested.make({ ...fact, place });
       };
       const order = rolls.map((roll, n) => ({ roll, n })).toSorted((a, b) => a.roll - b.roll);
       let slots = Slots.empty({ ...values, slots: values.slots });

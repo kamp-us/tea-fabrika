@@ -2,7 +2,7 @@
 // build host's file and the code host are real. The test is the build host's hand: it ends the builds. Which check is the newest comes from
 // the list of asks in the order they reached the build host, never from `select` or the queue process.
 import { expect, it } from "@effect/vitest";
-import { Build, BuildHost, CI, Errors, Read, Settings } from "@kalfa/ci";
+import { Build, BuildHost, CI, Errors, Read, Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { Repository } from "@kalfa/git/Repository";
 import { RemoteLedger, Unreachable } from "@kalfa/ledger";
@@ -77,7 +77,11 @@ const both = Effect.fnUntraced(function* (slots: number) {
     append: (stream, id, entry, options) => {
       const append = inner.append(stream, id, entry, options);
       return entry.type === "Requested"
-        ? meet("save", ask ? append : Effect.tap(append, () => hear(Build.buildFor(id))), new Unreachable({ cause: Redacted.make("cut") }))
+        ? meet(
+            "save",
+            ask ? append : Effect.tap(append, () => hear(Build.buildFor(id))),
+            new Unreachable({ cause: Redacted.make("cut") }),
+          )
         : append;
     },
   });
@@ -129,7 +133,7 @@ const both = Effect.fnUntraced(function* (slots: number) {
   /** Ends the oldest build that the build host holds as running, as the host saves it. */
   const end = Effect.fnUntraced(function* (red: boolean, canceled: boolean) {
     const row = w.builds.run(
-      "SELECT id,evidence FROM builds WHERE json_extract(evidence,'$.state._tag')='HostRunning' ORDER BY rowid LIMIT 1",
+      "SELECT evidence FROM builds WHERE json_extract(evidence,'$.state._tag')='HostRunning' ORDER BY rowid LIMIT 1",
       [],
     )[0];
     if (!row) return;
@@ -200,23 +204,24 @@ const both = Effect.fnUntraced(function* (slots: number) {
     says: Effect.fnUntraced(function* (commit: number) {
       const slots = yield* now.ci.get(Read.Read.slots);
       const found = Option.getOrUndefined(select(slots, w.commits[commit]!, today));
-      if (!found) return { build: undefined, word: "unchecked" };
+      if (!found) return { build: undefined, word: "unchecked", proof: undefined };
       const { build } = found;
       const evidence = yield* Effect.result(
-        readBuilds.read({
-          _tag: "Start",
-          build,
-          commit: found.commit,
-          jobs: [lint, tests],
-        } as never),
+        readBuilds.read(new Slots.Start({ build, commit: found.commit, jobs: [lint, tests] })),
       );
+      // `ci` hears of an ending a little after the build host wrote it.
+      const state = Option.getOrUndefined(Option.flatten(Result.getSuccess(evidence)))?.state;
       const judged = judge({
         build: Option.getOrThrow(slots.build(build)),
         evidence,
         jobs: found.jobs,
         bytes: 1000,
       });
-      return { build, word: judged._tag === "Settled" ? judged.outcome._tag : judged._tag };
+      return {
+        build,
+        word: judged._tag === "Settled" ? judged.outcome._tag : judged._tag,
+        proof: state?._tag === "HostEnded" ? state.jobs : undefined,
+      };
     }),
     /** What the checks of a commit say, in the same words. */
     checks: Effect.fnUntraced(function* (commit: number) {
@@ -260,8 +265,11 @@ it.effect.prop(
         yield* w.queue.step;
         if (merged || (yield* w.head) === w.base) return;
         merged = true;
-        const { word } = yield* w.says(0);
-        expect(word, "`ci` as the change merges").toBe("passed");
+        const { build, proof } = yield* w.says(0);
+        expect(build && proof, "the newest build by `ci`, as the change merges").toEqual({
+          lint: "passed",
+          tests: "passed",
+        });
       });
       // An older pass is there from the start, so the first look must come after a newer check.
       yield* w.ask(0, "normal", first);
@@ -310,7 +318,7 @@ it.effect(
       yield* w.end(false, false);
       yield* w.settle;
       yield* w.queue.step;
-      expect(yield* w.says(0)).toEqual({ build: w.heard[2], word: "failed" });
+      expect(yield* w.says(0)).toMatchObject({ build: w.heard[2], word: "failed" });
       expect(yield* w.checks(0)).toBe("failed");
       expect(yield* w.head).toBe(w.base);
     }).pipe(Effect.scoped),

@@ -43,7 +43,10 @@ export interface HostOptions extends ClientOptions {
 
 /** What another process may read of a build host's file. It starts, cancels and writes nothing. */
 export interface History {
-  /** Every state a build was told in past this position, in order, with the request it is of. */
+  /**
+   * Every state a build was told in past this position, in order, with the request it is of. A build's first row is where it was asked for, so
+   * the order of the first rows is the order of the asks, and the last one of a commit is its newest.
+   */
   readonly after: (position: number) => Effect.Effect<
     ReadonlyArray<{
       readonly position: number;
@@ -87,6 +90,7 @@ export const layer = (
             Effect.catch((error) => failure(error._tag)),
           );
         }),
+        ask: ({ build, commit, jobs }) => store.ask({ build, commit, jobs }),
         start: (build, commit, jobs) => store.start({ build, commit, jobs }),
         cancel: ({ build }) => store.cancel(build, options.account),
         lookup: Effect.fn("ci.local.lookup")(function* ({ build, commit, jobs }) {

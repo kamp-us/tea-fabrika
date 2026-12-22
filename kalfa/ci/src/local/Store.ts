@@ -4,7 +4,7 @@ import type { Database } from "@kalfa/ledger/sqlite";
 import { DateTime, Effect, Option, Predicate, Schema } from "effect";
 
 import { BuildId, JobName, type JobVerdict, type Report } from "../Build.ts";
-import { HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
+import { HostCanceled, HostEnded, HostRunning, HostWaiting } from "../BuildHost.ts";
 import { Evidence as Proof } from "../Builds.ts";
 import { HostError } from "../Errors.ts";
 
@@ -24,7 +24,7 @@ const report = (jobs: Request["jobs"], outcomes: Outcomes): Report | undefined =
   return Object.fromEntries(entries);
 };
 
-/** The proof a local host can write: its jobs run in order, by their exits, and none waits at a gate. */
+/** The proof a local host can write: its jobs run in order, by their exits, and one that waits is only asked for. */
 export const Evidence = Proof.check(
   Schema.makeFilter(({ request, actual, outcomes, logs = {}, cancelAccount, state }) => {
     if (request.build !== state.build || (actual !== undefined && actual !== request.commit))
@@ -40,6 +40,9 @@ export const Evidence = Proof.check(
     if (!Object.keys(logs).every((name) => Object.hasOwn(outcomes, name))) return false;
     if (Predicate.isTagged(state, "HostCanceled")) return state.account === cancelAccount;
     if (Predicate.isTagged(state, "HostRunning")) return true;
+    // Only asked for: nothing of it can have happened.
+    if (Predicate.isTagged(state, "HostWaiting"))
+      return !actual && count === 0 && cancelAccount === undefined;
     if (!Predicate.isTagged(state, "HostEnded")) return false;
     const expected = report(request.jobs, outcomes);
     return (
@@ -74,6 +77,10 @@ const sql = <A>(body: () => A) =>
     Effect.catch(failure),
     Effect.withSpan("ci.local.store"),
   );
+
+/** A row of `changes` that tells of a started build, or that cannot say. Any other only asks for one. */
+const TOLD =
+  "CASE WHEN json_valid(evidence) THEN json_extract(evidence, '$.state._tag') IS NOT 'HostWaiting' ELSE 1 END";
 
 const checked = (id: BuildId, raw: unknown) => {
   const data = decode(raw);
@@ -119,6 +126,8 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     const data = checked(id, row["evidence"]);
     const claimed = flag(row["claimed"]) === 1;
     const canceling = flag(row["canceling"]) === 1;
+    // A build that is only asked for has a row in `changes` alone.
+    if (Predicate.isTagged(data.state, "HostWaiting")) throw new HostError();
     if (
       !claimed &&
       (data.actual !== undefined || canceling || !Predicate.isTagged(data.state, "HostRunning"))
@@ -129,7 +138,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
   const find = (id: BuildId) => {
     // Check both records in one snapshot so a concurrent start cannot look orphaned.
     const row = run(
-      `SELECT evidence, claimed, canceling, EXISTS(SELECT 1 FROM changes WHERE id=?) AS history
+      `SELECT evidence, claimed, canceling, EXISTS(SELECT 1 FROM changes WHERE id=? AND ${TOLD}) AS history
        FROM (SELECT ? AS id) LEFT JOIN builds USING(id)`,
       [id, id],
     )[0];
@@ -140,6 +149,8 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     }
     return current(id, row);
   };
+  const tell = (data: Proof) =>
+    run("INSERT INTO changes(id,evidence) VALUES(?,?)", [data.request.build, encode(data)]);
   const save = (data: Proof, now: DateTime.Utc, notify: boolean) => {
     const raw = encode(data);
     const id = data.request.build;
@@ -147,7 +158,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
       "INSERT INTO builds(id,evidence,changed) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET evidence=excluded.evidence,changed=excluded.changed",
       [id, raw, DateTime.toEpochMillis(now)],
     );
-    if (notify) run("INSERT INTO changes(id,evidence) VALUES(?,?)", [id, raw]);
+    if (notify) tell(data);
   };
   const write = <A>(body: (now: DateTime.Utc) => A) =>
     Effect.flatMap(DateTime.now, (now) => sql(() => transaction(() => body(now))));
@@ -172,7 +183,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
     ofCommit: (commit: CommitId) =>
       sql(() =>
         run(
-          `SELECT DISTINCT id FROM (SELECT id, evidence FROM builds UNION ALL SELECT id, evidence FROM changes)
+          `SELECT DISTINCT id FROM (SELECT id, evidence FROM builds UNION ALL SELECT id, evidence FROM changes WHERE ${TOLD})
            WHERE CASE
              WHEN NOT json_valid(evidence) THEN 1
              WHEN json_extract(evidence, '$.request.build') IS NOT id THEN 1
@@ -183,6 +194,22 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
           [commit, commit],
         ).map((row) => readId(row["id"])),
       ),
+    /** Writes the ask down once, and answers the position of the build's first row, which is its place. */
+    ask: (input: Request) =>
+      write((at) => {
+        const request = parseRequest(input);
+        const { build } = request;
+        const [known] = run(
+          "SELECT position,evidence FROM changes WHERE id=? ORDER BY position LIMIT 1",
+          [build],
+        );
+        if (known) {
+          if (!same(checked(build, known["evidence"]).request, request)) throw new HostError();
+          return position(known["position"]);
+        }
+        tell({ request, outcomes: {}, state: new HostWaiting({ build, at }) });
+        return position(run("SELECT max(position) AS last FROM changes", [])[0]?.["last"]);
+      }),
     start: (input: Request) =>
       write((at) => {
         const request = parseRequest(input);
@@ -192,6 +219,9 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
           if (!same(known.data.request, request)) throw new HostError();
           return;
         }
+        const [asked] = run("SELECT evidence FROM changes WHERE id=?", [build]);
+        if (asked && !same(checked(build, asked["evidence"]).request, request))
+          throw new HostError();
         save({ request, outcomes: {}, state: new HostRunning({ build, at }) }, at, true);
       }),
     // The first ask stands whole: a later one neither replaces its account nor fills in a missing one.

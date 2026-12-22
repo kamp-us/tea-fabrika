@@ -5,14 +5,15 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "@effect/vitest";
 import { Build, BuildHost, CI, Read as CiRead, Settings } from "@kalfa/ci";
-import { Builds } from "@kalfa/ci/local";
+import { Builds, layer as localBuilds } from "@kalfa/ci/local";
 import { ChangeRequest, CodeHost, Read, Write } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
+import { Repository } from "@kalfa/git/Repository";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import { Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
+import { Context, Duration, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 
 import { FILE, jobs, law, main, repository, scene, until } from "./LocalHosts.test-support.ts";
 import { select } from "./Verdict.ts";
@@ -136,6 +137,20 @@ it.live(
           Effect.sync(() => new DatabaseSync(":memory:")),
           (opened) => Effect.sync(() => opened.close()),
         );
+        // The project's connection to the build host's file, with a short wait for a held file in place of 5 seconds.
+        const quick = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(place.builds, { timeout: 50 })),
+          (opened) => Effect.sync(() => opened.close()),
+        );
+        const connection = Context.get(
+          yield* Layer.build(
+            localBuilds({ database: Sqlite.fromNodeSqlite(quick), poll: Duration.millis(20) }).pipe(
+              Layer.provide(Layer.mock(Repository, {})),
+            ),
+          ),
+          BuildHost.BuildHost,
+        );
+        const { holds } = Context.get(hosts, BuildHost.BuildHost);
         const klass = Build.PriorityClass.make("normal");
         const today = [
           { name: jobs[0], counts: true },
@@ -153,7 +168,7 @@ it.live(
           ).pipe(
             Layer.provide([
               Sqlite.layer(Sqlite.fromNodeSqlite(db)),
-              Layer.succeed(BuildHost.BuildHost, Context.get(hosts, BuildHost.BuildHost)),
+              Layer.succeed(BuildHost.BuildHost, { ...connection, holds }),
             ]),
           ),
         );
@@ -189,19 +204,23 @@ it.live(
         yield* first.kill({ killSignal: "SIGKILL" });
         yield* queued("work/one", commit).pipe(Effect.provideContext(hosts));
 
-        yield* builds.kill({ killSignal: "SIGKILL" });
+        // The build host's own connection waits longer than this hold.
         const holder = new DatabaseSync(place.builds);
         holder.exec("BEGIN EXCLUSIVE");
         expect(Exit.isFailure(yield* Effect.exit(ask("a")))).toBe(true);
         holder.close();
+        // A start that failed is tried again after a second, so the later check runs first.
         yield* ask("b");
-        // A start that failed is tried again after a second, before any build runs.
-        yield* Effect.sleep("1500 millis");
-        yield* child("builds");
         expect(yield* newest).toEqual({ build: buildOf("b"), _tag: "Failed" });
+        yield* builds.kill({ killSignal: "SIGKILL" });
+        yield* child("builds");
 
         yield* child("queue");
-        yield* until("the red check", states, ({ tests }) => tests === "Failed", 5);
+        yield* until(
+          "the red check or a merge",
+          states,
+          ({ tests }) => tests === "Failed" || bare("rev-parse", "main") !== base,
+        );
         yield* Effect.sleep("500 millis");
         expect(bare("rev-parse", "main")).toBe(base);
 
