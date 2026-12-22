@@ -115,7 +115,7 @@ const Event = Schema.Struct({
 export const values = {
   readTimeout: Setting.DurationText.make("500 millis"),
   answerRetry: Setting.DurationText.make("20 millis"),
-  answerBytes: 200_000,
+  answerBytes: 198_000,
   redeliverWindow: Setting.DurationText.make("3 days"),
   redeliverOverlap: Setting.DurationText.make("1 minute"),
   redeliverPause: Setting.DurationText.make("20 millis"),
@@ -185,6 +185,7 @@ export const scene = Effect.fnUntraced(function* (
     other?: "name" | "version",
     checking: Checking = { call: (check) => check, read: Effect.void },
     giving: Giving = "an app",
+    messageBytes?: number,
   ) {
     const selected = yield* install(other);
     const { version } = selected;
@@ -204,6 +205,7 @@ export const scene = Effect.fnUntraced(function* (
         versions: new Map([[program, version]]),
         senders,
         authorityHome,
+        ...(messageBytes === undefined ? {} : { messageBytes }),
       },
       (opened) => {
         trusted = opened;

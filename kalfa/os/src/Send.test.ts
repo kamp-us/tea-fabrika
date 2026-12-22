@@ -714,3 +714,71 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// Plant: check the size before use, and it is red.
+it.effect.prop(
+  "S11 a sender without use of the room who sends a message over the size limit gets the answer a small one gets, and only one with use reads the size",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const large = "x".repeat(200_000);
+      const size = expect.stringContaining("The limit is 200 KB.");
+      const tried = (p: typeof f.p, local: string) =>
+        Effect.result(f.first(p.submit(f.to, delivery(local), large)));
+      const both = [
+        ["here", f.p],
+        ["bare", f.bare],
+      ] as const;
+      for (const fate of ["runs", "down"]) {
+        if (fate === "down") yield* f.down;
+        for (const [name, p] of both)
+          expect(yield* tried(p, name + fate), name + fate).toMatchObject({
+            failure: { reason: "too-large", explanation: size },
+          });
+        expect(yield* f.waiting, fate).toEqual([]);
+        yield* f.lose;
+        for (const [name, p] of both)
+          expect(yield* tried(p, name + fate), name + fate).toMatchObject({ success: refusal });
+        expect(yield* f.waiting, fate).toEqual([]);
+        yield* f.regain;
+      }
+      expect(yield* read(f.ledger, f.inbox)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: check the size of a waiting send before its sender's use, never check it, or let it change its words. Each is red.
+it.effect.prop(
+  "S11 a send that waits when the size limit is lowered keeps waiting without use, is told the size with use, and is delivered once it fits again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* teamed(draw);
+      const lower = commands(
+        f.runner,
+        { project: f.project, place: f.computer, messageBytes: 1_000 },
+        [f.guest],
+        f.programs,
+        f.root,
+      );
+      const message = "x".repeat(1_500);
+      const tried = (p: Pick<typeof f.p, "admit">) =>
+        Effect.result(f.run(p.admit(f.to, f.local, message)));
+      const again = f.run(lower.submit(f.to, f.local, message));
+      yield* f.down;
+      expect(yield* tried(f.p)).toMatchObject({ success: { _tag: "pending" } });
+      // Only an answer may change its words while it waits.
+      const other = f.run(f.p.admit(f.to, f.local, "other"));
+      expect((yield* Effect.flip(other)).reason).toBe("conflict");
+      yield* f.lose;
+      expect(yield* tried(lower)).toMatchObject({ success: { _tag: "pending" } });
+      yield* f.regain;
+      expect((yield* Effect.flip(again)).reason).toBe("too-large");
+      expect(yield* f.waiting).toHaveLength(1);
+      expect(yield* read(f.ledger)).toEqual([]);
+      yield* f.back;
+      expect(yield* tried(f.p)).toMatchObject({ success: { _tag: "accepted" } });
+    }).pipe(Effect.scoped),
+  depth,
+);

@@ -11,7 +11,7 @@ export const Target = Schema.Struct({
 type Target = typeof Target.Type;
 
 export class StartRefused extends Schema.TaggedError<StartRefused>()("StartRefused", {
-  reason: Schema.Literals(["invalid", "unauthenticated", "denied", "unavailable"]),
+  reason: Schema.Literals(["invalid", "unauthenticated", "denied", "unavailable", "too-large"]),
   cause: Schema.optional(Hidden.Cause),
 }) {}
 
