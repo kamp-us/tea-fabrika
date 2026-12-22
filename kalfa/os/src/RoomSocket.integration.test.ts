@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmod, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { chmod, chown, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -94,23 +94,15 @@ it.live("RP3 neither end uses a folder or a socket that others can open", () =>
     expect((yield* Effect.flip(reach(folder))).reason).toBe("storage");
     if (root) {
       yield* Effect.promise(async () => {
-        const { chown } = await import("node:fs/promises");
         await chmod(path, 0o600);
         await chown(folder, nobody, nobody);
       });
       expect((yield* Effect.flip(reach(folder))).reason).toBe("storage");
       yield* Effect.promise(async () => {
-        const { chown } = await import("node:fs/promises");
         await chown(folder, 0, 0);
         await chown(path, nobody, nobody);
       });
       expect((yield* Effect.flip(reach(folder))).reason).toBe("storage");
     }
-    // A path the system would cut short is refused, never shortened.
-    const long = join(folder, "x".repeat(120));
-    yield* Effect.promise(() => mkdir(long, { mode: 0o700 }));
-    const refused = yield* Effect.flip(Effect.scoped(listen(long, prompt)));
-    expect(refused.reason).toBe("storage");
-    expect((yield* Effect.promise(() => lstat(folder))).isDirectory()).toBe(true);
   }).pipe(Effect.scoped),
 );

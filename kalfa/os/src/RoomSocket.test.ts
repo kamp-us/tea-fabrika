@@ -8,6 +8,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Option,
   Queue,
@@ -22,7 +23,7 @@ import { TestClock } from "effect/testing";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { failed } from "./ProjectFile.ts";
 import { type Line, prompts, share } from "./RoomPrompt.ts";
-import { answer, show } from "./RoomSocket.ts";
+import { answer, show, version } from "./RoomSocket.ts";
 import { network } from "./Routing.test-support.ts";
 import type { Operation } from "./RoutingLedger.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -83,7 +84,7 @@ const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
       },
     });
     const host = yield* Effect.forkScoped(answer(server, run));
-    const fiber = yield* show(client, room, (text) =>
+    const fiber = yield* show(client, { room, folder: "/tab" }, (text) =>
       Effect.sync(() => {
         said.push(text);
       }),
@@ -135,7 +136,16 @@ const laptop = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0])
       row._tag === "posted" && row.words !== undefined ? [row.words] : [],
     );
   });
-  return { ...net, link, command, other, posted, connect: (next: Line) => (line = next) };
+  return {
+    ...net,
+    link,
+    command,
+    other,
+    posted,
+    receiver,
+    answers: (socket: Socket.Socket) => answer(socket, run),
+    connect: (next: Line) => (line = next),
+  };
 });
 
 it.effect.prop(
@@ -361,4 +371,86 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   depth,
+);
+
+it.effect.prop(
+  "RP10 a receiver that stops with a post on its way never shows it as sent",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const landed of [false, true]) {
+        const { A, command, connect, link, posted, receiver } = yield* laptop(draw);
+        const held = yield* Deferred.make<void>();
+        // Either the post never left, or it arrived and its answer never came.
+        const wait = Deferred.succeed(held, undefined).pipe(Effect.andThen(Effect.never));
+        connect({
+          _tag: "live",
+          link: {
+            ...link,
+            exchange: (op) =>
+              op._tag === "post"
+                ? (landed ? link.exchange(op) : Effect.void).pipe(Effect.andThen(wait))
+                : link.exchange(op),
+          },
+        });
+        const s = yield* command();
+        yield* s.see("> ");
+        yield* s.send(type("#word" + draw.id), enter);
+        yield* Deferred.await(held);
+        // Give the screen time to draw, and the terminal a look at the room.
+        yield* TestClock.adjust("10 seconds");
+        yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+        const shown = s.output.join("").includes("#  word");
+        if (shown) expect(landed).toBe(true);
+        yield* Fiber.interrupt(s.host);
+        yield* Scope.close(receiver, Exit.void);
+        expect(yield* Fiber.join(s.fiber)).toBe("stopped");
+        expect(s.output.join("").includes("#  word")).toBe(shown);
+        expect(yield* posted).toEqual(landed ? ["word" + draw.id] : []);
+        // The next receiver sends nothing by itself.
+        yield* A.sync(link);
+        expect(yield* posted).toEqual(landed ? ["word" + draw.id] : []);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "RP11 a command from another build is turned away before it reads a key",
+  {
+    ...draws,
+    hello: Arbitrary.schema(
+      Schema.Literals(['{"version":"1"}', "{}", '{"version":1}', "[]", "same, with more"]),
+    ),
+  },
+  (draw) =>
+    Effect.gen(function* () {
+      const { answers } = yield* laptop(draw);
+      const [client, server] = yield* Memory.pair;
+      const host = yield* Effect.forkScoped(answers(server));
+      const reader = yield* client.reader;
+      const writer = yield* client.writer;
+      const fits = draw.hello.startsWith("same");
+      yield* writer.write((fits ? JSON.stringify({ version, later: draw.id }) : draw.hello) + "\n");
+      // Everything after the first line is a message this receiver knows.
+      const can = { canPrompt: true, canColor: false, canAnimate: true };
+      const open = { _tag: "open", room: "/public", folder: "/", can, columns: 80, rows: 6 };
+      yield* writer.write(JSON.stringify(open) + "\n");
+      if (fits) {
+        let text = "";
+        while (!text.includes('"_tag":"keys"')) text += (yield* reader.pull).join("");
+        yield* Fiber.interrupt(host);
+      } else {
+        const end = yield* Effect.flip(
+          Effect.forever(
+            Effect.flatMap(reader.pull, (frames) =>
+              Effect.die("the receiver said " + frames.join("")),
+            ),
+          ),
+        );
+        expect(end.reason._tag).toBe("SocketCloseError");
+        yield* Fiber.join(host);
+      }
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: depth.arbitrary.runs * 3 } },
 );

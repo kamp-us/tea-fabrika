@@ -29,6 +29,11 @@ dns.lookup=(host,...args)=>{
   if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
   return lookup("127.0.0.1",...args);
 };
+// A window for the look-back screen, over the same pipes.
+if(process.env.WINDOW){
+  for(const [stream,rest] of [[process.stdin,{setRawMode(){}}],[process.stdout,{columns:100,rows:12}]])
+    Object.assign(stream,{isTTY:true,...rest});
+}
 `;
 const stopped =
   "Kalfa isn’t running on this computer. Run kalfa up in its own Terminal tab. [os.stopped]";
@@ -43,13 +48,18 @@ const wait = async (what: string, ready: () => boolean | Promise<boolean>) => {
 it("RP1 scenario: the installed command opens room prompts through the running receiver", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "room-")));
   const install = join(temp, "install");
-  const [mini, a, b] = [join(temp, "mini"), join(temp, "a"), join(temp, "b")] as const;
+  const [mini, a, b] = [
+    join(temp, "mini"),
+    join(temp, "a"),
+    // Longer than a socket's path can be. The receiver there must still start.
+    join(temp, "b".repeat(120)),
+  ] as const;
   const children = new Set<ReturnType<typeof spawn>>();
-  const start = (cwd: string, args: string) => {
+  const start = (home: string, args: string, cwd = home, more = {}) => {
     const child = spawn(
       process.execPath,
       ["--import", join(install, "lookup.mjs"), join(install, "kalfa"), ...args.split(" ")],
-      { cwd, env: { HOME: cwd, NODE_COMPILE_CACHE: join(temp, "cache") } },
+      { cwd, env: { HOME: home, NODE_COMPILE_CACHE: join(temp, "cache"), ...more } },
     );
     children.add(child);
     const ended = once(child, "close").then(([code]) => {
@@ -91,8 +101,8 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     expect(await ended, args).toBe(0);
   };
   /** The command a person runs in a second tab, with its keys and screen as pipes. */
-  const prompt = (cwd: string, room = "/public") => {
-    const { child, ended } = start(cwd, "program fabsh --room " + room);
+  const prompt = (home: string, room = "/public", cwd = home, more = {}) => {
+    const { child, ended } = start(home, "program fabsh --room " + room, cwd, more);
     let text = "";
     for (const stream of [child.stdout, child.stderr])
       stream.on("data", (data) => {
@@ -101,6 +111,7 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     const count = (part: string) => text.split(part).length - 1;
     return {
       count,
+      press: (keys: string) => child.stdin.write(keys),
       type: (line: string) => child.stdin.write(line + "\n"),
       see: (part: string, times = 1) =>
         wait(part + " in " + text, () => count(part) >= times).catch(() => {
@@ -177,6 +188,34 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     const again = prompt(a);
     await again.see("#  from b");
     expect(again.count("#  from a")).toBe(1);
+
+    // Save the room from a tab in another folder than the receiver's.
+    const work = join(temp, "work");
+    await mkdir(work);
+    const window = prompt(b, "/public", work, { WINDOW: "yes" });
+    await window.see("> ");
+    for (const [index, [typed, file]] of (
+      [
+        ["room.txt", join(work, "room.txt")],
+        ["~/room.txt", join(b, "room.txt")],
+        [join(temp, "whole.txt"), join(temp, "whole.txt")],
+      ] as const
+    ).entries()) {
+      window.press("\x1b[5~");
+      await window.see("e Export history", index + 1);
+      window.press("e");
+      await window.see("t Text   j JSON Lines", index + 1);
+      window.press("t");
+      await window.see("Save as: ", 1);
+      window.press(typed + "\r");
+      await window.see("Saved through ", index + 1);
+      expect(await readFile(file, "utf8")).toContain("from a");
+      expect((await lstat(file)).mode & 0o777).toBe(0o600);
+      window.press("\x1b");
+      await setTimeout(200);
+    }
+    window.press("\x04");
+    expect((await window.ended())[0]).toBe(0);
 
     // The project goes away: Enter sends nothing. Its return sends nothing by itself.
     await project.stop();
