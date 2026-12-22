@@ -99,7 +99,8 @@ inner with { a: @one, b: @two } as step
             [],
           ),
         );
-      expect(code(launch("two"))).toBe("opens");
+      // Two processes make no loop. What stops this start is the runner, which cannot deliver an arrow on a lent process.
+      expect(code(launch("two"))).toBe("unsupported");
       expect(code(launch("one"))).toBe("cycle");
     }).pipe(Effect.scoped),
   depth,

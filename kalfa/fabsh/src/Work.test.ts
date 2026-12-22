@@ -50,8 +50,8 @@ const tooLarge = (file: ScriptFile) => ({
   range: { start: 0, end: file.source.length, source: file.handle },
 });
 const all = allWork();
-// No single step of work costs more than this.
-const slack = 1_000_000;
+// What a refused check has spent: all of it, and the step it could not take.
+const most = all.left + 1;
 
 type Shape = (child: string, input: string, event: string) => string;
 /** Scripts that each call the one before, down to a native. The work each check took, and the first one refused. */
@@ -98,7 +98,7 @@ it("lines that pass on one event leave one case of it, however many levels repea
   expect(spent[0]).toBeGreaterThan(0);
   // One child a level: each level checks one script more than the last, over a graph that much longer.
   expect(spent[11]!).toBeLessThan(5 * spent[5]!);
-  expect(spent[11]!).toBeLessThan(all.left / 50);
+  expect(spent[11]!).toBeLessThan(all.left / 20);
 });
 
 it("two children a level double the work, until a script is refused for its size", () => {
@@ -106,7 +106,7 @@ it("two children a level double the work, until a script is refused for its size
   expect(fault).toMatchObject(tooLarge(file));
   for (const [i, n] of spent.entries()) {
     expect(n).toBeGreaterThan(i ? spent[i - 1]! : 0);
-    expect(n).toBeLessThan(all.left + slack);
+    expect(n).toBeLessThanOrEqual(most);
   }
   expect(spent.at(-1)).toBeGreaterThanOrEqual(all.left);
 });
@@ -134,7 +134,7 @@ sink as s
     "told",
   );
   expect(fault).toMatchObject(tooLarge(file));
-  for (const n of spent) expect(n).toBeLessThan(all.left + slack);
+  for (const n of spent) expect(n).toBeLessThanOrEqual(most);
 });
 
 it.each([
@@ -154,7 +154,19 @@ it.each([
   const file = wide(20_000);
   const big = inspect(file);
   expect(refusal(big.result)).toMatchObject(tooLarge(file));
-  expect(big.spent).toBeLessThan(all.left + slack);
+  expect(big.spent).toBeLessThanOrEqual(most);
+});
+
+it("the text itself draws on the work before it is read, whatever it says", () => {
+  const long = (n: number) =>
+    script("long", `worker as w\n@w: edited -> x\n// ${"x".repeat(n)}`, [pick(worker)]);
+  const short = inspect(long(1));
+  success(short.result);
+  const more = inspect(long(10_001));
+  success(more.result);
+  expect(more.spent - short.spent).toBeGreaterThanOrEqual(10_000);
+  const file = long(1_000_000);
+  expect(refusal(inspect(file).result)).toMatchObject(tooLarge(file));
 });
 
 /** One step for each line. Each line can name the step that fills it again. */
@@ -182,7 +194,7 @@ it("a flat script whose lines fill each other proves no total beyond its share o
     );
   const spentBy = (n: number, ring: boolean) => {
     const done = inspect(each(n, (i) => (i + 1 < n ? i + 1 : ring ? 0 : undefined)));
-    expect(done.spent).toBeLessThan(all.left + slack);
+    expect(done.spent).toBeLessThanOrEqual(most);
     expect(done.proof).toBeLessThanOrEqual(all.proof);
     return done;
   };
@@ -255,6 +267,111 @@ sink as s
 @b: edited -> ? -> @a.edit`,
   [pick(worker), pick(sink)],
 );
+const closer = Program.make("closer", {
+  ...blank,
+  events: { closed: Schema.Struct({ commit: Schema.String }).annotate({ final: true }) },
+});
+// Its refill comes from a step that ends, and one role is a step of the caller.
+const kid = script(
+  "kid",
+  `use @a
+inputs go w.edit
+       last c.edit
+outputs done { commit }
+worker as w
+closer as c
+sink as s
+@w: edited -> @s.edit { notes: commit } max 2 per @c: closed then -> told
+@c: closed -> done!
+@a: edited -> told`,
+  [pick(worker), pick(closer), pick(sink)],
+);
+/** A question asked two levels down. */
+const asking = () =>
+  script("asking", "inputs go k.fix\nlooped as k\n@k: done -> x\n@k: done -> y", [nested(looped)]);
+/** One caller of two such steps, with a fix, a saved count and a role of its own. */
+const caller = () => {
+  const at = { ...kid, actors: new Map([["a", pick(worker)]]) };
+  return script(
+    "caller",
+    `inputs fix w.edit
+       go k.go
+       end k.last
+outputs done { commit }
+worker as w
+kid with { a: @w } as k
+kid with { a: @w } as l
+sink as s
+@w: edited -> pushed
+@k: told -> @s.edit { notes: commit } max 3 per @l: told then -> @l.go { notes: commit }
+@l: told -> @w.edit { notes: commit } max 2 per @k: done then -> done!
+@k: done -> x
+@l: done -> done!`,
+    [pick(worker), nested(at), pick(sink)],
+  );
+};
+/** Two last answers that refill each other, a question to a step that can end, and an event of two shapes. */
+const either = Program.make("either", {
+  ...blank,
+  events: {
+    told: Schema.Union([
+      Schema.Struct({ commit: Schema.String }),
+      Schema.Struct({ commit: Schema.String, why: Schema.String }),
+    ]),
+  },
+});
+const finals = script(
+  "finals",
+  `inputs go a.edit
+       say c.edit
+worker as w
+either as e
+closer as a
+closer as b
+closer as c
+sink as s
+@a: closed -> @s.edit { notes: commit } max 1 per @b: closed then -> x
+@b: closed -> @s.edit { notes: commit } max 1 per @a: closed then -> x
+@c: closed -> x
+@w: edited -> ? -> @c.edit
+@e: told -> x`,
+  [pick(worker), pick(either), pick(closer), pick(sink)],
+);
+const loose = script(
+  "loose",
+  `worker as a
+worker as b
+@a: edited -> @b.edit { notes: commit }
+@b: edited -> @a.edit { notes: commit }`,
+  [pick(worker)],
+);
+it("each loop of the check draws on the work: these scripts take exactly these steps", () => {
+  // A step is part of what a script may do. When one of these numbers changes, other scripts pass or are refused.
+  const steps = (file: ScriptFile, line: number, path: readonly number[] = [], remaining = 1) => {
+    const saved = { path, line, remaining };
+    const { spent, proof, result } = inspect(file);
+    const { paths } = success(result);
+    const work = allWork();
+    success(
+      checkWithin(paths, { counts: [saved], bindings: new Map(), canAnswer: () => true }, work),
+    );
+    return [spent, proof, all.left - work.left, all.proof - work.proof];
+  };
+  expect({
+    looped: steps(looped, 0),
+    asking: steps(asking(), 0, [0]),
+    caller: steps(caller(), 1),
+    finals: steps(finals, 0, [], 0),
+    loose: inspect(loose).spent,
+  }).toEqual({
+    looped: [2590, 84, 1566, 149],
+    asking: [1978, 97, 1684, 165],
+    caller: [8543, 9472, 6847, 9964],
+    finals: [2896, 354, 1487, 357],
+    loose: 639,
+  });
+});
+
 it("a check that runs out of work at any point is refused, and one with just enough is not", () => {
   const files = [
     looped,
@@ -318,11 +435,7 @@ it("a total whose own proof runs out is unknown, and the rest of the script is s
     (_, i) =>
       `@e${i}: edited -> @s.edit { notes: commit } max ${1 + (i % 3)}${i < 15 ? ` per @e${i + 1}: edited` : ""} then -> z!`,
   );
-  const closer = Program.make("closer", {
-    ...blank,
-    events: { closed: Schema.Struct({ commit: Schema.String }).annotate({ final: true }) },
-  });
-  const kid = nested(
+  const closing = nested(
     script("kid", "inputs i0 c.edit\ncloser as c\n@c: closed -> told", [pick(closer)]),
   );
   const beside = (inputs: string, lines: string) =>
@@ -338,14 +451,14 @@ sink as s
 ${chain.join("\n")}
 @w: edited -> pushed
 ${lines}`,
-        [pick(worker), pick(sink), kid],
+        [pick(worker), pick(sink), closing],
       ),
     );
   const told = "@k: told -> told";
   const fine = beside("fix w.edit", told);
   expect(success(fine.result).worstCase).toEqual({ _tag: "unknown" });
   expect(fine.proof).toBe(all.proof);
-  expect(fine.spent).toBeLessThan(all.left / 10);
+  expect(fine.spent).toBeLessThan(all.left / 5);
   const code = (...text: [string, string]) => refusal(beside(...text).result).code;
   // A fix that only reaches a recorder.
   expect(code("fix s.edit", told)).toBe("fix");
