@@ -1,116 +1,19 @@
 // AC2, T2 and the mismatches of ticket 4192 over real processes: the build host and the queue process each run on their own, over one bare
 // Git repository and two SQLite files, and the project is this process, with only what `projectHosts` gives.
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Build, BuildHost } from "@kalfa/ci";
 import { Builds } from "@kalfa/ci/local";
-import { ChangeRequest, CodeHost, HostAccount, Read, RepositoryPath, Write } from "@kalfa/codehost";
+import { ChangeRequest, CodeHost, Read, Write } from "@kalfa/codehost";
 import * as Local from "@kalfa/codehost/local";
-import { CommitId } from "@kalfa/git/CommitId";
+import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { BranchHosts, ChangeHosts, QueueHosts } from "@kalfa/os";
-import {
-  Context,
-  Effect,
-  Exit,
-  FileSystem,
-  Layer,
-  Option,
-  Schedule,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
-import { ChildProcess } from "effect/process";
+import { Context, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import { Place, projectHosts } from "./LocalHosts.ts";
-
-const repository = RepositoryPath.RepositoryPath.make("local/try");
-const main = Ref.BranchName.make("main");
-const jobs = [Build.JobName.make("lint"), Build.JobName.make("tests")] as const;
-const FILE = `
-[ci.jobs]
-lint = { counts = true }
-tests = { counts = true }
-[ci.local]
-poll-interval = "20 millis"
-[ci.local.commands]
-lint = ["git", "--version"]
-tests = ["git", "cat-file", "-e", "HEAD:good"]
-[codehost.local]
-poll-interval = "20 millis"
-[codehost.rules.main]
-qualified = [12]
-needs = []
-`;
-
-/** A bare repository whose `main` holds one commit, and the project's file. */
-const scene = Effect.gen(function* () {
-  const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: root + "/work", encoding: "utf8" }).trim();
-  for (const path of ["/work", "/home/.kalfa"]) mkdirSync(root + path, { recursive: true });
-  const write = (text: string) => writeFileSync(root + "/home/.kalfa/kalfa.toml", text);
-  write(FILE);
-  git("init", "--quiet", "--bare", "-b", "main", root + "/repo.git");
-  git("init", "--quiet", "-b", "main");
-  git("remote", "add", "origin", root + "/repo.git");
-  /** Commits one file on a branch made from `main`, and pushes it. A red one takes away what the `tests` job looks for. */
-  const push = (branch: string, file: string, red = false) => {
-    if (branch !== "main") git("switch", "--quiet", "-c", branch, "main");
-    if (red) git("rm", "--quiet", "good");
-    writeFileSync(root + "/work/" + file, file + "\n");
-    git("add", ".");
-    git("-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "--quiet", "-m", file);
-    git("push", "--quiet", "origin", branch);
-    return CommitId.make(git("rev-parse", "HEAD"));
-  };
-  const base = push("main", "good");
-  const place = Place.make({
-    settings: root + "/home",
-    git: root + "/repo.git",
-    builds: root + "/builds.db",
-    changes: root + "/changes.db",
-    repository,
-    account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(7), name: "bot" }),
-  });
-  const child = (mode: "builds" | "queue", kill = "never") =>
-    ChildProcess.make(
-      process.execPath,
-      [
-        import.meta.dirname + "/LocalHosts.process.test-support.ts",
-        mode,
-        Schema.encodeSync(Schema.fromJsonString(Place))(place),
-        kill,
-      ],
-      { stdin: "ignore" },
-    );
-  const project = Layer.build(projectHosts(place));
-  /** The project's hosts, once the two processes have put in place what it needs. */
-  const ready = Effect.retry(
-    project,
-    Schedule.max([Schedule.spaced("50 millis"), Schedule.recurs(200)]),
-  );
-  const bare = (...args: string[]) => git("--git-dir", root + "/repo.git", ...args);
-  return { base, push, place, child, project, ready, write, bare, git };
-});
-
-const until = <A, E, R>(what: string, read: Effect.Effect<A, E, R>, is: (value: A) => boolean) =>
-  Effect.gen(function* () {
-    for (let left = 400; left > 0; left--) {
-      const value = yield* read;
-      if (is(value)) return value;
-      yield* Effect.sleep("25 millis");
-    }
-    return yield* Effect.die(what + " never came");
-  });
-const law = <A, E>(
-  body: Effect.Effect<A, E, Layer.Success<typeof NodeServices.layer> | Scope.Scope>,
-) => body.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+import { FILE, jobs, law, main, repository, scene, until } from "./LocalHosts.test-support.ts";
 
 /** Builds a commit and answers its checks once none is pending, through the project's own hosts. */
 const checked = Effect.fnUntraced(function* (commit: CommitId, id: string) {
@@ -300,7 +203,7 @@ it.live(
         writeFileSync(place.changes + ".queue", "no SQLite file".repeat(100));
         const fourth = yield* child("queue");
         const words = yield* Stream.mkString(Stream.decodeText(fourth.stderr));
-        expect(words).toContain("The queue's lock file cannot be used.");
+        expect(words).toContain("The queue's lock file cannot be used: ");
         expect(yield* fourth.exitCode).toBe(3);
       }),
     ),

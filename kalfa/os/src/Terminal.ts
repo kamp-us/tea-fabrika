@@ -35,6 +35,7 @@ import type { Read } from "./Read.ts";
 import type { Snapshot } from "./Requests.ts";
 import { saveHistory } from "./RoomExport.ts";
 import { type Membership, PostRow, type Pull } from "./RoutingLedger.ts";
+import { startRow } from "./ScriptStarts.ts";
 import { keyOf, SendFailed } from "./Send.ts";
 import type { SendDoor } from "./Tree.ts";
 
@@ -313,6 +314,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     answered,
     issuer,
     inspect,
+    starts,
     refresh: project,
   } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
@@ -349,6 +351,14 @@ export const inTerminal = Effect.fnUntraced(function* (
       agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
     }),
   );
+  const { starter } = senders[0]!;
+  const readStarts = Effect.fnUntraced(function* (closing: boolean) {
+    const started = starts ? yield* starts.read(closing) : [];
+    return {
+      rows: started.map((start) => startRow(pin, starter, start)),
+      shown: Effect.sync(() => starts?.shown(started)),
+    };
+  });
   const { exportHistory } = prompt;
   const save: Parameters<typeof runWithCompletion>[0]["saveHistory"] =
     prompt.canExport && exportHistory
@@ -393,7 +403,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     const display = (row: PostRow) => posts(pin, row, answered(row.send.issuer, row.send.local));
     let opening = true;
     const delayed: Update[] = [];
-    const refreshRows = Effect.fnUntraced(function* (update: Update) {
+    const refreshRows = Effect.fnUntraced(function* (update: Update, closing: boolean) {
       if (update && Equal.equals(update.read, pin)) delayed.push(update);
       const visible = (yield* read).flatMap((row) => {
         const rows = display(row);
@@ -401,13 +411,19 @@ export const inTerminal = Effect.fnUntraced(function* (
         return rows.filter((item) => item._tag === "removed" || item._tag === "mention");
       });
       opening = false;
-      const rows = [...visible, ...delayed.flatMap((item) => occurrences(pin, item))];
+      const started = yield* readStarts(closing);
+      const rows = [
+        ...visible,
+        ...started.rows,
+        ...delayed.flatMap((item) => occurrences(pin, item)),
+      ];
       if (project) observe(rows, delayed);
       delayed.length = 0;
+      yield* started.shown;
       return rows;
     });
     const attempt = (update: Update) =>
-      refreshRows(update).pipe(
+      refreshRows(update, false).pipe(
         Effect.map((rows) =>
           project ? [{ refresh: project([...actors, ...aliases]) }, ...rows] : rows,
         ),
@@ -425,7 +441,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       ),
     );
     return yield* runWithCompletion(
-      { ...options, finalRead: refreshRows(undefined) },
+      { ...options, finalRead: refreshRows(undefined, true) },
       Stream.concat(Stream.fromIterable(initial), personal),
     );
   }
@@ -519,7 +535,10 @@ export const inTerminal = Effect.fnUntraced(function* (
             reader: identity(pin),
           });
       }
+      let started: Effect.Success<ReturnType<typeof readStarts>> | undefined;
       if (part.through === current.head) {
+        started = yield* readStarts(closing);
+        rows.push(...started.rows);
         for (const item of delayed) rows.push(...occurrences(pin, item));
       }
       const peers = new Set<string>();
@@ -570,6 +589,7 @@ export const inTerminal = Effect.fnUntraced(function* (
         });
         const outcome = yield* Deferred.await(applied);
         if (outcome === "stale") return;
+        if (started) yield* started.shown;
         if (project && peers.size) {
           if (outcome === "covered")
             observe(

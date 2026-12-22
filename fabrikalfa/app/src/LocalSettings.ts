@@ -10,7 +10,7 @@ import { Array as Arr, Effect, Equal, Option, Schema } from "effect";
 
 const file = ".kalfa/kalfa.toml";
 /** These files say what a merge needs and who has which power, so a change to one needs what a change to CI does. */
-const powers = [file, "fabrikalfa/app/.fabrikalfa/**"] as const;
+export const powers = [file, "fabrikalfa/app/.fabrikalfa/**"] as const;
 
 /** The local hosts do not say the same as the project's file, or the file does not agree with itself. */
 class HostsRefused extends Schema.TaggedError<HostsRefused>()("HostsRefused", {

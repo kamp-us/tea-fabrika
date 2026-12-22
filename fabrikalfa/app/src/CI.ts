@@ -1,4 +1,4 @@
-import { Build, CI, Fact, Read, type Settings, Slots } from "@kalfa/ci";
+import { Build, BuildHost, CI, Fact, Read, type Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { BuildRequests, layer, RequestBuild } from "@kalfa/ci/program";
 import { Setting } from "@kalfa/config";
@@ -135,6 +135,7 @@ interface Waiting {
   why: Wait | Judged | undefined;
 }
 
+/** Runs the `ci` program's checks and observes on this app's build host. The hosts it takes must outlive each runner opened on it. */
 export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   repository: Build.Repository,
@@ -147,11 +148,13 @@ export const installCI = Effect.fn("fabrikalfa.ci.install")(function* (
   if (!Pack.matches(loaded, ci)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name } = loaded;
   const { project, computer } = selected.read;
+  // Taken now, as `installDelivery` does, so that whoever opens the runner need not hold them.
+  const builds = yield* Local.Builds;
+  const host = Layer.succeed(BuildHost.BuildHost, yield* BuildHost.BuildHost);
   const services = Effect.fnUntraced(function* ({ ledger, bind, messageBytes }: ProjectHost) {
     const scope = yield* Effect.scope;
-    const builds = yield* Local.Builds;
     const context = yield* Layer.build(
-      CI.layer(values, repository).pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger))),
+      CI.layer(values, repository).pipe(Layer.provide([Layer.succeed(RemoteLedger, ledger), host])),
     );
     const service = Context.get(context, CI.CI);
     const waiting = new Map<string, Waiting>();

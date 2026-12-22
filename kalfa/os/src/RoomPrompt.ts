@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { type Duration, Effect, Fiber, Match, type Scope, Stream, Terminal } from "effect";
+import { Duration, Effect, Fiber, Match, Queue, type Scope, Stream, Terminal } from "effect";
 
 import type { Link } from "./Connection.ts";
 import type { Fabsh } from "./Fabsh.ts";
@@ -30,6 +30,8 @@ const explain = (cause: SendFailed, name: string, room: string) =>
 
 interface Host {
   readonly line: () => Line;
+  /** The open prompts. Each is told of every room a wake names, and with no room when the connection comes back. */
+  readonly wakes: Set<(room?: string) => void>;
   /** The receiver's own scope, which outlives every prompt. */
   readonly scope: Scope.Scope;
   readonly name: string;
@@ -68,6 +70,19 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       resolve(folder, /^~(?:\/|$)/u.test(path) ? join(homedir(), path.slice(1)) : path);
     const screen = yield* Terminal.Terminal;
     let started = false;
+    // One slot: a wake that still waits covers every post before the read it causes.
+    const woken = yield* Queue.sliding<Duration.Duration>(1);
+    let pinned: string | undefined;
+    const wake = (posted?: string) => {
+      // After a lost connection every tab may have missed a post. They look one after the other.
+      const turn = posted === undefined ? [...host.wakes].indexOf(wake) : 0;
+      if (posted === undefined || posted === pinned)
+        Queue.offerUnsafe(woken, Duration.millis(Math.min(turn * 200, 1000)));
+    };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => host.wakes.add(wake)),
+      () => Effect.sync(() => host.wakes.delete(wake)),
+    );
     const watched = Terminal.make({
       ...screen,
       readInput: Effect.tap(screen.readInput, () =>
@@ -83,9 +98,20 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
         const remote = host.remote({ ...state.link, exchange });
         const shell = host.shell({ remote });
         const result = yield* terminal(
-          { prompt: (path) => Effect.map(shell.prompt(path), (prompt) => ({ ...prompt, locate })) },
+          {
+            prompt: (path) =>
+              Effect.map(shell.prompt(path), (prompt) => ({
+                ...prompt,
+                locate,
+                display: Effect.tap(prompt.display, ({ pin }) =>
+                  Effect.sync(() => {
+                    pinned = pin.room;
+                  }),
+                ),
+              })),
+          },
           room,
-          Stream.never,
+          Stream.fromQueue(woken).pipe(Stream.mapEffect(Effect.sleep)),
         ).pipe(
           Effect.provideService(SendDoor, host.door),
           Effect.provideService(Terminal.Terminal, watched),
@@ -106,5 +132,5 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       );
       if (left) return;
     }
-  });
+  }, Effect.scoped);
 };

@@ -10,7 +10,8 @@
     "./hosts": "./src/LocalHosts.ts",
     "./delivery": "./src/Delivery.ts",
     "./listener": "./src/Listener.ts",
-    "./packs": "./src/Packs.ts"
+    "./packs": "./src/Packs.ts",
+    "./programs": "./src/LocalPrograms.ts"
   },
   "scripts": {
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",

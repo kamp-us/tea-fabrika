@@ -200,7 +200,7 @@ it.effect.prop(
     Effect.gen(function* () {
       let skip = -1;
       const init = Effect.suspend(() => (skip-- === 0 ? Effect.fail("refused") : Effect.void));
-      const f = yield* setup(draw, [send], undefined, false, init);
+      const f = yield* setup(draw, [send], undefined, undefined, init);
       // The first two steps run the program whose init can refuse. Those after the refused one never start.
       for (const slot of [0, 1]) {
         const flow = yield* delayed(f, "refusing" + slot, Process.Name.make("refusing" + slot));

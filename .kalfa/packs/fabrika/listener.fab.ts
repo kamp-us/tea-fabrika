@@ -1098,7 +1098,7 @@ export const declaration = Program.make("listener", {
   events,
   outputs: { watches: Shown },
   startup: { actions: [] },
-  needs: [{ service: Reader, contract: read }],
+  needs: [{ service: Reader, contract: read, optional: { origin, redeliver, readAll } }],
 });
 
 const Saved = State.make("listening", { schema: Listening, defaultValue: () => empty });

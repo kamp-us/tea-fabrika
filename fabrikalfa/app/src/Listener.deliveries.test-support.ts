@@ -138,8 +138,8 @@ export const changing = (local: Lab["local"]) => {
 
 /** The webhook receiver over this life's listener process, by the name it holds. `saving` stands around the save alone. */
 export const receiving = Effect.fnUntraced(function* (
-  f: Lab,
-  app: App,
+  f: Pick<Lab, "door">,
+  app: { readonly runner: Pick<App["runner"], "send">; readonly ledger: App["ledger"] },
   name: typeof Process.Name.Type,
   saving: (save: ReturnType<App["runner"]["send"]>) => ReturnType<App["runner"]["send"]> = (save) =>
     save,

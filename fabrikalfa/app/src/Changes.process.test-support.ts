@@ -44,8 +44,14 @@ const run = Effect.fnUntraced(function* (mode: string, root: string, base: Commi
       }),
   });
   const first = !existsSync(file("project.db"));
-  const installed = yield* prepare(file("project.db"), yield* pack, first, Duration.millis(25));
-  const app = yield* installed.open("caller").pipe(Effect.provideContext(host.context));
+  const installed = yield* prepare(
+    file("project.db"),
+    yield* pack,
+    first,
+    Duration.millis(25),
+    host.context,
+  );
+  const app = yield* installed.open("caller");
   if (first) {
     const { to, target } = yield* app.start("one", branch);
     const answer = yield* app.submit(to, "d1", propose(base));

@@ -1,7 +1,7 @@
 import {
   Step,
   check,
-  checkScript,
+  checkArgs,
   inspectScript,
   read,
   type Checked,
@@ -53,6 +53,7 @@ interface Script {
   readonly version: string;
   readonly children: ReadonlyMap<string, Script>;
   readonly declaration: Program.Declaration;
+  readonly contract: Result.Result.Success<ReturnType<typeof inspectScript>>;
 }
 export interface PersonalStart extends Script {
   readonly issuer: typeof Process.Id.Type;
@@ -61,7 +62,7 @@ export interface PersonalStart extends Script {
   readonly path: string;
   readonly room: string;
   readonly checked: Extract<Checked, { _tag: "start" | "summon" }>;
-  readonly steps: Result.Result.Success<ReturnType<typeof checkScript>>;
+  readonly steps: Result.Result.Success<ReturnType<typeof checkArgs>>;
   readonly fresh: Query<void>;
 }
 type Problem = Fault | SendFailed;
@@ -145,6 +146,9 @@ function inspection(host: Host) {
     local.push(Effect.map(host.read(at), (current) => Equal.equals(current, file)));
     return file;
   });
+  // Several files may import the same one. It is read and checked once here, and `fresh` still looks at it again. A file that is
+  // still being loaded is not in this map, so one that imports itself is refused below.
+  const loaded = new Map<string, Script>();
   const load = Effect.fnUntraced(function* (
     file: File,
     parents: readonly string[] = [],
@@ -182,27 +186,42 @@ function inspection(host: Host) {
       if (!path) return yield* Effect.fail(missing(range));
       const room = localRoom(home, path);
       if (!room) {
-        programs.set(
-          name,
-          yield* installed(name, range, item.room.text.startsWith("/") ? item.room.text : path),
-        );
+        const from = item.room.text.startsWith("/") ? item.room.text : path;
+        const choice = yield* installed(name, range, from);
+        // Without its checked connections, a script would look like a native program.
+        if (choice.script && !choice.paths)
+          return yield* Effect.fail<Fault>({
+            code: "contract",
+            range,
+            related: [],
+            explanation: "This computer cannot check the steps of this script.",
+          });
+        programs.set(name, choice);
         continue;
       }
-      const child = yield* readFile({ room, name: name + ".fab" });
-      if (!child || child.id === file.id || parents.includes(child.id))
-        return yield* Effect.fail(missing(range));
-      const nested = yield* load(child, [...parents, file.id]).pipe(
-        Effect.mapError((problem) =>
-          "code" in problem ? { ...problem, related: [...problem.related, range] } : problem,
-        ),
-      );
+      const at = room + "/" + name;
+      let nested = loaded.get(at);
+      if (!nested) {
+        const child = yield* readFile({ room, name: name + ".fab" });
+        if (!child || child.id === file.id || parents.includes(child.id))
+          return yield* Effect.fail(missing(range));
+        nested = yield* load(child, [...parents, file.id]).pipe(
+          Effect.mapError((problem) =>
+            "code" in problem ? { ...problem, related: [...problem.related, range] } : problem,
+          ),
+        );
+        loaded.set(at, nested);
+      }
       children.set(name, nested);
-      programs.set(name, {
-        room,
-        registration: path + "/" + name,
-        declaration: nested.declaration,
-        version: nested.version,
-      });
+      // The version covers the child's own steps, so only now can the checked
+      // connections carry the exact registration and version selected here.
+      const registration = path + "/" + name;
+      const { version } = nested;
+      sources.set(registration, nested.script.source);
+      const { declaration, paths } = yield* Effect.fromResult(
+        inspectScript({ ...nested.script, handle: { path: registration, revision: version } }),
+      );
+      programs.set(name, { room, registration, declaration, version, paths });
     }
     const script = {
       source: file.text,
@@ -227,6 +246,7 @@ function inspection(host: Host) {
       version,
       children,
       declaration: parsedScript.declaration,
+      contract: parsedScript,
     };
   });
   const advice = (fault: Fault) => {
@@ -279,7 +299,7 @@ function inspection(host: Host) {
 
 const validate = (script: Script, args: unknown): Result.Result<PersonalStart["steps"], Fault> =>
   Result.gen(function* () {
-    const checked = yield* checkScript(script.script, args);
+    const checked = yield* checkArgs(script.contract, args);
     const steps = [...checked.steps];
     for (const step of steps) {
       const child = script.children.get(step.program.name);

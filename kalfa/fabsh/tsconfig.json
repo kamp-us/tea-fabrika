@@ -1,7 +1,18 @@
 {
   "extends": "@kalfa/quality/tsconfig",
   "compilerOptions": {
-    "erasableSyntaxOnly": true
+    "erasableSyntaxOnly": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["src/internal/cycles.ts"],
+            "options": { "allowedUnstableApis": ["effect/Graph"] }
+          }
+        ]
+      }
+    ]
   },
   "include": ["src", "vitest.config.ts"]
 }
