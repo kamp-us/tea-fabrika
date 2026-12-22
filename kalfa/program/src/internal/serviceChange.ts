@@ -14,6 +14,7 @@ import type { Id, Name, Pid } from "./schemas.ts";
 import { Writer } from "./self.ts";
 import type { Policy } from "./supervise.ts";
 import { timeoutOf } from "./timers.ts";
+import { withoutWords } from "./words.ts";
 
 export interface Replacement {
   readonly policy: Policy;
@@ -67,12 +68,13 @@ const checkOf = (check: SchemaAST.Check<unknown>): unknown => {
   const representation = check.annotations?.representation;
   return representation?.id.startsWith("effect/schema/")
     ? { representation, aborted: check.aborted }
-    : check;
+    : { ...check, annotations: withoutWords(check.annotations) };
 };
 
 const contractOf = (ast: SchemaAST.AST): unknown => {
   const node = {
     ...ast,
+    annotations: withoutWords(ast.annotations),
     checks: ast.checks?.map(checkOf),
     encodingChecks: "encodingChecks" in ast ? ast.encodingChecks?.map(checkOf) : undefined,
     encoding: ast.encoding?.map(({ to, transformation }) => ({
