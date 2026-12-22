@@ -3,7 +3,7 @@ import { type Entry, EntryId, Ledger, Position, Revision, type Transaction } fro
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, Option, Schedule, Schema } from "effect";
+import { Context, Deferred, Effect, Option, Schedule, Schema } from "effect";
 
 import { setup as mentions } from "./Mentions.test-support.ts";
 import { delivery } from "./node.test-support.ts";
@@ -343,6 +343,50 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+// The host dies before it saves what follows a crash: a restart, or the end of them.
+for (const [role, lost] of [
+  ["flow", "ended"],
+  ["flow", "owed"],
+  ["root", "ended"],
+  ["root", "owed"],
+] as const)
+  it.effect.prop(
+    "F10 a stopped " + role + " job whose " + lost + " entry was lost exports its results",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const cut = yield* Deferred.make<void>();
+        const f = yield* rig(draw, (ledger: Ledger["Service"]) =>
+          Ledger.of({
+            ...ledger,
+            append: (stream, key, row, options) =>
+              stream === "processes/worker" && row.type === lost
+                ? Effect.andThen(Deferred.succeed(cut, undefined), Effect.never)
+                : ledger.append(stream, key, row, options),
+          }),
+        );
+        const to = yield* f.begin(f.room, nameOf("worker"), role);
+        const { send } = yield* f.sender([f.guest]);
+        yield* f.operator.control(to, "pause");
+        const taken = yield* send(to, "taken", "crash");
+        const waiting = yield* send(to, "waiting");
+        yield* f.operator.control(to, "resume");
+        yield* Deferred.await(cut);
+        yield* f.reopen;
+        const reader = yield* f.reader();
+        check(yield* reader.files(), []);
+        yield* f.end(to, "stop");
+        const rows = yield* read(f.ledger, "processes/" + to.name);
+        expect(rows.map((r) => r.type)).not.toContain("ended");
+        const last = rows.find((r) => r.type === "released");
+        check(yield* reader.files(), [
+          f.place(interrupted("taken"), taken, last),
+          f.place(untouched("waiting"), waiting, last),
+        ]);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 it.effect.prop(
   "S7 ps never asks for input to a held job",

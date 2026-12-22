@@ -4,7 +4,17 @@ import * as Identity from "@kalfa/identity/ledger";
 import type { PauseRequest } from "@kalfa/kernel";
 import { type Entry, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { type Array, Context, Deferred, Effect, Option, Schedule, Schema } from "effect";
+import {
+  Exit,
+  Scope,
+  type Array,
+  Context,
+  Deferred,
+  Effect,
+  Option,
+  Schedule,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { job, line } from "./Confirmation.test-support.ts";
@@ -115,7 +125,11 @@ const Input = Schema.Struct({
 export const secret = "body-sentinel";
 const target = nameOf("worker");
 
-export const rig = Effect.fnUntraced(function* (draw: Draw) {
+export const rig = Effect.fnUntraced(function* (
+  draw: Draw,
+  /** What the first registry writes through. */
+  through = (ledger: Ledger["Service"]) => ledger,
+) {
   let deaths = 0;
   let busy = yield* Deferred.make<void>();
   const worker = Program.supervise(
@@ -140,7 +154,10 @@ export const rig = Effect.fnUntraced(function* (draw: Draw) {
   yield* f.add("public", f.room, f.name, "own");
   yield* f.setup(f.room);
   for (const relation of ["reader", "writer", "user"]) yield* f.grant(f.room, relation);
-  const registry = yield* f.open;
+  const first = yield* Scope.make();
+  yield* Effect.addFinalizer(() => Scope.close(first, Exit.void));
+  const { open } = yield* f.connect([f.guest], through(f.ledger));
+  const registry = yield* Scope.provide(open, first);
   const host = yield* f.connect([f.host]);
   const content = memoryContent();
   const origin = { _tag: "project", project: f.project, root: f.root } as const;
@@ -249,6 +266,8 @@ export const rig = Effect.fnUntraced(function* (draw: Draw) {
   return {
     ...f,
     operator: host,
+    /** The host goes away and comes back on the same saved history. */
+    reopen: Effect.andThen(Scope.close(first, Exit.void), f.open),
     reader,
     sender,
     settled,
