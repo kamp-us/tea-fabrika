@@ -77,12 +77,14 @@ const events = Arbitrary.schema(
   Schema.Array(Event).check(Schema.isMinLength(6), Schema.isMaxLength(12)),
 );
 
-it.effect.prop(
-  "Q3 a waiting input takes only its saved answer, and what a line sent goes on behind it once, in order, with its own sender",
-  { ...draws, events },
-  (draw) =>
-    Effect.gen(function* () {
-      for (const { files, start, input, depth, rules } of scripts(draw.order)) {
+const names = ["the page's lines", "one event with two lines", "one script around", "two around"];
+for (const [at, name] of names.entries())
+  it.effect.prop(
+    `Q3 a waiting input takes only its saved answer, and what a line sent goes on behind it once, in order, with its own sender: ${name}`,
+    { ...draws, events },
+    (draw) =>
+      Effect.gen(function* () {
+        const { files, start, input, depth, rules } = scripts(draw.order)[at]!;
         const f = yield* answers(draw, { files, start });
         const { ada, noor } = f;
         const helper = yield* f.as([f.agent]);
@@ -164,10 +166,9 @@ it.effect.prop(
         expect((yield* helper.told).filter((t) => t === waits + " Nothing was sent.")).toHaveLength(
           refused.agent,
         );
-      }
-    }).pipe(Effect.scoped),
-  { ...depth, timeout: 120_000 },
-);
+      }).pipe(Effect.scoped),
+    { ...depth, timeout: 120_000 },
+  );
 type Several = { readonly questions?: readonly { readonly id: string }[] };
 
 it.effect.prop(
