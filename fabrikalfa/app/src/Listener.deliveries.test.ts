@@ -1,5 +1,5 @@
 // RL4, RL7 and RL8 of ticket 3520: what codehost describes of a webhook delivery, read by the listener's pack and told through its rules, and
-// the replies of the receiver over `hearing` when nothing is sent. No project file and no process here; RL1 to RL3, RL5 and RL6 run on a real one, in `Listener.deliveries.integration.test.ts`.
+// the replies of the receiver over `hearing` when nothing is sent. No project file and no process here; RL1 to RL3, RL5, RL6 and RL9 run on a real one, in `Listener.deliveries.integration.test.ts`.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { RepositoryPath } from "@kalfa/codehost";
 import { describe, events } from "@kalfa/codehost/github/webhook";
@@ -8,9 +8,10 @@ import { verify } from "@kalfa/github/Webhook";
 import { BadRow, Ledger, StorageFailed, Unreachable } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { SendDoor } from "@kalfa/os";
+import type { openWith, ProjectHost } from "@kalfa/os/node";
 import { Process, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { type Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import { hearing, type installListener } from "./Listener.ts";
 import {
@@ -204,7 +205,7 @@ it.effect.prop(
           catchUp: Duration.minutes(10),
         };
         let model = yield* listener.start(ports.arm, limits, listener.empty, at(0));
-        const step = Effect.fnUntraced(function* (msg: listener.Msg) {
+        const step = Effect.fnUntraced(function* (msg: listener.Heard) {
           model = yield* listener.step(ports, limits, model, msg);
         });
         const reply = Effect.fnUntraced(function* (title: string, now: number) {
@@ -300,9 +301,19 @@ it.effect.prop(
   run,
 );
 
-// Plant: leave the Reader out of what the installer gives.
-it("ticket 3520 type: what the installer gives is still the Reader's services to a caller that knows no deliveries", () => {
-  type Installed = Effect.Success<ReturnType<typeof installListener>>;
-  type Services = Effect.Success<ReturnType<Installed["services"]>>;
+type Installed = Effect.Success<ReturnType<typeof installListener>>;
+type Services = Effect.Success<ReturnType<Installed["services"]>>;
+type Open = typeof openWith<readonly [Installed["program"]], never>;
+/** A caller of the installer's services with a host's two parts alone. */
+const partial = (installed: Installed, ledger: ProjectHost["ledger"], bind: ProjectHost["bind"]) =>
+  installed.services({ ledger, bind });
+/** A host that runs the installed program over a Reader of its own. */
+const own = (open: Open, options: Parameters<Open>[0], reader: listener.Reader["Service"]) =>
+  open(options, () => Effect.succeed(Context.make(listener.Reader, reader)));
+
+// Plants: leave the Reader out of what the installer gives; require `root` of its host; need the origin as a service.
+it("ticket 3520 type: what the installer gives is still the Reader's services to a caller that knows no deliveries, from the Ledger and `bind` alone too, and a host may still give the Reader alone", () => {
   expectTypeOf<Services>().toExtend<Context.Context<listener.Reader>>();
+  expectTypeOf(partial).toBeFunction();
+  expectTypeOf(own).toBeFunction();
 });

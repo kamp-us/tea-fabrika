@@ -77,7 +77,13 @@ const provides = (use: (provide: Parameters<typeof openWith<readonly [], never>>
   use(installer);
   use(({ ledger, bind }) => installer({ ledger, bind }));
 };
-// Plant: rename `bind` in `ProjectHost`.
-it("ticket 3520 type: an installer that takes the Ledger and `bind` alone still installs", () => {
+/** A host built from its two parts, given apart. */
+const hosted = (ledger: ProjectHost["ledger"], bind: ProjectHost["bind"]): ProjectHost => ({
+  ledger,
+  bind,
+});
+// Plants: rename `bind` in `ProjectHost`; require `root` in it.
+it("ticket 3520 type: an installer that takes the Ledger and `bind` alone still installs, and the two alone are still a `ProjectHost`", () => {
   expectTypeOf(provides).toBeFunction();
+  expectTypeOf(hosted).toBeFunction();
 });

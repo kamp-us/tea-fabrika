@@ -1,4 +1,4 @@
-// RL1, RL2, RL3, RL5 and RL6 of ticket 3520: webhook deliveries through the real receiver, the real project host on an SQLite file, the real
+// RL1, RL2, RL3, RL5, RL6 and RL9 of ticket 3520: webhook deliveries through the real receiver, the real project host on an SQLite file, the real
 // listener with its real check of who sent a message, and the local code host. RL5 links a second computer over loopback. Deliveries and
 // secrets are made up; nothing reaches GitHub and no process of the operating system starts.
 import { createRequire } from "node:module";
@@ -410,4 +410,54 @@ it.effect.prop(
       ),
     ),
   depth,
+);
+
+// RL9. Plants: leave the origin out of what the app's installer gives; trust a missing origin.
+it.effect.prop(
+  "RL9 property: the app's own installer gives the origin that makes a delivery count, and a host written before deliveries, with no `root` or with the Reader alone, still runs the listener, whose saved delivery asks no read and credits nobody until an app opens the project again",
+  { kind: pick(KINDS) },
+  ({ kind }) =>
+    Effect.forEach(["a host with no root", "a host with the Reader alone"] as const, (giving) =>
+      lab((f) =>
+        Effect.gen(function* () {
+          const change = changing(f.local);
+          const { listener, watch, telling } = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const app = yield* f.open(undefined, undefined, undefined, giving);
+              const listener = yield* app.start("10min");
+              const watch = yield* watching(f, app, listener, kind);
+              const { deliver } = yield* receiving(f, app, listener.to.name);
+              const before = app.asked.length;
+              const telling = yield* change(kind, 92);
+              // (the same change, told by another sender)
+              const sender = { id: 91, login: "sender91", type: "User" };
+              const old = { ...telling, body: { ...telling.body, sender } };
+              expect(yield* deliver("old", old), giving).toBe(202);
+              // (a later watch's answer shows the delivery's step is past)
+              yield* watching(f, app, listener, "checks", "past");
+              expect(app.asked.slice(before).map(({ read }) => read.watch === watch)).toEqual([
+                false,
+              ]);
+              expect(app.checks, "nothing was asked where it came from").toEqual([]);
+              return { listener, watch, telling };
+            }),
+          );
+          const app = yield* f.open();
+          const { deliver } = yield* receiving(f, app, listener.to.name);
+          expect(yield* deliver("new", telling)).toBe(202);
+          yield* watching(f, app, listener, "checks", "after");
+          expect(
+            app.asked.some(({ read }) => read.watch === watch),
+            "the app's delivery asks a read",
+          ).toBe(true);
+          expect(app.checks, giving).toEqual([true]);
+          yield* app.told(listener, [watch], 2);
+          expect(yield* credits(f, app, listener, watch, "settle"), giving).toEqual([
+            undefined,
+            accountOf(92),
+          ]);
+        }),
+      ),
+    ),
+  { arbitrary: { ...depth.arbitrary, runs: runsFor({ fast: 3, full: 3 }) } },
 );

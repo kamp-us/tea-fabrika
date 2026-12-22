@@ -50,6 +50,9 @@ export interface Checking {
   readonly read: Effect.Effect<void, StorageFailed>;
 }
 
+/** Who gives the listener its services: an app of today, or a host written before deliveries, which has no `root` or gives the Reader alone. */
+export type Giving = "an app" | "a host with no root" | "a host with the Reader alone";
+
 /** Whether a read of the Ledger is the check's own, so a law's fault reaches no other read. */
 const Checks = Context.Reference<boolean>("t3520/Checks", { defaultValue: () => false });
 
@@ -140,6 +143,7 @@ export const scene = Effect.fnUntraced(function* (
     answering: Answering = (call) => call,
     other?: "name" | "version",
     checking: Checking = { call: (check) => check, read: Effect.void },
+    giving: Giving = "an app",
   ) {
     const selected = yield* install(other);
     const { program, version } = selected;
@@ -149,7 +153,7 @@ export const scene = Effect.fnUntraced(function* (
     const checks: Array<boolean | "died"> = [];
     let scripts: ScriptDoor["Service"] | undefined;
     let reader: listener.Reader["Service"] | undefined;
-    let trusted: Node.ProjectHost | undefined;
+    let trusted: Node.RootedHost | undefined;
     const runner = yield* Node.openWith(
       {
         file,
@@ -185,29 +189,37 @@ export const scene = Effect.fnUntraced(function* (
         };
         return Effect.serviceOption(ScriptDoor).pipe(
           Effect.tap((door) => Effect.sync(() => void (scripts = Option.getOrUndefined(door)))),
-          Effect.andThen(selected.services({ ...opened, ledger, bind })),
+          Effect.andThen(
+            selected.services(
+              giving === "a host with no root" ? { ledger, bind } : { ...opened, ledger, bind },
+            ),
+          ),
           Effect.provideService(CodeHost.CodeHost, host.service),
           Effect.map((services) => {
             const real = Context.get(services, listener.Reader);
-            const origin = Context.get(services, listener.Origin);
+            const { contract, origin } = real;
             reader = real;
+            const call: typeof real.call = (input) =>
+              Effect.suspend(() => {
+                asked.push(input);
+                return real.call(input);
+              });
+            // (what the installer gave goes on as it is: a law of a delivery fails if there was no origin)
+            if (origin === undefined || giving === "a host with the Reader alone") {
+              return Context.make(listener.Reader, { contract, call });
+            }
             return Context.make(listener.Reader, {
-              ...real,
-              call: (input) =>
-                Effect.suspend(() => {
-                  asked.push(input);
-                  return real.call(input);
-                }),
-            }).pipe(
-              Context.add(listener.Origin, {
+              contract,
+              call,
+              origin: {
                 ...origin,
                 call: (input) =>
                   checking.call(origin.call(input).pipe(Effect.provideService(Checks, true))).pipe(
                     Effect.tap((real) => Effect.sync(() => void checks.push(real))),
                     Effect.tapDefect(() => Effect.sync(() => void checks.push("died"))),
                   ),
-              }),
-            );
+              },
+            });
           }),
         );
       },

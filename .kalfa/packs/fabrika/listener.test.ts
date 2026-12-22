@@ -1,6 +1,6 @@
 // RQ2, LW4's shell half, LW8, LW9 and LW10: the real listener, bound as the start file summons it, on one memory journal and Effect's
 // TestClock, with a recording stand-in Reader. A life is one run of a finite input on the same journal; the next run is the restart. The
-// laws of a webhook delivery, LW13 to LW19, are in listener.deliveries.test.ts.
+// laws of a webhook delivery, LW13 to LW20, are in listener.deliveries.test.ts.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Journal, Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -34,7 +34,7 @@ const check = (fast: number, full: number) => ({
 
 // LW10. Plant: rename `min-watch-interval` to `minWatchInterval`, and the start file's line no longer fits.
 it.effect(
-  "LW10 scenario: the declaration has the start file's three args, `watch`, `cancel`, `catch_up` and `delivered` with their actions, `@read` with none, the events `answered`, `refused` and `canceled`, and two needs of the one role `codehost`, the Reader and the Origin; the pack exports it and uses `process`; a missing or wrong Reader or Origin fails `service` before any read",
+  "LW10 scenario: the declaration has the start file's three args, `watch`, `cancel`, `catch_up` and `delivered` with their actions, `@read` with none, the events `answered`, `refused` and `canceled`, and one need, the Reader; the pack exports it and uses `process`; a missing or wrong Reader fails `service` before any read",
   () =>
     Effect.gen(function* () {
       const description = yield* Effect.fromResult(Program.inspect(listener.declaration));
@@ -64,7 +64,6 @@ it.effect(
       ]);
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "read"],
-        ["codehost", "fromReceiver"],
       ]);
       expect(pack.exports["./listener"]).toBe("./listener.fab.ts");
       expect(pack.kalfa.uses).toContain("process");
@@ -78,11 +77,7 @@ it.effect(
             calls.push(input);
           }),
       });
-      const origin = listener.Origin.of({
-        contract: listener.origin,
-        call: () => Effect.succeed(true),
-      });
-      const run = (reads: unknown, comes: unknown) =>
+      const run = (reads: unknown) =>
         Stream.make(
           watchOf("w", { subject: { _tag: "checks", repository: REPO, commit: "a1" } }),
         ).pipe(
@@ -92,24 +87,19 @@ it.effect(
             Layer.mergeAll(
               Journal.layerMemory,
               Layer.succeed(Context.Service<listener.Reader, unknown>(listener.Reader.key), reads),
-              Layer.succeed(Context.Service<listener.Origin, unknown>(listener.Origin.key), comes),
             ),
           ),
         );
-      const wrong = <P extends { readonly contract: object }>(provider: P) => [
+      for (const reads of [
         undefined,
-        { ...provider, contract: { ...provider.contract } },
-        { ...provider, contract: { ...provider.contract, input: Schema.Int } },
-      ];
-      for (const [reads, comes] of [
-        ...wrong(good).map((bad) => [bad, origin] as const),
-        ...wrong(origin).map((bad) => [good, bad] as const),
+        { ...good, contract: { ...good.contract } },
+        { ...good, contract: { ...good.contract, input: Schema.Int } },
       ]) {
-        const answer = yield* Effect.result(run(reads, comes));
+        const answer = yield* Effect.result(run(reads));
         expect(Result.isFailure(answer) && answer.failure.reason).toBe("service");
         expect(calls).toEqual([]);
       }
-      yield* run(good, origin);
+      yield* run(good);
       expect(calls.length, "the good Reader is asked once").toBe(1);
     }).pipe(Effect.scoped),
 );

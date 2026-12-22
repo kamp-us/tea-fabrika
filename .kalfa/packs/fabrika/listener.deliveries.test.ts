@@ -1,14 +1,15 @@
-// LW13 to LW19: what a webhook delivery does to the listener. LW13 to LW15, LW17 and LW19 run `step` on recording ports; LW16's second
-// law and LW18 run the real program on one memory journal. That journal keeps a step's saved state and events out of a law's sight, so the
+// LW13 to LW20: what a webhook delivery does to the listener. LW13 to LW15, LW17 and LW19 run `step` on recording ports; LW16's second
+// law, LW18 and LW20 run the real program on one memory journal. That journal keeps a step's saved state and events out of a law's sight, so the
 // account a real listener names after a stop, and beside a forged delivery, is held by RL2, RL5 and RL6 in `fabrikalfa/app`. Every delivery
 // and account here is made up.
 import { expect, it } from "@effect/vitest";
+import { Journal } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Duration, Effect, Schema } from "effect";
+import { Arbitrary, Duration, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as listener from "./listener.fab.ts";
-import type { Delivered, Msg, ReadId, Subject, WatchId } from "./listener.fab.ts";
+import type { Delivered, Heard, Msg, ReadId, Subject, WatchId } from "./listener.fab.ts";
 import {
   about,
   type Account,
@@ -35,8 +36,10 @@ import {
   limits,
   MINUTE,
   only,
+  type Origin,
   OTHER,
   pick,
+  program,
   readOf,
   reordered,
   replyOf,
@@ -47,6 +50,7 @@ import {
   started,
   subjectIn,
   tokens,
+  trusting,
   watchMsg,
   watchOf,
   wide,
@@ -187,7 +191,7 @@ it.effect.prop(
           ),
         );
       expect(f.take(), "nothing while the read is in flight").toEqual([]);
-      const reply = (of: ReadId, now: number, kind: (typeof replies)[number]): Msg =>
+      const reply = (of: ReadId, now: number, kind: (typeof replies)[number]): Heard =>
         kind === "answer"
           ? answer(of, value, now, id("reply"))
           : failure(of, now, "refused", id("reply"));
@@ -453,7 +457,7 @@ it.effect.prop(
           const calls: Array<Call> = [];
           const state = { lint: 0, tests: 0 };
           let read: ReadId | undefined;
-          const send = (msg: Msg, stop: boolean) =>
+          const send = (msg: Heard, stop: boolean) =>
             Effect.gen(function* () {
               yield* f.send(msg);
               const asked = f.take();
@@ -464,7 +468,7 @@ it.effect.prop(
                   yield* Schema.decodeEffect(saved)(yield* Schema.encodeEffect(saved)(f.model())),
                 );
             });
-          const reply = (msg: (read: ReadId) => Msg, stop: boolean) => {
+          const reply = (msg: (read: ReadId) => Heard, stop: boolean) => {
             const open = read;
             read = undefined;
             return open === undefined ? Effect.void : send(msg(open), stop);
@@ -671,9 +675,17 @@ const forgeries = {
   "the repository": () => wide(REPO),
 } satisfies Record<string, (subject: Subject, account: Account) => Delivered>;
 
-// LW18. Plants: apply the delivery before asking where it came from; or, on a no, still mark `again`. A credit cleared on a no is RL5's.
+/** The ways a host does not vouch for a delivery. */
+const refusals = {
+  "says no": { contract: listener.origin, call: () => Effect.succeed(false) },
+  missing: undefined,
+  "of another contract": { ...trusting, contract: { ...listener.origin } },
+} satisfies Record<string, Origin | undefined>;
+
+// LW18. Plants: apply the delivery before asking where it came from; on a no, still mark `again`; trust a missing origin; do not compare the
+// origin's contract. A credit cleared on a no is RL5's.
 it.effect.prop(
-  "LW18 property: a `delivered` the Origin says no to asks no read and changes nothing the listener shows: with any forged ones mixed anywhere into a genuine run, over watches idle and reading, credited and not, what the listener shows after each step and every read it asks are those of the run without them",
+  "LW18 property: a `delivered` the Reader's origin says no to, or that comes while the Reader has no origin or one of another contract, asks no read and changes nothing the listener shows: with any forged ones mixed anywhere into a genuine run, over watches idle and reading, credited and not, what the listener shows after each step and every read it asks are those of the run without them",
   {
     subject: subjectIn(REPO),
     account: accounts,
@@ -681,6 +693,7 @@ it.effect.prop(
       Arbitrary.all({
         after: between(0, 5),
         what: pick(Object.keys(forgeries) as Array<keyof typeof forgeries>),
+        why: pick(Object.keys(refusals) as Array<keyof typeof refusals>),
       }),
       { minLength: 1, maxLength: 5 },
     ),
@@ -691,14 +704,8 @@ it.effect.prop(
       const next = answerOf({ lint: 0, tests: 1 }, false);
       const run = (extra: typeof forged) =>
         Effect.gen(function* () {
-          let real = true;
-          const f = yield* lab(
-            argsOf(Duration.seconds(10), Duration.minutes(5)),
-            listener.Origin.of({
-              contract: listener.origin,
-              call: () => Effect.sync(() => real),
-            }),
-          );
+          let origin: Origin | undefined = trusting;
+          const f = yield* lab(argsOf(Duration.seconds(10), Duration.minutes(5)), () => origin);
           const kept: Array<unknown> = [];
           const reads: Array<Asked> = [];
           const live = (message: Input) =>
@@ -718,18 +725,19 @@ it.effect.prop(
             () => replyOf(reads.at(-1)!, next),
           ];
           for (const [n, step] of steps.entries()) {
-            real = true;
+            origin = trusting;
             const shown = yield* live(step());
             kept.push(shown);
-            real = false;
-            for (const [k, { after, what }] of extra.entries())
-              if (after === n)
-                expect(
-                  yield* live(
-                    deliveredOf(`github:forged${n}-${k}`, forgeries[what](subject, account)),
-                  ),
-                  `${what}, after step ${n}: it shows the same`,
-                ).toEqual(shown);
+            for (const [k, { after, what, why }] of extra.entries()) {
+              if (after !== n) continue;
+              origin = refusals[why];
+              expect(
+                yield* live(
+                  deliveredOf(`github:forged${n}-${k}`, forgeries[what](subject, account)),
+                ),
+                `${what}, ${why}, after step ${n}: it shows the same`,
+              ).toEqual(shown);
+            }
           }
           return {
             kept,
@@ -743,7 +751,8 @@ it.effect.prop(
         }).pipe(Effect.scoped);
       const honest = yield* run([]);
       const mixed = yield* run(forged);
-      expect(mixed).toEqual(honest);
+      expect(mixed.reads, "the reads asked").toEqual(honest.reads);
+      expect(mixed.kept, "what it shows").toEqual(honest.kept);
       expect(honest.kept.at(-1), "the watch is shown").toMatchObject({ watches: { w: {} } });
     }),
   check(15, 40),
@@ -751,7 +760,8 @@ it.effect.prop(
 
 // ---- the listener as its callers wrote to it before deliveries
 
-// Plants: require `account` in `answered`; require `again` in a read in flight; require `credit` in a watch.
+// Plants: require `account` in `answered`; require `again` in a read in flight; require `credit` in a watch; require `step` in an answer;
+// require `step` in a failure; add a message to `Msg`.
 it.effect(
   "LW17 type: an event, a saved listener and the messages that a caller wrote before deliveries still fit, and a reader of the old event reads a credited one",
   () =>
@@ -791,6 +801,27 @@ it.effect(
       ];
       yield* f.send(...messages);
       expect(Object.keys(f.model().watches)).toEqual(["v"]);
+      const v = id("v");
+      const asked: ReadId = { step: v, watch: v };
+      const ends: ReadonlyArray<Msg> = [
+        { _tag: "Answered", read: asked, answer: 1 },
+        { _tag: "Failed", read: asked, reason: "unavailable", now: at(2) },
+      ];
+      yield* f.send(...ends);
+      expect(f.model().watches[v]).toMatchObject({ seen: { answer: 1 }, read: { _tag: "idle" } });
+      // A caller that names every message, with no default.
+      const named = (msg: Msg): string => {
+        switch (msg._tag) {
+          case "Watch":
+          case "Cancel":
+          case "CatchUp":
+          case "Timeout":
+          case "Answered":
+          case "Failed":
+            return msg._tag;
+        }
+      };
+      expect(ends.map(named)).toEqual(["Answered", "Failed"]);
 
       const old = Schema.toCodecJson(
         Schema.Struct({
@@ -810,5 +841,33 @@ it.effect(
         answer: 1,
         checked: at(0),
       });
+    }),
+);
+
+// LW20. Plants: need the origin as a service; trust a missing origin.
+it.effect(
+  "LW20 scenario: a host written before deliveries, which gives the Reader alone, still starts the listener and gets its first read, and a `delivered` asks no read",
+  () =>
+    Effect.gen(function* () {
+      const calls: Array<Asked> = [];
+      const reader = listener.Reader.of({
+        contract: listener.read,
+        call: (input) => Effect.sync(() => void calls.push(input)),
+      });
+      const subject: Subject = { _tag: "reviews", repository: REPO, number: 1 };
+      const replies = Stream.suspend(() =>
+        Stream.fromIterable(calls.map((call) => replyOf(call, 1))),
+      );
+      yield* Stream.make(watchOf("w", { subject })).pipe(
+        Stream.concat(replies),
+        Stream.concat(
+          Stream.make(deliveredOf("github:d", about(subject, showsOf("tests", 1, false)))),
+        ),
+        program(argsOf(Duration.zero, Duration.minutes(5))),
+        Stream.runDrain,
+        Effect.provideService(listener.Reader, reader),
+        Effect.provide(Journal.layerMemory),
+      );
+      expect(calls.map((call) => call.read)).toEqual([{ step: "w", watch: "w" }]);
     }),
 );

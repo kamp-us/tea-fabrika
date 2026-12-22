@@ -7,6 +7,7 @@ import * as listener from "./listener.fab.ts";
 import type {
   Delivered,
   Event,
+  Heard,
   Limits,
   Listening,
   Msg,
@@ -192,7 +193,7 @@ export const started = (bounds: Limits) =>
   Effect.gen(function* () {
     const recorder = recording();
     let model: Listening = yield* listener.start(recorder.ports.arm, bounds, listener.empty, at(0));
-    const send = (...msgs: ReadonlyArray<Msg>) =>
+    const send = (...msgs: ReadonlyArray<Heard>) =>
       Effect.gen(function* () {
         for (const msg of msgs) model = yield* listener.step(recorder.ports, bounds, model, msg);
         return model;
@@ -221,7 +222,12 @@ export const watchMsg = (
 const replyStep = (read: ReadId) => Program.DeliveryId.make(`reply-${read.step}-${read.watch}`);
 
 /** A read's answer, which arrives at `now` in the step `step`. */
-export const answer = (read: ReadId, value: Schema.Json, now = 0, step = replyStep(read)): Msg => ({
+export const answer = (
+  read: ReadId,
+  value: Schema.Json,
+  now = 0,
+  step = replyStep(read),
+): Extract<Heard, { _tag: "Answered" }> => ({
   _tag: "Answered",
   read,
   answer: value,
@@ -235,10 +241,10 @@ export const failure = (
   now: number,
   reason: Reason = "unavailable",
   step = replyStep(read),
-): Msg => ({ _tag: "Failed", read, reason, step, now: at(now) });
+): Extract<Heard, { _tag: "Failed" }> => ({ _tag: "Failed", read, reason, step, now: at(now) });
 
 /** A webhook delivery, which arrives at `now`. */
-export const deliver = (delivery: string, delivered: Delivered, now = 0): Msg => ({
+export const deliver = (delivery: string, delivered: Delivered, now = 0): Heard => ({
   _tag: "Delivered",
   id: Program.DeliveryId.make(delivery),
   delivered,
@@ -409,36 +415,45 @@ export const argsOf = (minimum: Duration.Duration, catchUp: Duration.Duration) =
   "catch-up-every": catchUp,
 });
 
-/** Says yes to every delivery: the laws about whom a delivery comes from give their own. */
-const trusting = () =>
-  listener.Origin.of({
-    contract: listener.origin,
-    call: () => Effect.succeed(true),
-  });
+/** What a host may give of where a delivery came from. */
+export type Origin = NonNullable<listener.Reader["Service"]["origin"]>;
 
-/** One opened memory journal, a recording Reader, and lives of the program run on both: the next life is the restart. */
-export const lab = (args: ReturnType<typeof argsOf>, origin = trusting()) =>
+/** Says yes to every delivery: the laws about whom a delivery comes from give their own. */
+export const trusting: Origin = {
+  contract: listener.origin,
+  call: () => Effect.succeed(true),
+};
+
+/**
+ * One opened memory journal, a recording Reader, and lives of the program run on both: the next life is the restart. Each life's Reader has
+ * the origin `originOf` gives then, or none.
+ */
+export const lab = (
+  args: ReturnType<typeof argsOf>,
+  originOf: () => Origin | undefined = () => trusting,
+) =>
   Effect.gen(function* () {
     const opened = yield* Journal.use((journal) => journal.open("listener")).pipe(
       Effect.provide(Journal.layerMemory),
     );
     const journal = Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
     const calls: Array<Asked> = [];
-    const reader = listener.Reader.of({
-      contract: listener.read,
-      call: (input) =>
-        Effect.sync(() => {
-          calls.push(input);
-        }),
-    });
+    const readerOf = (origin: Origin | undefined) =>
+      listener.Reader.of({
+        contract: listener.read,
+        call: (input) =>
+          Effect.sync(() => {
+            calls.push(input);
+          }),
+        ...(origin === undefined ? {} : { origin }),
+      });
     /** One life: its outputs, after its late timers and its messages. */
     const life = (messages: ReadonlyArray<Input>) =>
       Stream.fromIterable(messages).pipe(
         program(args),
         Stream.runCollect,
         Effect.provide(journal),
-        Effect.provideService(listener.Reader, reader),
-        Effect.provideService(listener.Origin, origin),
+        Effect.provideService(listener.Reader, readerOf(originOf())),
         Effect.map((outputs): Shown | undefined => outputs.at(-1)),
       );
     return { calls, life };
