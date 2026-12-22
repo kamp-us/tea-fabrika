@@ -100,7 +100,7 @@ export const mergesOf = (repository: RepositoryPath.RepositoryPath) => {
       // Every rewording and reopening starts a new opening, so one opening has one version and one wording.
       return evidence?.opening === line.opening && opening === line.opening
         ? { _tag: "checked", evidence }
-        : reject("The criterion changed after this work was pushed. It needs new evidence.");
+        : reject("The criterion changed after this work was pushed. Open a new change for it.");
     }),
   );
   return Context.make(EvidenceSource, source).pipe(Context.add(MergeCheck, check));

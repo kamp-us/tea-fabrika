@@ -223,6 +223,6 @@ export const unverified = { _tag: "rejected", why: "This commit is not a verifie
 export const unrelated = { _tag: "rejected", why: "This merge is not from work on this ticket" };
 export const changed = {
   _tag: "rejected",
-  why: "The criterion changed after this work was pushed. It needs new evidence.",
+  why: "The criterion changed after this work was pushed. Open a new change for it.",
 };
 export const refused = { _tag: "rejected", why: "Request refused" };
