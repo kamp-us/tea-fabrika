@@ -144,7 +144,7 @@ export function capture(
   previous?: Boundary,
   replay?: Pick<Boundary, "sources">,
   /** The launch behind `target`. With it, a missing version is a gap, not a refusal. */
-  launched?: { readonly rooms: readonly string[]; readonly choice: Child["choice"] },
+  launched?: { readonly rooms: readonly string[]; readonly choice: () => Child["choice"] },
 ) {
   const { project, place, readers } = scope;
   const state = Result.getOrThrow(access(tx, project, senders));
@@ -255,7 +255,7 @@ export function capture(
       if (
         (program && !!script !== !!launch) ||
         (binding && !Equal.equals(choice, binding.choice)) ||
-        (!binding && missing && !Equal.equals(choice, launched.choice))
+        (!binding && missing && !Equal.equals(choice, launched.choice()))
       )
         throw failure("unavailable");
       const ready = facts.some((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);

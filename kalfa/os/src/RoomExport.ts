@@ -56,6 +56,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
     origin: { project, root },
   } = host;
   const { room, readers } = read;
+  const build = (start: ProcessLedger.Starting) => rooms?.executable(start, { waiting: true });
   const seen = new Set<string>();
   for (const row of Result.getOrThrow(rows(tx, "os/steps", through.revision))) {
     const step = stepDecision(row);
@@ -104,7 +105,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
       throw unavailable();
     const launch = Schema.decodeUnknownSync(Input.cases.start, strict)(record.message);
     const selected = launch.start.program;
-    const selections = launch.selections.map((item) => Schema.decodeUnknownSync(Selected)(item));
+    const choices = () => launch.selections.map((item) => Schema.decodeUnknownSync(Selected)(item));
     let data: ReturnType<typeof capture>;
     try {
       data = capture(
@@ -114,20 +115,25 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
         { project, place, readers },
         target.name,
         target.id,
-        rooms?.executable,
+        build,
         undefined,
         prior ? { sources: prior.points } : undefined,
         {
-          rooms: [selected.source.room, ...selections.map((item) => item.room)],
-          choice: selections.find((s) => s.registration === selected.source.registration)?.choice,
+          rooms: [
+            selected.source.room,
+            ...launch.selections.flatMap(({ room }) => (typeof room === "string" ? [room] : [])),
+          ],
+          choice: () =>
+            choices().find((s) => s.registration === selected.source.registration)?.choice,
         },
       );
     } catch (cause) {
       if (!previous && cause instanceof Revoked) continue;
       throw cause;
     }
-    // The room's own version, too, is looked up after access is checked.
-    if (!rooms?.executable(flow)) throw unavailable();
+    // The saved choices and the room's own version, too, are read after access is checked.
+    choices();
+    if (!build(flow)) throw unavailable();
     const first = data.sources[0] ?? data.gaps[0]!;
     const { start, point } = first;
     if (

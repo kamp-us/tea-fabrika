@@ -127,7 +127,9 @@ export function installation(
     const script = scriptStart(exact);
     return !script || Equal.equals(script.selections, readChoice(start)?.selections);
   };
-  const executable = (start: Start) => (waiting.has(start.id) ? undefined : resolve(start));
+  // A job waits when any version in it is missing. Its own build can still be read.
+  const executable = (start: Start, options?: { readonly waiting: true }) =>
+    !options?.waiting && waiting.has(start.id) ? undefined : resolve(start);
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
   const inspect = Effect.fnUntraced(
     function* (ledger: Ledger["Service"]) {
