@@ -3,7 +3,28 @@
   "compilerOptions": {
     "erasableSyntaxOnly": true,
     // Effect matches the reviewed branch patterns. B1 covers its wildcard semantics.
-    "plugins": [{ "name": "@effect/language-service", "allowedExperimentalApis": ["effect/Glob"] }]
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedExperimentalApis": ["effect/Glob"],
+        // The room command dials the receiver's socket file. This list replaces the base list for that file.
+        "overrides": [
+          {
+            "include": ["src/RoomSocket.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node-shared/NodeSocket#NetSocket",
+                "@effect/platform-node-shared/NodeSocket#makeNet",
+                "@effect/platform-node-shared/NodeSocketServer",
+                "effect/Terminal",
+                "effect/cli/TerminalCapabilities",
+                "effect/socket/Socket"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": ["src", "vitest.config.ts", "vitest.integration.config.ts"]
 }
