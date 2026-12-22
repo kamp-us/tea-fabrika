@@ -402,13 +402,15 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "Access to a job's program is checked before its version is looked up",
-  draws,
-  (draw) =>
-    Effect.gen(function* () {
-      const changed: string[] = [];
-      for (const ended of [false, true]) {
+for (const ended of [false, true])
+  it.effect.prop(
+    "Access to " +
+      (ended ? "an ended" : "a live") +
+      " job's program is checked before its version is looked up",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const changed: string[] = [];
         const f = yield* direct(draw);
         yield* f.say(f.guest, "check --commit c" + draw.word);
         if (ended) yield* f.end;
@@ -421,8 +423,7 @@ it.effect.prop(
         });
         for (const build of Object.keys(f.builds))
           for (const [i, job] of searches.entries())
-            if (!Equal.equals(yield* search(build, job), nothing))
-              changed.push(build + (ended ? ", ended, " : ", live, ") + i);
+            if (!Equal.equals(yield* search(build, job), nothing)) changed.push(build + ", " + i);
         yield* f.grant("vault", "reader");
         const line = { source: "@robot check --commit c" + draw.word, job: f.to.id };
         for (const build of Object.keys(f.builds))
@@ -434,8 +435,7 @@ it.effect.prop(
               i < 3 ? [{ ...line, work: { _tag: present ? "taken" : "unknown" } }] : [],
             );
           }
-      }
-      expect(changed.join("; ")).toBe("");
-    }).pipe(Effect.scoped),
-  depth,
-);
+        expect(changed.join("; ")).toBe("");
+      }).pipe(Effect.scoped),
+    depth,
+  );
