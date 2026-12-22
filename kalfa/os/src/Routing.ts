@@ -1,6 +1,6 @@
 import { read as parse, type Reply } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
-import { child, EntryId, EntryName, Ledger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Ledger, type Transaction } from "@kalfa/ledger";
 import type { Program } from "@kalfa/program";
 import { type Array, Context, type Duration, Effect, Equal, Fiber, Result, Schema } from "effect";
 
@@ -239,23 +239,38 @@ export function routing(settings: Settings) {
     const key = type === "control" ? r.reference : child(EntryName.make(type), r.reference);
     yield* runner.append(outgoingControls, key, { type, body: r }).pipe(Effect.mapError(storage));
   });
-  const outstanding = ledger
-    .transaction((tx) => {
-      const found = new Map<EntryId, { item: typeof Remote.Type; offered: boolean }>();
-      for (const row of Result.getOrThrow(rows(tx, outgoingControls))) {
-        const item = restore(row.body);
-        if (!Equal.equals(row.metadata.identity, { _tag: "stamped", senders })) continue;
-        if (row.type === "control" && item.reference === row.id)
-          found.set(row.id, { item, offered: false });
-        else if (row.type === "offered" && Equal.equals(found.get(item.reference)?.item, item))
-          found.set(item.reference, { item, offered: true });
-        else if (row.type === "finished" && Equal.equals(found.get(item.reference)?.item, item))
-          found.delete(item.reference);
-        else throw new Error("invalid outgoing control");
+  const readOutstanding = (tx: Transaction) => {
+    const found = new Map<EntryId, { item: typeof Remote.Type; offered: boolean }>();
+    const finished = new Map<EntryId, typeof Remote.Type>();
+    for (const row of Result.getOrThrow(rows(tx, outgoingControls))) {
+      const item = restore(row.body);
+      if (!Equal.equals(row.metadata.identity, { _tag: "stamped", senders })) continue;
+      const { reference } = item;
+      if (row.type === "control" && reference === row.id) {
+        found.set(reference, { item, offered: false });
+        continue;
       }
-      return [...found.values()];
-    })
-    .pipe(Effect.mapError(storage));
+      if (
+        (row.type !== "offered" && row.type !== "finished") ||
+        row.id !== child(EntryName.make(row.type), reference)
+      )
+        throw new Error("invalid outgoing control");
+      // A background read may have started before the foreground returned the question.
+      if (row.type === "offered" && Equal.equals(finished.get(reference), item)) continue;
+      const pending = found.get(reference);
+      if (!pending || !Equal.equals(pending.item, item))
+        throw new Error("unmatched outgoing control");
+      if (row.type === "offered") pending.offered = true;
+      else {
+        found.delete(reference);
+        finished.set(reference, pending.item);
+      }
+    }
+    return [...found.values()];
+  };
+  const outstanding = ledger
+    .transaction((tx) => Result.try(() => readOutstanding(tx)))
+    .pipe(Effect.flatMap(Effect.fromResult), Effect.mapError(storage));
   const resume = Effect.fnUntraced(function* (link: Link) {
     for (const { item, offered } of yield* outstanding) {
       const known = yield* link.exchange({
