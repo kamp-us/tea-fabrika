@@ -337,8 +337,8 @@ it.effect.each([
   },
 );
 
-// PE6. Plants: let a second end change the first one's reason; let a refusal win over an end; or let the
-// work go on once its job ends: then the step takes its next input.
+// PE6. Plants: let a second end change the first one's reason; let a refusal win over an end; or let the work go on once its job ends: then the
+// step takes its next input.
 it.effect.each(["two ends", "a refusal, then an end", "an end, then a refusal"] as const)(
   "PE6: %s asked for at the same moment end the script once, for the first reason, and its step takes no other input",
   (what) => {
@@ -386,7 +386,7 @@ it.effect.each(["two ends", "a refusal, then an end", "an end, then a refusal"] 
   },
 );
 
-// PE7. Plants: do not say that a script which waited to start again ended, and its saved facts leave it waiting for ever; or tell its crash twice.
+// PE7. Plants: do not say that a script which waited to start again ended, and its saved facts leave it waiting for ever.
 it.effect.each(["waits to start again", "starts again", "starts again as its host opens"] as const)(
   "PE7: a script that died and %s ends when a step asks for it",
   (state) =>

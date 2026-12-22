@@ -270,3 +270,13 @@ _Avoid_: receipt (Program's word for an accepted inbox send), dispatch, RPC
 The process a **provider call** was sent to, once it has ended for good. The job then ends with `BindingLost`, because a
 replacement cannot know what the first one did. A process that restarts is not lost: it gets the call again.
 _Avoid_: replacement, timeout, expired
+
+**Approval page**:
+The page where a person reads one request and answers it with a passkey. The project computer serves it, and a link to it
+works once, for one person.
+_Avoid_: consent screen, login page
+
+**Request code**:
+The short text that the prompt and the **approval page** both show for one request, so a person sees that the two belong
+together. When a person adds a passkey, only the page shows it and the person types it.
+_Avoid_: PIN, one-time password

@@ -290,7 +290,14 @@ and its id stays used.
 
 ## A passkey proof of one message
 
-An app verifies an ES256 registration before a human device signs the grant. Use `kind: "passkey"`, the
+`Presence.registered(policy, challenge, answer)` reads what a browser's page sends after it made a new passkey, in the
+parts that `Presence.RegistrationResponse` names, each in unpadded base64url. It checks the type, the app's own
+challenge, the address, that the person was there and verified, and that the ES256 key the browser reports is the one
+in the authenticator's data. It returns the `key` and `passkey` for the grant, or `PresenceRefused`. It asks for no
+attestation, so it says nothing about who made the authenticator, and it saves nothing: the app makes the challenge
+and takes one answer to it.
+
+A human device then signs the grant. Use `kind: "passkey"`, the
 `PasskeyId` (`es256:` and the uncompressed 65-byte P-256 public point in unpadded base64url), and
 `passkey: { credential, backupEligible, backedUp }`. The credential is the browser's raw id in unpadded base64url.
 The grant belongs to the signing human. Only their own live human devices may revoke it. A revoked

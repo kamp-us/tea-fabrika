@@ -72,9 +72,27 @@ const brief = Schema.Struct({
   plan: Schema.optionalKey(Recorded),
 });
 
+/** Each way a check ends blocked, with its sentence for the caller and for the room. */
+const reasons = {
+  absent: "There is no recorded plan.",
+  stale: "The plan no longer fits the work.",
+  denied: "The plan check was refused.",
+  unverified: "Verify the plan and its inputs before continuing.",
+  ambiguous: "Choose which plan to check.",
+};
+const sentences = new Set(Object.values(reasons));
 const events = {
-  ready: Schema.Struct({ brief, plan: Recorded }).annotate({ final: true }),
-  blocked: Schema.Struct({ why: Words }).annotate({ final: true }),
+  ready: Program.say(
+    Schema.Struct({ brief, plan: Recorded }).annotate({ final: true }),
+    ({ brief }) => ({ _tag: "notice", text: "the plan for ticket " + brief.ticket + " fits" }),
+  ),
+  blocked: Program.say(Schema.Struct({ why: Words }).annotate({ final: true }), ({ why }) => ({
+    _tag: "step",
+    result: "failed",
+    // Any other text could be private.
+    text:
+      "failed to check the plan: " + (sentences.has(why) ? why : "the reason is not shown here"),
+  })),
 };
 const Difference = Schema.TaggedUnion({
   requirement: { field: Schema.Literals(["title", "titleVersion", "body", "bodyVersion"]) },
@@ -129,11 +147,6 @@ export const declaration = Program.make("check_plan", {
   inputs: { check: Schema.Struct({ brief }).annotate({ actions: ["check_plan"] }) },
   needs: [{ service: CheckPlan, contract: check }],
 });
-const reasons = {
-  denied: "The plan check was refused.",
-  unverified: "Verify the plan and its inputs before continuing.",
-  ambiguous: "Choose which plan to check.",
-};
 export const implementation = Program.implement(declaration, {
   inputs: {
     check: ({ brief }) =>
@@ -148,8 +161,8 @@ export const implementation = Program.implement(declaration, {
         const blocked = (why: string) => Program.emit(declaration, "blocked", { why });
         yield* Result.match(result, {
           ready: ({ brief, plan }) => Program.emit(declaration, "ready", { brief, plan }),
-          absent: () => blocked("There is no recorded plan."),
-          stale: () => blocked("The plan no longer fits the work."),
+          absent: () => blocked(reasons.absent),
+          stale: () => blocked(reasons.stale),
           wait: ({ reason }) => blocked(reasons[reason]),
         });
       }),

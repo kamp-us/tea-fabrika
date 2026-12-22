@@ -5,6 +5,7 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
+import { childName } from "./Bindings.ts";
 import {
   answers,
   deps,
@@ -17,14 +18,17 @@ import {
   type InspectHost,
   type Selection,
 } from "./Inspect.ts";
+import { version } from "./Pack.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const metadata: Program.Metadata = {};
+/** A program as the checker selects it for an argument. */
+const chosen = (name: string) => ({ name, version: "1" });
 
 /** A world with `deps` and `help` installed and an inspector that records what it reads. */
 const lab = Effect.fnUntraced(function* (
   draw: { id: number; word: number; order: boolean },
-  readable = () => true,
+  readable: (at: string) => boolean = () => true,
 ) {
   const asked: string[] = [];
   const checked: string[] = [];
@@ -55,17 +59,24 @@ const lab = Effect.fnUntraced(function* (
     ],
   ]);
   host = {
-    select: (name) =>
-      Effect.sync(() => {
-        asked.push(name);
-        return Option.fromUndefinedOr(selections.get(name));
-      }),
-    canRead: (_, at) =>
-      Effect.sync(() => {
-        checked.push(at);
-        return readable();
-      }),
-    ledger: f.ledger,
+    read: (_, step) =>
+      f.ledger
+        .transaction((tx) =>
+          step({
+            tx,
+            select: ({ name }) => {
+              asked.push(name);
+              return Option.fromUndefinedOr(selections.get(name));
+            },
+            canRead: (rooms) => {
+              checked.push(...rooms);
+              return rooms.every(readable);
+            },
+            programRoom: (registration) =>
+              registration === f.plan.registration ? "home" : undefined,
+          }),
+        )
+        .pipe(Effect.orDie),
   };
   /** Run one of the installed programs until it ends, and answer the final event it published. */
   const answer = Effect.fnUntraced(function* (program: typeof deps | typeof help, args: object) {
@@ -103,7 +114,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const f = yield* lab(draw);
       const before = (yield* f.registry().whereis(f.job)).pipe(Option.isSome);
-      const answer = yield* f.answer(deps, { program: "outer" });
+      const answer = yield* f.answer(deps, { program: chosen("outer") });
       expect(answer).toEqual({ _tag: "listed", uses: f.plan.uses.map(rowOf) });
       // Two leaves bound to the job's own steps, and one open role each nested script leaves to its caller.
       expect(f.plan.uses.map((u) => [u.path.map((s) => s.step), u.choice._tag, u.role])).toEqual([
@@ -136,10 +147,10 @@ it.effect.prop(
       ]);
       const inspect = answers(f.host);
       const [target, reason] = [
-        [{ program: "outer" }, "denied"],
+        [{ program: chosen("outer") }, "denied"],
         [{ process: job.to.name }, "denied"],
-        [{ program: "nothing" }, "unknown"],
-        [form % 2 ? {} : { program: "outer", process: job.to.name }, "invalid"],
+        [{ program: chosen("nothing") }, "unknown"],
+        [form % 2 ? {} : { program: chosen("outer"), process: job.to.name }, "invalid"],
       ][form]! as [object, string];
       const refused = { _tag: "refused", reason };
       expect(yield* inspect.help(target, metadata)).toEqual(refused);
@@ -174,6 +185,51 @@ it.effect.prop(
         name: job.to.name,
         roles: [{ role: "changes", chosen: { _tag: "process", role: "changes", to: svc } }],
       });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I6. Plants: check only the job's own room, skip the program's room or skip the borrowed service's room, and this is red.
+it.effect.prop(
+  "I6 property: help --process answers only when the rooms of the job, its program and each service it was given may all be read",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      let closed: string | undefined;
+      const f = yield* lab(draw, (at) => at !== closed);
+      const svc = yield* f.start("svc", true, "elsewhere");
+      const { to } = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
+      const ask = answers(f.host).help({ process: to.name }, metadata);
+      expect(yield* ask).toMatchObject({ _tag: "described", roles: [{ chosen: { to: svc } }] });
+      // Each room alone is enough to refuse.
+      for (closed of [room, "home", "elsewhere"])
+        expect(yield* ask, closed).toEqual({ _tag: "refused", reason: "denied" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I6. Plant: answer each entry as its launch saved it, and this is red.
+it.effect.prop(
+  "I6 property: help --process gives the role alone for a step of the calling script, and only its address for a process",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw);
+      const svc = yield* f.start("svc");
+      const step = {
+        _tag: "sibling",
+        role: "step",
+        name: childName(svc.id, draw.id % 9),
+        version: version(draw.word),
+      } as const;
+      const lent = { _tag: "process", role: "changes", to: svc } as const;
+      const { to } = yield* f.launch([step, lent]);
+      const answer = yield* answers(f.host).help({ process: to.name }, metadata);
+      expect(answer).toMatchObject({ _tag: "described" });
+      expect("roles" in answer && answer.roles).toEqual([
+        { role: "step" },
+        { role: "changes", chosen: lent },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
