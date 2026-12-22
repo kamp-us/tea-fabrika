@@ -132,10 +132,20 @@ in a row while the flow gets nothing done, and then leaves it for a repair.
 _Avoid_: Manual restart (a person approves that one), retry
 
 **Manual restart**:
-In the design, one more attempt a person approves with a **passkey** for one **process** and its failed **pid**.
-The **supervisor** offers it for the **root program** or a shared project service after automatic **restarts**
-run out, never after a deliberate `stop` or `kill`.
+One more attempt a person approves with a **passkey** for one **process** and its failed **pid**. The project offers it
+for the **root program** or a shared project service after automatic **restarts** run out, never after a deliberate
+`stop` or `kill`.
 _Avoid_: Fresh start, reset
+
+**Restart offer**:
+What the project shows for one **process** and its failed **pid** once automatic **restarts** ran out. It is worked out
+from the process's facts each time and never saved, so an approval or a stop takes it away by itself.
+_Avoid_: Prompt, alert, request (a request is a **send**), pending restart
+
+**Restart approval**:
+The saved decision for one **restart offer**: who approved it, the proof, the time and the one new **pid**. There is
+one for each offer, whoever asks and however often.
+_Avoid_: Grant (a grant is a permission), token, ticket
 
 **Delivery id**:
 The id of the message a step handles. A runner hands in the inbox entry's id; a plain stream's message gets a new one
@@ -370,7 +380,7 @@ _Avoid_: Grace period, timeout, deadline
 
 **Awaiting restart**:
 A supervised **process** with no live **pid** while its **restart policy** decides after a **defect**.
-A **send** waits for that answer. A yes makes a **restart owed**. In the design, a no leaves the
+A **send** waits for that answer. A yes makes a **restart owed**. A no leaves the
 **root program** or a shared project service waiting for a **manual restart**.
 _Avoid_: Down (today's name, and the `down` field of the `exited` fact; "down" is only the monitor's message), dying,
 crashed

@@ -70,6 +70,7 @@ type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
       | "inspect"
       | "resolve"
       | "starts"
+      | "restarts"
     >
   >;
 type Bound = Pick<Prompt, "line" | "postId"> &
@@ -340,6 +341,7 @@ export const inTerminal = Effect.fnUntraced(function* (
     read,
     notices = Effect.succeed([]),
     confirmations = Effect.succeed([]),
+    restarts = Effect.succeed([]),
     resolve,
     answered,
     issuer,
@@ -359,9 +361,24 @@ export const inTerminal = Effect.fnUntraced(function* (
       Stream.fromQueue(refresh).pipe(Stream.map((recheck) => ({ update: undefined, recheck }))),
     ),
   );
+  const restartRows = restarts.pipe(
+    Effect.map((all) =>
+      all.map(({ id, at, by, text }): Row => ({
+        _tag: "question",
+        id: "restart:" + id,
+        room: pin.room,
+        project: pin.project,
+        at,
+        senders: [by],
+        text,
+      })),
+    ),
+    // The room's own rows never wait for this question.
+    Effect.orElseSucceed((): Row[] => []),
+  );
   const privateRows = Effect.gen(function* () {
     const at = yield* Clock.currentTimeMillis;
-    return (yield* notices).map(({ id, actor, text }): Row => ({
+    const own = (yield* notices).map(({ id, actor, text }): Row => ({
       _tag: "notice",
       transient: true,
       id,
@@ -371,6 +388,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       senders: [human(actor)],
       text,
     }));
+    return [...(yield* restartRows), ...own];
   });
   const wakes = questions
     ? signals.pipe(Stream.tap(() => Queue.offer(questionChanges, undefined)))
@@ -443,7 +461,19 @@ export const inTerminal = Effect.fnUntraced(function* (
         temporary(cause) ? Effect.succeed(undefined) : Effect.fail(cause),
       ),
     ),
-    recovered: confirmations.pipe(
+    recovered: Effect.gen(function* () {
+      const jobs = yield* confirmations;
+      const waiting = yield* restarts;
+      return [
+        ...jobs,
+        ...waiting.map(({ id, line, text, waits }) => ({
+          id,
+          line,
+          details: [text] as const,
+          tail: waits,
+        })),
+      ];
+    }).pipe(
       Effect.catchTag("SendFailed", (cause) =>
         cause.connection?.reason === "temporary" ? Effect.succeed(undefined) : Effect.fail(cause),
       ),

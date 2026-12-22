@@ -154,7 +154,7 @@ export { Pack, PackRefused, type Inspection } from "./Pack.ts";
 
 export { waiting as waitingOnPause } from "./Pause.ts";
 export { roomStarter } from "./RoomFlow.ts";
-export { acceptedOn, Asker, askers, SendFailed } from "./Send.ts";
+export { acceptedOn, answering, Asker, askers, SendFailed } from "./Send.ts";
 export type { Fabsh } from "./Fabsh.ts";
 export type { ControlRules } from "./Access.ts";
 export type { ControlAuthority } from "./ControlAdmission.ts";

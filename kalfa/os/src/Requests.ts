@@ -474,10 +474,13 @@ function details(
       ? "resume"
       : state === "ended"
         ? "none"
-        : // A held job, or one that was taken over, has no life here and refuses input.
-          state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
-          ? "send input"
-          : "wait";
+        : // No deadline and no new version moves a held service: only a stop, or a member where the host has a page.
+          state === "exhausted" && start.role === "root"
+          ? "stop"
+          : // A held job, or one that was taken over, has no life here and refuses input.
+            state === "idle" && live && life.fate._tag === "live" && !pending && !waits.length
+            ? "send input"
+            : "wait";
   return {
     id,
     name: source.label,

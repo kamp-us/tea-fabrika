@@ -16,6 +16,7 @@ import {
   type ControlFailed,
   type TreeRefused,
 } from "@kalfa/kernel";
+import { EntryId } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Console, Effect, Equal, Match, Result, Schema } from "effect";
@@ -51,6 +52,17 @@ type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
 type Paging = "exportRoom" | "followJobs" | "membership" | "change" | "page" | "pages";
 
+interface WaitingRestart {
+  readonly id: EntryId;
+  /** When its restarts ran out. */
+  readonly at: number;
+  readonly by: { readonly id: string; readonly name: string };
+  /** The question in the log, the line that answers it, and what follows that line above the prompt. */
+  readonly text: string;
+  readonly line: string;
+  readonly waits: string;
+}
+
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
   readonly remote?: {
@@ -69,6 +81,11 @@ export interface Fabsh {
     readonly notices?: (pin: Read) => Effect.Effect<readonly Notice[], SendFailed>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     readonly starts?: ReadStarts;
+    /** The restarts that wait for a member, and the answer to one: its own line, which the row above the prompt gives. */
+    readonly restarts?: {
+      readonly waiting: Effect.Effect<readonly WaitingRestart[], SendFailed>;
+      readonly answer: (offer: EntryId) => Effect.Effect<Reply>;
+    };
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -351,6 +368,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
               page: (input: Parameters<typeof page>[0]) => check(page(input)),
             }
           : {}),
+        restarts: options.remote?.restarts?.waiting ?? Effect.succeed([]),
         confirmations: options.remote?.confirmations?.(pin) ?? Effect.succeed([]),
         notices: (options.remote ?? admission).notices?.(pin) ?? Effect.succeed([]),
         refresh: (observed: readonly string[]) =>
@@ -448,6 +466,9 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     const prepare: LineHost["Service"]["prepare"] = (line, node) =>
       Effect.gen(function* () {
         if (node?._tag === "post") return refuse("invalid", node.range);
+        // The line answers the question it was shown with, so it is never a message to that service.
+        if (line.question !== undefined && node?._tag === "input" && options.remote?.restarts)
+          return yield* options.remote.restarts.answer(EntryId.make(line.question));
         const large = yield* heavy(line.source, node?.range ?? { start: 0, end: 0 });
         if (large) return large;
         if (

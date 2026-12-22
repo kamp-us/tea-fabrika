@@ -105,12 +105,13 @@ export const host = Effect.fnUntraced(function* (
 ) {
   let ledger: Ledger["Service"] | undefined;
   let refused: ProjectRefused | undefined;
-  const { messageBytes } = yield* settings;
+  const { messageBytes, recoverAfter } = yield* settings;
   const { gateway, startup } = yield* openWith(
     {
       computer,
       file: join(folder, "history.db"),
       messageBytes,
+      recover: recoverAfter,
       authorityHome: join(folder, "authorities"),
       senders: [sender],
       programs: [],

@@ -7,6 +7,7 @@ import { Duration, Effect, Schema, Layer } from "effect";
 
 import { messageBytes, mostBytes } from "./MessageSize.ts";
 import { storage } from "./ProjectFile.ts";
+import { recoverAfter } from "./Restart.ts";
 
 const group = SettingGroup.make(
   "kalfa",
@@ -59,6 +60,11 @@ const group = SettingGroup.make(
   Setting.make("project.restart-after", Schema.Array(Setting.DurationText)).pipe(
     Setting.withDefault(["1 second", "10 seconds", "1 minute"]),
     Setting.withDescription("How long a start file's program waits before each new start."),
+    Setting.files(["user"]),
+  ),
+  Setting.make("project.recover-after", Schema.Array(Setting.DurationText)).pipe(
+    Setting.withDefault([...recoverAfter]),
+    Setting.withDescription("How long a room that stopped waits before each new life."),
     Setting.files(["user"]),
   ),
   Setting.make("approval.address", Schema.String).pipe(
@@ -141,6 +147,7 @@ export const settings = Effect.gen(function* () {
     connectWait,
     messageBytes: values.messageBytes,
     restartAfter: values.restartAfter.map((wait) => Duration.toMillis(read(wait))),
+    recoverAfter: values.recoverAfter.map((wait) => read(wait)),
     /** Nothing without an address: then no page is served and nothing offers an approval. */
     page: policy ? { policy, wait, grace, bytes: values.bodyBytes } : undefined,
   };

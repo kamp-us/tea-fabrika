@@ -19,7 +19,7 @@ import { rows, strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
 import { startup } from "./Writers.ts";
 
-type Host = StartupHost["Service"];
+type Host = Pick<StartupHost["Service"], "computer" | "root">;
 type Name = typeof Process.Name.Type;
 export const Report = Schema.Struct({
   ...Line.fields,
