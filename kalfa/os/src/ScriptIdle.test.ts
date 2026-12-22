@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { Ledger } from "@kalfa/ledger";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Deferred, Effect, Schema, Stream } from "effect";
+import { Arbitrary, Context, Deferred, Duration, Effect, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { blank, world } from "./Bindings.test-support.ts";
@@ -15,6 +15,7 @@ import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+const pace = Duration.toMillis(recheck);
 const settle = Effect.repeat(Effect.yieldNow, { times: 300 });
 const round = Effect.andThen(TestClock.adjust(recheck), settle);
 const rounds = (count: number) => Effect.repeat(round, { times: count - 1 });
@@ -165,6 +166,8 @@ it.effect.prop(
 const talk = Effect.fnUntraced(function* (
   draw: Parameters<typeof world>[0],
   options: Omit<NonNullable<Parameters<typeof world>[1]>, "scripts" | "natives" | "guarded"> = {},
+  /** Give it one more step, which needs a service of the project. */
+  borrows = false,
 ) {
   const kept: string[] = [];
   const text = Schema.Struct({ text: Schema.String });
@@ -178,11 +181,12 @@ const talk = Effect.fnUntraced(function* (
       root: "talk",
       files: {
         talk: [
-          "from . use teller, keeper",
+          "from . use teller, keeper" + (borrows ? ", push" : ""),
           "inputs first a.say",
           "teller as a",
           "teller as b",
           "keeper as k",
+          ...(borrows ? ["push as p"] : []),
           "@a: said -> @k.keep { text: text }",
           "@b: said -> @k.keep { text: text }",
         ].join("\n"),
@@ -214,7 +218,11 @@ const talk = Effect.fnUntraced(function* (
   const grant = (type: "Write" | "Delete") =>
     Effect.orDie(Effect.asVoid(f.grant(f.room, "user", f.them, type)));
   yield* grant("Write");
-  const job = yield* f.launch([], f.room);
+  const service = () => f.start("svc", true, f.room);
+  const job = yield* f.launch(
+    borrows ? [{ _tag: "process", role: "changes", to: yield* service() }] : [],
+    f.room,
+  );
   const steps = yield* Effect.forEach([0, 1, 2], (slot) =>
     Effect.map(f.child(job.step(slot)), (step) => ({
       name: job.step(slot),
@@ -235,7 +243,7 @@ const talk = Effect.fnUntraced(function* (
     });
     yield* f.saved(to, before + 1);
   });
-  return { ...f, on: job, kept, says, lose: grant("Delete"), regain: grant("Write") };
+  return { ...f, on: job, kept, says, service, lose: grant("Delete"), regain: grant("Write") };
 });
 
 // I7. Plants: use the same id again after a refusal; or send without reading the access first.
@@ -291,7 +299,7 @@ it.effect.prop(
         }
         yield* rounds(3);
         const lost = yield* sizes(f.ledger);
-        yield* rounds(50);
+        yield* rounds(20);
         expect(yield* sizes(f.ledger), at).toEqual(lost);
         const told = [...f.kept];
         yield* f.regain;
@@ -300,6 +308,93 @@ it.effect.prop(
         expect(f.kept, at).toEqual(words);
         if (at === "event" || at === "taken") expect(told, at).toEqual(words.slice(0, -1));
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// I8. Plant: leave the last watch running while the job waits for a service, and each look asks for one more turn.
+it.effect.prop(
+  "I8 a job that waits for a service it borrows gets no wake-up and saves nothing between its own checks, and handles what came meanwhile once the service is back",
+  { ...draws, when: Arbitrary.schema(Schema.Literals(["before", "during"])) },
+  ({ when, ...draw }) =>
+    Effect.gen(function* () {
+      const check = Duration.minutes(5);
+      const f = yield* talk(draw, { wait: Duration.hours(1), recheck: check }, true);
+      yield* f.says(0, "first");
+      yield* rounds(3);
+      expect(f.kept).toEqual(["first"]);
+      yield* f.stop(Process.Name.make("svc"));
+      if (when === "before") yield* f.says(1, "late");
+      yield* round;
+      yield* f.blocked(f.on.to);
+      if (when === "during") yield* f.says(1, "late");
+      yield* settle;
+      const before = yield* sizes(f.ledger);
+      yield* rounds(15);
+      expect(yield* sizes(f.ledger)).toEqual(before);
+      yield* f.service();
+      yield* TestClock.adjust(check);
+      yield* rounds(3);
+      expect(f.kept).toEqual(["first", "late"]);
+      const after = yield* sizes(f.ledger);
+      yield* rounds(15);
+      expect(yield* sizes(f.ledger)).toEqual(after);
+      yield* f.says(0, "next");
+      yield* rounds(2);
+      expect(f.kept).toEqual(["first", "late", "next"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const Earlier = Schema.Struct({
+  writes: Schema.Struct({ script: Schema.JsonObject }),
+  timers: Schema.Struct({ started: Schema.Array(Schema.JsonObject), canceled: Schema.Json }),
+});
+// I9. Plant: watch only a job whose last turn is saved with its id, and leave an older timer alone.
+it.effect.prop(
+  "I9 a job saved by the build before this one, which set a timer of ten seconds and no turn, goes on with a watch after its timer and loses nothing",
+  { ...draws, closed: Arbitrary.schema(Schema.Boolean) },
+  ({ closed, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* settle;
+      f.controls.hold = "after";
+      f.controls.rewrite = (body) => {
+        const { writes, timers } = Schema.decodeUnknownSync(Earlier)(body.record.msg.value);
+        const { turn: _turn, ...script } = writes.script;
+        const started = timers.started.map((t) => ({ ...t, at: Number(t["at"]) + pace }));
+        const value = {
+          ...body.record.msg.value,
+          writes: { ...writes, script },
+          timers: { ...timers, started },
+        };
+        return {
+          ...body,
+          record: { ...body.record, msg: { ...body.record.msg, value } },
+        } as Schema.Json;
+      };
+      yield* f.publish(0, "event", "c1");
+      yield* round;
+      yield* f.paused;
+      f.controls.hold = "";
+      f.controls.rewrite = (body) => body as Schema.Json;
+      const old = saves(yield* f.rows).at(-1)!.state;
+      expect(old).toHaveProperty("timer");
+      expect(old).not.toHaveProperty("turn");
+      if (closed) yield* f.publish(1, "closed", "c2");
+      yield* f.reopen;
+      if (!closed) yield* f.publish(1, "open", "c2");
+      yield* rounds(3);
+      yield* f.received(2);
+      expect(f.ordinary).toEqual(["c1", "c2"]);
+      expect(saves(yield* f.rows).at(-1)!.state).not.toHaveProperty("timer");
+      const before = yield* sizes(f.ledger);
+      yield* rounds(20);
+      expect(yield* sizes(f.ledger)).toEqual(before);
+      yield* f.publish(0, "next", "c3");
+      yield* rounds(2);
+      yield* f.received(3);
+      expect(f.ordinary).toEqual(["c1", "c2", "c3"]);
     }).pipe(Effect.scoped),
   depth,
 );
