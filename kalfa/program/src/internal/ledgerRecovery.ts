@@ -4,9 +4,9 @@ import { Context, Effect, Equal, Exit, Option, Result, Schema, Stream } from "ef
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import type { Any } from "../Program.ts";
 import { argumentsOf } from "./arguments.ts";
-import { keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
+import { canBeHeld, keepOnExhaustion, type Registrations, type Starting } from "./facts.ts";
 import { appendFact, readFacts, factsIn, unavailable } from "./ledgerFacts.ts";
-import { remaining } from "./ledgerLocalRestart.ts";
+import { remaining, settlements } from "./ledgerLocalRestart.ts";
 import { runnableOf } from "./parts.ts";
 import { buildOf, notStarted, type Saved, type Installation } from "./registry.ts";
 import { type Id, Name, type Place } from "./schemas.ts";
@@ -15,6 +15,8 @@ import { PROCESSES } from "./streams.ts";
 import { waitsOf } from "./supervise.ts";
 
 const invalid = (reason: string) => Effect.die(new Error(reason));
+
+type History = Effect.Success<ReturnType<typeof registrationsOn>>[number];
 
 const requestOf = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
@@ -89,6 +91,66 @@ export const recoverable = Effect.fnUntraced(function* (
     catalog.set(identity, program);
     installed.set(program, versions?.get(program));
   }
+  /** What the registry needs to run one saved job again: nothing while its code is not installed. */
+  const jobOf = Effect.fnUntraced(function* (
+    history: History,
+    start: Starting,
+    held: boolean,
+  ): Effect.fn.Return<Saved | undefined, ProgramUnavailable> {
+    const { life, first, facts, approved, selections } = history;
+    if (first !== undefined) {
+      const journal = yield* unavailable(
+        Stream.runHead(ledger.read("journal/" + start.journal, Revision.make(0))),
+      );
+      if (Option.isNone(journal) || journal.value.type !== "opened")
+        return yield* invalid("missing journal");
+    }
+    if (installation?.waiting.has(start.id)) return undefined;
+    const program = installation
+      ? installation.resolve(start)
+      : catalog.get(key(start.program, start.version));
+    if (
+      program === undefined ||
+      !installed.has(program) ||
+      installed.get(program) !== start.version
+    )
+      return yield* invalid("missing program or version");
+    const args = yield* argumentsOf(start, program).pipe(
+      Effect.provideContext(installation?.providers?.get(program) ?? Context.empty()),
+    );
+    const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
+    const local = start.role === "root" && start.version && waitsOf(runnableOf(program).policy);
+    if (start.waits && !local) return yield* invalid("missing local restart policy");
+    const writer = Effect.provideService(Writer, buildOf(program, installed, installation));
+    const allowance = local ? yield* remaining(ledger, start, history).pipe(writer) : undefined;
+    // A crash between a flow's death and its policy's answer leaves nobody to give one.
+    // For a job that is never held that answer is its end, so it waits for a stop as before.
+    if (held && start.role === "flow" && canBeHeld(start) && life.fate._tag === "down")
+      yield* appendFact(ledger, start.process, { _tag: "ended", pid: life.fate.last }).pipe(writer);
+    const { approval, started } = life;
+    let next: Saved["next"];
+    if (approval && started) {
+      const died = facts.findLast((fact) => fact._tag === "exited" && fact.pid === started.pid);
+      if (died?._tag !== "exited" || died.reason._tag !== "defect")
+        return yield* invalid("missing death before an approved life");
+      next = { pid: approval.next, last: started.pid, reason: died.reason };
+    }
+    const spent =
+      next !== undefined ||
+      (approved !== undefined && !(yield* settlements(ledger, start)).some((p) => p > approved));
+    return {
+      start,
+      program,
+      owner: requestOf(start.request)[0],
+      args,
+      first,
+      held,
+      selected,
+      ...(allowance ? { remaining: allowance } : {}),
+      ...(next ? { next } : {}),
+      ...(spent ? { spent } : {}),
+    };
+  });
   const histories = yield* registrationsOn(ledger);
   const foreign = foreignStarts(histories, { place, root });
   const saved: Saved[] = [];
@@ -100,7 +162,7 @@ export const recoverable = Effect.fnUntraced(function* (
   const release: Closing[] = [];
   const closing = new Map<string, Closing>();
   for (const history of histories) {
-    const { holder: start, life, answers, first, exhausted, selections } = history;
+    const { holder: start, life, answers, first, exhausted } = history;
     if (start === undefined) {
       if (life.started !== undefined) return yield* invalid("missing registration");
       continue;
@@ -128,7 +190,7 @@ export const recoverable = Effect.fnUntraced(function* (
     const pending = first === undefined && !answers.has(start.request);
     const held =
       (life.fate._tag === "down" && life.local?._tag !== "restart") ||
-      (keepOnExhaustion(start, holdOnExhaustion) && exhausted);
+      (keepOnExhaustion(start, holdOnExhaustion) && exhausted && !life.approval);
     const flow = closing.get(owner);
     const operation = life.stopping && endedBy ? endedBy(life.stopping, start) : undefined;
     if (life.stopping && endedBy && !operation) return yield* invalid("invalid stopping operation");
@@ -138,44 +200,8 @@ export const recoverable = Effect.fnUntraced(function* (
       if (operation || start.role === "flow") closing.set(start.id, stop);
       continue;
     }
-    if (first !== undefined) {
-      const journal = yield* unavailable(
-        Stream.runHead(ledger.read("journal/" + start.journal, Revision.make(0))),
-      );
-      if (Option.isNone(journal) || journal.value.type !== "opened")
-        return yield* invalid("missing journal");
-    }
-    if (installation?.waiting.has(start.id)) continue;
-    const program = installation
-      ? installation.resolve(start)
-      : catalog.get(key(start.program, start.version));
-    if (
-      program === undefined ||
-      !installed.has(program) ||
-      installed.get(program) !== start.version
-    )
-      return yield* invalid("missing program or version");
-    const args = yield* argumentsOf(start, program).pipe(
-      Effect.provideContext(installation?.providers?.get(program) ?? Context.empty()),
-    );
-    const selected = [...selections.values()].some(({ fact }) => fact.id === start.id);
-    const local = start.role === "root" && start.version && waitsOf(runnableOf(program).policy);
-    if (start.waits && !local) return yield* invalid("missing local restart policy");
-    const allowance = local
-      ? yield* remaining(ledger, start, history).pipe(
-          Effect.provideService(Writer, buildOf(program, installed, installation)),
-        )
-      : undefined;
-    saved.push({
-      start,
-      program,
-      owner,
-      args,
-      first,
-      held,
-      selected,
-      ...(allowance ? { remaining: allowance } : {}),
-    });
+    const job = yield* jobOf(history, start, held);
+    if (job) saved.push(job);
   }
   // Mirror a live stop. A flow closes before its children and waits for each subtree
   // in reverse sibling order. A durable close before readiness ends that request too.
@@ -270,5 +296,13 @@ export const recoverable = Effect.fnUntraced(function* (
       else yield* join(holder);
     }
   });
-  return { saved, installed, finishMissing, joinChildren };
+  /** One held job again, once a saved approval names its next life. */
+  const approvedJob = Effect.fnUntraced(function* (start: Starting) {
+    const history = yield* readFacts(ledger, start.process);
+    const { holder, life } = history;
+    if (holder?.id !== start.id || !life.approval || life.stopping || life.closing)
+      return undefined;
+    return yield* jobOf(history, holder, false);
+  });
+  return { saved, installed, finishMissing, joinChildren, approvedJob };
 });

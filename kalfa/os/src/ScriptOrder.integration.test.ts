@@ -1,15 +1,18 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import type { Ledger } from "@kalfa/ledger";
+import { EntryId, type Ledger } from "@kalfa/ledger";
+import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
+import { blank } from "./Bindings.test-support.ts";
+import { wire } from "./Defaults.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
 import { Script, SendDoor, Tree } from "./index.ts";
-import { delivery, fileOf, seed } from "./node.test-support.ts";
+import { delivery, disk, fileOf, seed } from "./node.test-support.ts";
 import { openWith } from "./node.ts";
-import { root } from "./Pack.test-support.ts";
+import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { mailOf, setup } from "./RoomFlow.test-support.ts";
 import {
   message,
@@ -22,6 +25,7 @@ import {
   stream,
 } from "./ScriptOrder.test-support.ts";
 import { read } from "./Send.test-support.ts";
+import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 it.effect.prop(
@@ -278,6 +282,155 @@ it.effect.prop(
           yield* received(count + 1);
           expect(ordinary).toEqual(Array(count + 1).fill(value));
         }).pipe(Effect.provideService(Tree, tree), Effect.provideService(SendDoor, sendDoor)),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// Ticket 3831. A stand-in ledger cannot show that the row survives a real file.
+it.effect.prop(
+  "D4 installed fabsh gives a job the default it saved, though the project accepts another one while the host is closed, on SQLite",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw);
+      const config = Program.make("config", {
+        ...blank,
+        provides: [
+          {
+            operation: "maxAge",
+            version: "1",
+            input: Schema.Struct({}),
+            answer: Schema.Duration,
+            events: {},
+          },
+        ],
+      });
+      const step = Program.make("build", {
+        ...blank,
+        args: { age: Schema.Duration },
+        inputs: { go: Schema.Struct({ n: Schema.Int }).annotate({ actions: [] }) },
+      });
+      const of = version(2);
+      const pack = yield* build([
+        native(
+          "config",
+          {
+            declaration: config,
+            implementation: Program.implement(config, { inputs: {} }),
+          },
+          of,
+        ),
+        native("build", {
+          declaration: step,
+          implementation: Program.implement(step, { inputs: { go: () => Effect.void } }),
+        }),
+        script(
+          "land",
+          "use @config\nfrom . use build\ninputs go b.go\nargs --age = @config.maxAge\nbuild --age $age as b",
+        ),
+        script("catalog", "from . use land, config"),
+      ]);
+      for (const change of pack.changes) yield* f.change(change);
+      const { tree, sendDoor } = yield* f.bind(f.chain);
+      const registration = root + "/config";
+      const actor = { declaration: config, registration, version: of, room: "public" };
+      const plan = yield* Script.prepare(pack, root, "catalog", new Map([["config", actor]])).pipe(
+        Effect.provideService(Tree, tree),
+      );
+      const file = yield* fileOf;
+      let ledger: Ledger["Service"];
+      const host = openWith(
+        { ...f.installed, file, programs: plan.programs, versions: plan.versions },
+        (active) => {
+          ledger = active.ledger;
+          return Effect.context<Tree>();
+        },
+      ).pipe(Effect.provideService(Tree, tree));
+      const session = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+        Effect.scoped(work).pipe(
+          Effect.provideService(Tree, tree),
+          Effect.provideService(SendDoor, sendDoor),
+        );
+      yield* session(host);
+      yield* seed(file, f.ledger);
+      /** Accept these answers on the file itself, while no host has it open. */
+      const accept = (request: string, seconds: number) =>
+        Effect.gen(function* () {
+          const startup = yield* openStartup.pipe(
+            Effect.provideService(StartupHost, {
+              computer: { _tag: "project", project: f.project, place: f.computer },
+              root: f.root,
+              ledger: yield* disk(file),
+              installation: yield* prepareStartup({
+                packs: [],
+                changes: [],
+                direct: [],
+                restart: ProcessLedger.restartAfter([]),
+              }),
+              registry: () => Effect.succeed({} as never),
+              contracts: new Map(),
+              available: () => true,
+              authorize: () => true,
+              grants: () => true,
+              supply: () => undefined,
+            }),
+          );
+          yield* startup.deploy({
+            request: EntryId.make(request),
+            deploy: request,
+            source: "",
+            answers: [
+              {
+                program: registration,
+                operation: "maxAge",
+                version: of,
+                answer: wire(seconds),
+                source: "project file",
+              },
+            ],
+          });
+        }).pipe(Effect.scoped);
+      const [first, later] = [1 + draw.id, 2 + draw.id + draw.word];
+      yield* accept("one", first);
+      const saved = Effect.suspend(() => read(ledger!, "os/defaults"));
+      const job = yield* session(
+        Effect.gen(function* () {
+          const p = yield* host;
+          const prompt = yield* p
+            .fabsh({
+              packs: new Map([["sample", pack]]),
+              script: ({ name }) =>
+                Effect.succeed(plan.imports.get(root + "/" + name)!.declaration),
+            })
+            .prompt(f.path);
+          status(yield* prompt.line("from /packs/sample use land, config"), "local");
+          status(yield* prompt.line("config as config", delivery("config")), "accepted");
+          const steps = Effect.suspend(() => read(ledger!, "os/steps"));
+          yield* observeOn(ledger!)("os/steps", steps, (rows) => rows.length > 0);
+          status(yield* prompt.line("land with { config: @config } as job", f.key), "accepted");
+          yield* observeOn(ledger!)("os/defaults", saved, (rows) => rows.length > 0);
+          const [row] = yield* saved;
+          return (row!.body as { request: { from: { id: string } } }).request.from.id;
+        }),
+      );
+      yield* accept("two", later);
+      yield* session(
+        Effect.gen(function* () {
+          yield* host;
+          const stream = ProcessLedger.streamOf(
+            Script.childName(job as Parameters<typeof Script.childName>[0], 0),
+          );
+          const rows = yield* observeOn(ledger!)(stream, read(ledger!, stream), (all) =>
+            all.some(({ type }) => type === "started"),
+          );
+          expect(
+            rows.filter(({ type }) => type === "starting").map(({ body }) => body),
+          ).toMatchObject([{ args: { age: wire(first) } }]);
+          expect((yield* saved).map(({ body }) => body)).toMatchObject([
+            { answer: wire(first), activation: "one" },
+          ]);
+        }),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
