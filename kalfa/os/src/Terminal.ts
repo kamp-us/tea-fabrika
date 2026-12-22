@@ -3,14 +3,15 @@ import { run, type Row } from "@kalfa/fabsh/terminal";
 import { Sender } from "@kalfa/identity";
 import type { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Schema, Effect, Equal, Queue, Stream, Terminal } from "effect";
+import { Clock, Schema, Effect, Equal, Queue, type Scope, Stream, Terminal } from "effect";
 
 import { Reader, readersOf } from "./Access.ts";
 import type { fabsh } from "./Fabsh.ts";
 import { mentionRows } from "./MentionRows.ts";
 import type { Read } from "./Read.ts";
 import { PostRow } from "./RoutingLedger.ts";
-import { keyOf } from "./Send.ts";
+import { keyOf, type SendFailed } from "./Send.ts";
+import type { SendDoor } from "./Tree.ts";
 
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
@@ -23,7 +24,22 @@ type Description = Pick<Step, "senders" | "at" | "text"> &
     | { readonly kind?: "notice"; readonly result?: never }
     | { readonly kind?: "step"; readonly result: Step["result"] }
   );
-type Shell = Pick<ReturnType<typeof fabsh>, "prompt">;
+type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
+type Display = Effect.Success<Prompt["display"]>;
+// A shell can supply the original post display without the two control reads.
+type View = Pick<Display, "pin" | "read" | "issuer" | "answered"> &
+  Partial<Pick<Display, "notices" | "questions">>;
+type Shell = {
+  readonly prompt: (
+    path: string,
+  ) => Effect.Effect<
+    Pick<Prompt, "line" | "submit" | "postId"> & {
+      readonly display: Effect.Effect<View, SendFailed>;
+    },
+    never,
+    Scope.Scope | SendDoor
+  >;
+};
 
 /** The authorized observer supplies attribution and meaning for each occurrence it can show. */
 export type Update = void | {
@@ -95,7 +111,14 @@ export const inTerminal = Effect.fnUntraced(function* (
   updates: Stream.Stream<Update>,
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, notices, questions, answered, issuer } = yield* prompt.display;
+  const {
+    pin,
+    read,
+    notices = Effect.succeed([]),
+    questions = Effect.succeed([]),
+    answered,
+    issuer,
+  } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
   // A contributor can see a later refusal without seeing a waiting row.
   // Keep checking the authorized view even if the last read failed.
@@ -158,7 +181,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       recovered: questions,
       refresh: (source, id) => prompt.line(source, id),
       submit: (source, id, question) =>
-        prompt.submit({ source, ...(question ? { question } : {}) }, id).pipe(
+        (question ? prompt.submit({ source, question }, id) : prompt.line(source, id)).pipe(
           Effect.map((reply) => {
             const local = prompt.postId(id);
             return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
