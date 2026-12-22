@@ -51,8 +51,11 @@ const prepared = Effect.fnUntraced(function* (
   const prepare = (name: string, by: typeof actors) =>
     Script.prepare(pack, root, name, by).pipe(Effect.provideService(Tree, tree));
   if (given === undefined) return yield* prepare("job", actors);
-  const plan = yield* prepare(given, new Map());
-  return yield* prepare("job", new Map(actors).set("a", { ...plan, room }));
+  const { declaration, paths, uses, registration, version } = yield* prepare(given, new Map());
+  return yield* prepare(
+    "job",
+    new Map(actors).set("a", { declaration, paths, uses, registration, version, room }),
+  );
 });
 const code = (result: Result.Result<unknown, unknown>) =>
   Result.isFailure(result) ? (result.failure as { readonly code: string }).code : "opens";
