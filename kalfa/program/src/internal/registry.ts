@@ -56,7 +56,7 @@ import {
   type StartAnswer,
   type Where,
 } from "./schemas.ts";
-import { type Hooks, Recipient, RecipientName, Writer } from "./self.ts";
+import { type Hooks, Recipient, Writer } from "./self.ts";
 import { type Arrival, land, traps } from "./signal.ts";
 import { withoutStep } from "./step.ts";
 import { runSupervised, waitsOf } from "./supervise.ts";
@@ -971,7 +971,6 @@ export const makeRegistry = (
         const begin = saved === undefined ? Effect.void : Deferred.await(saved.gate);
         entry.fiber = yield* Effect.andThen(begin, Stream.runDrain(run)).pipe(
           Effect.provideService(Recipient, id),
-          Effect.provideService(RecipientName, child.name),
           Effect.provideService(
             Guard,
             guardFor?.(

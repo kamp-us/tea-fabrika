@@ -197,7 +197,7 @@ it.effect.prop(
   depth,
 );
 
-// O3. Plants: in `capabilities`, pick the first use with the service key in the launch, ignoring the slot, and the first half is red;
+// O3. Plants: in the fixture's `capabilities`, pick the first use with the service key in the launch, ignoring the slot, and the first half is red;
 // skip `host.verify`, and the second half is red.
 it.effect.prop(
   "O3 property: two sibling leaves with different bindings reach different providers, and a caller whose read permission is revoked gets no call",
@@ -461,53 +461,6 @@ it.effect.prop(
         configured(minutes === 0 ? "" : `[scripts]\nbinding-wait = "${minutes} minutes"\n`),
       ),
     ),
-  depth,
-);
-
-// O9. Plant: fail or die in the call while there is no provider, instead of waiting there, and the leaf sees it.
-it.effect.prop(
-  "O9 property: a leaf whose provider left after its runner checked waits inside its call and sees no failure, makes no call while only a non-serving process holds the name, and reaches the serving replacement once",
-  { ...draws, idle: pick(2) },
-  ({ idle, ...draw }) =>
-    Effect.gen(function* () {
-      let cut: (name: string) => Effect.Effect<void> = () => Effect.void;
-      const f = yield* world(draw, { beforeDispatch: (name) => cut(name) });
-      const svc = yield* f.start("svc");
-      const job = yield* f.launch([{ _tag: "process", role: "changes", to: svc }]);
-      const leaf = draw.order ? ("i1" as const) : ("i2" as const);
-      const runners = yield* settled(f, job);
-      const target = Script.childName(runners[leaf === "i1" ? 0 : 1]!.id, 0);
-      // Every check passes; the provider leaves just before the nested runner sends the leaf its input.
-      cut = (name) => {
-        if (name !== target) return Effect.void;
-        cut = () => Effect.void;
-        return Effect.orDie(f.stop(svc.name));
-      };
-      yield* job.submit({ _tag: inputs[leaf], data: { n: 1 } });
-      /** Move the clock until `until` answers, or the leaf's call ends without one. */
-      const tick = <A, E, R>(until: Effect.Effect<A, E, R>) =>
-        Effect.raceFirst(
-          Effect.raceFirst(until, f.failure),
-          Effect.forever(Effect.andThen(TestClock.adjust("5 seconds"), Effect.yieldNow)),
-        );
-      const looked = (more: number) =>
-        Effect.suspend(() => {
-          const past = f.looks() + more;
-          return Effect.as(
-            Effect.repeat(Effect.yieldNow, { until: () => f.looks() >= past }),
-            "waits",
-          );
-        });
-      expect(yield* tick(looked(2))).toBe("waits");
-      for (let i = 0; i < idle; i++) {
-        const other = yield* f.start("svc", false);
-        expect(yield* tick(looked(2))).toBe("waits");
-        yield* f.stop(other.name);
-      }
-      expect(f.calls).toEqual([]);
-      const serving = yield* f.start("svc");
-      expect(yield* tick(f.called(1))).toEqual([{ to: "svc", id: serving.id, n: 1 }]);
-    }).pipe(Effect.scoped),
   depth,
 );
 

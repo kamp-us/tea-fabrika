@@ -2,7 +2,7 @@ import type { ScriptFile } from "@kalfa/fabsh";
 import type { PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
 import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
-import { Process, Program, Tool } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
   Cause,
@@ -23,10 +23,10 @@ import {
   BindingRecheck,
   BindingWait,
   type Borrowed,
-  capabilities,
   KnownPrograms,
   type Shape,
 } from "./Bindings.ts";
+import { capabilities } from "./Capabilities.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
 import { guardFor } from "./Execution.ts";
@@ -93,8 +93,6 @@ interface Options {
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name. */
   readonly beforeDispatch?: (name: string) => Effect.Effect<void>;
-  /** How a leaf reaches its provider: with a plain call, the default, or from a deferred tool. */
-  readonly leaf?: "call" | "deferred";
   /**
    * Scripts to install in place of `outer` and `inner`, and the one to launch. `actors` names the program behind each role a
    * script uses itself: the pack's own listener, the project's, an older version of it, or one of the extra programs by its place.
@@ -159,13 +157,9 @@ export const world = Effect.fnUntraced(function* (
         Queue.offer(failures, String((Cause.squash(cause) as { _tag?: unknown })._tag)),
       ),
     );
-  const later = Tool.deferred("later", {
-    parameters: Schema.Int,
-    execute: (n) => Effect.asVoid(ask(n)),
-  });
   const push = Program.make("push", {
     ...blank,
-    inputs: { ...go, done: later.answer.annotate({ actions: [] }) },
+    inputs: go,
     needs: [{ service: Watch, contract: watch }] as const,
   });
   const {
@@ -186,8 +180,7 @@ export const world = Effect.fnUntraced(function* (
       declaration: push,
       implementation: Program.implement(push, {
         inputs: {
-          go: ({ n }) => (options.leaf === "deferred" ? later(n) : Effect.asVoid(ask(n))),
-          done: () => Effect.void,
+          go: ({ n }) => Effect.asVoid(ask(n)),
         },
       }),
     }),
@@ -268,17 +261,9 @@ export const world = Effect.fnUntraced(function* (
     unknown.has(at)
       ? undefined
       : known.find(([name, , version]) => name === program && version === at)?.[1];
-  /** How many times a leaf's call looked for its provider. */
-  let looks = 0;
   const services = capabilities(
     {
-      ledger: {
-        transaction: (body) =>
-          Effect.suspend(() => {
-            looks++;
-            return ledger.transaction(body);
-          }),
-      },
+      ledger,
       // A call that names no sender is refused, as a real host's check refuses it.
       verify: (metadata) => {
         const good = access.allowed && Object.keys(metadata).length > 0;
@@ -550,7 +535,6 @@ export const world = Effect.fnUntraced(function* (
     unknown,
     calls,
     called,
-    looks: () => looks,
     access,
     /** Takes how one failed provider call ended for its leaf. */
     failure: Queue.take(failures),

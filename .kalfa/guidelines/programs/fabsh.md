@@ -294,12 +294,12 @@ watch_request --request 42 as normal
   the role, or the checker refuses at `@x` and names the step that needs the operation, the operation and the first
   aspect that does not fit. If the script has no step `x` and no `use @x`, the refusal says to add that line. A role the script uses keeps the uses
   outstanding under its own name.
+  Any other name, a later step, the call's own name or a role the call leaves no use of refuses at that binding. A use
+  a nested script already chose keeps its choice.
 - A `use @changes` that the project names no program for stays open: a caller's `with`, or one further out, supplies it. It
   refuses only when nobody does. A start file's `with` follows the same rule: it chooses the program, and the
   operations the script needs are checked. A start line with no `with` takes the project's `@changes`, exactly the
   program and version the script was checked with.
-  Any other name, a later step, the call's own name or a role the call leaves no use of refuses at that binding. A use
-  a nested script already chose keeps its choice.
 - This caller inherits the need. It can name a local step `changes` without redirecting either call.
   The checker refuses `use @changes` and `as changes` in the same scope because both claim the name directly.
 - With no enclosing binding, `normal` needs `@changes` in the project's
