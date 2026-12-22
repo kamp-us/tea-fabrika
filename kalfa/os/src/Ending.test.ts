@@ -1,16 +1,19 @@
 import { expect, it } from "@effect/vitest";
+import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Option, Queue, Schema } from "effect";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Context, Layer, Deferred, Effect, Option, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { actions, job, line, released } from "./Confirmation.test-support.ts";
 import { signals } from "./Control.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
 import { reader } from "./Read.ts";
 import { facts } from "./RoomFlow.test-support.ts";
+import { roomHost } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -205,10 +208,12 @@ it.effect.prop(
         { text: "Your input same was interrupted. Its result is unknown." },
         { actor: f.guest.actsFor, text: "Ended @test. The name is free." },
       ]);
-      const wrong = peer.result({ issuer, local }).pipe(
-        Effect.provideService(ProcessLedger.Recipient, f.root),
-        Effect.provideService(SendDoor, theirs),
-      );
+      const wrong = peer
+        .result({ issuer, local })
+        .pipe(
+          Effect.provideService(ProcessLedger.Recipient, f.root),
+          Effect.provideService(SendDoor, theirs),
+        );
       expect((yield* Effect.flip(wrong)).reason).toBe("denied");
       expect(yield* read(f.ledger)).toHaveLength(3);
     }).pipe(Effect.scoped),
@@ -241,9 +246,74 @@ it.effect.prop(
       const kill = job(idle, "kill", id());
       expect((yield* f.submit(line(kill), "prompt", kill))._tag).toBe("ending");
       yield* TestClock.adjust("1 second");
-      expect((yield* read(f.ledger, "processes/idle")).at(-1)?.type).toBe("released");
+      const end = yield* Effect.repeat(
+        Effect.andThen(Effect.yieldNow, read(f.ledger, "processes/idle")),
+        { until: (rows) => rows.at(-1)?.type === "released", times: 500 },
+      );
+      expect(end.at(-1)?.type).toBe("released");
       expect((yield* read(f.ledger, "processes/slow")).at(-1)?.type).not.toBe("released");
       yield* TestClock.adjust("20 seconds");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F20 an installed owner releases its missing child before itself",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const ready = yield* Deferred.make<void>();
+      const child = Program.make("child").pipe(Program.inputs(Process.Exit, () => Effect.void));
+      const owner = Program.make("owner").pipe(
+        Program.inputs(Schema.String, function* () {
+          started(
+            yield* Process.startChild({
+              name: nameOf("c"),
+              program: child,
+              room,
+              version: version(1),
+            }),
+          );
+          yield* Deferred.succeed(ready, undefined);
+        }),
+      );
+      const f = yield* lab(draw, [owner, child]);
+      const home = { project: f.project, place: f.computer };
+      const raw = Context.make(Ledger, f.ledger);
+      const open = (programs: Program.Any[]) => {
+        const rooms = roomHost(
+          { computer: home, programs, versions: new Map([[child, version(1)]]) },
+          f.runner,
+          f.root,
+          raw,
+        );
+        const p = commands(f.runner, home, [f.guest], rooms.programs, f.root, raw, rooms);
+        return rooms
+          .recover(p.sendFrom, p.scripts)
+          .pipe(
+            Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+            Effect.provideService(RemoteLedger, f.runner),
+          );
+      };
+      const to = yield* Effect.gen(function* () {
+        const r = yield* open([owner, child]);
+        const to = yield* f.start(r, nameOf("first"), owner);
+        yield* f.send(to, "abc", "spawn");
+        yield* Deferred.await(ready);
+        return to;
+      }).pipe(Effect.scoped);
+      const resumed = yield* open([owner]);
+      expect(Option.isSome(yield* resumed.whereis(to.name))).toBe(true);
+      expect(Option.isNone(yield* resumed.whereis(nameOf("c")))).toBe(true);
+      const ask = job(to, draw.order ? "stop" : "kill", id());
+      expect((yield* f.submit(line(ask), "prompt", ask))._tag).toBe("ending");
+      yield* TestClock.adjust("15 seconds");
+      yield* Effect.repeat(Effect.andThen(Effect.yieldNow, read(f.ledger, "processes/first")), {
+        until: (rows) => rows.at(-1)?.type === "released",
+        times: 500,
+      });
+      const releases = (yield* facts(f.ledger)).filter((row) => row.type === "released");
+      expect(releases.map((row) => row.stream)).toEqual(["processes/c", "processes/first"]);
     }).pipe(Effect.scoped),
   depth,
 );
