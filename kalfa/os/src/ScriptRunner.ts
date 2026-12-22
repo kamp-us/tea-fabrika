@@ -92,6 +92,8 @@ const Waiting = Schema.Struct({
   waiting: Schema.Boolean,
   /** The job's one deadline, written once and never moved, and this runner's timer for it. */
   deadline: Schema.Int,
+  /** The provider never left: this host has not opened it again yet. The deadline is this wait's own then, not the job's. */
+  opening: Schema.optionalKey(Schema.Literal(true)),
   ends: Process.Ref,
   /** The timer of the next recheck. A waiting runner always has one set. */
   recheck: Process.Ref,
@@ -197,7 +199,9 @@ const committed = Effect.gen(function* () {
 });
 
 type Verdict =
-  | { readonly _tag: "ready" | "waiting" }
+  | { readonly _tag: "ready" }
+  /** `opening`: every provider that is not there is saved as living, and this host has not opened it yet. */
+  | { readonly _tag: "waiting"; readonly opening: boolean }
   | {
       readonly _tag: "refused";
       readonly role: string;
@@ -226,19 +230,23 @@ const check = Effect.fnUntraced(function* (
     }),
   );
   let ready = true;
+  let opening = true;
   for (const answer of resolved) {
     if (answer._tag === "refused") return answer satisfies Verdict;
     if (answer._tag === "waiting") {
       ready = false;
+      opening = false;
       continue;
     }
     if (!(yield* host.verify(metadata, answer.to.room)))
       return { _tag: "refused", role: answer.role, cause: "access" } satisfies Verdict;
     const current = yield* service.whereis(answer.to.name);
-    if (!Option.exists(current, (r) => r.id === answer.to.id && r.place === answer.to.computer))
-      ready = false;
+    if (Option.exists(current, (r) => r.id === answer.to.id && r.place === answer.to.computer))
+      continue;
+    ready = false;
+    if (Option.isSome(current)) opening = false;
   }
-  return { _tag: ready ? "ready" : "waiting" } satisfies Verdict;
+  return (ready ? { _tag: "ready" } : { _tag: "waiting", opening }) satisfies Verdict;
 });
 
 const activate = Effect.fnUntraced(function* (
@@ -508,22 +516,26 @@ export function runner(
             return yield* ProcessLedger.propagate(BindingRefused);
           }
           if (verdict._tag === "waiting") {
-            if (paused) return yield* stay(paused);
+            const { opening } = verdict;
+            // A provider that was opening left after all: from this recheck on, the wait is the job's.
+            const left = paused?.opening && !opening && message.ref === paused.recheck;
+            if (paused && !left) return yield* stay(paused);
             const now = yield* clock({});
+            const proposed = now + Duration.toMillis(yield* BindingWait);
             // The first block anywhere in the job saves its one deadline. Every later block reads it.
-            const deadline =
-              blocked?.deadline ??
-              (yield* jobDeadline(
-                host.ledger,
-                holder.root?.id ?? id,
-                now + Duration.toMillis(yield* BindingWait),
-              ));
+            const deadline = opening
+              ? proposed
+              : blocked && !blocked.opening
+                ? blocked.deadline
+                : yield* jobDeadline(host.ledger, holder.root?.id ?? id, proposed);
             if (now >= deadline) return yield* ProcessLedger.propagate(BindingExpired);
             // The last turn's actions are sent. Kept here, each step of the wait would send them again, for a sender who may have lost access.
             if (prior) yield* Current.set(continuing(prior));
+            if (paused) yield* Process.cancelTimer(paused.ends);
             return yield* Wait.set({
               waiting: true,
               deadline,
+              ...(opening ? { opening } : {}),
               // A timer keeps the authority of the step that set it, so each wait's sender gets its own.
               ends: yield* Process.startTimer(DateTime.makeUnsafe(deadline)),
               recheck: yield* Process.startTimer(yield* BindingRecheck),
