@@ -4,7 +4,18 @@ import { Sender } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Clock, Deferred, Effect, Equal, Queue, Schema, Semaphore, Stream, Terminal } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Equal,
+  Queue,
+  Schema,
+  type Scope,
+  Semaphore,
+  Stream,
+  Terminal,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
@@ -26,7 +37,14 @@ type Description = Pick<Step, "senders" | "at" | "text"> &
     | { readonly kind?: "notice"; readonly result?: never }
     | { readonly kind?: "step"; readonly result: Step["result"] }
   );
-type Shell = Pick<ReturnType<typeof fabsh>, "prompt">;
+type Prompt = Effect.Success<ReturnType<ReturnType<typeof fabsh>["prompt"]>>;
+type Display = Omit<Effect.Success<Prompt["display"]>, "resolve">;
+type Bound = Pick<Prompt, "line" | "postId"> & {
+  readonly display: Effect.Effect<Display, SendFailed>;
+};
+interface Shell {
+  readonly prompt: (path: string) => Effect.Effect<Bound, never, Scope.Scope | SendDoor>;
+}
 
 /** The authorized observer supplies attribution and meaning for each occurrence it can show. */
 export type Update = void | {
@@ -119,16 +137,66 @@ export const inTerminal = Effect.fnUntraced(function* (
   updates: Stream.Stream<Update>,
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, membership, change, page, answered, issuer } = yield* prompt.display;
-  const opened = yield* membership(pin);
+  const { pin, membership, change, page, read, answered, issuer } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
+  const retry = Stream.tick(recheck).pipe(Stream.drop(1));
+  const wakes = Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry));
+  const senders = pin.readers.map((actor) =>
+    Reader.match(actor, {
+      human: ({ id }) => human(id),
+      agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
+    }),
+  );
+  const options = {
+    project: pin.project,
+    room: pin.room,
+    label: path.split("/").at(-1) || "/",
+    reader: identity(pin),
+    destination: pin.room,
+    senders: [senders[0]!, ...senders.slice(1)],
+    submit: (source, id) =>
+      prompt.line(source, id).pipe(
+        Effect.map((reply) => {
+          const local = prompt.postId(id);
+          return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
+        }),
+        Effect.tap(() => Queue.offer(refresh, undefined)),
+      ),
+  } satisfies Parameters<typeof run>[0];
+  if (!membership || !change || !page) {
+    // A snapshot grants history once, never a subscription. Recheck access for
+    // removals, private outcomes and this reader's process updates.
+    const project = (row: PostRow) => posts(pin, row, answered(row.send.issuer, row.send.local));
+    const initial = (yield* read).flatMap(project);
+    const delayed: Update[] = [];
+    const refreshRows = Effect.fnUntraced(function* (update: Update) {
+      if (update && Equal.equals(update.read, pin)) delayed.push(update);
+      const visible = (yield* read).flatMap((row) => {
+        const rows = project(row);
+        if (Equal.equals(pin.readers[0], readersOf([row.author])[0])) return rows;
+        return rows.filter((item) => item._tag === "removed" || item._tag === "mention");
+      });
+      return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
+    });
+    const personal = wakes.pipe(
+      Stream.mapEffect((update) =>
+        refreshRows(update).pipe(
+          Effect.catchTag("SendFailed", (cause) =>
+            temporary(cause) ? Effect.succeed([]) : Effect.fail(cause),
+          ),
+        ),
+      ),
+      Stream.flattenIterable,
+    );
+    return yield* run(
+      { ...options, finalRead: refreshRows(undefined) },
+      Stream.concat(Stream.fromIterable(initial), personal),
+    );
+  }
+  const opened = yield* membership(pin);
   type Frame = RoomFrame<SendFailed, SendDoor>;
   const frames = yield* Queue.unbounded<Frame>();
   const serial = (yield* Semaphore.make(1)).withPermits(1);
-  const retry = Stream.tick(recheck).pipe(Stream.drop(1));
-  const wakes = Stream.succeed<Update>(undefined).pipe(
-    Stream.concat(Stream.merge(updates, Stream.merge(Stream.fromQueue(refresh), retry))),
-  );
   const changes: Parameters<typeof change>[0][] = [];
   const delayed: Update[] = [];
   let covered = zero;
@@ -257,7 +325,7 @@ export const inTerminal = Effect.fnUntraced(function* (
       }
     }
   });
-  const producer = wakes.pipe(
+  const producer = Stream.concat(Stream.succeed<Update>(undefined), wakes).pipe(
     Stream.mapEffect((update) =>
       refreshRows(update, false).pipe(
         Effect.catchTag("SendFailed", (cause) =>
@@ -267,20 +335,10 @@ export const inTerminal = Effect.fnUntraced(function* (
     ),
     Stream.drain,
   );
-  const rows = Stream.merge(Stream.fromQueue(frames), producer);
-  const senders = pin.readers.map((actor) =>
-    Reader.match(actor, {
-      human: ({ id }) => human(id),
-      agent: ({ id, owner }) => ({ id, name: id, starter: owner }),
-    }),
-  );
   yield* run(
     {
-      project: pin.project,
-      room: pin.room,
-      label: path.split("/").at(-1) || "/",
-      reader: identity(pin),
-      destination: pin.room,
+      ...options,
+      frames: Stream.fromQueue(frames),
       membership: status(opened.state),
       roomAction: Effect.fnUntraced(function* (action, revision) {
         if (action === "history") requested = true;
@@ -303,17 +361,8 @@ export const inTerminal = Effect.fnUntraced(function* (
             : refreshRows(undefined, true, true).pipe(Effect.map((rows) => rows ?? [])),
         ),
       ),
-      senders: [senders[0]!, ...senders.slice(1)],
-      submit: (source, id) =>
-        prompt.line(source, id).pipe(
-          Effect.map((reply) => {
-            const local = prompt.postId(id);
-            return local ? { ...reply, occurrence: occurrence({ issuer, local }) } : reply;
-          }),
-          Effect.tap(() => Queue.offer(refresh, undefined)),
-        ),
     },
-    rows,
+    producer,
   );
 }, Effect.scoped);
 

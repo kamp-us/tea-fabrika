@@ -715,10 +715,10 @@ it.effect.prop(
 );
 
 it("R1 type: a generic writer can forward its row stream unchanged", () => {
-  function adapt<E, R>(...args: Parameters<typeof run<E, R>>) {
+  const adapt: typeof run = <E, R>(...args: Parameters<typeof run<E, R>>) => {
     const rows: Stream.Stream<Row, E, R> = args[1];
     return run(args[0], rows);
-  }
+  };
   expectTypeOf(adapt).toEqualTypeOf(run);
 });
 

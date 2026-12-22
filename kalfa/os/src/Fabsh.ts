@@ -26,10 +26,12 @@ type Contract = { readonly version: string; readonly declaration: Program.Declar
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
+type Paging = "membership" | "change" | "page" | "pages";
+
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
   readonly remote?: {
-    readonly posts: PostClient<never>;
+    readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     prepare: (
       prompt: typeof Process.Id.Type,
       path: string,
@@ -191,17 +193,23 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       const pin = pinned.success;
       const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
         admission.open.pipe(Effect.andThen(action));
+      const { membership, change, page } = posts;
       return {
         pin,
+        read: check(posts.read(pin.room)),
         resolve: (target: string) =>
           target === "."
             ? Effect.succeed(pin)
             : target.startsWith("/")
               ? check(posts.open(target))
               : Effect.fail(new SendFailed({ reason: "invalid" })),
-        membership: (read: Read) => check(posts.membership(read)),
-        change: (input: Parameters<typeof posts.change>[0]) => check(posts.change(input)),
-        page: (input: Parameters<typeof posts.page>[0]) => check(posts.page(input)),
+        ...(membership && change && page
+          ? {
+              membership: (read: Read) => check(membership(read)),
+              change: (input: Parameters<typeof change>[0]) => check(change(input)),
+              page: (input: Parameters<typeof page>[0]) => check(page(input)),
+            }
+          : {}),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),

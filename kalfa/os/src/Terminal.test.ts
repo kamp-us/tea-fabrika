@@ -794,6 +794,8 @@ it.effect.prop(
       yield* tab.see("#   " + draw.id + "jl");
       const prompt = yield* f.run(shell.prompt("/public"));
       const view = yield* f.run(prompt.display);
+      if (!view.membership || !view.change || !view.page)
+        return yield* Effect.die("missing room controls");
       const state = (yield* f.run(view.membership(view.pin))).state;
       expect(yield* f.run(view.resolve("."))).toEqual(view.pin);
       const elsewhere = yield* f.run(view.resolve("/private"));
@@ -860,7 +862,10 @@ const readers = Effect.fnUntraced(function* (draw: Parameters<typeof lab>[0], sh
     : f;
   const shell = reader.p.fabsh({});
   const prompt = yield* reader.run(shell.prompt("/public"));
-  const view = yield* reader.run(prompt.display);
+  const display = yield* reader.run(prompt.display);
+  const { membership, change, page } = display;
+  if (!membership || !change || !page) return yield* Effect.die("missing room controls");
+  const view = { ...display, membership, change, page };
   const leave = reader.run(
     Effect.gen(function* () {
       const { state } = yield* view.membership(view.pin);

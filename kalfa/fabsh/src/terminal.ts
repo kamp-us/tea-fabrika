@@ -26,6 +26,7 @@ export interface RoomFrame<E, R> {
 interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
   readonly destination?: string;
+  readonly frames?: Stream.Stream<RoomFrame<E, R>, E, R>;
   readonly membership?: Membership;
   readonly roomAction?: (
     action: "join" | "leave" | "history" | "resume",
@@ -40,7 +41,7 @@ type Entry = typeof Action.cases.entered.Type & { revision: number; at: number }
 
 export const run = Effect.fnUntraced(function* <E, R>(
   options: Options<E, R>,
-  rows: Stream.Stream<Row | RoomFrame<E, R>, E, R>,
+  rows: Stream.Stream<Row, E, R>,
 ) {
   const terminal = yield* Terminal.Terminal;
   const { canPrompt, canColor } = yield* TerminalCapabilities.TerminalCapabilities;
@@ -72,9 +73,12 @@ export const run = Effect.fnUntraced(function* <E, R>(
       Stream.map(({ columns, rows }): Change => ({ _tag: "resize", columns, rows })),
     ),
   );
+  const arrivals = rows.pipe(Stream.map((row) => ({ row })));
   const events = Stream.merge(
     Stream.merge(changes, replies),
-    rows.pipe(Stream.map((row) => ({ row }))),
+    options.frames
+      ? Stream.merge(arrivals, options.frames.pipe(Stream.map((frame) => ({ frame }))))
+      : arrivals,
   );
   const seen = new Set<string>();
   const mentions = new Map<string, string>();
@@ -121,36 +125,31 @@ export const run = Effect.fnUntraced(function* <E, R>(
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
-        if ("row" in event) {
-          if ("membership" in event.row) {
-            const frame = event.row;
-            const changed = membership?.revision !== frame.membership.revision;
-            membership = frame.membership;
-            let held = false;
-            for (const row of frame.rows) {
-              if (frame.peers.has(row.id)) {
-                // Leave in a different tab can overtake any prior display.
-                // Keep peer words out of the log until we can print them.
-                if (
-                  ended ||
-                  "offset" in edit.focus ||
-                  (canPrompt && (!edit.columns || !edit.rows))
-                ) {
-                  held = true;
-                  deferred = true;
-                  continue;
-                }
-                if (!(yield* frame.current)) {
-                  yield* frame.applied("stale");
-                  return true;
-                }
+        if ("frame" in event) {
+          const frame = event.frame;
+          const changed = membership?.revision !== frame.membership.revision;
+          membership = frame.membership;
+          let held = false;
+          for (const row of frame.rows) {
+            if (frame.peers.has(row.id)) {
+              // Leave in a different tab can overtake any prior display.
+              // Keep peer words out of the log until we can print them.
+              if (ended || "offset" in edit.focus || (canPrompt && (!edit.columns || !edit.rows))) {
+                held = true;
+                deferred = true;
+                continue;
               }
-              if (show(row) && !ended) yield* paint(false);
+              if (!(yield* frame.current)) {
+                yield* frame.applied("stale");
+                return true;
+              }
             }
-            if (changed && !ended && "offset" in edit.focus) yield* paint(false);
-            yield* frame.applied(held ? "held" : "covered");
-            return true;
+            if (show(row) && !ended) yield* paint(false);
           }
+          if (changed && !ended && "offset" in edit.focus) yield* paint(false);
+          yield* frame.applied(held ? "held" : "covered");
+          return true;
+        } else if ("row" in event) {
           if (!show(event.row)) return true;
         } else if ("reply" in event) {
           waiting--;
