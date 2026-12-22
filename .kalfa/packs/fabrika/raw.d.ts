@@ -3,3 +3,13 @@ declare module "*?raw" {
   const text: string;
   export default text;
 }
+
+/** Vite's own glob, for a law over every program file of the pack. */
+interface ImportMeta {
+  glob(patterns: readonly string[]): Record<
+    string,
+    () => Promise<{
+      readonly declaration: import("@kalfa/program").Program.Declaration;
+    }>
+  >;
+}

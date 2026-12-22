@@ -1,0 +1,532 @@
+// W3 to W5: what each program of this pack says in the room. The lines below are written by hand, from the ticket's approved table. They are
+// never worked out by a program's own words, so a changed line fails here first.
+import { expect, it } from "@effect/vitest";
+import { Program } from "@kalfa/program";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Effect, Schema } from "effect";
+
+import * as changerequest from "./changerequest.fab.ts";
+import * as ci from "./ci.fab.ts";
+import * as deliver from "./deliver.fab.ts";
+import * as listener from "./listener.fab.ts";
+import * as assign from "./tickets/assign_ticket.fab.ts";
+import * as drop from "./tickets/drop_criterion.fab.ts";
+import * as file from "./tickets/file_ticket.fab.ts";
+import * as read from "./tickets/read_ticket.fab.ts";
+import * as evidence from "./tickets/record_evidence.fab.ts";
+import * as reopen from "./tickets/reopen_criterion.fab.ts";
+import * as unassign from "./tickets/unassign_ticket.fab.ts";
+import * as plan from "./work/check_plan.fab.ts";
+import * as reserve from "./work/reserve.fab.ts";
+
+const depth = { arbitrary: { runs: runsFor({ fast: 10, full: 100 }) } };
+
+type Said = Program.RoomWords | "quiet";
+type Events<D extends Program.Declaration> = {
+  readonly [K in keyof D["events"]]: (data: D["events"][K]["Type"]) => Said;
+};
+/** What a law reads of one program. `never` is what every line's data fits, once the program is no longer known. */
+interface Table {
+  readonly declaration: Program.Declaration;
+  readonly lines: Readonly<Record<string, (data: never) => Said>>;
+}
+const table = <D extends Program.Declaration>(declaration: D, lines: Events<D>): Table => ({
+  declaration,
+  lines,
+});
+
+const notice = (text: string): Said => ({ _tag: "notice", text });
+const step =
+  (result: "passed" | "failed" | "canceled") =>
+  (text: string): Said => ({ _tag: "step", result, text });
+const [passed, failed, canceled] = [step("passed"), step("failed"), step("canceled")];
+const short = (commit: string) => commit.slice(0, 7);
+const hidden = "the reason is not shown here";
+
+/** The words for each reason the app gives. A program knows only the ones it can get. */
+const reasons = {
+  "Request refused": "the request was refused",
+  "Request changed": "the request changed after it was sent",
+  "Ticket or criterion changed": "the ticket or its criterion changed",
+  "Evidence does not fit this criterion": "the evidence does not fit this criterion",
+  "No local ticket": "this project has no such ticket",
+  "Assignment changed": "someone else changed the assignee",
+  "Invalid ticket brief": "the ticket's details do not match its record",
+} as const;
+type Reason = keyof typeof reasons;
+const known = {
+  file_ticket: ["Request changed"],
+  read_ticket: ["No local ticket"],
+  assign_ticket: [
+    "Request refused",
+    "No local ticket",
+    "Assignment changed",
+    "Invalid ticket brief",
+  ],
+  unassign_ticket: ["Request refused", "Request changed", "No local ticket"],
+  record_evidence: [
+    "Request changed",
+    "Ticket or criterion changed",
+    "Evidence does not fit this criterion",
+  ],
+  drop_criterion: ["Request changed", "Ticket or criterion changed"],
+  reopen_criterion: ["Request changed", "Ticket or criterion changed"],
+  reserve: ["Request refused"],
+} satisfies Record<string, readonly Reason[]>;
+const because = (program: keyof typeof known, why: string) => {
+  const reason = known[program].find((each) => each === why);
+  return reason ? reasons[reason] : hidden;
+};
+
+const publish = {
+  mode: "an edit needs an executable file or a symlink",
+  exists: "the change request is already open",
+  none: "there is no change request yet",
+  busy: "another publish is still running",
+  stale: "it builds on an older commit of the branch",
+  moved: "the branch was moved, and nobody has answered that yet",
+  empty: "there is nothing to publish",
+  path: "a file path is not allowed",
+  denied: "this program may not write that branch",
+  host: "the code host refused it",
+} as const;
+const sentences = [
+  "There is no recorded plan.",
+  "The plan no longer fits the work.",
+  "The plan check was refused.",
+  "Verify the plan and its inputs before continuing.",
+  "Choose which plan to check.",
+];
+const by = (account: string | null) =>
+  canceled(
+    account === null
+      ? "canceled. The code host does not say who did it."
+      : "canceled by " + account,
+  );
+
+const tables: Readonly<Record<string, Table>> = {
+  ci: table(ci.declaration, {
+    passed: ({ commit }) => passed("passed " + short(commit)),
+    // A `why` drawn as any text has no names. The laws of W5 below draw the ones that have.
+    failed: () => failed("failed required checks"),
+    canceled: ({ account }) => by(account),
+    unchecked: ({ commit }) => notice("no check found for " + short(commit)),
+  }),
+  changerequest: table(changerequest.declaration, {
+    pushed: ({ commit, patchSet, change }) =>
+      notice("pushed " + short(commit) + ", patch set " + patchSet + " of change " + change),
+    refused: ({ why }) => failed("failed to publish: " + publish[why]),
+    moved: ({ found }) =>
+      failed(
+        found === null
+          ? "failed to publish: the branch is gone"
+          : "failed to publish: someone else moved the branch to " + short(found),
+      ),
+  }),
+  deliver: table(deliver.declaration, {
+    landed: ({ commit }) => notice("landed as " + short(commit)),
+    failed: () => failed("failed to deliver"),
+    replaced: ({ commit }) =>
+      notice("another commit took its place in the queue: " + short(commit)),
+    withdrawn: ({ account }) => by(account),
+  }),
+  listener: table(listener.declaration, {
+    answered: () => "quiet",
+    canceled: () => "quiet",
+    refused: ({ reason, most }) =>
+      failed(
+        "failed to watch: " +
+          {
+            interval: "it asks more often than this listener allows",
+            repository: "this listener watches another repository",
+            full: "this listener already has " + most + " watches, the most it keeps",
+          }[reason],
+      ),
+    tooMany: () => failed("failed to watch: the answer is too large to read"),
+  }),
+  "tickets/file_ticket": table(file.declaration, {
+    filed: ({ ticket }) => notice("filed ticket " + ticket),
+    rejected: ({ why }) => failed("failed to file the ticket: " + because("file_ticket", why)),
+  }),
+  "tickets/read_ticket": table(read.declaration, {
+    found: ({ brief }) => notice("found ticket " + brief.ticket),
+    missing: ({ why }) => failed("failed to find the ticket: " + because("read_ticket", why)),
+  }),
+  "tickets/assign_ticket": table(assign.declaration, {
+    assigned: ({ brief }) => notice("assigned ticket " + brief.ticket),
+    kept: ({ brief }) => notice("ticket " + brief.ticket + " keeps its assignee"),
+    failed: ({ why }) => failed("failed to assign the ticket: " + because("assign_ticket", why)),
+  }),
+  "tickets/unassign_ticket": table(unassign.declaration, {
+    unassigned: ({ ticket }) => notice("ticket " + ticket + " has no assignee now"),
+    changed: ({ ticket }) =>
+      failed(
+        "failed to take the assignee off ticket " + ticket + ": someone else changed the assignee",
+      ),
+    rejected: ({ why }) =>
+      failed("failed to take the assignee off the ticket: " + because("unassign_ticket", why)),
+  }),
+  "tickets/record_evidence": table(evidence.declaration, {
+    closed: ({ close }) =>
+      notice("recorded the evidence. Ticket " + close.ticket + " has no open criterion left"),
+    remaining: ({ remaining: { ticket, criteria } }) =>
+      notice(
+        "recorded the evidence. Open criteria left on ticket " + ticket + ": " + criteria.length,
+      ),
+    rejected: ({ why }) =>
+      failed("failed to record the evidence: " + because("record_evidence", why)),
+  }),
+  "tickets/drop_criterion": table(drop.declaration, {
+    closed: ({ close }) =>
+      notice("dropped the criterion. Ticket " + close.ticket + " has no open criterion left"),
+    remaining: ({ remaining: { ticket, criteria } }) =>
+      notice(
+        "dropped the criterion. Open criteria left on ticket " + ticket + ": " + criteria.length,
+      ),
+    rejected: ({ why }) =>
+      failed("failed to drop the criterion: " + because("drop_criterion", why)),
+  }),
+  "tickets/reopen_criterion": table(reopen.declaration, {
+    reopened: ({ ticket }) => notice("reopened a criterion of ticket " + ticket),
+    rejected: ({ why }) =>
+      failed("failed to reopen the criterion: " + because("reopen_criterion", why)),
+  }),
+  "work/reserve": table(reserve.declaration, {
+    held: ({ brief }) => notice("reserved the work on ticket " + brief.ticket),
+    busy: () => failed("failed to reserve the work: another job already has this work"),
+    failed: ({ why }) => failed("failed to reserve the work: " + because("reserve", why)),
+  }),
+  "work/check_plan": table(plan.declaration, {
+    ready: ({ brief }) => notice("the plan for ticket " + brief.ticket + " fits"),
+    blocked: ({ why }) =>
+      failed("failed to check the plan: " + (sentences.includes(why) ? why : hidden)),
+  }),
+};
+const events = Object.entries(tables).flatMap(([path, { declaration, lines }]) =>
+  Object.entries(declaration.events).map(([name, schema]) => ({
+    path,
+    name,
+    schema,
+    declaration,
+    line: lines[name],
+  })),
+);
+const saved = (schema: Schema.Codec<unknown, unknown>, data: unknown): Schema.Json =>
+  Schema.encodeUnknownSync(Schema.toCodecJson(schema))(data);
+
+/** Every native program of the pack, found by Vite in its folder, so that a new file is one more case. */
+const modules = new Map(
+  Object.entries(import.meta.glob(["./**/*.fab.ts", "!**/node_modules/**", "!**/dist/**"]))
+    .map(([path, load]) => [path.slice("./".length, -".fab.ts".length), load] as const)
+    .toSorted(([a], [b]) => (a < b ? -1 : 1)),
+);
+
+it("W3 the table below has every native program of the pack, and every event of each", () => {
+  expect([...modules.keys()]).toEqual(Object.keys(tables).toSorted());
+  for (const [path, { declaration, lines }] of Object.entries(tables))
+    expect(Object.keys(lines).toSorted(), path).toEqual(Object.keys(declaration.events).toSorted());
+});
+
+// Plant: remove one `say`, and that event's case is red. A new program with no words is red before it is in the table.
+for (const [path, load] of modules)
+  it.effect("W3 every event of " + path + " has words or is quiet", () =>
+    Effect.gen(function* () {
+      const module = yield* Effect.promise(load);
+      for (const [name, schema] of Object.entries(module.declaration.events)) {
+        const all = yield* Arbitrary.sampleEffect(Arbitrary.schema(schema), {
+          count: runsFor({ fast: 5, full: 50 }),
+        });
+        for (const data of all) {
+          const words = Program.wordsFrom(module.declaration, { name, data: saved(schema, data) });
+          expect(["none", "broken"], name).not.toContain(words);
+        }
+      }
+    }),
+  );
+
+// Plant: swap the words of two events, or drop the commit from one.
+for (const { path, name, schema, declaration, line } of events)
+  it.prop(
+    "W4 " + path + " says what the table says of " + name,
+    { data: Arbitrary.schema(schema) },
+    ({ data }) => {
+      const words = Program.wordsFrom(declaration, { name, data: saved(schema, data) });
+      expect(words).toEqual(line!(data as never));
+      // A reader puts the result in front only when the text does not start with it.
+      if (typeof words === "object" && words._tag === "step")
+        expect(words.text.split(/[ .]/u)[0]).toBe(words.result);
+    },
+    depth,
+  );
+
+const commit = "3f2a9c1".padEnd(40, "0");
+const asker = { job: "build", turn: "t1", request: "r1" };
+const watch = {
+  watch: "w1",
+  minimum: { _tag: "Millis", value: 60_000 },
+  most: 30,
+  why: "free text",
+};
+/** The closed lists, one case for each, and the examples of the table word for word. */
+const vectors: readonly (readonly [path: string, name: string, data: Schema.Json, Said])[] = [
+  ["ci", "passed", { commit }, passed("passed 3f2a9c1")],
+  ["ci", "unchecked", { commit }, notice("no check found for 3f2a9c1")],
+  ["ci", "failed", { why: "tests exit 1, lint exit 2" }, failed("failed tests, lint")],
+  ["ci", "failed", { why: "tests exit 1\n\ntests:\n1 red" }, failed("failed tests")],
+  ["ci", "failed", { why: "tests" }, failed("failed required checks")],
+  ["ci", "canceled", { account: "octocat" }, canceled("canceled by octocat")],
+  [
+    "ci",
+    "canceled",
+    { account: null },
+    canceled("canceled. The code host does not say who did it."),
+  ],
+  [
+    "changerequest",
+    "pushed",
+    { ...asker, repository: "a/b", change: 14, patchSet: 2, commit, account: "bot" },
+    notice("pushed 3f2a9c1, patch set 2 of change 14"),
+  ],
+  [
+    "changerequest",
+    "moved",
+    { ...asker, expected: commit, found: "9c1b2aa".padEnd(40, "0") },
+    failed("failed to publish: someone else moved the branch to 9c1b2aa"),
+  ],
+  [
+    "changerequest",
+    "moved",
+    { ...asker, expected: commit, found: null },
+    failed("failed to publish: the branch is gone"),
+  ],
+  ...Object.entries(publish).map(
+    ([why, words]) =>
+      [
+        "changerequest",
+        "refused",
+        { ...asker, why, head: null },
+        failed("failed to publish: " + words),
+      ] as const,
+  ),
+  ["deliver", "landed", { commit }, notice("landed as 3f2a9c1")],
+  ["deliver", "failed", { why: "the queue refused it" }, failed("failed to deliver")],
+  ["deliver", "withdrawn", { account: "octocat" }, canceled("canceled by octocat")],
+  [
+    "deliver",
+    "withdrawn",
+    { account: null },
+    canceled("canceled. The code host does not say who did it."),
+  ],
+  [
+    "listener",
+    "refused",
+    { ...watch, reason: "interval" },
+    failed("failed to watch: it asks more often than this listener allows"),
+  ],
+  [
+    "listener",
+    "refused",
+    { ...watch, reason: "repository" },
+    failed("failed to watch: this listener watches another repository"),
+  ],
+  [
+    "listener",
+    "refused",
+    { ...watch, reason: "full" },
+    failed("failed to watch: this listener already has 30 watches, the most it keeps"),
+  ],
+  ...sentences.map(
+    (why) =>
+      ["work/check_plan", "blocked", { why }, failed("failed to check the plan: " + why)] as const,
+  ),
+  ...(
+    [
+      ["tickets/file_ticket", "rejected", "file_ticket", "file the ticket"],
+      ["tickets/read_ticket", "missing", "read_ticket", "find the ticket"],
+      ["tickets/assign_ticket", "failed", "assign_ticket", "assign the ticket"],
+      [
+        "tickets/unassign_ticket",
+        "rejected",
+        "unassign_ticket",
+        "take the assignee off the ticket",
+      ],
+      ["tickets/record_evidence", "rejected", "record_evidence", "record the evidence"],
+      ["tickets/drop_criterion", "rejected", "drop_criterion", "drop the criterion"],
+      ["tickets/reopen_criterion", "rejected", "reopen_criterion", "reopen the criterion"],
+      ["work/reserve", "failed", "reserve", "reserve the work"],
+    ] as const
+  ).flatMap(([path, name, program, act]) => [
+    ...known[program].map(
+      (why) => [path, name, { why }, failed("failed to " + act + ": " + reasons[why])] as const,
+    ),
+    // Near a reason is not that reason, and a name every object has is none either.
+    ...["Request refused.", "constructor", "someone's own words"].map(
+      (why) =>
+        [
+          path,
+          name,
+          { why },
+          failed("failed to " + act + ": the reason is not shown here"),
+        ] as const,
+    ),
+  ]),
+];
+it("W4 vector: each listed reason and each example of the table has its own line", () => {
+  for (const [path, name, data, line] of vectors)
+    expect(
+      Program.wordsFrom(tables[path]!.declaration, { name, data }),
+      JSON.stringify([path, name, data]),
+    ).toEqual(line);
+});
+
+/** Seven characters of it may show, since a commit's first seven do. Eight never may. */
+const secret = "PRIVATE-SENTINEL";
+const leaked = (words: unknown) => JSON.stringify(words).includes(secret.slice(0, 8));
+
+/** The same data with one text changed, once for each text in it, with the name of the field that holds it. */
+const altered = (
+  value: Schema.Json,
+  change: (text: string) => string,
+  field = "",
+): readonly { readonly field: string; readonly value: Schema.Json }[] => {
+  if (typeof value === "string") return [{ field, value: change(value) }];
+  if (value === null || typeof value !== "object") return [];
+  if (Schema.is(Schema.Array(Schema.Json))(value))
+    return value.flatMap((item, i) =>
+      altered(item, change, field).map((one) => ({ ...one, value: value.with(i, one.value) })),
+    );
+  return Object.entries(value).flatMap(([key, item]) =>
+    altered(item, change, key).map((one) => ({ ...one, value: { ...value, [key]: one.value } })),
+  );
+};
+
+const isObject = (
+  value: Schema.Json | undefined,
+): value is { readonly [key: string]: Schema.Json } => Schema.is(Schema.JsonObject)(value);
+/** The same data with a plan on its brief. The plan is optional and deep, and no draw puts one there by itself. */
+const planned = (data: Schema.Json, recorded: Schema.Json) => {
+  const brief = isObject(data) ? data["brief"] : undefined;
+  return isObject(data) && isObject(brief)
+    ? [{ ...data, brief: { ...brief, plan: recorded } }]
+    : [];
+};
+
+/** The free texts the law must have reached in each program, from the plan's list of what stays out. */
+const kept: Readonly<Record<string, readonly string[]>> = {
+  ci: ["why"],
+  changerequest: ["job", "turn", "request", "repository", "account"],
+  deliver: ["why"],
+  listener: ["why", "watch", "answer", "name"],
+  "tickets/file_ticket": ["why"],
+  "tickets/read_ticket": [
+    "title",
+    "body",
+    "words",
+    "reference",
+    "reason",
+    "id",
+    "text",
+    "result",
+    "why",
+  ],
+  "tickets/assign_ticket": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
+  "tickets/unassign_ticket": ["why"],
+  "tickets/record_evidence": ["words", "reference", "reason", "person", "why"],
+  "tickets/drop_criterion": ["words", "reference", "reason", "person", "why"],
+  "tickets/reopen_criterion": ["why"],
+  "work/reserve": ["title", "body", "words", "reference", "reason", "id", "text", "why"],
+  "work/check_plan": ["title", "body", "source", "inputs", "result", "text", "why"],
+};
+/** The one free text that may show: the account of whoever canceled. */
+const shown = new Set(["ci canceled account", "deliver withdrawn account"]);
+
+// Plant: pass a `why` through; show the ticket's title.
+for (const [path, { declaration }] of Object.entries(tables))
+  it.effect("W5 no free text of " + path + " gets into a line, whichever field holds it", () =>
+    Effect.gen(function* () {
+      const reached = new Set<string>();
+      const Recorded = plan.declaration.events.ready.fields.plan;
+      const plans = (yield* Arbitrary.sampleEffect(Arbitrary.schema(Recorded), {
+        count: 10,
+      })).map((one) => saved(Recorded, one));
+      for (const [name, schema] of Object.entries(declaration.events)) {
+        const fits = Schema.is(schema);
+        const decode = Schema.decodeUnknownOption(Schema.toCodecJson(schema));
+        const all = yield* Arbitrary.sampleEffect(Arbitrary.schema(schema), {
+          count: runsFor({ fast: 60, full: 400 }),
+        });
+        const values = all
+          .map((drawn) => saved(schema, drawn))
+          .flatMap((value, i) => [value, ...planned(value, plans[i % plans.length]!)]);
+        for (const drawn of values)
+          for (const change of [() => secret, (text: string) => text + secret])
+            for (const { field, value } of altered(drawn, change)) {
+              const data = decode(value);
+              if (data._tag === "None" || !fits(data.value)) continue;
+              const words = Program.wordsFrom(declaration, { name, data: value });
+              expect(words, JSON.stringify([name, value])).not.toBe("broken");
+              if (shown.has([path, name, field].join(" "))) continue;
+              expect(leaked(words), JSON.stringify([name, value, words])).toBe(false);
+              reached.add(field);
+            }
+      }
+      expect([...reached]).toEqual(expect.arrayContaining([...kept[path]!]));
+    }),
+  );
+
+/** A job's name, as the CI package checks it, also one that reads like a line of a log. */
+const Job = Schema.Union([
+  Schema.Literals(["exit", "1", "error", "x", "tests", "constructor", "at", "2-exit-1"]),
+  Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/u)),
+]);
+const lines = [
+  secret,
+  secret + " exit 1",
+  "PRIVATE-x exit 3, PRIVATE-y exit 4",
+  "x exit 1",
+  "",
+  "(cut, this is the end)",
+  "tests:",
+] as const;
+const Failure = Schema.Struct({
+  jobs: Schema.Array(
+    Schema.Struct({
+      name: Job,
+      code: Schema.Int,
+      log: Schema.Array(Schema.Union([Schema.Literals(lines), Schema.String])),
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+});
+const failure = (why: string) =>
+  Program.wordsFrom(ci.declaration, { name: "failed", data: { why } });
+
+// Plant: read the names from the whole of `why`; split `why` at one line break.
+it.prop(
+  "W5 a failed check is told by its jobs' names alone, whatever its logs say and whatever a job is called",
+  { failure: Arbitrary.schema(Failure) },
+  ({ failure: { jobs } }) => {
+    const head = jobs.map(({ name, code }) => name + " exit " + code).join(", ");
+    const line = failed("failed " + jobs.map(({ name }) => name).join(", "));
+    const logs = jobs.map(({ name, log }) => "\n\n" + name + ":\n" + log.join("\n")).join("");
+    expect(failure(head)).toEqual(line);
+    expect(failure(head + logs)).toEqual(line);
+    for (const text of lines)
+      expect(failure(head + "\n\n(cut, this is the end)\n" + text)).toEqual(line);
+    // Not all of the first part is names, so none of it is shown.
+    const none = failed("failed required checks");
+    for (const start of [
+      "(cut, this is the end)\n" + head,
+      head + "\n" + secret + " exit 1",
+      head + "\nx exit 1",
+      head + " " + secret,
+      head + ", " + secret,
+      secret + ": " + head,
+      " " + head,
+      "x y exit 1",
+      "tests",
+      secret,
+    ])
+      for (const rest of ["", logs]) expect(failure(start + rest), start).toEqual(none);
+  },
+  depth,
+);

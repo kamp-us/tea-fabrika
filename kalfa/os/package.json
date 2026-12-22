@@ -101,6 +101,7 @@
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "effect": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

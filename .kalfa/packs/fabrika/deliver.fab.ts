@@ -13,15 +13,36 @@ const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).annotate
 const CommitBody = Schema.Struct({ commit: Commit });
 const Names = Schema.Array(Schema.String);
 
+/** The first seven characters of a commit: all of it that a room shows. */
+const short = (commit: string) => commit.slice(0, 7);
+/** Null means the host could not say who. */
+const Withdrawn = Schema.Struct({
+  account: Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" }),
+});
+
 const events = {
   /** The merge, verified on the target. It is not the commit that was asked for. */
-  landed: CommitBody,
-  failed: Schema.Struct({ why: Schema.NonEmptyString }),
-  replaced: CommitBody,
-  /** Null means the host could not say who. */
-  withdrawn: Schema.Struct({
-    account: Schema.NullOr(Schema.NonEmptyString).annotate({ identifier: "account" }),
-  }),
+  landed: Program.say(CommitBody, ({ commit }) => ({
+    _tag: "notice",
+    text: "landed as " + short(commit),
+  })),
+  failed: Program.say(Schema.Struct({ why: Schema.NonEmptyString }), () => ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to deliver",
+  })),
+  replaced: Program.say(CommitBody, ({ commit }) => ({
+    _tag: "notice",
+    text: "another commit took its place in the queue: " + short(commit),
+  })),
+  withdrawn: Program.say(Withdrawn, ({ account }) => ({
+    _tag: "step",
+    result: "canceled",
+    text:
+      account === null
+        ? "canceled. The code host does not say who did it."
+        : "canceled by " + account,
+  })),
 };
 
 /** One thing that keeps the commit from landing. Data, never a sentence. */

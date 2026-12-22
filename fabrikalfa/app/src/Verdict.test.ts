@@ -1,7 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { Build, BuildHost, Errors, Fact, Settings, Slots } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
+import * as ci from "@kalfa/fabrika/ci";
 import { CommitId } from "@kalfa/git/CommitId";
+import { Program } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { DateTime, Equal, Option, Result, Schema } from "effect";
 
@@ -109,6 +111,9 @@ it.prop(
   },
   { arbitrary: { runs: runsFor({ fast: 5, full: 30 }) } },
 );
+
+/** The row a room shows for a failed check. */
+const rowOf = (why: string) => Program.wordsFrom(ci.declaration, { name: "failed", data: { why } });
 
 const between = (minimum: number, maximum: number) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));
@@ -432,6 +437,12 @@ it.prop(
       const [head, ...blocks] = text.split(/\n\n(?=(?:constructor|job-\d|good|optional):\n)/);
       const fits = notes.filter((_, i) => bytesOf(notes.slice(0, i + 1).join(", ")) <= bytes);
       expect(head).toBe(fits.join(", "));
+      // W5: the room is told the same jobs by name, and nothing of their exits or logs.
+      expect(rowOf(text)).toEqual({
+        _tag: "step",
+        result: "failed",
+        text: "failed " + failed.slice(0, fits.length).join(", "),
+      });
       const shares = new Map(failed.map((name) => [name, { tail: "", size: 0 }]));
       for (const block of blocks) {
         const end = block.indexOf(":\n");

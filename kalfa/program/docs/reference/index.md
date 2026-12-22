@@ -10,14 +10,14 @@ learn the package, start with the [tutorial](../tutorials/first-program.md); for
 import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/program";
 ```
 
-| Page                            | Covers                                                                                                                                       |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`Program`](./Program.md)       | `make`, `inputs`, `outputs`, `init`, `supervise`, the run call, `Step`, `DeliveryId`, `Metadata`, `deliver`, `Listed` and the program types. |
-| [`State`](./State.md)           | `make`, reads and writes, the JSON form, and two states of one name.                                                                         |
-| [`Journal`](./Journal.md)       | The journal service, `Journal.layerMemory`, `Journal.TakenOver`, what is saved and when, and recovery.                                       |
-| [`Tool`](./Tool.md)             | `make`, uses, `Key`, kept answers, and the tools the core declares.                                                                          |
-| [`Process`](./Process.md)       | Starting, ending, finding and sending to processes; exit reasons, links, monitors and timers.                                                |
-| [`Supervisor`](./Supervisor.md) | The Supervisor service, its records, and what a restart does.                                                                                |
+| Page                            | Covers                                                                                                                                              |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`Program`](./Program.md)       | `make`, `inputs`, `outputs`, `init`, `supervise`, the run call, `Step`, `DeliveryId`, `Metadata`, `deliver`, `Listed`, `say` and the program types. |
+| [`State`](./State.md)           | `make`, reads and writes, the JSON form, and two states of one name.                                                                                |
+| [`Journal`](./Journal.md)       | The journal service, `Journal.layerMemory`, `Journal.TakenOver`, what is saved and when, and recovery.                                              |
+| [`Tool`](./Tool.md)             | `make`, uses, `Key`, kept answers, and the tools the core declares.                                                                                 |
+| [`Process`](./Process.md)       | Starting, ending, finding and sending to processes; exit reasons, links, monitors and timers.                                                       |
+| [`Supervisor`](./Supervisor.md) | The Supervisor service, its records, and what a restart does.                                                                                       |
 
 ## The other entry points
 
