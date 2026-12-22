@@ -6,7 +6,7 @@ import { Agents } from "./index.ts";
 import { normal } from "./Ledger.test-support.ts";
 import { layer, peer, type Wire } from "./Peer.test-support.ts";
 import type { inputs } from "./Program.test-support.ts";
-import { fixture, reach, settle } from "./ProgramTurn.test-support.ts";
+import { all, fixture, pause, reach, settle } from "./ProgramTurn.test-support.ts";
 
 type Draw = { [K in keyof typeof inputs]: (typeof inputs)[K]["Type"] };
 type Fixture = Effect.Success<ReturnType<typeof fixture>>;
@@ -108,6 +108,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   const prompted = yield* Queue.unbounded<Wire>();
   const load = { running: 0, overlap: false, stuckEarly: false };
   let connection: Wire | undefined;
+  let crashed = false;
   const p = peer(draw.n, [
     (wire) =>
       wire.respond({
@@ -203,6 +204,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       )
       .pipe(Scope.provide(scope));
     f.route.to = host.provider;
+    if (crashed) Deferred.doneUnsafe(f.route.moved, Effect.void);
     return {
       ...v,
       host,
@@ -211,6 +213,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       reached: reach(options.at ?? "no point", v.done),
       /** Nothing of this worker runs again. Its harness loses the connection and may work on. */
       crash: Effect.gen(function* () {
+        crashed = true;
         yield* v.hold;
         yield* Scope.close(connections, Exit.void);
         yield* Effect.forkDetach(Scope.close(scope, Exit.void));
@@ -251,9 +254,18 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
       if (!("outcome" in value)) return ["refused"];
       return [value.outcome === "ended" ? value.reason : value.outcome];
     });
+  /** Give a row time to be saved, and leave the clock alone. The law itself says what must follow. */
+  const landed = Effect.fnUntraced(function* (type: string) {
+    for (let i = 0; i < 100; i++) {
+      if ((yield* all(f.local)).some((row) => row.type === type)) return;
+      yield* settle;
+      yield* pause;
+    }
+  });
   return {
     ...f,
     p,
+    landed,
     prompts: () => prompts.map(({ text }) => text),
     load,
     life,
@@ -297,6 +309,8 @@ export const copy = Effect.fnUntraced(function* (
 export const quiet = Effect.gen(function* () {
   for (let i = 0; i < 6; i++) {
     yield* TestClock.adjust("40 seconds");
+    yield* settle;
+    yield* pause;
     yield* settle;
   }
 });

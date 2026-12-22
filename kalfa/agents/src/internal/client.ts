@@ -150,7 +150,18 @@ const tools = () => {
 
 type Failure = HarnessFailed | NoSession | TurnIdReused;
 type Reader = Queue.Enqueue<Update | Ended, Failure | Cause.Done>;
-type Outcome = Exit.Exit<Ended, HarnessFailed>;
+type Outcome = Exit.Exit<Ended, HarnessFailed | NoSession>;
+
+/** What a host must see in wire order, even when nobody reads the turn. These run inside the
+ * connection's own callbacks, so they may only write down what happened. */
+export interface Observer {
+  /** The prompt is on the wire. True sends a cancel right behind it. */
+  readonly prompted: (turn: TurnId) => boolean;
+  /** The harness answered the prompt. A lost connection never gets here. */
+  readonly answered: (turn: TurnId, how: "ended" | "malformed" | "interrupted") => void;
+  /** The session's cost so far, reported at any time. */
+  readonly total: (cost: { readonly amount: number; readonly currency: string }) => void;
+}
 
 interface LiveTurn {
   readonly text: string;
@@ -179,6 +190,7 @@ export const connect = Effect.fnUntraced(function* (
   const rule = value.permissions;
   const { input, output } = yield* row.start(value.folder);
   let configure: ((params: SessionNotification) => void) | undefined;
+  let observer: Observer | undefined;
   let receive: ((params: SessionNotification) => void) | undefined;
   let active:
     | {
@@ -262,8 +274,10 @@ export const connect = Effect.fnUntraced(function* (
   };
   // Observe fallbacks even between prompts and after the last reader leaves.
   configure = ({ sessionId: remote, update }) => {
-    if (sessionId === remote && update.sessionUpdate === "config_option_update")
+    if (sessionId !== remote) return;
+    if (update.sessionUpdate === "config_option_update")
       replace(Options.offers(update.configOptions));
+    if (update.sessionUpdate === "usage_update" && update.cost) observer?.total(update.cost);
   };
 
   // A caller can leave before its write settles. Keep the answer in wire order
@@ -356,6 +370,11 @@ export const connect = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         yield* settled;
         if (closed || !entry.readers.size) return yield* Effect.interrupt;
+        // Nothing can be sent any more, and nothing was.
+        if (signal.aborted) {
+          Queue.endUnsafe(inbox);
+          return Effect.succeed(Exit.fail(new NoSession()));
+        }
         if (Option.isSome(span)) {
           if (current.model.resolved !== null)
             span.value.attribute("gen_ai.request.model", current.model.resolved);
@@ -376,7 +395,8 @@ export const connect = Effect.fnUntraced(function* (
           },
         };
         // Keep the validated outcome even if every reader leaves before the SDK settles.
-        const settle = (outcome: Outcome) => {
+        const settle = (outcome: Outcome, how?: "ended" | "malformed" | "interrupted") => {
+          if (how) observer?.answered(turn, how);
           active = undefined;
           receive = undefined;
           permissions.finish("ended");
@@ -390,16 +410,20 @@ export const connect = Effect.fnUntraced(function* (
           })
           .then(
             (value) =>
+              Result.match(Schema.decodeUnknownResult(Reply)(value), {
+                onSuccess: (response) => settle(Exit.succeed(ended(turn, response)), "ended"),
+                onFailure: () => settle(Exit.fail(failed()), "malformed"),
+              }),
+            // An error is an answer. A closed connection is not.
+            (cause: unknown) =>
               settle(
-                Result.match(Schema.decodeUnknownResult(Reply)(value), {
-                  onSuccess: (response) => Exit.succeed(ended(turn, response)),
-                  onFailure: () => Exit.fail(failed()),
-                }),
+                Exit.fail(failed()),
+                cause instanceof RequestError ? "interrupted" : undefined,
               ),
-            () => settle(Exit.fail(failed())),
           );
         entry.reply = reply;
         pending = reply;
+        if (observer?.prompted(turn)) void takeCancel(turn);
         return Effect.promise(() => reply);
       }),
     );
@@ -503,5 +527,8 @@ export const connect = Effect.fnUntraced(function* (
         (release) => release,
       ),
     );
-  return { session, set, send, answer, cancel, signal };
+  const observe = (next: Observer) => {
+    observer = next;
+  };
+  return { session, set, send, answer, cancel, observe, signal };
 });

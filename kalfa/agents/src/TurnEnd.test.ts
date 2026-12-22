@@ -50,6 +50,7 @@ for (const [kind, how] of [
         yield* settle;
         if (kind === "a closed connection") yield* w.hangUp;
         else yield* w.answer(wire, kind === "an error answer" ? "reject" : shapes[draw.shape]!);
+        if (how) yield* reach("how the turn went", () => w.told(reference).length > 0);
         yield* quiet;
         expect(w.told(reference)).toEqual(how ? [how] : []);
         expect(w.paid.shown(reference)).toMatchObject(

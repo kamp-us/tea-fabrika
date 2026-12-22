@@ -21,7 +21,8 @@ const unsent: readonly Point[] = [
 ];
 const saved: readonly Point[] = ["after ended", "report on its way", "report saved", "step told"];
 
-for (const at of [...unsent, "after dispatch", "running", "before ended", ...saved] as const) {
+const cuts = [...unsent, "after dispatch", "running", "before ended", ...saved] as const;
+for (const at of cuts) {
   it.effect.prop(
     "A1 one start, one ending, one cost across a restart: " + at,
     inputs,
@@ -38,7 +39,7 @@ for (const at of [...unsent, "after dispatch", "running", "before ended", ...sav
           yield* w.answer(wire);
         });
         if (at === "running") yield* w.next;
-        if (at === "before ended" || saved.includes(at)) yield* finish;
+        if (at === "before ended" || saved.some((p) => p === at)) yield* finish;
         if (at !== "running") yield* first.reached;
         yield* first.crash;
         const lost = at === "after dispatch" || at === "running" || at === "before ended";
@@ -54,7 +55,7 @@ for (const at of [...unsent, "after dispatch", "running", "before ended", ...sav
         } else {
           const second = yield* w.life();
           yield* second.again;
-          if (unsent.includes(at)) yield* finish;
+          if (unsent.some((p) => p === at)) yield* finish;
         }
         yield* w.hears(reference);
         yield* reach("the cost", () => w.paid.shown(reference).cost !== undefined);
@@ -77,6 +78,36 @@ for (const at of [...unsent, "after dispatch", "running", "before ended", ...sav
 }
 
 it.effect.prop(
+  "A1 one start, one ending, one cost across a restart: the old yes arrives late",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const one = yield* w.life({ at: "answer on its way", only: true });
+      const reference = yield* w.send();
+      yield* one.reached;
+      const two = yield* w.life({ at: "after life", only: true });
+      yield* Effect.forkScoped(two.again);
+      yield* two.reached;
+      yield* one.letGo;
+      yield* quiet;
+      expect(w.prompts()).toHaveLength(0);
+      yield* two.letGo;
+      const paid = usd(cost(draw.n));
+      const wire = yield* w.next;
+      w.spend(wire, paid.amount);
+      yield* settle;
+      yield* w.answer(wire);
+      yield* w.hears(reference);
+      yield* quiet;
+      expect(w.prompts()).toHaveLength(1);
+      expect(w.told(reference)).toEqual(["end_turn"]);
+      expect(w.paid.shown(reference)).toMatchObject({ ends: ["end_turn"], cost: paid });
+    }).pipe(Effect.provide(services)),
+  runs,
+);
+
+it.effect.prop(
   "A2 a late yes to a retired attempt starts nothing",
   {
     ...inputs,
@@ -92,21 +123,22 @@ it.effect.prop(
       yield* first.reached;
       const retire =
         draw.by === "restart"
-          ? Effect.andThen(
-              Effect.flatMap(w.life(), (next) => next.again),
-              settle,
-            )
+          ? Effect.gen(function* () {
+              yield* (yield* w.life()).again;
+              // The first life took nothing back. This row is the second one's.
+              yield* draw.yesFirst ? settle : w.landed("retired");
+            })
           : Effect.gen(function* () {
               const call = w.calls[0]!;
               if (call._tag !== "prompt") return expect.fail("no request");
               yield* w.send({ _tag: "cancel", turn: call.turn });
               yield* reach("the cancel", () => w.calls.some((c) => c._tag === "cancel"));
-              if (!draw.yesFirst) yield* settle;
+              if (!draw.yesFirst) yield* w.landed("cancel");
             });
       yield* draw.yesFirst
         ? Effect.andThen(first.letGo, retire)
         : Effect.andThen(retire, first.letGo);
-      yield* settle;
+      yield* reach("a prompt or a refusal", () => w.queued() > 0 || w.told(reference).length > 0);
       const old = w.paid.asks[0]!.attempt;
       const used = () =>
         all(w.local).pipe(
@@ -304,7 +336,7 @@ for (const when of ["queued", "no attempt yet", "waiting", "claimed", "running"]
         const { turn } = Object(call()) as { turn: TurnId };
         const cancel = yield* w.send({ _tag: "cancel", turn });
         yield* reach("the cancel", () => w.calls.some((c) => c.reference === cancel));
-        yield* settle;
+        yield* w.landed("cancel");
         yield* first.letGo;
         if (front) yield* w.answer(front);
         const sent = when === "claimed" || when === "running";
@@ -449,7 +481,7 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
             stopReason: act === "stop" && before === "caller" ? "cancelled" : "end_turn",
           });
           yield* w.shows(reference);
-          yield* settle;
+          if (act === "access" && before === "harness") yield* w.hears(reference);
         });
         yield* before === "harness" ? answer : stop;
         yield* before === "harness" ? stop : answer;
@@ -465,7 +497,8 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
         if (act === "stop") expect(w.p.released).toHaveLength(1);
         if (restart) {
           yield* one.crash;
-          yield* w.life(proof ? { exited: () => w.load.running === 0 } : {});
+          const two = yield* w.life(proof ? { exited: () => w.load.running === 0 } : {});
+          yield* two.again;
           yield* quiet;
         }
         const shown = w.paid.shown(reference);
@@ -491,48 +524,51 @@ for (const act of ["none", "access", "stop", "kill"] as const) {
   );
 }
 
-for (const at of [...unsent, "opening", "after dispatch", "after life"] as const) {
+const holds: readonly Point[] = [...unsent, "opening", "after dispatch"];
+for (const at of holds) {
   it.effect.prop(
     "A12 only the newest life starts turns: " + at,
-    inputs,
+    { ...inputs, early: Schema.Boolean },
     (draw) =>
       Effect.gen(function* () {
         const w = yield* world(draw);
-        const newer = at === "after life";
-        const one = yield* w.life(newer ? { at: "answer on its way", only: true } : { at });
+        const one = yield* w.life({ at });
         const reference = yield* w.send();
         yield* one.reached;
         const attempts = Effect.map(
           all(w.local),
           (rows) => rows.filter((r) => r.type === "ready").length,
         );
-        if (newer) {
-          // The newer worker stops right after its first step. The older one is let go there.
-          yield* Effect.forkScoped(w.life({ at }));
-          yield* settle;
-          yield* one.letGo;
-          yield* quiet;
-          expect(w.prompts()).toHaveLength(0);
-          expect(w.told(reference)).toEqual([]);
-          expect(one.counts.sent).toBe(0);
-          return;
-        }
-        const two = yield* w.life();
-        yield* two.again;
-        const own = at !== "after dispatch";
-        if (own) {
-          const wire = yield* w.next;
+        const claimed = at === "after dispatch";
+        // The older worker is let go before the newer one has an attempt, or while its turn runs.
+        const early = draw.early && !claimed;
+        const two = yield* w.life(early ? { at: "after life" } : {});
+        if (early) {
+          yield* Effect.forkScoped(two.again);
+          yield* two.reached;
           const count = yield* attempts;
           yield* one.letGo;
-          yield* settle;
-          expect(yield* attempts).toBe(count);
-          yield* w.answer(wire);
-        } else {
-          // The older worker claimed before the newer one began, so its turn is a fact.
           yield* quiet;
-          expect(w.told(reference)).toEqual([]);
-          yield* one.letGo;
+          expect(yield* attempts).toBe(count);
+          expect(w.prompts()).toHaveLength(0);
+          yield* two.letGo;
           yield* w.answer(yield* w.next);
+        } else {
+          yield* two.again;
+          if (claimed) {
+            // The older worker claimed before the newer one began, so its turn is a fact.
+            yield* quiet;
+            expect(w.told(reference)).toEqual([]);
+            yield* one.letGo;
+            yield* w.answer(yield* w.next);
+          } else {
+            const wire = yield* w.next;
+            const count = yield* attempts;
+            yield* one.letGo;
+            yield* quiet;
+            expect(yield* attempts).toBe(count);
+            yield* w.answer(wire);
+          }
         }
         yield* w.hears(reference);
         yield* quiet;

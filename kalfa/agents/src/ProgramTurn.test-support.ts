@@ -2,7 +2,7 @@ import { expect } from "@effect/vitest";
 import { Ledger, StorageFailed } from "@kalfa/ledger";
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Cause, Effect, Layer, Option, Redacted, Schema, Scope, Stream } from "effect";
+import { Cause, Deferred, Effect, Layer, Option, Redacted, Schema, Scope, Stream } from "effect";
 import { McpProtocol, McpTest } from "effect/ai";
 import { TestClock } from "effect/testing";
 
@@ -38,12 +38,18 @@ const target = (valid: boolean) =>
     needs: [],
   });
 
+/** Row ids are hashed off the event loop, so a law that waits for a row gives it real time too. */
+export const pause = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 4)));
+
 /** Fail with a name instead of running until the test's own limit. */
 export const reach = Effect.fnUntraced(function* (what: string, ready: () => boolean) {
   for (let i = 0; !ready(); i++) {
     if (i > 400) return expect.fail("never reached: " + what);
     yield* settle;
-    if (i > 5) yield* TestClock.adjust("1 second");
+    if (i > 5) {
+      yield* TestClock.adjust("1 second");
+      yield* pause;
+    }
   }
 });
 
@@ -233,11 +239,20 @@ export const fixture = Effect.fnUntraced(function* (
           );
         }),
     });
-  // A restart gives the same live process a new worker.
-  const route = { to: host.provider };
+  // A restart gives the same live process a new worker, and sends it the calls the old one lost.
+  const route = { to: host.provider, moved: Deferred.makeUnsafe<void>() };
   const provider = observe({
     ...host.provider,
-    call: (input) => Effect.suspend(() => route.to.call(input)),
+    call: (input) =>
+      Effect.suspend(() =>
+        Effect.raceFirst(
+          route.to.call(input),
+          Effect.andThen(
+            Deferred.await(route.moved),
+            Effect.suspend(() => route.to.call(input)),
+          ),
+        ),
+      ),
     retire: (id, how) => Effect.suspend(() => route.to.retire(id, how)),
   });
   const started = yield* summon(args, agent).pipe(Effect.provideService(Turns, provider));

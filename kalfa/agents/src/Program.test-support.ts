@@ -85,12 +85,16 @@ type Report = Parameters<Project["record"]>[0];
 export const project = (allowed = () => true) => {
   const asks: Ask[] = [];
   const reports: Report[] = [];
-  const parts = {
-    decide: (_: Ask): ReturnType<Project["admit"]> =>
-      Effect.sync(() => ({ _tag: allowed() ? "yes" : "no" })),
-    before: (_: Report): ReturnType<Project["record"]> => Effect.void,
-    after: (_: Report): ReturnType<Project["record"]> => Effect.void,
-    changed: (): Effect.Effect<void> => Effect.never,
+  const parts: {
+    decide: Project["admit"];
+    before: Project["record"];
+    after: Project["record"];
+    changed: () => Effect.Effect<void>;
+  } = {
+    decide: () => Effect.sync(() => ({ _tag: allowed() ? "yes" : "no" })),
+    before: () => Effect.void,
+    after: () => Effect.void,
+    changed: () => Effect.never,
   };
   const host: Project = {
     admit: (ask) =>

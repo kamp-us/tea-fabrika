@@ -418,8 +418,6 @@ it.effect.prop(
           const cold = yield* f.connect();
           for (const host of [cold, f.host]) yield* Effect.flip(host.reopen(f.origin, ref));
           next.restore = (wire) => wire.respond({ sessionId: "new-" + draw.n });
-          // The newer worker over this book is the one that starts turns now.
-          f.route.to = cold.provider;
           yield* f.send(f.prompt, { ...f.work, agent }, fresh.id);
           yield* until(() => f.replies.length === 3);
           expect(p.calls.at(-2)?.method).toBe("session/new");
@@ -511,8 +509,7 @@ it.effect.prop(
               expect(f.clients).toHaveLength(1);
             }
           }
-          const turns = (yield* all(f.local)).filter((row) => row.type !== "life");
-          expect(turns).toEqual(saved.filter((row) => row.type !== "life"));
+          expect(yield* all(f.local)).toEqual(saved);
           expect(f.prompts()).toHaveLength(known ? 2 : 1);
           expect(p.started).toHaveLength(known ? 3 : 1);
         }).pipe(Effect.provide(services));
