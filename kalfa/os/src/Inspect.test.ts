@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { rowOf } from "@kalfa/fabsh";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Context, Effect, Option, Schema } from "effect";
+import { Arbitrary, Context, Deferred, Effect, Option, Schema } from "effect";
 
 import { room, world } from "./Bindings.test-support.ts";
 import { answer, on, sources, wire } from "./Defaults.test-support.ts";
@@ -187,8 +187,15 @@ it.effect.prop(
     minutes: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 }))),
     source: Arbitrary.schema(Schema.Literals(sources)),
   },
-  ({ minutes, source, ...draw }) =>
-    on(draw, {}, (f) =>
+  ({ minutes, source, ...draw }) => {
+    const reached = Deferred.makeUnsafe<void>();
+    const taken = Deferred.makeUnsafe<void>();
+    // The row is saved, and the job has not heard of it yet.
+    const atDefault = (phase: "before" | "after") =>
+      phase === "before"
+        ? Effect.void
+        : Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(taken));
+    return on(draw, { atDefault }, (f) =>
       Effect.gen(function* () {
         let readable = true;
         const { plan } = f;
@@ -233,6 +240,10 @@ it.effect.prop(
         expect(yield* shown({ process: job.to.name })).toEqual(["--age   pending @config"]);
         yield* f.regain;
         yield* job.submit({ _tag: "@wake" }, "guest");
+        yield* Deferred.await(reached);
+        expect(yield* f.pins).toHaveLength(1);
+        expect(yield* shown({ process: job.to.name })).toEqual(["--age   pending @config"]);
+        yield* Deferred.succeed(taken, undefined);
         expect(yield* f.settled(job.to)).toBe("started");
         yield* f.activate("two", [answer(7, "start flag")]);
         const line = `--age   ${minutes}min   @config · ${source} at launch`;
@@ -249,6 +260,7 @@ it.effect.prop(
         for (const target of [{ program: "land" }, { process: job.to.name }])
           expect(yield* shown(target)).toBe("denied");
       }),
-    ),
+    );
+  },
   depth,
 );

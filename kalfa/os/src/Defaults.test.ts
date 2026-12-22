@@ -358,42 +358,52 @@ it.effect.prop(
   depth,
 );
 
-// D6, a race. The check before the read said yes, and the access ends before the read's own transaction. Plant: do not check inside the read.
+// D6, a race. The check before the read said yes, and the access ends before the read's own transaction. Plants: do not check inside the read; look for the row or for
+// answers before the check, and `saved` or `none` is red.
 it.effect.prop(
-  "D6 property: access that ends between the job's look at its service and the read still gives no value, whether or not one is saved, and says the same",
-  { ...draws, saved: bit },
-  ({ saved, ...draw }) =>
-    Effect.gen(function* () {
-      const reached = yield* Deferred.make<void>();
-      let hold = saved
-        ? Effect.andThen(Deferred.succeed(reached, undefined), Effect.never)
-        : Effect.void;
-      let cut: Effect.Effect<void> | undefined;
-      yield* on(
-        draw,
-        {
-          atDefault: (phase) => (phase === "after" ? Effect.suspend(() => hold) : Effect.void),
-          afterVerify: () => cut ?? Effect.void,
-        },
-        (f) =>
-          Effect.gen(function* () {
-            yield* f.activate("one", [answer(30)]);
-            const job = yield* f.register(f.borrowed);
-            if (saved) {
-              yield* job.submit(wake);
-              yield* Deferred.await(reached);
-              hold = Effect.void;
-            }
-            const before = yield* f.pins;
-            cut = f.lose;
-            yield* saved ? f.up : job.submit(wake);
-            yield* f.saved(job.to, 1);
-            expect(yield* f.ages(job.to.id)).toEqual([]);
-            expect(yield* f.pins).toEqual(before);
-            expect(f.told).toEqual([denied]);
-          }),
-      );
-    }),
+  "D6 property: access that ends between the job's look at its service and the read still gives no value, whether one is saved, only accepted or neither, and says the same",
+  { ...draws },
+  (draw) =>
+    Effect.forEach(
+      ["none", "accepted", "saved"] as const,
+      (history) =>
+        Effect.gen(function* () {
+          const saved = history === "saved";
+          const reached = yield* Deferred.make<void>();
+          let hold = saved
+            ? Effect.andThen(Deferred.succeed(reached, undefined), Effect.never)
+            : Effect.void;
+          let cut: Effect.Effect<void> | undefined;
+          let place = "";
+          yield* on(
+            draw,
+            {
+              atDefault: (phase) => (phase === "after" ? Effect.suspend(() => hold) : Effect.void),
+              // The last check before the read is the one of `@config`'s own room.
+              afterVerify: (room) => (room === place ? (cut ?? Effect.void) : Effect.void),
+            },
+            (f) =>
+              Effect.gen(function* () {
+                place = f.room;
+                if (history !== "none") yield* f.activate("one", [answer(30)]);
+                const job = yield* f.register(f.borrowed);
+                if (saved) {
+                  yield* job.submit(wake);
+                  yield* Deferred.await(reached);
+                  hold = Effect.void;
+                }
+                const before = yield* f.pins;
+                cut = f.lose;
+                yield* saved ? f.up : job.submit(wake);
+                yield* f.saved(job.to, 1);
+                expect(yield* f.ages(job.to.id)).toEqual([]);
+                expect(yield* f.pins).toEqual(before);
+                expect(f.told).toEqual([denied]);
+              }),
+          );
+        }),
+      { discard: true },
+    ),
   depth,
 );
 
