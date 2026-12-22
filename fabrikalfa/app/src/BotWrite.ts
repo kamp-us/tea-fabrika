@@ -25,20 +25,21 @@ import {
   WriteStarted,
 } from "./Record.ts";
 import type { Identified } from "./RequestId.ts";
+import type { Permit } from "./Requests.ts";
 import type { AskerName } from "./Settings.ts";
 import * as Target from "./Target.ts";
 
 /**
- * Who a bot write is for: the asker, the ask (and so its `Granted`), the repository the grant opened, by its GitHub repository id, and the
- * request it came in, by its id and digest.
+ * Who a bot write is for: the asker, the ask (and so its `Granted`), the request it came in, by its id and digest, and that request's send
+ * permit, which names the one target it writes. No write starts without the permit.
  *
  * @category models
  */
 export interface Asking {
   readonly asker: AskerName;
   readonly ask: AskId;
-  readonly repository: Target.Repository;
   readonly request: Identified;
+  readonly permit: Permit;
 }
 
 /**
@@ -189,14 +190,14 @@ const keepOnce = (record: WriteStarted | WriteResult, stream: string) =>
 export const run = <A, W, R>(options: {
   readonly asking: Asking;
   readonly operation: Target.Operation;
-  readonly target: Target.Target;
   readonly host: Layer.Layer<W, never, R>;
   readonly call: Effect.Effect<A, never, W>;
   readonly lost: A;
   readonly settle: (at: DateTime.Utc, result: A) => WriteResult;
   readonly records: ReadonlyArray<Record>;
 }): Effect.Effect<Ran<A>, never, R | RemoteLedger> => {
-  const stream = Target.streamOf(options.target);
+  const { target } = options.asking.permit;
+  const stream = Target.streamOf(target);
   const finish = (result: A) =>
     Effect.gen(function* () {
       const record = options.settle(yield* DateTime.now, result);
@@ -210,7 +211,7 @@ export const run = <A, W, R>(options: {
         ask: options.asking.ask,
         at: yield* DateTime.now,
         operation: options.operation,
-        target: options.target,
+        target,
         request: options.asking.request,
       });
       const kept = yield* Effect.result(keepOnce(start, stream));

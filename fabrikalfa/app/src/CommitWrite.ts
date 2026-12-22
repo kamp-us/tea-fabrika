@@ -5,7 +5,6 @@ import { Effect, type Layer } from "effect";
 import * as BotWrite from "./BotWrite.ts";
 import * as HostCommit from "./HostCommit.ts";
 import { CommitWritten, type Record } from "./Record.ts";
-import * as Target from "./Target.ts";
 
 /**
  * The answer of a host commit: its code and every record the ask kept, in order. 409 is a moved branch, or, with `refused`, a start the
@@ -35,10 +34,6 @@ export const run = <R>(
   BotWrite.run({
     asking,
     operation: "commit",
-    target: Target.Target.cases.Branch.make({
-      repository: asking.repository,
-      branch: wanted.on.branch,
-    }),
     host,
     call: HostCommit.write(wanted),
     lost: HostCommit.uncertain,

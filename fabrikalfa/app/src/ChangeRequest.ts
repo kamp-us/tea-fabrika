@@ -17,7 +17,6 @@ import {
   type Record,
 } from "./Record.ts";
 import { RequestId } from "./RequestId.ts";
-import * as Target from "./Target.ts";
 
 export const Wanted = Schema.TaggedUnion({
   OpenChangeRequest: {
@@ -103,11 +102,6 @@ export const write = <R>(
       BotWrite.run({
         asking,
         operation: "open",
-        target: Target.Target.cases.Branches.make({
-          repository: asking.repository,
-          source,
-          target,
-        }),
         host,
         call: ChangeRequests.openOrFind(
           repository,
@@ -144,14 +138,9 @@ export const write = <R>(
       }).pipe(Effect.map((ran): Response => ended(ran) ?? { code: 200, records: ran.records })),
     CloseChangeRequest: ({ on, note }) =>
       Effect.gen(function* (): Effect.fn.Return<Response, never, R | RemoteLedger> {
-        const target = Target.Target.cases.Numbered.make({
-          repository: asking.repository,
-          number: on.number,
-        });
         const closed = yield* BotWrite.run({
           asking,
           operation: "close",
-          target,
           host,
           call: ChangeRequests.close(on).pipe(
             Effect.match({
@@ -177,7 +166,6 @@ export const write = <R>(
         const noted = yield* BotWrite.run({
           asking,
           operation: "closeNote",
-          target,
           host,
           call: ChangeRequests.noteClose(on, note).pipe(
             Effect.match({

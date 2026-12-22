@@ -5,7 +5,6 @@ import { Effect, type Layer, Match, Schema } from "effect";
 import * as BotWrite from "./BotWrite.ts";
 import { CommentWritten, type Record } from "./Record.ts";
 import { RequestId } from "./RequestId.ts";
-import * as Target from "./Target.ts";
 
 export const Wanted = Schema.TaggedStruct("CommentOnIssue", {
   request: RequestId,
@@ -44,10 +43,6 @@ export const post = <R>(
   BotWrite.run({
     asking,
     operation: "comment",
-    target: Target.Target.cases.Numbered.make({
-      repository: asking.repository,
-      number: wanted.on.number,
-    }),
     host,
     call: CodeHost.CommentWriter.use((writer) =>
       writer.write(Write.Write.comment(new Comment.OnIssue({ id: wanted.on }), wanted.text)),
