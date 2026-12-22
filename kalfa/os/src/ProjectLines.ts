@@ -14,6 +14,9 @@ export const lines = {
     "The project's history could not be opened. Run this in your home folder, with no other kalfa running.",
   noFile: (file: string) =>
     `${file} is missing or is not private. Put it in your home folder and run: chmod 600 ${file}`,
+  /** A settings problem names the file by the name a person gave it. */
+  settings: (problem: string) =>
+    `${problem.replaceAll(".kalfa/kalfa.toml", files.settings)} Fix the file and run: ${usage}`,
   otherRepository: (saved: string, named: string) =>
     `This project uses ${saved}. It cannot change to ${named}.`,
   noGit:

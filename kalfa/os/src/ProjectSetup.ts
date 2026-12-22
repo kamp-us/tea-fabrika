@@ -33,7 +33,9 @@ export interface ProjectPlace {
 
 /** What a person reads of a settings problem: the place and the fault, without how an app's start would close it. */
 export const settingsRefused = (error: SettingGroup.SettingsError) =>
-  new ProjectRefused({ reason: error.message.slice(0, -error.closing.length).trimEnd() });
+  new ProjectRefused({
+    reason: lines.settings(error.message.slice(0, -error.closing.length).trimEnd()),
+  });
 
 const access = SettingGroup.make(
   "kalfa",
