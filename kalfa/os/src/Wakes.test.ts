@@ -284,3 +284,44 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+it.effect.prop(
+  "W12 a crash inside the access check costs that one wake, never the connection",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, b, attach, enter } = yield* laptops(draw);
+      let broken = false;
+      let crashes = 0;
+      const ledger = {
+        ...f.ledger,
+        read: (...args: Parameters<typeof f.ledger.read>) =>
+          Stream.suspend(() => {
+            if (!broken || args[0] !== "os/computers") return f.ledger.read(...args);
+            broken = false;
+            crashes++;
+            return Stream.die("planted");
+          }),
+      };
+      const host = yield* projectHost(
+        ledger,
+        { project: f.project, place: f.computer },
+        f.root,
+        f.programs,
+      );
+      const one = yield* attach(a, true, host);
+      const two = yield* attach(b);
+      yield* enter(one);
+      yield* settled;
+      const read = yield* two.posts.open(f.path);
+      broken = true;
+      yield* two.posts.submit(read, f.local, draw.text);
+      yield* settled;
+      expect(crashes).toBe(1);
+      expect(one.serving.pollUnsafe()).toBeUndefined();
+      expect(one.frames).toEqual([]);
+      yield* two.posts.submit(read, delivery("next"), draw.text);
+      yield* one.until(1);
+    }).pipe(Effect.scoped),
+  depth,
+);

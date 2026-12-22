@@ -422,6 +422,7 @@ export const projectHost = Effect.fnUntraced(function* (
           Effect.andThen(posts.joined(room)),
           Effect.provideService(SendDoor, door),
           Effect.orElseSucceed(() => false),
+          Effect.catchDefect(() => Effect.succeed(false)),
         ),
       ),
     );
