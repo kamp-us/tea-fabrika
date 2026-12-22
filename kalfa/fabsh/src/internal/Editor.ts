@@ -159,7 +159,8 @@ export function keyboard() {
     }
     const text = Option.getOrElse(input, () => "");
     if (paste) return text ? { _tag: "insert", text: text.replaceAll(/[\r\n]/gu, " ") } : undefined;
-    if (meta) return;
+    // Node readline sets meta even for a standalone Escape.
+    if (meta && (name !== "escape" || key.shift)) return;
     if (ctrl) return name === "c" ? { _tag: "clear" } : name === "d" ? { _tag: "eof" } : undefined;
     switch (name) {
       case "return":
