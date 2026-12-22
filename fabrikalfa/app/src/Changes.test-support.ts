@@ -182,7 +182,8 @@ export const prepare = Effect.fnUntraced(function* (
   initial: boolean,
   poll: Duration.Duration,
 ) {
-  const people = yield* mounted(file, installed, initial);
+  const { caller, alternate } = yield* mounted(file, installed, initial);
+  const people = { caller, alternate };
   const tree = Tree.layer({ project, computer: place, senders: [people.caller] });
   /** What the app's installer makes of a pack. */
   const select = (from: Pack) =>

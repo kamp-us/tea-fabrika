@@ -5,7 +5,6 @@ import { Effect, type Layer } from "effect";
 import * as BotWrite from "./BotWrite.ts";
 import * as HostCommit from "./HostCommit.ts";
 import { CommitWritten, type Record } from "./Record.ts";
-import * as Target from "./Target.ts";
 
 /**
  * The answer of a host commit: its code and every record the ask kept, in order. 409 is a moved branch, or, with `refused`, a start the
@@ -22,6 +21,14 @@ export type Response =
     };
 
 /**
+ * The status of a commit's answer, from its kept result: a branch that moved first is 409.
+ *
+ * @category models
+ */
+export const codeOf = (result: CommitWritten["result"]) =>
+  result._tag === "Committed" ? 200 : result.why.reason === "ref_moved" ? 409 : 502;
+
+/**
  * Makes one host commit through `BotWrite.run`: its start kept on the branch's target stream, then the commit over `host`, then its result.
  *
  * @category writes
@@ -35,10 +42,6 @@ export const run = <R>(
   BotWrite.run({
     asking,
     operation: "commit",
-    target: Target.Target.cases.Branch.make({
-      repository: asking.repository,
-      branch: wanted.on.branch,
-    }),
     host,
     call: HostCommit.write(wanted),
     lost: HostCommit.uncertain,
@@ -62,7 +65,7 @@ export const run = <R>(
         Unsaved: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Unrecorded: ({ records: kept }): Response => ({ code: 503, records: kept }),
         Done: ({ result, records: kept }): Response => ({
-          code: result._tag === "Committed" ? 200 : result.why.reason === "ref_moved" ? 409 : 502,
+          code: codeOf(result),
           records: kept,
         }),
       }),

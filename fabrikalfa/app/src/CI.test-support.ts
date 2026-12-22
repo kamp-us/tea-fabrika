@@ -99,7 +99,7 @@ export const mounted = Effect.fnUntraced(function* (
         EntryId.make("pack" + index),
         stamp({ type: "changed", body, metadata: { tree: { project, sentAt: 1 } } }),
       );
-    return { caller: checked, alternate };
+    return { caller: checked, alternate, device };
   }
   const db = Sqlite.fromNodeSqlite(yield* database(file));
   const ledger = yield* Ledger.pipe(Effect.provide(Sqlite.layer(db)));
@@ -108,7 +108,7 @@ export const mounted = Effect.fnUntraced(function* (
     row.metadata.identity,
   ).senders[0];
   const alternate = Schema.decodeUnknownSync(Sender)((yield* read(ledger, "fixture"))[0]!.body);
-  return { caller, alternate };
+  return { caller, alternate, device: undefined };
 }, Effect.scoped);
 
 /** What one process shows and the events it published, read from its own journal, and a wait for the first `count` events. */

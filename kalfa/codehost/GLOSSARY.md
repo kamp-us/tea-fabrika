@@ -104,6 +104,11 @@ A watch is fresh for an age when its last successful check is no older than that
 waits until it is.
 _Avoid_: live, current, up to date
 
+**Credited account**:
+The host account a listener names with a change, taken from the webhook delivery that described it, once a read shows
+that change. A change with no such delivery has none, and its account is unknown.
+_Avoid_: sender (whose authority a message carries), author (who opened a change request), actor, by
+
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
 branch does. Its repository may be gone; the host still names the branch.

@@ -112,8 +112,12 @@ export interface ProjectHost {
   readonly ledger: Ledger["Service"];
   readonly bind: ReturnType<typeof commands>["bind"];
 }
-/** What an installer is given: a project host that can also publish. */
-export interface PublishingHost extends ProjectHost {
+/** The host an installer is given: with the id the project itself sends as. */
+export interface RootedHost extends ProjectHost {
+  readonly root: typeof Process.Id.Type;
+}
+/** The same host, which can also publish. */
+export interface PublishingHost extends RootedHost {
   /**
    * `Publications` on the runner's Ledger, which the installer's own host services run with in their context. The sender
    * and the request in the binding are believed, so they must come from `bind`.
@@ -259,6 +263,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     Context.merge(
       Context.make(Scope.Scope, yield* Effect.scope),
       yield* provide({
+        root,
         ledger,
         bind,
         publish: publisher(runner),

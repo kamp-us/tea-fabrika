@@ -1,14 +1,16 @@
 /**
  * Answers the Fabrika listener's reads over the project's code host. Each read the listener asks is read once, then its answer is offered
- * until the project host takes it, so no read is left waiting.
+ * until the project host takes it, so no read is left waiting. It also hands the listener the webhook deliveries its receiver checked, and
+ * tells it which of its messages those are.
  */
 import { CodeHost, type Errors, Subject } from "@kalfa/codehost";
+import { describe } from "@kalfa/codehost/github/webhook";
 import { Setting, type SettingGroup } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
-import { child, EntryId, EntryName } from "@kalfa/ledger";
-import { Pack, PackRefused } from "@kalfa/os";
-import type { ProjectHost } from "@kalfa/os/node";
-import { type Process, Tool } from "@kalfa/program";
+import { child, EntryId, EntryName, type Ledger } from "@kalfa/ledger";
+import { Pack, PackRefused, SendDoor } from "@kalfa/os";
+import type { ProjectHost, RootedHost, Runner } from "@kalfa/os/node";
+import { type Process, Program, Tool } from "@kalfa/program";
 import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import {
   Cause,
@@ -25,6 +27,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import type { buildPacks } from "./Packs.ts";
+import { type Listener, NotSaved } from "./Webhook.ts";
 
 const strict = { onExcessProperty: "error" } as const;
 const encoder = new TextEncoder();
@@ -151,6 +154,81 @@ const messageOf = ({ read, token }: Asked, told: Reply) =>
         : Tool.fail(token, { read, reason: told.reason }),
   });
 
+/** Before GitHub's delivery id in the id every message of the receiver carries, and no other message of the project host. */
+const RECEIVED = "github:";
+
+/**
+ * Tells the listener whether its step's own message is one the webhook receiver sent. A member may send the same message, even under the same
+ * id and by the same senders, but never as the project host itself, and that saved fact is what this reads. A Ledger failure is a defect: a
+ * `false` would drop a real delivery for good, and a step that dies has not used its message up.
+ */
+export const fromReceiver = ({
+  root,
+  ledger,
+}: Pick<RootedHost, "root" | "ledger">): Program.Provider<typeof listener.origin> => ({
+  contract: listener.origin,
+  call: Effect.fnUntraced(function* () {
+    const delivery = yield* ProcessLedger.currentDelivery;
+    if (!delivery) return yield* Effect.die(new Error("No step's own delivery to check"));
+    // (by the step's own id: a message that took the receiver's id first moved the real one to another)
+    const entry = yield* ledger
+      .transaction((tx) =>
+        Option.getOrThrow(tx.get(InboxLedger.streamOf(delivery.name), EntryId.make(delivery.id))),
+      )
+      .pipe(Effect.orDie);
+    if (entry.type !== "addressed") return false;
+    const { send } = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict)(entry.body);
+    // (whom it is for needs no look: a process only ever reads the sends addressed to its own id)
+    return send.issuer === root && send.local.startsWith(RECEIVED);
+  }),
+});
+
+/** The origin of a host that does not say who it sends as: it cannot vouch for a delivery, so none counts, and each one is warned of. */
+const noReceiver: Program.Provider<typeof listener.origin> = {
+  contract: listener.origin,
+  call: () =>
+    Effect.logWarning(
+      "A webhook delivery was ignored: the listener's host has no root to check it by",
+    ).pipe(Effect.as(false)),
+};
+
+const deliveredOf = Schema.encodeSync(Schema.toCodecJson(listener.Delivered));
+
+/**
+ * The repository's listener, as the webhook receiver knows it, over the process that holds `name` in this project. `hear` succeeds once the
+ * delivery is saved in that process's inbox, and a redelivery finds the first save by its id. The log names only why one was not saved.
+ */
+export const hearing = Effect.fnUntraced(function* (
+  runner: Pick<Runner<readonly []>, "send">,
+  ledger: Ledger["Service"],
+  name: typeof Process.Name.Type,
+): Effect.fn.Return<Listener, never, SendDoor> {
+  const door = yield* SendDoor;
+  const notSaved = (why: string) =>
+    Effect.andThen(
+      Effect.logWarning("A webhook delivery was not saved", why),
+      Effect.fail(new NotSaved()),
+    );
+  return {
+    hear: ({ id, repository, delivery, body }) =>
+      Effect.gen(function* () {
+        const described = yield* describe(repository, delivery, body);
+        if (Option.isNone(described)) return;
+        const found = yield* ledger
+          .transaction((tx) => ProcessLedger.registration(tx, name))
+          .pipe(Effect.catch(({ _tag }) => notSaved(_tag)));
+        const holder = Option.getOrUndefined(Result.getSuccess(found))?.holder;
+        if (!holder) return yield* notSaved("NoListener");
+        yield* runner
+          .send({ name, id: holder.id }, id, {
+            _tag: "delivered",
+            data: deliveredOf(described.value),
+          })
+          .pipe(Effect.catch(({ reason }) => notSaved(reason)));
+      }).pipe(Effect.provideService(SendDoor, door)),
+  };
+});
+
 export const installListener = Effect.fn("fabrikalfa.listener.install")(function* (
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
   values: Values,
@@ -158,7 +236,10 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
   const loaded = yield* pack.resolve(yield* pack.inspect("/packs/fabrika", "listener"));
   if (!Pack.matches(loaded, listener)) return yield* new PackRefused({ reason: "mismatch" });
   const { program, version, name: registration } = loaded;
-  const services = Effect.fnUntraced(function* ({ ledger, bind }: ProjectHost) {
+  const services = Effect.fnUntraced(function* (
+    project: ProjectHost & Partial<Pick<RootedHost, "root">>,
+  ) {
+    const { ledger, bind, root } = project;
     const scope = yield* Effect.scope;
     const host = yield* CodeHost.CodeHost;
     /** The tokens of the reads in work here. The project host sends a waiting read again on each wake. */
@@ -234,6 +315,7 @@ export const installListener = Effect.fn("fabrikalfa.listener.install")(function
             Effect.asVoid,
           );
         }),
+      origin: root === undefined ? noReceiver : fromReceiver({ root, ledger }),
     });
   });
   return { program, version, services };
