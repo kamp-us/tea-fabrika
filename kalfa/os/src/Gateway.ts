@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { read as parse } from "@kalfa/fabsh";
 import { Membership, ProjectId, Sender, Signed, SignIn } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import { EntryId, Ledger, RemoteLedger, Revision, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { Context, Effect, Equal, Option, Result, Schema, Stream } from "effect";
 
@@ -13,6 +13,7 @@ import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { grantOf, Prepared } from "./Preparation.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
+import { projectRemoval } from "./ProjectRemoval.ts";
 import { projectShares } from "./ProjectShares.ts";
 import { access as permissions } from "./Read.ts";
 import type { Rooms } from "./RoomFlow.ts";
@@ -30,6 +31,7 @@ import {
 } from "./RoutingLedger.ts";
 import { commands, Decision, type SendFailed, failure, keyOf } from "./Send.ts";
 import { Operation as Share } from "./Share.ts";
+import { submitSigned } from "./SignedChange.ts";
 import { SendDoor } from "./Tree.ts";
 import { stamped } from "./Writers.ts";
 
@@ -170,6 +172,21 @@ export const projectHost = Effect.fnUntraced(function* (
   const raw = Context.make(Ledger, ledger);
   const saved = mail(ledger);
   const shares = projectShares(ledger, computer.place, content, installed?.host);
+  const links = new Map<string, number>();
+  const link = (key: string, by: number) =>
+    Effect.sync(() => {
+      links.set(key, (links.get(key) ?? 0) + by);
+    });
+  /** Says a computer is connected for as long as the scope lives. It is never saved. */
+  const attend = ({ sender: { key } }: Binding) =>
+    Effect.acquireRelease(link(key, 1), () => link(key, -1));
+  const removals = projectRemoval(
+    ledger,
+    project,
+    (key) => (links.get(key) ?? 0) > 0,
+    (binding, signed) => submitSigned(ledger, binding, signed),
+    prepared,
+  );
   const storageFailure = (cause: unknown) => failure("unavailable", cause);
   const check = Effect.fnUntraced(function* (owner: Owner) {
     if (owner.project !== project || owner.root !== root) return yield* failure("denied");
@@ -183,41 +200,51 @@ export const projectHost = Effect.fnUntraced(function* (
         return yield* failure("unauthenticated");
     }
   });
-  const authorized = Effect.fnUntraced(function* (call: Call) {
+  const known = Effect.fnUntraced(function* (call: Call) {
     yield* check(call.origin);
     yield* check(call.owner);
-    const ok = yield* ledger
-      .transaction((tx) => {
-        const state = permissions(tx, project, call.senders);
-        if (Result.isFailure(state)) return false;
-        const can = (action: "use" | "read") =>
-          Result.isSuccess(state.success.gate.check(call.to.room, action));
-        if (!can("use") || !can("read")) return false;
-        if (Owner.guards.personal(call.owner)) {
-          const recipient = permissions(tx, project, [call.owner.sender]);
-          if (
-            Result.isFailure(recipient) ||
-            Result.isFailure(recipient.success.gate.check(call.to.room, "use"))
-          )
-            return false;
-        }
-        return true;
-      })
-      .pipe(Effect.mapError(storageFailure));
-    if (!ok) return yield* failure("denied");
+  });
+  // Removing a computer is one entry in this Ledger. A check in the transaction that writes puts the two in one order.
+  const permitted = (tx: Transaction, chain: Call["senders"], room: string, read = true) => {
+    const state = permissions(tx, project, chain);
+    const can = (action: "use" | "read") =>
+      Result.isSuccess(state) && Result.isSuccess(state.success.gate.check(room, action));
+    return can("use") && (!read || can("read"));
+  };
+  const receives = (tx: Transaction, { owner, to }: Call) =>
+    !Owner.guards.personal(owner) || permitted(tx, [owner.sender], to.room, false);
+  const allowed = (tx: Transaction, call: Call) =>
+    permitted(tx, call.senders, call.to.room) && receives(tx, call)
+      ? Result.void
+      : Result.fail(failure("denied"));
+  const present = (tx: Transaction, { senders }: Call) =>
+    Result.mapBoth(permissions(tx, project, senders), {
+      onSuccess: () => undefined,
+      onFailure: (cause) =>
+        failure(cause.reason === "unavailable" ? "unavailable" : "unauthenticated", cause),
+    });
+  const inside = (step: typeof receives) => (call: Call) =>
+    ledger.transaction((tx) => step(tx, call)).pipe(Effect.mapError(storageFailure));
+  const mayReceive = inside(receives);
+  const maySend = inside((tx, call) => Result.isSuccess(allowed(tx, call)));
+  const authorized = Effect.fnUntraced(function* (call: Call) {
+    yield* known(call);
+    if (!(yield* maySend(call))) return yield* failure("denied");
   });
   const stampedMail = Effect.fnUntraced(function* (call: Call) {
     const { runner } = yield* Effect.scoped(stamped(raw, call.senders, installed?.host));
     return mail(runner);
   });
   const forward = Effect.fnUntraced(function* (call: Call) {
-    yield* authorized(call);
+    yield* known(call);
     if (!Owner.guards.personal(call.owner) || Equal.equals(call.origin, call.owner))
       return yield* failure("denied");
     const large = oversize(call.message, computer.messageBytes) !== undefined;
-    if (large && !(yield* saved.pending("forward")).has(keyOf(call.send)))
+    if (large && !(yield* saved.pending("forward")).has(keyOf(call.send))) {
+      if (!(yield* maySend(call))) return yield* failure("denied");
       return Decision.cases.refused.make({ reason: "invalid" });
-    yield* (yield* stampedMail(call)).put("forward", { call });
+    }
+    yield* (yield* stampedMail(call)).put("forward", { call }, allowed);
     const item = (yield* saved.pending("forward")).get(keyOf(call.send));
     if (!item || !Equal.equals(item.call, call)) return yield* failure("unavailable");
     return item.decision ?? ({ _tag: "pending" } as const);
@@ -233,6 +260,8 @@ export const projectHost = Effect.fnUntraced(function* (
       if (op._tag === "submit") return yield* submit(binding, op.request);
       yield* check(origin);
       if (Schema.is(Share)(op)) return yield* shares.exchange(binding, op);
+      if (op._tag === "computers") return yield* removals.list(binding);
+      if (op._tag === "removeComputer") return yield* removals.remove(binding, op);
       if (op._tag === "receive") {
         const calls: Call[] = [];
         const forwarded = yield* saved.pending("forward");
@@ -252,14 +281,19 @@ export const projectHost = Effect.fnUntraced(function* (
             !Equal.equals(item.call.owner, origin)
           )
             continue;
-          const result = yield* Effect.result(forward(item.call));
-          if (Result.isSuccess(result)) {
-            const decision = result.success;
-            if (decision._tag === "pending") calls.push(item.call);
-            // The forward saved nothing for a refusal, so the project keeps the answer to its own call here.
-            else
-              yield* (yield* stampedMail(item.call)).put("answers", { call: item.call, decision });
-          }
+          const result = yield* Effect.result(
+            Effect.gen(function* () {
+              const decision = yield* forward(item.call);
+              if (decision._tag === "pending") calls.push(item.call);
+              // The forward saved nothing for a refusal, so the project keeps the answer to its own call here.
+              else
+                yield* (yield* stampedMail(item.call)).put(
+                  "answers",
+                  { call: item.call, decision },
+                  allowed,
+                );
+            }),
+          );
           if (Result.isFailure(result) && result.failure.reason === "unavailable")
             return yield* result.failure;
         }
@@ -268,12 +302,26 @@ export const projectHost = Effect.fnUntraced(function* (
       if (op._tag === "complete") {
         if (!Equal.equals(op.call.owner, origin) || !validDecision(op.call, op.decision))
           return yield* failure("denied");
-        yield* authorized(op.call);
-        yield* (yield* stampedMail(op.call)).put("completed", {
-          call: op.call,
-          decision: op.decision,
-        });
-        return op.decision;
+        const { call, decision } = op;
+        const kept = yield* Effect.result(
+          Effect.gen(function* () {
+            yield* known(call);
+            yield* (yield* stampedMail(call)).put("completed", { call, decision }, allowed);
+          }),
+        );
+        if (Result.isFailure(kept)) {
+          const { reason } = kept.failure;
+          const forwarded = (yield* saved.pending("forward")).get(keyOf(call.send))?.call;
+          // The sender left after this computer took the call. That is no fault of the computer that answers, so it
+          // goes on, and nothing is saved. A sender who may send again gets the call delivered and answered again.
+          if (
+            (reason !== "denied" && reason !== "unauthenticated") ||
+            !Equal.equals(forwarded, call) ||
+            !(yield* mayReceive(call))
+          )
+            return yield* kept.failure;
+        }
+        return decision;
       }
       const agent = op._tag === "route" ? op.request.agent : op.agent;
       if (agent && agent.actsFor !== sender.actsFor) return yield* failure("unauthenticated");
@@ -358,7 +406,7 @@ export const projectHost = Effect.fnUntraced(function* (
           checked,
           ...(op.keep ? { sourceHash: fingerprint(source) } : {}),
         };
-        const prepared = yield* mail(runner).put("prepared", { call, prompt });
+        const prepared = yield* mail(runner).put("prepared", { call, prompt }, present);
         return { _tag: "prepared", call: prepared };
       }
       let call: Call;
@@ -403,6 +451,7 @@ export const projectHost = Effect.fnUntraced(function* (
     prepared,
     current,
     authenticate,
+    attend,
     submit,
     exchange,
     forward,

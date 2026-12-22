@@ -70,4 +70,22 @@ An accepted receipt proves admission. Zero actions means the journal has yet to 
 5. On A enter `revoke-self`. Give `remove.json` to the mini. With both laptops still connected enter `apply remove.json` on the mini. Expect `revoked`.
 6. On A enter `send r43 refused`. Expect `refused`. On the mini `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop the mini and run `kalfa mini serve` again. Expect `ready`. On B repeat `sync` until it reports `synced`. Stop A and try `kalfa up` again. Expect refusal. Stop B and the mini. Revocation ends this disposable exercise.
 
-[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
+## Remove a lost laptop
+
+Do this from another laptop that is connected. The lost one can be off. Each reply is still one JSON line. Its `say` holds the lines for the person.
+
+| Input          | `state`     | What it does                                                                                           |
+| -------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `computers`    | `computers` | Lists every computer that ever joined, with its number, person and date. A number is never used again. |
+| `remove 2`     | `confirm`   | Says what would leave with computer 2. Nothing changes.                                                |
+| `remove 2 yes` | `removed`   | This laptop signs the removal. The project computer checks it, then saves it. It can't be undone.      |
+
+You remove your own computers from another of your own. The person who created the project may also remove a member's. Nobody else may, and nobody removes the owner's for them ([the owner's answer](https://github.com/kamp-us/tea-fabrika/issues/4218#issuecomment-7946398959)).
+
+- `refused` changed nothing, and its line says why. `already` means someone removed it before.
+- `waiting` means this laptop can't tell yet. Type the same line again.
+- The agents that laptop's device key let in leave with it. If that key also let in another computer that is still in, or the project computer's own key, only the lost computer's key goes and the agents stay.
+- `connected now` is kept in memory. A laptop that fell asleep can still show it until its connection ends.
+- An owner whose only laptop is lost can't use this. See [4216](https://github.com/kamp-us/tea-fabrika/issues/4216).
+
+[The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. Then, in a second project, it removes a laptop that is off and restarts the project computer. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).

@@ -18,6 +18,7 @@ import {
 } from "effect";
 
 import { Computer } from "./Computer.ts";
+import type { Link } from "./Connection.ts";
 import { settings } from "./HostSettings.ts";
 import {
   credential,
@@ -48,6 +49,7 @@ import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts"
 import { attachPersonal } from "./Personal.ts";
 import { access, type ConnectionFailed, failed, storage, strict } from "./ProjectFile.ts";
 import { dial } from "./ProjectTLS.ts";
+import { removing } from "./RemovalCommand.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
 import { type Decision, keyOf } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
@@ -232,6 +234,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   });
   let peer = prior ? yield* check(prior) : undefined;
   let sync: Effect.Effect<void, ConnectionFailed> | undefined;
+  let ask: Link["exchange"] | undefined;
   const attached = yield* Deferred.make<"ready" | "offline">();
   let blocked = false;
   const work = (first: boolean) =>
@@ -250,8 +253,9 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
           waiting: () => {
             Deferred.doneUnsafe(attached, Effect.succeed("offline"));
           },
-          connected: (value) => {
+          connected: (value, exchange) => {
             sync = value;
+            ask = exchange;
             if (value) Deferred.doneUnsafe(attached, Effect.succeed("ready"));
           },
         }),
@@ -306,6 +310,12 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
         yield* publish("remove", Setup.cases.remove.make({ project: p.project, revoked }));
         return yield* say("saved");
       }
+      const removal = yield* removing(line, {
+        exchange: (op) => ask?.(op) ?? failed(blocked ? "access" : "temporary")(),
+        device: credential(ledger, p.human, false, "os/device"),
+        prepared: p,
+      });
+      if (removal) return yield* say(removal.state, { say: removal.say });
       const [op, id, name, ...extra] = line.split(" ");
       if (extra.length) return yield* invalid();
       if (op === "inspect" && name !== undefined) {
