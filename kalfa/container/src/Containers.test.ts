@@ -709,7 +709,8 @@ it("C5 vector: the labels and names a spec takes", () => {
     `${long}a`,
     SETUP,
   ])
-    expect(takes({ labels: { [key]: "7" } }), key).toBe(false);
+    for (const labels of [{ [key]: "7" }, { job: "7", [key]: "7" }])
+      expect(takes({ labels }), key).toBe(false);
   // The tool's own marks: one of them makes a network that nobody can remove.
   for (const key of ["resource.role", "plugin", "x"])
     expect(takes({ labels: { [`com.apple.container.${key}`]: "builtin" } }), key).toBe(false);
