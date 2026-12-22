@@ -214,7 +214,10 @@ it.effect.prop(
   depth,
 );
 
-const register = Effect.fnUntraced(function* (n: Effect.Success<ReturnType<typeof network>>) {
+const register = Effect.fnUntraced(function* (
+  n: Effect.Success<ReturnType<typeof network>>,
+  room = "public",
+) {
   const registration = id();
   const life = {
     process: n.f.name,
@@ -227,7 +230,7 @@ const register = Effect.fnUntraced(function* (n: Effect.Success<ReturnType<typeo
   yield* n.f.fact({
     ...life,
     _tag: "starting",
-    room: "public",
+    room,
     shutdown: 1,
     request: JSON.stringify([JSON.stringify(["root", n.f.root]), registration]),
   });
@@ -240,18 +243,29 @@ const register = Effect.fnUntraced(function* (n: Effect.Success<ReturnType<typeo
   return { registration, pid };
 });
 
-const projectJob = Effect.fnUntraced(function* (draw: Parameters<typeof network>[0]) {
+const projectJob = Effect.fnUntraced(function* (
+  draw: Parameters<typeof network>[0],
+  restricted = false,
+) {
   const n = yield* network(draw);
+  const { f } = n;
+  const path = restricted ? f.path : "/public";
+  if (restricted) {
+    yield* f.add("public", f.room, path.slice(8), "own");
+    yield* f.setup(f.room);
+    yield* f.grant(f.room, "reader");
+    yield* f.grant(f.room, "user");
+  }
   // Replace the raw adapter fixture with a real root-owned registration.
   yield* n.f.fact({ _tag: "released", process: n.f.name, id: n.third.to.id });
-  const { registration, pid } = yield* register(n);
+  const { registration, pid } = yield* register(n, restricted ? f.room : "public");
   const link = yield* n.open(n.a);
   const prompt = id();
   const source = (draw.order ? "kill" : "stop") + " @" + n.f.name;
   const query = {
     _tag: "prepareControl",
-    pin: yield* n.A.remote(link).posts.open("/public"),
-    path: "/public",
+    pin: yield* n.A.remote(link).posts.open(path),
+    path,
     source,
     prompt,
     local: delivery("q"),
@@ -641,3 +655,231 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   depth,
 );
+
+const privateInputs = Effect.fnUntraced(function* (
+  draw: Parameters<typeof network>[0],
+  paged: boolean,
+) {
+  const { n, link, query, registration, pid } = yield* projectJob(draw, true);
+  const { f, A } = n;
+  const to = { ...n.third.to, room: f.room, id: registration };
+  for (const name of ["earlier", "later"]) {
+    const input = delivery(name);
+    yield* n.send(A, n.project, to, input);
+    yield* A.sync(link);
+    yield* n.accepted(A, input);
+  }
+  const finish = Effect.gen(function* () {
+    yield* f.fact({ _tag: "exited", pid, reason: { _tag: "normal" } });
+    yield* f.fact({ _tag: "released", process: f.name, id: registration });
+  });
+  if (draw.order) yield* finish;
+  const cut = interrupt(link, "readNotices", false);
+  const failed = yield* Deferred.make<void>();
+  let offline = false;
+  const remote = A.remote({
+    ...link,
+    exchange: (op) =>
+      offline
+        ? cut.link.exchange(op).pipe(Effect.tapError(() => Deferred.succeed(failed, undefined)))
+        : link.exchange(op),
+  });
+  const { issuer, lookup, open, read, submit, remove, sync } = remote.posts;
+  const shell = f.p.fabsh({
+    remote: paged
+      ? remote
+      : { ...remote, posts: { issuer, lookup, open, read, submit, remove, sync } },
+  });
+  const release = yield* Deferred.make<void>();
+  const tab = yield* screen(f, shell, f.path, true, 13, (bytes) =>
+    bytes.includes("Your input earlier") ? Deferred.await(release) : Effect.void,
+  );
+  if (!draw.order) {
+    yield* finish;
+    yield* tab.wake();
+  }
+  yield* tab.see("Your input earlier");
+  expect((yield* remote.notices!(query.pin)).map((r) => r.text)).toEqual([
+    "Your input earlier was never taken.",
+    "Your input later was never taken.",
+  ]);
+  return {
+    f,
+    tab,
+    remote,
+    query,
+    release,
+    failed,
+    interrupt: (value: boolean) => {
+      offline = value;
+    },
+  };
+});
+for (const paged of [false, true])
+  it.effect.prop(
+    "F10 R7 check each private outcome at display in " + (paged ? "a page" : "a snapshot"),
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { f, tab, remote, query, release } = yield* privateInputs(draw, paged);
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        expect(yield* Effect.flip(remote.notices!(query.pin))).toMatchObject({ reason: "denied" });
+        yield* tab.wake();
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Effect.flip(Fiber.join(tab.fiber))).toMatchObject({ reason: "denied" });
+        expect(tab.log.join("")).not.toContain("Your input later");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+const privateQuestion = Effect.fnUntraced(function* (
+  draw: Parameters<typeof network>[0],
+  recovered: boolean,
+) {
+  const job = yield* projectJob(draw, true);
+  const { n, link, query, registration, source } = job;
+  const { f, A } = n;
+  let remote = A.remote(link);
+  if (recovered) {
+    const lost = interrupt(link, "decideControl", false);
+    const admit = yield* prepareYes(job, lost.link);
+    yield* n.send(A, n.project, { ...n.third.to, room: f.room, id: registration }, n.local);
+    yield* A.sync(link);
+    yield* n.accepted(A, n.local);
+    expect(yield* admit).toEqual({ _tag: "pending" });
+    const reopened = connected(A, yield* n.open(n.a));
+    yield* reopened.sync;
+    remote = reopened.remote;
+    expect(yield* remote.questions!(query.pin)).toHaveLength(1);
+  }
+  return { ...job, remote };
+});
+for (const recovered of [false, true])
+  it.effect.prop(
+    "F18 local edits never reprint a private " + (recovered ? "recovered" : "direct") + " question",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const {
+          n: { f },
+          source,
+          remote,
+        } = yield* privateQuestion(draw, recovered);
+        const tab = yield* screen(f, f.p.fabsh({ remote }), f.path, true, 13);
+        if (!recovered) yield* tab.send(type(source), enter);
+        if (!tab.log.some((s) => s.includes("? Tab"))) yield* tab.see("? Tab");
+        yield* tab.latest;
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        expect(yield* Effect.flip(remote.posts.open(f.path))).toMatchObject({ reason: "denied" });
+        const start = tab.log.length;
+        yield* tab.send(type("local draft"));
+        expect(yield* tab.see("> local draft")).not.toContain("? Tab");
+        expect(tab.log.slice(start).join("")).not.toContain(source + " --yes");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const recovered of [false, true])
+  it.effect.prop(
+    "F18 check a delayed " +
+      (recovered ? "recovered" : "direct") +
+      " question before first display",
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const {
+          n: { f, A },
+          link,
+          source,
+          remote,
+        } = yield* privateQuestion(draw, recovered);
+        const ready = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const pause = Deferred.succeed(ready, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+        );
+        const shell = f.p.fabsh({
+          remote: recovered
+            ? {
+                ...remote,
+                questions: (pin) => remote.questions!(pin).pipe(Effect.tap(() => pause)),
+              }
+            : A.remote({
+                ...link,
+                exchange: (op) =>
+                  link
+                    .exchange(op)
+                    .pipe(Effect.tap(() => (op._tag === "prepareControl" ? pause : Effect.void))),
+              }),
+        });
+        const frames: string[] = [];
+        const opening = yield* screen(f, shell, f.path, true, 13, (bytes) =>
+          Effect.sync(() => {
+            frames.push(bytes);
+          }),
+        ).pipe(Effect.forkScoped);
+        if (!recovered) yield* (yield* Fiber.join(opening)).send(type(source), enter);
+        yield* Deferred.await(ready);
+        expect(frames.join("")).not.toContain("? Tab");
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        expect(yield* Effect.flip(remote.posts.open(f.path))).toMatchObject({ reason: "denied" });
+        yield* Deferred.succeed(release, undefined);
+        const result = yield* Effect.result(Fiber.join(opening));
+        if (result._tag === "Success") {
+          const tab = result.success;
+          yield* tab.latest;
+          yield* tab.wake();
+          expect(yield* Effect.flip(Fiber.join(tab.fiber))).toMatchObject({ reason: "denied" });
+        } else expect(result.failure).toMatchObject({ reason: "denied" });
+        expect(frames.join("")).not.toContain(source + " --yes");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const ending of [false, true])
+  it.effect.prop(
+    "F18 look-back omits a private " + (ending ? "receipt" : "question"),
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const {
+          n: { f },
+          source,
+          remote,
+        } = yield* privateQuestion(draw, false);
+        const tab = yield* screen(f, f.p.fabsh({ remote }), f.path, true, 13);
+        yield* tab.send(type(source + (ending ? " --yes" : "")), enter);
+        yield* tab.see(ending ? "Ending @" : "? Tab");
+        yield* tab.latest;
+        yield* f.grant(f.room, "reader", f.them, "Delete");
+        expect(yield* Effect.flip(remote.posts.open(f.path))).toMatchObject({ reason: "denied" });
+        yield* tab.send(key("pageup"));
+        const history = yield* tab.see("Read history");
+        expect(history).not.toContain(ending ? "Ending @" : source + " --yes");
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+for (const paged of [false, true])
+  it.effect.prop(
+    "F10 R7 recover each result once after a lost read in " + (paged ? "a page" : "a snapshot"),
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const { tab, release, failed, interrupt } = yield* privateInputs(draw, paged);
+        interrupt(true);
+        yield* Deferred.succeed(release, undefined);
+        yield* tab.send(type("local draft"));
+        yield* tab.see("> local draft");
+        expect(tab.log.join("")).not.toContain("Your input later");
+        yield* Deferred.await(failed);
+        interrupt(false);
+        yield* tab.wake();
+        expect(yield* tab.see("Your input later")).toContain("> local draft");
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+        for (const name of ["earlier", "later"])
+          expect(tab.log.filter((line) => line.includes("Your input " + name))).toHaveLength(1);
+      }).pipe(Effect.scoped),
+    depth,
+  );
