@@ -1,3 +1,6 @@
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
 import { type Duration, Effect, Fiber, Match, type Scope, Stream, Terminal } from "effect";
 
 import type { Link } from "./Connection.ts";
@@ -59,7 +62,10 @@ export const share =
 export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
   const { line, name } = host;
   const exchange = share(line, host.scope);
-  return Effect.fnUntraced(function* (room, say, gone) {
+  return Effect.fnUntraced(function* ({ room, folder }, say, gone) {
+    // The receiver saves the file, but the name was typed in the person's own tab.
+    const locate = (path: string) =>
+      resolve(folder, /^~(?:\/|$)/u.test(path) ? join(homedir(), path.slice(1)) : path);
     const screen = yield* Terminal.Terminal;
     let started = false;
     const watched = Terminal.make({
@@ -75,7 +81,12 @@ export const prompts = (host: Host): Prompt<Terminal.Terminal> => {
       if (state._tag === "ended") return diagnostic(state.error, name);
       if (state._tag === "live") {
         const remote = host.remote({ ...state.link, exchange });
-        const result = yield* terminal(host.shell({ remote }), room, Stream.never).pipe(
+        const shell = host.shell({ remote });
+        const result = yield* terminal(
+          { prompt: (path) => Effect.map(shell.prompt(path), (prompt) => ({ ...prompt, locate })) },
+          room,
+          Stream.never,
+        ).pipe(
           Effect.provideService(SendDoor, host.door),
           Effect.provideService(Terminal.Terminal, watched),
           // The receiver's end of the screen never fails: a command that is gone is not told.

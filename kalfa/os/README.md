@@ -79,11 +79,11 @@ Ctrl-C clears the line. Ctrl-D closes the prompt and drops unfinished words. The
 | Stop the receiver under an open prompt | The same line. The tab goes back to the shell.                                                           |
 | Open a room while the project is away  | `Waiting for mini.` The prompt opens when the project returns.                                           |
 | Press Enter while the project is away  | `Offline · nothing sent`. The line stays. Press Enter again after the return, and the post appears once. |
-| Post after this laptop's access ended  | The prompt closes and points to the mini. Nobody sees the post.                                          |
+| Post after this laptop's access ended  | The prompt closes and says to check this laptop’s access. Nobody sees the post.                          |
 
-Page Up, then `e`, saves the history to a file. The receiver writes that file, so a bare file name lands in the folder where `kalfa up` runs. Type a full path to choose the folder.
+Page Up, then `e`, saves the history to a file. A bare file name lands in the folder you opened the prompt from. `~/` and full paths work too. Only your account can read the file, and it never replaces one that is there.
 
-The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own account can open that folder and that socket. To check it, run `sudo -u nobody nc -U "$HOME/.kalfa-mini/room.sock"` while the receiver runs. It must be refused. A crash leaves the file behind, and the next `kalfa up` replaces it. Anything else at that path stops the start and is left alone. So does a home folder with a path too long for a socket, about 103 bytes in all on a Mac.
+The prompt reaches the receiver through `.kalfa-mini/room.sock`. Only your own account can open that folder and that socket. To check it, run `sudo -u nobody nc -U "$HOME/.kalfa-mini/room.sock"` while the receiver runs. It must be refused. A crash leaves the file behind, and the next `kalfa up` replaces it. Anything else at that path stops the start and is left alone.
 
 ## Restart and revoke
 

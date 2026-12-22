@@ -13,8 +13,9 @@ class Closed extends Schema.TaggedError<Closed>()("Closed", {}) {}
 
 /** Opens a room prompt through the receiver that `kalfa up` keeps in this folder. */
 const openRoom = Effect.fnUntraced(function* (folder: string, room: string) {
+  const asked = { room, folder: process.cwd() };
   const socket = yield* reach(folder);
-  const end = socket ? yield* show(socket, room, Console.error) : "stopped";
+  const end = socket ? yield* show(socket, asked, Console.error) : "stopped";
   if (end === "stopped") yield* Console.error(stopped);
   if (end !== "ended") return yield* new Closed();
 });

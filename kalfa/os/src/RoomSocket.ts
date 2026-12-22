@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { lstat, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
@@ -24,6 +25,8 @@ const Input = Schema.TaggedUnion({
   open: {
     ...Size,
     room: Schema.NonEmptyString,
+    /** Where the command runs. A file name typed at the prompt starts here. */
+    folder: Schema.NonEmptyString,
     can: Schema.Struct({
       canPrompt: Schema.Boolean,
       canColor: Schema.Boolean,
@@ -52,21 +55,28 @@ const Output = Schema.TaggedUnion({
 type Input = typeof Input.Type;
 type Output = typeof Output.Type;
 
+/**
+ * A command can meet a receiver left running from another build. The command says this first,
+ * alone on its line, and a receiver that would say something else ends the prompt there.
+ * It comes from the messages themselves, so changing one always changes it.
+ */
+export const version = createHash("sha256")
+  .update(JSON.stringify([Input, Output].map((schema) => Schema.toJsonSchemaDocument(schema))))
+  .digest("hex");
+// Another build may say more on this line, but always this.
+const Hello = Schema.fromJsonString(Schema.Struct({ version: Schema.Literal(version) }));
+
 // One JSON value on each line. JSON escapes a line break inside a value.
-const receive = <A>(socket: Socket.Socket, schema: Schema.Codec<A, unknown>) => {
-  const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(schema), strict);
-  return Socket.toStream(socket).pipe(
-    Stream.decodeText(),
-    Stream.splitLines,
-    Stream.mapEffect((line) => decode(line)),
-  );
-};
-const send = (writer: Socket.Writer) => (message: Input | Output) =>
+const lines = (socket: Socket.Socket) =>
+  Socket.toStream(socket).pipe(Stream.decodeText(), Stream.splitLines);
+const reader = <A>(schema: Schema.Codec<A, unknown>) =>
+  Schema.decodeUnknownEffect(Schema.fromJsonString(schema), strict);
+const send = (writer: Socket.Writer) => (message: Input | Output | typeof Hello.Type) =>
   writer.write(JSON.stringify(message) + "\n");
 
 /** Runs a prompt for the command. A returned line says why it could not go on. */
 export type Prompt<R> = (
-  room: string,
+  asked: { readonly room: string; readonly folder: string },
   say: (line: string) => Effect.Effect<void>,
   gone: Effect.Effect<void>,
 ) => Effect.Effect<string | undefined, never, R>;
@@ -86,7 +96,16 @@ export const answer = Effect.fnUntraced(function* <R>(socket: Socket.Socket, pro
     return Queue.offer(sizes, size);
   };
   const finish = Effect.andThen(Queue.end(keys), Deferred.succeed(gone, undefined));
-  yield* receive(socket, Input).pipe(
+  const decode = reader(Input);
+  const greet = Schema.decodeUnknownEffect(Hello);
+  let greeted = false;
+  yield* lines(socket).pipe(
+    Stream.filterEffect((line) => {
+      if (greeted) return Effect.succeed(true);
+      greeted = true;
+      return Effect.as(greet(line), false);
+    }),
+    Stream.mapEffect((line) => decode(line)),
     // Keep reading past the end of input: letting go of the reader closes the socket.
     Stream.runForEach((message) =>
       Input.match(message, {
@@ -107,7 +126,7 @@ export const answer = Effect.fnUntraced(function* <R>(socket: Socket.Socket, pro
     Effect.as(Deferred.await(gone), Option.none()),
   );
   if (Option.isNone(first)) return;
-  const { room, can } = first.value;
+  const { room, folder, can } = first.value;
   const terminal = Terminal.make({
     columns: Effect.sync(() => size.columns),
     rows: Effect.sync(() => size.rows),
@@ -117,7 +136,7 @@ export const answer = Effect.fnUntraced(function* <R>(socket: Socket.Socket, pro
     display: (text) => tell({ _tag: "display", text }),
   });
   const why = yield* prompt(
-    room,
+    { room, folder },
     (text) => tell({ _tag: "line", text }),
     Deferred.await(gone),
   ).pipe(
@@ -133,7 +152,7 @@ const leave = "\x1b[?1049l";
 /** The command's end. It says `stopped` when the receiver went away without an end. */
 export const show = Effect.fnUntraced(function* (
   socket: Socket.Socket,
-  room: string,
+  asked: { readonly room: string; readonly folder: string },
   say: (line: string) => Effect.Effect<void>,
 ) {
   const terminal = yield* Terminal.Terminal;
@@ -142,7 +161,9 @@ export const show = Effect.fnUntraced(function* (
   const sizes = yield* terminal.size;
   yield* Effect.gen(function* () {
     const can = { canPrompt, canColor, canAnimate };
-    yield* write({ _tag: "open", room, can, ...(yield* Queue.take(sizes)) });
+    const { room, folder } = asked;
+    yield* write({ version });
+    yield* write({ _tag: "open", room, folder, can, ...(yield* Queue.take(sizes)) });
     yield* Stream.fromQueue(sizes).pipe(
       Stream.runForEach(({ columns, rows }) => write({ _tag: "size", columns, rows })),
     );
@@ -163,7 +184,9 @@ export const show = Effect.fnUntraced(function* (
   const result: { end: "ended" | "failed" | "stopped" } = { end: "stopped" };
   let started = false;
   let covered = false;
-  yield* receive(socket, Output).pipe(
+  const decode = reader(Output);
+  yield* lines(socket).pipe(
+    Stream.mapEffect((line) => decode(line)),
     Stream.takeUntil((message) => message._tag === "end"),
     // What the socket ends with adds nothing: without an end message the receiver stopped.
     Stream.catch(() => Stream.empty),
@@ -193,7 +216,8 @@ export const show = Effect.fnUntraced(function* (
   return result.end;
 }, Effect.scoped);
 
-const place = (folder: string) => join(folder, "room.sock");
+const name = "room.sock";
+const place = (folder: string) => join(folder, name);
 const mine = ({ uid, mode }: { readonly uid: number; readonly mode: number }) =>
   uid === process.geteuid?.() && (mode & 0o077) === 0;
 const stat = (path: string) =>
@@ -232,7 +256,12 @@ export const listen = Effect.fnUntraced(function* <R>(folder: string, prompt: Pr
     },
     catch: storage,
   });
-  const server = yield* NodeSocketServer.make({ path }).pipe(Effect.mapError(storage));
+  // A socket's path has room for about 100 bytes, and a home folder can be longer. The receiver
+  // stays in its home folder, and from there the path is short.
+  const near = relative(process.cwd(), path);
+  const server = yield* NodeSocketServer.make({
+    path: near.length < path.length ? near : path,
+  }).pipe(Effect.mapError(storage));
   yield* Effect.tryPromise({
     try: async () => {
       if (!(await live(folder))) throw new Error("Private socket required");
@@ -242,8 +271,13 @@ export const listen = Effect.fnUntraced(function* <R>(folder: string, prompt: Pr
   yield* Effect.forkScoped(server.run((socket) => answer(socket, prompt)));
 });
 
-/** The receiver's socket, or nothing when no receiver has left one. */
+/**
+ * The receiver's socket, or nothing when no receiver has left one. It moves this process into
+ * the folder, because only the bare name always fits. Note the person's own folder first.
+ */
 export const reach = Effect.fnUntraced(function* (folder: string) {
   const socket = yield* Effect.tryPromise({ try: () => live(folder), catch: storage });
-  return socket ? yield* NodeSocket.makeNet({ path: place(folder) }) : undefined;
+  if (!socket) return undefined;
+  yield* Effect.try({ try: () => process.chdir(folder), catch: storage });
+  return yield* NodeSocket.makeNet({ path: name });
 });
