@@ -1,14 +1,25 @@
 import { Sender } from "@kalfa/identity";
+import type { RoomDoor } from "@kalfa/kernel";
+import type { Transaction } from "@kalfa/ledger";
 import { Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
 import type { Source } from "./FollowLedger.ts";
 import { observations } from "./FollowSteps.ts";
+import { resources, scopeOf } from "./MentionAccess.ts";
+import { mentionRows } from "./MentionRows.ts";
+import { projectMentions } from "./Mentions.ts";
 import { unavailable, type projectRoom, type records } from "./PostLedger.ts";
-import type { Read } from "./Read.ts";
-import { fingerprint, PostDecision, type ExportChoice, type ExportFile } from "./RoutingLedger.ts";
+import { access, proof, type Read } from "./Read.ts";
+import {
+  fingerprint,
+  PostDecision,
+  type ExportChoice,
+  type ExportFile,
+  type PostAttempt,
+} from "./RoutingLedger.ts";
 import { keyOf, stamp } from "./Send.ts";
 import { strict } from "./TreeLedger.ts";
 
@@ -82,6 +93,57 @@ export function postRows(
     }
   }
   return rows;
+}
+
+// Use the same recipient and redaction decisions as the installed terminal.
+// A waiting mention has no reply yet. A settled reply belongs at its own Ledger position.
+export function privateReplies(
+  tx: Transaction,
+  gate: RoomDoor["Service"],
+  senders: PostAttempt["senders"],
+  read: Read,
+  items: ReturnType<typeof records>,
+  visible: Posts,
+  decisions: number,
+  through: number,
+) {
+  const rows: Occurrence[] = [];
+  const details = new Map<string, Read>();
+  let state: Result.Result.Success<ReturnType<typeof access>> | undefined;
+  for (const post of visible.values()) {
+    if (post._tag !== "posted") continue;
+    const { request, position } = items.get(keyOf(post.send))!;
+    if (position > decisions || !request.mentions.length) continue;
+    const report = projectMentions(tx, gate, senders, post, request, position);
+    const lines = mentionRows(report);
+    for (const [i, item] of (report.mentions ?? []).entries()) {
+      if (("state" in item ? item.state : item.result._tag) === "waiting") continue;
+      const reply = Option.getOrThrow(tx.get("os/post-mentions", keyOf(item.send)));
+      if (reply.position > through) continue;
+      if ("target" in item && item.target._tag === "found") {
+        const scope = scopeOf(tx, read.project, item.target, post.position);
+        for (const room of resources(item.target.to, scope)) {
+          if (details.has(room)) continue;
+          state ??= Result.getOrThrow(access(tx, read.project, senders));
+          details.set(
+            room,
+            Result.getOrThrow(proof(state, room, read.project, read.computer, read.readers)),
+          );
+        }
+      }
+      rows.push({
+        position: reply.position,
+        index: 0,
+        row: {
+          _tag: "reply",
+          occurrence: opaque(["mention", item.send]),
+          at: post.sentAt,
+          text: lines[i]!.text,
+        },
+      });
+    }
+  }
+  return { rows, details: [...details.values()] };
 }
 
 export const jobRows = Effect.fnUntraced(function* (

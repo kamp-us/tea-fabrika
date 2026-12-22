@@ -1,13 +1,12 @@
-import { linkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import { roomAt, type RoomDoor } from "@kalfa/kernel";
 import type { Transaction } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Equal, Option, Result, Schema } from "effect";
+import { Effect, Equal, FileSystem, Layer, Option, Path, Result, Schema } from "effect";
 
 import { readersOf } from "./Access.ts";
-import { formatHistory, jobRows, postRows } from "./ExportRows.ts";
+import { formatHistory, jobRows, postRows, privateReplies } from "./ExportRows.ts";
 import { capture, Revoked, type Source } from "./FollowLedger.ts";
 import { roomName } from "./Pause.ts";
 import type { Content } from "./PostContent.ts";
@@ -39,7 +38,7 @@ type Job = {
   record: ReturnType<typeof evidence>;
 };
 type Head = ReturnType<Transaction["head"]>;
-type Cut = { steps: Head; decisions: Head; posts: Head; jobs: Job[] };
+type Cut = { steps: Head; mentions: Head; decisions: Head; posts: Head; jobs: Job[] };
 
 function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head, previous?: Cut) {
   const result: Job[] = [];
@@ -153,6 +152,7 @@ function snapshot(
   for (const id of read.route) Result.getOrThrow(gate.check(id, "read"));
   const posts = tx.head(stream);
   const decisions = tx.head("os/post-decisions");
+  const mentions = previous?.mentions ?? tx.head("os/post-mentions");
   const steps = previous?.steps ?? tx.head("os/steps");
   if (
     previous &&
@@ -163,6 +163,19 @@ function snapshot(
   const visible = projectRoom(tx, stream, items, host.content, host.origin).visible;
   const bound = previous?.decisions ?? decisions;
   const trace = postRows(items, visible, read, choice.includeMine, bound.position);
+  const replies = choice.includeMine
+    ? privateReplies(
+        tx,
+        gate,
+        host.senders,
+        read,
+        items,
+        visible,
+        bound.position,
+        mentions.position,
+      )
+    : undefined;
+  if (replies) trace.push(...replies.rows);
   const selected = jobs(tx, gate, host, read, steps, previous);
   const evidence = selected.map(({ step, record, sources }) => ({
     step,
@@ -185,8 +198,8 @@ function snapshot(
   return {
     visible,
     trace,
-    cut: { steps, posts, decisions, jobs: selected },
-    proof: { bindings, trace, evidence },
+    cut: { steps, mentions, posts, decisions, jobs: selected },
+    proof: { bindings, trace, evidence, details: replies?.details },
   };
 }
 
@@ -213,22 +226,24 @@ export const exportRoom = Effect.fnUntraced(
 
 // Reserve a private directory on the destination volume before asking for the
 // file. A hard link publishes a complete inode and cannot replace another file.
-export const saveHistory = Effect.fnUntraced(function* (
-  path: string,
-  release: Effect.Effect<typeof ExportFile.Type, SendFailed>,
-) {
-  const directory = yield* Effect.acquireRelease(
-    Effect.try({ try: () => mkdtempSync(join(dirname(path), ".history-")), catch: unavailable }),
-    (directory) => Effect.sync(() => rmSync(directory, { recursive: true, force: true })),
-  );
-  const file = yield* release;
-  return yield* Effect.try({
-    try: () => {
-      const stage = join(directory, "history");
-      writeFileSync(stage, file.body, { mode: 0o600, flag: "wx" });
-      linkSync(stage, path);
-      return file.through;
-    },
-    catch: unavailable,
-  });
-}, Effect.scoped);
+export const saveHistory = Effect.fnUntraced(
+  function* (path: string, release: Effect.Effect<typeof ExportFile.Type, SendFailed>) {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const directory = yield* fs
+      .makeTempDirectoryScoped({
+        directory: paths.dirname(path),
+        prefix: ".history-",
+      })
+      .pipe(Effect.mapError(unavailable));
+    const file = yield* release;
+    const stage = paths.join(directory, "history");
+    yield* fs
+      .writeFileString(stage, file.body, { mode: 0o600, flag: "wx" })
+      .pipe(Effect.mapError(unavailable));
+    yield* fs.link(stage, path).pipe(Effect.mapError(unavailable), Effect.uninterruptible);
+    return file.through;
+  },
+  Effect.scoped,
+  Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+);
