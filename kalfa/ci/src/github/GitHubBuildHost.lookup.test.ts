@@ -624,6 +624,7 @@ it.effect.prop(
     builds: Arbitrary.array(pick(["in time", "late", "never"]), { minLength: 1, maxLength: 3 }),
     polls: between(1, 10),
     reopens: between(0, 2),
+    again: between(0, 2),
     reads: between(0, 3),
     trouble: pick(PASSING),
   },
@@ -663,6 +664,12 @@ it.effect.prop(
             expect(lines().length, "nothing before one poll interval").toBe(before);
             yield* standIn.fail(Routes.ListRuns.route, drawn.trouble, drawn.reads);
             for (let polls = 0; polls < drawn.polls; polls += 1) yield* tick;
+            // CI looks each seat up again when its reader starts again: that is the same open.
+            for (let again = 0; again < drawn.again; again += 1) {
+              for (const work of works) yield* said(host, work);
+              yield* tick;
+              yield* tick;
+            }
             const given = lines().slice(before);
             const missing = works.filter(
               (_, index) =>
