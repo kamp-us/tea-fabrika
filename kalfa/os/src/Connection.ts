@@ -56,6 +56,10 @@ const transient = new Set([
   "EAI_AGAIN",
   "ENOTFOUND",
   "EPIPE",
+  "EHOSTDOWN",
+  "ENETDOWN",
+  "EADDRNOTAVAIL",
+  "ECONNABORTED",
 ]);
 // Close codes that say nothing against the project: a normal close, going away,
 // no code given, no close frame, restarting, try later. A project before 1001
