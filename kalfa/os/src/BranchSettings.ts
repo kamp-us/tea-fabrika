@@ -47,15 +47,6 @@ export const queueOf = (repository: Path) => `queue:${repository}` as const;
 const relationship = (repository: Path) => Schema.Union([pusher(repository), queuer(repository)]);
 export type Row = ReturnType<typeof relationship>["Type"];
 
-const relationships = (repository: Path) =>
-  Setting.make("relationships", Schema.Array(relationship(repository))).pipe(
-    Setting.withDefault([]),
-    Setting.files(["repo"]),
-    Setting.fileOnly,
-    Setting.withDescription(
-      "Programs allowed to push branches or queue changes in this repository.",
-    ),
-  );
 /** The paths that always count as CI. No setting and no caller takes one away. */
 const always = [".github/**"] as const;
 export const ciPaths = (added: readonly string[]) => [...always, ...added] as const;
@@ -67,7 +58,7 @@ const ci = Setting.make("delivery.ci", Schema.Array(RefRule.Pattern)).pipe(
     "Paths that count as CI beside .github/**. A change to one needs a listed person's review.",
   ),
 );
-export const BranchSettings = { relationship, relationships, ci };
+export const BranchSettings = { relationship, ci };
 
 export function matches(repository: Path, object: string, branch: Ref.BranchName) {
   if (!object.startsWith(prefix(repository))) return false;

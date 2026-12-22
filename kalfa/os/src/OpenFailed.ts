@@ -2,7 +2,7 @@ import { StartRefused } from "@kalfa/kernel";
 import { Redacted, Schema } from "effect";
 
 export class OpenFailed extends Schema.TaggedError<OpenFailed>()("OpenFailed", {
-  reason: Schema.Literals(["busy", "computer", "history", "program", "storage"]),
+  reason: Schema.Literals(["access", "busy", "computer", "history", "program", "storage"]),
   cause: StartRefused.fields.cause,
 }) {}
 
