@@ -9,6 +9,8 @@ import { permissions } from "./Access.ts";
 import { ProgramVersion } from "./version.ts";
 
 export const stream = "os/tree";
+/** The approvals that a project applied, oldest first. */
+export const accessStream = "os/access";
 export const strict = { onExcessProperty: "error" } as const;
 const readStamp = Schema.decodeUnknownOption(
   Schema.TaggedStruct("stamped", {

@@ -93,16 +93,59 @@ summon ci as ci
 ```toml
 [access]
 repository = "OWNER/NAME"
+roles = []
+relationships = []
+
+[access.controls]
+pause = "allow"
+resume = "allow"
+stop = "allow"
+kill = "allow"
+
+[[access.rooms]]
+id = "hall"
+path = "/public/hall"
+follows = true
+
+[[access.rooms]]
+id = "work"
+path = "/public/work"
+read = ["human:b"]
+write = ["human:b"]
+use = ["human:b"]
 
 [ci.jobs]
 lint = { counts = true }
 ```
 
-1. Run `kalfa project configure start.fab kalfa.toml`. Expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. A setup that was cut short is finished by running it again.
-2. Run `kalfa project serve`. It prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
-3. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`.
+`kalfa.toml` is a reviewed file. Its installer names the commit it was read at, `COMMIT` below, and its SHA-256, which `shasum -a 256 kalfa.toml` prints.
 
-A project keeps its repository for good. The start file may change: stop `kalfa`, run step 1 again, and the next `serve` starts each new name once. A refused line shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts.
+1. Run `kalfa project configure start.fab kalfa.toml COMMIT SHA256`. It first says in one line for each room who may read, write and use it. Then expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. It gives nobody a right yet. A setup that was cut short is finished by running it again.
+2. Run `kalfa project serve`. It applies the approved file before anything starts, and prints one line with state `room` for each room that it made or changed, as it was saved. Then it prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
+3. Kill the `kalfa` process, then run `kalfa project serve` again. Expect the same id, now `running`, and no `room` line.
+
+A project keeps its repository for good. The start file and the rows of `kalfa.toml` may change: stop `kalfa`, run step 1 again with the new commit and SHA-256, and the next `serve` applies the difference and starts each new name once. A refused line of the start file shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts. So does a copy that is not the approved one.
+
+## Name the rooms and who may use them
+
+The table `[access]` names every room under `/public` and every right in it.
+
+| Row                      | What it says                                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository`             | The one repository the project works on                                                                                                                                                                              |
+| `roles`                  | Groups of people and agents: an `id`, and `members` as `human:<id>` or `agent:<id>`                                                                                                                                 |
+| `controls`               | Whether people who may read and use a room may `pause`, `resume`, `stop` and `kill` its jobs                                                                                                                        |
+| `[[access.rooms]]`       | One room: an `id` that never changes, a `path` whose last name may change, and either `follows = true` or the lists `read`, `write` and `use`. A list holds `human:<id>`, `agent:<id>` and `role:<id>`              |
+| A control in a room      | That room's own rule, as `kill = { everyone = "deny", allow = ["human:b"], deny = ["agent:scout"] }`. `everyone` replaces the project's rule. Then the roles count, where an allow wins, and a rule for one name wins |
+| `[[access.relationships]]` | A program's right to push branches or to queue changes, with `subject`, `relation` and `object`                                                                                                                     |
+
+- A room that follows its parent has the parent's people and controls. Under `/public` that is every member.
+- The person whose command key runs the project owns every room, and always has read, write and use there. Only the project's own person can use a room with empty lists.
+- An agent also needs its person in the list, by name or through a role. `serve` prints a line with state `idle` for an agent whose person is not there.
+- A person or agent who has not joined may be named. The right waits for that id. `serve` prints them in a line with state `waiting`.
+- A room cannot be removed, move under another room or follow its parent again. To close one, keep its row and empty its lists.
+- An unknown key inside `[access]` is refused with its line. A misspelled table at the top of the file is not, because other packages own tables there. Compare the rooms that `configure` prints with the ones you meant.
+- After an update of `kalfa`, a program's name in the project tree may still hold the older version. `serve` prints it with state `outdated`, and nobody can start it from a room by that name ([4237](https://github.com/kamp-us/tea-fabrika/issues/4237)). The start file still can.
 
 How long a program that dies waits before each new start is the setting `project.restart-after`.
 

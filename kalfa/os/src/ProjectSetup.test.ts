@@ -13,6 +13,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Effect, FileSystem, Layer, Result, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
+import { approve } from "./AccessFile.test-support.ts";
 import { computer, configure as command, lines, usage } from "./ProjectLines.ts";
 import { configure, configured } from "./ProjectSetup.ts";
 
@@ -29,9 +30,12 @@ type Files = typeof Files.Type;
 const settingsOf = ({ owner, name, more }: Files) =>
   [
     "[access]",
-    ...(more === "" ? [] : ["other = 3", 'rooms = [{ name = "a" }]']),
     `repository = "${owner}/${name}"`,
-    ...(more === "table" ? ["[access.programs]", '"/packs/x/y" = ["start"]'] : []),
+    "relationships = []",
+    more === "rows" ? 'roles = [{ id = "team", members = ["human:b"] }]' : "roles = []",
+    'controls = { pause = "allow", resume = "allow", stop = "allow", kill = "allow" }',
+    more === "" ? "rooms = []" : 'rooms = [{ id = "a", path = "/public/a", follows = true }]',
+    ...(more === "table" ? ["[other]", '"/packs/x/y" = ["start"]'] : []),
     "[ci.jobs]",
     "lint = { counts = true }",
   ].join("\n");
@@ -71,18 +75,24 @@ const lab = Effect.gen(function* () {
     const rows = yield* Stream.runCollect(ledger.read("os/setup", Revision.make(0)));
     return { files, rows: rows.map((row) => row.body) };
   });
+  /** The file as it is, which its installer approved. */
+  const approval = Effect.promise(() =>
+    fs.readFile(join(home, "kalfa.toml"), "utf8").catch(() => ""),
+  ).pipe(Effect.map(approve));
   return {
     home,
     folder,
     ledger,
     put,
     held,
-    set: configure(home, folder, ledger),
+    approval,
+    set: Effect.flatMap(approval, (approved) => configure(home, folder, ledger, approved)),
     get: configured(folder, ledger),
   };
 });
 const shown = (files: Files, folder: string) => ({
   source: startOf(files),
+  approved: approve(settingsOf(files)),
   place: {
     repository: files.owner + "/" + files.name,
     settings: folder,
@@ -140,13 +150,11 @@ it.effect.prop(
         yield* Effect.promise(() => bad("[ci.jobs]\nlint = { counts = true }"));
         yield* refused(
           lines.settings(
-            "access.repository is required, and nothing sets it. Set it in kalfa.toml.",
+            "access is required, and nothing sets it. Set it in kalfa.toml.",
           ),
         );
-        yield* Effect.promise(() => bad('[access]\nrepository = "' + files.name + '"'));
-        yield* refused(
-          lines.settings("kalfa.toml, line 2: access.repository is not a repository path."),
-        );
+        yield* Effect.promise(() => bad(settingsOf(files).replace(files.owner + "/", "")));
+        expect(reasonOf(yield* Effect.result(f.set))).toMatch(/^kalfa\.toml, line 2: /u);
         yield* f.put(files);
         expect(yield* f.set).toBe(first.owner + "/" + first.name);
         current = files;
@@ -230,7 +238,9 @@ it.effect.prop(
             yield* f.put(files);
             const cut = stopping(at, after, f.ledger);
             const exit = yield* Effect.exit(
-              configure(f.home, f.folder, cut.ledger).pipe(Effect.provide(cut.layer)),
+              Effect.flatMap(f.approval, (approved) =>
+                configure(f.home, f.folder, cut.ledger, approved),
+              ).pipe(Effect.provide(cut.layer)),
             );
             done = cut.count.writes <= at;
             expect(exit._tag).toBe(done ? "Success" : "Failure");
@@ -268,7 +278,7 @@ it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
     "project",
     "project configure",
-    "kalfa project configure start.fab kalfa.toml",
+    "kalfa project configure start.fab kalfa.toml <commit> <sha256>",
   ]);
   expect({
     ...lines,

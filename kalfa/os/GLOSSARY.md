@@ -229,6 +229,16 @@ _Avoid_: name (a room's name is part of its path), title, topic
 A **room** inside another room. It follows its parent's **access** until someone gives it its own.
 _Avoid_: subroom, thread, nested channel
 
+**Access file**:
+The reviewed rows in a project's `kalfa.toml` that name its **rooms**, who may use them, its controls and its programs'
+rights.
+_Avoid_: project file (taken: what a computer needs to verify a project), policy, setup
+
+**Approved copy**:
+The project's copy of its **access file**, with the bytes it had at the commit that an installer named. A project starts
+with these bytes only.
+_Avoid_: deployed config
+
 **Recovery deadline**:
 The one time, saved at a job's first blocked use, by which a serving replacement must be back. A later block anywhere in
 the job, a restart, a pause or another replacement never moves it. At the deadline the job ends with `BindingExpired`, even

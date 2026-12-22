@@ -19,6 +19,7 @@ import {
   Stream,
 } from "effect";
 
+import { Approval } from "./AccessFile.ts";
 import { Computer } from "./Computer.ts";
 import { settings } from "./HostSettings.ts";
 import {
@@ -46,6 +47,7 @@ import {
   submit,
 } from "./MiniMember.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
+import { setUp } from "./node.ts";
 import { attachPersonal } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
 import {
@@ -57,7 +59,7 @@ import {
   strict,
 } from "./ProjectFile.ts";
 import * as words from "./ProjectLines.ts";
-import { configure, configured, type ProjectPlace } from "./ProjectSetup.ts";
+import { configure, configured, type ProjectPlace, settingsRefused } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
 import { type Decision, keyOf } from "./Send.ts";
@@ -107,19 +109,37 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
   const setup = yield* configured(folder, ledger).pipe(Effect.provide(NodeServices.layer));
   return { sender, computer, first: members.computer, second: answer.computer, options, setup };
 }, Effect.scoped);
+/** Loads the project's programs, then makes its rooms and rights what the approved file says. Nothing has started yet. */
+const prepared = Effect.fnUntraced(function* (
+  { approved, place }: NonNullable<Effect.Success<ReturnType<typeof configured>>>,
+  sender: Effect.Success<ReturnType<typeof bootstrap>>["sender"],
+  computer: typeof Computer.cases.project.Type,
+  programs?: ProjectPrograms<ProjectPlace>,
+) {
+  if (!programs?.packs.length) return yield* new ProjectRefused({ reason: lines.noPrograms });
+  const loaded = yield* prepareProject(programs, {
+    restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
+  });
+  const installed = loaded.changes;
+  const access = yield* setUp({ file, computer, sender, approved, installed }).pipe(
+    Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
+  );
+  for (const room of access.changed) yield* say("room", { ...room });
+  if (access.waiting.length) yield* say("waiting", { people: access.waiting });
+  for (const row of access.idle) yield* say("idle", { ...row });
+  for (const program of access.outdated) yield* say("outdated", { program });
+  return {
+    place: { ...place, project: computer.project, computer: computer.place },
+    prepared: loaded,
+    access,
+  };
+});
 const serve = Effect.fnUntraced(function* (
   importing: boolean,
   programs?: ProjectPrograms<ProjectPlace>,
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
-  const start = setup && {
-    place: { ...setup.place, project: computer.project, computer: computer.place },
-    prepared: yield* programs?.packs.length
-      ? prepareProject(programs, {
-          restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
-        })
-      : Effect.fail(new ProjectRefused({ reason: lines.noPrograms })),
-  };
+  const start = setup && (yield* prepared(setup, sender, computer, programs));
   const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
   if (setup && startup)
     for (const { actual, name, ...report } of yield* startup
@@ -384,8 +404,8 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
 });
 
-/** Gives the project computer its start file and settings. */
-const configureProject = Effect.gen(function* () {
+/** Gives the project computer its start file and its settings, as they were approved. */
+const configureProject = Effect.fnUntraced(function* (approval: Approval) {
   const { intent, ledger } = yield* profile().pipe(
     Effect.mapError(
       ({ reason }) =>
@@ -393,15 +413,25 @@ const configureProject = Effect.gen(function* () {
     ),
   );
   if (intent._tag !== "mini") return yield* new ProjectRefused({ reason: lines.noComputer });
-  return yield* configure(homedir(), folder, ledger).pipe(Effect.provide(NodeServices.layer));
+  return yield* configure(homedir(), folder, ledger, approval, Console.log).pipe(
+    Effect.provide(NodeServices.layer),
+  );
 });
+const readApproval = Schema.decodeUnknownOption(Approval);
 export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
   process.umask(0o077);
   const program = Effect.gen(function* () {
     const line = args.join(" ");
-    if (line === words.configure + " " + Object.values(words.files).join(" "))
-      return yield* say("saved", { repository: yield* configureProject });
-    if (line.startsWith(words.configure)) return yield* new ProjectRefused({ reason: lines.usage });
+    if (line.startsWith(words.configure)) {
+      const [revision, digest] = args.slice(-2);
+      const approval = readApproval({ revision, digest });
+      if (
+        Option.isNone(approval) ||
+        line !== [words.configure, ...Object.values(words.files), revision, digest].join(" ")
+      )
+        return yield* new ProjectRefused({ reason: lines.usage });
+      return yield* say("saved", { repository: yield* configureProject(approval.value) });
+    }
     if (args.some((arg) => /\s/u.test(arg))) return yield* invalid();
     const [command, action, host, bind, port] = args;
     if (line === "up" || line === "up connection.json") return yield* up(!!action);

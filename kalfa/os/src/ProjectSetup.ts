@@ -2,14 +2,22 @@
 import { join } from "node:path";
 
 import { RepositoryPath } from "@kalfa/codehost";
-import { Setting, SettingGroup } from "@kalfa/config";
+import type { SettingGroup } from "@kalfa/config";
+import { CommitId } from "@kalfa/git/CommitId";
 import type { ProjectId } from "@kalfa/identity";
 import { EntryId, type Ledger, Revision } from "@kalfa/ledger";
 import type { Process } from "@kalfa/program";
-import { Config, Effect, Equal, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
+import { Config, Effect, Equal, FileSystem, Option, Schema, Stream } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import {
+  type Access,
+  type Approval,
+  type ApprovedFile,
+  parentOf,
+  readAccess,
+} from "./AccessFile.ts";
 import { read } from "./MiniHome.ts";
 import { ProjectRefused } from "./Project.ts";
 import { files, lines } from "./ProjectLines.ts";
@@ -22,6 +30,8 @@ const Setup = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
   start: Hash,
   settings: Hash,
+  /** The commit an installer read the settings at. A setup without one gave no rights, and is made again. */
+  revision: Schema.optionalKey(CommitId),
 });
 
 /** Where a project's own copies are, for the services its programs need. */
@@ -44,32 +54,19 @@ export const settingsRefused = (error: SettingGroup.SettingsError) =>
     reason: lines.settings(error.message.slice(0, -error.closing.length).trimEnd()),
   });
 
-const access = SettingGroup.make(
-  "kalfa",
-  Setting.make("access.repository", RepositoryPath.RepositoryPath).pipe(
-    Setting.withDescription("The repository this project works on, as OWNER/NAME."),
-    Setting.files(["repo"]),
-    Setting.fileOnly,
-  ),
-);
-/** Which repository a project's settings name. The project's access table takes this over. */
-const repositoryOf = (settings: string) =>
-  access.pipe(
-    Effect.map(({ repository }) => repository),
-    Effect.provide(
-      SettingGroup.layer(access, { version: "0.0.0", repo: "/" }).pipe(
-        Layer.provide(
-          Layer.merge(
-            FileSystem.layerNoop({
-              readFileString: (path) => Effect.succeed(path.startsWith("/.kalfa/") ? settings : ""),
-            }),
-            Path.layer,
-          ),
-        ),
-      ),
-    ),
-    Effect.mapError(settingsRefused),
-  );
+/** What each room of a file will be, in words for the person who approves it. */
+export const spoken = ({ rooms }: Access) =>
+  rooms.map(({ path, follows, read, write, use }) => {
+    if (follows) {
+      const own = (at: string): string | undefined => {
+        const room = rooms.find((one) => one.path === at);
+        return room?.follows ? own(parentOf(at)) : room?.path;
+      };
+      const above = own(parentOf(path));
+      return above === undefined ? lines.openRoom(path) : lines.followsRoom(path, above);
+    }
+    return lines.listedRoom(path, { read: read ?? [], write: write ?? [], use: use ?? [] });
+  });
 
 const placesOf = (folder: string) => {
   const root = join(folder, ".kalfa");
@@ -94,21 +91,32 @@ const newest = (ledger: Ledger["Service"]) =>
 
 /**
  * Copies `start.fab` and `kalfa.toml` from `home` into the project's folder, makes its Git repository, and saves which
- * repository it works on. Nothing is written before both files are read and checked. Run again, it finishes a setup that
- * was cut, or replaces the files.
+ * repository it works on and which version of its settings was approved. It gives no right: the next open does. Nothing
+ * is written before both files are read and checked and `tell` has the rooms. Run again, it finishes a setup that was
+ * cut, or replaces the files.
  */
 export const configure = Effect.fn("os.project.configure")(
-  function* (home: string, folder: string, ledger: Ledger["Service"]) {
+  function* (
+    home: string,
+    folder: string,
+    ledger: Ledger["Service"],
+    approval: Approval,
+    tell: (room: string) => Effect.Effect<void> = () => Effect.void,
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const text = (file: string) =>
       read(join(home, file)).pipe(Effect.mapError(refuse(lines.noFile(file))));
     const start = yield* text(files.start);
     const settings = yield* text(files.settings);
-    const repository = yield* repositoryOf(settings);
+    const access = yield* readAccess({ ...approval, text: settings }).pipe(
+      Effect.catchTag("SettingsError", (error) => Effect.fail(settingsRefused(error))),
+    );
+    const { repository } = access;
     const saved = yield* newest(ledger);
     if (saved && saved.repository !== repository)
       return yield* refuse(lines.otherRepository(saved.repository, repository))();
+    yield* Effect.forEach(spoken(access), (room) => tell(room));
     const to = placesOf(folder);
     yield* fs.makeDirectory(to.root, { recursive: true, mode: 0o700 });
     yield* fs.remove(to.staging, { recursive: true, force: true });
@@ -137,7 +145,8 @@ export const configure = Effect.fn("os.project.configure")(
       yield* fs.writeFileString(made, contents, { mode: 0o600, flag: "wx" });
       yield* fs.rename(made, to[name]);
     }
-    const next = { repository, start: yield* hash(start), settings: yield* hash(settings) };
+    const { revision, digest } = approval;
+    const next = { repository, start: yield* hash(start), settings: digest, revision };
     if (!saved || !Equal.equals(saved, next))
       yield* ledger.append(stream, EntryId.make(SecureRandom.uuidV4Unsafe()), {
         type: "setup",
@@ -157,13 +166,15 @@ export const configured = Effect.fn("os.project.configured")(
     const at = placesOf(folder);
     const saved = yield* newest(ledger);
     if (!saved && !(yield* fs.exists(at.root))) return undefined;
-    if (!saved || !(yield* fs.exists(at.git))) return yield* refuse(lines.unfinished)();
+    if (!saved?.revision || !(yield* fs.exists(at.git))) return yield* refuse(lines.unfinished)();
     const source = yield* read(at.start);
     const settings = yield* read(at.settings);
     if (saved.start !== (yield* hash(source)) || saved.settings !== (yield* hash(settings)))
       return yield* refuse(lines.unfinished)();
     const place: Saved = { repository: saved.repository, settings: folder, git: at.git };
-    return { source, place };
+    const { revision } = saved;
+    const approved: ApprovedFile = { text: settings, digest: saved.settings, revision };
+    return { source, place, approved };
   },
   Effect.provide(Digest.layerWebCrypto),
   Effect.mapError(refuse(lines.unfinished)),

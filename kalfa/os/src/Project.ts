@@ -48,7 +48,9 @@ export const prepare = Effect.fn("os.project.prepare")(
   function* <Place>(programs: ProjectPrograms<Place>, limits: Limits) {
     const packs = yield* Effect.forEach(programs.packs, ({ name, files }) => assemble(name, files));
     const installation = yield* prepareStartup({ packs, changes: [], direct: [], ...limits });
-    return { installation, install: programs.install };
+    // The project tree lists what the packs bring, so that a member can start it by name.
+    const changes = packs.flatMap((pack) => pack.changes);
+    return { installation, changes, install: programs.install };
   },
   Effect.provide(Digest.layerWebCrypto),
   Effect.mapError(() => new ProjectRefused({ reason: lines.notLoaded })),
