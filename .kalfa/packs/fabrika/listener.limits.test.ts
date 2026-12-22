@@ -8,15 +8,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, DateTime, Duration, Effect, Schema } from "effect";
 
 import * as listener from "./listener.fab.ts";
-import type {
-  Delivered,
-  Heard,
-  Limits,
-  Listening,
-  ReadId,
-  Subject,
-  WatchId,
-} from "./listener.fab.ts";
+import type { Delivered, Heard, Listening, ReadId, Subject, WatchId } from "./listener.fab.ts";
 import {
   about,
   accounts,

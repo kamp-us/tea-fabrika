@@ -40,14 +40,14 @@ export interface Frame {
 }
 
 /** What a checkpoint holds: the state after its record, every message not applied before it, and every piece of work owed before it. */
-export interface Checkpoint {
+interface Checkpoint {
   readonly state: Schema.Json;
   readonly pending: ReadonlyArray<unknown>;
   readonly owed: ReadonlyArray<unknown>;
 }
 
 /** One applied record: the message it applied, the checkpoint it would hold, and the one it does hold. */
-export interface Applied {
+interface Applied {
   readonly msg: Schema.JsonObject & { readonly _tag: string };
   readonly record: Extract<Entry, { _tag: "applied" }>;
   readonly would: Checkpoint;
@@ -104,7 +104,7 @@ export const appliedIn = (rows: ReadonlyArray<Frame>) => {
 };
 
 /** The parts of an entry that have a size of their own. */
-export type Part = "state" | "message" | "event" | "request" | "return" | "timer";
+type Part = "state" | "message" | "event" | "request" | "return" | "timer";
 
 const partOf = (value: Schema.JsonObject): Part | undefined => {
   if ("watches" in value && "ended" in value && "catchUp" in value) return "state";

@@ -12,7 +12,7 @@ import { Arbitrary, Effect, Exit, FileSystem, Layer, type Schema, Scope } from "
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
-import type { Frame } from "./Listener.journal.test-support.ts";
+import type * as Journal from "./Listener.journal.test-support.ts";
 import type * as Project from "./Listener.project.test-support.ts";
 import type { Kind } from "./Listener.test-support.ts";
 
@@ -25,9 +25,7 @@ const {
   REPO,
   SEED,
 }: typeof import("./Listener.test-support.ts") = load("./Listener.test-support.ts");
-const { appliedIn, partsIn }: typeof import("./Listener.journal.test-support.ts") = load(
-  "./Listener.journal.test-support.ts",
-);
+const { appliedIn, partsIn }: typeof Journal = load("./Listener.journal.test-support.ts");
 const { failed, scene, until }: typeof Project = load("./Listener.project.test-support.ts");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 
@@ -113,14 +111,14 @@ const sized = (rest?: Effect.Effect<void>) => {
 
 /** Gives the applied records of a listener's journal once it has taken in this many messages and has nothing left to do, over any openings. */
 const resting = (listener: Started) => {
-  const rows: Array<Frame> = [];
+  const rows: Array<Journal.Frame> = [];
   return (app: App, sent: number) =>
     until(
       Effect.map(
         Effect.suspend(() => app.journal(listener, rows.length)),
         (more) => {
           // SAFETY: the rows are JSON the engine wrote; a journal of another shape fails LJ9.
-          rows.push(...(more as unknown as ReadonlyArray<Frame>));
+          rows.push(...(more as unknown as ReadonlyArray<Journal.Frame>));
           const { applied, pending, owed } = appliedIn(rows);
           const took = applied.filter(({ msg }) => msg._tag === "input").length;
           return took === sent && pending === 0 && owed.length === 0 ? applied : undefined;
