@@ -19,9 +19,19 @@ import { SendDoor, Tree } from "@kalfa/os";
 import { assemble } from "@kalfa/os/build";
 import * as Node from "@kalfa/os/node";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 import { Digest } from "effect/crypto";
 
 import { computer, key, mounted, place, project, read } from "./CI.test-support.ts";
@@ -31,6 +41,15 @@ const version = "a".repeat(64);
 const none = { typed: null, resolved: null };
 const ada = HumanId.make("ada");
 const call = Program.DeliveryId.make;
+const deskVersion = "b".repeat(64);
+const declaration = Program.make("desk", {
+  args: {},
+  inputs: { summon: Schema.Struct({ name: AgentName }).annotate({ actions: [] }) },
+  outputs: {},
+  events: {},
+  startup: { actions: [] },
+  needs: [],
+});
 type Person = Signer<never, never>;
 type Top = NonNullable<Parameters<typeof Node.openWith>[0]["shell"]>["top"];
 
@@ -64,6 +83,13 @@ it.live(
         call: () => Effect.die("the turns of whoever summoned"),
         retire: () => Effect.void,
       });
+      // A program of the project that summons inside its own step.
+      let inStep: (name: typeof AgentName.Type) => Effect.Effect<void> = () => Effect.void;
+      const implementation = Program.implement(declaration, {
+        init: () => Effect.void,
+        inputs: { summon: ({ name }) => inStep(name) },
+      });
+      const desk = Result.getOrThrow(Program.bind({ declaration, implementation }));
       const open = Effect.gen(function* () {
         let given: Node.ProjectHost | undefined;
         const named = new Map<string, NonNullable<ReturnType<NonNullable<Top>>>>();
@@ -71,8 +97,11 @@ it.live(
           {
             file,
             computer,
-            programs: [program],
-            versions: new Map([[program, version]]),
+            programs: [program, desk],
+            versions: new Map<Program.Any, string>([
+              [program, version],
+              [desk, deskVersion],
+            ]),
             senders: [caller],
             shell: { top: (name) => named.get(name) },
           },
@@ -215,6 +244,76 @@ it.live(
             Effect.sync(() => asked.length),
             { until: (n) => n > 0, schedule: Schedule.spaced("20 millis") },
           );
+
+          // In a step the project asks whether whoever the step works for may still use the room of its program.
+          const told: unknown[] = [];
+          const reached = yield* Deferred.make<void>();
+          const go = yield* Deferred.make<void>();
+          inStep = (name) =>
+            Effect.gen(function* () {
+              if (name === "owl") {
+                yield* Deferred.succeed(reached, undefined);
+                yield* Deferred.await(go);
+              }
+              const answer = yield* Effect.result(
+                at
+                  .summoner(device)
+                  .summonInStep({ name, project, harness: "first", model: none, effort: none }),
+              );
+              told.push(answer);
+            }).pipe(Effect.provideContext(at.services), Effect.orDie);
+          const name = Process.Name.make("desk");
+          const placed = yield* at.runner
+            .start({ name, room, id: call("desk") }, { name, program: desk, version: deskVersion })
+            .pipe(
+              Effect.provide(Tree.layer({ project, computer: place, senders: [caller] })),
+              Effect.provideService(Ledger, at.ledger),
+            );
+          if (placed._tag !== "started") return yield* Effect.die(placed);
+          const tell = (agent: string) =>
+            at.runner
+              .submit({ name, id: placed.id!, computer: place, room }, call(agent), {
+                _tag: "summon",
+                data: { name: agent },
+              })
+              .pipe(Effect.provideService(SendDoor, door));
+          const answers = (count: number) =>
+            Effect.repeat(
+              Effect.sync(() => told.length),
+              { until: (n) => n === count, schedule: Schedule.spaced("20 millis") },
+            );
+          const startsOf = (agent: string) =>
+            Effect.map(
+              read(
+                at.ledger,
+                ProcessLedger.streamOf(Process.Name.make(caller.actsFor + "/" + agent)),
+              ),
+              (rows) => rows.filter((row) => row.type === "starting"),
+            );
+          yield* tell("hawk");
+          yield* answers(1);
+          expect(told[0]).toMatchObject({ _tag: "Success", success: { _tag: "started" } });
+          const [hawk] = yield* startsOf("hawk");
+          expect(hawk!.metadata.initiator).toMatchObject({ identity: { senders: [caller] } });
+          yield* tell("owl");
+          yield* Deferred.await(reached);
+          yield* at.ledger.append(
+            Permissions.STREAM,
+            EntryId.make("ada-shuts"),
+            stamp({
+              type: "Delete",
+              body: {
+                object: "room:" + room,
+                relation: "user",
+                subject: "human:" + caller.actsFor,
+              },
+              metadata: { tree: { project, sentAt: 1 } },
+            }),
+          );
+          yield* Deferred.succeed(go, undefined);
+          yield* answers(2);
+          expect(told[1]).toMatchObject({ _tag: "Failure", failure: { reason: "not_started" } });
+          expect(yield* startsOf("owl")).toEqual([]);
           return { kite, scout, room, rows: yield* treeRows(at.ledger) };
         }),
       );
