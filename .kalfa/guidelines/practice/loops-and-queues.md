@@ -17,7 +17,7 @@ the laws on this change               judges this change; review needs it       
 a secret in the diff                  lasting harm                                  before the landing, every time
 close the tickets a landing finished  one piece of work per landing; it can wait    a queue, on the landing
 the laptop's disk filling up          shared; no event of ours reports it           a schedule, which files a ticket
-main's full run failed                shared; the result comes from outside         the landing's run and a daily one; a failed run is the record
+main's full run failed                shared; the result comes from outside         the landing's run and a daily one; a failed run opens one ticket
 ```
 
 ## Principles

@@ -583,7 +583,7 @@
       "name": "kalfa-ci",
       "layer": 2,
       "paths": ["kalfa/ci/src"],
-      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "fabrika-vitest"]
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger"]
     },
     {
       "name": "kalfa-secrets-permissions",
@@ -684,7 +684,7 @@
       "name": "kalfa-config-cli",
       "layer": 2,
       "paths": ["kalfa/config/src/Cli*.ts", "kalfa/config/src/internal/cli"],
-      "imports": ["kalfa-config", "kalfa-diagnostics", "fabrika-vitest"]
+      "imports": ["kalfa-config", "kalfa-diagnostics"]
     },
     {
       "name": "kalfa-permissions",
@@ -726,7 +726,7 @@
       "name": "kalfa-config",
       "layer": 1,
       "paths": ["kalfa/config/src"],
-      "imports": ["kalfa-diagnostics", "fabrika-vitest"]
+      "imports": ["kalfa-diagnostics"]
     },
     {
       "name": "kalfa-ledger",

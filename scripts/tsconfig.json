@@ -1,8 +1,13 @@
 {
-  // Today's tooling scripts. Only the code-graph patch's laws (ticket 2758) and the configs are checked
-  // yet; the other scripts here are not. Nothing here imports @demlik/tea, so it needs no
+  // Today's tooling scripts. The code-graph patch laws, integration cache laws and configs are checked
+  // here. Nothing here imports @demlik/tea, so it needs no
   // duplicate-package allowance: the base's one is `.agents/**` alone
   // (oxlint-plugins/duplicate-packages.repo.test.ts).
   "extends": "@kalfa/quality/tsconfig",
-  "include": ["vitest.config.ts", "vitest.integration.config.ts", "code-graph-*.ts"]
+  "include": [
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    "code-graph-*.ts",
+    "integration-reuse.integration.test.ts"
+  ]
 }

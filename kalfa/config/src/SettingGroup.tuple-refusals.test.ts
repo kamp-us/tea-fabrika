@@ -1,6 +1,6 @@
 // Ticket 3044 (.kalfa/quests/tuple-refusals-PLAN.md).
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, Schema } from "effect";
 
 import { Setting, SettingGroup } from "./index.ts";
