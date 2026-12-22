@@ -8,6 +8,7 @@
     "./changes": "./src/Changes.ts",
     "./ci": "./src/CI.ts",
     "./hosts": "./src/LocalHosts.ts",
+    "./delivery": "./src/Delivery.ts",
     "./listener": "./src/Listener.ts",
     "./packs": "./src/Packs.ts"
   },
