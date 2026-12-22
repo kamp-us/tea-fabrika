@@ -249,6 +249,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   const attached = yield* Deferred.make<"ready" | "offline">();
   let blocked = false;
   let project: Line = { _tag: "away" };
+  const wakes = new Set<(room: string) => void>();
   const work = (first: boolean) =>
     calls
       .run(undefined, () => Effect.void)
@@ -300,6 +301,7 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
     folder,
     prompts({
       line: () => project,
+      wakes,
       scope: yield* Effect.scope,
       name,
       retry: (yield* settings).initial,

@@ -30,6 +30,8 @@ const explain = (cause: SendFailed, name: string, room: string) =>
 
 interface Host {
   readonly line: () => Line;
+  /** The open prompts. Each is told of every room the project names in a wake. */
+  readonly wakes: Set<(room: string) => void>;
   /** The receiver's own scope, which outlives every prompt. */
   readonly scope: Scope.Scope;
   readonly name: string;

@@ -2,6 +2,7 @@ import { ProjectId, Sender, SignIn, type Signer } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import { ConnectWait, Format, Transport } from "@kalfa/transport";
 import {
+  Context,
   Deferred,
   type Duration,
   Effect,
@@ -21,6 +22,10 @@ import { access, ConnectionFailed, failed, strict, trust } from "./ProjectFile.t
 import { fingerprint, Operation, Outcome, Reply } from "./RoutingLedger.ts";
 import { Operation as Share } from "./Share.ts";
 
+/** Told of each room a wake names. A laptop with nobody to tell leaves this out, and asks for no wakes. */
+export const Woken = Context.Reference<((room: string) => void) | undefined>("@kalfa/os/Woken", {
+  defaultValue: () => undefined,
+});
 const Challenge = Schema.Struct({ project: ProjectId, challenge: SignIn.Challenge });
 const Answer = Schema.TaggedUnion({ SignedIn: { binding: Binding }, Refused: {} });
 const versions = [1];
