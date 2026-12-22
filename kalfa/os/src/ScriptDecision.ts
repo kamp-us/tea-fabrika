@@ -2,7 +2,7 @@ import type { inspectScript } from "@kalfa/fabsh";
 import { child, EntryId, EntryName } from "@kalfa/ledger";
 import { Process, Program, State } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, type Option, Result, Schema } from "effect";
+import { Context, Effect, type Option, Result, Schema } from "effect";
 
 import { Pinned } from "./Defaults.ts";
 
@@ -273,7 +273,11 @@ export const choose = Effect.fnUntraced(function* (
       const data = yield* Schema.encodeUnknownEffect(
         Schema.toCodecJson(schema),
         strict,
-      )(fields).pipe(Effect.orDie);
+      )(fields).pipe(
+        Effect.orDie,
+        // The step's own code writes this value, with nothing of the script around it.
+        Effect.updateContext((_: Context.Context<never>) => Context.empty()),
+      );
       choice.send(route.send, {
         to: state.children[target]!,
         local: local("edge-" + source + "-" + index + "-" + i, turn),
