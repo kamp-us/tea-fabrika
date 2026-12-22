@@ -76,8 +76,9 @@ export const exportMenu = Effect.fnUntraced(function* (save?: Save) {
         return notice;
       };
       pending = yield* save(choice.path, choice.format, choice.includeMine, published).pipe(
-        Effect.match({
-          onFailure: () => "Could not save history",
+        // Losing the connection interrupts a save. Only the published link decides.
+        Effect.matchCause({
+          onFailure: () => committed ?? "Could not save history",
           onSuccess: published,
         }),
         Effect.flatMap((saved) => Queue.offer(replies, { saved, attempt: stamp })),
