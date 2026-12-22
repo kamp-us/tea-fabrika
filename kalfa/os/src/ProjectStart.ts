@@ -158,7 +158,6 @@ function permits(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
   return (
     entry &&
-    hasSteps(host, c) &&
     c.bindings.every((b) => {
       const { holder, life } = registration(tx, b.name);
       return holder?.id === b.id && life.fate._tag === "live" && !!entryOf(host, holder);
