@@ -7,10 +7,10 @@ import { Effect, FileSystem, Layer } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
+import type * as Start from "./TicketStart.test-support.ts";
+
 const load = createRequire(import.meta.url);
-const { scene }: typeof import("./TicketStart.test-support.ts") = load(
-  "./TicketStart.test-support.ts",
-);
+const { scene }: typeof Start = load("./TicketStart.test-support.ts");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 
 let pack: Effect.Success<ReturnType<typeof buildPacks>>;
