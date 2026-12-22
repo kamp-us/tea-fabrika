@@ -320,11 +320,14 @@ watch_request --request 42 as normal
   If a required project service has run out of restarts, [the steps wait](#when-a-launch-waits). Once the static
   and project checks pass, the flow initializes `@sandbox` without paid work. It verifies the listener's actual
   saved start and all requirements before any paid turn.
-- If a running script finds a role that can never be served (its process never held the name, was started as another
-  program than the one chosen, or, at the script's first start, is in a room its sender may not use), it ends with
-  `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
-  ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)). Once the script runs, an input whose sender may not use
-  that room is dropped alone, and the script goes on for everyone else.
+- If a running script finds a role that can never be served (its process never held the name, or was started as another
+  program than the one chosen), it ends with `BindingRefused`. The log names the role and the cause. The room sees only that the job ended
+  ([4088](https://github.com/kamp-us/tea-fabrika/issues/4088)).
+- An input whose sender may not use the job, or the room of a service it uses, is set aside alone, whether or not the
+  script has started, and also when the access ends while the script takes it up, starts its steps for it or sends it
+  on. The job stays as it was. The next input whose sender may use both starts the script or goes on with it. What was
+  set aside is on record as `denied`, and it stays set aside after a restart or when the access comes back. A nested
+  script whose own start was set aside starts with the next input that reaches it.
 - If a service a running script uses goes away, or has not finished opening after a restart, the script waits with its
   inputs held. It looks again every 5 seconds until its limit, 15 minutes from the start of the wait, and once more
   100 ms before that limit. A service that is open at one of those looks is used, and the script answers its inputs in

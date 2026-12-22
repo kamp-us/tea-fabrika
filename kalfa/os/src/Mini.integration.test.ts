@@ -27,16 +27,21 @@ import { Schema } from "effect";
 // Only the harness sees this file. The normal installed command has no fault controls.
 const preload = `
 import dns from "node:dns";
+import {existsSync} from "node:fs";
 import {WebSocket} from "ws";
 const lookup=dns.lookup;
 let dropped=false;
 dns.lookup=(host,...args)=>{
   if(!["mini.local","127.0.0.1"].includes(host)) throw Error("unexpected network");
+  if(existsSync("broken")) return queueMicrotask(()=>args.at(-1)(Object.assign(Error(),{code:"EACCES"})));
   if(dropped) return queueMicrotask(()=>args.at(-1)(Object.assign(Error(),{code:"ENOTFOUND"})));
   return lookup("127.0.0.1",...args);
 };
 const send=WebSocket.prototype.send;
 WebSocket.prototype.send=function(frame,...args){
+  if(existsSync("broken")) return this.terminate();
+  if(existsSync("silent")) return;
+  if(existsSync("slow")) return void setTimeout(()=>send.call(this,frame,...args),1000);
   const body=JSON.parse(frame.toString());
   if(process.env.DROP && !dropped && body.params?.value?.op?._tag==="complete"){
     dropped=true;
@@ -45,6 +50,23 @@ WebSocket.prototype.send=function(frame,...args){
   }
   return send.call(this,frame,...args);
 };
+`;
+// Once the bundle is written, one input reads with EXTRA at its end. The checkout itself never
+// changes, because other files build from it at the same time. Both snapshot readers pass here.
+const change = `
+import fs from "node:fs";
+import {syncBuiltinESMExports} from "node:module";
+const {readFile,readFileSync}=fs;
+const after=(file,bytes)=>
+  String(file).endsWith("/src/mini-bin.ts") && fs.existsSync(process.argv[2]+"/kalfa")
+    ? Buffer.concat([bytes,Buffer.from(process.env.EXTRA)])
+    : bytes;
+fs.readFileSync=(file,...args)=>after(file,readFileSync(file,...args));
+fs.readFile=(file,...args)=>{
+  const done=args.pop();
+  readFile(file,...args,(error,bytes)=>error ? done(error) : done(null,after(file,bytes)));
+};
+syncBuiltinESMExports();
 `;
 const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -77,6 +99,7 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
         cwd,
         env: {
           HOME: cwd,
+          KALFA_HOME: temp,
           NODE_COMPILE_CACHE: join(temp, "cache"),
           ...(drop ? { DROP: "yes" } : {}),
         },
@@ -313,6 +336,11 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     right = run(b, "up");
     expect(await right.ask("", "ready")).toEqual(second);
     await right.ask("sync", "synced");
+    // Short waits, so the faults below show soon.
+    await writeFile(
+      join(temp, "kalfa.toml"),
+      '[project]\nretry-after = "100 millis"\n[transport]\nconnect-wait = "2 seconds"\n',
+    );
     left = run(a, "up");
     expect(await left.ask("", "ready")).toEqual(first);
     await left.ask("sync", "synced");
@@ -356,21 +384,108 @@ it("P6 scenario: installed mini and receivers reopen after a lost completion and
     });
     expect(arrived.receipt).toEqual(receipt);
     expect(await inspect(right, "a r42")).toEqual(original);
+    // An error that is never retried ends A's connection with a call still waiting.
+    // Only a return that the project accepts lets A send again.
+    await right.ask("offline", "offline");
+    await left.ask("send r46 held", "waiting");
+    await writeFile(join(a, "broken"), "");
+    await left.until("status r46", "refused");
+    await left.ask("send r47 back", "refused");
+    await unlink(join(a, "broken"));
+    await left.ask("offline", "offline");
+    await left.ask("send r47 back", "refused");
+    await left.ask("online", "online");
+    await left.until("sync", "synced");
+    await left.ask("send r47 back", "waiting");
+    await right.ask("online", "online");
+    // A link that has gone silent keeps the call and sends it on the next one.
+    const settled = async (id: string) => {
+      const { receipt } = await left.until("status " + id, "accepted");
+      const seen = await inspect(right, "a " + id);
+      expect(seen).toMatchObject({ actions: 1, admissions: 1, issuer: first.issuer });
+      expect(seen.receipt).toEqual(receipt);
+    };
+    await settled("r46");
+    await settled("r47");
+    await writeFile(join(a, "silent"), "");
+    await left.ask("send r48 quiet", "waiting");
+    await unlink(join(a, "silent"));
+    await settled("r48");
+    await left.until("sync", "synced");
+    // On a slow link the project refuses A's own sync while a send still queues behind it.
+    await writeFile(join(a, "slow"), "");
+    await setTimeout(200);
     await left.ask("revoke-self", "saved");
     await transfer(a, mini, "remove");
     await projectHost.ask("apply remove.json", "revoked");
     await left.ask("send r43 refused", "refused");
+    await unlink(join(a, "slow"));
+    // Let A's own sync meet the removal too, then try to come back.
+    await setTimeout(500);
+    await left.ask("offline", "offline");
+    await left.ask("send r43 refused", "refused");
+    await left.ask("online", "online");
+    for (let tries = 0; tries < 5; tries++) {
+      await left.ask("send r43 refused", "refused");
+      await setTimeout(100);
+    }
     await projectHost.ask("forward a r43", "absent");
     await right.ask("sync", "synced");
     await left.stop();
     await step(a, "up", false);
+    // A new link has just synced and rests for a second, so B's send hears of the removal first.
+    await right.ask("revoke-self", "saved");
+    await right.ask("offline", "offline");
+    await right.ask("online", "online");
+    await right.until("sync", "synced");
+    await transfer(b, mini, "remove");
+    await projectHost.ask("apply remove.json", "revoked");
+    await right.ask("send r49 refused", "refused");
+    // Leaving at once, before the receiver's own sync, must not forget that refusal.
+    await right.ask("offline", "offline");
+    await right.ask("send r50 refused", "refused");
+    await right.ask("online", "online");
+    await right.ask("send r50 refused", "refused");
+    for (const id of ["r49", "r50"]) await projectHost.ask("forward b " + id, "absent");
     await right.close();
-    expect(names()).toEqual(["local", "remote", "newer", "away"]);
+    expect(names()).toEqual(["local", "remote", "newer", "away", "held", "back", "quiet"]);
     await projectHost.stop();
   } finally {
     listener.close();
     for (const child of children) child.stdin?.end();
     await Promise.all([...children].map((child) => once(child, "close")));
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+it("scenario: a mini build refuses an input that changes after its bundle is written", async () => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), "mini-change-")));
+  const build = async (name: string, extra: string) => {
+    const install = join(temp, name);
+    const child = spawn(
+      process.execPath,
+      ["--import", join(temp, "change.mjs"), "src/build-mini.ts", install],
+      {
+        cwd: join(import.meta.dirname, ".."),
+        env: { ...process.env, EXTRA: extra },
+        stdio: ["ignore", "inherit", "pipe"],
+      },
+    );
+    let errors = "";
+    child.stderr.on("data", (data) => {
+      errors += data;
+    });
+    const [code] = await once(child, "close");
+    expect((await lstat(join(install, "kalfa"))).isFile(), errors).toBe(true);
+    return { code, errors };
+  };
+  try {
+    await writeFile(join(temp, "change.mjs"), change);
+    const [same, changed] = await Promise.all([build("same", ""), build("changed", "\n")]);
+    expect(same.code, same.errors).toBe(0);
+    expect(changed.code, "a changed input must stop the build").toBe(1);
+    expect(changed.errors).toMatch(/_tag: 'BuildError',\s+reason: 'input'/u);
+  } finally {
     await rm(temp, { recursive: true, force: true });
   }
 });

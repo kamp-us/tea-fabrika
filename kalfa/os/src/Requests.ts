@@ -124,6 +124,27 @@ type Target = { sources: Source[]; paused: boolean; starter?: string; args?: Sch
 export const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
+/**
+ * Whether the person whose host started this script wrote this row. That host refuses a script's send itself when the sender is gone from
+ * the project. The start is one row under one key, so nobody can add a second one.
+ */
+function byHost(
+  tx: Transaction,
+  { send, to }: Record["saved"],
+  writers: ReturnType<typeof readersOf>,
+) {
+  const parent = to.id && registration(tx, { name: to.name, id: to.id }).original?.parent;
+  if (!parent || parent.id !== send.issuer) return false;
+  const start = tx.get(
+    ProcessLedger.streamOf(Process.Name.make(parent.process)),
+    EntryId.make("starting:" + send.issuer),
+  );
+  return Option.exists(
+    Option.flatMap(start, (row) => stamp(row.metadata.identity)),
+    ({ senders }) => Equal.equals(readersOf(senders), writers),
+  );
+}
+
 /** Check the caller and the original room read. Every later join uses this access. */
 export function enter(
   tx: Transaction,
@@ -179,7 +200,12 @@ export function join(
   const { to: destination, decision, send } = saved;
   if (saved.project !== project || saved.home !== place || destination.room !== room) return;
   const { senders } = Option.getOrThrow(stamp(row.metadata.identity));
-  if (!Equal.equals(readersOf(senders), saved.senders)) throw failure("unavailable");
+  const writers = readersOf(senders);
+  if (!Equal.equals(writers, saved.senders)) {
+    if (decision._tag !== "refused") throw failure("unavailable");
+    // A refusal that names a sender who did not write it, and that is not the host's, is nobody's.
+    if (!byHost(tx, saved, writers)) return;
+  }
   if (decision._tag === "refused") {
     if (found || saved.source !== undefined) throw failure("unavailable");
     return { record, senders, denied: false };

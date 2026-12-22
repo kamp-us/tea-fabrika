@@ -47,6 +47,15 @@ _Avoid_: sender, author, caller
 A rule in a project's relationships that selects the branches a program may write in one repository.
 _Avoid_: branch prefix, naming convention, host protection
 
+**Delivery**:
+One request to land one commit, from the first message that asked for it to the verified merge.
+_Avoid_: deployment, publish, release
+
+**Delivery attempt**:
+The saved intent to ask the host once to queue a **delivery**'s change. Every attempt of one delivery asks under the
+same name, so a host that keeps its first answer makes one entry only.
+_Avoid_: retry, job
+
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.
 _Avoid_: `/project/<name>`, workspace, server; the root program
@@ -62,7 +71,8 @@ _Avoid_: invite, credentials, start file
 **Start file**:
 The project's file of `summon` lines that the **root program** reads at each deploy: `/etc/start.fab` in the tree and
 `.kalfa/etc/start.fab` in the repo. At a deploy the root program starts each new name in the file once, and a deploy
-never stops, replaces or brings back a process.
+never stops, replaces or brings back a process. Nobody stands behind a process that the file started. Its saved start
+lets it set timers and call tools for itself, but not send to another process or start one.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
 **Start message**:
