@@ -1,15 +1,15 @@
 import { expect } from "@effect/vitest";
-import { type Sender } from "@kalfa/identity";
+import { Change, type Sender } from "@kalfa/identity";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
+import { type Array, Context, Deferred, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
 import { type Fabsh, Script, SendDoor, Tree } from "./index.ts";
-import { delivery } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { build, native, root, script, version } from "./Pack.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
@@ -29,6 +29,9 @@ const Report = Schema.Struct({
 }).annotate({ actions: [] });
 const blank = { args: {}, outputs: {}, startup: { actions: [] }, needs: [] };
 const Said = Schema.Struct({ data: notes });
+const address = Schema.decodeUnknownSync(
+  Schema.Struct({ to: Schema.Struct({ name: Schema.String }) }),
+);
 const By = Schema.Struct({ id: Schema.String });
 const verdict = Schema.Struct({ ...commit.fields, ...notes.fields });
 
@@ -118,6 +121,52 @@ const steps = (calls: string[], work: Work = {}) => {
   ];
 };
 
+const watches = {
+  role: "changes",
+  path: ["watch"],
+  operation: "watch_reviews",
+  version: "1",
+  input: Schema.Int,
+  answer: Schema.Int,
+  events: {},
+} as const;
+class Watch extends Context.Service<Watch, Program.Provider<typeof watches>>()(
+  "answer-test/watch",
+) {}
+/** A service of the project, and the step that borrows it. A script that names the step takes nothing while the service is away. */
+const borrowed = () => {
+  const idle = {
+    ...blank,
+    inputs: { go: Schema.Struct({}).annotate({ actions: [] }) },
+    events: {},
+  };
+  const pair = (declaration: Program.Declaration) => ({
+    declaration,
+    implementation: Program.implement(
+      declaration as never,
+      { inputs: { go: () => Effect.void } } as never,
+    ),
+  });
+  const service = pair(Program.make("listener", { ...idle, provides: [watches] }));
+  return {
+    step: native(
+      "watch",
+      pair(Program.make("watch", { ...idle, needs: [{ service: Watch, contract: watches }] })),
+      version(9),
+    ),
+    declaration: service.declaration,
+    version: version(10),
+    program: Program.supervise(Result.getOrThrow(Program.bind(service as never)), {
+      restart: ProcessLedger.restartAfter([]),
+    }) as unknown as Program.Any,
+  };
+};
+/** The same script with one more step, which borrows the project's service. */
+export const borrows = (text: string) =>
+  text
+    .replace("use build, verify, deliver", "use build, verify, deliver, watch")
+    .replace("deliver as deliver", "deliver as deliver\nwatch as watch");
+
 type Cost = ReturnType<NonNullable<ControlAuthority["cost"]>>;
 /** The host's facts about money, which a test can change under a person who reads them. */
 export const costs = (start: Cost) => {
@@ -187,6 +236,8 @@ interface Options {
   readonly authority?: () => ControlAuthority;
   /** A program whose version this host does not have, for the people who read here. */
   readonly absent?: { program?: string };
+  /** The room of the project's service, for scripts that borrow it. */
+  readonly service?: string;
 }
 
 /** One project in memory with a started script, and a prompt for each person or chain that asks for one. */
@@ -194,8 +245,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const files = options.files ?? { land: asks };
   const start = options.start ?? "land";
   const calls: string[] = [];
+  const listener = borrowed();
   const pack = yield* build([
     ...steps(calls, options.work),
+    ...(options.service ? [listener.step] : []),
     ...(options.extra ?? []),
     ...Object.entries(files).map(([name, text]) => script(name, text)),
   ]);
@@ -204,26 +257,63 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const plan = yield* Script.prepare(pack, root, start).pipe(
     Effect.provideService(Tree, yield* view.browser()),
   );
-  const f = yield* lab(draw, [...plan.programs, shared.program]);
+  const programs = [...plan.programs, ...(options.service ? [listener.program] : [])];
+  const versions = new Map(plan.versions).set(listener.program, listener.version);
+  const base = yield* lab(draw, [...programs, shared.program]);
+  // Between one saved message and whatever reads it, a test can change the project. Everybody else waits for that.
+  let strike: { job: string; on: string; run: Effect.Effect<unknown, unknown> } | undefined;
+  let busy: Deferred.Deferred<void> | undefined;
+  const turn = Effect.suspend(() => (busy ? Deferred.await(busy) : Effect.void));
+  const ledger = Ledger.of({
+    ...base.ledger,
+    transaction: (step) =>
+      Effect.gen(function* () {
+        yield* turn;
+        let hit: typeof strike;
+        const saved = yield* base.ledger.transaction((tx) =>
+          step({
+            ...tx,
+            append: (stream, id, entry, ...rest) => {
+              if (strike?.on === stream && address(entry.body).to.name === strike.job) {
+                hit = strike;
+                busy ??= Deferred.makeUnsafe();
+              }
+              return tx.append(stream, id, entry, ...rest);
+            },
+          }),
+        );
+        if (hit) {
+          strike = undefined;
+          const free = Effect.suspend(() => {
+            const waiting = busy!;
+            busy = undefined;
+            return Deferred.succeed(waiting, undefined);
+          });
+          if (hit.on === "os/takes") yield* free;
+          yield* Effect.orDie(hit.run);
+          if (hit.on !== "os/takes") yield* free;
+        }
+        return saved;
+      }),
+  });
+  const { runner } = yield* stamped(Context.make(Ledger, ledger), [base.guest]);
+  const f = { ...base, runner };
   for (const change of pack.changes) yield* f.change(change);
   const agent = yield* f.summon;
-  const raw = Context.make(Ledger, f.ledger);
+  const raw = Context.make(Ledger, ledger);
   const computer = { project: f.project, place: f.computer };
-  const rooms = roomHost(
-    { programs: plan.programs, versions: plan.versions, computer },
-    f.runner,
-    f.root,
-    raw,
-  );
+  const rooms = roomHost({ programs, versions, computer }, f.runner, f.root, raw);
   const authority = options.authority?.();
+  const services = new Map<string, NonNullable<ReturnType<NonNullable<Fabsh["top"]>>>>();
   const shell: Fabsh = {
+    top: (name) => services.get(name),
     packs: new Map([["sample", pack]]),
     script: () => Effect.succeed({ declaration: plan.declaration, paths: plan.paths }),
   };
   const content = memoryContent();
   const as = Effect.fnUntraced(function* (
     chain: Array.NonEmptyReadonlyArray<Sender>,
-    source: Ledger["Service"] = f.ledger,
+    source: Ledger["Service"] = ledger,
   ) {
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, chain);
@@ -288,9 +378,7 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   const runs = Effect.fnUntraced(function* (source: Ledger["Service"], open?: typeof rooms) {
     const raw = Context.make(Ledger, source);
     const { runner } = yield* stamped(raw, [f.guest]);
-    const own =
-      open ??
-      roomHost({ programs: plan.programs, versions: plan.versions, computer }, runner, f.root, raw);
+    const own = open ?? roomHost({ programs, versions, computer }, runner, f.root, raw);
     const { p } = yield* as([f.guest], source);
     return yield* own
       .recover(p.sendFrom, p.scripts)
@@ -299,12 +387,32 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
         Effect.provideService(Tree, yield* f.browser()),
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
+        Effect.provideService(Watch, { contract: watches, call: Effect.succeed }),
       );
   });
-  const recover = runs(f.ledger, rooms);
+  const recover = runs(ledger, rooms);
   const parent = yield* Effect.scope;
   let scope = yield* Scope.fork(parent);
-  yield* recover.pipe(Scope.provide(scope));
+  let registry = yield* recover.pipe(Scope.provide(scope));
+  let served = 0;
+  const own = () => ({
+    root: f.root,
+    caller: { name: "root", pid: Process.Pid.make("root") },
+    id: "service" + served++,
+  });
+  const svc = Process.Name.make("svc");
+  /** Open the project's service, or end it. A script that borrows it takes nothing until it is back. */
+  const serve = Effect.gen(function* () {
+    const { program, declaration, version } = listener;
+    const room = options.service!;
+    const child = { name: svc, program, version, room, role: "root" as const };
+    const { id } = started(yield* registry.start(child, own()));
+    const to = { name: svc, id: id!, room, computer: f.computer };
+    const registration = Program.binding(program).name;
+    services.set("svc", { to, declaration, version, registration } as never);
+  });
+  const unserve = registry.terminateChild(svc, own());
+  if (options.service) yield* serve;
   // A digest comes back from another thread, and no number of turns here waits for one. One that is asked for later comes back later,
   // so waiting for a few of our own lets the project's come back before the clock moves on without them.
   const rest = Effect.gen(function* () {
@@ -330,7 +438,10 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
   });
   const prompt = yield* ada.prompt;
   expect((yield* prompt.line("from /packs/sample use " + start))._tag).toBe("local");
-  expect((yield* prompt.line(start + " as t7"))._tag).toBe("accepted");
+  expect(
+    (yield* prompt.line(start + (options.service ? " with { changes: @svc }" : "") + " as t7"))
+      ._tag,
+  ).toBe("accepted");
   const { to } = (yield* settle(rooms.local("public", "t7"), Boolean, "the start"))!;
   const child = (owner: Pick<To, "id">, slot: number) =>
     settle(
@@ -384,6 +495,32 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     });
   });
   const rows = read(f.ledger, "os/question-answers");
+  /** Do this right after a message of this job is saved, before anybody can take it. */
+  const strikes = (job: Pick<To, "name">, run: Effect.Effect<unknown, unknown>) => {
+    strike = { job: job.name, on: "inbox/" + job.name, run };
+  };
+  /** Stop every job when this one has begun its next message and saved nothing of it. */
+  const cut = Effect.fnUntraced(function* <R>(
+    job: Pick<To, "name">,
+    send: Effect.Effect<unknown, unknown, R>,
+  ) {
+    const taken = yield* Deferred.make<void>();
+    const run = Effect.andThen(Deferred.succeed(taken, undefined), Effect.never);
+    strike = { job: job.name, on: "os/takes", run };
+    yield* send;
+    yield* Deferred.await(taken);
+    yield* Scope.close(scope, Exit.void);
+  });
+  let devices = 0;
+  /** One more device of the member, which can be taken away again. */
+  const device = Effect.gen(function* () {
+    const sender = yield* f.login(yield* f.key("device" + devices++), f.other);
+    const { key, project } = { key: sender.key, project: f.project };
+    return {
+      ...(yield* as([sender])),
+      revoke: f.submit(Change.Revoked.make({ project, key }), f.other),
+    };
+  });
   const released = ({ name }: To) =>
     Effect.map(read(f.ledger, ProcessLedger.streamOf(name)), (all) =>
       all.some((row) => row.type === "released"),
@@ -433,12 +570,17 @@ export const answers = Effect.fnUntraced(function* (draw: Draw, options: Options
     crash,
     tick,
     runs,
+    serve,
+    unserve,
+    strikes,
+    cut,
+    device,
     /** Stop every job, as a host that goes away does. */
     close: Effect.suspend(() => Scope.close(scope, Exit.void)),
     reopen: Effect.gen(function* () {
       yield* Scope.close(scope, Exit.void);
       scope = yield* Scope.fork(parent);
-      yield* recover.pipe(Scope.provide(scope));
+      registry = yield* recover.pipe(Scope.provide(scope));
     }),
   };
 });

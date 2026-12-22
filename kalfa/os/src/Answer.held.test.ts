@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 
-import { answers, around, asks, land } from "./Answer.test-support.ts";
+import { answers, around, asks, borrows, land } from "./Answer.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 
 /** One line of a script, as the test understands it: what it hears, and what it does with it. */
@@ -71,6 +71,10 @@ const Event = Schema.Literals([
   "agent",
   "answer",
   "answer",
+  "refused",
+  "cut",
+  "paused",
+  "away",
   "reopen",
 ]);
 const events = Arbitrary.schema(
@@ -85,17 +89,39 @@ for (const [at, name] of names.entries())
     (draw) =>
       Effect.gen(function* () {
         const { files, start, input, depth, rules } = scripts(draw.order)[at]!;
-        const f = yield* answers(draw, { files, start });
+        const texts = Object.entries(files).map(([name, text]) => [name, borrows(text)] as const);
+        const f = yield* answers(draw, {
+          files: Object.fromEntries(texts),
+          start,
+          service: "public",
+        });
         const { ada, noor } = f;
         const helper = yield* f.as([f.agent]);
-        let owner = f.to;
-        for (let i = 0; i < depth; i++) owner = yield* f.child(owner, 0);
+        const way = [f.to];
+        for (let i = 0; i < depth; i++) way.push(yield* f.child(way[i]!, 0));
+        const owner = way.at(-1)!;
         const counts = new Map(rules.map((r) => [r, r.cap ?? 0]));
         const expected: (readonly [string, string])[] = [];
         let held: (typeof expected)[number][] = [];
         let open = 0;
         let answered = 0;
+        let lost = 0;
         const refused = { person: 0, agent: 0 };
+        const said = Effect.fnUntraced(function* (line: string) {
+          const ask = yield* ada.ask(line);
+          expect((yield* f.latest(owner)).questions).toHaveLength(open);
+          const question =
+            ask._tag === "confirmationRequired" ? ask.question : (ask as Several).questions?.[0];
+          return question ?? (yield* Effect.die("not asked: " + JSON.stringify(ask)));
+        });
+        const taken = (who: string, notes: string) => {
+          open--;
+          answered++;
+          expected.push([who, notes]);
+          if (open) return;
+          expected.push(...held);
+          held = [];
+        };
         const say = Effect.fnUntraced(function* (event: string, n: number) {
           const by = n % 2 ? ada : noor;
           const who = n % 2 ? f.owner : f.member;
@@ -116,8 +142,8 @@ for (const [at, name] of names.entries())
         });
         // Every run reaches a question with a message behind it, whatever the drawn events do.
         const first = rules.includes(review)
-          ? ["changes", "changes", "changes", "failed"]
-          : ["failed"];
+          ? ["changes", "changes", "changes", "failed", "refused"]
+          : ["failed", "refused"];
         for (const [n, event] of [...first, ...draw.events, "answer"].entries()) {
           if (event === "outside" && !depth) continue;
           if (event === "reopen") {
@@ -134,20 +160,41 @@ for (const [at, name] of names.entries())
           } else if (event === "answer") {
             if (!open) continue;
             const line = `@t7 ${input} --notes "answer${n}"`;
-            const ready = yield* f.latest(owner);
-            const ask = yield* ada.ask(line);
-            const question =
-              ask._tag === "confirmationRequired" ? ask.question : (ask as Several).questions?.[0];
-            expect(ready.questions).toHaveLength(open);
-            if (!question) return yield* Effect.die("not asked: " + JSON.stringify(ask));
-            expect((yield* ada.answer(line, question.id))._tag).toBe("accepted");
-            open--;
-            answered++;
-            expected.push([f.owner, "answer" + n]);
-            if (!open) {
-              expected.push(...held);
-              held = [];
+            const { id } = yield* said(line);
+            expect((yield* ada.answer(line, id))._tag).toBe("accepted");
+            taken(f.owner, "answer" + n);
+            yield* f.quiet;
+          } else if (["refused", "cut", "paused", "away"].includes(event)) {
+            // Between the save and the take, the job is held up, or the person who answered loses the computer they used, or both.
+            if (!open) continue;
+            const line = `@t7 ${input} --notes "answer${n}"`;
+            const { id } = yield* said(line);
+            const by = yield* f.device;
+            const gone = event === "refused" || n % 2 === 0;
+            if (event === "paused") expect((yield* ada.exec("pause @t7"))._tag).toBe("accepted");
+            else if (event === "away") yield* f.unserve;
+            else if (event === "refused") f.strikes(way[n % way.length]!, by.revoke);
+            const answer = Effect.gen(function* () {
+              expect((yield* by.answer(line, id))._tag).toBe("accepted");
+            });
+            if (event === "cut") {
+              yield* f.cut(way[(n >> 1) % way.length]!, answer);
+              if (gone) yield* by.revoke;
+              yield* f.reopen;
+            } else yield* answer;
+            if (event === "paused" || event === "away") {
+              yield* f.tick;
+              expect(yield* ada.answer(line, id)).toMatchObject({ _tag: "refused" });
+              if (gone) yield* by.revoke;
+              if (event === "paused") expect((yield* ada.exec("resume @t7"))._tag).toBe("accepted");
+              else {
+                yield* f.serve;
+                // A job that waits acts for whoever sent first. Somebody else's message ends the wait.
+                yield* ada.submit(f.to, "awake" + n, { _tag: "@wake" });
+              }
             }
+            if (gone) lost++;
+            else taken(f.member, "answer" + n);
             yield* f.quiet;
           } else yield* say(event, n);
           yield* f.quiet;
@@ -157,11 +204,11 @@ for (const [at, name] of names.entries())
         const state = yield* f.latest(owner);
         const caps = rules.flatMap((r) => (r.cap === undefined ? [] : [counts.get(r)!]));
         expect(state.counts.map((c) => c.remaining)).toEqual(caps);
-        expect(yield* f.rows).toHaveLength(answered);
+        expect(yield* f.rows).toHaveLength(answered + lost);
         const waits = `@t7 ${input} waits for an answer.`;
         const heard = yield* noor.told;
         expect(heard.filter((t) => t === waits + " Nothing was sent.")).toHaveLength(
-          refused.person,
+          refused.person + lost,
         );
         expect((yield* helper.told).filter((t) => t === waits + " Nothing was sent.")).toHaveLength(
           refused.agent,
