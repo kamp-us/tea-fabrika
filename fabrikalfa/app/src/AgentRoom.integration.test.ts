@@ -44,13 +44,24 @@ it.live(
       if (!device) return yield* Effect.die("no device");
       const door = SendDoor.bound(project, place, [caller]);
       const asked: Agent.TurnOperation[] = [];
+      const lent = new Set<string>();
       const turns = Agent.Turns.of({
         contract: Agent.operation,
         call: (operation) =>
-          Effect.sync(() => {
-            asked.push(operation);
-            return true;
-          }),
+          Effect.contextWith((context: Context.Context<never>) =>
+            Effect.sync(() => {
+              asked.push(operation);
+              for (const service of [Ledger, Membership])
+                if (Option.isSome(Context.getOption(context, service))) lent.add(service.key);
+              return true;
+            }),
+          ),
+        retire: () => Effect.void,
+      });
+      // Whoever summons has services of its own. The agent gets the project's, in its first life and after a reopen.
+      const other = Agent.Turns.of({
+        contract: Agent.operation,
+        call: () => Effect.die("the turns of whoever summoned"),
         retire: () => Effect.void,
       });
       const open = Effect.gen(function* () {
@@ -79,7 +90,7 @@ it.live(
         const services = own.pipe(
           Context.add(Ledger, ledger),
           Context.add(Membership, members),
-          Context.add(Agent.Turns, turns),
+          Context.add(Agent.Turns, other),
         );
         const summoner = (signer: Person) =>
           Agent.make({ signer, error: Schema.Never, program, version, home });
@@ -222,6 +233,8 @@ it.live(
               _tag: "already_started",
               id: saved.scout.id,
             });
+            expect(asked.length).toBeGreaterThan(0);
+            expect([...lent]).toEqual([]);
             expect(yield* at.roomOf("scout-1")).toBe(saved.room);
             expect(yield* treeRows(at.ledger)).toEqual(saved.rows);
           }),

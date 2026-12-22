@@ -348,6 +348,12 @@ it.effect.prop(
           }
           yield* no((yield* f.summon(person, "scout")).id, level + ": " + why);
         }
+      // A host whose own key is out gets no answer either, not even for a room that is there.
+      const last = yield* f.invite(HumanId.make("last"), "newHuman");
+      const kept = yield* f.summon(last, "kept");
+      yield* room(kept.id);
+      yield* f.submit(Change.Revoked.make({ project: f.project, key: f.host.key }));
+      yield* no(kept.id, "the host's key is out");
     }),
   depth,
 );
