@@ -29,10 +29,32 @@ const Remaining = Schema.Struct({
   revision: Positive,
   criteria: Schema.NonEmptyArray(Open),
 });
-const rejected = Schema.Struct({ why: Words }).annotate({ final: true });
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([
+  ["Request changed", "the request changed after it was sent"],
+  ["No local ticket", "no such ticket, or this person cannot read it"],
+  ["Ticket or criterion changed", "the ticket or its criterion changed"],
+]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to drop the criterion: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
+const rejected = Program.say(Schema.Struct({ why: Words }).annotate({ final: true }), failure);
 const events = {
-  closed: Schema.Struct({ close: Close }).annotate({ final: true }),
-  remaining: Schema.Struct({ remaining: Remaining }).annotate({ final: true }),
+  closed: Program.say(Schema.Struct({ close: Close }).annotate({ final: true }), ({ close }) => ({
+    _tag: "notice",
+    text: "dropped the criterion. Ticket " + close.ticket + " has no open criterion left",
+  })),
+  remaining: Program.say(
+    Schema.Struct({ remaining: Remaining }).annotate({ final: true }),
+    ({ remaining: { ticket, criteria } }) => ({
+      _tag: "notice",
+      text:
+        "dropped the criterion. Open criteria left on ticket " + ticket + ": " + criteria.length,
+    }),
+  ),
   rejected,
 };
 const results = {
@@ -41,10 +63,6 @@ const results = {
   rejected: rejected.fields,
 };
 const Answer = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
-const failed = { reason: TicketFailure.fields.reason };
 export const drop = {
   role: "tracker",
   path: [],
@@ -56,7 +74,7 @@ export const drop = {
     id: Program.DeliveryId,
     metadata: Program.Metadata,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class DropCriterion extends Program.Service<DropCriterion, Program.Provider<typeof drop>>()(
   "@kalfa/fabrika/tickets/DropCriterion",
@@ -79,9 +97,8 @@ export const implementation = Program.implement(declaration, {
     "@wake": (_, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* DropCriterion).call({ args, id, metadata });
-        if (drop.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* DropCriterion;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
         yield* latest.set(result);
         yield* Answer.match(result, {
           closed: ({ close }) => Program.emit(declaration, "closed", { close }),

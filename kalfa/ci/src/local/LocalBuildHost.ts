@@ -10,17 +10,18 @@ import {
   type FileSystem,
   Layer,
   Option,
+  Record,
   Schema,
   Stream,
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
 import { BuildId, type JobName } from "../Build.ts";
-import { BuildHost } from "../BuildHost.ts";
+import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import { Builds } from "../Builds.ts";
 import type { HostError } from "../Errors.ts";
 import * as Jobs from "./Jobs.ts";
-import { failure, open } from "./Store.ts";
+import { failure, open, type Request } from "./Store.ts";
 
 /** One scoped connection to the host database, outside the checkout. */
 export interface ClientOptions {
@@ -40,8 +41,40 @@ export interface HostOptions extends ClientOptions {
   readonly logWait: Duration.Duration;
 }
 
-const connect = ({ database, poll }: ClientOptions) =>
-  Duration.isPositive(poll) && Duration.isFinite(poll) ? open(database) : failure("InvalidPoll");
+/** What another process may read of a build host's file. It starts, cancels and writes nothing. */
+export interface History {
+  /**
+   * Every state a build was told in past this position, in order, with the request it is of. A build's first row is where it was asked for, so
+   * the order of the first rows is the order of the asks, and the last one of a commit is its newest.
+   */
+  readonly after: (position: number) => Effect.Effect<
+    ReadonlyArray<{
+      readonly position: number;
+      readonly request: Request;
+      readonly state: HostBuild;
+    }>,
+    HostError
+  >;
+  /** What the build host runs, by job, as it said when it last started. None: it never started. */
+  readonly commands: Effect.Effect<Option.Option<HostOptions["commands"]>, HostError>;
+}
+
+const connect = ({ database, poll }: ClientOptions, waits?: { readonly wait: Duration.Duration }) =>
+  Duration.isPositive(poll) && Duration.isFinite(poll)
+    ? open(database, waits)
+    : failure("InvalidPoll");
+
+/** Open a build host's file to read what it did, for a process that acts on finished builds. */
+export const history = ({
+  database,
+}: Pick<ClientOptions, "database">): Effect.Effect<History, HostError> =>
+  Effect.map(open(database), ({ after, commands }) => ({
+    after,
+    commands: Effect.map(
+      commands,
+      Option.map((saved) => new Map(Record.toEntries(saved))),
+    ),
+  }));
 
 /** The project's connection. Closing it never stops the independent host. */
 export const layer = (
@@ -59,6 +92,7 @@ export const layer = (
             Effect.catch((error) => failure(error._tag)),
           );
         }),
+        ask: ({ build, commit, jobs }) => store.ask({ build, commit, jobs }),
         start: (build, commit, jobs) => store.start({ build, commit, jobs }),
         cancel: ({ build }) => store.cancel(build, options.account),
         lookup: Effect.fn("ci.local.lookup")(function* ({ build, commit, jobs }) {
@@ -94,7 +128,10 @@ export const layer = (
     }),
   );
 
-/** Run in a separate process. A lost claim remains pending because its jobs may have run. */
+/**
+ * Run in a separate process. While another process holds its file, it waits and goes on; only a fault that does not pass ends it. A lost
+ * claim remains pending because its jobs may have run.
+ */
 export const serve = (
   options: HostOptions,
 ): Effect.Effect<
@@ -106,18 +143,21 @@ export const serve = (
     if (!Number.isSafeInteger(options.logBytes) || options.logBytes < 1)
       return yield* failure("InvalidLogBytes");
     if (!Duration.isFinite(options.logWait)) return yield* failure("InvalidLogWait");
-    const store = yield* connect(options);
+    const store = yield* connect(options, { wait: options.poll });
+    yield* store.saveCommands(Object.fromEntries(options.commands));
     const path = yield* Config.String("PATH").pipe(Effect.catch(() => failure("MissingPath")));
     while (true) {
       for (const raw of yield* store.pending) {
         // A broken request or checkout affects only that build. Its span names the fault.
+        // The claim waits here, so a held file never gathers claimers.
         yield* Effect.gen(function* () {
           const id = yield* Schema.decodeUnknownEffect(BuildId)(raw).pipe(
             Effect.catchTag("SchemaError", () => failure("InvalidBuildId")),
           );
           const request = yield* store.claim(id);
-          if (request) yield* Jobs.run(options, path, store, request);
-        }).pipe(Effect.withSpan("ci.local.dispatch"), Effect.ignore, Effect.forkScoped);
+          if (request)
+            yield* Jobs.run(options, path, store, request).pipe(Effect.ignore, Effect.forkScoped);
+        }).pipe(Effect.withSpan("ci.local.dispatch"), Effect.ignore);
       }
       yield* Effect.sleep(options.poll);
     }

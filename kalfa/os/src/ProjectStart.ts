@@ -6,9 +6,11 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Predicate, Result, Schema, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { type Declarations, KnownPrograms } from "./Bindings.ts";
+import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
+import { changeService } from "./ServiceChange.ts";
 import {
   type Choice,
   type Decision,
@@ -18,7 +20,7 @@ import {
   StartupFailed,
   StartupHost,
 } from "./Start.ts";
-import { type Definition, File, type Installation, review } from "./StartFile.ts";
+import { type Definition, File, type Installation, isNative, review } from "./StartFile.ts";
 import { book, evidence, history, registration, type Report, transaction } from "./StartLedger.ts";
 import { strict } from "./TreeLedger.ts";
 import { installation as installed } from "./Versions.ts";
@@ -57,23 +59,90 @@ const missing = (name: Name) =>
     name,
     "Add a summon line for @" + name + " in /etc/start.fab or supply it with a binding.",
   );
-/** The installed program, while the project may still start it with the actions its start asks for. */
-function permitted(tx: Transaction, host: Host, program: string) {
-  const entry = host.installation.entries.get(program);
+const entriesOf = (host: Host) => [
+  ...host.installation.entries.values(),
+  ...(host.replacements ?? []),
+];
+const entryOf = (host: Host, c: Pick<Choice, "program" | "version">) =>
+  entriesOf(host).find((e) => e.source.registration === c.program && e.version === c.version);
+/** Whether the start file starts this version, and not a replacement that only a change may take. */
+const isInstalled = (host: Host, entry: ReturnType<typeof entriesOf>[number]) =>
+  host.installation.entries.get(entry.source.registration) === entry;
+/** This installed program, while the project may still start it with the actions its start asks for. */
+function permitted(tx: Transaction, host: Host, entry: ReturnType<typeof entryOf>) {
   const scope = host.computer.project;
   const view = readOnly(tx);
   return (
     entry &&
     host.grants(view, scope, "root", ["start"]) === true &&
-    host.grants(view, scope, program, entry.declaration.startup.actions) === true &&
+    host.grants(view, scope, entry.source.registration, entry.declaration.startup.actions) ===
+      true &&
     entry
   );
 }
 function granted(tx: Transaction, host: Host, c: Pick<Choice, "program" | "room" | "version">) {
-  const entry = permitted(tx, host, c.program);
-  return entry && entry.version === c.version && entry.source.room === c.room && entry;
+  const entry = permitted(tx, host, entryOf(host, c));
+  return entry && entry.source.room === c.room && entry;
 }
-function allowed(tx: Transaction, host: Host, c: Choice) {
+type Members = Readonly<Record<string, Program.Operation>>;
+type Needs = ReadonlyArray<{ readonly need: Need; readonly installed: boolean }>;
+/** Everything a program could find on a provider beside its contract and its call, on its class too. */
+function membersOf(value: object) {
+  const found = new Set<PropertyKey>();
+  for (let at = value; at && at !== Object.prototype; at = Object.getPrototypeOf(at))
+    for (const key of Reflect.ownKeys(at))
+      if (key !== "contract" && key !== "call" && (key !== "constructor" || at === value))
+        found.add(key);
+  return found;
+}
+const memberOf = (provider: Provider, key: PropertyKey): unknown => Reflect.get(provider, key);
+const gives = (value: unknown, contract: Program.Operation): value is Provider =>
+  Predicate.hasProperty(value, "contract") &&
+  value.contract === contract &&
+  Predicate.hasProperty(value, "call") &&
+  typeof value.call === "function";
+/** The optional members this project has of a need's service: those its host names, or else the listed ones its own service has. */
+function optionalOf(host: Host, need: Need): Readonly<Record<string, Program.Operation>> {
+  const own = supplied(host, need);
+  return (
+    host.optional?.get(need.service.key) ??
+    Object.fromEntries(
+      Object.entries(need.optional ?? {}).filter(
+        ([key, contract]) => own && gives(memberOf(own, key), contract),
+      ),
+    )
+  );
+}
+/**
+ * Why a provider's optional members cannot be passed on, or none when they can: they are the ones the host offers, and the ones the program
+ * lists. Any other would be lost to the program without a word. An installed program lists the host's own contracts. A replacement is another
+ * build with contracts of its own, so its provider's members have those, as its operation does.
+ */
+function misfit(host: Host, need: Need, provider: Provider, installed: boolean) {
+  const { contract, optional } = need;
+  const offered = new Map<PropertyKey, Program.Operation>(Object.entries(optionalOf(host, need)));
+  const listed = new Map<PropertyKey, Program.Operation>(Object.entries(optional ?? {}));
+  const told = (key: PropertyKey, how: string) =>
+    `The provider for ${JSON.stringify(contract.role)} ${how}: ${JSON.stringify(String(key))}.`;
+  for (const key of new Set([...offered.keys(), ...membersOf(provider)])) {
+    const member = memberOf(provider, key);
+    const offer = offered.get(key);
+    const wanted = listed.get(key);
+    if (member === undefined && !offer) continue;
+    if (member === undefined) return told(key, "is missing a part this project offers");
+    if (
+      !offer ||
+      !wanted ||
+      (installed && wanted !== offer) ||
+      !gives(member, wanted) ||
+      membersOf(member).size > 0
+    )
+      return told(key, "has a part this project does not know");
+  }
+  return undefined;
+}
+/** Whether the project may start a program and go on with it, its providers' optional members aside. */
+function permits(tx: Transaction, host: Host, c: Choice) {
   const entry = granted(tx, host, c);
   return (
     entry &&
@@ -84,13 +153,33 @@ function allowed(tx: Transaction, host: Host, c: Choice) {
     entry.declaration.needs.every((need) => providerOf(host, c, need))
   );
 }
+/** The reason a person reads when a program's provider does not fit, or none. Any other refusal has a reason of its own. */
+function unfit(host: Host, c: Choice) {
+  const entry = entryOf(host, c);
+  const installed = !!entry && isInstalled(host, entry);
+  for (const need of entry?.declaration.needs ?? []) {
+    const provider = providerOf(host, c, need);
+    const reason = provider && misfit(host, need, provider, installed);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+const allowed = (tx: Transaction, host: Host, c: Choice) =>
+  permits(tx, host, c) && unfit(host, c) === undefined;
+const denial = (tx: Transaction, host: Host, c: Choice, otherwise: string) =>
+  (permits(tx, host, c) && unfit(host, c)) || otherwise;
 const denied = "The project may not start this program here.";
 /** Why a saved start is not allowed now: the project lost the right to it, or what it was started with is not there. */
-const barred = (tx: Transaction, host: Host, name: Name, { program }: Choice) =>
+const barred = (tx: Transaction, host: Host, name: Name, choice: Choice) =>
   refused(
     name,
-    permitted(tx, host, program)
-      ? 'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.'
+    permitted(tx, host, entryOf(host, choice))
+      ? denial(
+          tx,
+          host,
+          choice,
+          'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".',
+        )
       : denied,
   );
 function status(tx: Transaction, start: Start) {
@@ -110,23 +199,25 @@ function started(tx: Transaction, host: Host, { name, id }: Pick<Start, "name" |
       ? life.local?._tag === "restart"
       : life.fate._tag !== "gone" || !life.started;
   if (holder?.id !== id || life.closing || !open) return false;
+  // The version it runs now says what its start asks for, also after a switch. With that one gone, the installed one does.
+  const may = (c: Choice) =>
+    !!permitted(tx, host, entryOf(host, c) ?? host.installation.entries.get(c.program));
   const saved = book(tx, host);
   const known = saved.actual.get(name);
-  if (known?.id === id) return !!permitted(tx, host, known.program);
+  if (known?.id === id) return may(known);
   const claim = saved.pending.get(name);
   const proof = claim && evidence(tx, host, claim.choice, claim.position);
   if (!claim || !proof || proof === "refused") return false;
-  return (
-    (proof === "starting" || proof.start.id === id) && !!permitted(tx, host, claim.choice.program)
-  );
+  return (proof === "starting" || proof.start.id === id) && may(claim.choice);
 }
 function gate(
   tx: Transaction,
   host: Host,
   request: EntryId,
   starts: readonly Start[],
-  active: File | undefined,
+  saved: Book,
 ): Decision {
+  const { active } = saved;
   const current = active && review(active, host.installation).definitions;
   const waiting = [];
   for (const s of starts) {
@@ -134,7 +225,9 @@ function gate(
     if (state === "stopped") return { _tag: "ended", id: s.id };
     if (!current?.has(s.name)) return missing(s.name);
     if (state === "waiting") waiting.push(s.id);
-    if (!allowed(tx, host, s)) return refused(s.name, "The program no longer has its grants.");
+    const now = saved.actual.get(s.name) ?? s;
+    if (!allowed(tx, host, now))
+      return refused(s.name, denial(tx, host, now, "The program no longer has its grants."));
   }
   if (host.authorize(readOnly(tx), request) !== true)
     return refused(starts[0]?.name ?? Process.Name.make("root"), "Launch denied.");
@@ -160,16 +253,18 @@ function recover(tx: Transaction, host: Host) {
 // A service key used by two invocations must not confer the other invocation's grants.
 function capabilities(host: Host) {
   let context = Context.empty();
-  const keys = new Set<string>();
-  for (const { declaration } of host.installation.entries.values()) {
-    for (const declared of declaration.needs) {
-      const { service } = declared;
-      if (keys.has(service.key)) continue;
-      keys.add(service.key);
-      const own = supplied(host, declared);
-      const contract = host.contracts.get(service.key) ?? own?.contract;
-      if (!contract) continue;
-      const call = Effect.fnUntraced(function* (input: unknown) {
+  // Programs may share a key and still differ in the contract or the members they list. No one of them speaks for the others.
+  const shared = new Map<string, Array<{ readonly need: Need; readonly installed: boolean }>>();
+  for (const entry of entriesOf(host))
+    for (const need of entry.declaration.needs)
+      shared.set(need.service.key, [
+        ...(shared.get(need.service.key) ?? []),
+        { need, installed: isInstalled(host, entry) },
+      ]);
+  const checked = (contract: Program.Operation, members: Members, needs: Needs) => {
+    // The operation and each optional member go through this one look, at every use.
+    const through = (key?: string) =>
+      Effect.fnUntraced(function* (input: unknown) {
         const id = yield* ProcessLedger.Recipient;
         const provider = yield* transaction(host.ledger, (tx) => {
           const saved = book(tx, host);
@@ -183,31 +278,79 @@ function capabilities(host: Host) {
               registration(tx, c.name).holder?.id === id &&
               (!("id" in c) || c.id === id),
           );
+          const partOf = (provider: Provider, need: Need) => {
+            if (key === undefined) return provider;
+            const member = memberOf(provider, key);
+            const listed = need.optional?.[key];
+            if (!listed || !gives(member, listed)) throw fail("invalid")();
+            return member;
+          };
           if (!current) {
             // Another process of this project, such as a room's copy, uses the project's service. A process the
             // start file ever started never does, also when its line is stopped or replaced.
             const started = Array.from(saved.starts.values()).some((start) => start.id === id);
-            if (id === undefined || started || !own) throw fail("invalid")();
-            return own;
+            const found = needs.find(({ need, installed }) => {
+              const own = supplied(host, need);
+              return (
+                own &&
+                !misfit(host, need, own, installed) &&
+                (key === undefined || need.optional?.[key])
+              );
+            });
+            if (id === undefined || started || !found) throw fail("invalid")();
+            return partOf(supplied(host, found.need)!, found.need);
           }
           if (!allowed(tx, host, current)) throw fail("invalid")();
-          const need = host.installation.entries
-            .get(current.program)
-            ?.declaration.needs.find((n) => n.service.key === service.key);
+          const need = entryOf(host, current)?.declaration.needs.find(
+            (n) => n.service.key === needs[0]!.need.service.key,
+          );
           if (!need) throw fail("invalid")();
           const provider = providerOf(host, current, need);
           if (!provider) throw fail("invalid")();
-          return provider;
+          return partOf(provider, need);
         }).pipe(Effect.orDie);
         return yield* provider.call(input);
       });
-      context = Context.add(context, service, { contract, call });
-    }
+    return {
+      ...Object.fromEntries(
+        Object.entries(members).map(([key, contract]) => [key, { contract, call: through(key) }]),
+      ),
+      contract,
+      call: through(),
+    };
+  };
+  for (const needs of shared.values()) {
+    const { service } = needs[0]!.need;
+    const own = needs.flatMap(({ need }) => supplied(host, need) ?? [])[0];
+    const contract = host.contracts.get(service.key) ?? own?.contract;
+    if (!contract) continue;
+    const members = Object.assign({}, ...needs.map(({ need }) => optionalOf(host, need)));
+    context = Context.add(context, service, checked(contract, members, needs));
   }
-  return context;
+  const providers = new Map<object, Context.Context<never>>();
+  for (const entry of entriesOf(host)) {
+    // Every build owns its declaration objects. Supply that build's exact
+    // contracts, with the same checked dispatch through its saved binding.
+    // A script hands its needs to its steps, so it keeps the host's contracts: they check those.
+    let local = Context.empty();
+    if (!entry.plan)
+      for (const need of entry.declaration.needs) {
+        const { service, contract, optional = {} } = need;
+        if (!Context.getOrUndefined(context, service)) continue;
+        const offered = optionalOf(host, need);
+        const listed = Object.entries(optional).filter(([key]) => Object.hasOwn(offered, key));
+        const own = [{ need, installed: isInstalled(host, entry) }];
+        local = Context.add(local, service, checked(contract, Object.fromEntries(listed), own));
+      }
+    providers.set(entry.program, local);
+  }
+  return { services: context, providers };
 }
 /** Every installed program's declaration by its exact version, so a script can check what a process it uses serves. */
-const declarationsOf = ({ programs, versions }: Installation): Declarations => {
+const declarationsOf = ({
+  programs,
+  versions,
+}: Pick<Installation, "programs" | "versions">): Declarations => {
   const known = new Map(
     programs.map((program) => {
       const { name, declaration } = Program.binding(program);
@@ -254,7 +397,8 @@ function choose(
     if (read.holder || read.life.fate._tag !== "gone")
       return refused(name, "A different process holds this name.");
     const local = child(EntryName.make(operation + def.number), request);
-    if (saved.declined.has(local)) return refused(name, "Initialization failed.");
+    const declined = saved.declined.get(local);
+    if (declined) return refused(name, denial(tx, host, declined, "Initialization failed."));
     visiting.add(name);
     const { needs, ...fields } = def;
     const bindings = [];
@@ -297,10 +441,11 @@ function choose(
           name,
           `Role "${need.role}" of this script means one program, and @${need.name} is not it. What differs: ${differs}.`,
         );
-      if (differs) chosen.push(need.role);
+      // Saved also when both are the same now: the project may name another one before the script first runs.
+      if (need.chosen && plan) chosen.push(need.role);
       // Every operation a nested step needs of this role, before anything starts.
       const { program: registration, version } = target;
-      const declaration = host.installation.entries.get(registration)?.declaration;
+      const declaration = entryOf(host, target)?.declaration;
       for (const use of plan?.uses ?? []) {
         if (!("need" in use) || use.role !== need.role || use.choice._tag !== "outstanding")
           continue;
@@ -316,16 +461,14 @@ function choose(
       bindings.push({ role: need.role, name: need.name, id: provider.id });
       // A script hands every role on, its steps' operations too, so a nested step can reach its provider.
       if (plan)
-        borrowed.push({
-          _tag: "process" as const,
-          role: need.role,
-          to: {
+        borrowed.push(
+          lend(tx, need.role, {
             name: need.name,
             id: provider.id,
             room: provider.room,
             computer: host.computer.place,
-          },
-        });
+          }),
+        );
     }
     visiting.delete(name);
     if (waiting) return waiting;
@@ -338,7 +481,7 @@ function choose(
       )(def.args ?? {});
       if (Result.isFailure(args)) return refused(name, "Invalid script arguments.");
       const spec = plan.spec(name, def.room, args.success, borrowed, chosen);
-      if (Result.isFailure(spec)) return refused(name, "Invalid script arguments.");
+      if (Result.isFailure(spec)) return refused(name, spec.failure.explanation);
       launch = spec.success.args;
     }
     const choice = {
@@ -352,6 +495,8 @@ function choose(
     const unmet = declared.find((need) => !providerOf(host, choice, need))?.contract.role;
     const bound = bindings.find(({ role }) => role === unmet);
     if (bound) return refused(name, `@${bound.name} does not serve the role "${bound.role}".`);
+    const reason = unfit(host, choice);
+    if (reason) return refused(name, reason);
     // Every reason a person can mend was answered above.
     if (!allowed(tx, host, choice)) throw fail("invalid")();
     if (host.available(readOnly(tx)) !== true) return { _tag: "pending", name };
@@ -389,24 +534,61 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       body: { _tag: "code.loaded", ...build },
     })
     .pipe(Effect.mapError(history));
-  yield* installed(installation.programs, installation.versions)
-    .announce(ledger)
-    .pipe(Effect.mapError(history));
-  const host = { ...input, computer, ledger };
+  const replacements = [...(input.replacements ?? [])];
+  const programs = [
+    ...installation.programs,
+    ...replacements.map((entry) => entry.program),
+    ...(input.other?.keys() ?? []),
+  ];
+  const versions = new Map(installation.versions);
+  for (const [program, version] of input.other ?? [])
+    if (version !== undefined) versions.set(program, version);
+  for (const entry of replacements) {
+    if (!isNative(entry)) return yield* fail("invalid")();
+    versions.set(entry.program, entry.version);
+  }
+  const catalog = input.catalog ?? installed(programs, versions);
+  const host = { ...input, computer, ledger, replacements };
   const run = <A>(step: (tx: Transaction) => A) => transaction(ledger, step);
-  yield* run((tx) => {
+  const confirmed = yield* run((tx) => {
     const saved = recover(tx, host);
-    for (const { choice } of saved.pending.values())
-      if (!allowed(tx, host, choice)) throw fail("invalid")();
+    // A provider that no longer fits stops only its own line, which says so when it is asked for again. A start that was in its init is
+    // closed here, before the registry could run it: a close saved before the first ready life ends the request.
+    for (const { choice, position } of saved.pending.values()) {
+      if (!permits(tx, host, choice)) throw fail("invalid")();
+      const { holder, life } = registration(tx, choice.name);
+      if (!holder || life.closing || !unfit(host, choice)) continue;
+      if (evidence(tx, host, choice, position) !== "starting") continue;
+      const { process, id } = holder;
+      const row = { type: "closing", body: { _tag: "closing", process, id } };
+      Result.getOrThrow(
+        tx.append(ProcessLedger.streamOf(process), EntryId.make("closing:" + id), row),
+      );
+    }
+    return new Set(saved.actual.keys());
   });
   const starts: Starts = (tx, job) => started(tx, host, job);
+  // The startup history checks every selection on each confirmed name. A lost
+  // startup stream must not let recovery accept an otherwise orphaned selection.
+  const changed = yield* catalog.load(ledger).pipe(Effect.mapError(history));
+  for (const name of changed) if (!confirmed.has(name)) return yield* history();
+  const { services, providers } = capabilities(host);
+  const configured = { ...catalog, providers };
   const registry = yield* host
     .registry({
       runner: ledger,
-      programs: installation.programs,
-      versions: installation.versions,
-      services: Context.add(capabilities(host), KnownPrograms, declarationsOf(host.installation)),
-      guard: guardFor(ledger, computer, root, undefined, undefined, starts),
+      programs,
+      versions,
+      installation: configured,
+      services: Context.add(services, KnownPrograms, declarationsOf({ programs, versions })),
+      // Run only by a host that uses it: a host with a guard of its own indexes the saved steps under its own stamp.
+      guard: reopened(ledger).pipe(
+        Effect.map((saved) =>
+          guardFor(ledger, computer, root, undefined, undefined, saved, starts),
+        ),
+        Effect.mapError(history),
+        Effect.catchDefect((cause) => Effect.fail(history(cause))),
+      ),
       starts,
     })
     .pipe(
@@ -415,8 +597,8 @@ export const openStartup = Effect.fnUntraced(function* (build: {
     );
   const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
   const launch = Effect.fnUntraced(function* (choice: Choice) {
-    const { name, program, room, version, request } = choice;
-    const entry = installation.entries.get(program)!;
+    const { name, room, version, request } = choice;
+    const entry = entryOf(host, choice)!;
     const args = choice.launch
       ? { args: choice.launch }
       : choice.args === undefined
@@ -514,7 +696,15 @@ export const openStartup = Effect.fnUntraced(function* (build: {
             line: actual.line,
             status: "removed",
           });
-      return saved.publish(request, reports);
+      // A selection can commit between two lines. Report that start's version at publication, whoever holds its name by then.
+      return saved.publish(
+        request,
+        reports.map((report) => {
+          const actual = report.actual && saved.starts.get(report.actual.request);
+          if (!actual || report.actual?.version === actual.version) return report;
+          return { ...report, actual, status: "changed" as const };
+        }),
+      );
     });
   }, deployments.withPermits(1));
   const checks = yield* Semaphore.make(1);
@@ -530,7 +720,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
         if (old && !Equal.equals(old, required)) throw fail("conflict")();
         const answer = saved.decisions.get(request);
         if (answer)
-          return "starts" in answer ? gate(tx, host, request, answer.starts, saved.active) : answer;
+          return "starts" in answer ? gate(tx, host, request, answer.starts, saved) : answer;
         if (!old) saved.write({ _tag: "asked", request, names: required });
         const finish = (decision: Decision) => {
           if (decision._tag !== "pending") saved.write({ _tag: "accepted", request, decision });
@@ -551,7 +741,7 @@ export const openStartup = Effect.fnUntraced(function* (build: {
           else if ("_tag" in result) return finish(result);
           else starts.push(result);
         }
-        return first ? reserve(saved, first) : finish(gate(tx, host, request, starts, active));
+        return first ? reserve(saved, first) : finish(gate(tx, host, request, starts, saved));
       });
       if (!("dispatch" in outcome)) return outcome;
       yield* launch(outcome.dispatch);
@@ -563,11 +753,16 @@ export const openStartup = Effect.fnUntraced(function* (build: {
         const saved = book(tx, host);
         const decision = saved.decisions.get(request);
         if (!decision) throw history();
-        return "starts" in decision
-          ? gate(tx, host, request, decision.starts, saved.active)
-          : decision;
+        return "starts" in decision ? gate(tx, host, request, decision.starts, saved) : decision;
       },
       catch: (cause) => (Schema.is(StartupFailed)(cause) ? cause : history(cause)),
     });
-  return { registry, deploy, use, check };
+  return {
+    registry,
+    deploy,
+    use,
+    check,
+    changeService: changeService(host, registry, allowed),
+    availability: () => Effect.map(catalog.inspect(ledger), (s) => s.report),
+  };
 });

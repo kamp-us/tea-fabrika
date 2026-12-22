@@ -15,15 +15,26 @@ const args = {
 };
 export const contents = Schema.Struct({ ...args, criteria: Schema.Union([Criteria, json]) });
 const Positive = Schema.Int.check(Schema.isGreaterThan(0));
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([["Request changed", "the request changed after it was sent"]]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to file the ticket: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
 const events = {
-  filed: Schema.Struct({ ticket: Positive, revision: Positive }).annotate({ final: true }),
-  rejected: Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+  filed: Program.say(
+    Schema.Struct({ ticket: Positive, revision: Positive }).annotate({ final: true }),
+    ({ ticket }) => ({ _tag: "notice", text: "filed ticket " + ticket }),
+  ),
+  rejected: Program.say(
+    Schema.Struct({ why: Schema.NonEmptyString }).annotate({ final: true }),
+    failure,
+  ),
 };
 const results = { filed: events.filed.fields, rejected: events.rejected.fields };
 const Result = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
 export const file = {
   role: "tracker",
   path: [],
@@ -35,7 +46,7 @@ export const file = {
     id: Program.DeliveryId,
     metadata: Program.Metadata,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed: { reason: TicketFailure.fields.reason } }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class FileTicket extends Program.Service<FileTicket, Program.Provider<typeof file>>()(
   "@kalfa/fabrika/tickets/FileTicket",
@@ -58,9 +69,8 @@ export const implementation = Program.implement(declaration, {
     "@wake": (_, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* FileTicket).call({ args, id, metadata });
-        if (file.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* FileTicket;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
         yield* latest.set(result);
         yield* Result.match(result, {
           filed: ({ ticket, revision }) => Program.emit(declaration, "filed", { ticket, revision }),

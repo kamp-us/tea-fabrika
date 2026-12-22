@@ -10,5 +10,6 @@ export {
 } from "./program/agent.ts";
 export { make } from "./program/lifecycle.ts";
 export { Turns, operation, type TurnOperation } from "./program/turn.ts";
-export { makeTurns } from "./program/host.ts";
+export { type Ask, type Decision, makeTurns } from "./program/host.ts";
+export type { Report } from "./program/reports.ts";
 export type { PrivateRequest, Reply } from "./program/work.ts";

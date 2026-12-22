@@ -1,88 +1,137 @@
-// Ticket 4204: the part that every host of a project uses to start its start file. L10 and L11.
-import { builtinModules } from "node:module";
-import * as path from "node:path";
+import { expect, it } from "@effect/vitest";
+import { Change, ProjectId, SignIn, Signed } from "@kalfa/identity";
+import { Version } from "@kalfa/secrets";
+import { Effect, Result, Schema } from "effect";
 
-import { expect, expectTypeOf, it } from "@effect/vitest";
-import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect } from "effect";
-import * as esbuild from "esbuild";
+import { authority, laptop, room } from "./Project.test-support.ts";
+import { parseFile } from "./ProjectFile.ts";
+import { draws, depth } from "./Tree.test-support.ts";
 
-import { native, script } from "./Pack.test-support.ts";
-import { prepare, type ProjectPrograms } from "./Project.ts";
-import { lines } from "./ProjectLines.ts";
+it.effect.prop(
+  "P1 only a complete public project file imports",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const ca = yield* authority();
+      const host = "mini-" + draw.id + ".local";
+      const file = {
+        version: 1,
+        name: "demo " + draw.word,
+        project: "p" + draw.id,
+        address: "wss://" + host + ":4191/",
+        ca,
+      };
+      const parse = (value: unknown) => parseFile(JSON.stringify(value));
+      expect(yield* parse(file)).toEqual(file);
+      const changes = [
+        ...Object.keys(file).map((k) => ({ [k]: undefined })),
+        { version: 2 },
+        { name: "" },
+        { name: "\x1bhost" },
+        { name: "a\nb" },
+        { name: "x\u202ey" },
+        { project: "../" },
+        { secret: "x" },
+        { tls: false },
+        ...[
+          "ws://" + host + ":1/",
+          "wss://remote.com:8/",
+          "wss://127.0.0.1:8/",
+          "wss://user@" + host + ":8/",
+          "wss://" + host + ":0/",
+          "wss://" + host + ":65536/",
+          "wss://" + host + "/",
+          ...["?", "?x", "#abc", "key", "../", "\\x"].map((e) => file.address + e),
+        ].map((address) => ({ address })),
+        ...[
+          "bad",
+          ca + ca,
+          ca + "other",
+          yield* authority(false),
+          yield* authority(true, true),
+        ].map((ca) => ({ ca })),
+      ];
+      for (const change of changes)
+        expect(Result.isFailure(yield* Effect.result(parse({ ...file, ...change })))).toBe(true);
+      expect((yield* Effect.flip(parseFile("{"))).reason).toBe("file");
+    }),
+  depth,
+);
 
-const root = path.dirname(import.meta.dirname);
-/** Bundles an entry the way a Worker is bundled, and answers what it still imports and which files it carries. */
-const bundled = async (code: string) => {
-  const { metafile } = await esbuild.build({
-    stdin: { contents: code, resolveDir: root, loader: "ts", sourcefile: "worker.ts" },
-    absWorkingDir: root,
-    bundle: true,
-    write: false,
-    metafile: true,
-    format: "esm",
-    platform: "browser",
-    conditions: ["workerd", "worker", "browser"],
-    external: ["node:*", ...builtinModules],
-    logLevel: "silent",
-  });
-  const [output] = Object.values(metafile.outputs);
-  return {
-    left: [...new Set(output!.imports.map((item) => item.path))].toSorted(),
-    files: Object.keys(metafile.inputs),
-  };
-};
-
-// Fixed: the input is the repo's real import graph, and there is one. A Node module is left outside the bundle so that
-// the law names it, whichever file reached it.
-it("L10 the shared part carries no Node module but node:crypto, and no compiler", async () => {
-  const { left, files } = await bundled('export * from "./src/Project.ts";');
-  expect(files).toContain("src/ProjectStart.ts");
-  expect(left.filter((name) => name !== "node:crypto" && name !== "crypto")).toEqual([]);
-  expect(files.filter((file) => /esbuild|\/typescript\/|src\/build-(?!pack)/u.test(file))).toEqual(
-    [],
-  );
-  // The same look sees what a file two away brings in.
-  const node = await bundled('export * from "./src/ProjectSetup.ts";');
-  expect(node.left).toContain("node:fs/promises");
-  const compiler = await bundled('export * from "./src/startup.ts";');
-  expect(compiler.left.filter((name) => name.startsWith("node:")).length).toBeGreaterThan(1);
-});
-
-it("L11 a project's packs and the hosts they need arrive as one value", () => {
-  const packs = [{ name: "sample", files: [] }];
-  const install: ProjectPrograms<string>["install"] = () => {
-    throw new Error("unused");
-  };
-  type Limits = Parameters<typeof prepare>[1];
-  const limits = {} as Limits;
-  expectTypeOf(prepare).parameters.toEqualTypeOf<[ProjectPrograms<unknown>, Limits]>();
-  expectTypeOf(prepare<string>).toBeCallableWith({ packs, install }, limits);
-  // @ts-expect-error the packs alone have no hosts
-  const bare: ProjectPrograms<string> = { packs };
-  // @ts-expect-error the hosts alone name no packs
-  const hosts: ProjectPrograms<string> = { install };
-  // @ts-expect-error a second list of program names has no place
-  const named: ProjectPrograms<string> = { packs, install, programs: ["ci"] };
-  expect([bare, hosts, named]).toHaveLength(3);
-});
-
-// Fixed: one pack per way a program can fail to load, and every one gives the same line.
-it.effect.each([
-  { why: "text that is no program", file: script("broken", "))") },
-  { why: "a module without a program", file: native("broken", {}) },
-  {
-    why: "a module that does not start",
-    file: native("broken", Effect.die("absent"), undefined, Effect.die("absent")),
-  },
-])("a pack with $why is refused with what to do next", ({ file }) =>
-  Effect.gen(function* () {
-    const error = yield* Effect.flip(
-      prepare(
-        { packs: [{ name: "sample", files: [file] }], install: () => Effect.die("unused") },
-        { restart: ProcessLedger.restartAfter([0]) },
-      ),
-    );
-    expect(error).toMatchObject({ _tag: "ProjectRefused", reason: lines.notLoaded });
-  }),
+it.effect.prop(
+  "P2 preparation resumes one signed grant and checks the current member after every submit",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, a, b, host, prepared, second } = yield* room(draw);
+      const { project, member, other } = f;
+      const copy = yield* laptop(member);
+      expect((yield* Effect.flip(copy.home.saved)).reason).toBe("access");
+      const denied = yield* copy.restart(f.owner);
+      expect(Result.isFailure(yield* Effect.result(denied.prepare(project, member, other)))).toBe(
+        true,
+      );
+      const interrupted = yield* laptop(member);
+      let attempts = 0;
+      const stop = {
+        ...other,
+        sign: () =>
+          Effect.sync(() => {
+            attempts++;
+          }).pipe(Effect.andThen(Effect.fail("lost"))),
+      };
+      yield* Effect.flip(interrupted.home.prepare(project, member, stop));
+      expect(attempts).toBe(1);
+      const fresh = yield* interrupted.restart();
+      const pair = yield* Effect.all(
+        [fresh.prepare(project, member, other), fresh.prepare(project, member, other)],
+        { concurrency: 2 },
+      );
+      expect(pair[0]).toEqual(pair[1]);
+      const home = yield* a.restart();
+      expect(yield* home.prepare(project, member, stop)).toEqual(prepared);
+      expect(attempts).toBe(1);
+      for (const invalid of [
+        home.prepare(project, member, f.device),
+        home.prepare(project, f.owner, other),
+        home.prepare(ProjectId.make(project + "x"), member, other),
+      ])
+        yield* Effect.flip(invalid);
+      const wrong = yield* Signed.make(
+        Change.Granted.make({ project, key: prepared.key, kind: "computer" }),
+        f.device,
+      );
+      for (const input of [
+        { ...prepared, human: f.owner },
+        { ...prepared, key: second.key },
+        { ...prepared, grant: Schema.encodeSync(Signed.Json)(wrong) },
+      ])
+        yield* Effect.flip(host.register(input));
+      const first = yield* host.register(prepared);
+      expect(yield* host.register(prepared)).toEqual(first);
+      yield* host.register(second);
+      const challenge = SignIn.fromBytes(new Uint8Array(32));
+      yield* Effect.flip(
+        SignIn.prove(project, challenge, yield* (yield* a.restart(f.owner)).signer(prepared)),
+      );
+      const changed = yield* a.restart(member, {
+        ...a.secrets,
+        sign: (...args) =>
+          a.secrets
+            .sign(...args)
+            .pipe(Effect.map((x) => ({ ...x, version: Version.make("other") }))),
+      });
+      expect(
+        Result.isFailure(
+          yield* Effect.result(SignIn.prove(project, challenge, yield* changed.signer(prepared))),
+        ),
+      ).toBe(true);
+      const proof = yield* SignIn.prove(project, challenge, yield* home.signer(prepared));
+      expect(proof.key === prepared.key).toBe(true);
+      yield* Effect.flip(b.home.signer(prepared));
+      yield* f.submit(Change.Revoked.make({ project, key: prepared.key }), other);
+      expect(Result.isFailure(yield* Effect.result(host.register(prepared)))).toBe(true);
+      expect(yield* host.register(second)).toBeDefined();
+    }).pipe(Effect.scoped),
+  depth,
 );

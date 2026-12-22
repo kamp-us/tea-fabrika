@@ -96,9 +96,14 @@ _Avoid_: cached answer, digest, summary
 What a listener's watch reads, saved as data: a change request, its reviews, or one commit's checks.
 _Avoid_: target, topic, query, resource
 
+**Joint read**:
+One request for the reads of several watches of one asker, with one reply that says how each ended. A watch the reply
+has no room or no answer for is read again on its own.
+_Avoid_: batch, bulk read, shared read (a shared watch is one with no interval of its own)
+
 **Last successful check**:
 When the newest read of a watch that answered was asked, whether the answer changed or not. A read that failed or is
-still in flight does not move it.
+still in flight does not move it. An answer too large to give clears it, since the last answer no longer stands.
 _Avoid_: last seen, last update, heartbeat, last poll
 
 **Catch-up**:
@@ -402,6 +407,10 @@ A limit the host puts on the refs it matches: who may push, whether a force push
 how many approvals a change request needs. A ref rule names who may do what, so there is no separate bypass.
 `RefRule` says two of these today: the checks, and the reviews a change needs by the paths it touches.
 _Avoid_: rule, ruleset, branch protection, protection, bypass
+
+**Qualified account**:
+A host account whose review a change to CI needs. A project names its own for each target branch, by the host's id.
+_Avoid_: admin, owner, approver, maintainer
 
 **Unrecognized limit**:
 A limit in a host's rule that these words cannot say. It is shown with its ref rule and never changed.

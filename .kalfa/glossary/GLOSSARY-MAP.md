@@ -168,7 +168,8 @@ words are ours. The client names no operation: each entry point declares the Git
   it covers. An agent's verdict is a Code hosting check on the commit it read, never a review.
 - **Approval vs passkey proof:** an approval is Delivery's word, a yes on one patch set. A passkey signing one message
   gives Identity's passkey proof. Decisions 1857 and 1911 say a passkey approves a message in the everyday sense; that
-  is a passkey proof, never an approval, and Identity's grant is not one either.
+  is a passkey proof, never an approval, and Identity's grant is not one either. Kalfa OS's _approval page_ and its
+  `Approvals` service use the everyday sense: they show one request and hand on a passkey proof.
 - **Presence vs passkey proof:** presence is Transport's word, read at the gateway: whether a person or agent is
   online, away or offline. Rooms shows it and does not own it. A passkey signing one message is Identity's passkey
   proof, never presence.
@@ -293,6 +294,11 @@ words are ours. The client names no operation: each entry point declares the Git
   to the writer's span by default.
 - **Harness vs agent:** a harness (Agents) is the maker's program we start; an agent (Identity) is who acts for a
   human. The Agent Client Protocol calls the harness an "agent" and us a "client", and we use neither word that way.
+- **Container** means two things: in Containers, a small Linux machine of its own on this computer; in Kalfa OS, a name
+  in the tree that holds other names. Neither context says it for the other's.
+- **Guest vs harness:** a guest (Containers) is the running container that passed its start test; a harness (Agents) is
+  a program that may run in one. Containers knows no session and no build: Agents and CI say which guest is whose.
+- **Guest** is never a person. An unknown speaker in Conversation is not a guest.
 - **No context owns a summoned agent** (decision 1815). It is Identity's join, a process Program starts under the
   name `<human>/<agent>`, and a session Agents opens, joined in `@kalfa/agents/program`. Program's registry is the
   only list of live agents, and Identity answers which agents a human has.

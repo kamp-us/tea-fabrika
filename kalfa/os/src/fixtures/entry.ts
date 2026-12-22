@@ -17,6 +17,10 @@ const group = SettingGroup.make(
     Setting.files(["repo"]),
     Setting.fileOnly,
   ),
+  Setting.make("ci.look-every", Setting.DurationText).pipe(
+    Setting.withDefault("1 second"),
+    Setting.withDescription("How often a waiting check looks again."),
+  ),
 );
 const programs: ProjectPrograms<ProjectPlace> = {
   packs,

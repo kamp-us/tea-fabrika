@@ -1,8 +1,8 @@
-import { Context, Effect, type Schema } from "effect";
+import { type Cause, Context, Effect, type Schema } from "effect";
 
 import type { DeliveryId, Metadata } from "../Step.ts";
 import type { Ticket } from "./deferred.ts";
-import type { Id, Name } from "./schemas.ts";
+import type { Id, Name, Pid } from "./schemas.ts";
 
 export interface Waiting {
   readonly _tag: "waiting";
@@ -28,6 +28,18 @@ interface Handoff {
 export interface Guard {
   readonly timer: (origin: Effect.Effect<Metadata | "init" | undefined>) => Effect.Effect<Metadata>;
   readonly parked: Effect.Effect<void>;
+  /** Save one new life before it runs anything, or refuse it once the job's end is decided. A
+   * patient life waits for storage. Otherwise someone waits for this start, and a failure dies. */
+  readonly begin: (pid: Pid, patient: boolean) => Effect.Effect<boolean>;
+  /** What a failed write of a life's facts means. `ended`: the job's end is decided. `again`: a patient life has
+   * waited for storage and can write once more. Each of the `repeats` so far doubles that wait, up to one hour.
+   * `failed`: the failure stands. */
+  readonly unsaved: (
+    cause: Cause.Cause<unknown>,
+    patient: boolean,
+    repeats?: number,
+  ) => Effect.Effect<"ended" | "again" | "failed">;
+  readonly reply?: (message: Parameters<Guard["input"]>[0]) => Effect.Effect<boolean>;
   readonly input: (
     message: {
       id: DeliveryId;
@@ -41,7 +53,12 @@ export interface Guard {
       readonly after: number;
       readonly matches: (message: Schema.Json) => boolean;
     },
-  ) => Effect.Effect<boolean | { id: DeliveryId; metadata: Metadata; message: Schema.Json }>;
+  ) => Effect.Effect<
+    | boolean
+    /** Allowed, and the step acts for this metadata instead of the message's own: the message was sent by nobody. */
+    | { metadata: Metadata }
+    | { id: DeliveryId; metadata: Metadata; message: Schema.Json }
+  >;
   readonly retry: (metadata: Metadata) => Effect.Effect<boolean>;
   readonly handoff: (work: Handoff, metadata?: Metadata) => Effect.Effect<boolean>;
   readonly owner: { name: Name; id: Id };

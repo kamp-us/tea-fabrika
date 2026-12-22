@@ -15,13 +15,15 @@ import { distinct, type Excluded, locations, Place, Storage } from "./worker.ts"
 
 type Host<D extends Program.Declaration, S> = Parameters<typeof makeTurns<D, S>>[1];
 type Action = Parameters<Host<Program.Declaration, unknown>["authorize"]>[1];
+type Unstarted = Parameters<Host<Program.Declaration, unknown>["authorize"]>[2];
 type Read<A> = Effect.Effect<A, NoSession>;
 interface Worker {
   readonly place: Place;
   readonly inspect: (excluded: Excluded) => Read<{ place: Place; clean: boolean }>;
   readonly harness: Harness;
 }
-type Refuse = (reason: { readonly _tag: "access" | "separation" }) => Effect.Effect<void>;
+type Why = "access" | "separation";
+type Refuse = (reason: { readonly _tag: Why }) => Effect.Effect<void>;
 export interface Workers {
   /** Read the signed receiver's request and contributors independently of the proposal. */
   readonly current: (
@@ -45,6 +47,19 @@ type Authority = Effect.Success<ReturnType<Workers["current"]>>;
 const same = Schema.toEquivalence(Work);
 const matches = Schema.toEquivalence(Place);
 const deny = () => new NoSession();
+/** The Mac's own folders and accounts did not pass. That says nothing about who may, and it can pass
+ * later. Nothing starts until it does. */
+class Unready extends Schema.TaggedError<Unready>()("Unready", {}) {}
+const unready = () => new Unready();
+/** Only who may refuses a prompt that never started. After any other failure it waits. */
+const later =
+  (prompt: Unstarted) =>
+  <A, E extends { readonly _tag: string }>(check: Effect.Effect<A, E>) =>
+    check.pipe(
+      Effect.catch((error) =>
+        prompt && error._tag !== "NoSession" ? Effect.die(error) : Effect.fail(error),
+      ),
+    );
 const hidden = Effect.withTracerEnabled(false);
 export const guard = Effect.fnUntraced(function* <D extends Program.Declaration, S>(
   book: Ledger["Service"],
@@ -61,8 +76,26 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
   }));
   const pool = inventory.map((w) => w.place);
   const ready = new Map<string, ReturnType<typeof host.open>>();
-  const launches = new Map<string, { origin: Origin; action: "open" | "reopen"; refuse: Refuse }>();
-  const access = Effect.fnUntraced(function* (origin: Origin, action: Action, auth: Authority) {
+  const launches = new Map<
+    string,
+    { origin: Origin; action: "open" | "reopen"; prompt: Unstarted; refuse: Refuse }
+  >();
+  /** What each job's person heard last. A prompt that waits is asked for every few seconds, and
+   * does not say the same again until the check has passed. */
+  const heard = new Map<string, Why>();
+  const tell = (origin: Origin, refuse: Refuse, why: Why, prompt: Unstarted) =>
+    Effect.suspend(() => {
+      const name = key(origin);
+      if (prompt && heard.get(name) === why) return Effect.void;
+      heard.set(name, why);
+      return refuse({ _tag: why });
+    });
+  const access = Effect.fnUntraced(function* (
+    origin: Origin,
+    action: Action,
+    auth: Authority,
+    prompt: Unstarted,
+  ) {
     const { work, start, caller } = origin;
     const { place, senders } = auth;
     if (
@@ -110,7 +143,7 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
       if (!current || !Option.contains(current, sender) || !(yield* workers.mayUse(sender, origin)))
         return yield* deny();
     }
-    const allowed = yield* host.authorize(origin, action);
+    const allowed = yield* host.authorize(origin, action, prompt);
     if (!Schema.is(Work)(allowed) || !same(allowed, work)) return yield* deny();
     return auth;
   });
@@ -145,29 +178,33 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     if (!selected || !Equal.equals(roots, yield* workers.storage)) return yield* deny();
     return { selected, input, clean };
   });
-  const current = Effect.fnUntraced(function* (origin: Origin, action: Action) {
+  const current = Effect.fnUntraced(function* (origin: Origin, action: Action, prompt: Unstarted) {
     const auth = yield* workers.current(origin, action);
-    return yield* access(origin, action, auth).pipe(
+    return yield* access(origin, action, auth, prompt).pipe(
       Effect.catchTags({
         SummonRefused: deny,
         IdentityUnavailable: (e) => unavailable(e.reason),
       }),
-      Effect.tapErrorTag("NoSession", () => auth.refuse({ _tag: "access" })),
+      Effect.tapErrorTag("NoSession", () => tell(origin, auth.refuse, "access", prompt)),
     );
   });
-  const verify = Effect.fnUntraced(function* (
+  const inspected = Effect.fnUntraced(function* (
     origin: Origin,
     action: Action,
+    prompt?: Unstarted,
     issue?: PreparedIssue,
   ) {
-    const { place, refuse } = yield* current(origin, action);
-    const refusal = () => refuse({ _tag: "separation" });
+    const { place, refuse } = yield* current(origin, action, prompt);
+    const refusal = Effect.fnUntraced(function* () {
+      yield* tell(origin, refuse, "separation", prompt);
+      return yield* unready();
+    });
     const { input, selected, clean } = yield* separate(origin, place).pipe(
-      Effect.tapErrorTag("NoSession", refusal),
+      Effect.catchTag("NoSession", refusal),
     );
     // Do not reserve a fresh worker until current access and the request
     // have both been checked, even if inspection took a long time.
-    const latest = yield* current(origin, action);
+    const latest = yield* current(origin, action, prompt);
     const request = issue?.entry.body.request;
     if (
       !matches(place, latest.place) ||
@@ -175,19 +212,34 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
         request.script &&
         !Equal.equals(request.script.senders, latest.senders))
     ) {
+      // The person's worker changed in between. The next look sees one or the other.
+      if (prompt) return yield* unready();
       yield* latest.refuse({ _tag: "access" });
       return yield* deny();
     }
     yield* bind(book, origin, place, input.permissions, pool, clean === true, issue).pipe(
-      Effect.tapErrorTag("NoSession", refusal),
+      Effect.catchTag("NoSession", refusal),
     );
+    // A worker that is not clean passes here, and still fails its first launch.
+    if (clean || (action !== "accept" && action !== "open")) heard.delete(key(origin));
     if (action === "accept" || action === "reopen") ready.set(key(origin), input);
     return { selected, clean, refuse: latest.refuse, senders: latest.senders };
   }, hidden);
-  const authorize = Effect.fnUntraced(function* (origin: Origin, action: Action) {
+  const verify = (origin: Origin, action: Action, issue?: PreparedIssue) =>
+    inspected(origin, action, undefined, issue).pipe(Effect.catchTag("Unready", deny));
+  const authorize = Effect.fnUntraced(function* (
+    origin: Origin,
+    action: Action,
+    prompt?: Unstarted,
+  ) {
     // Host authorization can only refuse. The provider leaves a defect
     // unconfirmed, so a storage outage retries the original delivery.
-    const { selected, refuse } = yield* verify(origin, action).pipe(
+    if (prompt === "queued") {
+      yield* current(origin, action, prompt).pipe(later(prompt), Effect.mapError(deny));
+      return origin.work;
+    }
+    const { selected, refuse } = yield* inspected(origin, action, prompt).pipe(
+      later(prompt),
       Effect.catchTag("AgentsUnavailable", (error) =>
         error.reason._tag === "BadRow" ? deny() : Effect.die(error),
       ),
@@ -195,7 +247,12 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
     );
     if (action === "open" || action === "reopen") {
       const { start, work, caller } = origin;
-      launches.set(selected.place.folder.path, { origin: { start, work, caller }, action, refuse });
+      launches.set(selected.place.folder.path, {
+        origin: { start, work, caller },
+        action,
+        prompt,
+        refuse,
+      });
     }
     return origin.work;
   }, hidden);
@@ -249,10 +306,13 @@ export const guard = Effect.fnUntraced(function* <D extends Program.Declaration,
           const entry = launches.get(folder);
           launches.delete(folder);
           if (!entry) return yield* deny();
-          const { selected: worker, clean } = yield* verify(entry.origin, entry.action);
-          if (entry.action === "open" && !clean) {
-            yield* entry.refuse({ _tag: "separation" });
-            return yield* deny();
+          const { origin, action, prompt, refuse } = entry;
+          const { selected: worker, clean } = yield* inspected(origin, action, prompt).pipe(
+            later(prompt),
+          );
+          if (action === "open" && !clean) {
+            yield* tell(origin, refuse, "separation", prompt);
+            return yield* later(prompt)(unready());
           }
           if (worker.place.harness !== name || worker.place.folder.path !== folder)
             return yield* deny();

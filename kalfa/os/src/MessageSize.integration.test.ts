@@ -26,7 +26,7 @@ import {
 import { Computer, connectProject, open, prepare } from "./node.ts";
 import { history } from "./Posts.test-support.ts";
 import { Owner } from "./RoutingLedger.ts";
-import { depth, fixture } from "./Tree.test-support.ts";
+import { depth, draws, fixture } from "./Tree.test-support.ts";
 
 // Plant: check the size before the earlier receipt, and it is red on the exact resend.
 it.live.prop(
@@ -51,10 +51,10 @@ it.live.prop(
       );
       // JSON adds two quotes, so this limit is one byte short of the message.
       const lower = { ...options, messageBytes: size + 1 };
-      // An open writes rows of its own, so this reads only what a send can write.
+      // An open and a taken message write rows of their own, so this reads only what a send can write.
       const sent = Effect.scoped(
         Effect.map(Effect.flatMap(disk(file), history), (rows) =>
-          rows.filter(({ stream }) => /^(?:inbox\/|os\/(?!code$))/u.test(stream)),
+          rows.filter(({ stream }) => /^(?:inbox\/|os\/(?!(?:code|lives|takes)$))/u.test(stream)),
         ),
       );
       const before = yield* sent;
@@ -87,9 +87,10 @@ it.live.prop(
 it.live.prop(
   "Z11 a message saved before the limit was lowered still reaches its program when the file opens again, whole, and its receipt still reads",
   {
+    ...draws,
     size: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 9_000 }))),
   },
-  ({ size }) =>
+  ({ size, ...draw }) =>
     Effect.gen(function* () {
       const file = yield* fileOf;
       const taken = yield* Queue.unbounded<string>();
@@ -100,13 +101,29 @@ it.live.prop(
           if (cut) yield* Effect.never;
         }),
       );
-      const options = { ...installation(file, () => Effect.void), programs: [program] };
+      // Its receipt is read with what its job still owes, so the project has a history and a member.
+      const f = yield* fixture(draw);
+      const options = {
+        file,
+        programs: [program],
+        senders: [f.guest],
+        computer: Computer.cases.project.make({ project: f.project, place: f.computer }),
+      } as const;
+      yield* Effect.scoped(open(options));
+      yield* seed(file, f.ledger);
+      const { door, sendDoor } = yield* f.bind(options.senders);
       const large = "x".repeat(size);
       yield* Effect.scoped(
         Effect.gen(function* () {
           const p = yield* open(options);
-          const { id } = started(yield* p.start(target, { name: target.name, program }));
-          yield* p.send({ name: target.name, id }, delivery("before"), large);
+          const { id } = started(
+            yield* p
+              .start({ ...target, room: "public" }, { name: target.name, program })
+              .pipe(Effect.provideService(Door, door)),
+          );
+          yield* p
+            .send({ name: target.name, id }, delivery("before"), large)
+            .pipe(Effect.provideService(SendDoor, sendDoor));
           expect(yield* Queue.take(taken)).toBe(large);
         }),
       );
@@ -117,15 +134,12 @@ it.live.prop(
           Effect.gen(function* () {
             const p = yield* open({ ...options, messageBytes: 100 });
             if (again) expect(yield* Queue.take(taken)).toBe(large);
-            expect(yield* p.find()).toMatchObject([{ decision: { _tag: "accepted" } }]);
+            expect(yield* p.find().pipe(Effect.provideService(SendDoor, sendDoor))).toMatchObject([
+              { decision: { _tag: "accepted" } },
+            ]);
           }),
         );
-    }).pipe(
-      Effect.scoped,
-      Effect.provideService(Door, allowed),
-      Effect.provideService(SendDoor, isolated),
-      Effect.provide(NodeServices.layer),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );
 

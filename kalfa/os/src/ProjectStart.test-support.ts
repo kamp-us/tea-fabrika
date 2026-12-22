@@ -111,7 +111,13 @@ const outcome = (exit: Exit.Exit<unknown, unknown>) =>
 const common = { args: {}, events: {}, startup: { actions: [] }, needs: [] };
 
 /** The files of one pack. Only the first of `names` has the drawn needs and acts on its own. */
-const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [], own?: Own) => {
+const files = (
+  seen: Seen,
+  names: readonly string[],
+  mine: readonly Need[] = [],
+  own?: Own,
+  apart = false,
+) => {
   const installed: { leaf?: Program.Any } = {};
   const act = Effect.gen(function* () {
     if (!own) return;
@@ -163,7 +169,12 @@ const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [],
       ...common,
       inputs: { work: Work.annotate({ actions: [] }) },
       outputs: { seen: Schema.Int },
-      needs: index === 0 ? [...mine] : [],
+      needs:
+        index === 0
+          ? [...mine]
+          : apart
+            ? mine.map((need) => ({ ...need, contract: { ...need.contract, version: "2" } }))
+            : [],
     });
     const acting = index === 0 && own;
     const handlers = {
@@ -175,7 +186,7 @@ const files = (seen: Seen, names: readonly string[], mine: readonly Need[] = [],
             const scripts = Option.getOrUndefined(yield* Effect.serviceOption(ScriptHost));
             if (scripts) seen.scripts = scripts;
             seen.work.push({ process, n, metadata: (yield* Program.Step).metadata });
-            if (index === 0) for (const need of mine) yield* (yield* need.service).call(n);
+            if (index === 0 || apart) for (const need of mine) yield* (yield* need.service).call(n);
           }),
       },
     };
@@ -210,13 +221,15 @@ export const lab = Effect.fnUntraced(function* (
     readonly own?: Own;
     /** The processes that answer a need when a line names them. */
     readonly serving?: readonly string[];
+    /** The other programs have the same needs under another version of each contract. */
+    readonly apart?: boolean;
     /** Only the project's owner may use the programs' room. */
     readonly limited?: boolean;
   },
 ) {
   const seen: Seen = { inits: [], calls: [], work: [], own: [], by: [] };
   const mine = options.needs ?? [];
-  const made = files(seen, options.names, mine, options.own);
+  const made = files(seen, options.names, mine, options.own, options.apart);
   const pack = yield* build(made.files);
   const installation = yield* prepareStartup({
     packs: [pack],
@@ -242,6 +255,7 @@ export const lab = Effect.fnUntraced(function* (
       Memory.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)),
     );
     const ledger = Context.get(base, Ledger);
+    admitted.install(ledger);
     yield* copy(source, ledger, last);
     return ledger;
   });
@@ -324,6 +338,8 @@ export const lab = Effect.fnUntraced(function* (
       Context.add(ScriptHost, caller.p.scripts),
       Context.add(Program.Follow, caller.p.observer),
     );
+    /** The services every process of this project is given. */
+    let given = Context.empty() as Context.Context<never>;
     const startup = yield* start(
       { installation },
       {
@@ -345,19 +361,27 @@ export const lab = Effect.fnUntraced(function* (
             ? { ...provider(bound.id, contract.role), contract }
             : undefined;
         },
-        registry: ({ runner, services: chosen, starts }) =>
-          (unguarded
-            ? ProcessLedger.recoverOn(runner, {
-                place: f.computer,
-                programs: all,
-                versions: new Map([
-                  ...installation.versions,
-                  [shared.program, shared.version] as const,
-                ]),
-                root,
-              })
-            : rooms.recover(caller.p.sendFrom, caller.p.scripts, { runner, starts })
-          ).pipe(Effect.provideContext(Context.merge(services, chosen))),
+        catalog: rooms.installed,
+        registry: ({ runner, services: chosen, starts, installation: catalog }) => {
+          given = chosen;
+          return (
+            unguarded
+              ? ProcessLedger.recoverOn(runner, {
+                  place: f.computer,
+                  programs: all,
+                  versions: new Map([
+                    ...installation.versions,
+                    [shared.program, shared.version] as const,
+                  ]),
+                  root,
+                })
+              : rooms.recover(caller.p.sendFrom, caller.p.scripts, {
+                  runner,
+                  starts,
+                  installation: catalog,
+                })
+          ).pipe(Effect.provideContext(Context.merge(services, chosen)));
+        },
       },
     );
     const stop = (target: { name: typeof Process.Name.Type; id: Id }) =>
@@ -385,7 +409,7 @@ export const lab = Effect.fnUntraced(function* (
       if (step?.result._tag !== "started") return yield* Effect.die(step);
       return step.result.to;
     });
-    return { ...startup, ...caller, connect, rooms, job, stop };
+    return { ...startup, ...caller, connect, rooms, job, stop, given: () => given };
   });
   /** A start file that names each program once more: `lines` are its summon lines. */
   const file = (request: string, lines: readonly string[]) => ({

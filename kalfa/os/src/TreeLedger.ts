@@ -94,6 +94,24 @@ export const take = (project: Project | undefined, row: Entry) =>
     );
   });
 
+/** The key a kept grant lets in, for the time the Ledger gave its entry. */
+export const grantOfPasskey = (body: Schema.Json) =>
+  Option.flatMap(Result.getSuccess(decodeMember(body)), ({ signed }) =>
+    Option.flatMap(Result.getSuccess(Change.readKept(signed.body)), (change) =>
+      change._tag === "granted" && change.kind === "passkey"
+        ? Option.some(change.key)
+        : Option.none(),
+    ),
+  );
+/** The project as this transaction sees it, with the membership entries it came from. */
+export const members = (tx: Pick<Transaction, "read" | "head">) =>
+  Result.gen(function* () {
+    const entries = yield* rows(tx, Identity.STREAM);
+    let project: Project | undefined;
+    for (const entry of entries) project = yield* take(project, entry);
+    return project ? { project, entries } : yield* Result.fail(unavailable());
+  });
+
 export function layout() {
   const view = new Directory();
   let grants = permissions.empty;

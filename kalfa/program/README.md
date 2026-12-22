@@ -64,6 +64,11 @@ A host can read the names, types, actions and service contracts with `Program.in
 `{ initial: 7 }` and send `{ _tag: "add", data: { by: 3 } }` to read `{ total: 10 }`.
 Each service's Layer supplies the shared operation contract and a `call` function typed by `Program.Provider`.
 
+A service can have optional members, each a `Program.Provider` of its own operation, for what only some hosts can do.
+List every one beside the need's contract, as in
+`needs: [{ service: Reader, contract: read, optional: { readAll } }]`. `Program.make` does not compile when one is not
+listed. A program looks for a member before it calls it: `reader.readAll?.contract === readAll`.
+
 For two rooms that both offer `counter`, call
 `Program.bind({ declaration, implementation }, { name: "/packs/example/counter" })` with each
 program's full path. Registration uses that name. Inspection still shows the local name `counter`.
@@ -81,6 +86,10 @@ Use `Program.retryWhile(() => provider.call(request), isPending)` only when the 
 the same request safely. Keep the original delivery id. The interruptible wait uses exponential
 backoff with jitter. It ends when the provider returns a definitive answer. Pending replies use
 none of the supervisor's restarts. A stopped process recovers its unfinished step from the Journal.
+
+A program that answers once should use `Program.ask(() => provider.call(request))` instead. It asks an unavailable provider
+again for a minute. A refusal then ends the program on purpose. Whoever follows it learns that it ended. Only
+the sender learns why. See [`ask`](./docs/reference/Program.md#ask).
 
 ## Install
 

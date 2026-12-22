@@ -1,12 +1,12 @@
 import { expect } from "@effect/vitest";
 import { type Sender } from "@kalfa/identity";
-import type { PauseRequest } from "@kalfa/kernel";
+import type { ControlRequest, PauseRequest } from "@kalfa/kernel";
 import { EntryId, Ledger, RemoteLedger } from "@kalfa/ledger";
 import { Process, type Program } from "@kalfa/program";
-import { JournalLedger, SupervisorLedger } from "@kalfa/program/ledger";
-import { type Array, Context, Effect, Layer, type Schema } from "effect";
+import { JournalLedger, type ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { type Array, Context, Effect, Layer, Result, type Schema } from "effect";
 
-import { approvals } from "./Control.test-support.ts";
+import { approvals, line } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
@@ -29,8 +29,10 @@ export const command = (ask: PauseRequest) => ask._tag + " @" + ask.name;
 export const lab = Effect.fnUntraced(function* (
   draw: Parameters<typeof fixture>[0],
   programs: readonly Program.Any[] = [],
+  versions: ReadonlyMap<Program.Any, string> = new Map(),
 ) {
-  const f = yield* fixture(draw, [...programs, shared.program]);
+  let mayStop: ProcessLedger.MayStop = () => Result.fail("closed");
+  const f = yield* fixture(draw, [...programs, shared.program], (...args) => mayStop(...args));
   const root = id();
   const home = { place: f.computer, project: f.project };
   const book = approvals();
@@ -42,12 +44,23 @@ export const lab = Effect.fnUntraced(function* (
     const raw = Context.make(Ledger, source);
     const { runner, client } = yield* stamped(raw, chain);
     const bound = yield* controls(home, chain, book.authority);
+    mayStop = bound.mayStop;
     const submit = bound.forRunner(runner, root);
     const act = (ask: PauseRequest) => submit(command(ask), draw.order ? "exec" : "prompt", ask);
+    const stop = (to: ControlRequest["to"]) => {
+      const ask = {
+        action: "stop",
+        to,
+        confirmation: "confirm-" + ++serial,
+        local: delivery("stop-" + serial),
+      } as const;
+      book.approve(ask, chain);
+      return submit(line(ask), "prompt", ask);
+    };
     const inspect = (to: To, name = to.name) => bound.inspect(runner, root, { to, name });
     const control = (to: To, action: Action, name = to.name) =>
       act(request(to, action, "choice-" + ++serial, name));
-    const rooms = roomHost({ computer: home, programs }, runner, root, raw);
+    const rooms = roomHost({ computer: home, programs, versions }, runner, root, raw);
     const p = commands(runner, home, chain, rooms.programs, root, raw, rooms);
     const { sendDoor } = yield* f.bind(chain);
     const send = (to: To, key: string, body: Schema.Json) =>
@@ -61,7 +74,7 @@ export const lab = Effect.fnUntraced(function* (
         Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
         Effect.provideService(RemoteLedger, runner),
       );
-    return { runner, client, act, submit, control, inspect, send, open };
+    return { runner, client, act, submit, stop, control, inspect, send, open, commands: p };
   });
   const api = yield* connect();
   const caller = { name: "root", pid: Process.Pid.make("root") };
@@ -70,10 +83,10 @@ export const lab = Effect.fnUntraced(function* (
     name: To["name"],
     program: Program.Any,
     room = "public",
+    version = versions.get(program),
   ) {
-    const answer = started(
-      yield* registry.start({ program, name, room, role: "flow" }, { id: name, caller, root }),
-    );
+    const spec = { program, name, room, role: "flow" as const, ...(version ? { version } : {}) };
+    const answer = started(yield* registry.start(spec, { id: name, caller, root }));
     return { name, id: answer.id, room, computer: f.computer };
   });
   const fake = Effect.fnUntraced(function* (

@@ -7,8 +7,11 @@
   "exports": {
     "./changes": "./src/Changes.ts",
     "./ci": "./src/CI.ts",
+    "./hosts": "./src/LocalHosts.ts",
+    "./delivery": "./src/Delivery.ts",
     "./listener": "./src/Listener.ts",
-    "./packs": "./src/Packs.ts"
+    "./packs": "./src/Packs.ts",
+    "./programs": "./src/LocalPrograms.ts"
   },
   "scripts": {
     "build:command": "node ../../kalfa/os/src/build-mini.ts dist/kalfa --entry src/command.ts --pack ../../.kalfa/packs/fabrika",

@@ -6,6 +6,7 @@ import { NodeServices } from "@effect/platform-node";
 import { Build, Settings } from "@kalfa/ci";
 import * as Local from "@kalfa/ci/local";
 import { Setting, SettingGroup } from "@kalfa/config";
+import type * as ci from "@kalfa/fabrika/ci";
 import * as Git from "@kalfa/git/process";
 import type { Settings as GitSettings } from "@kalfa/git/Settings";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
@@ -16,6 +17,7 @@ import {
   ProjectRefused,
   settingsRefused,
 } from "@kalfa/os/command";
+import { Program } from "@kalfa/program";
 import { Effect, Layer, Schema } from "effect";
 
 import { ciServices, whyBytes } from "./CI.ts";
@@ -24,8 +26,7 @@ const group = SettingGroup.make(
   "kalfa",
   Settings.classes,
   Settings.slots,
-  // Only the project's own file says which jobs its commits must pass.
-  Settings.jobs.pipe(Setting.files(["repo"]), Setting.fileOnly),
+  Settings.jobs,
   Settings.conflicts,
   whyBytes,
   Setting.make("ci.look-every", Setting.DurationText).pipe(
@@ -54,6 +55,13 @@ const refuse = (reason: string) => () => new ProjectRefused({ reason });
 export const programs: ProjectPrograms<ProjectPlace> = {
   packs,
   install: Effect.fnUntraced(function* (place, host) {
+    const file = packs
+      .find(({ name }) => name === "fabrika")
+      ?.files.find(({ path }) => path === "ci.fab.ts");
+    if (!file || !("version" in file))
+      return yield* refuse(
+        "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
+      )();
     const {
       lookEvery,
       whyBytes: why,
@@ -62,13 +70,6 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       Effect.provide(SettingGroup.layer(group, { version: "0.0.0", repo: place.settings })),
       Effect.mapError(settingsRefused),
     );
-    const file = packs
-      .find(({ name }) => name === "fabrika")
-      ?.files.find(({ path }) => path === "ci.fab.ts");
-    if (!file || !("version" in file))
-      return yield* refuse(
-        "The Fabrika pack in this kalfa has no ci program. Install a kalfa that has one.",
-      )();
     const database = yield* Effect.acquireRelease(
       // The build host, a process of its own, writes to this file too.
       Effect.try({
@@ -91,8 +92,15 @@ export const programs: ProjectPrograms<ProjectPlace> = {
         ),
       ),
     );
-    return yield* ciServices({
-      name: "/packs/fabrika/ci",
+    const name = "/packs/fabrika/ci";
+    // The pack's own program, to read what its processes have saved. In a built kalfa an import here is another copy, which does not bind.
+    const program = yield* file.load.pipe(
+      Effect.flatMap((module) => Effect.fromResult(Program.bind(module as typeof ci, { name }))),
+      Effect.mapError(refuse("The programs in this kalfa do not load. Install this kalfa again.")),
+    );
+    const services = yield* ciServices({
+      name,
+      program,
       version: file.version,
       project: place.project,
       computer: place.computer,
@@ -101,6 +109,7 @@ export const programs: ProjectPrograms<ProjectPlace> = {
       values,
       poll,
       why,
-    })(host).pipe(Effect.provideContext(builds));
+    }).pipe(Effect.provideContext(builds));
+    return yield* services(host);
   }, Effect.provide(NodeServices.layer)),
 };

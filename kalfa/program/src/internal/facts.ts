@@ -59,6 +59,14 @@ export type Starting = typeof Starting.Type;
 export const keepOnExhaustion = (start: Starting, hold?: (name: Name) => boolean) =>
   start.role === "root" || (start.role === "flow" && !!hold?.(start.process));
 
+/** A room's shared flow. Its registry must hold it when its restarts run out. */
+export const isShared = (name: Name) => name.startsWith("rooms/");
+
+/** Whether an `ended` fact leaves this job waiting for another life under the same id. Only
+ * `closing` or `released` ends such a job. */
+export const canBeHeld = (start: Starting) =>
+  start.restart ? start.restart.exhaustion !== "end" : keepOnExhaustion(start, isShared);
+
 /** The first ready fact answers a successful start. Other requests need their own answer. */
 export const Answered = Schema.TaggedStruct("answered", {
   process: Name,
@@ -76,7 +84,25 @@ const Stopping = Schema.TaggedStruct("stopping", {
 });
 export const Closing = Schema.TaggedStruct("closing", { process: Name, id: Id });
 export const Released = Schema.TaggedStruct("released", { process: Name, id: Id });
-export const Registration = Schema.Union([Starting, Answered, Stopping, Closing, Released]);
+export const Selected = Schema.TaggedStruct("selected", {
+  process: Name,
+  id: Id,
+  program: Schema.NonEmptyString,
+  change: Schema.NonEmptyString,
+  from: Schema.NonEmptyString,
+  version: Schema.NonEmptyString,
+  journalRevision: Schema.Natural,
+  inboxRevision: Schema.Natural,
+  waits: Policy.fields.waits,
+});
+export const Registration = Schema.Union([
+  Starting,
+  Answered,
+  Stopping,
+  Closing,
+  Released,
+  Selected,
+]);
 export type Registration = typeof Registration.Type;
 
 /** Only the registry whose proposed id was committed can launch. A pending retry elsewhere can check back. */
@@ -223,6 +249,7 @@ const GONE: Fate = { _tag: "gone" };
 /** The entry types of the facts, the ones a read of a facts stream keeps. */
 export const TYPES = [
   "starting",
+  "selected",
   "answered",
   "stopping",
   "closing",
@@ -276,6 +303,10 @@ export const empty: Life = { started: undefined, fate: GONE };
 
 /** Only the newest start owns the name. Keep its pid even after an exit, for later restart decisions. */
 export const advance = (life: Life, fact: RegisteredFact | Registration): Life => {
+  if (fact._tag === "selected")
+    return life.holder
+      ? { ...life, holder: { ...life.holder, version: fact.version, waits: fact.waits } }
+      : life;
   if (fact._tag === "starting") return { ...life, holder: fact };
   if (fact._tag === "answered") return life;
   if (fact._tag === "released") return life.holder?.id === fact.id ? empty : life;
@@ -418,6 +449,19 @@ export const accepts = (life: Life, fact: RegisteredFact | Registration, name: s
   const { holder } = life;
   if ("process" in fact && fact.process !== name) return false;
   switch (fact._tag) {
+    case "selected":
+      return (
+        !!holder &&
+        holder.id === fact.id &&
+        holder.program === fact.program &&
+        holder.version === fact.from &&
+        fact.from !== fact.version &&
+        holder.role === "root" &&
+        life.fate._tag === "live" &&
+        life.fate.id === fact.id &&
+        !life.stopping &&
+        !life.closing
+      );
     case "starting":
       return (
         (!fact.waits || (!fact.restart && fact.role === "root" && fact.version !== undefined)) &&

@@ -2,8 +2,9 @@
 // Each generator counts the cases it reached, so a guard behind another guard is tested too.
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
+import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Fiber, Option, Schema } from "effect";
+import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { lines } from "./ProjectLines.ts";
@@ -139,23 +140,34 @@ it.effect.prop(
   "L13 property: a start file's process gets the same answers whoever opens the project, and never the opener's access",
   draws,
   Effect.fnUntraced(function* (draw) {
+    // Building a project is most of the work, so the cases of one kind of program share one. Each case has a ledger of its own.
+    const labs = new Map<string, Effect.Success<ReturnType<typeof built>>>();
+    const built = Effect.fnUntraced(function* (by: "init" | "timer") {
+      const own = {
+        what: acts[0] as (typeof acts)[number],
+        by,
+        peer: nameOf("peer"),
+        child: nameOf("leaf-child"),
+      };
+      return { own, f: yield* lab(draw, { names: ["ci", "board"], own, limited: true }) };
+    });
+    for (const by of ["init", "timer"] as const) labs.set(by, yield* built(by));
     for (const by of causes)
       for (const what of acts) {
         // One opener may use the room and the other may not. Nothing the process gets may tell them apart.
         const seen = yield* Effect.forEach([true, false], (access) =>
           Effect.gen(function* () {
-            const f = yield* lab(draw, {
-              names: ["ci", "board"],
-              own: { what, by, peer: nameOf("peer"), child: nameOf("leaf-child") },
-              limited: true,
-            });
+            const { f, own: acting } = labs.get(by === "init" ? by : "timer")!;
+            acting.what = what;
+            for (const list of Object.values(f.seen)) if (Array.isArray(list)) list.length = 0;
             const { room } = f;
+            const ledger = yield* f.cut(f.ledger);
             const file = f.file("first", ["summon board as peer", "summon ci as ci"]);
             if (by === "saved timer")
               yield* Effect.scoped(
-                Effect.flatMap(f.open([f.host], f.ledger, true), (p) => p.deploy(file)),
+                Effect.flatMap(f.open([f.host], ledger, true), (p) => p.deploy(file)),
               );
-            const p = yield* f.open([access ? f.host : f.guest]);
+            const p = yield* f.open([access ? f.host : f.guest], ledger);
             const reports = yield* p.deploy(file);
             // Its timer fires, by the saved start line alone. What the timer's step asks for is refused as before.
             if (by !== "init")
@@ -177,7 +189,7 @@ it.effect.prop(
             const outsider = yield* p.connect([f.guest]);
             expect((yield* outsider.work(target, 2))._tag).toBe("refused");
             const streams = ["inbox/peer", "processes/leaf-child", "processes/ci", "outputs/ci"];
-            const rows = yield* Effect.forEach(streams, (stream) => read(f.ledger, stream));
+            const rows = yield* Effect.forEach(streams, (stream) => read(ledger, stream));
             // Nothing of its own is written with the opener's authority behind it.
             for (const row of rows.flat())
               if (row.metadata.initiator !== undefined)
@@ -193,7 +205,7 @@ it.effect.prop(
         const kept = { send: "failed", child: '"not_started"', follow: "failed", output: "null" };
         expect(seen[0]!.own).toEqual([kept[what]]);
       }
-  }),
+  }, Effect.scoped),
   depth,
 );
 
@@ -450,32 +462,159 @@ it.effect.prop(
   depth,
 );
 
+const ended =
+  'A program this line uses has stopped or changed. Choose another one after "with", and give the line a new name after "as".';
 it.effect.prop(
-  "L17 property: a program whose provider has ended is refused for that, and never as if the project lacked the right",
+  "L17 property: a line whose provider has ended is refused for that, and starts once it has both another provider and a new name, never with one of them alone",
   { ...draws, more: Arbitrary.schema(Schema.Boolean) },
   Effect.fnUntraced(function* ({ more, ...draw }) {
+    // The line's program runs already, or its start was cut right after its claim.
+    for (const cut of [false, true])
+      for (const change of ["with", "as", "both"] as const)
+        yield* Effect.gen(function* () {
+          const why = JSON.stringify({ cut, change });
+          const f = yield* lab(draw, {
+            names: ["ci", "good"],
+            needs: more ? needs : [needs[0]],
+            serving: ["good", "ended"],
+          });
+          const file = (request: string, provider: string, name: string) =>
+            f.file(request, [
+              "summon good as good",
+              "summon good as ended",
+              `summon ci with { ${more ? "ci: @good, board" : "ci"}: @${provider} } as ${name}`,
+            ]);
+          let { ledger } = f;
+          if (cut) {
+            yield* Effect.scoped(
+              Effect.flatMap(f.open([f.host]), (p) => p.deploy(file("one", "ended", "ci"))),
+            );
+            // The third claim is the line's own.
+            const claims = (yield* f.history(ledger)).filter((row) => row.type === "requested");
+            ledger = yield* f.cut(ledger, claims[2]!.position);
+          }
+          const p = yield* f.open([f.host], ledger);
+          if (!cut)
+            expect(
+              (yield* p.deploy(file("one", "ended", "ci"))).map((report) => report.status),
+              why,
+            ).toEqual(["started", "started", "started"]);
+          const provider = Option.getOrThrow(yield* p.registry.whereis(nameOf("ended")));
+          yield* p.stop({ name: nameOf("ended"), id: provider.id! });
+          const refusal = cut
+            ? (yield* p.deploy(file("again", "ended", "ci")))[2]
+            : yield* p.use(EntryId.make("ended"), [nameOf("ci")]);
+          expect(refusal, why).toMatchObject({ name: "ci", reason: ended });
+          const before = f.seen.inits.length;
+          const [, , line] = yield* p.deploy(
+            file("next", change === "as" ? "ended" : "good", change === "with" ? "ci" : "again"),
+          );
+          const alone = { with: cut ? "refused" : "changed", as: "pending", both: "started" };
+          expect(line?.status, why).toBe(alone[change]);
+          expect(f.seen.inits.slice(before), why).toEqual(change === "both" ? ["ci"] : []);
+        }).pipe(Effect.scoped);
+  }),
+  depth,
+);
+
+it.effect.prop(
+  "L22 property: a process a start line ever started never gets the project's service, also once it is stopped or its line is gone",
+  {
+    ...draws,
+    second: Arbitrary.schema(Schema.Boolean),
+    end: Arbitrary.schema(Schema.Literals(["stopped", "gone", "again"])),
+  },
+  Effect.fnUntraced(function* ({ second, end, ...draw }) {
     const f = yield* lab(draw, {
       names: ["ci", "good"],
-      needs: more ? needs : [needs[0]],
-      serving: ["good", "ended"],
+      needs: second ? needs : [needs[0]],
+      supplied: ["ci", "board"],
+      serving: ["good"],
     });
     const p = yield* f.open([f.host]);
-    const roles = more ? "ci: @good, board: @ended" : "ci: @ended";
-    const reports = yield* p.deploy(
-      f.file("one", [
-        "summon good as good",
-        "summon good as ended",
-        "summon ci with { " + roles + " } as ci",
-      ]),
-    );
-    expect(reports.map((r) => r.status)).toEqual(["started", "started", "started"]);
-    yield* p.stop(reports[1]!.actual!);
-    expect(yield* p.use(EntryId.make("ended"), [nameOf("ci")])).toMatchObject({
-      _tag: "refused",
-      name: "ci",
-      reason:
-        'A program this line uses has stopped or changed. Bind another one with "with", or give the line a new name.',
+    const good = "summon good as good";
+    const chosen = "summon ci with { ci: @good } as ";
+    const reports = yield* p.deploy(f.file("one", [good, chosen + "ci"]));
+    const [provider, ci] = reports.map((report) => report.actual!);
+    /** The service of the first role, asked in the name of this process. */
+    const ask = (id: string) =>
+      Effect.exit(
+        Context.getUnsafe(p.given(), needs[0].service)
+          .call(7)
+          .pipe(Effect.provideService(ProcessLedger.Recipient, Process.Id.make(id))),
+      );
+    const answered = () => f.seen.calls.splice(0).map((call) => call.by);
+    expect((yield* ask(ci!.id))._tag).toBe("Success");
+    expect(answered()).toEqual([provider!.id]);
+    if (end !== "gone") yield* p.stop(ci!);
+    if (end === "gone") yield* p.deploy(f.file("two", [good]));
+    if (end === "again") yield* p.deploy(f.file("two", [good, chosen + "again"]));
+    yield* ask(ci!.id);
+    // While it lives, its own provider may answer. The project never does.
+    expect(answered().filter((by) => by !== provider!.id)).toEqual([]);
+    // The project does answer a room's copy, so a yes was there to get.
+    const copy = yield* p.job("ci", "copy");
+    expect((yield* ask(copy.id))._tag).toBe("Success");
+    expect(answered()).toEqual(["project"]);
+  }, Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "L23 property: outside the start book and the code records, only the claims of the start lines carry the project's stamp",
+  { ...draws, ...kinds, act: oneOf(acts), by: oneOf(["init", "timer"]) },
+  Effect.fnUntraced(function* ({ shift, more, act, by, ...draw }) {
+    const { names, places, lines } = placesOf(shift, more);
+    const f = yield* lab(draw, {
+      names,
+      own: { what: act, by, peer: nameOf("peer"), child: nameOf("leaf-child") },
     });
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const p = yield* f.open([f.guest]);
+        for (const [i, name] of names.entries())
+          if (places[i] !== "file") yield* p.job(name, "job" + i);
+        const reports = yield* p.deploy(f.file("first", lines));
+        yield* TestClock.adjust(recheck);
+        yield* p.stop(reports[0]!.actual!);
+      }),
+    );
+    const mine = lines.map((line) => ProcessLedger.streamOf(nameOf(line.split(" ").at(-1)!)));
+    const stamped = (yield* f.history(f.ledger)).filter(
+      (row) =>
+        !/^os\/(?:startup|code)(?:\/|$)/u.test(row.stream) &&
+        JSON.stringify(row.metadata).includes('"_tag":"project"'),
+    );
+    expect(stamped.map((row) => row.stream + " " + row.type).toSorted()).toEqual(
+      mine.map((stream) => stream + " starting").toSorted(),
+    );
+  }, Effect.scoped),
+  depth,
+);
+
+// Plant: let a process with no start line ask by any program's need of that service, and the project answers "board" too.
+it.effect.prop(
+  "L26 property: a room's copy gets the project's service by its own program's contract, never by another program's",
+  { ...draws, first: Arbitrary.schema(Schema.Boolean) },
+  Effect.fnUntraced(function* ({ first, ...draw }) {
+    const f = yield* lab(draw, {
+      names: ["ci", "board"],
+      needs: [needs[0]],
+      supplied: ["ci"],
+      apart: true,
+    });
+    const p = yield* f.open([f.host]);
+    for (const [n, name] of (first ? ["ci", "board"] : ["board", "ci"]).entries()) {
+      const copy = yield* p.job(name, "copy-" + name);
+      expect((yield* p.work(copy, n))._tag).toBe("accepted");
+      yield* Effect.repeat(TestClock.adjust(1), {
+        until: () => f.seen.work.some((work) => work.process === copy.id),
+      });
+      yield* TestClock.adjust(recheck);
+      expect(f.seen.calls.splice(0)).toEqual(
+        name === "ci" ? [{ by: "project", role: "ci", process: copy.id, n }] : [],
+      );
+    }
   }, Effect.scoped),
   depth,
 );

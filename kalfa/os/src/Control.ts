@@ -8,6 +8,14 @@ import { type Array, Effect, Equal, Option, Redacted, Result, Schema } from "eff
 
 import { readersOf } from "./Access.ts";
 import {
+  endedJobs,
+  sendRisks,
+  submitJob,
+  prepareJob,
+  bindJob,
+  type Binding,
+} from "./Confirmation.ts";
+import {
   admission,
   buildOf,
   authorize,
@@ -97,7 +105,7 @@ function decide(tx: Transaction, host: Host, claim: Claim) {
   const { gate } = current.success;
   const previous = Option.getOrUndefined(tx.get(stream, keyOf(claim)));
   if (previous) {
-    if (previous.type === "pause") return failure("conflict");
+    if (previous.type === "job" || previous.type === "pause") return failure("conflict");
     const record = recover(tx, previous);
     if (!Equal.equals(stable(record.claim), stable(claim))) return failure("conflict");
     if (Result.isFailure(gate.check(to.room, "read"))) return denied;
@@ -150,6 +158,7 @@ function door(
   return ControlDoor.of({
     submit: Effect.fnUntraced(
       function* (request): Effect.fn.Return<ControlOutcome, ControlFailed> {
+        if ("choice" in request) return yield* submitJob(ledger, host, issuer, root, request);
         const { answer: result } = yield* ledger
           .transaction((tx) => ({
             answer:
@@ -207,7 +216,9 @@ export const controls = Effect.fnUntraced(function* (
         node?._tag !== "control" ||
         node.actor.text !==
           ("_tag" in request.success ? request.success.name : request.success.to.name) ||
-        node.action !== ("_tag" in request.success ? request.success._tag : request.success.action)
+        node.action !==
+          ("action" in request.success ? request.success.action : request.success._tag) ||
+        ("choice" in request.success && !!node.yes === (request.success.choice._tag === "ask"))
       )
         return Effect.fail(failure("invalid"));
       if (!("_tag" in request.success) && !node.yes)
@@ -215,5 +226,27 @@ export const controls = Effect.fnUntraced(function* (
       return control(request.success).pipe(Effect.provideService(ControlDoor, installed));
     };
   };
-  return { inspect: inspection(host), mayStop: admission(host), forRunner };
+  const bind = (
+    ledger: Ledger["Service"],
+    issuer: Claim["issuer"],
+    root: Claim["issuer"],
+    input: Binding,
+  ) => bindJob(ledger, host, issuer, root, input);
+  const prepare = (
+    ledger: Ledger["Service"],
+    issuer: Claim["issuer"],
+    root: Claim["issuer"],
+    input: Parameters<typeof prepareJob>[4],
+  ) => prepareJob(ledger, host, issuer, root, input);
+  const ended = (tx: Transaction, room: string) => endedJobs(tx, host, room);
+  const risks = (tx: Transaction, id: Claim["issuer"]) => sendRisks(tx, host, id);
+  return {
+    ended,
+    risks,
+    bind,
+    prepare,
+    inspect: inspection(host),
+    mayStop: admission(host),
+    forRunner,
+  };
 });

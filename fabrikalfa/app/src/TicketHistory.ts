@@ -86,14 +86,14 @@ const Saved = Schema.Struct({
   }),
   pending: Schema.optionalKey(Schema.TaggedUnion({ create: effect, update: effect })),
 });
-type Saved = typeof Saved.Type;
+export type Saved = typeof Saved.Type;
 const decode = Schema.decodeUnknownResult(Saved, strict);
-type Brief = typeof brief.Type;
+export type Brief = typeof brief.Type;
 interface Ticket {
   readonly room: string;
   readonly brief: Brief;
 }
-interface History {
+export interface History {
   readonly revisions: ReadonlyMap<number, ReadonlyMap<number, Brief>>;
   readonly tickets: ReadonlyMap<number, Ticket>;
   readonly receipts: ReadonlyMap<EntryId, Saved>;
@@ -175,21 +175,7 @@ export function decide(
   if (Mutation.guards.file(mutation)) {
     next = { brief: initial(ticket, mutation.contents), result: { _tag: "filed", ...numbers } };
   } else {
-    if (!current) {
-      if (!Mutation.isAnyOf(["assign", "unassign", "if_empty"])(mutation)) return;
-      const why = "No local ticket";
-      const saved: Saved = {
-        ...checked,
-        ...(starter ? { starter } : {}),
-        ticket,
-        mutation,
-        revision: 0,
-        result: Mutation.guards.if_empty(mutation)
-          ? { _tag: "landing", answer: { _tag: "failed", why } }
-          : { _tag: "rejected", why },
-      };
-      return { saved, ticket: undefined };
-    }
+    if (!current) return;
     if (Mutation.guards.recordPlan(mutation)) {
       if (previous !== mutation.expected) return;
       next = {
@@ -278,7 +264,8 @@ function historyOf(
   return Result.succeed({ tickets, receipts, revisions });
 }
 
-export function entriesOf(tx: Transaction, name: string) {
+export type View = Pick<Transaction, "head" | "read">;
+export function entriesOf(tx: View, name: string) {
   const head = tx.head(name);
   const entries: Entry[] = [];
   let after = Revision.make(0);
@@ -304,7 +291,7 @@ export function entriesOf(tx: Transaction, name: string) {
   if (head.revision !== after || head.position !== position) return Result.fail(unavailable());
   return Result.succeed(entries);
 }
-export function history(tx: Transaction, bound: Pick<Checked, "project" | "computer">) {
+export function history(tx: View, bound: Pick<Checked, "project" | "computer">) {
   return Result.flatMap(entriesOf(tx, stream(bound.project)), (entries) =>
     historyOf(bound.project, bound.computer, entries),
   );

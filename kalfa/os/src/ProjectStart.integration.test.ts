@@ -1,15 +1,16 @@
 // L1 of ticket 4204 on the real project host: one SQLite file, one recovery.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { type Ledger } from "@kalfa/ledger";
-import { Process } from "@kalfa/program";
+import { EntryId, type Ledger } from "@kalfa/ledger";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Arbitrary, Context, Effect, Option, Schema } from "effect";
 
+import { actions, job as jobOf, line } from "./Confirmation.test-support.ts";
 import { status } from "./Fabsh.test-support.ts";
-import { SendDoor } from "./index.ts";
+import { SendDoor, Tree } from "./index.ts";
 import { delivery, fileOf, seed } from "./node.test-support.ts";
-import { openWith } from "./node.ts";
+import { bin, openWith } from "./node.ts";
 import { depth, kinds, lab, placesOf } from "./ProjectStart.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { draws } from "./Tree.test-support.ts";
@@ -271,6 +272,219 @@ it.live.prop(
           expect(row.metadata.identity).toMatchObject({ _tag: "stamped", senders: [f.host] });
         }
       }).pipe(Effect.scoped);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// Plant: leave `admitted.install` out of the host's open, and the stop is answered `unavailable`.
+it.live.prop(
+  "L25 property: on the project host, a start file's program that a person stops or kills ends, and every reopen says it is stopped, by the same id",
+  { ...draws, action: Arbitrary.schema(Schema.Literals(actions)) },
+  ({ action, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, { names: ["ci", "board"], limited: true });
+      const file = yield* fileOf;
+      const { sendDoor } = yield* f.bind([f.host]);
+      let ledger: Ledger["Service"];
+      const open = openWith(
+        {
+          file,
+          computer: { _tag: "project", project: f.project, place: f.computer },
+          senders: [f.host],
+          programs: [],
+          startup: { installation: f.installation, grants: () => true },
+        },
+        (host) => {
+          ledger = host.ledger;
+          return Effect.succeed(Context.empty());
+        },
+      );
+      yield* Effect.scoped(open);
+      yield* seed(file, f.members);
+      const lines = ["summon ci as ci", "summon board as board"];
+      const rows = () => read(ledger, "processes/ci");
+      const { name, id, ended } = yield* Effect.gen(function* () {
+        const p = yield* open;
+        const [ci] = yield* p.startup!.deploySource(f.file("open", lines).source);
+        const { name, id, room } = ci!.actual!;
+        const ask = jobOf({ name, id, room, computer: f.computer }, action, "end");
+        expect(yield* p.control(line(ask), "prompt", ask)).toMatchObject({ _tag: "ending" });
+        for (let i = 0; i < 400 && (yield* rows()).at(-1)?.type !== "released"; i++)
+          yield* Effect.sleep(5);
+        expect((yield* rows()).at(-1)?.type).toBe("released");
+        return { name, id, ended: yield* rows() };
+      }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
+      for (const more of [[], ["summon board as more"]])
+        yield* Effect.gen(function* () {
+          const p = yield* open;
+          const source = f.file("open", [...lines, ...more]).source;
+          const [ci, board] = yield* p.startup!.deploySource(source);
+          expect(ci).toMatchObject({ status: "stopped", actual: { name, id } });
+          expect(board).toMatchObject({ status: "running" });
+          expect(yield* rows()).toEqual(ended);
+        }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
+      expect(f.seen.inits.filter((n) => n === "ci")).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// Plants: leave the later versions out of the host, or run the later version of a name without a saved change.
+it.live.prop(
+  "L27 property: on the project host, a start file's program runs a later version only once a change to it is saved, and a room's copy keeps its own",
+  { ...draws, asks: Arbitrary.schema(Schema.Boolean) },
+  ({ asks, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, { names: ["ci", "board"] });
+      // The same program as another build of the pack has it.
+      const later = yield* lab(draw, { names: ["board", "ci"] });
+      const next = later.installation.entries.get("/packs/sample/ci")!;
+      const file = yield* fileOf;
+      const { sendDoor } = yield* f.bind([f.guest]);
+      let ledger: Ledger["Service"];
+      const open = openWith(
+        {
+          file,
+          computer: { _tag: "project", project: f.project, place: f.computer },
+          senders: [f.guest],
+          programs: [],
+          startup: { installation: f.installation, grants: () => true, replacements: [next] },
+        },
+        (host) => {
+          ledger = host.ledger;
+          return Effect.succeed(Context.empty());
+        },
+      );
+      yield* Effect.scoped(open);
+      yield* seed(file, f.ledger);
+      yield* f.grant("packs", "user", f.them);
+      yield* seed(file, f.members);
+      const source = f.file("open", ["summon ci as ci"]).source;
+      type To = { name: typeof Process.Name.Type; id: typeof Process.Id.Type; room: string };
+      let copy: To | undefined;
+      let turn = 0;
+      for (const n of [0, 1])
+        yield* Effect.gen(function* () {
+          const p = yield* open;
+          const [report] = yield* p.startup!.deploySource(source);
+          const line = report!.actual!;
+          const { name, id } = line;
+          const work = Effect.fnUntraced(function* (to: To) {
+            const by = (it: typeof f) => it.seen.work.filter((w) => w.process === to.id).length;
+            const before = [by(f), by(later)];
+            const sent = yield* p.submit(
+              { name: to.name, id: to.id, room: to.room, computer: f.computer },
+              delivery("work" + turn++),
+              { _tag: "work", data: { n: turn } },
+            );
+            expect(sent._tag).toBe("accepted");
+            for (let i = 0; i < 400 && by(f) + by(later) === before[0]! + before[1]!; i++)
+              yield* Effect.sleep(5);
+            return by(f) > before[0]! ? "first" : by(later) > before[1]! ? "later" : "nobody";
+          });
+          const switched = asks ? "later" : "first";
+          if (n === 0) {
+            const prompt = yield* p.fabsh({ packs: f.packs }).prompt("/public");
+            status(yield* prompt.line("from /packs/sample use ci"), "local");
+            status(yield* prompt.line("ci as job", delivery("job")), "accepted");
+            const sent = (yield* p.find()).at(-1)!;
+            const step = yield* Effect.repeat(p.step(sent.send), { until: (value) => !!value });
+            if (step?.result._tag !== "started") return yield* Effect.die(step);
+            copy = step.result.to;
+            expect(yield* work(line)).toBe("first");
+            if (asks)
+              expect(
+                yield* p.startup!.changeService({
+                  request: EntryId.make("change"),
+                  name,
+                  id,
+                  registration: "/packs/sample/ci",
+                  from: f.installation.entries.get("/packs/sample/ci")!.version,
+                  to: next.version,
+                }),
+              ).toMatchObject({ _tag: "selected" });
+          }
+          expect(yield* work(line)).toBe(switched);
+          expect(yield* work(copy!)).toBe("first");
+          const rows = yield* read(ledger, ProcessLedger.streamOf(name));
+          expect(rows.filter((row) => row.type === "starting")).toHaveLength(1);
+          const mine = rows.filter((row) =>
+            JSON.stringify(row.metadata).includes('"_tag":"project"'),
+          );
+          expect(mine.map((row) => row.type)).toEqual(
+            asks ? ["starting", "selected"] : ["starting"],
+          );
+        }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  depth,
+);
+
+// Plant: leave the programs of `/bin` out where the host joins a start file.
+it.live.prop(
+  "L28 property: help and deps answer from /bin in a project with a start file and in one without",
+  { ...draws, joined: Arbitrary.schema(Schema.Boolean) },
+  ({ joined, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* lab(draw, { names: ["ci", "board"] });
+      for (const change of bin.changes) yield* f.change(change);
+      const file = yield* fileOf;
+      const { tree, sendDoor } = yield* f.bind([f.guest]);
+      const { installation } = f;
+      let ledger: Ledger["Service"];
+      const open = openWith(
+        {
+          file,
+          computer: { _tag: "project", project: f.project, place: f.computer },
+          senders: [f.guest],
+          ...(joined
+            ? { programs: [], startup: { installation, grants: () => true } }
+            : { programs: installation.programs, versions: installation.versions }),
+        },
+        (host) => {
+          ledger = host.ledger;
+          return Effect.succeed(Context.make(Tree, tree));
+        },
+      );
+      yield* Effect.scoped(open);
+      yield* seed(file, f.members);
+      yield* Effect.gen(function* () {
+        const p = yield* open;
+        if (joined) {
+          const reports = yield* p.startup!.deploySource(
+            f.file("open", ["summon ci as ci"]).source,
+          );
+          expect(reports.map((r) => r.status)).toEqual(["started"]);
+        }
+        const prompt = yield* p.fabsh({ packs: f.packs }).prompt("/public");
+        for (const [name, said] of [
+          ["help", "described"],
+          ["deps", "listed"],
+        ] as const) {
+          status(yield* prompt.line(name + " --program ci as " + name, delivery(name)), "accepted");
+          const sent = (yield* p.find()).at(-1)!;
+          const step = yield* Effect.repeat(p.step(sent.send), { until: (value) => !!value });
+          if (step?.result._tag !== "started") return yield* Effect.die(step);
+          const { to } = step.result;
+          const rows = () => read(ledger, ProcessLedger.streamOf(to.name));
+          for (let i = 0; i < 400 && (yield* rows()).at(-1)?.type !== "released"; i++)
+            yield* Effect.sleep(5);
+          const program = bin.programs.find(
+            (each) => Program.binding(each).name === "/bin/" + name,
+          )!;
+          const seen = yield* ledger
+            .transaction((tx) => ({
+              read: ProcessLedger.publications(tx, {
+                ...to,
+                owner: sent.to.id!,
+                program,
+                version: bin.versions.get(program)!,
+              }),
+            }))
+            .pipe(Effect.flatMap(({ read }) => read));
+          expect(Option.getOrThrow(seen).events.map(({ event }) => event)).toMatchObject([
+            { name: said },
+          ]);
+        }
+      }).pipe(Effect.scoped, Effect.provideService(SendDoor, sendDoor));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   depth,
 );

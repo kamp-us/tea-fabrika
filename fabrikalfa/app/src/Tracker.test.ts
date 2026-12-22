@@ -213,7 +213,10 @@ it.effect.prop(
       deny("read");
       expect(yield* api.fileTicket(send, args)).toMatchObject(denied);
       expect(yield* api.runRead(1)).toEqual([]);
-      expect(yield* connect(store, { ...origin, room: "other" }).runRead(1)).toEqual([]);
+      // From another room the asker may use, a ticket they may not read is not there.
+      expect(yield* connect(store, { ...origin, room: "other" }).runRead(1)).toEqual([
+        { answer: { _tag: "missing", why: "No local ticket" } },
+      ]);
       clear();
       expect(yield* api.fileTicket(request(id, recipient), args)).toEqual(filed(2));
       expect(yield* api.fileTicket(request(id === "fresh" ? "another" : "fresh"), args)).toEqual(

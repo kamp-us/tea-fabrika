@@ -33,8 +33,9 @@ _Avoid_: Capability, export, implementation, grant
 The full hash of one **program**'s source, resolved dependencies and build settings. The host build supplies it
 beside the declaration and implementation. Deployment revisions and bundle hashes are separate.
 A job keeps the versions of its own steps until its **flow** ends. If a version is missing, the job
-waits. A borrowed service keeps its own version. In the design, a shared service can switch versions
-between **messages** if the new code can safely read its saved **state**.
+waits. A borrowed service keeps its own version. The project runner can switch a shared service between
+**messages** if the new code can read its saved **state**, timers and unread inputs. The **process**
+keeps its id and **journal**. Editing a start line alone leaves it on the same version.
 _Avoid_: Deploy commit, bundle hash
 
 **Process**:
@@ -84,10 +85,20 @@ Something that happened, which a program emits with `emit` for whoever listens. 
 Events go outward: a process's states are saved by the runner, never rebuilt from its events.
 _Avoid_: Output (what is true now), message (one value from the input stream), signal, notification; event sourcing
 
+**Room words**:
+What a program says in the room about one of its events: a step's result, a notice, a question or an answer. `say` puts
+them on the event, and a host reads them with `wordsFrom`. An event can also be **quiet**, which leaves no row.
+_Avoid_: Publication, output, row text
+
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
 keeps going.
 _Avoid_: Exception
+
+**Answers once**:
+A declared program whose events are all final, at least one of them. It can ask a provider with `Program.ask`,
+and a refusal ends it. Any other **error** leaves it open.
+_Avoid_: one-shot, single-use
 
 **Defect**:
 A failure no type expects, a step that interrupts itself among them. It stops the process. A typed error beside a defect is a defect too.
@@ -289,6 +300,8 @@ name, the pid and the exit reason; or at once, with `noproc` and no pid, when th
 process. A program gets it by listing `Process.Down` among its inputs.
 When a registered supervisor records a defect, `owed` says whether it granted that pid a restart.
 An absent `owed` leaves the decision unknown.
+Under a host's guard, the step that handles it acts for the person its process was working for when it made the
+monitor. An **exit message** from a **link** follows the same rule.
 OTP's `'DOWN'` message, and the only meaning "down" has.
 _Avoid_: Exit notice, death message
 

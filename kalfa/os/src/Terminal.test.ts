@@ -2,19 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
-import {
-  type Cause,
-  Deferred,
-  Effect,
-  Fiber,
-  Option,
-  type PlatformError,
-  Queue,
-  Schema,
-  Stream,
-  Terminal,
-} from "effect";
-import { TerminalCapabilities } from "effect/cli";
+import { Deferred, Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
@@ -36,79 +24,11 @@ import { decisions } from "./RoomFlow.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { lab, read, wrap } from "./Send.test-support.ts";
-import { inTerminal, type Update } from "./Terminal.ts";
+import { enter, key, screen, type } from "./Terminal.test-support.ts";
+import type { inTerminal } from "./Terminal.ts";
 import { depth } from "./Tree.test-support.ts";
 
-const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => ({
-  input: Option.fromUndefinedOr(input),
-  key: { name, ctrl, meta: false, shift: false },
-});
-const enter = key("return");
 const select = { ...key("right"), key: { ...key("right").key, shift: true } };
-const type = (text: string) => key("", text);
-const screen = Effect.fnUntraced(function* (
-  f: Pick<Effect.Success<ReturnType<typeof network>>["f"], "run">,
-  shell: Parameters<typeof inTerminal>[0],
-  path = "/public",
-  interactive = true,
-  preferences: Parameters<typeof inTerminal>[3] = {},
-  pause: (bytes: string) => Effect.Effect<void> = () => Effect.void,
-) {
-  const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
-  const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
-  const updates = yield* Queue.unbounded<Update>();
-  const frames = yield* Queue.unbounded<string>();
-  const log: string[] = [];
-  const output: string[] = [];
-  let last = "";
-  yield* Queue.offer(sizes, { columns: 100, rows: 6 });
-  const terminal = Terminal.make({
-    rows: Effect.succeed(6),
-    columns: Effect.succeed(100),
-    size: Effect.succeed(sizes),
-    readInput: Effect.succeed(keys),
-    readLine: Effect.die("line"),
-    display: (frame) =>
-      Effect.gen(function* () {
-        output.push(frame);
-        last = frame;
-        log.push(...frame.split(/\r?\n/u).slice(0, -1));
-        yield* Queue.offer(frames, frame);
-        yield* pause(frame);
-      }),
-  });
-  const fiber = yield* f.run(inTerminal(shell, path, Stream.fromQueue(updates), preferences)).pipe(
-    Effect.provideService(Terminal.Terminal, terminal),
-    Effect.provideService(TerminalCapabilities.TerminalCapabilities, {
-      canPrompt: interactive,
-      canColor: false,
-      canAnimate: interactive,
-    }),
-    Effect.forkScoped,
-  );
-  const see = (part: string) =>
-    Effect.raceFirst(
-      Effect.gen(function* () {
-        for (;;) {
-          const frame = yield* Queue.take(frames);
-          if (frame.includes(part)) return frame;
-        }
-      }),
-      Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal ended early"))),
-    );
-  if (interactive) yield* see("> ");
-  return {
-    log,
-    output,
-    resize: (columns: number, rows = 6) => Queue.offer(sizes, { columns, rows }),
-    latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
-    end: Queue.end(keys),
-    see,
-    fiber,
-    wake: (update?: Update) => Queue.offer(updates, update),
-    send: (...keysIn: Terminal.UserInput[]) => Queue.offerAll(keys, keysIn),
-  };
-});
 
 type Screen = Effect.Success<ReturnType<typeof screen>>;
 const joinRoom = Effect.fnUntraced(function* (s: Screen) {
@@ -200,7 +120,10 @@ it.effect.prop(
         _tag: "notPosted",
       });
       yield* s.wake();
-      yield* s.send(type("// quiet"), enter, type("stop @x"), enter);
+      yield* s.send(type("stop @x"), enter);
+      yield* s.see("No such job");
+      expect(controls).toEqual([]);
+      yield* s.send(type("// quiet"), enter, type("stop --request r1"), enter);
       yield* s.see("confirm");
       yield* s.send(type("use bad"), enter);
       yield* s.see("to you");
@@ -211,8 +134,8 @@ it.effect.prop(
         key("d", undefined, true),
       );
       yield* Fiber.join(s.fiber);
-      expect(controls).toEqual(["stop @x"]);
-      expect(s.log.filter((row) => row.includes("to you"))).toHaveLength(4);
+      expect(controls).toEqual(["stop --request r1"]);
+      expect(s.log.filter((row) => row.includes("to you"))).toHaveLength(5);
       expect(s.log.filter((row) => row.includes("#  "))).toHaveLength(3);
       expect(s.log.join("")).not.toContain(left.sender.key);
       expect(s.log.join("")).not.toContain("accepted");
@@ -598,20 +521,14 @@ it.effect.prop(
       const s = yield* screen(
         f,
         f.p.fabsh({
-          remote,
-          control: (line) =>
-            Effect.sync(() => {
+          remote: {
+            ...remote,
+            prepare: (prompt, path, line, pin) => {
               sent.push(line.source);
-              return {
-                _tag: "refused",
-                fault: {
-                  code: "unknown-actor",
-                  explanation: "missing",
-                  range: { start: 5, end: line.source.length },
-                  related: [],
-                },
-              };
-            }),
+              return remote.prepare(prompt, path, line, pin);
+            },
+          },
+          control: () => Effect.die("installed stop must not use the optional callback"),
         }),
       );
       const source = "stop @test" + draw.id;
@@ -659,6 +576,9 @@ it.effect.prop(
       yield* s.send(enter);
       yield* s.see("to you");
       expect(sent).toEqual([draft]);
+      expect(link.sent.filter((op) => op._tag === "prepareControl")).toMatchObject([
+        { source: draft },
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -1388,6 +1308,43 @@ for (const first of ["membership", "readPosts"] as const)
   );
 
 it.effect.prop(
+  "F1 the original shell display paints, delivers each line once and closes",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, A, a, open } = yield* network(draw);
+      const called: string[] = [];
+      const shell = f.p.fabsh({ remote: A.remote(yield* open(a)) });
+      const original = {
+        prompt: (path: string) =>
+          shell.prompt(path).pipe(
+            Effect.map((p) => ({
+              ...p,
+              line: (source: string) =>
+                Effect.sync(() => {
+                  called.push(source);
+                  return { _tag: "local" } as const;
+                }),
+              display: p.display.pipe(
+                Effect.map(({ pin, read, issuer, answered }) => ({ pin, read, issuer, answered })),
+              ),
+            })),
+          ),
+      };
+      // Construct the exported Node effect. Run the same caller with the test terminal.
+      void terminal(original, "/public", Stream.empty);
+      const ui = yield* screen(f, original);
+      expect(called).toEqual([]);
+      const text = "test" + draw.id;
+      yield* ui.send(type(text), enter);
+      yield* ui.end;
+      yield* Fiber.join(ui.fiber);
+      expect(called).toEqual([text]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "C4 Right rechecks room and accepted own aliases on every binding change",
   inputs,
   (draw) =>
@@ -1490,7 +1447,7 @@ it.effect(
 );
 
 it.effect.prop(
-  "C6 the previous three-argument terminal accepts a display without a projection",
+  "C6 F12 the previous three-argument terminal accepts a display without a projection or starts",
   inputs,
   (draw) =>
     Effect.gen(function* () {
@@ -2011,7 +1968,8 @@ it.effect.prop(
       const b = yield* screen(f, shell);
       for (const t of [a, b]) yield* t.see(chosen);
       yield* a.send(back);
-      expect(yield* a.see("Joined for updates")).toContain("1 unread");
+      // The first count can arrive after the view opens.
+      expect(yield* a.see("1 unread")).toContain("Joined for updates");
       yield* a.send(type("A"));
       yield* a.see("All");
       yield* post("second", held);

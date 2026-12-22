@@ -95,6 +95,7 @@
     "@kalfa/secrets": "workspace:*",
     "@kalfa/transport": "workspace:*",
     "esbuild": "catalog:",
+    "oxc-parser": "catalog:",
     "selfsigned": "catalog:",
     "ws": "catalog:"
   },
@@ -106,6 +107,7 @@
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "effect": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

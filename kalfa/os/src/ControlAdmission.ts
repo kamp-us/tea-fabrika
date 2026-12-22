@@ -1,11 +1,12 @@
-import { ProjectId, Sender } from "@kalfa/identity";
+import { type Presence, ProjectId, Sender } from "@kalfa/identity";
 import { ControlRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, type Transaction } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { type ProcessLedger } from "@kalfa/program/ledger";
-import { Equal, Option, Result, Schema } from "effect";
+import { type Effect, Equal, Option, Result, Schema } from "effect";
 
 import { type ControlRules, permits, readersOf } from "./Access.ts";
+import type { ConfirmationPolicy, Outside } from "./Job.ts";
 import { access } from "./Read.ts";
 import { strict } from "./TreeLedger.ts";
 import { ProgramVersion } from "./version.ts";
@@ -33,6 +34,16 @@ type Reads = Pick<Transaction, "read" | "head" | "get">;
  * Return references only. The accepted decision records consumption.
  */
 export interface ControlAuthority {
+  readonly confirmation?: (
+    room: string,
+    action: ControlRequest["action"],
+    tx: Reads,
+  ) => ConfirmationPolicy;
+  readonly prove?: (
+    challenge: Uint8Array,
+    details: readonly string[],
+  ) => Effect.Effect<Presence.Assertion | undefined>;
+  readonly outside?: (job: typeof Process.Id.Type, tx: Reads) => readonly Outside[];
   readonly verify: (claim: Claim, tx: Reads) => Result.Result<Evidence, "denied" | "unavailable">;
   readonly policy: (
     effectiveRoom: string,
@@ -49,7 +60,8 @@ export const keyOf = ({
   request,
 }: Pick<Claim, "issuer"> & { request: Pick<ControlRequest, "local"> }) =>
   child(EntryName.make(issuer), EntryId.make(request.local));
-export const signalId = (claim: Claim) => child(EntryName.make("control"), keyOf(claim));
+export const signalId = (claim: Parameters<typeof keyOf>[0]) =>
+  child(EntryName.make("control"), keyOf(claim));
 export const writer = { _tag: "runner" };
 const runnerBuild = Schema.decodeUnknownSync(
   Schema.Struct({

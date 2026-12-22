@@ -49,10 +49,11 @@ import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type Installation, makeRegistry } from "./internal/registry.ts";
 import { Id, Name, NoProcess, Pid, Place, type SendError } from "./internal/schemas.ts";
 import { selfIn, Writer } from "./internal/self.ts";
+import type { Change } from "./internal/serviceChange.ts";
 import { PROCESSES } from "./internal/streams.ts";
 import type { Journal } from "./Journal.ts";
 import {
-  type ProgramUnavailable,
+  ProgramUnavailable,
   Settings as JournalSettings,
   defaults as journalDefaults,
 } from "./JournalLedger.ts";
@@ -73,6 +74,13 @@ export const streamOf = processesOf;
  * @category models
  */
 export const Started = facts.Started;
+
+/**
+ * A live service selected a new program version between messages.
+ *
+ * @category models
+ */
+export const Selected = facts.Selected;
 
 /**
  * Schema for an `exited` fact: a life ended, and how; `down` when it died of a defect and its policy has not answered yet.
@@ -266,7 +274,7 @@ export const currentDelivery = Effect.contextWith((context: Context.Context<neve
 });
 
 export { registrationsOn } from "./internal/ledgerRecovery.ts";
-export type { Starting } from "./internal/facts.ts";
+export { isShared, Starting } from "./internal/facts.ts";
 /** A blocked host action releases the opening registry without releasing this process. */
 export const parked = Effect.flatMap(Guard, (guard) => guard?.parked ?? Effect.void);
 
@@ -318,6 +326,7 @@ export const recoverOn = <const P extends readonly Any[]>(
   options: Recovery<P>,
 ): Effect.Effect<
   Process["Service"] & {
+    readonly change: (request: Change) => Effect.Effect<boolean>;
     readonly start: <A extends P[number]>(
       child: ChildSpec<A>,
       call: CallOptions,
@@ -335,7 +344,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       answer: yield* setting("answer", defaults.answer),
     };
     const claims = registrations(ledger, journalDefaults.conflicts, options.guard?.claim);
-    const { saved, installed } = yield* recoverable(
+    const { saved, installed, finishMissing, joinChildren } = yield* recoverable(
       ledger,
       claims,
       options.place,
@@ -344,6 +353,7 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.root,
       options.holdOnExhaustion,
       options.installation,
+      options.guard?.endedBy,
     );
     const scope = yield* Scope.fork(yield* Effect.scope);
     const registry = yield* makeRegistry(
@@ -365,6 +375,9 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.installation,
       options.guard?.forJob,
       localRestarts(ledger),
+      options.installation?.waiting.size
+        ? (owner, join) => Effect.orDie(joinChildren(owner, join))
+        : undefined,
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =
@@ -394,6 +407,29 @@ export const recoverOn = <const P extends readonly Any[]>(
       Effect.provideService(Process, service),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
+    if (options.guard?.consume) {
+      const consume = options.guard.consume((start, operation, action, source) =>
+        options.installation?.waiting.has(start.id)
+          ? finishMissing(start, operation, action)
+          : registry
+              .finish(
+                start,
+                readFacts(ledger, start.process).pipe(
+                  Effect.map(
+                    ({ holder, life }) => holder?.id === start.id && life.stopping === operation,
+                  ),
+                ),
+                action,
+                source,
+              )
+              .pipe(
+                Effect.catchDefect((cause) =>
+                  cause instanceof ProgramUnavailable ? Effect.fail(cause) : Effect.die(cause),
+                ),
+              ),
+      );
+      yield* Effect.forkIn(consume, scope);
+    }
     const runtime = Context.add(yield* Effect.context(), Process, service);
     const start = <A extends P[number]>(child: ChildSpec<A>, call: CallOptions) =>
       registry
@@ -402,7 +438,7 @@ export const recoverOn = <const P extends readonly Any[]>(
           id: JSON.stringify([runnableOf(child.program).parts.name, child.version, call.id]),
         })
         .pipe(Effect.provideContext(runtime));
-    return { ...service, start };
+    return { ...service, start, change: registry.change };
   });
 
 export { registration };
@@ -437,6 +473,7 @@ export const deliver = (
   });
 export {
   childOrigin,
+  deliveryResult,
   hostedPublications,
   observation,
   publications,

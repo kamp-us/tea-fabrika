@@ -5,19 +5,30 @@ const Positive = Schema.Int.check(Schema.isGreaterThan(0));
 const Words = Schema.String.check(Schema.isPattern(/\S/u));
 const target = { ticket: Positive, criterion: Positive, opening: Positive };
 const decision = { ...target, reason: Words };
-const rejected = Schema.Struct({ why: Words }).annotate({ final: true });
+/** The reasons the host gives, as a room shows them. Any other could hold private text, so it is not shown. */
+const reasons = new Map([
+  ["Request changed", "the request changed after it was sent"],
+  ["No local ticket", "no such ticket, or this person cannot read it"],
+  ["Ticket or criterion changed", "the ticket or its criterion changed"],
+]);
+const failure = ({ why }: { readonly why: string }) =>
+  ({
+    _tag: "step",
+    result: "failed",
+    text: "failed to reopen the criterion: " + (reasons.get(why) ?? "the reason is not shown here"),
+  }) as const;
+const rejected = Program.say(Schema.Struct({ why: Words }).annotate({ final: true }), failure);
 const events = {
-  reopened: Schema.Struct({ ticket: Positive, revision: Positive, opening: Positive }).annotate({
-    final: true,
-  }),
+  reopened: Program.say(
+    Schema.Struct({ ticket: Positive, revision: Positive, opening: Positive }).annotate({
+      final: true,
+    }),
+    ({ ticket }) => ({ _tag: "notice", text: "reopened a criterion of ticket " + ticket }),
+  ),
   rejected,
 };
 const results = { reopened: events.reopened.fields, rejected: rejected.fields };
 const Answer = Schema.TaggedUnion(results);
-class TicketFailure extends Schema.TaggedError<TicketFailure>()("TicketFailure", {
-  reason: Schema.Literals(["denied", "invalid", "unavailable"]),
-}) {}
-const failed = { reason: TicketFailure.fields.reason };
 export const reopen = {
   role: "tracker",
   path: [],
@@ -29,7 +40,7 @@ export const reopen = {
     id: Program.DeliveryId,
     metadata: Program.Metadata,
   }),
-  answer: Schema.TaggedUnion({ ...results, failed }),
+  answer: Schema.TaggedUnion({ ...results, failed: Program.refusal }),
 } as const;
 export class ReopenCriterion extends Program.Service<
   ReopenCriterion,
@@ -53,9 +64,8 @@ export const implementation = Program.implement(declaration, {
     "@wake": (_, { args }) =>
       Program.gen(function* () {
         const { id, metadata } = yield* Program.Step;
-        const result = yield* (yield* ReopenCriterion).call({ args, id, metadata });
-        if (reopen.answer.guards.failed(result))
-          return yield* new TicketFailure({ reason: result.reason });
+        const host = yield* ReopenCriterion;
+        const result = yield* Program.ask(() => host.call({ args, id, metadata }));
         yield* latest.set(result);
         yield* Answer.match(result, {
           reopened: ({ ticket, revision, opening }) =>

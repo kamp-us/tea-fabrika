@@ -13,12 +13,13 @@ import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Equal, Exit, Option, Result, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { KnownPrograms } from "./Bindings.ts";
+import { type Borrowed, KnownPrograms } from "./Bindings.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
-import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
+import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
 import { Choice as ScriptChoice, startMessage } from "./ScriptRunner.ts";
 import { failure, keyOf, deliveryOf, type ScriptHost, type SendFailed } from "./Send.ts";
@@ -356,21 +357,9 @@ export function roomHost<P extends readonly Program.Any[]>(
         ? stepName(to.id, alias)
         : Process.Name.make("unnamed/" + to.id + "/" + hex(step.id));
       const fields = found.declaration.args;
-      const decoded = yield* Schema.decodeUnknownEffect(
-        Schema.toCodecJson(Schema.Struct(fields)),
-        strict,
-      )(args).pipe(Effect.orDie);
       const child = { name, program: found.program, room: to.room, version: program.version };
       const spec = found.script?.spec;
       const message = startMessage(!!spec, found.declaration);
-      if (spec) {
-        const lent = bindings.flatMap((b) => ("to" in b ? [{ ...b.to, role: b.role }] : []));
-        const roles = lent.map(({ role }) => role);
-        const prepared = yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles)).pipe(
-          Effect.orDie,
-        );
-        Object.assign(child, prepared);
-      } else if (Object.keys(fields).length) Object.assign(child, { args: decoded });
       const record = Effect.fnUntraced(function* (result: typeof Outcome.Type) {
         const body = Decision.make({
           ...route,
@@ -391,6 +380,31 @@ export function roomHost<P extends readonly Program.Any[]>(
         const { runner } = yield* Effect.scoped(stamped(raw, senders));
         yield* runner.append(stream, keyOf(send), { type: "decision", body }).pipe(Effect.orDie);
       });
+      // The prompt gave the same answer before it saved this line. A line that an earlier build saved may still be refused here,
+      // for whatever reason, and that is a refused start: the room goes on to its next line.
+      const prepared = yield* Effect.result(
+        Effect.gen(function* () {
+          const decoded = yield* Schema.decodeUnknownEffect(
+            Schema.toCodecJson(Schema.Struct(fields)),
+            strict,
+          )(args);
+          if (!spec) return Object.keys(fields).length ? { args: decoded } : {};
+          const saved = yield* Schema.decodeUnknownEffect(Changes)(step.metadata.changes ?? {});
+          const changes = new Map(Object.entries(saved));
+          const lent = bindings.flatMap((b): Borrowed[] => {
+            if (!("to" in b)) return [];
+            const change = changes.get(b.role);
+            return [{ _tag: "process", role: b.role, to: b.to, ...(change && { change }) }];
+          });
+          const roles = lent.map(({ role }) => role);
+          return yield* Effect.fromResult(spec(name, to.room, decoded, lent, roles));
+        }),
+      );
+      if (Result.isFailure(prepared)) {
+        yield* record(Outcome.cases.refused.make({ reason: "invalid" }));
+        return;
+      }
+      Object.assign(child, prepared.success);
       return { child, record };
     });
   const step = (send: typeof Route.fields.send.Type) =>
@@ -410,9 +424,17 @@ export function roomHost<P extends readonly Program.Any[]>(
   const recover = Effect.fnUntraced(function* (
     sendFrom: NonNullable<Parameters<typeof ProcessLedger.recoverOn>[1]["sendFrom"]>,
     scripts: ScriptHost["Service"],
-    startup?: { readonly runner: Ledger["Service"]; readonly starts: Starts },
+    startup?: {
+      readonly runner: Ledger["Service"];
+      readonly starts: Starts;
+      /** `installed` again, read already, with what each program is given. */
+      readonly installation: NonNullable<
+        Parameters<typeof ProcessLedger.recoverOn>[1]["installation"]
+      >;
+    },
   ) {
-    yield* installed.load(ledger);
+    const saved = yield* reopened(ledger).pipe(Effect.orDie);
+    if (!startup) yield* installed.load(ledger);
     const guarded = (writer: Ledger["Service"]) =>
       protectedLedger(writer, options.mentions, options.computer, installed, root);
     const own = guarded(ledger);
@@ -444,11 +466,12 @@ export function roomHost<P extends readonly Program.Any[]>(
           root,
           Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
           doors,
+          saved,
           startup?.starts,
         ),
         sendFrom,
-        installation: installed,
-        holdOnExhaustion: (name) => name.startsWith("rooms/"),
+        installation: startup?.installation ?? installed,
+        holdOnExhaustion: ProcessLedger.isShared,
       },
     ).pipe(
       Effect.provideService(FlowSteps, steps(scripts)),
@@ -526,6 +549,8 @@ export function roomHost<P extends readonly Program.Any[]>(
     recover,
     availability,
     executable: installed.executable,
+    installed,
+    candidates: installed.candidates,
     resolveChild: installed.resolveChild,
   };
 }

@@ -90,7 +90,12 @@ describe("L2: where oxlint's configs sit", () => {
       expect(overrides).toHaveLength(expectedOverrides);
       if (file === X1) expect(overrides[0]?.files).toEqual(["src/**"]);
       for (const override of overrides) {
-        expect(Object.keys(override.rules)).toEqual(["no-restricted-imports"]);
+        // Only the part every project host shares also restricts Node's globals.
+        const shared = file === O6 && override.files?.includes("src/Project.ts");
+        expect(Object.keys(override.rules)).toEqual([
+          "no-restricted-imports",
+          ...(shared ? ["no-restricted-globals"] : []),
+        ]);
       }
     });
   }
@@ -301,6 +306,21 @@ describe("L2: where oxlint's configs sit", () => {
                 },
               ],
             },
+          ],
+          "no-restricted-globals": [
+            "error",
+            ...[
+              "Buffer",
+              "process",
+              "global",
+              "require",
+              "module",
+              "exports",
+              "__dirname",
+              "__filename",
+              "setImmediate",
+              "clearImmediate",
+            ].map((name) => ({ name, message: expect.any(String) })),
           ],
         },
       },

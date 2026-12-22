@@ -7,6 +7,8 @@ import { Context, Effect, Layer, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 
 import { assemble } from "./build-pack.ts";
+import { approvals } from "./Control.test-support.ts";
+import { controls } from "./Control.ts";
 import { Script } from "./index.ts";
 import { copy } from "./node.test-support.ts";
 import { native, script, source, version } from "./Pack.test-support.ts";
@@ -15,7 +17,11 @@ import { ScriptHost } from "./Send.ts";
 import { openStartup, prepareStartup, StartupHost } from "./startup.ts";
 import { fixture } from "./Tree.test-support.ts";
 import { Tree } from "./Tree.ts";
+import type { ProgramVersion } from "./version.ts";
+import { installation as installed } from "./Versions.ts";
 import { rules, stamped } from "./Writers.ts";
+
+type Entry = NonNullable<StartupHost["Service"]["replacements"]>[number];
 
 export const contract = {
   role: "provider",
@@ -26,7 +32,15 @@ export const contract = {
   answer: Schema.Int,
   events: {},
 };
-class Watch extends Context.Service<Watch, Program.Provider<typeof contract>>()("test/Watch") {}
+const part = <const N extends string>(operation: N) => ({ ...contract, operation });
+/** The optional members of `Watch`, each an operation of its own. */
+export const parts = { peek: part("peek"), poke: part("poke"), prune: part("prune") };
+export class Watch extends Context.Service<
+  Watch,
+  Program.Provider<typeof contract> & {
+    readonly [K in keyof typeof parts]?: Program.Provider<(typeof parts)[K]>;
+  }
+>()("test/Watch") {}
 const other = { ...contract, role: "other" };
 class Other extends Context.Service<Other, Program.Provider<typeof other>>()("test/Other") {}
 export const flow = Program.make("shared-flow").pipe(
@@ -60,11 +74,14 @@ export const stamp = (project: ProjectId) => ({
 export const joined = Effect.fnUntraced(function* (
   programs: readonly Program.Any[],
   source: Ledger["Service"],
+  resolve?: Parameters<typeof rules>[2],
 ) {
-  const admission = rules(programs);
+  const admission = rules(programs, undefined, resolve);
   const raw = yield* Layer.build(
     Memory.layer(defaults, admission.list).pipe(Layer.provide(admission.layer)),
   );
+  // A saved stop or kill goes in through this check.
+  admission.install(Context.get(raw, Ledger));
   yield* copy(source, Context.get(raw, Ledger));
   return raw;
 });
@@ -73,6 +90,8 @@ export const lab = Effect.fnUntraced(function* (
   retries = 0,
   mode = "",
   reverse = false,
+  /** Later builds of a service, installed beside the first, and the build the project names for the script's role. */
+  later: { readonly builds?: readonly Entry[]; readonly named?: typeof ProgramVersion.Type } = {},
 ) {
   const project = ProjectId.make("p" + n);
   const root = id();
@@ -114,7 +133,7 @@ export const lab = Effect.fnUntraced(function* (
   });
   const tracker = (key: string) => {
     const needs = [
-      { service: Watch, contract },
+      { service: Watch, contract, optional: parts },
       ...(mode === "siblings" ? [{ service: Other, contract: other }] : []),
     ];
     const sync = Program.make(key, { ...common, needs: reverse ? needs.reverse() : needs });
@@ -236,17 +255,29 @@ export const lab = Effect.fnUntraced(function* (
         new Map(
           mode === "unmapped"
             ? []
-            : [
-                [
-                  "provider",
-                  {
-                    registration: provider.name,
-                    version: provider.version,
-                    room: selected.room,
-                    declaration: provider.declaration,
-                  },
+            : later.named
+              ? [
+                  [
+                    "provider",
+                    {
+                      registration: "/etc/config",
+                      version: later.named,
+                      room: "etc",
+                      declaration: config.declaration,
+                    },
+                  ],
+                ]
+              : [
+                  [
+                    "provider",
+                    {
+                      registration: provider.name,
+                      version: provider.version,
+                      room: selected.room,
+                      declaration: provider.declaration,
+                    },
+                  ],
                 ],
-              ],
         ),
       ).pipe(Effect.provideService(Tree, tree));
     const plan = yield* prepare(mode === "relay" ? "relay" : "sync_tickets");
@@ -293,9 +324,19 @@ export const lab = Effect.fnUntraced(function* (
         }
       : {}),
   });
+  const builds = later.builds ?? [];
+  const all = [...installation.programs, ...builds.map((b) => b.program), flow];
+  const known = new Map([
+    ...installation.versions,
+    ...builds.map((b) => [b.program, b.version] as const),
+  ]);
   // The project's own members, tree and grants, so mail a law writes by hand comes from somebody who may use a pack's room.
   yield* f.grant("packs", "user", f.them);
-  const raw = yield* joined([...installation.programs, flow], f.ledger);
+  const raw = yield* joined(
+    all,
+    f.ledger,
+    builds.length ? installed(all, known).resolve : undefined,
+  );
   const ledger = Context.get(raw, Ledger);
   const member = (yield* stamped(raw, [f.guest])).runner;
   const revoke = Effect.andThen(f.revoke, copy(f.ledger, ledger));
@@ -312,7 +353,16 @@ export const lab = Effect.fnUntraced(function* (
       [Watch.key, contract],
       [Other.key, other],
     ]),
-    registry: Effect.fnUntraced(function* ({ runner, services, programs, versions, guard }) {
+    other: new Map([[flow, undefined]]),
+    replacements: builds,
+    registry: Effect.fnUntraced(function* ({
+      runner,
+      services,
+      programs,
+      versions,
+      installation,
+      guard,
+    }) {
       state.opens++;
       const provided = yield* Layer.build(
         Layer.merge(JournalLedger.layer(), SupervisorLedger.layer).pipe(
@@ -334,11 +384,12 @@ export const lab = Effect.fnUntraced(function* (
           })
         : all;
       return yield* ProcessLedger.recoverOn(runner, {
-        programs: [...programs, flow],
+        programs,
+        installation,
         versions,
         root,
         place: computer.place,
-        guard,
+        guard: yield* guard,
       }).pipe(Effect.provideContext(runtime));
     }),
     available: () => state.root,
@@ -368,7 +419,30 @@ export const lab = Effect.fnUntraced(function* (
         : undefined,
   });
   const open = openStartup.pipe(Effect.provideService(StartupHost, host));
-  return { host, open, ledger, root, project, calls, state, denied, raw, member, revoke };
+  /** Its owner, with every right in the rooms a start file starts programs from, and what they may ask from a prompt. */
+  const controller = Effect.gen(function* () {
+    for (const room of ["etc", "packs"]) yield* f.setup(room);
+    yield* copy(f.ledger, ledger);
+    const chain = [f.host] as const;
+    const { runner } = yield* stamped(raw, chain);
+    const bound = yield* controls({ project, place: computer.place }, chain, approvals().authority);
+    return { runner, submit: bound.forRunner(runner, root) };
+  });
+  return {
+    host,
+    open,
+    ledger,
+    root,
+    project,
+    calls,
+    state,
+    denied,
+    raw,
+    people: f,
+    member,
+    revoke,
+    controller,
+  };
 });
 export const stop = (
   p: Effect.Success<typeof openStartup>,

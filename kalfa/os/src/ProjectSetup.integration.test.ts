@@ -1,16 +1,27 @@
 // Ticket 4204: giving the project computer its start file and its settings. L8 and the setup's half of L6, over real
 // files and a real `git`, with a Ledger in memory. The expected answers come from the plan's rules, not from the code.
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Context, Effect, FileSystem, Layer, Result, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  ConfigProvider,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { approve, commitOf } from "./AccessFile.test-support.ts";
@@ -303,6 +314,132 @@ it.effect.prop(
   { ...depth, timeout: 60_000 },
 );
 
+it.effect.prop(
+  "L19 property: a finished setup whose Git repository is gone is refused, and the next one makes it again",
+  { files: Arbitrary.schema(Files) },
+  Effect.fnUntraced(
+    function* ({ files }) {
+      const f = yield* lab;
+      yield* f.put(files);
+      yield* f.set;
+      const { git } = shown(files, f.folder).place;
+      yield* Effect.promise(() => fs.rm(git, { recursive: true }));
+      const { revision } = yield* f.approval;
+      expect(reasonOf(yield* Effect.result(f.get))).toBe(lines.otherCopy(revision));
+      yield* f.set;
+      expect(yield* f.get).toEqual(shown(files, f.folder));
+      expect(yield* Effect.promise(() => fs.readFile(join(git, "HEAD"), "utf8"))).toMatch(
+        /^ref: /u,
+      );
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
+// Fixed: one hostile environment, with every variable that could reach the new repository.
+it.effect("L21 the person's own Git settings stay out of the project's repository", () =>
+  Effect.gen(function* () {
+    const f = yield* lab;
+    const template = join(f.home, "template");
+    const elsewhere = join(f.home, "elsewhere");
+    const settings = join(f.home, "gitconfig");
+    yield* Effect.promise(async () => {
+      await fs.mkdir(join(template, "hooks"), { recursive: true });
+      await fs.writeFile(join(template, "hooks", "post-receive"), "#!/bin/sh\n", { mode: 0o700 });
+      await fs.writeFile(
+        settings,
+        `[init]\n\ttemplateDir = ${template}\n\tdefaultObjectFormat = sha256\n\tdefaultBranch = theirs\n`,
+      );
+      await fs.copyFile(settings, join(f.home, ".gitconfig"));
+      // A `git` that writes down what it was given, and then is the real one.
+      const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+      await fs.mkdir(join(f.home, "bin"));
+      await fs.writeFile(
+        join(f.home, "bin", "git"),
+        `#!/bin/sh\nenv > "$0.given"\nexec "${real}" "$@"\n`,
+        { mode: 0o700 },
+      );
+    });
+    const hostile = {
+      GIT_DIR: elsewhere,
+      GIT_TEMPLATE_DIR: template,
+      GIT_DEFAULT_HASH: "sha256",
+      GIT_CONFIG_GLOBAL: settings,
+      GIT_CONFIG_SYSTEM: settings,
+      HOME: f.home,
+      PATH: join(f.home, "bin") + delimiter + process.env["PATH"],
+    };
+    const old = Object.keys(hostile).map((name) => [name, process.env[name]] as const);
+    yield* Effect.acquireRelease(
+      Effect.sync(() => Object.assign(process.env, hostile)),
+      () =>
+        Effect.sync(() => {
+          for (const [name, value] of old)
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }),
+    );
+    yield* f.put({ owner: "a", name: "b", text: "", more: "" });
+    yield* f.set.pipe(
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: hostile.PATH } }))),
+    );
+    const git = join(f.folder, ".kalfa", "repository.git");
+    const given = (yield* Effect.promise(() =>
+      fs.readFile(join(f.home, "bin", "git.given"), "utf8"),
+    )).split("\n");
+    expect(given.filter((line) => /^(?:GIT_|HOME=|XDG_)/u.test(line)).toSorted()).toEqual([
+      "GIT_CONFIG_GLOBAL=/dev/null",
+      "GIT_CONFIG_NOSYSTEM=1",
+    ]);
+    const { config, names, away } = yield* Effect.promise(async () => ({
+      config: await fs.readFile(join(git, "config"), "utf8"),
+      names: await fs.readdir(git, { recursive: true }),
+      away: await fs.stat(elsewhere).then(
+        () => true,
+        () => false,
+      ),
+    }));
+    expect(away).toBe(false);
+    expect(config).toMatch(/bare = true/u);
+    expect(config).not.toMatch(/sha256/u);
+    expect(names.filter((name) => name.startsWith("hooks"))).toEqual([]);
+    expect(yield* Effect.promise(() => fs.readFile(join(git, "HEAD"), "utf8"))).not.toContain(
+      "theirs",
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const writes = ["makeDirectory", "writeFileString", "rename", "remove"] as const;
+it.effect.prop(
+  "L18 property: a setup the disk refuses to write says to run it again, and the next one finishes it",
+  { files: Arbitrary.schema(Files), what: Arbitrary.schema(Schema.Literals(writes)) },
+  Effect.fnUntraced(
+    function* ({ files, what }) {
+      const f = yield* lab;
+      yield* f.put(files);
+      const real = yield* FileSystem.FileSystem;
+      const full = real.readFileString("/no/such/file");
+      const error = yield* Effect.flatMap(f.approval, (approved) =>
+        configure(f.home, f.folder, f.ledger, approved),
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...real,
+          [what]: () => Effect.asVoid(full),
+        }),
+        Effect.flip,
+      );
+      expect(error.reason, what).toBe(lines.notSaved);
+      yield* f.set;
+      expect(yield* f.get).toEqual(shown(files, f.folder));
+    },
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  ),
+  { ...depth, timeout: 60_000 },
+);
+
 // Fixed: the exact words are the point, and there is one of each. The other laws take them from the file.
 it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
@@ -316,6 +453,8 @@ it("the words a person types and reads about a setup", () => {
     ...lines,
     noFile: lines.noFile("start.fab"),
     settings: lines.settings(".kalfa/kalfa.toml, line 2: this is not valid TOML."),
+    personal: lines.personal("~/.kalfa/kalfa.toml, line 2: this is not valid TOML."),
+    variable: lines.variable("KALFA_CI_LOOK_EVERY is not a time."),
     otherRepository: lines.otherRepository("a/b", "a/c"),
     otherFile: lines.otherFile("0a"),
     openRoom: lines.openRoom("/public/hall"),
@@ -333,6 +472,10 @@ it("the words a person types and reads about a setup", () => {
     noFile:
       "start.fab is missing or is not private. Put it in your home folder and run: chmod 600 start.fab",
     settings: "kalfa.toml, line 2: this is not valid TOML. Fix the file and run: " + run,
+    personal:
+      "~/.kalfa/kalfa.toml, line 2: this is not valid TOML. Fix that file and run this again.",
+    variable:
+      "KALFA_CI_LOOK_EVERY is not a time. Change or unset that variable and run this again.",
     otherRepository: "This project uses a/b. It cannot change to a/c.",
     otherFile:
       "kalfa.toml is not the approved file: its SHA-256 is 0a. Get the file of that commit, or approve this one, and run: " +

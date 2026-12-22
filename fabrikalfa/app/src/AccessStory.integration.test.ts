@@ -173,12 +173,12 @@ it.live(
         access: SetUp["access"],
         who: "caller" | "alternate",
       ) {
-        const f = yield* prepare(file, installed, false, Duration.millis(20), {
+        const f = yield* prepare(file, installed, false, Duration.millis(20), host.context, {
           people,
           access,
           verify,
         });
-        return yield* f.open(who).pipe(Effect.provideContext(host.context));
+        return yield* f.open(who);
       });
       const ask = (request: string): Schema.Json => ({
         _tag: "propose",

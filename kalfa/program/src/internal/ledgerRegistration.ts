@@ -44,6 +44,20 @@ const confirm = (ledger: RemoteLedger["Service"], row: Registration) =>
   );
 
 export interface InstallationGuard {
+  /** Only the installed runner can consume a committed final operation. */
+  readonly consume?: (
+    finish: (
+      start: import("./facts.ts").Starting,
+      operation: string,
+      action: "stop" | "kill",
+      /** What the last message says of itself: a `signal`, and the saved `operation` it answers. */
+      source?: Metadata,
+    ) => Effect.Effect<void, ProgramUnavailable>,
+  ) => Effect.Effect<never>;
+  readonly endedBy?: (
+    operation: string,
+    start: import("./facts.ts").Starting,
+  ) => "stop" | "kill" | undefined;
   readonly forJob: GuardFor;
   readonly claim: (
     owner: Guard["owner"],
