@@ -13,6 +13,7 @@ import { SecureRandom } from "effect/crypto";
 import { acquire, Computer, owner } from "./Computer.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
+import { Deliveries } from "./Deliveries.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { installFiles, type Local } from "./Files.ts";
 import { projectHost } from "./Gateway.ts";
@@ -112,28 +113,55 @@ const unavailable = (cause: unknown) =>
   new StartRefused({ reason: "unavailable", cause: Redacted.make(cause) });
 const strict = { onExcessProperty: "error" } as const;
 
-type Publishing = Parameters<typeof Publications.bind>[0];
+type Request = Parameters<ReturnType<typeof commands>["bind"]>;
+/** The process and the senders of one saved request, as a binding names them. */
+const requesterOf = (runner: Ledger["Service"], computer: typeof Computer.Type, request: Request) =>
+  Effect.map(
+    requestOf(runner, computer, ...request),
+    ({ recipient: id, senders, to: { room, name } }) => ({
+      project: computer.project,
+      computer: computer.place,
+      room,
+      senders,
+      name,
+      id,
+    }),
+  );
+type Requester = "project" | "computer" | "room" | "senders" | "name" | "id";
 const publisher =
   (runner: Ledger["Service"], computer: typeof Computer.Type) =>
   (
-    request: Parameters<ReturnType<typeof commands>["bind"]>,
-    binding: Omit<Publishing, "project" | "computer" | "room" | "senders" | "name" | "id">,
+    request: Request,
+    binding: Omit<Parameters<typeof Publications.bind>[0], Requester>,
     ask: unknown,
   ) =>
-    Effect.gen(function* () {
-      const { recipient: id, senders, to } = yield* requestOf(runner, computer, ...request);
-      const { project, place } = computer;
-      const { room, name } = to;
-      return yield* Publications.bind({
-        ...binding,
-        project,
-        computer: place,
-        room,
-        senders,
-        name,
-        id,
-      }).publish(ask);
-    }).pipe(Effect.provideService(Ledger, runner));
+    requesterOf(runner, computer, request).pipe(
+      Effect.flatMap((asker) => Publications.bind({ ...binding, ...asker }).publish(ask)),
+      Effect.provideService(Ledger, runner),
+    );
+const queuer =
+  (runner: Ledger["Service"], computer: typeof Computer.Type, limit: number) =>
+  (
+    request: Request,
+    binding: Omit<
+      Parameters<typeof Deliveries.bind>[0],
+      Requester | "request" | "message" | "most"
+    >,
+    ask: unknown,
+  ) =>
+    requesterOf(runner, computer, request).pipe(
+      Effect.flatMap((asker) =>
+        Deliveries.bind({
+          ...binding,
+          ...asker,
+          request: EntryId.make(request[2]),
+          message: request[3],
+          // The rest of the message that carries a look has room in the other half.
+          most: Math.floor(limit / 2),
+        }).look(ask),
+      ),
+      Effect.provideService(Ledger, runner),
+    );
 
 /** Private to the installer, this project's own reviewed code. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
@@ -162,8 +190,16 @@ export interface PublishingHost extends RootedHost {
    */
   readonly publish: ReturnType<typeof publisher>;
 }
+/** The same host, which can also follow a change into the queue of its host. */
+export interface QueueingHost extends PublishingHost {
+  /**
+   * `Deliveries` on the runner's Ledger, for the delivery that one saved request began. Each later look names that same first
+   * request. As with `publish`, access is checked where a try is saved, and only `bind` may deliver what a look found.
+   */
+  readonly queue: ReturnType<typeof queuer>;
+}
 type Services<P extends Programs, R> = (
-  host: PublishingHost,
+  host: QueueingHost,
 ) => Effect.Effect<Context.Context<Required<P>>, OpenFailed, Scope.Scope | R>;
 const install = Effect.fnUntraced(function* <P extends Programs, R>(
   options: Installation<P>,
@@ -317,6 +353,7 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
         ledger,
         bind,
         publish: publisher(runner, computer),
+        queue: queuer(runner, computer, limited.messageBytes),
         messageBytes: limited.messageBytes,
         ...(host
           ? { agentLedger: runner, bindShares: host.bindShares, installShares: host.installShares }

@@ -1,7 +1,7 @@
 /** The words a person types and the lines they read about the project computer. They change here alone. */
 
 /** The word of the commands that set up and open the project computer. */
-export const computer = "mini";
+export const computer = "project";
 /** The word of the command that gives it a start file. */
 export const configure = "project configure";
 export const files = { start: "start.fab", settings: "kalfa.toml" } as const;

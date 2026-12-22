@@ -76,18 +76,18 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
     if (!address || typeof address === "string") throw new Error("Missing port");
     listener.close();
     await once(listener, "close");
-    await step(home, "mini init mini.local 127.0.0.1 " + address.port);
+    await step(home, "project init mini.local 127.0.0.1 " + address.port);
     await move(home, a, "project");
     await move(home, b, "project");
-    await step(b, "mini candidate project.json");
+    await step(b, "project candidate project.json");
     await move(b, a, "candidate");
-    await step(a, "mini invite project.json candidate.json");
+    await step(a, "project invite project.json candidate.json");
     await move(a, b, "invitation");
     await move(a, home, "invitation");
-    await step(b, "mini accept invitation.json");
+    await step(b, "project accept invitation.json");
     await move(b, a, "answer");
     await move(b, home, "answer");
-    await step(a, "mini finish answer.json");
+    await step(a, "project finish answer.json");
     await move(a, home, "members");
 
     const give = (name: string, text: string) => writeFile(join(home, name), text, { mode: 0o600 });
@@ -95,7 +95,7 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
     // L9 with the setting the pack's host really reads: which jobs a commit must pass has no default.
     await give("kalfa.toml", '[access]\nrepository = "sample/one"\n');
     await step(home, "project configure start.fab kalfa.toml");
-    const early = open(home, "mini serve invitation.json answer.json members.json");
+    const early = open(home, "project serve invitation.json answer.json members.json");
     const stopped = await early.next();
     expect(stopped).toEqual({ state: "refused", reason: expect.stringMatching(/^ci\.jobs is /u) });
     expect(await early.ended).toBe(1);
@@ -104,7 +104,7 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
       '[access]\nrepository = "sample/one"\n[ci.jobs]\nlint = { counts = true }\n',
     );
     await step(home, "project configure start.fab kalfa.toml");
-    const first = open(home, "mini serve invitation.json answer.json members.json");
+    const first = open(home, "project serve invitation.json answer.json members.json");
     const started = await first.next();
     expect(started).toEqual({
       state: "program",
@@ -116,7 +116,7 @@ it("the built kalfa starts the pack's ci once, and finds it again after a kill",
     expect((await first.next()).state).toBe("ready");
     first.child.kill("SIGKILL");
     expect(await first.ended).toBe("SIGKILL");
-    const second = open(home, "mini serve");
+    const second = open(home, "project serve");
     expect(await second.next()).toEqual({ ...started, status: "running" });
     expect((await second.next()).state).toBe("ready");
     second.child.stdin.end("stop\n");

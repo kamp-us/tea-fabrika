@@ -266,7 +266,7 @@ it.effect.prop(
 // Fixed: the exact words are the point, and there is one of each. The other laws take them from the file.
 it("the words a person types and reads about a setup", () => {
   expect([computer, command, usage]).toEqual([
-    "mini",
+    "project",
     "project configure",
     "kalfa project configure start.fab kalfa.toml",
   ]);
@@ -277,7 +277,7 @@ it("the words a person types and reads about a setup", () => {
     otherRepository: lines.otherRepository("a/b", "a/c"),
   }).toEqual({
     usage: "Use: kalfa project configure start.fab kalfa.toml",
-    noComputer: "Set up the project computer first: kalfa mini init HOST BIND PORT",
+    noComputer: "Set up the project computer first: kalfa project init HOST BIND PORT",
     noHistory:
       "The project's history could not be opened. Run this in your home folder, with no other kalfa running.",
     noFile:

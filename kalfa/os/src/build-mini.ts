@@ -8,7 +8,7 @@ import { compile, failure } from "./build-compiler.ts";
 import { copyPackage, writeOutput } from "./build-output.ts";
 import { readFiles } from "./build-pack.ts";
 import { input, services } from "./build-proof.ts";
-import { snapshot } from "./build-snapshot.ts";
+import { capture } from "./build-snapshot.ts";
 import { versioned } from "./build.ts";
 
 // `build-mini.ts [output] [--entry file] [--pack folder]...`: an app names its own entry and the packs it holds.
@@ -47,7 +47,7 @@ const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = path.dirname(import.meta.dirname);
-  const before = yield* snapshot();
+  const before = yield* capture();
   const { plugin } = yield* binding("mini");
   const destination = path.resolve(positionals[0] ?? "dist/mini");
   const outfile = path.join(destination, "kalfa");
@@ -92,7 +92,7 @@ const build = Effect.gen(function* () {
   yield* copyPackage(path.dirname(entry), path.join(destination, "node_modules", "ws"));
   const again = (yield* result).outputFiles[0]?.contents;
   if (
-    (yield* snapshot()) !== before ||
+    (yield* capture()) !== before ||
     !Equal.equals(yield* packs, held) ||
     !again ||
     Buffer.compare(again, outputFiles[0].contents) !== 0

@@ -96,7 +96,7 @@ export const start = Effect.fnUntraced(function* (
     return yield* access();
   return { name, room: target.room, computer: place, id: answer.id };
 });
-/** Opens the mini's project in its folder, under this computer's settings, and the programs of its start file with it. */
+/** Opens the project computer's project in its folder, under this computer's settings, and the programs of its start file with it. */
 export const host = Effect.fnUntraced(function* (
   computer: typeof Computer.cases.project.Type,
   sender: Sender,
