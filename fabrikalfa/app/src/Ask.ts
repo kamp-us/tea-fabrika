@@ -12,9 +12,10 @@
  * (then `{ records, refused }`, `refused` one of `BotWrite.Refusal`), 502 when the host or the login failed or a write did not apply,
  * and 503 when the key is missing or the ledger, the relationships or Secrets could not be used. The grant itself is never shown.
  *
- * A bot write names its request by an id its asker made, `request` in the body, and runs once for it (`Requests.ts`): the same request again
- * gets the first answer, with nothing sent. A changed one answers 409 with `request_changed`, and one whose first run kept no answer 409 with
- * `request_unanswered` and that run's `ask`. With no id the write answers 400 `{ reason: "no_request_id" }`. The digest that tells the two
+ * A bot write names its request by an id its asker made, `request` in the body, and is sent at most once for it (`Requests.ts`). The same request
+ * again runs again while no run has taken its send permit, since nothing was sent; a kept 403 stays. After that it sends nothing, and gets the
+ * kept answer, or the attempt's own result, or 409 with `request_unanswered`, the `ask` of the run that may have sent and the records that run
+ * kept so far. A changed request answers 409 with `request_changed`. With no id the write answers 400 `{ reason: "no_request_id" }`. The digest that tells the two
  * apart is keyed by the Worker secret `BOT_WRITE_DIGEST_KEY`, read here for each bot write: with it missing or malformed every bot write
  * answers 503 `{ reason: "no_digest_key" }`, keeps nothing and sends nothing, and there is no comparison without it.
  */

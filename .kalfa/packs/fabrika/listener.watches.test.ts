@@ -6,7 +6,6 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, DateTime, Duration, Effect, Schema } from "effect";
 
 import {
-  empty,
   fresh,
   type Limits,
   type Listening,
@@ -14,85 +13,43 @@ import {
   type ReadId,
   Reason,
   show,
-  start,
-  step,
   type Subject,
   type WatchId,
 } from "./listener.fab.ts";
 import {
+  answer,
   answers,
   at,
   between,
   type Call,
   canonical,
+  catchUp,
+  emitted,
   everies,
   everyOf,
+  everyWatchOf,
+  failure,
+  id,
   Interval,
   limits,
   MINUTE,
   only,
   OTHER,
   pick,
-  recording,
+  readOf,
   REPO,
   reordered,
   requestOf,
   SECOND,
   SEED,
+  started,
   subjectIn,
+  watchMsg,
 } from "./listener.test-support.ts";
 
 const check = (fast: number, full: number) => ({
   arbitrary: { runs: runsFor({ fast, full }), seed: SEED },
 });
-
-const id = (text: string): WatchId => Program.DeliveryId.make(text);
-
-/** A listener started at the epoch on recording ports, and a way to feed it messages. */
-const started = (bounds: Limits) =>
-  Effect.gen(function* () {
-    const recorder = recording();
-    let model: Listening = yield* start(recorder.ports.arm, bounds, empty, at(0));
-    const send = (...msgs: ReadonlyArray<Msg>) =>
-      Effect.gen(function* () {
-        for (const msg of msgs) model = yield* step(recorder.ports, bounds, model, msg);
-        return model;
-      });
-    return { ...recorder, send, model: () => model };
-  });
-
-const watchMsg = (
-  watch: WatchId,
-  subject: Subject,
-  now: number,
-  every?: Duration.Duration,
-): Msg => ({
-  _tag: "Watch",
-  id: watch,
-  request: requestOf(subject, every),
-  now: at(now),
-});
-
-const answer = (read: ReadId, value: Schema.Json): Msg => ({
-  _tag: "Answered",
-  read,
-  answer: value,
-});
-
-const catchUp = (step: string, now: number): Msg => ({
-  _tag: "CatchUp",
-  step: Program.DeliveryId.make(step),
-  now: at(now),
-});
-
-const readOf = (stepId: string, watch: WatchId): ReadId => ({
-  step: Program.DeliveryId.make(stepId),
-  watch,
-});
-
-const everyWatchOf = (model: Listening) => Object.keys(model.watches).map(id);
-
-const emitted = (calls: ReadonlyArray<Call>) => only(calls, "emit").map((call) => call.event);
 
 // LW1. Plant: compare answers with `JSON.stringify(a) === JSON.stringify(b)`, and a reordered equal answer emits again.
 it.effect.prop(
@@ -235,7 +192,7 @@ it.effect.prop(
           case "inflight":
             return undefined;
           case "failure":
-            return { _tag: "Failed", read: readOf("c1", a), reason, now: at(last) };
+            return failure(readOf("c1", a), last, reason);
         }
       })();
       if (reply !== undefined) yield* listener.send(reply);
@@ -342,11 +299,7 @@ it.effect.prop(
       expect(reading.length, "each request asks one read").toBe(opened.size);
       for (const [n, { by, which, success, gap }] of rounds.entries()) {
         for (const read of reading)
-          yield* listener.send(
-            success
-              ? answer(read, value)
-              : { _tag: "Failed", read, reason: "unavailable", now: at(now) },
-          );
+          yield* listener.send(success ? answer(read, value) : failure(read, now));
         now += gap;
         const model = listener.model();
         const early = everyWatchOf(model).flatMap((watch) => {
@@ -416,12 +369,7 @@ it.effect.prop(
         yield* listener.send(
           plan.reply === "success"
             ? answer(readOf(one, one), value)
-            : {
-                _tag: "Failed",
-                read: readOf(one, one),
-                reason: "unavailable",
-                now: at(times.reply),
-              },
+            : failure(readOf(one, one), times.reply),
         );
         const every = everies[n];
         expect(armsAt(listener.take()), `${one}'s deadline`).toEqual(
@@ -698,12 +646,7 @@ it.effect.prop(
         yield* listener.send(
           plan.reply === "success"
             ? answer(readOf(one, one), value)
-            : {
-                _tag: "Failed",
-                read: readOf(one, one),
-                reason: "unavailable",
-                now: at(times.reply),
-              },
+            : failure(readOf(one, one), times.reply),
         );
         const from = plan.reply === "success" ? 0 : times.reply;
         expected.set(one, {
@@ -847,8 +790,7 @@ it.effect.prop(
                   : reads[move.n % Math.max(1, reads.length)];
               if (read === undefined) return undefined;
               const counts = !ended.has(read.watch) && latest.get(read.watch) === read.step;
-              if (move.kind === "fail")
-                return { _tag: "Failed", read, reason: "unavailable", now: at(now) };
+              if (move.kind === "fail") return failure(read, now);
               if (counts)
                 counted.set(read.watch, [...(counted.get(read.watch) ?? []), move.answer]);
               return answer(read, move.answer);

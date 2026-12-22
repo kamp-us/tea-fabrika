@@ -17,7 +17,6 @@ import {
   type Record,
 } from "./Record.ts";
 import { RequestId } from "./RequestId.ts";
-import * as Target from "./Target.ts";
 
 export const Wanted = Schema.TaggedUnion({
   OpenChangeRequest: {
@@ -74,14 +73,24 @@ export type Host =
   | CodeHost.CloseWriter
   | CodeHost.CloseNoteWriter;
 
+/**
+ * The status one kept result gives: 502 ends the ask, and 200 lets it go on to its next write, or answers it after the last.
+ *
+ * @category models
+ */
+export const codeOf = (result: OpenResult | CloseResult | NoteResult) =>
+  result._tag === "Failed" ? 502 : 200;
+
 /** The answer of one run, when it ends the ask: a refusal, a start or result not kept, or a write that did not apply. */
-const ended = <A extends { readonly _tag: string }>(ran: BotWrite.Ran<A>): Response | undefined =>
+const ended = (ran: BotWrite.Ran<OpenResult | CloseResult | NoteResult>): Response | undefined =>
   BotWrite.Ran.$match(ran, {
     Refused: ({ reason, records }): Response => ({ code: 409, records, refused: reason }),
     Unsaved: ({ records }): Response => ({ code: 503, records }),
     Unrecorded: ({ records }): Response => ({ code: 503, records }),
-    Done: ({ result, records }): Response | undefined =>
-      result._tag === "Failed" ? { code: 502, records } : undefined,
+    Done: ({ result, records }): Response | undefined => {
+      const code = codeOf(result);
+      return code === 200 ? undefined : { code, records };
+    },
   });
 
 /**
@@ -103,11 +112,6 @@ export const write = <R>(
       BotWrite.run({
         asking,
         operation: "open",
-        target: Target.Target.cases.Branches.make({
-          repository: asking.repository,
-          source,
-          target,
-        }),
         host,
         call: ChangeRequests.openOrFind(
           repository,
@@ -144,14 +148,9 @@ export const write = <R>(
       }).pipe(Effect.map((ran): Response => ended(ran) ?? { code: 200, records: ran.records })),
     CloseChangeRequest: ({ on, note }) =>
       Effect.gen(function* (): Effect.fn.Return<Response, never, R | RemoteLedger> {
-        const target = Target.Target.cases.Numbered.make({
-          repository: asking.repository,
-          number: on.number,
-        });
         const closed = yield* BotWrite.run({
           asking,
           operation: "close",
-          target,
           host,
           call: ChangeRequests.close(on).pipe(
             Effect.match({
@@ -177,7 +176,6 @@ export const write = <R>(
         const noted = yield* BotWrite.run({
           asking,
           operation: "closeNote",
-          target,
           host,
           call: ChangeRequests.noteClose(on, note).pipe(
             Effect.match({

@@ -66,6 +66,69 @@ it.effect.prop(
   depth,
 );
 
+const aliasedEntry = Effect.fnUntraced(function* (label: string, filename: string) {
+  const tree = yield* checkout(label);
+  const linked = yield* checkout("alias");
+  const directory = yield* tree.fs.realPath(tree.file());
+  yield* tree.fs.symlink(directory, linked.file("project"));
+  const alias = linked.file("project", filename);
+  const physical = tree.path.join(directory, filename);
+  expect(alias).not.toBe(physical);
+  return { tree, linked, alias, physical };
+});
+
+it.effect("V1 scenario: a directory alias gives the installed counter the same version", () =>
+  Effect.gen(function* () {
+    const { tree, alias, physical } = yield* aliasedEntry("neutral", "counter.ts");
+    yield* tree.fs.symlink(
+      tree.path.resolve(import.meta.dirname, "../node_modules"),
+      tree.file("node_modules"),
+    );
+    const code = `import {Program,State} from "@kalfa/program";
+    export const Count = Program.Schema.Int;
+    const count = State.make("count",{schema:Count,defaultValue:()=>0});
+    export const declaration=Program.make("counter",{args:{},inputs:{},outputs:{count:Count},events:{},startup:{actions:[]},needs:[]});
+    export const implementation=Program.implement(declaration,{inputs:{},outputs:()=>Program.gen(function*(){return {count:yield* count}})});`;
+    yield* tree.write("counter.ts", code);
+    const builds = yield* Effect.forEach([alias, physical, alias, physical], (file) =>
+      Effect.result(build(file)),
+    );
+    expect(builds.map(Result.isSuccess)).toEqual([true, true, true, true]);
+    const versions = builds.map((result) => Result.getOrThrow(result).version);
+    expect(versions[0]).toHaveLength(64);
+    expect(new Set(versions).size).toBe(1);
+  }).pipe(Effect.provide(services), Effect.scoped),
+);
+
+it.effect.prop(
+  "V1 both paths follow equal-length edits through a directory alias and the physical path",
+  properties,
+  ({ sample, label }) =>
+    Effect.gen(function* () {
+      const { tree, linked, alias, physical } = yield* aliasedEntry(label, "ci.ts");
+      yield* linked.write("node_modules/pkg/package.json", packageJson("pkg", "1.0.0"));
+      yield* linked.write("node_modules/pkg/index.js", "export const value = () => 1;");
+      yield* tree.fs.symlink(linked.file("node_modules"), tree.file("node_modules"));
+      const first = sample % 10;
+      const versions = [];
+      for (const [file, digit] of [
+        [physical, first],
+        [alias, (first + 1) % 10],
+        [physical, (first + 2) % 10],
+        [alias, first],
+      ] as const) {
+        const source = 'import { value } from "pkg";' + entry('"ci"', `() => value() + ${digit}`);
+        yield* tree.fs.writeFileString(file, source);
+        const built = yield* build(physical);
+        expect((yield* build(alias)).version).toBe(built.version);
+        versions.push(built.version);
+      }
+      expect(new Set(versions).size).toBe(3);
+      expect(versions[3]).toBe(versions[0]);
+    }).pipe(Effect.provide(services), Effect.scoped),
+  depth,
+);
+
 it.effect.prop(
   "V2 only the users of an edited source change version",
   properties,
@@ -779,6 +842,7 @@ it.effect.prop(
         return cause;
       });
 
+      yield* refused("missing parent", "build", build(tree.file(privateMarker, filename)));
       for (const name of ["declaration", "implementation"]) {
         yield* tree.write(filename, source.replace(`export const ${name}`, "export const missing"));
         expect(String(yield* refused(`missing ${name}`, "build"))).toContain(privateMarker);
@@ -817,18 +881,24 @@ it.effect.prop(
       yield* refused("invalid dependency identity", "input");
 
       yield* tree.write("helper.ts", helper);
+      expect((yield* build(selected)).version).toHaveLength(64);
+      const helperFile = tree.file("helper.ts");
+      const physicalHelper = yield* tree.fs.realPath(helperFile);
       const denied = Effect.flip(tree.fs.readFile(tree.file(privateMarker)));
       const readFailure = yield* denied;
       const fs = FileSystem.FileSystem.of({
         ...tree.fs,
         readFile: (file) =>
-          file === tree.file("helper.ts") ? Effect.fail(readFailure) : tree.fs.readFile(file),
+          file === helperFile || file === physicalHelper
+            ? Effect.fail(readFailure)
+            : tree.fs.readFile(file),
       });
-      yield* refused(
+      const cause = yield* refused(
         "source read",
         "input",
         build(selected).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
       );
+      expect(cause).toBe(readFailure);
     }).pipe(Effect.provide(services), Effect.scoped),
   depth,
 );

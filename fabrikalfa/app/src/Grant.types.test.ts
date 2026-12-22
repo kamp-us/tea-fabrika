@@ -24,6 +24,7 @@ import type * as HostCommit from "./HostCommit.ts";
 // @ts-expect-error Model.ts holds no permission to fetch a secret: no module outside Grant.ts can check one.
 import type { MayFetch as ModelMayFetch } from "./Model.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 import type { Identified, RequestId } from "./RequestId.ts";
+import type * as Requests from "./Requests.ts";
 import type * as Routes from "./Routes.ts";
 import type * as Target from "./Target.ts";
 
@@ -156,4 +157,35 @@ const requestTypes = (asking: Omit<BotWrite.Asking, "request">) => {
 it("D13 type: BotWrite.run takes no asking without a request's id and digest, and every bot ask has a request id", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(requestTypes).toBeFunction();
+});
+
+// N12 of the plan for ticket 4079. Plants: make `Asking.permit` optional (the first `@ts-expect-error` line has nothing to expect); drop
+// `Permit`'s brand (the second); make its constructor public (the third).
+const permitTypes = (
+  asking: Omit<BotWrite.Asking, "permit">,
+  permit: Requests.Permit,
+  constructor: typeof Requests.Permit,
+) => {
+  // @ts-expect-error A bot write cannot start without its request's send permit.
+  const unpermitted: Parameters<typeof BotWrite.run>[0]["asking"] = asking;
+
+  // A plain object is no `Permit`, whatever it holds.
+  // @ts-expect-error A `Permit` comes only from `Requests.take`.
+  const literal: Requests.Permit = {
+    ask: permit.ask,
+    target: permit.target,
+    revision: permit.revision,
+  };
+
+  // @ts-expect-error The constructor is private: only `Requests.take` calls it.
+  const made = new constructor(permit.ask, permit.target, permit.revision);
+
+  expectTypeOf<BotWrite.Asking["permit"]>().toEqualTypeOf<Requests.Permit>();
+
+  return [unpermitted, literal, made];
+};
+
+it("N12 type: BotWrite.run takes no asking without a send permit, and a permit cannot be made outside Requests.ts", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(permitTypes).toBeFunction();
 });
