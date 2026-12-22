@@ -63,6 +63,7 @@ export const writer = (
     !/^os\/(?:outgoing|dispatched|forward|completed|prepared|answers)$/u.test(stream) &&
     !stream.startsWith("os/rooms/") &&
     !stream.startsWith("os/post-") &&
+    stream !== "os/room-membership" &&
     stream !== "os/pending" &&
     !stream.startsWith("processes/") &&
     !stream.startsWith("outputs/") &&

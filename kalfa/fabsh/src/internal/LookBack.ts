@@ -64,8 +64,8 @@ export function lookBack(log: Printed[]) {
     }
     return selected();
   };
-  function move(input: Change) {
-    const command = input._tag === "insert" ? input.text : "";
+  function move(input: Change, size: number) {
+    const command = input._tag === "insert" && !input.pasted ? input.text : "";
     if (filter !== undefined) {
       if (input._tag === "backspace") filter = graphemes(filter).slice(0, -1).join("");
       else if (input._tag === "enter") {
@@ -95,7 +95,13 @@ export function lookBack(log: Printed[]) {
       );
       if (!input.shift) anchor = cursor;
     }
-    if (input._tag === "history") page++;
+    if (input._tag === "history") {
+      if (requests) page++;
+      else {
+        row = Math.min(through - 1, row + Math.max(1, size));
+        reset();
+      }
+    }
     if (command === "c" && cursor !== anchor) return "copy";
     if (command === "r" && item.source !== undefined) return "reuse";
   }
@@ -103,7 +109,7 @@ export function lookBack(log: Printed[]) {
     graphemes(selected()?.text ?? "")
       .slice(Math.min(anchor, cursor), Math.max(anchor, cursor))
       .join("");
-  const view = ({ columns, rows }: Edit) => {
+  const view = ({ columns, rows }: Edit, controls: readonly string[]) => {
     const item = selected();
     const header =
       filter !== undefined
@@ -112,7 +118,8 @@ export function lookBack(log: Printed[]) {
           ? "My requests " + (job || "· all jobs") + "  " + (row + 1) + "/" + requests.length
           : "m My requests   / job   Esc back";
     const help = "↕ row  ⇧←→ select  c copy  r reuse";
-    const available = Math.max(1, rows - 2);
+    const room = !requests && filter === undefined && controls.length;
+    const available = Math.max(1, rows - (room || 2));
     const lines: string[] = [];
     const limit = Math.max(1, columns - 1);
     if (!requests)
@@ -140,9 +147,20 @@ export function lookBack(log: Printed[]) {
           : (page % Math.ceil(all.length / available)) * available;
       lines.push(...all.slice(from, from + available));
     }
+    if (room) return [...controls, ...lines.slice(-available)].join("\r\n");
     return [wrapped(header, limit)[0], ...lines.slice(-available), wrapped(help, limit)[0]]
       .slice(0, rows)
       .join("\r\n");
   };
-  return { open, show, move, copy, selected, view, job: () => job, inspecting: () => !!requests };
+  return {
+    open,
+    show,
+    move,
+    filtering: () => filter !== undefined,
+    copy,
+    selected,
+    view,
+    job: () => job,
+    inspecting: () => !!requests,
+  };
 }

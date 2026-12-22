@@ -27,10 +27,12 @@ type Contract = { readonly version: string; readonly declaration: Program.Declar
 type Binding = Contract & { readonly to: To; readonly registration: string };
 type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 
+type Paging = "membership" | "change" | "page" | "pages";
+
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
   readonly remote?: {
-    readonly posts: PostClient<never>;
+    readonly posts: Omit<PostClient<never>, Paging> & Partial<Pick<PostClient<never>, Paging>>;
     readonly inspect?: (query: Query) => Effect.Effect<Snapshot, SendFailed>;
     prepare: (
       prompt: typeof Process.Id.Type,
@@ -209,14 +211,29 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
       const inspect = (options.remote ?? admission).inspect;
-      const read = admission.open.pipe(Effect.andThen(posts.read(pin.room)));
+      const check = <A>(action: Effect.Effect<A, SendFailed, SendDoor>) =>
+        admission.open.pipe(Effect.andThen(action));
+      const { membership, change, page } = posts;
       return {
         pin,
-        read,
+        read: check(posts.read(pin.room)),
         ...(inspect
           ? {
               inspect: (job?: string) =>
                 inspect({ read: pin, ...(job ? { job } : {}) }).pipe(Effect.provideContext(proof)),
+            }
+          : {}),
+        resolve: (target: string) =>
+          target === "."
+            ? Effect.succeed(pin)
+            : target.startsWith("/")
+              ? check(posts.open(target))
+              : Effect.fail(new SendFailed({ reason: "invalid" })),
+        ...(membership && change && page
+          ? {
+              membership: (read: Read) => check(membership(read)),
+              change: (input: Parameters<typeof change>[0]) => check(change(input)),
+              page: (input: Parameters<typeof page>[0]) => check(page(input)),
             }
           : {}),
         refresh: (observed: readonly string[]) =>

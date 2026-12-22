@@ -311,7 +311,9 @@ export function routing(settings: Settings) {
   const stop = (error: ConnectionFailed) => {
     stopped = error.reason;
   };
-  const remote = (link: Link): Required<NonNullable<Fabsh["remote"]>> => {
+  const remote = (
+    link: Link,
+  ): Required<NonNullable<Fabsh["remote"]>> & { readonly posts: ReturnType<typeof posts> } => {
     const fault = {
       _tag: "refused",
       fault: {
