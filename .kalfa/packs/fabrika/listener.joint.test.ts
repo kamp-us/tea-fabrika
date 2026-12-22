@@ -354,7 +354,12 @@ it.effect.prop(
       f.asked();
       yield* f.send(
         short
-          ? aloneMsg("c", 1, now, "r")
+          ? aloneMsg(
+              "c",
+              all.map(({ w }) => w),
+              now,
+              "r",
+            )
           : ended("c", listed(new Map(all.map((each) => [each.w, endOf(each)]))), now, "r"),
       );
       const calls = f.take();
@@ -424,9 +429,9 @@ const Turn = Arbitrary.all({
 
 // JR3. Plants: match a reply by its watch and not its step, and a reply of an older read ends a newer one; skip `rest` for a closing watch, and
 // its place is never freed; leave a watch whose answer was too large out of what follows, and the delivery or the new life that came meanwhile is
-// lost; or let a short reply cover its step whoever asked, and the other asker's watches are read again too.
+// lost; or let a short reply end every read of its step, and a watch of another request is read twice, or its place is freed while its read runs.
 it.effect.prop(
-  "JR3 property: over any drawn run of catch-ups, deliveries, cancels, new lives, restarts and joint replies for two askers, a reply counts for each watch by itself: a repeated reply, or one of an older read, changes nothing; a canceled watch's place is freed by the reply that names it, in whichever list, or by a short reply of its step, and once; a short reply reads each watch of its asker and step alone; a watch a delivery touched during its read is read once more, though its answer was too large; and a new life's pass comes once, after the last read of the life before, with a `rest` counted as ended",
+  "JR3 property: over any drawn run of catch-ups, deliveries, cancels, new lives, restarts and joint replies for two askers, a reply counts for each watch by itself: a repeated reply, or one of an older read, changes nothing; a canceled watch's place is freed by the reply that names it, in whichever list or by its number in a short reply, and once; a short reply reads each watch of its own request alone, and leaves every other read of that step as it is; a watch a delivery touched during its read is read once more, though its answer was too large; and a new life's pass comes once, after the last read of the life before, with a `rest` counted as ended",
   {
     askers: Arbitrary.array(between(1, 2), { minLength: 2, maxLength: 5 }),
     turns: Arbitrary.array(Turn, { minLength: 4, maxLength: 24 }),
@@ -588,8 +593,6 @@ it.effect.prop(
           case "stale": {
             const old = past[turn.n % Math.max(1, past.length)];
             if (old === undefined) return;
-            // (a short reply frees any canceled watch of its step, and its token takes no second one)
-            if (old._tag === "Alone" && [...closing.values()].includes(old.reads.step)) return;
             const before = f.model();
             yield* f.send(old);
             expect(f.take(), `${step}: a reply again does nothing`).toEqual([]);
@@ -627,20 +630,12 @@ it.effect.prop(
             const joint = owed.filter((each) => each.joint);
             const request = joint[turn.n % Math.max(1, joint.length)];
             if (request === undefined) return;
-            // (it names no watch, so it covers each read of its step and asker: a single one asked beside it is asked again, and ends once.
-            // A canceled watch has no asker any more, so any short reply of its step frees it.)
-            const covers = [
-              ...live.filter(
-                (each) =>
-                  open.get(each)!.reading === request.step && askerOf(each) === request.asker,
-              ),
-              ...closing.keys(),
-            ];
+            const asked = namesOf(request);
             owed = owed.filter((each) => each !== request);
             return yield* replies(
               request,
-              new Map(covers.map((each): [WatchId, End] => [each, { kind: "rest" }])),
-              aloneMsg(request.step, request.asker, now, step),
+              new Map(asked.map((each): [WatchId, End] => [each, { kind: "rest" }])),
+              aloneMsg(request.step, asked, now, step),
               step,
             );
           }
@@ -662,6 +657,65 @@ it.effect.prop(
       expect(idle()).toEqual([...open.keys()]);
     }),
   check(150, 1200),
+);
+
+// JR3. Plant: let a short reply free every closing watch of its step.
+it.effect(
+  "JR3 vector: with 30 watches, 2 of one asker and 28 of another, a catch-up and a cancel of the 28, the first asker's short reply frees no place, so 28 more requests are refused; the other's own short reply frees them all",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* started(bounds);
+      const all = Array.from({ length: 30 }, (_, n) => id(`w${n}`));
+      const [ours, theirs] = [all.slice(0, 2), all.slice(2)];
+      for (const [n, w] of all.entries()) {
+        yield* f.send(watchMsg(w, reviews(n + 1), 0, undefined, n < 2 ? 1 : 2));
+        yield* f.send(answer(readOf(w, w), n));
+      }
+      f.asked();
+      yield* f.send(catchUp("c", 1));
+      expect(f.asked().map(namesOf), "one request for each asker").toEqual([ours, theirs]);
+      for (const w of theirs) yield* f.send(cancel(w, `cancel-${w}`, 2));
+      f.take();
+      yield* f.send(aloneMsg("c", ours, 3, "short"));
+      const places = Object.fromEntries(theirs.map((w) => [w, "c"]));
+      expect(f.model().closing, "the 28 places are held").toEqual(places);
+      expect(f.asked().map(namesOf), "the two are read alone").toEqual(ours.map((w) => [w]));
+      f.take();
+      for (const w of theirs) yield* f.send(watchMsg(id(`new-${w}`), reviews(1), 4));
+      expect(emitted(f.take()).map(({ _tag }) => _tag)).toEqual(theirs.map(() => "refused"));
+      yield* f.send(aloneMsg("c", theirs, 5, "late"));
+      expect(f.model().closing, "their own reply frees them").toBeUndefined();
+      expect(f.take(), "and asks and tells nothing").toEqual([]);
+    }),
+);
+
+// JR3. Plant: match a short reply by its step and asker alone.
+it.effect.each(["kept", "canceled"] as const)(
+  "JR3 vector: when one step asks one watch alone and two others of the same asker together, the short reply to the two reads those two alone; the first one, %s, stays as it is until its own reply",
+  (first) =>
+    Effect.gen(function* () {
+      const f = yield* started(bounds);
+      const [w0, w1, w2] = [id("w0"), id("w1"), id("w2")];
+      for (const [n, w] of [w0, w1, w2].entries()) {
+        yield* f.send(watchMsg(w, reviews(n + 1), 0, undefined, 1));
+        yield* f.send(answer(readOf(w, w), n));
+      }
+      // The delivery wants one more read of each, and the reply leaves the first one out.
+      yield* f.send(catchUp("c", 1), deliver("d", wide(REPO), 2));
+      f.asked();
+      yield* f.send(ended("c", { same: [w1, w2], rest: [w0] }, 3, "r"));
+      expect(f.asked().map(namesOf), "asked in one step").toEqual([[w0], [w1, w2]]);
+      if (first === "canceled") yield* f.send(cancel(w0, "cancel", 4));
+      const before = f.model();
+      yield* f.send(aloneMsg("r", [w1, w2], 5, "s"));
+      expect(f.asked().map(namesOf), "only the two").toEqual([[w1], [w2]]);
+      expect(f.model().closing, "its place").toEqual(before.closing);
+      expect(before.closing).toEqual(first === "canceled" ? { w0: "r" } : undefined);
+      expect(f.model().watches[w0], "its read").toEqual(before.watches[w0]);
+      yield* f.send(answer(readOf("r", w0), 0, 6));
+      expect(f.model().closing, "its own reply frees it").toBeUndefined();
+      if (first === "kept") expect(isReading(f.model(), w0), "or ends its read").toBe(false);
+    }),
 );
 
 // JR4. Plants: disarm a shared timer at a cancel, and the others have none; drop the later watches when it fires; or keep a deadline whose timer

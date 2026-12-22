@@ -1,6 +1,7 @@
 // The listener on a real project file, for the provider's laws over the Ledger: the pack installed as the app installs it, the project host
 // opened and closed as a computer that stops and starts, and what the provider did at the host's own door, noted by a recorder around `bind`.
 // Nothing here starts a process of the operating system or reaches the network.
+import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
@@ -121,6 +122,27 @@ const Event = Schema.Struct({
   }),
 });
 
+/** Two people whose identities, as the project host stamps them on a message, have the same number, so the listener takes them for one asker. */
+export const lookalikes = Effect.gen(function* () {
+  const [one, two] = yield* Effect.all([key("one"), key("two")]);
+  const numbered = (n: number, command: typeof one) => {
+    // (names of many different letters, so that their numbers are spread out and two soon meet)
+    const human = HumanId.make(
+      "h" + createHash("sha256").update(String(n)).digest("hex").slice(0, 20),
+    );
+    const sender = Sender.cases.command.make({ key: command.key, actsFor: human });
+    return { human, command, number: listener.numberOf(stampOf([sender])) };
+  };
+  const seen = new Map<number, ReturnType<typeof numbered>>();
+  for (let n = 0; ; n += 1) {
+    const [a, b] = [numbered(n, one), numbered(n, two)];
+    seen.set(a.number, a);
+    const twin = seen.get(b.number);
+    if (twin !== undefined) return [twin, b] as const;
+  }
+});
+const stampOf = (senders: ReadonlyArray<Sender>) => JSON.stringify({ _tag: "stamped", senders });
+
 /** The settings the laws' listener runs with: short waits, so a law takes seconds. */
 export const values = {
   readTimeout: Setting.DurationText.make("500 millis"),
@@ -141,6 +163,10 @@ export interface Given {
   readonly restarts?: number;
   readonly readTimeout?: typeof Setting.DurationText.Type;
   readonly readWait?: typeof Setting.DurationText.Type;
+  /** What the provider is given for a joint read the listener asked, in place of the request itself. */
+  readonly given?: (asked: JointAsked) => JointAsked;
+  /** Runs before each of the provider's own reads of the Ledger, but the check of a delivery. */
+  readonly reading?: Effect.Effect<void, StorageFailed>;
 }
 
 /** A project file with the pack in it, and a local code host that outlives every opening of it. */
@@ -245,7 +271,10 @@ export const scene = Effect.fnUntraced(function* (
           ...opened.ledger,
           transaction: (step) =>
             Effect.flatMap(Checks, (own) =>
-              Effect.andThen(own ? checking.read : Effect.void, opened.ledger.transaction(step)),
+              Effect.andThen(
+                own ? checking.read : (given.reading ?? Effect.void),
+                opened.ledger.transaction(step),
+              ),
             ),
         };
         return Effect.serviceOption(ScriptDoor).pipe(
@@ -288,7 +317,7 @@ export const scene = Effect.fnUntraced(function* (
                               // SAFETY: the laws look only at a joint token's id, which each of its watches is noted with.
                               token: input.token as unknown as Asked["token"],
                             });
-                          return readAll.call(input);
+                          return readAll.call(given.given?.(input) ?? input);
                         }),
                     },
                   }),
@@ -444,20 +473,24 @@ export const scene = Effect.fnUntraced(function* (
 
     /**
      * Lets one more person in, by an invite of the first one's device, and gives the key they send with and a way to take that key away: what it
-     * sent before stays, and nothing goes under it any more.
+     * sent before stays, and nothing goes under it any more. `chosen` is the person's id and key, when a law
+     * picks them.
      */
-    const joined = Effect.fnUntraced(function* (name: string) {
+    const joined = Effect.fnUntraced(function* (
+      name: string,
+      chosen?: {
+        readonly human: HumanId;
+        readonly command: Effect.Success<ReturnType<typeof key>>;
+      },
+    ) {
       if (device === undefined) return yield* Effect.die("this file has no device to invite with");
       const members = yield* Membership.make.pipe(
         Effect.provide(Identity.layer),
         Effect.provideService(RemoteLedger, ledger),
       );
-      const human = HumanId.make(name);
-      const [invite, own, command] = yield* Effect.all([
-        key(name + "-invite"),
-        key(name + "-device"),
-        key(name + "-command"),
-      ]);
+      const human = chosen?.human ?? HumanId.make(name);
+      const command = chosen?.command ?? (yield* key(name + "-command"));
+      const [invite, own] = yield* Effect.all([key(name + "-invite"), key(name + "-device")]);
       yield* members.submit(
         yield* Signed.make(
           Change.Invited.make({ project, invite: invite.key, human, brings: { _tag: "newHuman" } }),

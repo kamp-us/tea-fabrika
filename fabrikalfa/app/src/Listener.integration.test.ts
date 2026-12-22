@@ -1,4 +1,4 @@
-// LJ1 to LJ9, and LJ11 to LJ17: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
+// LJ1 to LJ9, and LJ11 to LJ19: the listener's provider over a real project file and the real local code host. Each law builds the pack, opens the project
 // host on an SQLite file, and stops and starts it as a computer does. No process of the operating system, no network and no GitHub.
 import { createRequire } from "node:module";
 
@@ -7,8 +7,9 @@ import { beforeAll, expect, it } from "@effect/vitest";
 import { Check, CodeHost } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listeners from "@kalfa/fabrika/listener";
+import { StorageFailed } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Exit, FileSystem, Layer, Schema, Scope } from "effect";
+import { Arbitrary, Effect, Exit, FileSystem, Layer, Redacted, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -27,7 +28,9 @@ const {
   SEED,
 }: typeof import("./Listener.test-support.ts") = load("./Listener.test-support.ts");
 const { appliedIn, partsIn }: typeof Journal = load("./Listener.journal.test-support.ts");
-const { failed, scene, until }: typeof Project = load("./Listener.project.test-support.ts");
+const { failed, lookalikes, scene, until }: typeof Project = load(
+  "./Listener.project.test-support.ts",
+);
 const { jointBytes }: typeof import("./Listener.ts") = load("./Listener.ts");
 const { buildPacks }: typeof import("./Packs.ts") = load("./Packs.ts");
 
@@ -1059,6 +1062,150 @@ it.effect(
           }
         }),
       { host: host.host, readWait: LONG, readTimeout: LONG },
+    );
+  },
+);
+
+// LJ18. Plants: offer the reply through the first watch's asker alone, and nobody is told; read the watches again for each asker; or end the joint read
+// when the Ledger does not say whose the watches are.
+it.effect.each(["with no number", "with equal numbers"] as const)(
+  "LJ18 scenario: when one joint read holds two watches each of two people, asked %s, and the first watch's asker may no longer use the room when the answers come, the other's two are told and due; the first one's are read alone and told nothing; each watch is read once for the joint read, and one reply answers it, though the provider's first two reads of the Ledger fail",
+  (asked) => {
+    let open = true;
+    let faults = 0;
+    const host = sized(
+      () => 500,
+      () =>
+        Effect.gen(function* () {
+          while (!open) yield* Effect.sleep("5 millis");
+        }),
+    );
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          const app = yield* f.open();
+          const listener = yield* app.start("10min");
+          const people = yield* Effect.forEach(yield* lookalikes, (chosen, n) =>
+            app.joined("person" + n, chosen),
+          );
+          const watches = yield* Effect.forEach([0, 1, 2, 3], (n) =>
+            app.sendAs(
+              people[n % 2]!.sender,
+              listener,
+              "w" + n,
+              watchOf(checksOf(n), millis(600_000)),
+            ),
+          );
+          yield* toldAll(app, listener, watches, 1);
+          const offers = app.offers.length;
+          open = false;
+          host.held.turn = 1;
+          const reads = f.reads.length;
+          faults = 2;
+          yield* app.send(listener, "again", CATCH_UP);
+          yield* when(() => f.reads.length > reads + 1);
+          expect(faults, "the Ledger failed twice").toBe(0);
+          expect(
+            app.joints.map((joint) => joint.watches.length),
+            "one joint read for both",
+          ).toEqual([4]);
+          // (the listener keeps its watches in no order a law can count on)
+          const side = watches.indexOf(app.joints[0]!.watches[0]!.watch) % 2;
+          const lost = watches.filter((_, n) => n % 2 === side);
+          const others = watches.filter((_, n) => n % 2 !== side);
+          yield* people[side]!.revoke;
+          open = true;
+          yield* toldAll(app, listener, others, 2).pipe(
+            Effect.timeoutOrElse({
+              duration: "10 seconds",
+              orElse: () => Effect.die(new Error("the other person's watches were not told")),
+            }),
+          );
+          for (const watch of others) yield* app.due(listener, watch);
+          yield* when(() => f.reads.length > reads + 5);
+          for (const watch of lost)
+            expect((yield* app.answered(listener, watch)).length, "not told").toBe(1);
+          const joint = app.offers.slice(offers).filter(({ message }) => isJoint(message));
+          expect(
+            joint.map(({ took }) => took),
+            "one reply, taken",
+          ).toEqual([true]);
+          const ends = joined(joint[0])!;
+          expect(covered(ends).toSorted(), "with the answers of one person").toEqual(
+            others.toSorted(),
+          );
+          expect(ends.rest.toSorted(), "and the other's to be read alone").toEqual(lost.toSorted());
+          // (longer than many of the lab's retries, 20 milliseconds apart)
+          yield* Effect.sleep("300 millis");
+          expect(f.reads.length - reads, "four reads together and two alone").toBe(6);
+        }),
+      {
+        host: host.host,
+        readWait: LONG,
+        readTimeout: LONG,
+        // (as the listener asks it for watches saved before a watch had a number)
+        ...(asked === "with no number" ? { given: ({ asker: _, ...rest }) => rest } : {}),
+        reading: Effect.suspend(() => {
+          if (faults === 0) return Effect.void;
+          faults -= 1;
+          return Effect.fail(new StorageFailed({ cause: Redacted.make(new Error("planned")) }));
+        }),
+      },
+    );
+  },
+);
+
+// LJ19. Plant: name an offer by its token and message alone, and the second one conflicts with the first for good.
+it.effect(
+  "LJ19 scenario: when no watch of two people's joint read ends in time, so that the reply says the same whoever it goes through, and the first offer was saved but not seen to be, the next one goes through the other person and is taken too",
+  () => {
+    let slow = false;
+    return lab(
+      (f) =>
+        Effect.gen(function* () {
+          let lost = false;
+          const app = yield* f.open((call) =>
+            Effect.map(call, (took) => {
+              if (!lost) return took;
+              lost = false;
+              return false;
+            }),
+          );
+          const listener = yield* app.start("10min");
+          const second = yield* app.joined("second");
+          const first = yield* app.send(listener, "w0", watchOf(checksOf(0)));
+          const other = yield* app.sendAs(second.sender, listener, "w1", watchOf(checksOf(1)));
+          yield* toldAll(app, listener, [first, other], 1);
+          const input = (watch: string) => app.asked.find(({ read }) => read.watch === watch)!;
+          const offers = app.offers.length;
+          lost = true;
+          slow = true;
+          yield* app.handAll(listener.target.id, {
+            step: input(first).read.step,
+            watches: [first, other].map((watch) => ({
+              watch: input(watch).read.watch,
+              request: input(watch).request,
+            })),
+            // SAFETY: a use's token is its tool's name and an id, and this one is of no use the listener made.
+            token: { tool: "listener.readAll", id: crypto.randomUUID() } as never,
+          });
+          yield* when(
+            () => app.offers.slice(offers).filter(({ took }) => took !== undefined).length > 1,
+          );
+          const [one, two] = app.offers.slice(offers);
+          expect(two!.message, "the same words").toEqual(one!.message);
+          expect([one!.watch, two!.watch], "through one person, then the other").toEqual([
+            first,
+            other,
+          ]);
+          expect([one!.took, two!.took], "each a message of its own").toEqual([false, true]);
+        }),
+      {
+        host: sized(
+          () => 500,
+          () => Effect.suspend(() => (slow ? Effect.never : Effect.void)),
+        ).host,
+      },
     );
   },
 );

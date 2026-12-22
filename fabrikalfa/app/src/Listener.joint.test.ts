@@ -5,7 +5,7 @@ import { setTimeout } from "node:timers/promises";
 import { expect, it } from "@effect/vitest";
 import { Check, CodeHost, Errors } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
-import type * as listener from "@kalfa/fabrika/listener";
+import * as listener from "@kalfa/fabrika/listener";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -117,7 +117,7 @@ const byWatch = (a: { readonly watch: string }, b: { readonly watch: string }) =
 // JR6. Plants: count only the answers, or count characters, and the whole message is over its limit; or never give the short form, and a small
 // limit is passed by the ids alone.
 it.effect.prop(
-  "JR6 property: the whole message, wrapper, ids and hashes counted, is at most the limit it is given, down to 1,000, in UTF-8 bytes of its JSON; each watch asked is in exactly one list: `same` when its answer has the hash it was asked with, `changed` with its whole answer and hash, `failed` when it is too large alone, and `rest` only when even the smallest answer there would not have fitted; and only when the message has no room for the watches' ids does it name none, and say that each is to be read alone",
+  "JR6 property: the whole message, wrapper, ids and hashes counted, is at most the limit it is given, down to 1,000, in UTF-8 bytes of its JSON; each watch asked is in exactly one list: `same` when its answer has the hash it was asked with, `changed` with its whole answer and hash, `failed` when it is too large alone, and `rest` only when even the smallest answer there would not have fitted; and only when the message has no room for the watches' ids does it give a number for each in their place, and say that each is to be read alone",
   {
     watches: Arbitrary.array(
       Arbitrary.all({
@@ -183,7 +183,10 @@ it.effect.prop(
       });
       if (bytes(answerWith({ _tag: "success", value: none })) > limit) {
         expect(message, "the short form").toEqual(
-          answerWith({ _tag: "failure", error: { step: asked.step, asker: asked.asker! } }),
+          answerWith({
+            _tag: "failure",
+            error: { step: asked.step, watches: all.map(({ watch }) => listener.numberOf(watch)) },
+          }),
         );
         return;
       }
@@ -210,6 +213,26 @@ it.effect.prop(
         ).toBeGreaterThan(limit);
     }),
   check(40, 250),
+);
+
+// JR6. Plant: name the watches in the short form by their ids or their SHA-256, and it is over the limit.
+it.effect(
+  "JR6 vector: with 30 watches, a step and ids at their longest and each number as long as one gets, the short form is under 1,000 bytes",
+  () =>
+    Effect.gen(function* () {
+      const long: Array<string> = [];
+      for (let n = 0; long.length < 30; n += 1) {
+        const watch = String(n).padStart(255, "w");
+        if (String(listener.numberOf(watch)).length === 11) long.push(watch);
+      }
+      const asked = askedOf(long.map((watch) => ({ watch })));
+      const slow = hostOf(() => Effect.succeed(setOf(answerOf(100))));
+      const message = yield* replying(asked, slow, 1_000);
+      expect(message).toMatchObject({
+        data: { result: { error: { watches: long.map(listener.numberOf) } } },
+      });
+      expect(bytes(message)).toBe(802);
+    }),
 );
 
 // JR6. Plant: compare with `<`, and a message of exactly the limit leaves an answer out.

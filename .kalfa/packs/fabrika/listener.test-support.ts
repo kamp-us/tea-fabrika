@@ -312,19 +312,19 @@ export const ended = (
 });
 
 /**
- * The short reply to a joint read asked in the step `asked`, for a project that takes no longer one: each watch of it is to be read alone. It
- * names no watch, only the step and the asker, since a step may ask one joint read for each asker.
+ * The short reply to a joint read of these watches asked in the step `asked`, for a project that takes no longer one: each of them is to be read
+ * alone. It has a number for each watch in place of its id, since the same step may have asked other reads.
  */
 export const alone = (
   asked: string,
-  asker: number | undefined,
+  watches: ReadonlyArray<WatchId>,
   now: number,
   step: string,
 ): Heard => ({
   _tag: "Alone",
   reads: {
     step: Program.DeliveryId.make(asked),
-    ...(asker === undefined ? {} : { asker }),
+    watches: watches.map(listener.numberOf),
   },
   step: Program.DeliveryId.make(step),
   now: at(now),

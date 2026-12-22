@@ -12,6 +12,7 @@ import type { Delivered, Heard, Listening, ReadId, Subject, WatchId } from "./li
 import {
   about,
   accounts,
+  alone,
   answer,
   at,
   between,
@@ -34,6 +35,7 @@ import {
   refusal,
   REPO,
   reordered,
+  type Request,
   SECOND,
   SEED,
   started,
@@ -772,7 +774,8 @@ it.effect.prop(
 
 // ---- LW26: a canceled watch's place
 
-// LW26. Plants: free the place at the cancel; or free it on any reply for that watch.
+// LW26. Plants: free the place at the cancel; or free it on any reply for that watch; or free every place of a short reply's step. A short reply asks
+// each read of its request again alone, so one that the step just before it asked is counted once.
 it.effect.prop(
   "LW26 property: over any drawn run of watches, cancels, catch-ups, new lives, deliveries, replies, late replies and stale ones, the live watches and the canceled ones whose read has not ended are at most 30, and so are the reads not yet answered and the reads any two steps in a row ask; a place comes free exactly when an idle watch is canceled, or when the read of a canceled one ends, which tells nothing; a closing watch's request handed in again does nothing",
   {
@@ -794,6 +797,8 @@ it.effect.prop(
           "deliver",
           "repository",
           "closing again",
+          "short reply",
+          "short reply",
         ] as const),
         n: between(0, 1000),
         how: pick(["answer", "failure"] as const),
@@ -815,7 +820,8 @@ it.effect.prop(
       const closing = new Map<WatchId, string>();
       const owed = new Map<WatchId, ReadId>();
       const old: Array<ReadId> = [];
-      let before = 0;
+      const joint: Array<Request> = [];
+      let before = new Set<WatchId>();
       const send = (msg: Heard, wanted?: ReadonlyArray<Call["_tag"]>) =>
         Effect.gen(function* () {
           yield* f.send(msg);
@@ -830,8 +836,11 @@ it.effect.prop(
             expect(owed.has(read.watch), "one read at a time").toBe(false);
             owed.set(read.watch, read);
           }
-          expect(before + reads.length, "the reads of two steps").toBeLessThanOrEqual(30);
-          before = reads.length;
+          const asked = reads.map(({ read }) => read.watch);
+          const more = msg._tag === "Alone" ? asked.filter((w) => !before.has(w)) : asked;
+          expect(before.size + more.length, "the reads of two steps").toBeLessThanOrEqual(30);
+          joint.push(...f.asked().filter((each) => each.joint));
+          before = new Set(asked);
           const model = f.model();
           expect(everyWatchOf(model).toSorted(), "live").toEqual([...live].toSorted());
           expect(closingOf(model).toSorted(), "closing").toEqual([...closing.keys()].toSorted());
@@ -846,7 +855,8 @@ it.effect.prop(
         next += 1;
         const room = live.size + closing.size < 30;
         if (room) live.add(w);
-        return send(watchMsg(w, reviews(1 + (next % 9)), next), room ? ["read"] : ["emit"]);
+        const msg = watchMsg(w, reviews(1 + (next % 9)), next, undefined, 1 + (next % 2));
+        return send(msg, room ? ["read"] : ["emit"]);
       };
       for (let n = 0; n < first; n += 1) yield* open();
       const one = <A>(all: Iterable<A>, n: number): A | undefined => {
@@ -876,6 +886,23 @@ it.effect.prop(
           old.push(read);
           const late = closing.delete(read.watch);
           yield* send(ended(read, how, step), late ? [] : undefined);
+        }
+        if (kind === "short reply") {
+          const whole = joint.filter(({ step: asked, watches }) =>
+            watches.every(({ watch }) => owed.get(watch)?.step === asked),
+          );
+          const request = one(whole, n);
+          if (request === undefined) continue;
+          const names = request.watches.map(({ watch }) => watch);
+          for (const w of names) {
+            owed.delete(w);
+            closing.delete(w);
+          }
+          const again = names.filter((w) => live.has(w));
+          const calls = yield* send(alone(request.step, names, next, step));
+          const asked = only(calls, "read").map(({ read }) => read.watch);
+          for (const w of again) expect(asked, "read again alone").toContain(w);
+          expect(emitted(calls), "and tells nothing").toEqual([]);
         }
         if (kind === "stale reply") {
           const read = one(old, n);
