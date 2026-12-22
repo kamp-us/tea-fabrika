@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
   "futureFlags": { "affectedUsingTaskInputs": true },
-  "globalEnv": ["FABRIKA_TEST_DEPTH", "KALFA_QUALITY_VITEST_DEPTH"],
+  "globalEnv": ["KALFA_QUALITY_VITEST_DEPTH"],
   "globalPassThroughEnv": [
     "CI",
     "PLAYWRIGHT_BROWSERS_PATH",

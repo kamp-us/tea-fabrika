@@ -11,7 +11,7 @@ a new context.
 
 - **Depend on a protocol, not a Layer.** A kalfa package imports another's service tags and types,
   never its Layers.
-- **Join Layers at the top.** The `kalfa` command and libfabrika provide the Layers. A package that
+- **Join Layers at the top.** The `kalfa` command and hosts such as `fabrikalfa/app` provide the Layers. A package that
   builds another's Layer inside itself hides the choice from them.
 - **An adapter is an entry point of the package whose interface it implements,** named for what it
   adapts to, such as `@kalfa/ledger/cloudflare` ([1715](../.kalfa/decisions/1715-each-adapter-is-an-entry-point.md)).

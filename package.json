@@ -17,7 +17,7 @@
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
     "lint:boundaries": "code-graph . --boundaries --ci --boundary-rules boundary-rules.json",
     "lint:dead": "GOMEMLIMIT=4GiB NODE_OPTIONS=--max-old-space-size=6144 code-graph . --unreachable --ci --node-kinds node-kinds.json",
-    "lint:stylelint": "stylelint \"**/*.css\" \".kalfa/**/*.css\" --ignore-pattern \"fabrika/packages/fabrika-design/**\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
+    "lint:stylelint": "stylelint \"**/*.css\" \".kalfa/**/*.css\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
     "format": "oxfmt"
   },
   "dependencies": {

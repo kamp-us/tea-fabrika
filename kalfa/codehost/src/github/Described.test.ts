@@ -433,15 +433,16 @@ it.effect.prop(
 );
 
 // DE4. Plants: leave `describe` off the entry point; export `granted` from it.
-it("DE4 scenario: the /github/webhook entry point gives the watch's events and describe, with the types of both, and no layer and no grant", () => {
+it("DE4 scenario: the /github/webhook entry point gives the watch's events, describe and redeliverer, and no layer, no login and no grant", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
   expect(Object.keys(Webhook).toSorted(), "/github/webhook: exactly its own names").toEqual([
     "describe",
     "events",
+    "redeliverer",
   ]);
   expect(Webhook.events, "the very events a watch wakes on").toBe(CodeHostGitHub.events);
   // type: checked by tsc, with the two types the entry point exports.
-  expectTypeOf<keyof typeof Webhook>().toEqualTypeOf<"describe" | "events">();
+  expectTypeOf<keyof typeof Webhook>().toEqualTypeOf<"describe" | "events" | "redeliverer">();
   expectTypeOf<Webhook.Delivery>().toEqualTypeOf<CodeHostGitHub.Delivery>();
   expectTypeOf<Effect.Success<ReturnType<typeof Webhook.describe>>>().toEqualTypeOf<
     Option.Option<Webhook.Described>

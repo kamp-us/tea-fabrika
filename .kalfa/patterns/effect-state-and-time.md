@@ -1,9 +1,11 @@
 ---
-where: "fabrika/ host code"
+where: "Effect services with state, time or retries"
 when: "Keeping state that changes between calls, adding a limit, reading the time, or writing a retry or a loop that repeats"
 ---
 
 # State shared across fibers is a Ref; time comes from Clock; a repeat is a Schedule
+
+[Transport bounds the keepalive loop with a Schedule](../../kalfa/transport/src/internal/keepalive.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart TD
@@ -63,10 +65,10 @@ Rules for the host around a tea machine (program state itself stays in the tea m
 
 ## Where it applies
 
-`fabrika/` host code: runners, stages, managers, stores. Stops at a tea machine's model and at a view,
-where a clock read is refused outright (`fabrika/no-clock-in-view`).
+Effect host code, such as runners, stores and transport adapters. Stops at a tea machine's model and at a view,
+where the design leaves time to the step handling the input.
 
-## Today's code breaks this
+## Findings in the retired tree
 
 Ticket 443 sweeps it. On main `d48cb774`, in `fabrika/` product code:
 
@@ -90,7 +92,7 @@ time comes only from `Clock`; the lint rule it promised was never carried to `fa
 
 ## Holds it
 
-- Lint, on: `fabrika/no-numeric-duration` (`.oxlintrc.json:23`), `fabrika/no-clock-in-view` for
+- In the retired tree, the lint rule `fabrika/no-numeric-duration` (`.oxlintrc.json:23`), `fabrika/no-clock-in-view` for
   `fabrika/**/*.tsx` (`.oxlintrc.json:364`).
 - Effect diagnostics, off today: `globalDateInEffect` (8 product hits in `fabrika/`, 0 false alarms in
   the sample) and `globalDate`, as errors for `fabrika/` product code once fixed; `globalTimersInEffect`

@@ -1,4 +1,4 @@
-// The local host's laws, L1 to L8, L10 and L11, on stand-ins: memory repositories for Git and `node:sqlite` in memory for the store. L9, with real Git
+// The local host's laws, L1 to L8, L10, L11 and L15, on stand-ins: memory repositories for Git and `node:sqlite` in memory for the store. L9, with real Git
 // and a real file in separate processes, is `LocalHost.integration.test.ts`.
 import { describe, expect, it } from "@effect/vitest";
 import { Setting, SettingGroup } from "@kalfa/config";
@@ -35,6 +35,7 @@ import {
 } from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import { HostUnavailable } from "../Errors.ts";
+import { HostAccount } from "../HostAccount.ts";
 import type { Seed } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import { Read } from "../Read.ts";
@@ -1028,6 +1029,78 @@ describe("local host: change requests", () => {
           ]),
         );
         expect((yield* allRefs).length).toBe(2);
+      }).pipe(Effect.provide(hostAndWorld(changeWorld(drawn).seed, settings))),
+    run,
+  );
+
+  // L15. Plant: read a stored review whose reviewer has no `kind` as unreadable; store an account without its `kind`.
+  it.effect.prop(
+    "L15 rows stored before accounts had a kind read as they did, an account with none is still stored as that same text, and a kind the host was given is stored and read back",
+    { drawn: changeScene },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const world = changeWorld(drawn);
+        yield* commitsOn(world, world.source, ["new file"]);
+        const opened = Result.getOrThrow(yield* open(world, world.source));
+        const { id, newest } = opened;
+        const { reviewer } = world;
+        const add = (review: Review.Review) =>
+          Local.Reviews.use((reviews) => reviews.add(id, review));
+        const reviewText = (account: Record<string, unknown>) =>
+          JSON.stringify({
+            id: { repository: id.repository, number: id.number },
+            review: { _tag: "Approve", reviewer: account, commit: newest },
+          });
+        const stored = World.use((held) =>
+          Effect.sync(() =>
+            held.db
+              .prepare("SELECT row FROM reviews ORDER BY position")
+              .all()
+              .map((each) => each["row"]),
+          ),
+        );
+        const old = { id: reviewer.id, name: reviewer.name };
+
+        yield* sql(
+          "INSERT INTO reviews(repository, number, row) VALUES(?, ?, ?)",
+          id.repository,
+          id.number,
+          reviewText(old),
+        );
+        yield* sql(
+          "UPDATE changes SET row = json_set(row, '$.author', json(?)) WHERE number = ?",
+          JSON.stringify({ _tag: "Account", account: { id: bot.id, name: bot.name } }),
+          id.number,
+        );
+
+        const [before, ...others] = (yield* read(Read.reviews(id))).reviews;
+        expect(others, "one review").toEqual([]);
+        expect(before, "the older review reads as it did").toEqual(
+          new Review.Approve({ reviewer, commit: newest }),
+        );
+        expect(before && Object.hasOwn(before.reviewer, "kind"), "with no kind guessed").toBe(
+          false,
+        );
+        expect(yield* read(Read.changeRequest(id)), "and so does its change request").toEqual(
+          Option.some(opened),
+        );
+
+        yield* add(new Review.Approve({ reviewer, commit: newest }));
+        yield* add(
+          new Review.Approve({
+            reviewer: new HostAccount({ ...old, kind: "person" }),
+            commit: newest,
+          }),
+        );
+        expect(yield* stored, "the text each account is stored as").toEqual([
+          reviewText(old),
+          reviewText(old),
+          reviewText({ ...old, kind: "person" }),
+        ]);
+        expect(
+          (yield* read(Read.reviews(id))).reviews.map((each) => each.reviewer.kind),
+          "each kind as it was given",
+        ).toEqual([undefined, undefined, "person"]);
       }).pipe(Effect.provide(hostAndWorld(changeWorld(drawn).seed, settings))),
     run,
   );

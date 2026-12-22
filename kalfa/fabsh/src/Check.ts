@@ -27,6 +27,7 @@ import {
   type Text,
   type UnnamedStart,
 } from "./Syntax.ts";
+import type { Traced } from "./Uses.ts";
 
 export interface Selected {
   readonly declaration: Program.Declaration;
@@ -34,6 +35,8 @@ export interface Selected {
   readonly source?: NonNullable<ProgramSelection["source"]>;
   /** A permitted location to include in refusals about this selection. */
   readonly origin?: Range;
+  /** A nested script's uses, filled by its host. A leaf's come from its needs. */
+  readonly uses?: ReadonlyArray<Traced>;
 }
 
 export interface Choices {

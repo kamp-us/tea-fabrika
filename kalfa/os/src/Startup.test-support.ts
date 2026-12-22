@@ -16,7 +16,7 @@ import { fixture } from "./Tree.test-support.ts";
 import { Tree } from "./Tree.ts";
 import { rules } from "./Writers.ts";
 
-const contract = {
+export const contract = {
   role: "provider",
   operation: "watch",
   path: ["tickets"],
@@ -121,40 +121,56 @@ export const lab = Effect.fnUntraced(function* (
     startup: { actions: [] },
     inputs: { update: Schema.Struct({ value: Schema.Int }).annotate({ actions: [] }) },
   });
-  const scripts = mode === "script" || mode === "imports";
-  const programs = scripts
-    ? [
-        script(
-          "sync_tickets",
-          "use @provider\nfrom . use tick, listener\ninputs update t.update\ntick as t",
-        ),
-        ...(mode === "script"
-          ? [
-              script(
-                "outer",
-                "use @provider\nfrom . use sync_tickets\ninputs update t.update\nsync_tickets as t",
-              ),
-            ]
-          : []),
-        native("tick", {
-          declaration: tick,
-          implementation: Program.implement(tick, {
-            init: () =>
-              Effect.sync(() => {
-                calls.push("tick");
+  const scripts = ["script", "imports", "relay", "unmapped"].includes(mode);
+  const programs =
+    mode === "relay"
+      ? [
+          // A script with no `use` line of its own: only its step needs the provider.
+          script("relay", "from . use sync_leaf\nsync_leaf as leaf"),
+          native("sync_leaf", tracker("sync_leaf")),
+        ]
+      : scripts
+        ? [
+            script(
+              "sync_tickets",
+              "use @provider\nfrom . use tick, listener\ninputs update t.update\ntick as t",
+            ),
+            ...(mode === "script"
+              ? [
+                  script(
+                    "outer",
+                    "use @provider\nfrom . use sync_tickets\ninputs update t.update\nsync_tickets as t",
+                  ),
+                ]
+              : []),
+            native("tick", {
+              declaration: tick,
+              implementation: Program.implement(tick, {
+                init: () =>
+                  Effect.sync(() => {
+                    calls.push("tick");
+                  }),
+                inputs: { update: () => Effect.void },
               }),
-            inputs: { update: () => Effect.void },
-          }),
-        }),
-      ]
-    : [
-        native("sync_tickets", tracker("sync_tickets")),
-        ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
-      ];
-  const config = source("config", "config", calls);
+            }),
+          ]
+        : [
+            native("sync_tickets", tracker("sync_tickets")),
+            ...(mode === "shared" ? [native("mirror", tracker("mirror"))] : []),
+          ];
+  const config = source("config", "config", calls, mode === "relay" ? [contract] : []);
   const pack = yield* assemble("fabrika", [
     native("listener", { declaration, implementation }, version(n)),
-    native("tickets/providers/local", source("local", "local", calls)),
+    // In `relay` it serves nothing, or only another version of the operation.
+    native(
+      "tickets/providers/local",
+      source(
+        "local",
+        "local",
+        calls,
+        mode === "relay" && reverse ? [{ ...contract, version: "2" }] : [],
+      ),
+    ),
     native("other/listener", { declaration, implementation }, version(n + 1)),
     native(
       "broken",
@@ -178,19 +194,24 @@ export const lab = Effect.fnUntraced(function* (
         pack,
         "/packs/fabrika",
         name,
-        new Map([
-          [
-            "provider",
-            {
-              registration: provider.name,
-              version: provider.version,
-              room: selected.room,
-              declaration: provider.declaration,
-            },
-          ],
-        ]),
+        // In `unmapped` the project names no program for the role.
+        new Map(
+          mode === "unmapped"
+            ? []
+            : [
+                [
+                  "provider",
+                  {
+                    registration: provider.name,
+                    version: provider.version,
+                    room: selected.room,
+                    declaration: provider.declaration,
+                  },
+                ],
+              ],
+        ),
       ).pipe(Effect.provideService(Tree, tree));
-    const plan = yield* prepare("sync_tickets");
+    const plan = yield* prepare(mode === "relay" ? "relay" : "sync_tickets");
     const outer = mode === "script" ? yield* prepare("outer") : undefined;
     return { plan, tree, outer };
   });
@@ -289,7 +310,9 @@ export const lab = Effect.fnUntraced(function* (
         ? actions.join() === "start"
         : path.endsWith("/listener") ||
             (!scripts && path.endsWith("/sync_tickets")) ||
-            path.endsWith("/mirror")
+            path.endsWith("/mirror") ||
+            path.endsWith("/sync_leaf") ||
+            path.endsWith("/relay")
           ? actions.join() === "read"
           : actions.length === 0),
     supply: (choice, need) =>

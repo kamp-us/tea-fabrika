@@ -41,6 +41,7 @@ const see = Effect.fnUntraced(function* (source: Source, mode: true | "history")
       name: start.process,
       program,
       version: start.version!,
+      held: start.process.startsWith("rooms/"),
       ...(start.parent?.id ? { owner: start.parent.id } : {}),
     },
     undefined,
@@ -303,7 +304,7 @@ export const project = Effect.fnUntraced(function* (
     const busy =
       view.handoff ||
       Array.from(details.taken.values()).some(({ input }) => view.busy.has(input.id));
-    const activity = ending ? "ended" : busy ? "working" : "idle";
+    const activity = ending ? "ended" : busy || view.exited ? "working" : "idle";
     steps.push({
       ...base,
       outputs: view.outputs,
@@ -312,7 +313,7 @@ export const project = Effect.fnUntraced(function* (
       ...(latest ? { latest } : {}),
       ...(ending ? { ending } : {}),
     });
-    if (!view.exited) finished = false;
+    if (!view.exited || !ending) finished = false;
     if (!from) continue;
     for (const { position, revision, turn, index, event } of view.events) {
       const exit =

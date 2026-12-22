@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -52,7 +53,7 @@ const prepare = (pack: Effect.Success<ReturnType<typeof buildPack>>) =>
       { room: "etc", path: "/etc/config", version: config.version, load: Effect.succeed(config) },
     ],
   });
-type Answer = { read: Schema.Json; answer: Schema.Json };
+type Answer = { read: Schema.Json; answer: Schema.Json; hash: string };
 type Listener = Parameters<typeof Pack.matches>[1] & {
   readonly Listening: Schema.Top;
   readonly Reader: { readonly key: string };
@@ -229,10 +230,12 @@ const test = Effect.gen(function* () {
       });
       yield* wait(() => Effect.succeed(attempts.length === 1));
       const first = Schema.decodeUnknownSync(a.module.read.input)(attempts[0]);
+      const answer = { title: "kept" };
+      const hash = createHash("sha256").update(JSON.stringify(answer)).digest("hex");
       yield* send("received", {
         _tag: "@read",
         data: Schema.encodeSync(Schema.toCodecJson(a.module.reading.answer))(
-          Tool.succeed(first.token, { read: first.read, answer: { title: "kept" } }),
+          Tool.succeed(first.token, { read: first.read, answer, hash }),
         ),
       });
       const saved = Schema.is(

@@ -32,8 +32,8 @@ for (const variant of ["current", "duplicate"])
      type Args =`,
           )
           .replace(
-            /cancel: \(\{ watch \}.*$/mu,
-            "cancel: () => Program.gen(function* () { yield* Other; }),",
+            /cancel: \(\{ watch \}.*?Program\.gen\(function\* \(\) \{/su,
+            (body) => body + " yield* Other;",
           );
         expect(decoy).toContain("yield* Other");
         yield* tree.write("source/prior/fabrika/listener.fab.ts", listener + "\n// prior build");

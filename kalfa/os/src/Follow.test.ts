@@ -2,16 +2,30 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Position, Revision, type Entry, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
-import { delayed, picture, reader, released, requests } from "./Follow.test-support.ts";
+import {
+  at,
+  delayed,
+  ended,
+  endings,
+  picture,
+  reader,
+  released,
+  requests,
+} from "./Follow.test-support.ts";
 import { Script } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
+import { version } from "./Pack.test-support.ts";
+import { decide, Input } from "./programs/Flow.ts";
+import { decisions, setup as roomFlow } from "./RoomFlow.test-support.ts";
 import { message, review, send, setup, stream, success } from "./ScriptOrder.test-support.ts";
-import { id, read } from "./Send.test-support.ts";
+import { id, lab, read, wrap } from "./Send.test-support.ts";
+import { commands } from "./Send.ts";
 import { depth, draws } from "./Tree.test-support.ts";
 import { SendDoor } from "./Tree.ts";
+import { installation } from "./Versions.ts";
 
 const tick = TestClock.adjust(
   Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults).recheck,
@@ -664,6 +678,159 @@ it.effect.prop(
         reason: "history",
       });
       expect(yield* ask(q.open)).toMatchObject({ _tag: "ended", reason: "history" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+for (const mode of endings)
+  it.effect.prop(
+    "J9 a follow read at any moment hears each end once and finishes after the last: " + mode,
+    draws,
+    (draw) =>
+      Effect.gen(function* () {
+        const f = yield* setup(draw, [send]);
+        const { lives, before, cuts } = yield* ended(f, mode);
+        for (const cut of cuts) {
+          const q = requests(f.to, "cut" + cut);
+          const first = picture(yield* reader(f, at(before))(q.open));
+          const during = picture(yield* reader(f, at(cut))(q.next(first.through)));
+          const last = picture(yield* reader(f)(q.next(during.through)));
+          const heard = [during, last].flatMap(({ changes }) =>
+            changes.flatMap((c) => (c._tag === "event" ? [c.source] : [])),
+          );
+          expect({
+            cut,
+            tag: during._tag,
+            steps: during.steps.map((step) => [step.id, step.activity]),
+            last: last._tag,
+            heard: lives.map(({ id }) => heard.filter((source) => source === id).length),
+          }).toEqual({
+            cut,
+            tag: lives.every(({ done }) => done <= cut) ? "finished" : "updated",
+            steps: lives.map(({ id, exited, told }) => [
+              id,
+              told <= cut ? "ended" : exited <= cut ? "working" : "idle",
+            ]),
+            last: "finished",
+            heard: lives.map(() => 1),
+          });
+        }
+      }).pipe(Effect.scoped),
+    depth,
+  );
+
+it.effect.prop(
+  "J9 a room's flow held after its last restart is not working, and no follow of it closes in silence",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const program = Program.supervise(
+        Program.make("/bin/flow").pipe(
+          Program.inputs(Input, function* (input) {
+            if (Input.guards.start(input) && input.alias === "trip")
+              return yield* Effect.die("receiver failed");
+            yield* decide(input);
+          }),
+        ),
+        { restart: Schedule.recurs(1) },
+      );
+      const f = yield* roomFlow(draw, Effect.void, { version: version(7), program });
+      const host = yield* f.memory();
+      const line = yield* host.prompt();
+      yield* line.line(f.first);
+      yield* decisions(f.ledger, 1);
+      const worker = (yield* host.rooms.local(f.room, "after"))!.to;
+      const [receipt] = yield* host.run(host.p.find());
+      const shared = receipt!.to;
+      const asked = (to: { name: typeof worker.name; id?: typeof worker.id }, key: string) =>
+        requests({ name: to.name, id: to.id! }, key);
+      const until = (name: typeof worker.name, type: string) =>
+        Effect.repeat(read(f.ledger, ProcessLedger.streamOf(name)), {
+          until: (rows) => rows.some((row) => row.type === type),
+        });
+      const reading = (cut: number) => {
+        const { follow } = commands(
+          wrap(host.runner, at(cut)),
+          { project: f.project, place: f.computer },
+          f.chain,
+          host.rooms.programs,
+          f.root,
+          undefined,
+          host.rooms,
+        );
+        return (request: typeof Program.FollowRequest.Type) =>
+          Effect.map(host.run(follow(request)), picture);
+      };
+      yield* line.line(f.line(draw.word, "trip"));
+      const spent = yield* until(shared.name, "ended");
+      const [before, held] = [spent.findLast((row) => row.type === "started")!, spent.at(-1)!];
+      expect(held.type).toBe("ended");
+      const q = asked(shared, "held");
+      const first = yield* reading(before.position)(q.open);
+      expect(first.steps).toMatchObject([{ id: shared.id }]);
+      const now = yield* reading(held.position)(q.next(first.through));
+      // It runs nothing and may come back. Its follow closes only with its end, never in silence.
+      const heard = now.changes.filter((c) => c._tag === "event" && c.source === shared.id).length;
+      expect(now.steps[0]!.activity).not.toBe("working");
+      expect([now._tag, now.steps[0]!.activity === "ended"]).toEqual(
+        heard ? ["finished", true] : ["updated", false],
+      );
+      // A process with no steps has answered for good before it exits. Only its exit ends the follow.
+      yield* line.line("@after verify");
+      const exited = (yield* until(worker.name, "exited")).find((row) => row.type === "exited")!;
+      const log = yield* read(f.ledger, stream({ name: worker.name, id: worker.id! }));
+      const applied = log.findLast((row) => row.type === "applied")!;
+      for (const cut of [applied.position, exited.position])
+        expect(yield* reading(cut)(asked(worker, "worker" + cut).open)).toMatchObject({
+          _tag: cut === applied.position ? "opened" : "finished",
+          steps: [{ activity: "ended", ending: { _tag: "ending", name: "done" } }],
+        });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J9 a follow hears its job's end after a late release of the name's earlier job",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const program = Program.make("worker");
+      const f = yield* lab(draw, [program]);
+      const start = Effect.fnUntraced(function* () {
+        const job = yield* f.start("public", "worker", version(1));
+        yield* f.runner.append(stream(job.to), EntryId.make("opened:1"), {
+          type: "opened",
+          body: { record: { _tag: "opened", count: 1, id: "first" } },
+        });
+        return job;
+      });
+      const old = yield* start();
+      yield* f.fact({ _tag: "taken_over", pid: old.pid });
+      const job = yield* start();
+      const { follow } = commands(
+        f.runner,
+        { project: f.project, place: f.computer },
+        [f.guest],
+        [program],
+        f.root,
+        undefined,
+        undefined,
+        installation([program], new Map([[program, version(1)]])).executable,
+      );
+      const ask = (request: typeof Program.FollowRequest.Type) =>
+        Effect.map(f.run(follow(request)), picture);
+      const q = requests(job.to);
+      const first = yield* ask(q.open);
+      yield* f.fact({ _tag: "released", process: f.name, id: old.to.id });
+      const later = yield* ask(q.next(first.through));
+      expect(later).toMatchObject({ _tag: "updated", steps: [{ activity: "idle" }], changes: [] });
+      const reason = { _tag: "normal" };
+      yield* f.fact({ _tag: "exited", pid: job.pid, reason });
+      expect(yield* ask(q.next(later.through))).toMatchObject({
+        _tag: "finished",
+        steps: [{ activity: "ended" }],
+        changes: [{ _tag: "event", source: job.to.id, event: { _tag: "ended", reason } }],
+      });
     }).pipe(Effect.scoped),
   depth,
 );

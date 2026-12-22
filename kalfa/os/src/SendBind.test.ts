@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import { type Entry, Ledger, StorageFailed } from "@kalfa/ledger";
+import { type Entry, Ledger, Revision, StorageFailed } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
 
 import { delivery } from "./node.test-support.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
@@ -276,6 +276,55 @@ it.effect.prop(
       expect(yield* decided(token)).toMatchObject(refused("invalid"));
       yield* steps.stop;
       expect(yield* decided("other" + token)).toMatchObject(refused("NoProcess"));
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "SB5 an answer to a job that is down fails denied without use and saves nothing, and waits once its sender has use again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, bind, lose, regain, steps } = yield* teamed(draw);
+      const { answer } = yield* bind;
+      const waiting = Stream.runHead(ledger.follow("os/pending", Revision.make(0)));
+      const attempt = Effect.raceFirst(
+        Effect.flip(answer("token" + draw.word, null)).pipe(Effect.map(({ reason }) => reason)),
+        waiting.pipe(Effect.as("waiting")),
+      );
+      yield* steps.down;
+      yield* lose;
+      const before = yield* read(ledger);
+      for (const _again of [1, 2]) expect(yield* attempt).toBe("denied");
+      expect(yield* read(ledger)).toEqual(before);
+      expect(yield* read(ledger, "os/pending")).toEqual([]);
+      yield* regain;
+      expect(yield* attempt).toBe("waiting");
+      expect(yield* read(ledger)).toEqual(before);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: compare the words of an answer that still waits, and it is red: its sender hears that it was taken, and nobody ever reads it.
+it.effect.prop(
+  "SB5 an answer that waits for its process may change its words until the process is back, and then only the decided words count",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const { ledger, bind, steps } = yield* teamed(draw);
+      const { answer } = yield* bind;
+      const token = "token" + draw.word;
+      const before = yield* read(ledger);
+      yield* steps.down;
+      const saved = Stream.runHead(ledger.follow("os/pending", Revision.make(0)));
+      yield* Effect.raceFirst(answer(token, "whole"), saved);
+      expect(yield* read(ledger, "os/pending")).toHaveLength(1);
+      expect(yield* read(ledger)).toEqual(before);
+      const cut = yield* Effect.forkChild(answer(token, "cut"));
+      yield* steps.back;
+      yield* Fiber.join(cut);
+      expect(yield* read(ledger)).toHaveLength(before.length + 1);
+      expect((yield* Effect.flip(answer(token, "whole"))).reason).toBe("conflict");
     }).pipe(Effect.scoped),
   depth,
 );

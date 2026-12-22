@@ -12,7 +12,7 @@ const strict = { onExcessProperty: "error" } as const;
 
 export type Stored = Data.TaggedEnum<{
   /** The message exactly as its sender saved it. */
-  Found: { readonly message: Schema.Json };
+  Found: { readonly message: Schema.Json; readonly process: typeof Process.Name.Type };
   /** This process's inbox holds no message of its own under that id. */
   Missing: {};
   /** Nobody waits: the process ended, or another program or version holds its name. */
@@ -66,7 +66,7 @@ export const storedMessages = (
         Option.filter(({ to }) => to.id === recipient),
         Option.match({
           onNone: () => Stored.Missing(),
-          onSome: ({ message }) => Stored.Found({ message }),
+          onSome: ({ message }) => Stored.Found({ message, process: name }),
         }),
       );
     },

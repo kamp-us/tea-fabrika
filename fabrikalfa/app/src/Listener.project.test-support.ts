@@ -1,17 +1,21 @@
 // The listener on a real project file, for the provider's laws over the Ledger: the pack installed as the app installs it, the project host
 // opened and closed as a computer that stops and starts, and what the provider did at the host's own door, noted by a recorder around `bind`.
 // Nothing here starts a process of the operating system or reaches the network.
+import { realpath } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+
 import { CodeHost } from "@kalfa/codehost";
 import { Setting } from "@kalfa/config";
 import * as listener from "@kalfa/fabrika/listener";
+import type { GitHub } from "@kalfa/github";
 import * as Identity from "@kalfa/identity/ledger";
-import { EntryId, LedgerMiddleware, type StorageFailed } from "@kalfa/ledger";
+import { EntryId, LedgerMiddleware, Revision, type StorageFailed } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import * as Node from "@kalfa/os/node";
 import { type Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
+import { Context, type Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
 
 import {
   computer,
@@ -107,15 +111,41 @@ const Event = Schema.Struct({
   }),
 });
 
+/** The settings the laws' listener runs with: short waits, so a law takes seconds. */
+export const values = {
+  readTimeout: Setting.DurationText.make("500 millis"),
+  answerRetry: Setting.DurationText.make("20 millis"),
+  answerBytes: 198_000,
+  redeliverWindow: Setting.DurationText.make("3 days"),
+  redeliverOverlap: Setting.DurationText.make("1 minute"),
+  redeliverPause: Setting.DurationText.make("20 millis"),
+};
+
+/** What a law may give the project past its file: the App's GitHub, how often a dead listener starts again, and a read's time limit. */
+export interface Given {
+  readonly github?: GitHub["Service"];
+  /** The code host the listener reads in place of the local one, for a law about the size of an answer. */
+  readonly host?: CodeHost.CodeHost["Service"];
+  /** With this the listener is supervised, by the policy a flow has: this many restarts at once, then it ends for good. */
+  readonly restarts?: number;
+  readonly readTimeout?: typeof Setting.DurationText.Type;
+}
+
 /** A project file with the pack in it, and a local code host that outlives every opening of it. */
 export const scene = Effect.fnUntraced(function* (
   file: string,
   pack: Effect.Success<ReturnType<typeof buildPacks>>,
+  given: Given = {},
 ) {
   const { caller, device } = yield* mounted(file, pack, true);
   const senders = [caller] as const;
+  // The project host takes no private home behind a directory alias, and a Mac's temporary directory is behind one.
+  const authorityHome = join(
+    yield* Effect.promise(() => realpath(dirname(file))),
+    basename(file) + "-authorities",
+  );
   const local = yield* localHost;
-  const host = gated(local.host);
+  const host = gated(given.host ?? local.host);
   /** Installs the listener as an app does. With `other`, the pack gives it the name or the version of another program of the pack. */
   const install = (other?: "name" | "version") =>
     Effect.gen(function* () {
@@ -129,14 +159,25 @@ export const scene = Effect.fnUntraced(function* (
       });
       return yield* installListener(
         { ...pack, resolve },
-        {
-          readTimeout: Setting.DurationText.make("500 millis"),
-          answerRetry: Setting.DurationText.make("20 millis"),
-          answerBytes: 200_000,
-        },
+        { ...values, readTimeout: given.readTimeout ?? values.readTimeout },
+        given.github,
       ).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
     }).pipe(Effect.scoped);
   const door = SendDoor.bound(project, place, senders);
+  const { restarts } = given;
+  // (one supervised program for the whole scene: the project host knows a program by the very value it was given)
+  const supervised =
+    restarts === undefined
+      ? undefined
+      : yield* Effect.gen(function* () {
+          const db = Sqlite.fromNodeSqlite(yield* database(file));
+          const tree = Tree.layer({ project, computer: place, senders });
+          const loaded = yield* Effect.flatMap(
+            pack.inspect("/packs/fabrika", "listener"),
+            pack.resolve,
+          ).pipe(Effect.provide(tree.pipe(Layer.provide(Sqlite.layer(db)))));
+          return loaded.supervise({ restart: Schedule.recurs(restarts) });
+        }).pipe(Effect.scoped);
 
   /** One life of the project host, from here to the end of the scope. */
   const open = Effect.fnUntraced(function* (
@@ -144,9 +185,11 @@ export const scene = Effect.fnUntraced(function* (
     other?: "name" | "version",
     checking: Checking = { call: (check) => check, read: Effect.void },
     giving: Giving = "an app",
+    messageBytes?: number,
   ) {
     const selected = yield* install(other);
-    const { program, version } = selected;
+    const { version } = selected;
+    const program = supervised ?? selected.program;
     const offers: Offer[] = [];
     const asked: Asked[] = [];
     const binds: string[] = [];
@@ -161,7 +204,8 @@ export const scene = Effect.fnUntraced(function* (
         programs: [program],
         versions: new Map([[program, version]]),
         senders,
-        authorityHome: file + "-authorities",
+        authorityHome,
+        ...(messageBytes === undefined ? {} : { messageBytes }),
       },
       (opened) => {
         trusted = opened;
@@ -197,7 +241,7 @@ export const scene = Effect.fnUntraced(function* (
           Effect.provideService(CodeHost.CodeHost, host.service),
           Effect.map((services) => {
             const real = Context.get(services, listener.Reader);
-            const { contract, origin } = real;
+            const { contract, origin, redeliver } = real;
             reader = real;
             const call: typeof real.call = (input) =>
               Effect.suspend(() => {
@@ -211,6 +255,7 @@ export const scene = Effect.fnUntraced(function* (
             return Context.make(listener.Reader, {
               contract,
               call,
+              ...(redeliver === undefined ? {} : { redeliver }),
               origin: {
                 ...origin,
                 call: (input) =>
@@ -233,8 +278,21 @@ export const scene = Effect.fnUntraced(function* (
     /** Starts the listener for the host's repository, by the line a person types. */
     const start = Effect.fnUntraced(
       function* (catchUp: "1sec" | "2sec" | "10min") {
+        const typed: typeof pack =
+          supervised === undefined
+            ? pack
+            : {
+                ...pack,
+                resolve: (selection) =>
+                  Effect.map(pack.resolve(selection), (loaded) =>
+                    loaded.version === version
+                      ? // SAFETY: the prompt only compares the program with the ones the project host was given, and that is this one.
+                        { ...loaded, program: supervised as typeof loaded.program }
+                      : loaded,
+                  ),
+              };
         const prompt = yield* runner
-          .fabsh({ packs: new Map([["fabrika", pack]]) })
+          .fabsh({ packs: new Map([["fabrika", typed]]) })
           .prompt("/public");
         const imported = yield* prompt.line("from /packs/fabrika use listener");
         if (imported._tag !== "local") return yield* Effect.die(imported);
@@ -304,6 +362,18 @@ export const scene = Effect.fnUntraced(function* (
     /** Waits until an event of this name came. */
     const event = (app: Started, name: string) =>
       waiting(app, (now) => now.events.find((one) => one.name === name));
+    /** The bodies of the listener's own journal after its first `after` rows, in order, as the Ledger holds them. */
+    const journal = Effect.fnUntraced(function* ({ target: { name, id } }: Started, after = 0) {
+      const rows = (stream: string, from = 0) =>
+        Stream.runCollect(ledger.read(stream, Revision.make(from))).pipe(
+          Effect.map((all) => [...all].map(({ body }) => body)),
+        );
+      const started = (yield* rows(ProcessLedger.streamOf(name)))
+        .filter(Schema.is(ProcessLedger.Started))
+        .find((row) => row.id === id);
+      if (!started) return yield* Effect.die("missing process journal");
+      return yield* rows("journal/" + started.journal, after);
+    });
     /** Hands the provider a read again, as the project host does on a wake. */
     const hand = (id: typeof Process.Id.Type, input: Asked) =>
       provider.call(input).pipe(Effect.provideService(ProcessLedger.Recipient, id));
@@ -341,6 +411,7 @@ export const scene = Effect.fnUntraced(function* (
       told,
       due,
       event,
+      journal,
       hand,
       close,
     };

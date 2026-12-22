@@ -8,8 +8,9 @@
  * append, and reads a separate checkpoint stream only for a log an engine before 0.40.0 wrote. That stream is never written here, so it reads
  * empty with no Ledger call, and a write to it is a defect: an engine that goes back to a checkpoint stream is loud at once. A Ledger failure is
  * answered as the engine's I/O refusal and kept beside it, so the guard ends the life with that very failure; a conflict is answered as the
- * engine's conflict, so the engine reads the stream again on its next call, and the guard makes that call, up to the bound. Any other refusal
- * rejects the call with itself, which ends the life.
+ * engine's conflict, so the engine reads the stream again on its next call, and the guard makes that call, up to the bound. A record that is too
+ * big only with the checkpoint beside it is kept without it: the engine then finds no checkpoint, reads the log whole, and tries again at the
+ * next record. Any other refusal rejects the call with itself, which ends the life.
  */
 import { StoreConflictError } from "@demlik/tea";
 import type {
@@ -71,6 +72,25 @@ type Record = (typeof Frame.Type)["record"];
 const decodeFrame = Schema.decodeUnknownSync(Frame);
 
 const decodeText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+
+const Checkpointed = Schema.StructWithRest(Schema.Struct({ anchor: Schema.Json }), [
+  Schema.Record(Schema.String, Schema.Json),
+]);
+
+/** The frame without the checkpoint beside its record, when it carries one. */
+const withoutCheckpoint = (body: Schema.Json): Schema.Json | undefined => {
+  if (!Schema.is(Checkpointed)(body)) return undefined;
+  const frame: typeof Checkpointed.Type = body;
+  const { anchor: _anchor, checkpointAt: _at, ...rest } = frame;
+
+  return { ...rest, snapshot: null };
+};
+
+const isTooBig = (cause: Cause.Cause<Refusal | Failure>): boolean => {
+  const error = Cause.findError(cause);
+
+  return Result.isSuccess(error) && error.success._tag === "TooBig";
+};
 
 const BIRTH = EntryId.make("birth");
 
@@ -179,16 +199,29 @@ const textOn = (stream: string, run: Runner, failures: Failures): FencedJournal 
 
     const body = decodeText(bytes);
     const record = decodeFrame(body).record;
-    const exit = await run(
-      Effect.flatMap(RemoteLedger, (ledger) =>
-        ledger.append(
-          stream,
-          idOf(record),
-          { type: record._tag, body },
-          { expectedRevision: Revision.make(expected) },
+    const write = (kept: Schema.Json) =>
+      run(
+        Effect.flatMap(RemoteLedger, (ledger) =>
+          ledger.append(
+            stream,
+            idOf(record),
+            { type: record._tag, body: kept },
+            { expectedRevision: Revision.make(expected) },
+          ),
         ),
-      ),
-    );
+      );
+    const exit = await write(body);
+
+    // The Ledger counts an entry before it writes any of it, so `TooBig` proves nothing was kept.
+    const bare = Exit.isFailure(exit) && isTooBig(exit.cause) ? withoutCheckpoint(body) : undefined;
+
+    if (bare !== undefined) {
+      const again = await write(bare);
+
+      return Exit.isSuccess(again)
+        ? placed(again.value, JSON.stringify(bare), expected)
+        : answered(again.cause, expected, record);
+    }
 
     return Exit.isSuccess(exit)
       ? placed(exit.value, bytes, expected)

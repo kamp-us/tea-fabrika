@@ -4,6 +4,7 @@ import { Process } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Effect, Equal, Option, Result, Schema } from "effect";
 
+import { Launch } from "./ScriptRunner.ts";
 import {
   ChangeResult,
   Choice,
@@ -55,6 +56,8 @@ const Body = Schema.Struct({
   record: Record,
 });
 const decode = Schema.decodeUnknownResult(Body, strict);
+const encode = Schema.encodeSync(Schema.toCodecJson(Body));
+const encodeReport = Schema.encodeSync(Schema.toCodecJson(Report));
 const key = (tag: string, id: EntryId) => child(EntryName.make(tag), id);
 export const refusalOf = (answer: typeof ChangeResult.cases.refused.Type) => {
   const { registration, name: process, id, to: version, reason } = answer;
@@ -84,7 +87,7 @@ const append = (tx: Transaction, host: Host, record: typeof Record.Type) => {
   return unwrap(
     tx.append(startup, keyOf(record), {
       type: record._tag,
-      body: { project, place, root: host.root, record },
+      body: encode({ project, place, root: host.root, record }),
     }),
   );
 };
@@ -110,6 +113,8 @@ const call = (host: Host, c: Choice) =>
     JSON.stringify(["root", host.root]),
     JSON.stringify([c.program, c.version, c.request]),
   ]);
+/** A script's launch as its registration saves it. */
+const launched = Schema.encodeSync(Schema.toCodecJson(Launch));
 /** Bind the saved decision to this exact registration, including its first ready life after release. */
 export function evidence(tx: Transaction, host: Host, c: Choice, position: number) {
   const request = call(host, c);
@@ -136,7 +141,7 @@ export function evidence(tx: Transaction, host: Host, c: Choice, position: numbe
     original.room !== c.room ||
     original.version !== c.version ||
     original.place !== host.computer.place ||
-    !Equal.equals(original.args, c.launch ?? c.args)
+    !Equal.equals(original.args, c.launch ? launched(c.launch) : c.args)
   )
     throw history();
   if (!answer) return "starting";
@@ -284,7 +289,7 @@ export function book(tx: Transaction, host: Host) {
             const kept = Option.getOrUndefined(
               tx.get(startup + "/" + destination, key("line" + index, r.request)),
             );
-            if (!kept || kept.type !== "report" || !Equal.equals(kept.body, report))
+            if (!kept || kept.type !== "report" || !Equal.equals(kept.body, encodeReport(report)))
               throw history();
           }
         }
@@ -336,7 +341,8 @@ export function book(tx: Transaction, host: Host) {
     decisions,
     write: (record: typeof Record.Type) => append(tx, host, record),
     publish: (request: EntryId, reports: readonly Report[]) => {
-      for (const [index, body] of reports.entries())
+      for (const [index, report] of reports.entries()) {
+        const body = encodeReport(report);
         for (const destination of ["deploy", "etc"])
           unwrap(
             tx.append(startup + "/" + destination, key("line" + index, request), {
@@ -344,6 +350,7 @@ export function book(tx: Transaction, host: Host) {
               body,
             }),
           );
+      }
       append(tx, host, { _tag: "reported", request, reports });
       return reports;
     },

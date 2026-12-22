@@ -13,7 +13,7 @@ because the same entries can supply the names a person sees and the programs the
   The project owns settings. A pack publishes programs only.
 - A [later loader](https://github.com/kamp-us/tea-fabrika/issues/3793#issuecomment-7898420878)
   can supply the same checked entries for downloaded code. Keep the
-  [dependency rules](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md) for that loader.
+  [dependency rules](../../kalfa/os/packs/GLOSSARY.md) for that loader.
   List a remote pack with a source and a pin named `ref`. When both the user and the project list
   the same pack, the project's pin wins. Commit `fabrika.lock` beside the repo configuration with the
   resolved commit and built code hash for each remote pack. Check both at load. Cache downloads by

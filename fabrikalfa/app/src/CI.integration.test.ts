@@ -12,6 +12,7 @@ import { Repository } from "@kalfa/git/Repository";
 import { Sender } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
 import {
+  AdmissionRefused,
   defaults,
   EntryId,
   type Ledger,
@@ -21,10 +22,11 @@ import {
 } from "@kalfa/ledger";
 import * as Sqlite from "@kalfa/ledger/sqlite";
 import { fromNodeSqlite } from "@kalfa/ledger/sqlite";
-import { SendDoor, Tree } from "@kalfa/os";
+import { SendDoor, SendFailed, Tree } from "@kalfa/os";
 import type { ProjectHost } from "@kalfa/os/node";
+import * as Permissions from "@kalfa/permissions/ledger";
 import { type Process, Program } from "@kalfa/program";
-import { ProcessLedger } from "@kalfa/program/ledger";
+import { InboxLedger, ProcessLedger } from "@kalfa/program/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import {
   Context,
@@ -40,6 +42,7 @@ import {
   Redacted,
   Schedule,
   Schema,
+  Scope,
   Stream,
 } from "effect";
 import { Digest } from "effect/crypto";
@@ -178,28 +181,25 @@ const scene = Effect.fnUntraced(function* (
   const file = dir + "/project.db";
   const installation = yield* prepare(file, pack, true, poll, false, why);
   const db = fromNodeSqlite(yield* database(":memory:"));
+  const commits = new Set([commit, ...others]);
   const as = (account?: string) =>
-    Trial.client(
-      db,
-      new Set([commit, ...others]),
-      undefined,
-      account ? { poll, account } : { poll },
-    );
+    Trial.client(db, commits, undefined, account ? { poll, account } : { poll });
   const host = as();
   const starts: Build.BuildId[] = [];
   const accepted = yield* Queue.unbounded<Build.BuildId>();
   const open = Effect.fnUntraced(function* (
     different = false,
-    optional = false,
+    uncounted: Build.JobName | false = false,
     hold = false,
     wrap?: (host: ProjectHost) => ProjectHost,
     asked?: (builds: Local.Builds["Service"]) => Local.Builds["Service"],
+    messageBytes?: number,
   ) {
-    const install = optional ? yield* prepare(file, pack, false, poll, true) : installation;
+    const install = uncounted ? yield* prepare(file, pack, false, poll, uncounted) : installation;
     const ctx = yield* Layer.build(host);
     const local = Context.get(ctx, BuildHost.BuildHost);
     const builds = Context.get(ctx, Local.Builds);
-    const app = yield* install.open(different, hold, wrap).pipe(
+    const app = yield* install.open(different, hold, wrap, messageBytes).pipe(
       Effect.provideContext(
         ctx.pipe(
           Context.add(Local.Builds, asked ? asked(builds) : builds),
@@ -220,6 +220,7 @@ const scene = Effect.fnUntraced(function* (
   return {
     db,
     file,
+    commits,
     starts,
     nextStart: Queue.take(accepted),
     ...installation,
@@ -420,7 +421,7 @@ for (const damage of ["drop", "missing", "verified", "exit", "invalid", "id", "o
                 [(commit[0] === "a" ? "b" : "a") + commit.slice(1), build],
               );
             else db.run("UPDATE builds SET claimed=0 WHERE id=?", [build]);
-            const next = yield* f.openProject(false, true);
+            const next = yield* f.openProject(false, jobs[1]);
             const b = yield* next.begin("other");
             expect((yield* b.send("check", commit, "healthy"))._tag).toBe("accepted");
             yield* f.nextStart;
@@ -604,7 +605,7 @@ for (const point of ["unsaved", "saved", "saved, restart", "asked", "asked, rest
           yield* Effect.scoped(
             f.openProject(false, false, false, wrap).pipe(Effect.flatMap(begin)),
           );
-        const app = yield* f.openProject(false, stage === "older list", false, wrap);
+        const app = yield* f.openProject(false, stage === "older list" && jobs[1], false, wrap);
         const early = restart ? undefined : yield* begin(app);
         const watcher = yield* app.begin("watcher");
         const sent = yield* watcher.send("observe", commit, "observe");
@@ -653,9 +654,11 @@ for (const point of ["unsaved", "saved", "saved, restart", "asked", "asked, rest
     depth,
   );
 
-for (const [bound, why, printed, least] of [
-  ["its setting", 300, 5_000, 296],
-  ["the Ledger's room", 10_000_000, 2_500_000, 600_000],
+for (const [bound, why, printed, least, messageBytes] of [
+  ["its setting", 300, 5_000, 296, undefined],
+  ["the Ledger's room", 10_000_000, 2_500_000, 600_000, 2_000_000],
+  ["the project's message limit", 10_000_000, 2_500_000, 199_000, undefined],
+  ["a lower message limit", 8_192, 50_000, 3_000, 4_000],
 ] as const)
   it.effect.prop(
     "O5 the room gets the end of a failed job's log, bounded by " + bound,
@@ -664,7 +667,7 @@ for (const [bound, why, printed, least] of [
       Effect.gen(function* () {
         const f = yield* scene(commit, quick, [], why);
         const watch = looks("check");
-        const app = yield* f.openProject(false, false, false, watch.wrap);
+        const app = yield* f.openProject(false, false, false, watch.wrap, undefined, messageBytes);
         const a = yield* app.begin();
         const log = "start\n" + '"x'.repeat(printed / 2);
         const machine = Trial.platform({
@@ -683,12 +686,119 @@ for (const [bound, why, printed, least] of [
           Schema.Struct({ data: Schema.Struct({ why: Schema.String }) }),
         )(row?.event);
         const text = data.why;
-        const head = "tests exit " + code + "\n\ntests:\n";
+        const head = "tests exit " + code + "\n\ntests:\n(cut, this is the end)\n";
         expect(text.startsWith(head)).toBe(true);
         expect(log.endsWith(text.slice(head.length))).toBe(true);
         const bytes = Buffer.byteLength(JSON.stringify(text));
-        expect(bytes).toBeLessThanOrEqual(Math.min(why, defaults.limits.bytes));
+        expect(bytes).toBeLessThanOrEqual(
+          Math.min(why, defaults.limits.bytes, messageBytes ?? 200_000),
+        );
         expect(bytes).toBeGreaterThanOrEqual(least);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+    depth,
+  );
+
+const LOG = "x".repeat(6_000) + "\nthe last line";
+/** One required job passes, and the other fails with a log longer than the lower limit below. */
+const failsWith = (code: number) =>
+  Trial.platform({
+    host: { poll: quick, logBytes: 12_000 },
+    job: (name) => ({
+      status: Effect.succeed(Trial.exited(name === jobs[0] ? 0 : code)),
+      stdout: Stream.make(Buffer.from(LOG)),
+    }),
+  });
+
+// Plant: send a saved result as it is, and it is red: the project refuses it on every wake.
+it.effect.prop(
+  "O6 a failed result saved before the project's message limit was lowered is told with its jobs and the end of its log, and says it was cut",
+  inputs,
+  ({ commit, code }) =>
+    Effect.gen(function* () {
+      const f = yield* scene(commit, quick);
+      const target = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const app = yield* f.openProject(false, false, true);
+          const after = yield* app.begin();
+          expect((yield* after.send("check", commit, "saved"))._tag).toBe("accepted");
+          yield* f.nextStart;
+          yield* failsWith(code).serve(f.db, jobs);
+          expect(JSON.stringify(yield* app.resultsAt(1)).length).toBeGreaterThan(6_000);
+          return after.target;
+        }),
+      );
+      const app = yield* f.openProject(false, false, false, undefined, undefined, 4_000);
+      const [event] = yield* app.published(target, 1);
+      expect(event?.event).toMatchObject({
+        name: "failed",
+        data: {
+          why: expect.stringMatching(
+            new RegExp(
+              "^tests exit " + code + "\\n\\n\\(cut, this is the end\\)\\n.*the last line$",
+              "s",
+            ),
+          ),
+        },
+      });
+      expect(yield* app.results).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+  depth,
+);
+
+// Plant: take a conflict for a failure, and it is red: the same answer is offered at every poll.
+for (const [change, before, after] of [
+  ["lowered", undefined, 4_000],
+  ["raised", 4_000, undefined],
+] as const)
+  it.effect.prop(
+    "O7 an answer taken before the limit was " +
+      change +
+      " is offered once more at most when its check is handed over again",
+    inputs,
+    ({ commit, code }) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        // The result is saved whole, and nothing is answered yet.
+        const target = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject(false, false, true);
+            const a = yield* app.begin();
+            expect((yield* a.send("check", commit, "taken"))._tag).toBe("accepted");
+            yield* f.nextStart;
+            yield* failsWith(code).serve(f.db, jobs);
+            yield* app.resultsAt(1);
+            return a.target;
+          }),
+        );
+        const input = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject(false, false, false, undefined, undefined, before);
+            yield* app.published(target, 1);
+            return app.asked[0]!;
+          }),
+        );
+        let offers = 0;
+        const counted = (host: ProjectHost): ProjectHost => ({
+          ...host,
+          bind: (...args) =>
+            Effect.map(host.bind(...args), (original) => ({
+              ...original,
+              answer: (key, body) =>
+                Effect.suspend(() => {
+                  offers++;
+                  return original.answer(key, body);
+                }),
+            })),
+        });
+        const app = yield* f.openProject(false, false, false, counted, undefined, after);
+        yield* app.hand(target.id, input);
+        yield* Effect.sleep(quick).pipe(
+          Effect.repeat({ until: () => offers > 0 }),
+          Effect.timeoutOption("10 seconds"),
+        );
+        yield* Effect.sleep(Duration.times(quick, 20));
+        expect(offers).toBe(1);
+        expect(yield* app.events(target)).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
     depth,
   );
@@ -1102,18 +1212,19 @@ for (const point of ["before its result is saved", "after its result is saved"] 
 
 type Ledgered = Ledger["Service"];
 type Got = ReturnType<Parameters<Parameters<Ledgered["transaction"]>[0]>[0]["get"]>;
-/** The same Ledger, with what a transaction gets from an inbox put through `change`. */
-const inboxed = (ledger: Ledgered, change: (got: Got) => Got): Ledgered => ({
+/** The same Ledger, with what a transaction gets from some streams put through `change`. */
+const reading = (ledger: Ledgered, prefix: string, change: (got: Got) => Got): Ledgered => ({
   ...ledger,
   transaction: (step) =>
     ledger.transaction((tx) =>
       step({
         ...tx,
         get: (stream, id) =>
-          stream.startsWith("inbox/") ? change(tx.get(stream, id)) : tx.get(stream, id),
+          stream.startsWith(prefix) ? change(tx.get(stream, id)) : tx.get(stream, id),
       }),
     ),
 });
+const inboxed = (ledger: Ledgered, change: (got: Got) => Got) => reading(ledger, "inbox/", change);
 
 /**
  * The CI provider alone, over a host a law holds, so the law can hand it a request itself. With `other`, it holds another program's name or
@@ -1897,8 +2008,9 @@ for (const [name, law, tags] of [
     ({ commit }) => {
       const lines: (typeof WaitLine.Type)[] = [];
       const logger = Logger.make(({ message }) => {
-        for (const part of Array.isArray(message) ? message : [message])
-          if (Schema.is(WaitLine)(part)) lines.push(part);
+        // (a check says why it waits too)
+        if (!Array.isArray(message) || message[0] !== "CI observe waits") return;
+        for (const part of message) if (Schema.is(WaitLine)(part)) lines.push(part);
       });
       return law(commit).pipe(
         Effect.andThen(
@@ -1951,5 +2063,818 @@ for (const stop of ["its seat is held", "its build is started"] as const)
         expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "passed", commit));
         expect(f.starts, "starts in all").toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive),
+    whole,
+  );
+
+// CA1 to CA11: a check or an observe gets its one answer, or a line says why it waits or stops.
+/** Every line that says why a check or an observe waits, or that its work stops. */
+const told = () => {
+  const waited: { readonly operation: Operation; readonly why: Schema.Json }[] = [];
+  const stopped: string[] = [];
+  const Stop = Schema.Struct({ commit: Schema.String, why: Schema.NonEmptyString });
+  const logger = Logger.make(({ message }) => {
+    if (!Array.isArray(message)) return;
+    const [title, line] = message;
+    for (const operation of OPERATIONS)
+      if (title === "CI " + operation + " waits")
+        waited.push({ operation, why: Schema.decodeUnknownSync(WaitLine)(line).why });
+    if (title === "CI request stops") stopped.push(Schema.decodeUnknownSync(Stop)(line).why);
+  });
+  return {
+    layer: Logger.layer([logger]),
+    stopped,
+    whys: (operation: Operation) =>
+      waited.filter((line) => line.operation === operation).map((line) => line.why),
+  };
+};
+/** Runs one law on a real project host and hands it the lines. */
+const hosted = <E>(
+  law: (
+    log: ReturnType<typeof told>,
+  ) => Effect.Effect<void, E, Scope.Scope | Layer.Success<typeof NodeServices.layer>>,
+) =>
+  Effect.suspend(() => {
+    const log = told();
+    return law(log).pipe(
+      Effect.scoped,
+      Effect.provide([NodeServices.layer, log.layer]),
+      TestClock.withLive,
+    );
+  });
+/** Waits until this holds, or until it plainly will not. */
+const until = (done: () => boolean) =>
+  Effect.sleep(quick).pipe(Effect.repeat({ until: done }), Effect.timeoutOption("10 seconds"));
+
+const verdictOf = (commit: CommitId, operation: Operation) => ({
+  name: operation === "check" ? "passed" : "unchecked",
+  data: { commit },
+});
+/** What CI's record holds of builds. */
+const typesOf = (app: SceneApp) => Effect.map(app.facts, (rows) => rows.map((row) => row.type));
+const hostBuilds = (f: Scene) => f.db.run("SELECT id FROM builds", []).length;
+
+/** A check that saved its choice and never asked: its project closed first, once `then` has run. */
+const savedOnly = <E>(
+  f: Scene,
+  commit: CommitId,
+  then: (
+    app: SceneApp,
+    asker: Asker,
+    build: Build.BuildId,
+  ) => Effect.Effect<void, E, Scope.Scope> = () => Effect.void,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const request = holding("Requested");
+      const app = yield* f.openProject(false, false, false, request.wrap);
+      const asker = yield* app.begin();
+      yield* ask(f, app, asker, "check", commit);
+      yield* request.held;
+      const [row] = yield* app.inputsAt(1);
+      yield* then(app, asker, Build.buildFor(result(row!.body).request));
+      return asker;
+    }),
+  );
+
+for (const standing of ["running", "passed", "failed", "canceled"] as const)
+  it.effect.prop(
+    "CA1 a check whose build the host holds and CI's record lost gets that build's verdict once (" +
+      standing +
+      ")",
+    inputs,
+    ({ commit, code }) =>
+      hosted(() =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const outer = yield* Effect.scope;
+          const gate = yield* Deferred.make<void>();
+          const machine = Trial.platform({
+            host: { poll: quick },
+            job: (name) => ({
+              status: (standing === "running" ? Deferred.await(gate) : Effect.void).pipe(
+                Effect.as(Trial.exited(standing === "failed" && name === jobs[1] ? code : 0)),
+              ),
+            }),
+          });
+          const asker = yield* savedOnly(
+            f,
+            commit,
+            Effect.fnUntraced(function* (app, _, build) {
+              yield* app.local.start(build, commit, jobs);
+              const held = Effect.map(app.builds.read(build), Option.getOrThrow);
+              if (standing === "canceled") yield* app.local.cancel((yield* held).state);
+              yield* machine.serve(f.db, jobs).pipe(Scope.provide(outer));
+              yield* standing === "running"
+                ? until(() => machine.calls.length > 0)
+                : Effect.repeat(held, {
+                    until: ({ state }) => !BuildHost.HostBuild.guards.HostRunning(state),
+                    schedule: Schedule.spaced(quick),
+                  });
+              expect(yield* typesOf(app), "the record lacks the build").toEqual([]);
+            }),
+          );
+          const verdict = {
+            running: { name: "passed", data: { commit } },
+            passed: { name: "passed", data: { commit } },
+            failed: { name: "failed", data: { why: "tests exit " + code } },
+            canceled: { name: "canceled", data: { account: null } },
+          }[standing];
+          const expected = [{ ...verdict, senders: [f.caller] }];
+          for (const open of ["first", "second"])
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const app = yield* f.openProject();
+                if (standing === "running" && open === "first") {
+                  yield* settled;
+                  expect(yield* app.events(asker.target), "no answer while it runs").toEqual([]);
+                  yield* Deferred.succeed(gate, undefined);
+                }
+                expect(yield* answersOf(app, asker, 1), open + " open").toEqual(expected);
+                const other = yield* app.begin("reader-" + open);
+                yield* ask(f, app, other, "observe", commit);
+                expect(yield* answersOf(app, other, 1), "another job").toEqual(expected);
+                expect(yield* typesOf(app), "the ending is on CI's record").toEqual([
+                  "Requested",
+                  "Seated",
+                  standing === "canceled" ? "Canceled" : "Ended",
+                ]);
+              }),
+            );
+          expect(hostBuilds(f), "builds the host holds").toBe(1);
+          expect(machine.calls.map((call) => call.job)).toEqual(
+            standing === "canceled" ? [] : [...jobs],
+          );
+        }),
+      ),
+    whole,
+  );
+
+it.effect.prop(
+  "CA2 a check asks nothing over a build of another request that the host holds under its id",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        const asker = yield* savedOnly(f, commit, (app, _, build) =>
+          app.local.start(build, commit, [jobs[0]]),
+        );
+        const app = yield* f.openProject();
+        yield* passing.serve(f.db, jobs);
+        yield* until(() => log.whys("check").length > 0);
+        yield* settled;
+        expect(log.whys("check")).toEqual([{ _tag: "Disagrees", record: "host" }]);
+        expect(yield* app.events(asker.target), "no answer").toEqual([]);
+        expect(yield* typesOf(app), "nothing is asked").toEqual([]);
+        expect(f.starts).toEqual([]);
+        expect(hostBuilds(f)).toBe(1);
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "CA3 a check whose commit the host lacks says so once, and is answered once the commit is there",
+  { commit: CommitId, looked: Schema.Int.check(Schema.isBetween({ minimum: 3, maximum: 8 })) },
+  ({ commit, looked }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        f.commits.delete(commit);
+        const watch = door();
+        const app = yield* f.openProject(false, false, false, watch.wrap);
+        yield* passing.serve(f.db, jobs);
+        const asker = yield* app.begin();
+        const reader = yield* app.begin("reader");
+        const ids = [
+          yield* ask(f, app, asker, "check", commit),
+          yield* ask(f, app, reader, "observe", commit),
+        ];
+        yield* until(() =>
+          ids.every((id) => watch.binds.filter((bound) => bound === id).length >= looked),
+        );
+        expect(watch.binds.length, "both look again").toBeGreaterThanOrEqual(2 * looked);
+        for (const each of [asker, reader])
+          expect(yield* app.events(each.target), "no answer yet").toEqual([]);
+        expect(log.whys("check")).toEqual([{ _tag: "Failing", error: "NoSuchCommit" }]);
+        f.commits.add(commit);
+        for (const each of [asker, reader])
+          expect(yield* answersOf(app, each, 1)).toEqual(only(f, "passed", commit));
+        expect(log.whys("check"), "no line more").toHaveLength(1);
+        expect(f.starts).toHaveLength(1);
+      }),
+    ),
+  whole,
+);
+
+const SECRET = "text only the cause holds";
+const secret = () => Redacted.make(new Error(SECRET));
+/** Runs each planned fault in place of one call, in order. Every later call goes through. */
+const instead = <A, E>(faults: readonly Effect.Effect<A, E>[]) => {
+  let next = 0;
+  return <A2, E2>(call: Effect.Effect<A2, E2>) =>
+    Effect.suspend((): Effect.Effect<A | A2, E | E2> => faults[next++] ?? call);
+};
+type Refusal = StorageFailed | AdmissionRefused;
+/** Puts the planned faults in place of the appends this accepts. */
+const appending =
+  (
+    faults: readonly Effect.Effect<never, Refusal>[],
+    of: (stream: string, type: string) => boolean,
+  ) =>
+  (host: ProjectHost): ProjectHost => {
+    const planned = instead(faults);
+    return {
+      ...host,
+      ledger: {
+        ...host.ledger,
+        append: (stream, id, entry, options) => {
+          const call = host.ledger.append(stream, id, entry, options);
+          return of(stream, entry.type) ? planned(call) : call;
+        },
+      },
+    };
+  };
+const binding =
+  (faults: readonly Effect.Effect<never, SendFailed>[]) =>
+  (host: ProjectHost): ProjectHost => {
+    const planned = instead(faults);
+    return { ...host, bind: (...args) => planned(host.bind(...args)) };
+  };
+const answering =
+  (faults: readonly Effect.Effect<boolean, SendFailed>[]) =>
+  (host: ProjectHost): ProjectHost => {
+    const planned = instead(faults);
+    return {
+      ...host,
+      bind: (...args) =>
+        Effect.map(host.bind(...args), (original) => ({
+          ...original,
+          answer: (token, message) => planned(original.answer(token, message)),
+        })),
+    };
+  };
+const failing = (error: string) => ({ _tag: "Failing", error });
+const kept = () => Effect.fail(new StorageFailed({ cause: secret() }));
+// An admission's reason is text its author wrote, so it is as private as a cause.
+const barred = () => Effect.fail(new AdmissionRefused({ admission: "law", reason: SECRET }));
+const unsent = (reason: "denied" | "unavailable") => () =>
+  Effect.fail(new SendFailed({ reason, cause: secret() }));
+/** Two faults at one step, in either order and any number, with the reason each one's line gives. */
+const steps = {
+  bind: {
+    whys: [failing("SendFailed: denied"), failing("SendFailed: unavailable")],
+    wrap: (order) => binding(order.map((i) => [unsent("denied"), unsent("unavailable")][i]!())),
+  },
+  choice: {
+    whys: [failing("StorageFailed"), failing("AdmissionRefused")],
+    wrap: (order) =>
+      appending(
+        order.map((i) => [kept, barred][i]!()),
+        (stream) => stream.startsWith("ci-inputs/"),
+      ),
+  },
+  request: {
+    whys: [failing("CiUnavailable: StorageFailed"), failing("CiRefused: AdmissionRefused")],
+    wrap: (order) =>
+      appending(
+        order.map((i) => [kept, barred][i]!()),
+        (_, type) => type === "Requested",
+      ),
+  },
+  answer: {
+    whys: [{ _tag: "Refused" }, failing("SendFailed: unavailable")],
+    wrap: (order) =>
+      answering(order.map((i) => [() => Effect.succeed(false), unsent("unavailable")][i]!())),
+  },
+} satisfies Record<
+  string,
+  {
+    readonly whys: readonly [Schema.Json, Schema.Json];
+    readonly wrap: (order: readonly number[]) => (host: ProjectHost) => ProjectHost;
+  }
+>;
+const often = Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 4 }));
+
+for (const [operation, step] of [
+  ["check", "bind"],
+  ["observe", "bind"],
+  ["observe", "choice"],
+  ["check", "request"],
+  ["check", "answer"],
+  ["observe", "answer"],
+] as const)
+  it.effect.prop(
+    "CA4 a step that keeps failing writes one line a reason, and nothing of what the error wraps (" +
+      operation +
+      ", " +
+      step +
+      ")",
+    { commit: CommitId, m: often, n: often, first: Schema.Literals([0, 1]) },
+    ({ commit, m, n, first }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const { whys, wrap } = steps[step];
+          const order = [...Array(m).fill(first), ...Array(n).fill(1 - first)];
+          const app = yield* f.openProject(false, false, false, wrap(order));
+          yield* passing.serve(f.db, jobs);
+          const asker = yield* app.begin();
+          yield* ask(f, app, asker, operation, commit);
+          expect(yield* answersOf(app, asker, 1)).toEqual([
+            { ...verdictOf(commit, operation), senders: [f.caller] },
+          ]);
+          expect(log.whys(operation)).toEqual([whys[first], whys[1 - first]]);
+          expect(JSON.stringify(log.whys(operation))).not.toContain(SECRET);
+          expect(yield* app.results).toHaveLength(1);
+        }),
+      ),
+    whole,
+  );
+
+for (const stream of ["ci-inputs/", "ci-results/"])
+  it.effect.prop(
+    "CA5 a step that dies is one line and a new look, never the end of the work (" + stream + ")",
+    { commit: CommitId, operation: Schema.Literals(OPERATIONS), times },
+    ({ commit, operation, times }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const dies = Array.from({ length: times }, () => Effect.die(new Error(SECRET)));
+          const app = yield* f.openProject(
+            false,
+            false,
+            false,
+            appending(dies, (at) => at.startsWith(stream)),
+          );
+          yield* passing.serve(f.db, jobs);
+          const asker = yield* app.begin();
+          yield* ask(f, app, asker, operation, commit);
+          expect(yield* answersOf(app, asker, 1)).toEqual([
+            { ...verdictOf(commit, operation), senders: [f.caller] },
+          ]);
+          expect(log.whys(operation)).toEqual([failing("defect")]);
+        }),
+      ),
+    whole,
+  );
+
+for (const operation of OPERATIONS)
+  it.effect.prop(
+    "CA6 an answer the project does not take is one line, and is given again (" + operation + ")",
+    { commit: CommitId, times: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 4 })) },
+    ({ commit, times }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const refusals = Array.from({ length: times }, () => Effect.succeed(false));
+          const app = yield* f.openProject(false, false, false, answering(refusals));
+          yield* passing.serve(f.db, jobs);
+          const asker = yield* app.begin();
+          yield* ask(f, app, asker, operation, commit);
+          expect(yield* answersOf(app, asker, 1)).toEqual([
+            { ...verdictOf(commit, operation), senders: [f.caller] },
+          ]);
+          expect(log.whys(operation)).toEqual([{ _tag: "Refused" }]);
+          expect(yield* app.results).toHaveLength(1);
+        }),
+      ),
+    whole,
+  );
+
+/** Appends what one member changes of the project's rooms, or of who may use them. */
+const change = Effect.fnUntraced(function* (
+  f: Scene,
+  ledger: Ledgered,
+  stream: string,
+  type: string,
+  body: Schema.Json,
+) {
+  const stamp = yield* LedgerMiddleware.stamp(Identity.Stamp).pipe(
+    Effect.provide(Identity.stamp),
+    Effect.provideService(Identity.Senders, Effect.succeed([f.caller])),
+  );
+  const metadata = { tree: { project, sentAt: 1 } };
+  yield* ledger
+    .append(stream, EntryId.make(crypto.randomUUID()), stamp({ type, body, metadata }))
+    .pipe(Effect.orDie);
+});
+
+for (const operation of OPERATIONS)
+  it.effect.prop(
+    "CA6 an answer refused because its sender lost the room is one line, and is given once the room is back (" +
+      operation +
+      ")",
+    { commit: CommitId },
+    ({ commit }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          let answers = 0;
+          // The room is lost after `bind` has let the sender through, just before the answer.
+          const app = yield* f.openProject(false, false, false, (host) => ({
+            ...host,
+            bind: (...args) =>
+              Effect.map(host.bind(...args), (original) => ({
+                ...original,
+                answer: (token, message) =>
+                  Effect.suspend(() =>
+                    answers++ === 0
+                      ? change(f, host.ledger, Tree.stream, "changed", {
+                          _tag: "restricted",
+                          room: "team",
+                        })
+                      : Effect.void,
+                  ).pipe(Effect.andThen(original.answer(token, message))),
+              })),
+          }));
+          yield* change(f, app.ledger, Tree.stream, "changed", {
+            _tag: "added",
+            parent: "public",
+            entry: { name: "team", kind: "room", id: "team" },
+            access: "inherited",
+          });
+          yield* passing.serve(f.db, jobs);
+          const prompt = app.runner
+            .fabsh({ packs: new Map([["fabrika", pack]]) })
+            .prompt("/public/team");
+          const asker = yield* start({ ...app, prompt }).pipe(
+            Effect.provideService(SendDoor, f.door),
+          );
+          yield* ask(f, app, asker, operation, commit);
+          yield* until(() => answers > 0);
+          yield* settled;
+          expect(answers, "the answer was tried").toBe(1);
+          expect(yield* app.events(asker.target), "no answer yet").toEqual([]);
+          const { actsFor } = Schema.decodeUnknownSync(Schema.Struct({ actsFor: Schema.String }))(
+            f.caller,
+          );
+          for (const relation of ["owner", "reader", "user"])
+            yield* change(
+              f,
+              app.ledger,
+              Permissions.STREAM,
+              relation === "owner" ? "First" : "Write",
+              { object: "room:team", relation, subject: "human:" + actsFor },
+            );
+          expect(yield* answersOf(app, asker, 1)).toEqual([
+            { ...verdictOf(commit, operation), senders: [f.caller] },
+          ]);
+          expect(log.whys(operation)).toEqual([failing("SendFailed: denied")]);
+          expect(yield* app.results).toHaveLength(1);
+        }),
+      ),
+    whole,
+  );
+
+it.effect.prop(
+  "CA7 a check saved under other jobs asks for nothing, says to send a new check, and holds back no other",
+  { commit: CommitId, uncounted: Schema.Literals(jobs) },
+  ({ commit, uncounted }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        yield* passing.serve(f.db, jobs);
+        const asker = yield* savedOnly(f, commit);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const app = yield* f.openProject(false, uncounted);
+            yield* until(() => log.whys("check").length > 0);
+            yield* settled;
+            expect(yield* typesOf(app), "nothing is asked").toEqual([]);
+            // The person does what the line says, and another job looks.
+            const again = yield* app.begin("again");
+            yield* ask(f, app, again, "check", commit);
+            expect(yield* answersOf(app, again, 1), "a new check").toEqual(
+              only(f, "passed", commit),
+            );
+            const reader = yield* app.begin("reader");
+            yield* ask(f, app, reader, "observe", commit);
+            expect(yield* answersOf(app, reader, 1), "an observe").toEqual(
+              only(f, "passed", commit),
+            );
+            expect(yield* app.events(asker.target), "the old check still waits").toEqual([]);
+            expect(f.starts, "the new check's build alone").toHaveLength(1);
+            expect(log.whys("check")).toEqual([expect.objectContaining({ _tag: "OtherJobs" })]);
+            expect(JSON.stringify(log.whys("check"))).toMatch(/send a new check/iu);
+          }),
+        );
+        const app = yield* f.openProject();
+        expect(yield* answersOf(app, asker, 1), "its own jobs are back").toEqual(
+          only(f, "passed", commit),
+        );
+        expect(f.starts).toHaveLength(2);
+      }),
+    ),
+  whole,
+);
+
+/** What a saved row says while it is damaged, and why its request waits then. */
+const damages = (other: CommitId, build: Build.BuildId) => {
+  const change = (fields: Schema.JsonObject) => (got: Got) =>
+    Option.map(got, (entry) => ({
+      ...entry,
+      body: { ...Schema.decodeUnknownSync(Schema.JsonObject)(entry.body), ...fields },
+    }));
+  const disagrees = (record: string) => ({ _tag: "Disagrees", record });
+  const of = { commit: other };
+  return {
+    "its choice": ["ci-inputs/", change(of), disagrees("choice")],
+    "its choice names no request": ["ci-inputs/", change({ request: null }), disagrees("request")],
+    "its request": ["ci/", change(of), disagrees("request")],
+    "its request is hidden": ["ci/", () => Option.none(), { _tag: "Unrecorded", builds: [build] }],
+    "its result": ["ci-results/", change(of), disagrees("result")],
+    "its result says unchecked": [
+      "ci-results/",
+      change({ outcome: { _tag: "unchecked", commit: other } }),
+      disagrees("result"),
+    ],
+  } satisfies Record<string, readonly [string, (got: Got) => Got, Schema.Json]>;
+};
+
+for (const [operation, damage] of [
+  ["check", "its choice"],
+  ["observe", "its choice"],
+  ["check", "its choice names no request"],
+  ["check", "its request"],
+  ["observe", "its request"],
+  ["observe", "its request is hidden"],
+  ["check", "its result"],
+  ["observe", "its result"],
+  ["check", "its result says unchecked"],
+] as const)
+  it.effect.prop(
+    "CA8 a saved row that contradicts its request gives no answer and one line, until it reads right (" +
+      operation +
+      ", " +
+      damage +
+      ")",
+    { commit: CommitId },
+    ({ commit: drawn }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const [commit, other] = commitsFrom(drawn, 2);
+          const f = yield* scene(commit!, quick, [other!]);
+          const late = damage.startsWith("its result");
+          const asker = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const app = yield* f.openProject(false, false, late);
+              const checker = yield* app.begin();
+              yield* ask(f, app, checker, "check", commit!);
+              yield* f.nextStart;
+              const reader = yield* app.begin("reader");
+              if (operation === "observe") yield* ask(f, app, reader, "observe", commit!);
+              const count = operation === "observe" ? 2 : 1;
+              yield* app.inputsAt(count);
+              if (late) {
+                yield* passing.serve(f.db, jobs);
+                yield* app.resultsAt(count);
+              }
+              return operation === "observe" ? reader : checker;
+            }),
+          );
+          const [prefix, change, why] = damages(other!, f.starts[0]!)[damage];
+          let damaged = true;
+          const app = yield* f.openProject(false, false, false, (host) => ({
+            ...host,
+            ledger: reading(host.ledger, prefix, (got) => (damaged ? change(got) : got)),
+          }));
+          yield* passing.serve(f.db, jobs);
+          yield* until(() => log.whys(operation).length > 0);
+          yield* settled;
+          expect(yield* app.events(asker.target), "no answer").toEqual([]);
+          damaged = false;
+          expect(yield* answersOf(app, asker, 1), "it reads right").toEqual(
+            only(f, "passed", commit!),
+          );
+          expect(log.whys(operation)).toEqual([why]);
+          expect(f.starts).toHaveLength(1);
+        }),
+      ),
+    whole,
+  );
+
+const pause = (f: Scene, asker: Asker) =>
+  asker.prompt.line("pause @after").pipe(
+    Effect.provideService(SendDoor, f.door),
+    Effect.map((sent) => expect(sent._tag).toBe("accepted")),
+  );
+
+it.effect.prop(
+  "CA9 a check first seen while its job is paused starts nothing until the job goes on",
+  { commit: CommitId, opens: Schema.Literals([1, 2]) },
+  ({ commit, opens }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        yield* passing.serve(f.db, jobs);
+        const asker = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const reached = yield* Deferred.make<void>();
+            const app = yield* f.openProject(false, false, false, (host) => ({
+              ...host,
+              bind: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never)),
+            }));
+            const asker = yield* app.begin();
+            yield* ask(f, app, asker, "check", commit);
+            yield* Deferred.await(reached);
+            yield* pause(f, asker);
+            return asker;
+          }),
+        );
+        const paused = Effect.fnUntraced(function* (open: number) {
+          const app = yield* f.openProject();
+          yield* Effect.raceFirst(
+            until(() => log.whys("check").length >= open),
+            f.nextStart,
+          );
+          yield* settled;
+          expect(f.starts, "no start in the pause").toEqual([]);
+          expect(yield* typesOf(app), "nothing is asked in the pause").toEqual([]);
+          expect(log.whys("check")).toEqual(Array(open).fill({ _tag: "Paused" }));
+          return app;
+        });
+        if (opens === 2) yield* Effect.scoped(paused(1));
+        const app = yield* paused(opens);
+        const prompt = yield* app.prompt.pipe(Effect.provideService(SendDoor, f.door));
+        const resumed = yield* prompt
+          .line("resume @after")
+          .pipe(Effect.provideService(SendDoor, f.door));
+        expect(resumed._tag).toBe("accepted");
+        expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit));
+        expect(f.starts).toHaveLength(1);
+      }),
+    ),
+  whole,
+);
+
+for (const standing of ["request on record", "started", "record lost"] as const)
+  it.effect.prop(
+    "CA9 a check asked for before its job was paused is answered in the pause (" + standing + ")",
+    { commit: CommitId },
+    ({ commit }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const asker =
+            standing === "record lost"
+              ? yield* savedOnly(f, commit, (app, asker, build) =>
+                  Effect.andThen(app.local.start(build, commit, jobs), pause(f, asker)),
+                )
+              : yield* Effect.scoped(
+                  Effect.gen(function* () {
+                    const seat = holding("Seated");
+                    const held = standing === "request on record";
+                    const app = yield* f.openProject(
+                      false,
+                      false,
+                      false,
+                      held ? seat.wrap : undefined,
+                    );
+                    const asker = yield* app.begin();
+                    yield* ask(f, app, asker, "check", commit);
+                    yield* held ? seat.held : f.nextStart;
+                    yield* pause(f, asker);
+                    return asker;
+                  }),
+                );
+          const app = yield* f.openProject();
+          yield* passing.serve(f.db, jobs);
+          expect(yield* answersOf(app, asker, 1)).toEqual(only(f, "passed", commit));
+          expect(log.whys("check"), "it never waits on the pause").toEqual([]);
+          expect(hostBuilds(f), "builds the host holds").toBe(1);
+        }),
+      ),
+    whole,
+  );
+
+it.effect.prop(
+  "CA9 a check still waiting for its commit starts nothing once an owner of its job is closing",
+  { commit: CommitId },
+  ({ commit }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        f.commits.delete(commit);
+        const app = yield* f.openProject();
+        const asker = yield* app.begin();
+        yield* ask(f, app, asker, "check", commit);
+        yield* until(() => log.whys("check").length > 0);
+        const { owner } = asker.target;
+        const room = (yield* ProcessLedger.registrationsOn(app.ledger)).find(
+          ({ holder }) => holder?.id === owner,
+        )?.holder?.process;
+        if (!room) return yield* Effect.die("missing owner");
+        const closing = { ...asker, target: { ...asker.target, name: room, id: owner } };
+        yield* endLife(f, app, closing, "closing");
+        yield* settled;
+        f.commits.add(commit);
+        yield* settled;
+        expect(f.starts, "nothing starts").toEqual([]);
+        expect(yield* typesOf(app), "nothing is asked").toEqual([]);
+        expect(yield* app.events(asker.target), "no answer").toEqual([]);
+        expect(log.whys("check")).toEqual([failing("NoSuchCommit"), { _tag: "Closing" }]);
+      }),
+    ),
+  whole,
+);
+
+for (const operation of OPERATIONS)
+  it.effect.prop(
+    "CA10 a request is accepted exactly when its commit is a full commit id (" + operation + ")",
+    {
+      commit: CommitId,
+      at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 39 })),
+      capital: Schema.Literals(["A", "B", "C", "D", "E", "F"]),
+      past: Schema.String.check(Schema.isPattern(/^[g-z]$/u)),
+    },
+    ({ commit, at, capital, past }) =>
+      hosted(() =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const app = yield* f.openProject();
+          const asker = yield* app.begin();
+          const put = (text: string, skip = 1) =>
+            commit.slice(0, at) + text + commit.slice(at + skip);
+          const typed = {
+            "a digit cut": put(""),
+            "a digit added": put("0", 0),
+            "a capital": put(capital),
+            "a letter past f": put(past),
+          };
+          const texts = {
+            whole: commit as string,
+            ...typed,
+            "a space before": " " + commit,
+            "a space after": commit + " ",
+            "a line end": commit + "\n",
+          };
+          for (const [name, text] of Object.entries(texts)) {
+            const sent = yield* app.runner
+              .submit(asker.to, Program.DeliveryId.make(name.replaceAll(" ", "-")), {
+                _tag: operation,
+                data: { commit: text },
+              })
+              .pipe(Effect.provideService(SendDoor, f.door));
+            expect(sent, name).toMatchObject(
+              Schema.is(CommitId)(text)
+                ? { _tag: "accepted" }
+                : { _tag: "refused", reason: "invalid" },
+            );
+          }
+          for (const [name, text] of Object.entries(typed)) {
+            const line = "@after " + operation + " --commit " + text;
+            const start = line.length - text.length;
+            expect(
+              yield* asker.send(operation, text, "typed-" + name.replaceAll(" ", "-")),
+              name,
+            ).toMatchObject({
+              _tag: "refused",
+              fault: { code: "value-type", range: { start, end: line.length } },
+            });
+          }
+          yield* app.inputsAt(1);
+          yield* settled;
+          const Asked = Schema.Struct({
+            message: Schema.Struct({
+              _tag: Schema.Literal(operation),
+              data: Schema.Struct({ commit: Schema.String }),
+            }),
+          });
+          const inbox = yield* Stream.runCollect(
+            app.ledger.read(InboxLedger.streamOf(asker.target.name), Revision.make(0)),
+          );
+          const saved = inbox.map((row) => row.body).filter(Schema.is(Asked));
+          expect(saved.map((body) => body.message.data.commit)).toEqual([commit]);
+          const choices = yield* Stream.runCollect(
+            app.ledger.read("ci-inputs/sample", Revision.make(0)),
+          );
+          expect(choices.map((row) => row.body)).toMatchObject([{ commit }]);
+        }),
+      ),
+    whole,
+  );
+
+for (const reason of ["another use has its choice", "its process ended"] as const)
+  it.effect.prop(
+    "CA11 work that stops without an answer says so (" + reason + ")",
+    { commit: CommitId, operation: Schema.Literals(OPERATIONS) },
+    ({ commit, operation }) =>
+      hosted((log) =>
+        Effect.gen(function* () {
+          const f = yield* scene(commit, quick);
+          const alone = yield* provider(f);
+          const { app, asker, id, host } = yield* asked(f, operation, commit);
+          // (an observe has its own answer first, so its own work is over)
+          if (operation === "observe") yield* app.published(asker.target, 1);
+          if (reason === "its process ended") yield* endLife(f, app, asker, "closing");
+          const before = log.stopped.length;
+          const hand = yield* alone(host);
+          yield* hand(asker.target.id, operation, { commit, id, token: crypto.randomUUID() });
+          yield* until(() => log.stopped.length > before);
+          yield* settled;
+          expect(log.stopped.length - before, "one line").toBe(1);
+        }),
+      ),
     whole,
   );
