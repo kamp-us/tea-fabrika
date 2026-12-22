@@ -3,9 +3,9 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { Effect, Exit, Option, Schema, Scope } from "effect";
+import { Cause, Effect, ErrorReporter, Exit, Fiber, Option, Schema, Scope } from "effect";
 
-import { Process, Program, Tool } from "./index.ts";
+import { Process, Program, State, Tool } from "./index.ts";
 import { pick, SEED } from "./laws/support.test-support.ts";
 import { InboxLedger, ProcessLedger } from "./ledger.ts";
 import { goodNames, nameOf, untilEffect } from "./Process.test-support.ts";
@@ -17,7 +17,10 @@ type Name = typeof Process.Name.Type;
 const starter = { sender: "starter" };
 
 /** A host that lets every sender through. It alone knows who started a process, so only it can say whom an init acts for. */
-const hosting = (ledger: RemoteLedger["Service"]): ProcessLedger.InstallationGuard => ({
+const hosting = (
+  ledger: RemoteLedger["Service"],
+  admits: (delivery: string) => boolean,
+): ProcessLedger.InstallationGuard => ({
   forJob: (owner, parked) => ({
     owner,
     parked,
@@ -25,7 +28,7 @@ const hosting = (ledger: RemoteLedger["Service"]): ProcessLedger.InstallationGua
       Effect.map(origin, (from) => (from === "init" ? starter : (from ?? { sender: "nobody" }))),
     input: () => Effect.succeed(true),
     retry: () => Effect.succeed(true),
-    handoff: () => Effect.succeed(true),
+    handoff: ({ id }) => Effect.succeed(admits(id)),
   }),
   claim: (_owner, stream, key, entry, revision) =>
     ledger.append(stream, key, entry, { expectedRevision: revision }),
@@ -54,6 +57,7 @@ const said = Schema.decodeUnknownOption(
 const world = Effect.fnUntraced(function* <const P extends readonly Program.Any[]>(
   programs: P,
   guarded = true,
+  admits: (delivery: string) => boolean = () => true,
 ) {
   const ledger = yield* RemoteLedger;
   const outer = yield* Effect.scope;
@@ -62,7 +66,7 @@ const world = Effect.fnUntraced(function* <const P extends readonly Program.Any[
     const p = yield* ProcessLedger.recover({
       place,
       programs,
-      ...(guarded && { guard: hosting(ledger) }),
+      ...(guarded && { guard: hosting(ledger, admits) }),
     }).pipe(Scope.provide(scope));
     return { p, close: Scope.close(scope, Exit.void) };
   });
@@ -425,10 +429,247 @@ it.effect.prop(
   depth,
 );
 
-it.effect("PD3 pinned: a host knows a refused step by the tag HandoffDenied", () =>
+/** What a program may write around work that its host then refuses. */
+const wraps = {
+  "a catch": (one: Asking) => Effect.catch(one, () => Effect.succeed(-1)),
+  "a catch of every cause": (one: Asking) => Effect.catchCause(one, () => Effect.succeed(-1)),
+  "its exit": (one: Asking) => Effect.as(Effect.exit(one), -1),
+  "a retry": (one: Asking) => Effect.retry(one, { times: 3 }),
+  retryWhile: (one: Asking) =>
+    Program.retryWhile(
+      () => one,
+      (n): n is never => n < 0,
+    ),
+  "a child": (one: Asking) =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(one, { startImmediately: true });
+      yield* Effect.yieldNow;
+      return -1;
+    }),
+  "a detached child": (one: Asking) =>
+    Effect.gen(function* () {
+      yield* Effect.exit(Fiber.join(yield* Effect.forkDetach(one)));
+      return -1;
+    }),
+  "a race": (one: Asking) =>
+    Effect.raceFirst(
+      Effect.catchCause(one, () => Effect.never),
+      Effect.as(settle, -1),
+    ),
+  "no interrupts": (one: Asking) =>
+    Effect.uninterruptible(Effect.catchCause(one, () => Effect.succeed(-1))),
+} as const;
+/** A refusal has no error type, so this is all that a program knows of its request. */
+type Asking = Effect.Effect<number>;
+const everyWrap = Object.keys(wraps) as ReadonlyArray<keyof typeof wraps>;
+
+/** A program whose inputs ask a host that refuses the number 1, in one way and with one thing around the request, inside a tool or outside. */
+const refusing = (
+  way: "plain" | "quick" | "later",
+  around: Partial<Record<"inside" | "outside", keyof typeof wraps>>,
+  call: (n: number) => Effect.Effect<number>,
+) => {
+  const wrap = (at: "inside" | "outside", one: Asking) => {
+    const found = around[at];
+    return found ? wraps[found](one) : one;
+  };
+  const log: string[] = [];
+  const written = State.make("written", { schema: Schema.Int, defaultValue: () => 0 });
+  const inside = (n: number) => wrap("inside", call(n));
+  const quick = Tool.make("quick", {
+    parameters: Schema.Int,
+    success: Schema.Int,
+    execute: inside,
+  });
+  const later = Tool.deferred("later", {
+    parameters: Schema.Int,
+    success: Schema.Int,
+    execute: (n) => Effect.asVoid(inside(n)),
+  });
+  // The program below lists the tool.
+  const hand = (n: number) => Effect.as(later(n), n) as Asking;
+  const desk = Program.make("desk").pipe(
+    Program.inputs(Schema.Union([Schema.Int, later.answer]), function* (n) {
+      if (typeof n !== "number") return;
+      log.push("starts " + n + " with " + (yield* written));
+      yield* written.set(n);
+      yield* wrap("outside", way === "plain" ? call(n) : way === "quick" ? quick(n) : hand(n)).pipe(
+        // Closing takes a while. The next input must not start before it is over.
+        Effect.ensuring(
+          Effect.andThen(
+            settle,
+            Effect.sync(() => log.push("closed " + n)),
+          ),
+        ),
+      );
+      log.push("done " + n);
+    }),
+  );
+  return { desk, log };
+};
+type Around = Parameters<typeof refusing>[1];
+const tools = ["quick", "later"] as const;
+const outside: ReadonlyArray<readonly ["quick" | "later", Around]> = tools.flatMap((way) =>
+  everyWrap.map((wrap) => [way, { outside: wrap }] as const),
+);
+const cases: ReadonlyArray<readonly ["plain" | "quick" | "later", Around]> = [
+  ...everyWrap.map((wrap) => ["plain", { outside: wrap }] as const),
+  ...outside,
+  ...tools.flatMap((way) => [
+    ...everyWrap.map((wrap) => [way, { inside: wrap }] as const),
+    // Nothing can interrupt this tool, and it answers after the refusal.
+    [way, { inside: "a catch of every cause", outside: "no interrupts" }] as const,
+  ]),
+];
+
+// PD3. Plant: make the refusal an ordinary failure again.
+it.effect.each(cases)(
+  "PD3: whatever a program writes around a refused request, the request is made once, the step is refused and keeps nothing, it has closed before the next input starts, and that one is taken: %s %o",
+  ([way, around]) =>
+    run(
+      Effect.gen(function* () {
+        const asked: number[] = [];
+        const { desk, log } = refusing(way, around, (n) =>
+          Effect.suspend(() => {
+            asked.push(n);
+            return n === 1 ? ProcessLedger.deny : Effect.succeed(n);
+          }),
+        );
+        const { open, tell, journal } = yield* world([desk]);
+        const { p } = yield* open;
+        const name = nameOf("desk");
+        const { id } = ready(yield* p.startChild({ name, program: desk }, { id: "desk" }));
+        yield* tell(name, "one", 1);
+        yield* tell(name, "two", 2);
+        yield* untilEffect(
+          Effect.sync(() => log.length),
+          (n) => n >= 5,
+          "the next input is taken",
+        );
+        yield* settle;
+        expect({ asked, log }).toEqual({
+          asked: [1, 2],
+          log: ["starts 1 with 0", "closed 1", "starts 2 with 0", "closed 2", "done 2"],
+        });
+        const ends = (yield* journal(name, id)).filter(
+          (row) => row.id === "one" && ["answered", "returned", "step_ok"].includes(row._tag ?? ""),
+        );
+        expect(ends).toEqual([]);
+      }),
+    ),
+);
+
+// PD4. Plant: let the program go on once its host refused one of its tools.
+it.effect.each(outside)(
+  "PD4: a tool that its host refuses before it runs refuses the step too, whatever is around it, also when the host would let the next one run: %s %o",
+  ([way, around]) =>
+    run(
+      Effect.gen(function* () {
+        const asked: number[] = [];
+        const { desk, log } = refusing(way, around, (n) =>
+          Effect.sync(() => {
+            asked.push(n);
+            return n;
+          }),
+        );
+        let refuses = true;
+        const { open, tell, journal } = yield* world([desk], true, (id) => {
+          const admits = id !== "one" || !refuses;
+          if (!admits) refuses = false;
+          return admits;
+        });
+        const { p } = yield* open;
+        const name = nameOf("desk");
+        const { id } = ready(yield* p.startChild({ name, program: desk }, { id: "desk" }));
+        yield* tell(name, "one", 1);
+        yield* tell(name, "two", 2);
+        yield* untilEffect(
+          Effect.sync(() => log.includes("done 2")),
+          (is) => is,
+          "the next input is taken",
+        );
+        yield* settle;
+        expect({ asked, second: log.find((line) => line.startsWith("starts 2")) }).toEqual({
+          asked: [2],
+          second: "starts 2 with 0",
+        });
+        const ends = (yield* journal(name, id)).filter(
+          (row) => row.id === "one" && ["answered", "returned", "step_ok"].includes(row._tag ?? ""),
+        );
+        expect(ends).toEqual([]);
+      }),
+    ),
+);
+
+// PD5. Plant: make the refusal an ordinary failure again.
+it.effect.each(everyWrap)(
+  "PD5: a hand-off refused when it is sent again asks once, whatever is around the request, and refuses no later step: %s",
+  (wrap) =>
+    run(
+      Effect.gen(function* () {
+        const asked: string[] = [];
+        let life = "first";
+        const { desk, log } = refusing("later", { inside: wrap }, (n) =>
+          Effect.suspend(() => {
+            asked.push(life + " " + n);
+            return life === "second" && n === 1 ? ProcessLedger.deny : Effect.succeed(n);
+          }),
+        );
+        const { open, tell } = yield* world([desk]);
+        const name = nameOf("desk");
+        const first = yield* open;
+        ready(yield* first.p.startChild({ name, program: desk }, { id: "desk" }));
+        yield* tell(name, "one", 1);
+        yield* untilEffect(
+          Effect.sync(() => log.includes("done 1")),
+          (is) => is,
+          "it is handed off",
+        );
+        yield* settle;
+        yield* first.close;
+        life = "second";
+        yield* open;
+        yield* tell(name, "two", 2);
+        yield* untilEffect(
+          Effect.sync(() => log.includes("done 2")),
+          (is) => is,
+          "the next input is taken",
+        );
+        yield* settle;
+        expect(asked).toEqual(["first 1", "second 1", "second 2"]);
+      }),
+    ),
+);
+
+it.effect("PD6 pinned: a host is told of a refused step by the tag HandoffDenied", () =>
   Effect.gen(function* () {
-    // The call names no error, so a program cannot answer it by mistake.
-    const refused: Effect.Effect<never, unknown> = ProcessLedger.deny;
-    expect(yield* Effect.flip(refused)).toMatchObject({ _tag: "HandoffDenied" });
+    const told: unknown[] = [];
+    const { desk, log } = refusing("plain", {}, (n) =>
+      n === 1 ? ProcessLedger.deny : Effect.succeed(n),
+    );
+    yield* run(
+      Effect.gen(function* () {
+        const { open, tell } = yield* world([desk]);
+        const { p } = yield* open;
+        const name = nameOf("desk");
+        ready(yield* p.startChild({ name, program: desk }, { id: "desk" }));
+        yield* tell(name, "one", 1);
+        yield* tell(name, "two", 2);
+        yield* untilEffect(
+          Effect.sync(() => log.includes("done 2")),
+          (is) => is,
+          "the next input is taken",
+        );
+      }),
+    ).pipe(
+      Effect.provide(
+        ErrorReporter.layer([
+          ErrorReporter.make(({ cause }) => {
+            told.push(Cause.squash(cause));
+          }),
+        ]),
+      ),
+    );
+    expect(told).toMatchObject([{ _tag: "HandoffDenied" }]);
   }),
 );

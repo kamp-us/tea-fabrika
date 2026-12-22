@@ -1,7 +1,7 @@
 import type { ScriptFile } from "@kalfa/fabsh";
 import type { PauseRequest } from "@kalfa/kernel";
 import { TreeRefused } from "@kalfa/kernel";
-import { Ledger, RemoteLedger, Unreachable } from "@kalfa/ledger";
+import { Ledger, RemoteLedger, type Transaction, Unreachable } from "@kalfa/ledger";
 import { Process, Program, State, Tool } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
@@ -57,7 +57,7 @@ const watch = {
 } as const;
 /** The operation `changes` needs, for a test's own provider. */
 export const served = [watch];
-class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
+export class Watch extends Context.Service<Watch, Program.Provider<typeof watch>>()(
   "bindings-test/watch",
 ) {}
 const probe = { probe: Schema.String.annotate({ actions: [] }) };
@@ -97,6 +97,8 @@ interface Asks {
   readonly before?: (n: number) => Effect.Effect<void>;
   /** Ask twice for the same thing in one step: one after the other, with this in between, or both at the same moment. */
   readonly twice?: Effect.Effect<void> | "together";
+  /** What the leaf's program writes around its request, in its tool when it asks in one. */
+  readonly around?: (one: Effect.Effect<number>) => Effect.Effect<number>;
 }
 
 interface Options {
@@ -109,6 +111,12 @@ interface Options {
   readonly supplied?: (to: { readonly id: string }) => boolean | "other contract";
   /** While it names a provider, a host that opens gives every leaf that one's client as it is, as an earlier build did. */
   readonly earlier?: () => { readonly name: string; readonly id: string } | undefined;
+  /** Give the host a service of its own for the role, which records each number it is asked for. */
+  readonly own?: number[];
+  /** Whether this host can read the shape of a script. */
+  readonly shaped?: () => boolean;
+  /** What the ledger transactions of a process see, by its id. */
+  readonly seeing?: (id: string, tx: Transaction) => Transaction;
   /** Runs before the ledger reads of a process, with its id and how many of them came before. */
   readonly reading?: (id: string, before: number) => Effect.Effect<void>;
   /** Runs before a fact or a journal record of a process is written. */
@@ -184,13 +192,13 @@ export const world = Effect.fnUntraced(function* (
   const asked: Array<{ readonly step: string; readonly reason: string; readonly at: number }> = [];
   /** What each call answered its leaf, in order: the number of the call that reached a provider. */
   const answers: unknown[] = [];
-  const { way = "call", before = () => Effect.void, twice } = options.asks ?? {};
+  const { way = "call", before = () => Effect.void, twice, around } = options.asks ?? {};
   /** How each failed provider call ended for its leaf: the tag of its failure or defect. */
   const failures = yield* Queue.unbounded<string>();
   const listener = Program.make("listener", { ...blank, inputs: probe, provides: [watch] });
   /** One leaf's call to its provider, watched for how it fails. */
   const ask = (n: number) =>
-    Effect.flatMap(Watch, (w) => w.call(n)).pipe(
+    Effect.flatMap(Watch, (w) => (around ? around(w.call(n)) : w.call(n))).pipe(
       Effect.tapCause((cause) =>
         Queue.offer(failures, String((Cause.squash(cause) as { _tag?: unknown })._tag)),
       ),
@@ -357,8 +365,10 @@ export const world = Effect.fnUntraced(function* (
   /** The runners' ledger. It fails once with `Unreachable` when an outage is set. */
   const flaky = Ledger.of({
     ...p.scripts.ledger,
-    transaction: Effect.fnUntraced(function* (body) {
+    transaction: Effect.fnUntraced(function* (step) {
       const id = yield* ProcessLedger.Recipient;
+      const { seeing } = options;
+      const body: typeof step = id && seeing ? (tx) => step(seeing(id, tx)) : step;
       const before = (id && reads.get(id)) ?? 0;
       if (id) reads.set(id, before + 1);
       if (id && options.reading) yield* options.reading(id, before);
@@ -435,12 +445,15 @@ export const world = Effect.fnUntraced(function* (
         ? undefined
         : client(to, supplied === true ? contract : { ...contract });
     },
-    shapeOf: (start) => shapes.get(start.program),
+    shapeOf: (start) => (options.shaped?.() === false ? undefined : shapes.get(start.program)),
     declarations,
-    needs: [...shapes.values()].flatMap(({ uses }) =>
-      uses.flatMap((use) => ("need" in use ? [use.need] : [])),
-    ),
-    services: Context.empty(),
+    needs: [{ service: Watch, contract: watch }],
+    services: options.own
+      ? Context.make(Watch, {
+          contract: watch,
+          call: (n) => Effect.sync(() => options.own!.push(n)),
+        })
+      : Context.empty(),
     // No registry ends a job yet (ticket 4066), so a job that must end only says so here.
     end: Effect.fnUntraced(function* (reason) {
       const me = yield* ProcessLedger.acting;
@@ -537,7 +550,12 @@ export const world = Effect.fnUntraced(function* (
       ...(role && { role }),
     };
     const answer = started(
-      yield* registry.start(child, { ...installed.call, id: name + "-" + count++ }),
+      yield* (
+        registry
+          .start(child, { ...installed.call, id: name + "-" + count++ })
+          // A start checks that its caller has what the program needs.
+          .pipe(Effect.provideContext(services))
+      ),
     );
     return { name: child.name, room: at, id: answer.id!, computer };
   });

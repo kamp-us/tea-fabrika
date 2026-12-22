@@ -227,15 +227,43 @@ it.effect.prop(
             why,
           ).toEqual([2]);
           if (room === "job") return;
-          yield* s.regain;
-          expect(s.f.calls, why).toHaveLength(1);
-          yield* s.f.restart;
+          // A host that opens while the access is still gone makes no call for it either.
+          const none = Effect.gen(function* () {
+            expect({ limits: yield* deadlines(s.f), reasons: yield* s.reasons }, why).toEqual({
+              limits: [],
+              reasons: [],
+            });
+            const rows = yield* saved(s.f);
+            expect(new Set(rows.map((row) => row.type)), why).toEqual(new Set(["sent"]));
+            return rows;
+          });
+          expect(yield* reopen(s.f), why).toBe("open");
           yield* until(every * 3);
-          const numbers = s.f.calls.map((call) => call.n);
-          if (way !== "timer") return expect(new Set(numbers), why).toEqual(new Set([2]));
-          // The leaf's timer asks for the number it holds by then: its own, or the next sender's.
-          expect(numbers.length, why).toBeLessThanOrEqual(2);
-          expect([1, 2], why).toContain(numbers.at(-1));
+          // A deferred request of the second sender has no later answer yet, so each opening sends it again.
+          const again = way === "deferred" ? [2, 2] : [2];
+          expect(
+            s.f.calls.map((call) => call.n),
+            why,
+          ).toEqual(again);
+          yield* none;
+          yield* s.regain;
+          expect(yield* reopen(s.f), why).toBe("open");
+          yield* until(every * 5);
+          const calls = s.f.calls.slice(again.length);
+          const rows = yield* none;
+          if (way !== "timer") {
+            expect(new Set(calls.map((call) => call.n)), why).toEqual(
+              new Set(way === "deferred" ? [2] : []),
+            );
+            expect(rows, why).toHaveLength(1);
+            return;
+          }
+          // The refused timer may come back, once. The leaf then asks for the number it holds by now, and for the sender who set the timer.
+          expect(calls.length, why).toBeLessThanOrEqual(1);
+          expect(
+            rows.slice(1).map((row) => JSON.stringify(row.body["sender"])),
+            why,
+          ).toEqual(calls.map(() => expect.stringContaining(JSON.stringify(s.f.guest))));
         }),
     ),
   times,
