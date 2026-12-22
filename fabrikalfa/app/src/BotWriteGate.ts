@@ -9,8 +9,9 @@
  *
  * 1. The body reads and its target's stream is the entry's (`wrong_stream`).
  * 2. The entry carries a build stamp (`no_build`).
- * 3. It names its request, and that request's `Requested` is kept with the same asker, ask and digest (`no_request`): so no start is kept
- *    whose request was never compared.
+ * 3. It names its request, and that request's `Requested` is kept with the same asker and digest: so no start is kept whose request was never
+ *    compared. The request's send permit is kept too, for the start's ask and target: so one ask at most ever starts a request's writes. A
+ *    `Requested` from a build that took no permit has none, and names the one ask that may start instead (`no_request`).
  * 4. The ask's `Granted` is kept on the records stream (`no_grant`).
  * 5. Same asker (`other_asker`).
  * 6. The grant kept GitHub's repository id (`no_repository_id`), and it is the target's: a renamed repository is the same one, a path held by
@@ -65,17 +66,22 @@ const readAll = (tx: Transaction, stream: string) => {
 
 const refuse = (reason: BotWrite.Refusal) => Result.fail(reason);
 
-/** Whether the start names a request whose own `Requested` is kept for this very ask, with the same digest. */
-const isRequested = (start: WriteStarted, tx: Transaction): boolean => {
+/** Whether the start's request is kept with the same asker and digest, and lets this very ask write this very target. */
+const mayStart = (start: WriteStarted, tx: Transaction): boolean => {
   const { request } = start;
   if (request === undefined) return false;
-  const kept = tx.get(Requests.streamOf(start.asker, request.id), Requests.REQUESTED);
+  const stream = Requests.streamOf(start.asker, request.id);
+  const requested = Option.filter(
+    Option.flatMap(tx.get(stream, Requests.REQUESTED), Requests.requestedOf),
+    (kept) => kept.asker === start.asker && kept.digest === request.digest,
+  );
+  if (Option.isNone(requested)) return false;
+  if (requested.value.sends === undefined) return requested.value.ask === start.ask;
   return Option.exists(
-    Option.flatMap(kept, Requests.requestedOf),
-    (requested) =>
-      requested.asker === start.asker &&
-      requested.ask === start.ask &&
-      requested.digest === request.digest,
+    Option.flatMap(tx.get(stream, Requests.PERMITTED), Requests.permittedOf),
+    (permitted) =>
+      permitted.ask === start.ask &&
+      Target.streamOf(permitted.target) === Target.streamOf(start.target),
   );
 };
 
@@ -87,7 +93,7 @@ const admitStart = (
 ): Result.Result<void, string> => {
   const build = buildOf(entry.metadata);
   if (Option.isNone(build)) return refuse("no_build");
-  if (!isRequested(start, tx)) return refuse("no_request");
+  if (!mayStart(start, tx)) return refuse("no_request");
 
   const kept = tx.get(STREAM, child(granted, EntryId.make(start.ask)));
   const grant = Option.flatMap(kept, BotWrite.recordOf);

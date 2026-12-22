@@ -1,24 +1,25 @@
 // D1 to D9 and D12 of the plan for ticket 3912: a bot write's request id is spent by its first run. The same request again gets the first answer
 // and sends nothing; a changed one is refused; and neither the contents nor the digest key shows anywhere. Each law sends through the Worker's
 // real route, over a memory ledger with the real gate, and draws its own digest key. Every class the plan's Generators section names is drawn.
-import { createHmac } from "node:crypto";
-
 import { expect, it } from "@effect/vitest";
-import { type RemoteLedger, TooBig, Unreachable } from "@kalfa/ledger";
+import { type RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Deferred, Effect, Fiber, Predicate, Redacted, type Schema, Stream } from "effect";
+import { Deferred, Effect, Fiber, Predicate, Redacted, Stream } from "effect";
 
 import { TOKEN_ROUTE } from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import {
-  fileOf,
+  attemptsOf,
+  changesOf,
+  failing,
   HOLDING,
   type Input,
   inputOf,
   interrupted,
   type Kind,
   KINDS,
+  nodeDigest,
   privateOf,
   refusal,
   requestedOf,
@@ -50,16 +51,13 @@ const expectStopped = (run: World.Run, label: string) => {
 const added = (before: World.Run, after: World.Run) =>
   after.entries.slice(before.entries.length).map(({ type }) => type);
 
-/** (b) Every way a first run answers, with its status. */
+/** (b) Every way a first run answers for good, with its status. One that stopped before its send permit runs again (N1). */
 const FIRSTS = {
   applied: 200,
   denied: 403,
-  "grant failed": 502,
-  "no App key": 503,
   "refused by GitHub": 502,
   "lost reply": 502,
   held: 409,
-  stopped: 503,
 } as const;
 
 type First = keyof typeof FIRSTS;
@@ -87,20 +85,10 @@ const sendFirst = (
     }
     const setup = world(drawn, kind, {
       ...(how === "denied" ? { allowed: false } : {}),
-      ...(how === "grant failed" ? { host: "token-403" } : {}),
-      ...(how === "no App key" ? { appKey: "missing" } : {}),
       ...(how === "refused by GitHub" ? { write: "refused" } : {}),
       ...(how === "lost reply" ? { write: "lost" } : {}),
     });
-    return yield* World.send(
-      {
-        ...setup,
-        ledger,
-        // The second append is the ask's first decision: the run stops there, after its request is kept.
-        ...(how === "stopped" ? { breaks: { at: 2, as: "Unreachable" } } : {}),
-      },
-      request,
-    );
+    return yield* World.send({ ...setup, ledger }, request);
   });
 
 /** (c) The same JSON value with every object's keys in the reverse order; a list keeps its order. */
@@ -116,9 +104,9 @@ const reordered = (value: unknown): unknown =>
       : value;
 
 // Plants: treat `Same` as `First` (a second write leaves); leave `refused` out of `Answered` (held); digest the raw body text (the reordered
-// body is refused); answer an empty 503 on a stop.
+// body is refused).
 it.effect.prop(
-  "D1 the same request again, its JSON keys in any order, answers the first run's status and body, whatever that was, sends nothing and keeps no second start",
+  "D1 the same request again, its JSON keys in any order, answers the first run's status and body, whatever answer it kept, sends nothing and keeps no second start",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -146,75 +134,6 @@ it.effect.prop(
     }),
   runs(3, 15),
 );
-
-/** (d) One field changed, each in turn, and (f) each written text swapped for one that looks the same. */
-const changesOf = (drawn: Scene, kind: Kind): ReadonlyArray<readonly [string, Input]> => {
-  const input = inputOf(drawn, kind);
-  const elsewhere = drawn.repository === "o/r" ? "kamp-us/other" : "o/r";
-  const on = { repository: drawn.repository, number: drawn.number };
-  const alike = (field: string): ReadonlyArray<readonly [string, Input]> => {
-    const text = String(input[field]);
-    return [
-      [`${field}: other words`, { ...input, [field]: `${text} and more` }],
-      [
-        `${field}: one accent as two code points`,
-        { ...input, [field]: text.replace("\u00e9", "e\u0301") },
-      ],
-      [`${field}: a space at the end`, { ...input, [field]: `${text} ` }],
-      [
-        `${field}: a lone surrogate for U+FFFD`,
-        { ...input, [field]: text.replace("\uFFFD", "\uD800") },
-      ],
-    ];
-  };
-  const target: ReadonlyArray<readonly [string, Input]> = [
-    ["repository", { ...input, on: { ...on, repository: elsewhere } }],
-    ["number", { ...input, on: { ...on, number: drawn.number + 1 } }],
-  ];
-  switch (kind) {
-    case "comment":
-      return [...target, ...alike("text")];
-    case "close":
-      return [...target, ...alike("note")];
-    case "open": {
-      const { description: _, ...bare } = input;
-      return [
-        ["repository", { ...input, repository: elsewhere }],
-        ["source", { ...input, source: `Work/${drawn.word}-2` }],
-        ["target", { ...input, target: `Main-${drawn.word}-2` }],
-        ["description: absent", bare],
-        ["description: empty", { ...input, description: "" }],
-        ...alike("title"),
-        ...alike("description"),
-      ];
-    }
-    case "commit": {
-      const branch = `fabrikalfa/try/${drawn.word}`;
-      const parent = `a${drawn.hex.slice(0, 39)}`;
-      const [path, gone] = [
-        `private-path-${drawn.hex.slice(0, 16)}.txt`,
-        `private-gone-${drawn.hex.slice(0, 16)}.txt`,
-      ];
-      const file = fileOf(drawn);
-      const flipped = file.map((byte, at) => (at === file.length - 1 ? byte ^ 1 : byte));
-      const asked = [path, file.toString("base64")];
-      const removed = [gone, "absent"];
-      const edit = (...changes: ReadonlyArray<Schema.Json>): Input => ({ ...input, changes });
-      return [
-        ["branch", { ...input, on: { _tag: "OnBranch", branch: `${branch}-2`, parent } }],
-        [
-          "parent",
-          { ...input, on: { _tag: "OnBranch", branch, parent: `b${drawn.hex.slice(0, 39)}` } },
-        ],
-        ["file: one byte", edit([path, Buffer.from(flipped).toString("base64")], removed)],
-        ["file: absent", edit([path, "absent"], removed)],
-        ["path", edit(asked, [`${gone}.bak`, "absent"])],
-        ["a change left out", edit(asked)],
-        ...alike("message"),
-      ];
-    }
-  }
-};
 
 /** (d) An open whose description is absent against one whose description is empty: GitHub gets the same request, the asker did not. */
 const undescribed = (drawn: Scene): readonly [Input, Input] => {
@@ -310,12 +229,6 @@ it.effect.prop(
     }),
   runs(3, 10),
 );
-
-/** The digest as the plan states it, from Node's own HMAC. */
-const nodeDigest = (key: string, asker: string, input: Input) =>
-  createHmac("sha256", Buffer.from(key, "base64"))
-    .update(JSON.stringify(["fabrikalfa bot write 1", asker, input]))
-    .digest("hex");
 
 // Plants: a constant key; leave the asker or the request id out of the digest's input.
 it.effect.prop(
@@ -461,24 +374,6 @@ it.effect.prop(
   runs(3, 20),
 );
 
-/** Fails the appends of `type` that `fails` picks by their number from 1: before keeping, after keeping, or as too big. */
-const failing =
-  (type: string, how: "Unreachable" | "TooBig" | "LostReply", fails: (n: number) => boolean) =>
-  (inner: RemoteLedger["Service"]) => {
-    let tries = 0;
-    return Effect.succeed({
-      ...inner,
-      append: (stream, id, value, placement) =>
-        Effect.suspend(() => {
-          const append = inner.append(stream, id, value, placement);
-          if (value.type !== type || !fails(++tries)) return append;
-          if (how === "TooBig") return Effect.fail(new TooBig({ limit: 1, bytes: 2 }));
-          const lost = Effect.fail(new Unreachable({ cause: Redacted.make("synthetic fault") }));
-          return how === "LostReply" ? Effect.andThen(append, lost) : lost;
-        }),
-    } satisfies RemoteLedger["Service"]);
-  };
-
 /** Holds the append of `Answered` until `release`, telling `stalled` that the run has ended and its answer is on its way. */
 const answerHeld =
   (stalled: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
@@ -507,36 +402,39 @@ const requestsUnread = (inner: RemoteLedger["Service"]) =>
   } satisfies RemoteLedger["Service"]);
 
 // Plants: run the request again when no answer is kept (a second write leaves); answer 503 when `Answered` is not kept; try `Answered` once
-// only (a retry finds no answer); take the mask off the first run (an interrupt loses its answer).
+// only (a retry finds no answer and rebuilds one with no decision); take the mask off the first run (an interrupt loses its answer).
 it.effect.prop(
-  "D7 a retry whose first run kept no answer, stopped at the grant or at the write, or whose answer could not be kept, or that still runs, is 409 request_unanswered with the first ask's id and sends nothing; the first caller still gets the true answer; an answer kept on the second try, or while its caller is interrupted, is the one a retry gets",
+  "D7 a retry whose first run was stopped at the write, or whose answer could not be kept, gets the result that run kept on its attempt; one whose first run still runs is 409 request_unanswered with its ask and its pending start; none sends anything; the first caller still gets the true answer; an answer kept on the second try, or while its caller is interrupted, is the one a retry gets",
   { drawn: scene },
   ({ drawn }) =>
     Effect.gen(function* () {
       for (const kind of KINDS) {
         const request = signed(drawn, inputOf(drawn, kind));
-        const expectUnanswered = (
+        const expectRebuilt = (
           first: World.Run,
           ledger: RemoteLedger["Service"],
+          code: number,
           label: string,
         ) =>
           Effect.gen(function* () {
-            const { ask } = requestedOf(first, drawn.name, drawn.request);
             const again = yield* World.send({ ...world(drawn, kind), ledger }, request);
-            expect(again.status, `${kind}, ${label}: ${again.body}`).toBe(409);
-            expect(JSON.parse(again.body), `${kind}, ${label}`).toEqual(
-              refusal("request_unanswered", { ask }),
-            );
+            expect(again.status, `${kind}, ${label}: ${again.body}`).toBe(code);
+            expect(JSON.parse(again.body), `${kind}, ${label}`).toEqual({
+              records: attemptsOf(first).map(({ body }) => body),
+            });
             expectNothingSent(again, `${kind}, ${label}`);
             expect(starts(again), `${kind}, ${label}`).toEqual(starts(first));
           });
 
-        for (const at of ["grant", "write"] as const) {
-          const ledger = yield* World.freshLedger;
-          const stopped = yield* interrupted({ ...world(drawn, kind), ledger }, request, at);
-          expect(stopped.seen.map(({ route }) => route)).toContain(TOKEN_ROUTE);
-          yield* expectUnanswered(stopped, ledger, `stopped at the ${at}`);
-        }
+        const cut = yield* World.freshLedger;
+        const stopped = yield* interrupted(
+          { ...world(drawn, kind), ledger: cut },
+          request,
+          "write",
+        );
+        expect(stopped.seen.map(({ route }) => route)).toContain(TOKEN_ROUTE);
+        expect(starts(stopped), kind).toHaveLength(1);
+        yield* expectRebuilt(stopped, cut, 502, "stopped at the write");
 
         const ledger = yield* World.freshLedger;
         const unkept = yield* World.send(
@@ -549,7 +447,7 @@ it.effect.prop(
         );
         expect(unkept.status, `${kind}, no answer kept: ${unkept.body}`).toBe(200);
         expect(JSON.parse(unkept.body).records.length).toBeGreaterThan(0);
-        yield* expectUnanswered(unkept, ledger, "no answer kept");
+        yield* expectRebuilt(unkept, ledger, 200, "no answer kept");
 
         for (const how of ["Unreachable", "LostReply"] as const) {
           const label = `${kind}, the answer's first try: ${how}`;
@@ -631,7 +529,7 @@ it.effect.prop(
         expect(first[0], `${kind}, at once`).toBe(200);
         expect([second[0], JSON.parse(second[1])], `${kind}, at once`).toEqual([
           409,
-          refusal("request_unanswered", { ask }),
+          refusal("request_unanswered", { ask, records: [starts(both)[0]?.body] }),
         ]);
         expect(third, `${kind}, once the first has answered`).toEqual(first);
         expect(
