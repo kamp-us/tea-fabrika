@@ -915,36 +915,40 @@ it.effect.prop(
   depth,
 );
 
-it.effect.prop(
-  "R7 EOF drops buffered peer posts when a later page loses the join",
-  inputs,
-  (draw) =>
-    Effect.gen(function* () {
-      const { reader, prompt, view, post, leave } = yield* readers(draw, true);
-      let left = false;
-      const display = Effect.succeed({
-        ...view,
-        page: (pull: Parameters<typeof view.page>[0]) =>
-          view.page(pull).pipe(
-            Effect.tap((part) => {
-              if (pull._tag !== "updates" || part.through === part.head) return Effect.void;
-              left = true;
-              return leave;
-            }),
-          ),
-      });
-      const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
-      yield* joinRoom(tab);
-      const text = "buffered" + draw.word;
-      yield* post(text + "A");
-      yield* post(text + "B");
-      yield* tab.end;
-      yield* Fiber.join(tab.fiber);
-      expect(left).toBe(true);
-      expect(tab.log.join("")).not.toContain(text);
-    }).pipe(Effect.scoped),
-  depth,
-);
+for (const last of [false, true])
+  it.effect.prop(
+    last
+      ? "R7 EOF rechecks buffered peer posts after the last page"
+      : "R7 EOF drops buffered peer posts when a later page loses the join",
+    inputs,
+    (draw) =>
+      Effect.gen(function* () {
+        const { reader, prompt, view, post, leave } = yield* readers(draw, true);
+        let left = false;
+        const display = Effect.succeed({
+          ...view,
+          page: (pull: Parameters<typeof view.page>[0]) =>
+            view.page(pull).pipe(
+              Effect.tap((part) => {
+                if (pull._tag !== "updates" || (part.through === part.head) !== last)
+                  return Effect.void;
+                left = true;
+                return leave;
+              }),
+            ),
+        });
+        const tab = yield* screen(reader, { prompt: () => Effect.succeed({ ...prompt, display }) });
+        yield* joinRoom(tab);
+        const text = "buffered" + draw.word;
+        yield* post(text + "A");
+        yield* post(text + "B");
+        yield* tab.end;
+        yield* Fiber.join(tab.fiber);
+        expect(left).toBe(true);
+        expect(tab.log.join("")).not.toContain(text);
+      }).pipe(Effect.scoped),
+    depth,
+  );
 
 it.effect.prop(
   "R3 look-back applies a removal beyond a held short page without losing the held post",
