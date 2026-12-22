@@ -24,8 +24,10 @@ export type Point =
   | "opening";
 
 class Cut extends Error {
-  constructor(readonly by: object) {
+  readonly by: object;
+  constructor(by: object) {
     super();
+    this.by = by;
   }
 }
 
@@ -94,7 +96,9 @@ const behind = (book: Ledger["Service"], v: ReturnType<typeof valve>) =>
       );
       return run.pipe(
         Effect.catchDefect((defect) =>
-          defect instanceof Cut && defect.by === v ? Effect.andThen(v.here(v.at as Point), run) : Effect.die(defect),
+          defect instanceof Cut && defect.by === v
+            ? Effect.andThen(v.here(v.at as Point), run)
+            : Effect.die(defect),
         ),
         Effect.tap(() =>
           v.at?.startsWith("after ") && kinds.has(v.at.slice("after ".length))

@@ -76,7 +76,11 @@ interface Turn {
   /** Worked out by hand, in the same unit. */
   readonly cost: Total;
   /** Totals that could not be used, by hand too. */
-  readonly seen?: { readonly lowerTotal?: Total; readonly otherCurrency?: Total; unreadable?: true };
+  readonly seen?: {
+    readonly lowerTotal?: Total;
+    readonly otherCurrency?: Total;
+    unreadable?: true;
+  };
 }
 const money = (total: Total, unit: number) => {
   const [n, currency] = typeof total === "object" && total ? total : [total, "USD"];

@@ -46,7 +46,7 @@ for (const at of cuts) {
         const finish = Effect.gen(function* () {
           const wire = yield* w.next;
           w.spend(wire, paid.amount);
-          yield* settle;
+          yield* w.landed("spending");
           yield* w.answer(wire);
         });
         if (at === "running") yield* w.next;
@@ -77,7 +77,9 @@ for (const at of cuts) {
         expect(w.prompts()).toHaveLength(at === "after dispatch" ? 0 : 1);
         const shown = w.paid.shown(reference);
         expect(shown.ends).toEqual([how]);
-        expect(shown.cost).toEqual(lost ? null : paid);
+        // The harness said a cost in all but two cases. Whoever reports the turn knows it.
+        const silent = at === "after dispatch" || at === "running";
+        expect(shown.cost).toEqual(silent ? null : paid);
         expect(new Set(shown.counts).size).toBe(1);
         // Whatever the project hears twice, it hears under the same three ids.
         const started = w.paid.reports.filter((r) => r._tag !== "refused");
