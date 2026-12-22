@@ -189,3 +189,26 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 3 } },
 );
+
+it.effect.prop(
+  "S10 the optional waiting row preference slides with the selected answer",
+  { waiting: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 })) },
+  ({ waiting }) =>
+    Effect.gen(function* () {
+      const items = [1,2,3,4].map(question);
+      const t = yield* open(undefined, pane, { waiting }, {
+        changes: Stream.empty,
+        read: Effect.succeed(items),
+        answer: () => Effect.die("unexpected answer"),
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 80 });
+      const resting = strip(t.output.at(-1)!);
+      expect(resting.split("waiting ")).toHaveLength(waiting + 1);
+      expect(resting).toContain("+" + (items.length - waiting) + " more");
+      yield* t.send(backward);
+      const selected = strip(yield* t.until(items[3]!.text));
+      expect(selected).toContain("<tab> @scout4");
+      expect(selected.split("waiting ")).toHaveLength(waiting + 1);
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 3 } },
+);
