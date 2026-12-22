@@ -133,7 +133,16 @@ it.effect.prop(
               room: "public",
               payer: "payer",
               active: true,
-              amount: revision === 1 ? null : draw.word,
+              amount: revision === 1 ? null : revision === 2 ? draw.word : 42,
+            },
+            {
+              _tag: "queue",
+              id: "visible",
+              room: "public",
+              change: "change",
+              head: "new-head",
+              state: revision === 3 ? "unknown" : revision > 3 ? "merged" : "queued",
+              revision: String(revision),
             },
           ],
         };
@@ -157,10 +166,17 @@ it.effect.prop(
         const accepted = yield* send(line(next), "prompt", next);
         expect(accepted._tag).toBe("ending");
         expect((yield* read(f.ledger, "os/endings")).at(-1)?.body).toMatchObject({
-          withdraw: action === "stop" ? ["q"] : [],
+          withdraw: action === "stop" ? ["q", "visible"] : [],
         });
         revision++;
-        expect(yield* send(line(next), "prompt", next)).toMatchObject({ _tag: "ending" });
+        const uncertain = yield* send(line(next), "prompt", next);
+        expect(uncertain).toMatchObject({ _tag: "ending", actor: f.guest.actsFor });
+        expect(JSON.stringify(uncertain)).toContain("unknown");
+        expect(JSON.stringify(uncertain)).toContain("42");
+        revision++;
+        const late = JSON.stringify(yield* send(line(next), "prompt", next));
+        expect(late).toContain("merged");
+        expect(late).not.toContain(privateHead);
       }
     }).pipe(Effect.scoped),
   depth,
@@ -196,6 +212,7 @@ it.effect.prop(
       const source = (draw.order ? "kill" : "stop") + " @" + n.f.name;
       const query = {
         _tag: "prepareControl",
+        pin: yield* n.A.remote(link).posts.open("/public"),
         path: "/public",
         source,
         prompt,

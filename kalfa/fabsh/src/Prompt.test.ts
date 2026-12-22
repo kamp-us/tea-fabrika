@@ -98,3 +98,32 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   checks,
 );
+
+it.effect.prop(
+  "F17 a direct question is read again under its original request before display",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const ids: string[] = [];
+      const prompt = yield* openPrompt("prompt").pipe(
+        Effect.provideService(LineHost, {
+          prepare: ({ id }) =>
+            Effect.sync(() => {
+              ids.push(id);
+              return ids.length === 1
+                ? ({
+                    _tag: "confirmationRequired",
+                    question: { id: "q", details: [name], line: "kill @job --yes" },
+                  } as const)
+                : ({ _tag: "confirmationRequired" } as const);
+            }),
+          admit: () => Effect.die("unexpected dispatch"),
+        }),
+      );
+      const query = prompt.line("kill @job", Program.DeliveryId.make(name));
+      expect(yield* query).toHaveProperty("question.id", "q");
+      expect(yield* query).toEqual({ _tag: "confirmationRequired" });
+      expect(ids).toEqual([ids[0], ids[0]]);
+    }).pipe(Effect.scoped),
+  checks,
+);

@@ -51,7 +51,25 @@ it.effect.prop(
       const peer = yield* f.start(registry, nameOf("peer"), child);
       for (const action of actions) {
         exits.length = 0;
-        const owner = yield* f.start(registry, nameOf(action + "job"), worker);
+        const name = nameOf(action + "job");
+        const owner =
+          action === "stop"
+            ? yield* f.start(registry, name, worker)
+            : {
+                id: started(
+                  yield* registry.start(
+                    { program: worker, name, room },
+                    {
+                      id: name,
+                      root: f.root,
+                      caller: { name: "root", pid: Process.Pid.make("root") },
+                    },
+                  ),
+                ).id,
+                name,
+                room,
+                computer: f.computer,
+              };
         const submit = (choice: "ask" | "fresh") => {
           const ask = job(owner, action, id(), { _tag: choice });
           return f.submit(line(ask), "exec", ask);
