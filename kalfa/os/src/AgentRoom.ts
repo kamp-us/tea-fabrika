@@ -43,7 +43,8 @@ export const agentRooms = (
             return yield* denied();
           const person = "human:" + agent.human;
           const state = yield* fold(tx, project);
-          const pending: Parameters<ReturnType<typeof save>>[] = [];
+          const write = save(tx);
+          // What is there is checked before anything below it is made, so a refusal never follows a save.
           const child = (parent: string, name: string, access: "own" | "inherited") =>
             Result.gen(function* () {
               const { view, grants } = state;
@@ -63,24 +64,19 @@ export const agentRooms = (
                 access,
               } as const;
               yield* view.apply(body);
-              pending.push([stream, { type: "changed", body }]);
+              write(stream, { type: "changed", body });
               if (access === "inherited") return room;
               // The owner comes last: after it only the person changes who may use the room.
               for (const relation of ["reader", "writer", "user", "owner"])
-                pending.push([
-                  Permissions.STREAM,
-                  {
-                    type: relation === "owner" ? "First" : "Write",
-                    body: { object: "room:" + room, relation, subject: person },
-                  },
-                ]);
+                write(Permissions.STREAM, {
+                  type: relation === "owner" ? "First" : "Write",
+                  body: { object: "room:" + room, relation, subject: person },
+                });
               return room;
             });
           const home = yield* child("users", agent.human, "own");
           const agents = yield* child(home, "agents", "inherited");
-          const room = yield* child(agents, agent.name, "own");
-          for (const row of pending) save(tx)(...row);
-          return room;
+          return yield* child(agents, agent.name, "own");
         }),
       )
       .pipe(Effect.mapError(unavailable));
