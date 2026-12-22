@@ -1,21 +1,71 @@
-import { Effect, FileSystem, Path } from "effect";
+import { parseArgs } from "node:util";
+
+import { Effect, Equal, FileSystem, Path } from "effect";
+import type { Plugin } from "esbuild";
 
 import { binding } from "./build-binding.ts";
 import { compile, failure } from "./build-compiler.ts";
 import { copyPackage, writeOutput } from "./build-output.ts";
+import { readFiles } from "./build-pack.ts";
 import { input, services } from "./build-proof.ts";
 import { snapshot } from "./build-snapshot.ts";
+import { versioned } from "./build.ts";
+
+// `build-mini.ts [output] [--entry file] [--pack folder]...`: an app names its own entry and the packs it holds.
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    entry: { type: "string", default: "src/mini-bin.ts" },
+    pack: { type: "string", multiple: true, default: [] },
+  },
+});
+
+/** The packs' programs and scripts as one module, with each program's version and no path of this checkout. */
+const packed = Effect.fnUntraced(function* (folder: string) {
+  const path = yield* Path.Path;
+  const url = yield* path.toFileUrl(path.resolve(folder) + path.sep).pipe(Effect.mapError(input));
+  const sources: string[] = [];
+  const { name, files } = yield* readFiles(url, (entry) =>
+    versioned({ entry, target: "node26" }).pipe(
+      Effect.map(({ program: { version }, inputs }) => {
+        sources.push(entry);
+        return { version, inputs, load: Effect.void };
+      }),
+    ),
+  );
+  const rows = files.map((file) => {
+    if ("bytes" in file)
+      return `{path:${JSON.stringify(file.path)},bytes:encoder.encode(${JSON.stringify(new TextDecoder().decode(file.bytes))})}`;
+    if (!("version" in file)) return "";
+    const load = `import(${JSON.stringify(sources.shift())}).then(({declaration,implementation})=>({declaration,implementation,version}))`;
+    return `((version)=>({path:${JSON.stringify(file.path)},version,load:Effect.promise(()=>${load})}))(${JSON.stringify(file.version)})`;
+  });
+  return `{name:${JSON.stringify(name)},files:[${rows.join(",")}]}`;
+});
 
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const root = path.dirname(import.meta.dirname);
   const before = yield* snapshot();
   const { plugin } = yield* binding("mini");
-  const destination = path.resolve(process.argv[2] ?? "dist/mini");
+  const destination = path.resolve(positionals[0] ?? "dist/mini");
   const outfile = path.join(destination, "kalfa");
-  const { outputFiles } = yield* compile({
-    plugins: [plugin],
-    entryPoints: ["src/mini-bin.ts"],
+  const packs = Effect.forEach(values.pack, packed);
+  const held = yield* packs;
+  const holding: Plugin = {
+    name: "installed-packs",
+    setup(plugin) {
+      plugin.onLoad({ filter: /\/InstalledPacks\.ts$/ }, () => ({
+        contents: `import {Effect} from "effect";const encoder=new TextEncoder();export const packs=[${held.join(",")}];`,
+        resolveDir: import.meta.dirname,
+      }));
+    },
+  };
+  const result = compile({
+    absWorkingDir: root,
+    plugins: [plugin, holding],
+    entryPoints: [path.resolve(values.entry)],
     outfile,
     platform: "node",
     target: "node26",
@@ -28,6 +78,7 @@ const build = Effect.gen(function* () {
       js: 'import {createRequire as makeNodeRequire} from "node:module";const require=makeNodeRequire(import.meta.url);',
     },
   });
+  const { outputFiles } = yield* result;
   if (outputFiles.length !== 1 || outputFiles[0]?.path !== outfile)
     return yield* failure("build", new Error("Unexpected mini output"));
   yield* writeOutput(outfile, outputFiles[0].contents);
@@ -39,7 +90,13 @@ const build = Effect.gen(function* () {
   const url = yield* Effect.try({ try: () => new URL(import.meta.resolve("ws")), catch: input });
   const entry = yield* path.fromFileUrl(url).pipe(Effect.mapError(input));
   yield* copyPackage(path.dirname(entry), path.join(destination, "node_modules", "ws"));
-  if ((yield* snapshot()) !== before)
+  const again = (yield* result).outputFiles[0]?.contents;
+  if (
+    (yield* snapshot()) !== before ||
+    !Equal.equals(yield* packs, held) ||
+    !again ||
+    Buffer.compare(again, outputFiles[0].contents) !== 0
+  )
     return yield* input(new Error("The mini inputs changed during packaging"));
 });
 await Effect.runPromise(

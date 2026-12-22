@@ -1,8 +1,10 @@
+import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 
-import { NodeRuntime } from "@effect/platform-node";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Change, Device } from "@kalfa/identity";
 import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { ConnectWait } from "@kalfa/transport";
 import {
   Console,
@@ -45,13 +47,17 @@ import {
 } from "./MiniMember.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
 import { attachPersonal } from "./Personal.ts";
+import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
 import { access, type ConnectionFailed, failed, storage, strict } from "./ProjectFile.ts";
+import * as words from "./ProjectLines.ts";
+import { configure, configured, type ProjectPlace } from "./ProjectSetup.ts";
 import { dial } from "./ProjectTLS.ts";
 import { mail, Owner } from "./RoutingLedger.ts";
 import { type Decision, keyOf } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
 import { history, Installed, once } from "./Up.ts";
 
+const { lines } = words;
 const invalid = failed("file");
 const say = (state: string, fields: Schema.Json = {}) =>
   Console.log(JSON.stringify({ state, ...(typeof fields === "object" ? fields : {}) }));
@@ -91,11 +97,32 @@ const bootstrap = Effect.fnUntraced(function* (importing: boolean) {
   for (const record of [invitation, answer, members]) yield* pin(ledger, record._tag, record);
   const sender = yield* submit(yield* membership(ledger), chain, device);
   const options = { hostname: intent.hostname, bind: intent.bind, port: intent.port, name: "mini" };
-  return { sender, computer, first: members.computer, second: answer.computer, options };
+  const setup = yield* configured(folder, ledger).pipe(Effect.provide(NodeServices.layer));
+  return { sender, computer, first: members.computer, second: answer.computer, options, setup };
 }, Effect.scoped);
-const serve = Effect.fnUntraced(function* (importing: boolean) {
-  const { sender, computer, first, second, options } = yield* bootstrap(importing);
-  const { gateway, ledger } = yield* host(computer, sender, folder);
+const serve = Effect.fnUntraced(function* (
+  importing: boolean,
+  programs?: ProjectPrograms<ProjectPlace>,
+) {
+  const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
+  const start = setup && {
+    place: setup.place,
+    prepared: yield* programs?.packs.length
+      ? prepareProject(programs, {
+          restart: ProcessLedger.restartAfter((yield* settings).restartAfter),
+        })
+      : Effect.fail(new ProjectRefused({ reason: lines.noPrograms })),
+  };
+  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  if (setup && startup)
+    for (const { actual, name, ...report } of yield* startup
+      .deploySource(setup.source)
+      .pipe(Effect.mapError(() => new ProjectRefused({ reason: lines.notStarted }))))
+      yield* say("program", {
+        ...(name ? { name } : {}),
+        ...report,
+        ...(actual ? { program: actual.program, version: actual.version, id: actual.id } : {}),
+      });
   const members = yield* membership(ledger);
   const bindings = yield* register(gateway, first, second);
   yield* pin(ledger, "bindings", bindings);
@@ -103,7 +130,7 @@ const serve = Effect.fnUntraced(function* (importing: boolean) {
   const connection = yield* Option.isSome(prior) ? gateway.listen(options) : gateway.setup(options);
   yield* pin(ledger, "published", connection);
   yield* publish("connection", connection);
-  yield* say("ready", { role: "mini" });
+  yield* say("ready", { role: words.computer });
   yield* operator(
     Effect.fnUntraced(function* (line: string) {
       if (line === "pair a.json b.json") {
@@ -332,15 +359,29 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
   );
 });
 
-export const runMini = (args: readonly string[]) => {
+/** Gives the project computer its start file and settings. */
+const configureProject = Effect.gen(function* () {
+  const { intent, ledger } = yield* profile().pipe(
+    Effect.mapError(
+      ({ reason }) =>
+        new ProjectRefused({ reason: reason === "access" ? lines.noComputer : lines.noHistory }),
+    ),
+  );
+  if (intent._tag !== "mini") return yield* new ProjectRefused({ reason: lines.noComputer });
+  return yield* configure(homedir(), folder, ledger).pipe(Effect.provide(NodeServices.layer));
+});
+export const runMini = (args: readonly string[], programs?: ProjectPrograms<ProjectPlace>) => {
   process.umask(0o077);
   const program = Effect.gen(function* () {
+    const line = args.join(" ");
+    if (line === words.configure + " " + Object.values(words.files).join(" "))
+      return yield* say("saved", { repository: yield* configureProject });
+    if (line.startsWith(words.configure)) return yield* new ProjectRefused({ reason: lines.usage });
     if (args.some((arg) => /\s/u.test(arg))) return yield* invalid();
     const [command, action, host, bind, port] = args;
-    const line = args.join(" ");
     if (line === "up" || line === "up connection.json") return yield* up(!!action);
     if (line === "mini serve" || line === "mini serve invitation.json answer.json members.json")
-      return yield* serve(!!host);
+      return yield* serve(!!host, programs);
     if (command === "mini" && action === "init" && host && bind && port && args.length === 5)
       yield* init(host, bind, Number(port));
     else if (line === "mini invite project.json candidate.json") yield* prepare("invite");
@@ -351,7 +392,9 @@ export const runMini = (args: readonly string[]) => {
     yield* say("saved");
   }).pipe(
     Effect.scoped,
-    Effect.tapError(() => say("refused")),
+    Effect.tapError((error) =>
+      say("refused", Schema.is(ProjectRefused)(error) ? { reason: error.reason } : {}),
+    ),
   );
   NodeRuntime.runMain(program, { disableErrorReporting: true });
 };

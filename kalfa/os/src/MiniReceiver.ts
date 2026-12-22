@@ -12,9 +12,12 @@ import { type Binding } from "./Gateway.ts";
 import { settings } from "./HostSettings.ts";
 import { pin, saved, Setup } from "./MiniMember.ts";
 import { openWith, type Runner } from "./node.ts";
-import { type Prepared } from "./Preparation.ts";
+import { OpenFailed } from "./OpenFailed.ts";
+import { type Prepared as Laptop } from "./Preparation.ts";
 import { remember } from "./programs/Root.ts";
+import { type Prepared, type ProjectRefused, withoutActions } from "./Project.ts";
 import { access, storage, strict } from "./ProjectFile.ts";
+import type { ProjectPlace } from "./ProjectSetup.ts";
 import { localDoor, type routing } from "./Routing.ts";
 import { type Call, type Owner } from "./RoutingLedger.ts";
 import { evidence, keyOf, verify } from "./Send.ts";
@@ -39,7 +42,7 @@ export const recipient = Effect.fnUntraced(function* (record: Recipient, binding
     return yield* access();
   return record;
 });
-export const personalDoor = (ledger: Ledger["Service"], p: Prepared, binding: Binding) =>
+export const personalDoor = (ledger: Ledger["Service"], p: Laptop, binding: Binding) =>
   Door.of({
     check: Effect.fnUntraced(function* (request) {
       const { project, sender } = binding;
@@ -93,15 +96,17 @@ export const start = Effect.fnUntraced(function* (
     return yield* access();
   return { name, room: target.room, computer: place, id: answer.id };
 });
-/** Opens the mini's project in its folder, under this computer's settings. */
+/** Opens the mini's project in its folder, under this computer's settings, and the programs of its start file with it. */
 export const host = Effect.fnUntraced(function* (
   computer: typeof Computer.cases.project.Type,
   sender: Sender,
   folder: string,
+  start?: { readonly prepared: Prepared<ProjectPlace>; readonly place: ProjectPlace },
 ) {
   let ledger: Ledger["Service"] | undefined;
+  let refused: ProjectRefused | undefined;
   const { messageBytes } = yield* settings;
-  const { gateway } = yield* openWith(
+  const { gateway, startup } = yield* openWith(
     {
       computer,
       file: join(folder, "history.db"),
@@ -109,20 +114,30 @@ export const host = Effect.fnUntraced(function* (
       authorityHome: join(folder, "authorities"),
       senders: [sender],
       programs: [],
+      ...(start
+        ? { startup: { installation: start.prepared.installation, grants: withoutActions } }
+        : {}),
     },
     (opened) => {
       ledger = opened.ledger;
-      return Effect.succeed(Context.empty());
+      // What a project sets up from its own files goes here: before its programs' hosts open and anything starts.
+      if (!start) return Effect.succeed(Context.empty());
+      return start.prepared.install(start.place, opened).pipe(
+        Effect.catchTag("ProjectRefused", (error) => {
+          refused = error;
+          return new OpenFailed({ reason: "program" });
+        }),
+      );
     },
-  );
+  ).pipe(Effect.mapError((error) => refused ?? error));
   if (!ledger || !gateway) return yield* storage();
-  return { gateway, ledger };
+  return { gateway, ledger, startup };
 });
 const mount = (binding: Binding) => ({
   binding,
   path: "/users/" + binding.sender.actsFor + "/computers/" + binding.issuer,
 });
-export const receiver = Effect.fnUntraced(function* (file: string, p: Prepared, binding: Binding) {
+export const receiver = Effect.fnUntraced(function* (file: string, p: Laptop, binding: Binding) {
   let ledger: Ledger["Service"] | undefined;
   const { messageBytes } = yield* settings;
   const computer = Computer.cases.personal.make({ project: p.project, place, owner: p.human });
