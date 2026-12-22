@@ -19,6 +19,7 @@ type Draw = Parameters<typeof fixture>[0];
 const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
+  const outputs: number[] = [];
   const delivered = yield* Queue.unbounded<void>();
   const received = Effect.fnUntraced(function* (count: number) {
     while (inputs.length < count) yield* Queue.take(delivered);
@@ -32,11 +33,16 @@ const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
       check: Schema.Struct({ commit: Schema.String }).annotate({ actions: [] }),
     },
     events: {},
-    outputs: {},
+    outputs: { current: Schema.Int },
     startup: { actions: [] },
     needs: [],
   });
   const implementation = Program.implement(declaration, {
+    outputs: ({ args }) =>
+      Effect.sync(() => {
+        outputs.push(args.ticket);
+        return { current: args.ticket };
+      }),
     init: ({ args }) =>
       Effect.gen(function* () {
         starts.push(args.ticket);
@@ -67,7 +73,7 @@ const programFor = Effect.fnUntraced(function* (init: Effect.Effect<void>) {
   const program = Result.getOrThrow(
     Program.bind({ declaration, implementation }, { name: registration }),
   );
-  return { program, declaration, implementation, registration, starts, received, inputs };
+  return { program, declaration, implementation, registration, starts, received, inputs, outputs };
 });
 
 const install = Effect.fnUntraced(function* <

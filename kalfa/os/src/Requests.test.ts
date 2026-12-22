@@ -4,7 +4,8 @@ import { EntryId, Ledger, type Entry, type Transaction, Position, Revision } fro
 import { Process } from "@kalfa/program";
 import { Effect, Option, Schema } from "effect";
 
-import { history, interrupt } from "./Posts.test-support.ts";
+import { setup as mentions } from "./Mentions.test-support.ts";
+import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { missingReply } from "./Requests.test-support.ts";
 import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { network } from "./Routing.test-support.ts";
@@ -308,6 +309,7 @@ it.effect.prop(
       const { f, old, source, again } = yield* missingReply(draw);
       const { child, replacement, recorded, remote } = yield* again;
       const read = yield* remote.posts.open(f.path);
+      const outputs = [...f.outputs];
       const before = yield* Effect.forEach([f.ledger, old.ledger, replacement.ledger], history);
       expect(remote.inspect).toBeTypeOf("function");
       for (const job of ["after", child.to.id]) {
@@ -326,6 +328,25 @@ it.effect.prop(
       );
       expect(f.starts).toEqual([draw.id, draw.id + 1]);
       expect(f.inputs).toEqual([]);
+      expect(f.outputs).toEqual(outputs);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Private mention decisions stay with the post, even after removal",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* mentions(draw);
+      yield* f.start("receiver");
+      const pin = yield* f.run(f.client.open("/public"));
+      const { request, remove } = yield* f.post("@receiver" + draw.text);
+      yield* f.settle(request);
+      const inspect = f.run(f.p.inspect({ read: pin }));
+      expect((yield* inspect).team).toEqual([]);
+      yield* remove;
+      expect((yield* inspect).team).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );

@@ -253,6 +253,7 @@ it.effect.prop(
 );
 function record(sent: unknown[]): NonNullable<Fabsh["remote"]> {
   return {
+    inspect: () => Effect.die("unexpected inspection"),
     posts: {
       issuer: id(),
       sync: Effect.void,
