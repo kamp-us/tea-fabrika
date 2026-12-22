@@ -242,7 +242,7 @@ it.effect("DE5 every call of the process service is behind the host's border", (
       const exit = yield* Effect.exit(
         Reflect.apply(run, service, [given, given, given]) as Effect.Effect<unknown>,
       );
-      expect(Exit.isFailure(exit) && isHostTrouble(exit.cause), call).toBe(true);
+      expect(Exit.isFailure(exit) && isHostTrouble(plain, exit.cause), call).toBe(true);
     }
   }),
 );
@@ -254,7 +254,7 @@ it.effect("DE6 the border changes no answer, no typed error and no interrupt", (
     for (const cause of [Cause.fail("refused"), Cause.interrupt(1)]) {
       const exit = yield* Effect.exit(ProcessLedger.hostWork(Effect.failCause(cause)));
       expect(exit).toEqual(Exit.failCause(cause));
-      if (Exit.isFailure(exit)) expect(isHostTrouble(exit.cause)).toBe(false);
+      if (Exit.isFailure(exit)) expect(isHostTrouble(plain, exit.cause)).toBe(false);
     }
   }),
 );
@@ -530,6 +530,9 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   check(12),
 );
+
+/** A host that knows no error of a save. */
+const plain = { tooLarge: () => false, failed: () => false };
 
 /** One open of a host whose step sends itself nothing: it starts `program`, sends one message, and closes. */
 const opened = (ledger: Ledger, program: Program.Any, name: typeof Process.Name.Type) =>

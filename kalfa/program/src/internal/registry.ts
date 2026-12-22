@@ -29,6 +29,7 @@ import {
   type Starting,
 } from "./facts.ts";
 import { Guard, type GuardFor } from "./guard.ts";
+import type { SaveErrors } from "./hostWork.ts";
 import type { LocalRestarts, Remaining } from "./localRestart.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { hasArgs, runnableOf, snapshot } from "./parts.ts";
@@ -392,6 +393,7 @@ export const makeRegistry = (
   installation?: Installation,
   guardFor?: GuardFor,
   restarts?: LocalRestarts,
+  saves: SaveErrors = { tooLarge: () => false, failed: () => false },
 ) =>
   Effect.gen(function* () {
     const exclusive = installed !== undefined;
@@ -687,7 +689,7 @@ export const makeRegistry = (
           },
           // Asked once for each death. What fails after it, such as the save of the restart, is not that death.
           spared: (cause) => {
-            const spared = exclusive && !isOwnFault(broke, cause);
+            const spared = exclusive && !isOwnFault(saves, broke, cause);
             broke = undefined;
             return spared;
           },
@@ -708,7 +710,7 @@ export const makeRegistry = (
           stopping: (cause) =>
             detaching ||
             entry.closed ||
-            (saved !== undefined && !ready && !isOwnFault(broke, cause)),
+            (saved !== undefined && !ready && !isOwnFault(saves, broke, cause)),
           resume: exclusive
             ? (revision) => {
                 cursor = revision;
@@ -857,7 +859,7 @@ export const makeRegistry = (
                   Exit.isFailure(exit) &&
                   ((saved !== undefined && !ready) || Cause.hasDies(exit.cause)) &&
                   !spent &&
-                  !isOwnFault(broke, exit.cause)))
+                  !isOwnFault(saves, broke, exit.cause)))
             ) {
               entry.closed = true;
               yield* stopReceiver;

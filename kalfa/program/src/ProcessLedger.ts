@@ -12,7 +12,14 @@
  * `ProgramUnavailable`, with the failure as its `reason`, never tried again: a `started` that fails ends that life, an `exited` that fails is
  * reported and changes nothing. Each process reads `inbox/<process name>` as its input, and `send` appends to it (see `InboxLedger`).
  */
-import { EntryId, type Ledger, RemoteLedger } from "@kalfa/ledger";
+import {
+  EntryId,
+  Failure,
+  type Ledger,
+  RemoteLedger,
+  RevisionConflict,
+  TooBig,
+} from "@kalfa/ledger";
 import {
   Context,
   Duration,
@@ -352,6 +359,11 @@ export const recoverOn = <const P extends readonly Any[]>(
       options.installation,
       options.guard?.forJob,
       localRestarts(ledger),
+      {
+        tooLarge: Schema.is(TooBig),
+        // A save that lost its race too often is in doubt as well.
+        failed: Schema.is(Schema.Union([Failure, RevisionConflict])),
+      },
     ).pipe(Scope.provide(scope));
     const sendFrom = options.sendFrom;
     const checked =
