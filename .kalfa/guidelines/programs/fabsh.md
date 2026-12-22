@@ -376,6 +376,8 @@ one value for both passes it.
   for this.
 - If the project has accepted no answer, or none for the version the script was checked with, the job ends with
   `DefaultRefused` before any step starts. It never fills in a value of its own. The log says to supply the argument.
+- If `/etc/config` changes version while it runs, a job that has not asked yet still asks for the version its script was
+  checked with. It does not wait for that version to come back.
 - `help --program land` says whom an omitted argument asks. `help --process @land` shows it as pending until the job's
   first step starts, then the value and one of four sources: start flag, project environment, project file or declared
   default. It names no file, line, activation or person.
