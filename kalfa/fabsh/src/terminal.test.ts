@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Fiber, Queue, type Terminal } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Queue, Schema, type Terminal } from "effect";
 import { TestClock } from "effect/testing";
 
 import { identifier, integer, from } from "./Line.test-support.ts";
@@ -586,6 +586,101 @@ it.effect.prop(
         expect(screen[1]).toMatch(/^land-7> x+y$/u);
         yield* Fiber.interrupt(s.fiber);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const shift = (direction: string) => {
+  const input = key(direction);
+  return { ...input, key: { ...input.key, shift: true } };
+};
+const copies = (output: readonly string[]) =>
+  Array.from(output.join("").matchAll(/\x1b\]52;c;([^\x07]*)\x07/gu), (m) =>
+    Schema.decodeUnknownSync(Schema.StringFromBase64)(m[1]),
+  );
+
+it.effect.prop(
+  "Copy selects only original graphemes and reuse waits for Enter",
+  {
+    name: identifier,
+    first: from("界", "👩‍💻", "é", " ", "\x1b"),
+    second: from("a", "界", "🌿", "é", "\t"),
+  },
+  ({ name, first, second }) =>
+    Effect.gen(function* () {
+      const source = "#" + first + second + "  " + name;
+      for (const reverse of [true, false]) {
+        const s = yield* calls();
+        yield* s.show({ ...notice("original", source.slice(1)), _tag: "talk" });
+        yield* s.until(name);
+        yield* s.send(back);
+        expect(strip(yield* s.next)).toContain("copy");
+        yield* s.show(notice("later"));
+        yield* s.resize(large);
+        yield* s.send(type("c"), key("right"));
+        if (reverse) yield* s.send(key("right"), key("right"));
+        const move = shift(reverse ? "left" : "right");
+        yield* s.send(move, move, type("c"), type("r"));
+        yield* s.until("land-7> #");
+        expect(copies(s.output)).toEqual([first + second]);
+        expect(s.ids).toEqual([]);
+        yield* s.send(enter, eof);
+        yield* Fiber.join(s.fiber);
+        expect(yield* s.submitted).toBe(source);
+        expect(s.ids).toHaveLength(1);
+      }
+      const redirected = yield* open(undefined, { canPrompt: false });
+      yield* redirected.show(notice(name));
+      yield* redirected.until(name);
+      yield* redirected.send(back, shift("right"), type("c"), type("r"));
+      yield* redirected.end;
+      yield* Fiber.join(redirected.fiber);
+      expect(copies(redirected.output)).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "A removal invalidates selection and a diagnostic is never reused",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      const source = '  @actor  check "' + name + '" ';
+      const sent: string[] = [];
+      const s = yield* open(
+        (text) =>
+          Effect.sync(() => {
+            sent.push(text);
+            return {
+              _tag: "refused",
+              fault: {
+                code: "refused",
+                range: { start: 0, end: 0 },
+                related: [],
+                explanation: "denied",
+              },
+            };
+          }),
+        { size: large },
+      );
+      yield* s.send(type(source), enter);
+      yield* s.until("denied");
+      yield* s.send(back);
+      expect(strip(yield* s.next)).toContain("reuse");
+      yield* s.send(shift("right"), type("c"), type("r"), key("up"), type("r"));
+      yield* s.until("land-7> " + source);
+      expect(copies(s.output)).toEqual(["d"]);
+      yield* s.show({ ...notice("removed", name), _tag: "talk" });
+      yield* s.until(name);
+      yield* s.send(back, shift("right"));
+      yield* s.until(name);
+      yield* s.show({ ...room, id: "removed", _tag: "removed" });
+      yield* s.next;
+      yield* s.send(type("c"), type("r"), escape);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(copies(s.output)).toEqual(["d"]);
+      expect(sent).toEqual([source]);
     }).pipe(Effect.scoped),
   depth,
 );

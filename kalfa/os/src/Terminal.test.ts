@@ -3,6 +3,7 @@ import { type Cause, Deferred, Effect, Fiber, Option, Queue, Stream, Terminal } 
 import { TerminalCapabilities } from "effect/cli";
 
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
+import { missingReply } from "./Requests.test-support.ts";
 import { network } from "./Routing.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { inTerminal, type Update } from "./Terminal.ts";
@@ -15,7 +16,7 @@ const key = (name: string, input?: string, ctrl = false): Terminal.UserInput => 
 const enter = key("return");
 const type = (text: string) => key("", text);
 const screen = Effect.fnUntraced(function* (
-  f: Effect.Success<ReturnType<typeof network>>["f"],
+  f: Pick<Effect.Success<ReturnType<typeof network>>["f"], "run">,
   shell: Parameters<typeof inTerminal>[0],
   path = "/public",
   interactive = true,
@@ -25,6 +26,7 @@ const screen = Effect.fnUntraced(function* (
   const updates = yield* Queue.unbounded<Update>();
   const frames = yield* Queue.unbounded<string>();
   const log: string[] = [];
+  const output: string[] = [];
   yield* Queue.offer(sizes, { columns: 100, rows: 6 });
   const terminal = Terminal.make({
     rows: Effect.succeed(6),
@@ -34,6 +36,7 @@ const screen = Effect.fnUntraced(function* (
     readLine: Effect.die("line"),
     display: (frame) =>
       Effect.gen(function* () {
+        output.push(frame);
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
       }),
@@ -60,6 +63,8 @@ const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
+    output,
+    resize: (columns: number, rows: number) => Queue.offer(sizes, { columns, rows }),
     end: Queue.end(keys),
     see,
     fiber,
@@ -377,6 +382,41 @@ it.effect.prop(
       yield* s.wake(update("end", true));
       yield* s.see("end");
       expect(s.log).toHaveLength(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "The replacement prompt finds a lost reply without resending",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, source, local, again } = yield* missingReply(draw);
+      const { recorded, remote } = yield* again;
+      const s = yield* screen(local, local.p.fabsh({ remote }), f.path);
+      const draft = "draft" + draw.word;
+      yield* s.send(type(draft), key("pageup"));
+      expect(yield* s.see("\x1b[?1049h")).toContain("My requests");
+      yield* s.resize(36, 12);
+      yield* s.send(type("m"), type("/"), type("after"), enter);
+      yield* s.see(source);
+      const pin = yield* remote.posts.open(f.path);
+      yield* remote.posts.submit(pin, f.key, draw.text);
+      yield* s.wake();
+      yield* s.resize(100, 6);
+      yield* s.send(key("escape"));
+      expect(yield* s.see("> " + draft)).toContain("> " + draft);
+      yield* s.send(key("pageup"), type("m"), type("r"));
+      const line = yield* s.see("> " + source);
+      expect(line).toContain("changed");
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(recorded.sent.filter((op) => op._tag === "inspect").length).toBeGreaterThanOrEqual(4);
+      expect(
+        recorded.sent.filter((op) => ["prepare", "commit", "route", "receive"].includes(op._tag)),
+      ).toEqual([]);
+      expect(f.starts).toEqual([draw.id, draw.id + 1]);
+      expect(f.inputs).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
