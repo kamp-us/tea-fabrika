@@ -183,7 +183,7 @@ export function capture(
   replay?: Pick<Boundary, "sources">,
   /** The launch behind `target`. With it, a missing version is a gap, not a refusal. */
   launched?: { readonly rooms: readonly string[]; readonly choice: () => Child["choice"] },
-  /** Called once this reader is known to be allowed the job, by a saved place or by its records. What fails before it must stay unsaid. */
+  /** Called once this reader is known to be allowed the job, by its own records. What fails before it must stay unsaid. */
   allowed?: () => void,
 ) {
   const { place } = scope;
@@ -191,10 +191,7 @@ export function capture(
   const { state, permitted } = reader;
   const root = previous ?? replay;
   // A hole in a job's records is said only to a reader who may still know of the job.
-  if (root) {
-    if (!reader.holds(root)) throw new Revoked();
-    allowed?.();
-  }
+  if (root && !reader.holds(root)) throw new Revoked();
   const seen = new Set<string>();
   const sources: Source[] = [];
   const gaps: Gap[] = [];
