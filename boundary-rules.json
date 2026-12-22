@@ -32,7 +32,7 @@
       "pure": false
     },
     "kalfa-config": {
-      "imports": ["kalfa-diagnostics", "fabrika-vitest"],
+      "imports": ["kalfa-diagnostics", "kalfa-quality"],
       "pure": false
     },
     "kalfa-design": {
@@ -49,7 +49,7 @@
         "kalfa-config",
         "kalfa-diagnostics",
         "kalfa-markdown",
-        "fabrika-vitest"
+        "kalfa-quality"
       ],
       "pure": false
     },
@@ -64,7 +64,7 @@
         "kalfa-ledger",
         "kalfa-github",
         "kalfa-program",
-        "fabrika-vitest"
+        "kalfa-quality"
       ],
       "pure": false
     },

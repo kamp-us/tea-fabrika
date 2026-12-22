@@ -3,7 +3,7 @@
 // good file: `SettingGroup.edit` takes it, and so must the disk calls `SettingGroup.set` and `SettingGroup.remove`, which
 // today pass the group without its window to the check and fail `unknown` at that key. Written before the fix.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { ConfigProvider, Effect, Exit, Match, Layer } from "effect";
 
 import { SettingGroup } from "./index.ts";

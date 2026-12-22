@@ -5,6 +5,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Deferred, Effect, Exit, Fiber, Option } from "effect";
 
 import {
+  attempts,
   depth,
   draws,
   type Failing,
@@ -148,7 +149,7 @@ it.effect.prop(
       const { commits } = chain;
       const count = commits.length;
       const heads = ["another", "tree", "message", "merge", "child", "gone"] as const;
-      const nothing = [write("made", "x")];
+      const nothing = write("made", "x");
       for (let step = 0; step < count; step++)
         for (const kind of heads)
           for (const lost of [true, false]) {
@@ -162,12 +163,12 @@ it.effect.prop(
               if (kind === "another") found = yield* w.foreign([w.root], nothing, "another");
               if (kind === "tree") found = yield* w.foreign([parent], nothing, want.message);
               if (kind === "message")
-                found = yield* w.foreign([parent], want.edits, want.message + "\n");
+                found = yield* w.foreign([parent], want.edit, want.message + "\n");
               if (kind === "merge")
-                found = yield* w.foreign([parent, w.other], want.edits, want.message);
+                found = yield* w.foreign([parent, w.other], want.edit, want.message);
               if (kind === "child")
                 found = yield* w.foreign(
-                  [yield* w.foreign([parent], want.edits, want.message)],
+                  [yield* w.foreign([parent], want.edit, want.message)],
                   nothing,
                   "on top",
                 );
@@ -231,6 +232,19 @@ it.effect.prop(
         expect(w.sends()).toBe(0);
         expect(yield* w.changesOf(at.branch)).toHaveLength(kind === "two" ? 2 : 1);
       }
+      // Our own change may lag behind the branch in the look after a lost open. Nobody moved, so the publish waits.
+      const at = yield* w.site();
+      const b = w.bindingOf(at, w.request());
+      const asked = w.propose(commits);
+      w.meet({ lose: { at: count, how: "landed" } });
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      w.meet({
+        listed: ({ _tag, ...found }) => new ChangeRequest.Open({ ...found, newest: w.root }),
+      });
+      expect(pending(yield* Effect.exit(w.publish(b, asked)))).toBe(true);
+      expect(w.sends()).toBe(0);
+      expect(yield* w.causeOf(b)).toBe(undefined);
+      yield* whole(w, at, chain, yield* w.settle(b, asked));
     }),
   depth,
 );
@@ -366,7 +380,7 @@ it.effect.prop(
           let found: CommitId | undefined;
           const top = Effect.gen(function* () {
             head = (yield* w.headOf(at.branch))!;
-            found = yield* w.foreign([head], [write("made", "theirs")], "theirs");
+            found = yield* w.foreign([head], write("made", "theirs"), "theirs");
             yield* w.point(at.branch, found);
           });
           if (kind === "on top")
@@ -450,10 +464,10 @@ it.effect.prop(
           yield* w.publish(w.bindingOf(at, w.request()), w.propose(commits));
           const head = (yield* w.headOf(at.branch))!;
           const found =
-            kind === "gone" ? undefined : yield* w.foreign([head], [write("made", "x")], "theirs");
+            kind === "gone" ? undefined : yield* w.foreign([head], write("made", "x"), "theirs");
           yield* w.point(at.branch, found);
           w.meet({});
-          const more = rest.length ? [{ message: "more", edits: [remove("plain")] }] : [];
+          const more = rest.length ? [{ message: "more", edit: remove("plain") }] : [];
           expect(yield* w.publish(w.bindingOf(at, w.request()), w.propose(more, head))).toEqual({
             _tag: "moved",
             expected: head,
@@ -559,6 +573,26 @@ it.effect.prop(
         expect(yield* openings(w, last)).toEqual([]);
         expect(yield* w.changesOf(closing.branch)).toEqual([]);
       }
+      // Nobody can say whether a job is paused once one pause record cannot be read, so its open waits. This comes last: the record stays.
+      const unread = yield* w.site();
+      const blind = w.bindingOf(unread, w.request());
+      const waits = w.propose(commits);
+      w.meet({
+        after: (name, nth) =>
+          name === "write" && nth === count
+            ? w.runner
+                .append("os/pauses", w.request(), { type: "t" + draw.word, body: { id: draw.id } })
+                .pipe(Effect.orDie, Effect.asVoid)
+            : Effect.void,
+      });
+      expect(pending(yield* Effect.exit(w.publish(blind, waits)))).toBe(true);
+      expect(w.sends()).toBe(count);
+      w.meet({});
+      expect(pending(yield* Effect.exit(w.publish(blind, waits)))).toBe(true);
+      expect(w.calls()).not.toContain("opener");
+      expect(yield* openings(w, blind)).toEqual([]);
+      expect(yield* w.causeOf(blind)).toBe(undefined);
+      expect(yield* w.changesOf(unread.branch)).toEqual([]);
     }),
   depth,
 );
@@ -598,6 +632,62 @@ it.effect.prop(
           expect(w.sends()).toBe(0);
           expect(yield* openings(w, b)).toHaveLength(1);
           if (Exit.isSuccess(first)) expect(answer).toEqual(first.value);
+        }
+    }),
+  depth,
+);
+
+/** Every row a publish may write: its own, and those of its commits. */
+const written = (w: World) => Effect.all([w.rowsOf(attempts), w.rowsOf(outcomes)]);
+
+it.effect.prop(
+  "P16 a request that arrives when its job is paused or its sender lost room use writes nothing until it may, and an answered one does nothing again",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const w = yield* world(draw);
+      const chain = w.chain();
+      const nothing = Effect.fnUntraced(function* (at: Site) {
+        expect(w.sends()).toBe(0);
+        expect(yield* w.headOf(at.branch)).toBe(undefined);
+        expect(yield* w.changesOf(at.branch)).toEqual([]);
+      });
+      for (const met of ["its own pause", "its parent's pause", "lost room use"] as const)
+        for (const before of ["never received", "answered"] as const) {
+          const parent = yield* w.site();
+          const at = yield* w.site(parent);
+          const holder = met === "its own pause" ? at : parent;
+          const b = w.bindingOf(at, w.request());
+          const asked = w.propose(chain.commits);
+          w.meet({});
+          const saved = before === "answered" ? yield* w.publish(b, asked) : undefined;
+          // All of it comes before this arrival, not during it.
+          yield* met === "lost room use"
+            ? w.grant(w.room, "user", w.them, "Delete")
+            : w.hold("pause", holder);
+          const parked = yield* Deferred.make<void>();
+          w.meet({ parked: Deferred.succeed(parked, undefined) });
+          if (saved) {
+            const rows = yield* written(w);
+            const again = yield* Effect.exit(w.publish(b, asked));
+            expect(w.calls().filter((name) => name !== "ledger")).toEqual([]);
+            expect(yield* written(w)).toEqual(rows);
+            yield* whole(w, at, chain, saved);
+            // Who may still be given the answer is for the caller to settle, so only a paused job's is looked at.
+            if (met !== "lost room use") expect(again).toEqual(Exit.succeed(saved));
+          } else if (met === "lost room use") {
+            expect(yield* w.publish(b, asked)).toEqual(refused("denied"));
+            yield* nothing(at);
+          } else {
+            const task = yield* Effect.forkChild(w.publish(b, asked));
+            yield* Deferred.await(parked).pipe(Effect.raceFirst(Fiber.join(task)));
+            expect(yield* Deferred.isDone(parked)).toBe(true);
+            yield* Effect.repeat(Effect.yieldNow, { times: 10 });
+            yield* nothing(at);
+            yield* w.hold("resume", holder);
+            yield* whole(w, at, chain, yield* Fiber.join(task));
+          }
+          if (met === "lost room use") yield* w.grant(w.room, "user");
         }
     }),
   depth,

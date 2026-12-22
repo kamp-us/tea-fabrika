@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type { Repository } from "@kalfa/git/Repository";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Array as Arr,

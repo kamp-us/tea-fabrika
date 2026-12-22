@@ -1,7 +1,7 @@
 // The process adapter of `History` (ticket 3667, .kalfa/quests/records-search-PLAN.md, law L11): which git commands it
 // runs, and how it reads what git prints. A stand-in spawner answers each command from a table, so no law starts git.
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Layer, Option, PlatformError, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
