@@ -2,12 +2,13 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Position, Revision, type Entry, type Transaction } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { delayed, picture, reader, released, requests } from "./Follow.test-support.ts";
 import { Script } from "./index.ts";
 import { delivery } from "./node.test-support.ts";
+import { direct } from "./RoomFlow.test-support.ts";
 import { message, review, send, setup, stream, success } from "./ScriptOrder.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
@@ -664,6 +665,94 @@ it.effect.prop(
         reason: "history",
       });
       expect(yield* ask(q.open)).toMatchObject({ _tag: "ended", reason: "history" });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+const under = (...words: string[]) => words.join("-").replaceAll(" ", "-");
+const answer = <E extends { readonly reason: string }>(
+  result: Result.Result<typeof Program.FollowReply.Type, E>,
+) =>
+  Result.isFailure(result)
+    ? result.failure.reason
+    : result.success._tag === "ended"
+      ? "ended " + result.success.reason
+      : result.success._tag;
+
+it.effect.prop(
+  "J10 access to a program's folder is checked before its version is looked up",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      for (const ended of [false, true]) {
+        const f = yield* direct(draw);
+        if (ended) yield* f.end;
+        const ask = Effect.fnUntraced(function* (
+          request: (build: string) => typeof Program.FollowRequest.Type,
+        ) {
+          const answers: string[] = [];
+          for (const [build, rooms] of Object.entries(f.builds)) {
+            const guest = yield* f.as(f.guest, rooms);
+            answers.push(answer(yield* Effect.result(guest.follow(request(build)))));
+          }
+          return answers.join(" ");
+        });
+        const all = (word: string) => Object.keys(f.builds).fill(word).join(" ");
+        expect(yield* ask((build) => requests(f.to, under("without", build)).open)).toBe(
+          all("denied"),
+        );
+        yield* f.grant("vault", "reader");
+        const good = ended ? "finished" : "opened";
+        // With access, a version that is not installed is unavailable.
+        expect(yield* ask((build) => requests(f.to, under("open", build)).open)).toBe(
+          [good, "unavailable", "unavailable", "unavailable", good].join(" "),
+        );
+        const installed = yield* f.as(f.guest, f.builds.installed!);
+        const tokens = new Map<string, Program.DeliveryId>();
+        for (const how of ["lost", "restored"])
+          for (const build of Object.keys(f.builds)) {
+            const key = under(how, build);
+            const first = picture(yield* installed.follow(requests(f.to, key).open));
+            tokens.set(key, first.through);
+          }
+        yield* f.grant("vault", "reader", f.them, "Delete");
+        for (const how of ["lost", "restored"]) {
+          if (how === "restored") yield* f.grant("vault", "reader");
+          const next = (build: string) => {
+            const key = under(how, build);
+            return requests(f.to, key).next(tokens.get(key)!);
+          };
+          expect(yield* ask(next), how).toBe(all("ended access"));
+          expect(yield* ask(next), how).toBe(all("ended access"));
+        }
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "J10 access to a script's folder is checked from its saved launch",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send, review, "stopped!"]);
+      const { open, next } = requests(f.to);
+      const missing = reader(f, undefined, undefined, true);
+      const { through } = picture(yield* reader(f)(open));
+      expect((yield* Effect.flip(missing(requests(f.to, "permitted").open))).reason).toBe(
+        "unavailable",
+      );
+      if (draw.order) {
+        yield* f.publish(0, "last", "c" + draw.word);
+        yield* f.submit("finish");
+        yield* released(f, f.to);
+      }
+      const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
+      yield* f.change({ _tag: "restricted", room });
+      yield* f.setup(room);
+      for (const ask of [reader(f), missing])
+        expect((yield* Effect.flip(ask(requests(f.to, "without").open))).reason).toBe("denied");
+      expect(yield* missing(next(through))).toMatchObject({ _tag: "ended", reason: "access" });
     }).pipe(Effect.scoped),
   depth,
 );

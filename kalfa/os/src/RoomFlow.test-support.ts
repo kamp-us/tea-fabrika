@@ -5,10 +5,11 @@ import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import { type Array, Context, Effect, Layer, Queue, Result, Schema, Stream } from "effect";
 
+import { RoomPublication } from "./ExportRows.ts";
 import { type Fabsh, SendDoor } from "./index.ts";
-import { delivery } from "./node.test-support.ts";
+import { delivery, started } from "./node.test-support.ts";
 import { version } from "./Pack.test-support.ts";
-import { shared, roomHost } from "./RoomFlow.ts";
+import { shared, roomHost, type Rooms } from "./RoomFlow.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
 import { fixture, ownerFixture } from "./Tree.test-support.ts";
@@ -19,6 +20,7 @@ type Draw = Parameters<typeof fixture>[0];
 export const programFor = Effect.fnUntraced(function* (
   init: Effect.Effect<void>,
   runtime: Pick<typeof import("@kalfa/program"), "Program" | "Process"> = { Program, Process },
+  registration = "/bin/ci",
 ) {
   const starts: number[] = [];
   const inputs: unknown[] = [];
@@ -38,6 +40,7 @@ export const programFor = Effect.fnUntraced(function* (
     },
     events: {
       progress: Schema.Struct({}),
+      published: RoomPublication,
       done: Schema.Struct({ ticket: Schema.Int }).annotate({ final: true }),
     },
     outputs: { current: Schema.Int },
@@ -78,10 +81,16 @@ export const programFor = Effect.fnUntraced(function* (
             child: yield* ProcessLedger.Recipient,
           });
           yield* Queue.offer(delivered, undefined);
+          if (data.commit === "publish")
+            yield* runtime.Program.emit(declaration, "published", {
+              _tag: "step",
+              at: args.ticket,
+              result: "failed",
+              text: "job-words",
+            });
         }),
     },
   });
-  const registration = "/bin/ci";
   const program = Result.getOrThrow(
     runtime.Program.bind({ declaration, implementation }, { name: registration }),
   );
@@ -96,19 +105,24 @@ const install = Effect.fnUntraced(function* <
   chain: Chain,
   testProgram: Effect.Success<ReturnType<typeof programFor>>,
   flow: typeof shared,
+  folder = "bin",
 ) {
   const { program, declaration, registration } = testProgram;
   const release = version(draw.word + 1);
   const programs = [program] as const;
-  const selected = { room: "bin", version: release, declaration };
+  const selected = { room: folder, version: release, declaration };
   const options: Fabsh = { direct: new Map([[registration, selected]]) };
   const room = "İşA" + draw.id;
   const place = { project: f.project, place: f.computer };
   const computer = { _tag: "project", ...place } as const;
   yield* f.add("public", room, f.name);
+  if (folder !== "bin") {
+    yield* f.add("public", folder, folder, "own");
+    yield* f.setup(folder);
+  }
   yield* f.change({
     _tag: "added",
-    parent: "bin",
+    parent: folder,
     entry: { kind: "program", id: release, name: "ci" },
   });
   const installed = {
@@ -172,11 +186,23 @@ export const setup = Effect.fnUntraced(function* (
   draw: Draw,
   init: Effect.Effect<void> = Effect.void,
   flow = shared,
+  folder?: string,
 ) {
-  const testProgram = yield* programFor(init);
+  const testProgram = yield* programFor(
+    init,
+    undefined,
+    folder === undefined ? undefined : "/public/" + folder + "/ci",
+  );
   const f = yield* fixture(draw, [testProgram.program, flow.program]);
   const agent = yield* f.summon;
-  const installed = yield* install(draw, f, [f.guest, agent, f.host, f.guest], testProgram, flow);
+  const installed = yield* install(
+    draw,
+    f,
+    [f.guest, agent, f.host, f.guest],
+    testProgram,
+    flow,
+    folder,
+  );
   return { ...f, ...installed, other: [f.host] as const };
 });
 
@@ -213,4 +239,79 @@ export const checkInput = Effect.fnUntraced(function* (
       identity: { _tag: "stamped", senders },
     })),
   );
+});
+
+/** The same saved work, read by hosts that hold different program versions. */
+export const builds = (
+  f: Pick<Effect.Success<ReturnType<typeof setup>>, "installed" | "program" | "ledger" | "root">,
+  { rooms, runner }: { rooms: ReturnType<typeof roomHost>; runner: Ledger["Service"] },
+  job: typeof Process.Id.Type,
+): Record<string, Rooms> => {
+  const other = (changes: object) => ({
+    ...rooms,
+    executable: roomHost(
+      { ...f.installed, ...changes },
+      runner,
+      f.root,
+      Context.make(Ledger, f.ledger),
+    ).executable,
+  });
+  return {
+    installed: rooms,
+    updated: other({ versions: new Map([[f.program, version(0)]]) }),
+    missing: other({ programs: [], versions: new Map() }),
+    waiting: {
+      ...rooms,
+      executable: (start: ProcessLedger.Starting) =>
+        start.id === job ? undefined : rooms.executable(start),
+    },
+    "room updated": other({ flow: { ...shared, version: version(1) } }),
+  };
+};
+
+/** A job the app starts itself. Its program has a folder of its own. */
+export const direct = Effect.fnUntraced(function* (draw: Draw) {
+  const f = yield* setup(draw, Effect.void, shared, "vault");
+  const memory = yield* f.memory(undefined, undefined, [f.host]);
+  const name = Process.Name.make("robot");
+  const { id: job } = started(
+    yield* memory.registry.start(
+      {
+        name,
+        program: f.program,
+        room: f.room,
+        version: f.release,
+        args: { ticket: draw.id },
+      },
+      { root: f.root, caller: { name: "root", pid: Process.Pid.make(id()) }, id: "robot" },
+    ),
+  );
+  const to = { name, id: job, room: f.room, computer: f.computer };
+  const top = (word: string) =>
+    word === name ? { ...f.selected, registration: f.registration, to } : undefined;
+  const say = Effect.fnUntraced(function* (sender: Sender, line: string) {
+    const caller = yield* memory.connect([sender]);
+    const reply = yield* (yield* caller.prompt(f.path, { top })).line("@robot " + line);
+    expect(reply._tag).toBe("accepted");
+  });
+  const end = Effect.gen(function* () {
+    yield* say(f.host, "finish");
+    yield* Effect.repeat(read(f.ledger, ProcessLedger.streamOf(name)), {
+      until: (rows) => rows.some((row) => row.type === "released"),
+    });
+  });
+  const as = Effect.fnUntraced(function* (sender: Sender, rooms: Rooms) {
+    const raw = Context.make(Ledger, f.ledger);
+    const { runner } = yield* stamped(raw, [sender]);
+    const { computer } = f.installed;
+    const p = commands(runner, computer, [sender], memory.rooms.programs, f.root, raw, rooms);
+    const { sendDoor } = yield* f.bind([sender]);
+    const run = <A, E>(effect: Effect.Effect<A, E, SendDoor>) =>
+      effect.pipe(Effect.provideService(SendDoor, sendDoor));
+    return {
+      follow: (request: typeof Program.FollowRequest.Type) => run(p.follow(request)),
+      inspect: (query: Parameters<typeof p.inspect>[0]) => run(p.inspect(query)),
+    };
+  });
+  return { ...f, to, say, end, as, builds: builds(f, memory, job) };
 });

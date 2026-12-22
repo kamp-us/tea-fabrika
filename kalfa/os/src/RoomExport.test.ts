@@ -1,9 +1,20 @@
 import { expect, it } from "@effect/vitest";
-import { ProjectId } from "@kalfa/identity";
+import { ProjectId, type Sender } from "@kalfa/identity";
 import { Ledger, Position, Revision } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
 import { Process } from "@kalfa/program";
-import { Arbitrary, Deferred, Effect, Fiber, Option, Queue, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Context,
+  Deferred,
+  Effect,
+  Equal,
+  Fiber,
+  Option,
+  Queue,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { connect } from "./Connection.ts";
@@ -12,11 +23,14 @@ import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { projectPosts } from "./Posts.ts";
+import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
+import { shared, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
 import { type Outcome } from "./RoutingLedger.ts";
-import { lab, wrap } from "./Send.test-support.ts";
+import { lab, read, wrap } from "./Send.test-support.ts";
 import type { SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
 
 const formats = ["jsonl", "text"] as const;
 const choice = { format: "jsonl", includeMine: false } as const;
@@ -460,6 +474,70 @@ it.effect.prop(
         expect(sent).toEqual([true, ...(late ? [] : [false]), false]);
         while (yield* Queue.size(release)) yield* Queue.take(release);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "E15 both files check access to a job before its program version is looked up",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const changed: string[] = [];
+      for (const ended of [false, true]) {
+        const f = yield* jobs(draw, Effect.void, shared, "vault");
+        const memory = yield* f.memory(undefined, undefined, [f.host]);
+        const content = memoryContent();
+        const origin = { _tag: "project", project: f.project, root: f.root } as const;
+        const as = Effect.fnUntraced(function* (sender: Sender) {
+          const caller = yield* memory.connect([sender]);
+          const { runner } = yield* stamped(Context.make(Ledger, f.ledger), [sender]);
+          const client = (rooms: Rooms = memory.rooms) =>
+            projectPosts(runner, f.computer, origin, [sender], content, f.options, rooms).client;
+          const files = (rooms?: Rooms) =>
+            Effect.forEach(formats, (format) =>
+              caller.run(
+                Effect.gen(function* () {
+                  const posts = client(rooms);
+                  const pin = yield* posts.open(f.path);
+                  return yield* Effect.result(posts.exportRoom(pin, { format, includeMine: true }));
+                }),
+              ),
+            );
+          return { ...caller, client, files };
+        });
+        const host = yield* as(f.host);
+        const guest = yield* as(f.guest);
+        const pin = yield* host.run(host.client().open(f.path));
+        yield* host.run(host.client().submit(pin, delivery("one"), draw.text));
+        const before = yield* guest.files();
+        expect(before.map((file) => Result.isSuccess(file) && file.success.body)).toEqual(
+          formats.map(() => expect.stringContaining("unique-sentinel-")),
+        );
+        const prompt = yield* host.prompt();
+        yield* prompt.line("from /public/vault use ci");
+        expect((yield* prompt.line(f.first))._tag).toBe("accepted");
+        yield* decisions(f.ledger, 1);
+        const job = (yield* memory.rooms.local(f.room, "after"))!.to;
+        expect((yield* host.exec("@after check --commit publish"))._tag).toBe("accepted");
+        const seen = yield* Effect.repeat(host.files(), {
+          until: (files) =>
+            files.every(
+              (file) => Result.isSuccess(file) && file.success.body.includes("job-words"),
+            ),
+        });
+        if (ended) {
+          expect((yield* host.exec("@after finish"))._tag).toBe("accepted");
+          yield* Effect.repeat(read(f.ledger, "processes/" + job.name), {
+            until: (rows) => rows.some((row) => row.type === "released"),
+          });
+          expect(yield* host.files()).toEqual(seen);
+        }
+        for (const [build, rooms] of Object.entries(builds(f, memory, job.id)))
+          if (!Equal.equals(yield* guest.files(rooms), before))
+            changed.push(build + (ended ? ", ended" : ", live"));
+      }
+      expect(changed.join("; ")).toBe("");
     }).pipe(Effect.scoped),
   depth,
 );

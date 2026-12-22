@@ -12,6 +12,7 @@ import { scriptStart } from "./Script.ts";
 import { childName, type Child } from "./ScriptRunner.ts";
 import { failure, keyOf } from "./Send.ts";
 import { rows, strict } from "./TreeLedger.ts";
+import { readChoice } from "./Versions.ts";
 
 const Point = Schema.Struct({
   id: Process.Id,
@@ -197,15 +198,14 @@ export function capture(
       seen.add(id);
       const job = permitted(room);
       if (!job) throw new Revoked();
-      const program = executable?.(start);
-      if (!program) throw failure("unavailable");
-      const script = scriptStart(program);
-      if (binding && !Equal.equals(script?.choice, binding.choice)) throw failure("unavailable");
-      const selection = script?.selections.find((s) => s.registration === start.program);
+      // Access is checked before the program version is looked up. The saved
+      // start already names the program's folder.
+      const launch = readChoice(start);
+      const selection = launch?.selections.find((s) => s.registration === start.program);
       const source = selection ? permitted(selection.room) : selected;
-      // A directly started native program has no script launch.
+      // A native program has no script launch.
       let direct: Read | undefined;
-      if (!binding && !script && start.program.startsWith("/")) {
+      if (!binding && !launch && start.program.startsWith("/")) {
         let room = "root";
         for (const part of start.program.slice(1).split("/").slice(0, -1)) {
           const item = state.view.rooms.get(room)?.entries.get(part);
@@ -231,6 +231,11 @@ export function capture(
       const bound = saved?.find((s) => s.id === id);
       if (!binding && root && !Equal.equals(root.sources[0].reads, reads)) throw new Revoked();
       if (replay && (!bound || !Equal.equals(bound.reads, reads))) continue;
+      const program = executable?.(start);
+      if (!program) throw failure("unavailable");
+      const script = scriptStart(program);
+      if (!!script !== !!launch || (binding && !Equal.equals(script?.choice, binding.choice)))
+        throw failure("unavailable");
       const ready = facts.some((r) => Schema.is(ProcessLedger.Started)(r.body) && r.body.id === id);
       if (!ready && facts.some((r) => r.type === "released" && r.revision > revision)) continue;
       const journal = prefix(tx, "journal/" + start.journal, prior?.journal, bound?.journal);

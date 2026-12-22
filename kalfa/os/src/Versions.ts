@@ -38,7 +38,8 @@ const Code = Schema.TaggedUnion({
 const launchOf = Schema.decodeUnknownOption(Launch, strict);
 const choiceOf = Schema.decodeUnknownSync(Choice);
 const key = (name: string, version?: string) => JSON.stringify([name, version]);
-const readChoice = (start: Start) => {
+/** The choices a script saved at its start. They need no installed version. */
+export const readChoice = (start: Start) => {
   const launch = Option.getOrUndefined(launchOf(start.args));
   return launch &&
     launch.name === start.process &&

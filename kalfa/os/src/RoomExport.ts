@@ -75,8 +75,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
       flow.parent.process !== "root" ||
       flow.room !== room ||
       flow.place !== place ||
-      !flow.version ||
-      !rooms?.executable(flow)
+      !flow.version
     )
       throw unavailable();
     const receipt = Option.getOrThrow(tx.get("os/sends", row.id));
@@ -107,7 +106,7 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
         { project, place, readers },
         target.name,
         target.id,
-        rooms.executable,
+        rooms?.executable,
         undefined,
         prior ? { sources: prior.points } : undefined,
       );
@@ -115,6 +114,8 @@ function jobs(tx: Transaction, gate: Gate, host: Host, read: Read, through: Head
       if (!previous && cause instanceof Revoked) continue;
       throw cause;
     }
+    // The room's own version, too, is looked up after access is checked.
+    if (!rooms?.executable(flow)) throw unavailable();
     const first = data.sources[0]!;
     const { start, point } = first;
     if (
