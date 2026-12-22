@@ -29,9 +29,9 @@ const work = "land";
  */
 export const mergesOf = (repository: RepositoryPath.RepositoryPath) => {
   /**
-   * The ticket the landed commit was made for, as its job read it before, or none when no job or more than one ticket is behind it. What was
-   * pushed after a job first pushed that commit is not in it. For a commit that nobody pushed through the project, nothing saved says which
-   * work is in it, so the oldest reading counts: that never lends old work a new opening.
+   * The ticket the landed commit was made for, as its job read it before the commit was first published, or none when no job or more than
+   * one ticket is behind it. What was pushed after a job first pushed that commit is not in it. For a commit that nobody pushed through the
+   * project, nothing saved says which work is in it or how old it is, so the oldest reading counts.
    */
   const workOf = (view: View, project: ProjectId, { change, commit }: Landed) =>
     Result.gen(function* () {
@@ -40,7 +40,7 @@ export const mergesOf = (repository: RepositoryPath.RepositoryPath) => {
         Publications.pushed(view, { project, repository, change }),
         unavailable,
       )) {
-        const { job, issuer, position } = push;
+        const { job, issuer, since } = push;
         // A push that proves no job counts for nothing, as a commit pushed by hand does.
         const takes =
           isProcess(job) && (yield* isWithin(view, job, issuer))
@@ -49,7 +49,7 @@ export const mergesOf = (repository: RepositoryPath.RepositoryPath) => {
         pushes.push({
           same: push.commit === commit,
           tickets: takes.map((take) => take.brief.ticket),
-          read: takes.findLast((take) => take.position < position)?.brief,
+          read: takes.findLast((take) => take.position < since)?.brief,
         });
       }
       const landed =
