@@ -3,9 +3,10 @@
  *
  * **Details**
  *
- * `GetCommit` reads a commit by its id. `CreateRef`, `GetRef` and `DeleteRef` make, read and delete CI's branch. `ListRuns` lists one workflow's runs,
- * `GetRun` reads one (first used by cancel), `ListJobs` lists a run's jobs, and `ListAnnotations` lists a job's notes, since a job's id is its check
- * run's id and the time-limit note is written only there.
+ * `BranchesWhereHead`, `Compare` and `PullsOf` say whether a branch holds a commit. `CreateRef`, `GetRef` and `DeleteRef` make, read and delete CI's
+ * branch, and `MatchingRefs` lists them. `ListRuns` lists one workflow's runs, `GetRun` reads one, `ListJobs` lists a run's jobs, `JobLog` reads what
+ * a job printed, and `ListAnnotations` lists a job's notes, since a job's id is its check run's id and the time-limit note is written only there.
+ * `GetCommit` reads a commit by its id.
  */
 import * as GitHub from "@kalfa/github";
 import { Schema } from "effect";
@@ -36,6 +37,45 @@ export const CreateRef = GitHub.route("POST /repos/{owner}/{repo}/git/refs", {
  */
 export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
   success: Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) }),
+});
+
+/**
+ * `GET /repos/{owner}/{repo}/commits/{commit_sha}/branches-where-head`: every branch whose newest commit is this one. GitHub answers 422 for a commit it
+ * does not know.
+ *
+ * @category operations
+ */
+export const BranchesWhereHead = GitHub.route(
+  "GET /repos/{owner}/{repo}/commits/{commit_sha}/branches-where-head",
+  { success: Schema.Array(Schema.Struct({ name: Schema.String })) },
+);
+
+/**
+ * `GET /repos/{owner}/{repo}/compare/{basehead}`: where two commits meet. The base holds the head when they meet at the head itself.
+ *
+ * @category operations
+ */
+export const Compare = GitHub.route("GET /repos/{owner}/{repo}/compare/{basehead}", {
+  query: { page: Schema.Int, per_page: Schema.Int },
+  success: Schema.Struct({ merge_base_commit: Schema.Struct({ sha: Schema.String }) }),
+});
+
+/**
+ * `GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls`: one page of the pull requests with this commit, each with its branch and that branch's
+ * repository, which is null once a fork is deleted.
+ *
+ * @category operations
+ */
+export const PullsOf = GitHub.route("GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls", {
+  query: { per_page: Schema.Int },
+  success: Schema.Array(
+    Schema.Struct({
+      head: Schema.Struct({
+        ref: Schema.String,
+        repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })),
+      }),
+    }),
+  ),
 });
 
 /**

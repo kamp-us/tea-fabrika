@@ -146,14 +146,27 @@ The branch the GitHub host makes at a build's commit so GitHub starts the build,
 after the build ends.
 _Avoid_: build branch, temp branch, trigger ref
 
+**No branch**:
+CI's answer to a build request of a commit the host knows and found on no branch of the repository: no build is made and
+nothing is kept.
+_Avoid_: failed build, unknown commit (the host does not know that one)
+
+**First run**:
+The first run GitHub made on CI's branch. It is the build. A later run on that name says nothing.
+_Avoid_: latest run, attempt (the same run again)
+
+**Ordinary run**:
+A run the repository started by itself on a commit, by a push or its merge queue, and not on CI's branch.
+_Avoid_: real run, external run, foreign build
+
 **Look-back**:
 How far before the time asked about the GitHub host reads runs when it lists what changed, so a run started earlier and
 still changing is not missed.
 _Avoid_: window, grace, buffer
 
 **Host build**:
-What the host says about one build now. A build can wait at a host gate, run, end with each job's verdict, or be
-canceled. A build CI already admitted keeps its slot while waiting at the gate. A host-started build can wait there
+What the host says about one build now. A build can wait at a host gate or in the host's own queue, run, end with each job's verdict, or be
+canceled. A build CI already admitted keeps its slot while it waits. A host-started build can wait there
 before admission. A running build carries the time it started, which
 does not move while it runs.
 _Avoid_: run, workflow run, host status, queued (for a hold at the host), last seen, updated time (for a running build's time)

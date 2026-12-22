@@ -38,7 +38,7 @@ import {
 import { BuildHost, HostEnded } from "../BuildHost.ts";
 import * as Suite from "../BuildHostTest.ts";
 import { watching } from "../CI.test-support.ts";
-import type { HostError } from "../Errors.ts";
+import type { HostError, NoBranch } from "../Errors.ts";
 import { Start } from "../Slots.ts";
 import * as Local from "./index.ts";
 import {
@@ -64,7 +64,7 @@ it("P1 type: the client needs the repository and the independent host needs proc
 const runs = runsFor({ fast: 8, full: 100 });
 const check = { arbitrary: { runs } };
 const tick = TestClock.adjust(poll);
-const rejected = <A>(call: Effect.Effect<A, HostError>) =>
+const rejected = <A>(call: Effect.Effect<A, HostError | NoBranch>) =>
   Effect.map(Effect.exit(call), (exit) =>
     Option.map(Exit.findErrorOption(exit), (error) => error._tag).pipe(Option.getOrUndefined),
   );

@@ -1,5 +1,5 @@
 /**
- * What CI answers with when it does not do what it was asked: six errors of its own, the host's error, and the two that wrap the Ledger's.
+ * What CI answers with when it does not do what it was asked: seven errors of its own, the host's error, and the two that wrap the Ledger's.
  *
  * **Details**
  *
@@ -56,6 +56,18 @@ export class NoSuchCommit extends Schema.TaggedError<
 >()("NoSuchCommit", {
   commit: CommitId,
 }) {}
+
+/**
+ * A build request of a commit the host knows and found on no branch of the repository. CI makes no build of it and keeps nothing.
+ *
+ * @category errors
+ */
+export class NoBranch extends Schema.TaggedError<NoBranch, { readonly brand: unique symbol }>()(
+  "NoBranch",
+  {
+    commit: CommitId,
+  },
+) {}
 
 /**
  * No build of this id is where the ask needs it: not on record, or not waiting or running.

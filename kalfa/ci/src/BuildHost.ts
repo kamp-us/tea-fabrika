@@ -19,11 +19,11 @@ import {
 } from "effect";
 
 import { BuildId, type JobName, Report } from "./Build.ts";
-import type { HostError } from "./Errors.ts";
+import type { HostError, NoBranch } from "./Errors.ts";
 import type { Start } from "./Slots.ts";
 
 /**
- * The host holds a build at a gate. `at` is the host's last update while waiting.
+ * The host holds a build that does not run yet: at a gate, or in the host's own queue. `at` is the host's last update while waiting.
  *
  * @category models
  */
@@ -79,7 +79,7 @@ export class HostCanceled extends Schema.TaggedClass<
 }) {}
 
 /**
- * Schema for what the host says about one build now: waiting at a gate, running, ended with each job's verdict, or canceled.
+ * Schema for what the host says about one build now: waiting at a gate or in its queue, running, ended with each job's verdict, or canceled.
  *
  * @category models
  */
@@ -97,8 +97,11 @@ export type HostBuild = typeof HostBuild.Type;
 export class BuildHost extends Context.Service<
   BuildHost,
   {
-    /** Whether the host holds this commit, so a build of it can run. */
-    readonly holds: (commit: CommitId) => Effect.Effect<boolean, HostError>;
+    /**
+     * Whether the host holds this commit, so a build of it can run. A host that builds only what a branch of the repository holds fails with `NoBranch`
+     * for a commit it knows and found on none.
+     */
+    readonly holds: (commit: CommitId) => Effect.Effect<boolean, HostError | NoBranch>;
     /**
      * Starts a build of a commit with these jobs, or finds the one started before under this build id. A build id is started under one commit only: a
      * start of it under another commit is outside the contract, and the memory host dies on it.

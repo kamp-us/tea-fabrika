@@ -152,7 +152,20 @@ export const lookback = Setting.make("ci.github.lookback", Lookback).pipe(
 );
 
 /**
- * Every setting of the GitHub host, for an app to join into its own group.
+ * `ci.github.log-bytes`, how much of why a job failed its log keeps. An app that takes the proof of builds joins it beside `all`.
+ *
+ * @category settings
+ */
+export const logBytes = Setting.make(
+  "ci.github.log-bytes",
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+).pipe(
+  Setting.withDefault(8192),
+  Setting.withDescription("The most bytes of notes or log kept for each failed job of a build."),
+);
+
+/**
+ * Every setting the GitHub host itself reads, for an app to join into its own group.
  *
  * @category settings
  */

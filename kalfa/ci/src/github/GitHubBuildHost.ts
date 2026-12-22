@@ -37,7 +37,7 @@ import {
 import { type BuildId, buildFor, JobName, RequestId } from "../Build.ts";
 import { BuildHost, HostBuild, HostWaiting } from "../BuildHost.ts";
 import { Builds, type Evidence, RunId } from "../Builds.ts";
-import { HostError } from "../Errors.ts";
+import { HostError, NoBranch } from "../Errors.ts";
 import type { Start } from "../Slots.ts";
 import * as Branch from "./Branch.ts";
 import * as Deliveries from "./Deliveries.ts";
@@ -63,6 +63,9 @@ const MOST = 100;
 
 /** The only runs CI's branch starts: a push. */
 const PUSH = "push";
+
+/** The branches GitHub's merge queue makes and removes. What it merges is on main. */
+const QUEUE = "gh-readonly-queue/";
 
 /** The events that run a repository's checks on exactly the commit they name. A pull request's run checks its merge with the base instead. */
 const ON_THE_COMMIT = [PUSH, "merge_group"];
@@ -107,11 +110,15 @@ interface Answered {
 const dateOf = (reply: GitHub.Reply): Option.Option<DateTime.Utc> =>
   Option.flatMap(Option.fromUndefinedOr(reply.headers["date"]), (text) => DateTime.make(text));
 
+/** The status GitHub refused a request with, if it did. */
+const statusOf = (error: GitHub.GitHubError | GitHub.RateLimited): number | undefined =>
+  Predicate.isTagged(error, "GitHubError") && Predicate.isTagged(error.reason, "ClientError")
+    ? error.reason.status
+    : undefined;
+
 /** Whether GitHub said the thing asked about is not there: a 404, or a 422 (GitHub's "No commit found", "Reference does not exist"). */
 const isMissing = (error: GitHub.GitHubError | GitHub.RateLimited): boolean =>
-  Predicate.isTagged(error, "GitHubError") &&
-  Predicate.isTagged(error.reason, "ClientError") &&
-  (error.reason.status === 404 || error.reason.status === 422);
+  statusOf(error) === 404 || statusOf(error) === 422;
 
 /** Whether a failure is one GitHub may get over: a 5xx, or no answer. */
 const isOutage = (failure: unknown): boolean =>
@@ -416,14 +423,67 @@ const make = Effect.fnUntraced(function* (
     Effect.provideService(GitHub.GitHub, github),
   );
 
+  /** A branch a person's commit is on: neither CI's own nor the merge queue's. */
+  const isNormal = (name: string) =>
+    !name.startsWith(`${settings.branchPrefix}/`) && !name.startsWith(QUEUE);
+
+  // Whether a branch, or `HEAD` for the main one, holds a commit in its history. The first page of the answer lists the changed files, so it is left out.
+  const inHistoryOf = (base: string, commit: CommitId) =>
+    GitHub.call(Routes.Compare, {
+      params: { ...repo, basehead: `${base}...${commit}` },
+      query: { per_page: 1, page: 2 },
+    }).pipe(Effect.map(({ merge_base_commit: meet }) => meet.sha === commit));
+
+  // The reads from the one that nearly always answers to the one that seldom does. An older commit of a branch with no pull request is not found: a sure
+  // answer would compare every branch.
+  const onBranch = Effect.fnUntraced(function* (commit: CommitId) {
+    const heads = yield* GitHub.call(Routes.BranchesWhereHead, {
+      params: { ...repo, commit_sha: commit },
+    }).pipe(Effect.catch((error) => (isMissing(error) ? Effect.undefined : Effect.fail(error))));
+
+    if (heads === undefined) {
+      return false;
+    }
+
+    if (heads.some(({ name }) => isNormal(name)) || (yield* inHistoryOf("HEAD", commit))) {
+      return true;
+    }
+
+    const pages = yield* GitHub.pages(Routes.PullsOf, {
+      params: { ...repo, commit_sha: commit },
+      query: { per_page: MOST },
+    }).pipe(Stream.runCollect);
+    const own = `${repo.owner}/${repo.repo}`.toLowerCase();
+    const branches = new Set(
+      pages
+        .flat()
+        .flatMap(({ head }) =>
+          head.repo?.full_name.toLowerCase() === own && isNormal(head.ref) ? [head.ref] : [],
+        ),
+    );
+
+    for (const name of branches) {
+      const on = yield* inHistoryOf(`refs/heads/${name}`, commit).pipe(
+        // The branch is gone, so it holds nothing.
+        Effect.catch((error) =>
+          statusOf(error) === 404 ? Effect.succeed(false) : Effect.fail(error),
+        ),
+      );
+
+      if (on) {
+        return true;
+      }
+    }
+
+    return undefined;
+  });
+
   const holds = Effect.fn("ci.github.holds")(
     function* (commit: CommitId) {
       yield* Effect.annotateCurrentSpan("vcs.ref.head.revision", commit);
+      const held = yield* onBranch(commit).pipe(Effect.catch(failed));
 
-      return yield* GitHub.call(Routes.GetCommit, { params: { ...repo, ref: commit } }).pipe(
-        Effect.as(true),
-        Effect.catch((error) => (isMissing(error) ? Effect.succeed(false) : failed(error))),
-      );
+      return held ?? (yield* new NoBranch({ commit }));
     },
     Effect.provideService(GitHub.GitHub, github),
   );
