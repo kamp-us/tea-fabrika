@@ -84,22 +84,7 @@ const prepare = Tool.make("select", {
       };
     }
     const { faults, nodes } = read(line.source, line.entry);
-    let node = nodes[0];
-    if (line.entry === "exec" && node?._tag === "input") {
-      // One line outside a prompt has no Tab to choose with, so there this word names the question.
-      const { args } = node;
-      const chosen = args.find(({ name }) => name.text === "answer");
-      if (chosen && "text" in chosen.value) {
-        const { source } = line;
-        const { name, value } = chosen;
-        line = {
-          ...line,
-          question: value.text,
-          source: source.slice(0, name.range.start).trimEnd() + source.slice(value.range.end),
-        };
-        node = read(line.source, line.entry).nodes[0];
-      }
-    }
+    const node = nodes[0];
     let choices = line.choices;
     if (faults[0]) return { choices, plan: refused(faults[0]) };
 

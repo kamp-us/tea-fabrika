@@ -1,7 +1,7 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { ProjectId, Sender } from "@kalfa/identity";
 import { STREAM } from "@kalfa/identity/ledger";
-import { ControlFailed, type RoomDoor, StartRefused } from "@kalfa/kernel";
+import { AnswerRequest, ControlFailed, type RoomDoor, StartRefused } from "@kalfa/kernel";
 import {
   child,
   type Entry,
@@ -424,7 +424,6 @@ function addressed(
 }
 
 const settings = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
-const Input = Schema.Struct({ _tag: Schema.NonEmptyString, data: Schema.Json });
 const readRequest = Schema.decodeUnknownSync(
   Schema.Struct({ to: Destination, local: Program.DeliveryId, message: Schema.Json }),
   strict,
@@ -835,13 +834,7 @@ export function commands(
                   record.message,
                 )
               : undefined;
-          return {
-            send,
-            to,
-            decision,
-            ...(held ? { held } : {}),
-            ...(outcome ? { outcome } : {}),
-          };
+          return { send, to, decision, ...(held && { held }), ...(outcome && { outcome }) };
         }),
       );
       return yield* ledger
@@ -1016,6 +1009,8 @@ export function commands(
       send: Effect.fnUntraced(function* (issuer, local, request) {
         const installed = bound ?? (yield* controls(computer, senders));
         const { to, question, look = false, message } = request;
+        const name = Process.Name.make(aliasOf(to.name));
+        const about = question ? { question } : {};
         const outcome = yield* execute<Verdict>(
           issuer,
           to,
@@ -1029,7 +1024,7 @@ export function commands(
           "normal",
           undefined,
           undefined,
-          executable && request.actor && Schema.is(Input)(message)
+          executable && request.actor && Schema.is(AnswerRequest.fields.input)(message)
             ? (tx, local, place): ReturnType<Typed<Verdict>> => {
                 const reply = installed.answer({
                   tx,
@@ -1038,15 +1033,7 @@ export function commands(
                   issuer,
                   look,
                   place,
-                  request: {
-                    _tag: "answer",
-                    name: Process.Name.make(aliasOf(to.name)),
-                    to,
-                    local,
-                    input: message._tag,
-                    data: message.data,
-                    ...(question ? { question } : {}),
-                  },
+                  request: { _tag: "answer", name, to, local, input: message, ...about },
                 });
                 return Schema.is(ControlFailed)(reply)
                   ? Result.fail(failure(reply.reason, reply))

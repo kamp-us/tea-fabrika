@@ -1,4 +1,5 @@
 /** A script's question to people, as the second kind beside whether a job ends. */
+import type { Reply } from "@kalfa/fabsh";
 import { Sender } from "@kalfa/identity";
 import type { AnswerRequest } from "@kalfa/kernel";
 import { child, EntryId, EntryName, Revision, type Transaction } from "@kalfa/ledger";
@@ -71,7 +72,6 @@ function answerTo(tx: Pick<Transaction, "get">, owner: Id, question: string) {
   const answer = Schema.decodeUnknownSync(Row, strict)(row.body);
   if (
     row.type !== type ||
-    answer.owner.id !== owner ||
     answer.question !== question ||
     !Equal.equals(row.metadata.writer, writer)
   )
@@ -184,19 +184,17 @@ function reach(on: Machines, start: Place, asked: string) {
 
 const absent = (step: string, line: string) =>
   `The version of ${step} this job uses is not installed, so ${line} cannot be answered.`;
-const money = ({ payer, amount, budget }: Cost) =>
-  payer +
-  " pays · " +
-  (budget
-    ? "$" + budget.from + " to $" + budget.to
-    : amount === null
-      ? "cost not reported"
-      : "$" + amount);
+const money = ({ payer, amount, budget }: Cost) => {
+  const known = budget ? `$${budget.from} to $${budget.to}` : `$${amount}`;
+  return `${payer} pays · ${budget || amount !== null ? known : "cost not reported"}`;
+};
 const hidden = "This answer can do something you may not see, so you cannot give it.";
 
+type Effects = { blocked: boolean; details: Shown["details"]; facts: Schema.Json };
 /** Everything this answer can do, in the words its person reads, or why nobody can give it yet. */
-function effects(on: Here, way: readonly Place[], question: Question) {
+function effects(on: Here, way: readonly Place[], question: Question): Effects {
   const { tx, host, state, line } = on;
+  const { data } = on.request.input;
   const place = way.at(-1)!;
   const readers = readersOf(host.senders);
   const { steps, caps } = reach(on, place, questionId(question));
@@ -232,7 +230,7 @@ function effects(on: Here, way: readonly Place[], question: Question) {
       missing ??= `${alias} does not say what ${input} does. This cannot be answered yet.`;
     if (actions.length) texts.push(`${alias} may ${lower(says ?? "")}`);
     if (!actions.includes("turn")) continue;
-    const cost = host.authority?.cost?.(step, input, typed ? on.request.data : undefined, tx);
+    const cost = host.authority?.cost?.(step, input, typed ? data : undefined, tx);
     if (cost?.room) rooms.add(cost.room);
     if (cost) costs.push(cost);
     else unpaid = true;
@@ -240,8 +238,7 @@ function effects(on: Here, way: readonly Place[], question: Question) {
   const canSee = (room: string) =>
     Result.isSuccess(state.gate.check(room, "read")) &&
     Result.isSuccess(proof(state, room, host.project, host.computer, readers));
-  if (![...rooms].every(canSee))
-    return { blocked: true, hidden: true, details: [hidden], facts: "hidden" };
+  if (![...rooms].every(canSee)) return { blocked: true, details: [hidden], facts: "hidden" };
   if (unpaid) missing = `The payer and cost are not available yet, so ${line} cannot be answered.`;
   const waiting = heldAt(place.level.state, place);
   const another = waitingAt(place.level.state, place).some(
@@ -254,20 +251,16 @@ function effects(on: Here, way: readonly Place[], question: Question) {
       (costs.length ? " It may start another paid turn." : "");
   const rounds = caps.map(({ level, slot, route, unknown }) => {
     const left = level.state.counts.find((c) => c.line === route.line)?.remaining ?? 0;
-    return (
-      `After ${aliasAt({ level, slot })} ${route.event}: ` +
-      (unknown
-        ? "how many more tries is not known."
-        : `up to ${left} more ${left === 1 ? "try" : "tries"} without asking.`)
-    );
+    const known = `up to ${left} more ${left === 1 ? "try" : "tries"} without asking.`;
+    const tries = unknown ? "how many more tries is not known." : known;
+    return `After ${aliasAt({ level, slot })} ${route.event}: ${tries}`;
   });
   const details = missing
     ? [missing]
     : [...new Set([...costs.map(money), ...texts]), ...rounds, ...(waiting.length ? [held] : [])];
   return {
     blocked: !!missing,
-    hidden: false,
-    details,
+    details: [...header(on, place, question), ...details],
     facts: [details, versions, another ? [] : waiting.map((h) => h.local)],
   };
 }
@@ -284,7 +277,7 @@ const asker = ({ state }: Level, { trigger }: Question) =>
   state.children.findIndex((c) => c.id === trigger.source);
 const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 /** What is asked, about what, and who may answer. The question's own id already stands for all of it but the last. */
-function header(on: Here, { level }: Place, question: Question): Shown["details"] {
+function header(on: Here, { level }: Place, question: Question): [string, ...string[]] {
   const { tx, host, state, line } = on;
   const { to } = on.request;
   const starter = starterOf(tx, host, to);
@@ -300,21 +293,13 @@ function header(on: Here, { level }: Place, question: Question): Shown["details"
       : [],
   );
   return [
-    [
-      "Answer " + line,
-      ...(work ? [work] : []),
-      "started by " + (starter?.actsFor ?? "the start file"),
-    ].join(" · "),
+    `Answer ${line} · ${work ? work + " · " : ""}started by ${starter?.actsFor ?? "the start file"}`,
     "Job " + to.id.slice(0, 8) + " · asked by " + heard.replace(/ (?=[^ ]*$)/u, ", "),
     others.length ? either.format(["You", ...others]) + " may answer." : "Only you may answer.",
   ];
 }
 
-type Shown = {
-  readonly id: string;
-  readonly line: string;
-  readonly details: [string, ...string[]];
-};
+type Shown = NonNullable<Extract<Reply, { _tag: "confirmationRequired" }>["question"]>;
 export type Verdict =
   | { readonly _tag: "confirmationRequired"; readonly question: Shown }
   | {
@@ -354,7 +339,8 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
   on: Asking<Placed>,
 ): Kind<Asked, Verdict | Placed | undefined> {
   const { tx, host, issuer, look, place } = on;
-  const { name, to, local: id, input, question: given } = on.request;
+  const { name, to, local: id, question: given } = on.request;
+  const { _tag: input } = on.request.input;
   const line = "@" + name + " " + input;
   const [want, seen] = given?.split(".") ?? [];
   const now = (state: State): Asked | Verdict | undefined => {
@@ -378,11 +364,8 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     if (!open.length && !given) return;
     if (!mayAnswer(host.senders)) {
       const agent = host.senders.find(Sender.guards.agent)!;
-      return refused(
-        given
-          ? `${agent.name} may not answer ${line}.`
-          : `${line} waits for an answer. Nothing was sent.`,
-      );
+      const waits = `${line} waits for an answer. Nothing was sent.`;
+      return refused(given ? `${agent.name} may not answer ${line}.` : waits);
     }
     if (!on.executable(life.holder)) return refused(absent(name, line));
     if (life.fate._tag !== "live" || !top)
@@ -402,11 +385,8 @@ export function answerKind<Placed extends Result.Result<unknown, unknown>>(
     const here = { ...on, state, line };
     const shape = (question: Question): Asked => {
       const id = questionId(question);
-      const { blocked, ...found } = effects(here, way, question);
-      const facts = short([to.id, id, found.facts], 16);
-      const details: Shown["details"] = found.hidden
-        ? [hidden]
-        : [...header(here, at, question), ...found.details];
+      const { blocked, details, facts: found } = effects(here, way, question);
+      const facts = short([to.id, id, found], 16);
       const shown = { id: id + "." + facts, line, details };
       return { facts, seen, blocked, shown, question, way };
     };

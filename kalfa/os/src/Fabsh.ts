@@ -130,11 +130,18 @@ const faultOf = (
     ? "No such job in this room. Check the name and try again."
     : "The computer cannot accept this line.",
 ): Fault => ({ code, range, related: [], explanation });
-/** The questions a reply shows, to be answered by a line of their own. */
-const asked = (reply: Reply) =>
-  ("question" in reply && reply.question && [reply.question]) ||
-  ("questions" in reply && reply.questions) ||
-  [];
+/** One line outside a prompt has no Tab to choose with. There the last word of a typed input names the question it answers. */
+const chosen = (line: string) =>
+  line.startsWith("@") ? line.split(/ --answer (?=[\da-f.]+$)/u) : [line];
+/** Each question a reply shows, with the line that answers it. */
+const asked = (reply: Reply, source: string) =>
+  (
+    ("question" in reply && reply.question && [reply.question]) ||
+    ("questions" in reply && reply.questions) ||
+    []
+  ).map(({ id, line, details }) =>
+    [...details, line.startsWith("@") ? source + " --answer " + id : line].join("\n"),
+  );
 const refuse = (...fault: Parameters<typeof faultOf>): Reply => ({
   _tag: "refused",
   fault: faultOf(...fault),
@@ -785,8 +792,11 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
     return { ...prompt, display: service.display, exportHistory, canExport: service.canExport };
   });
   const prompt = (room: string) => open(room, "prompt");
-  const exec = (room: string, source: string) =>
-    Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.line(source)));
+  const exec = (room: string, line: string) => {
+    const [source = line, question] = chosen(line);
+    const input = question ? { source, question } : { source };
+    return Effect.scoped(Effect.flatMap(open(room, "exec"), (p) => p.submit(input)));
+  };
   const run = Command.make(
     "exec",
     { room: Flag.String("room"), line: Argument.String("line") },
@@ -796,16 +806,7 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
           reply._tag === "accepted" || reply._tag === "local" || reply._tag === "ended"
             ? Effect.void
             : Effect.andThen(
-                Effect.forEach(asked(reply), ({ id, line: again, details }) =>
-                  Console.log(
-                    [
-                      ...details,
-                      again.startsWith("@")
-                        ? line.replace(/ --answer \S+$/u, "") + " --answer " + id
-                        : again,
-                    ].join("\n"),
-                  ),
-                ),
+                Effect.forEach(asked(reply, chosen(line)[0]!), (text) => Console.log(text)),
                 Effect.fail(reply),
               ),
         ),
