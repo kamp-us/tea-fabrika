@@ -9,7 +9,7 @@ import {
   type Transaction,
 } from "@kalfa/ledger";
 import { Process } from "@kalfa/program";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Equal, Option, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { bad, type Claim, idOf, type Over, rowsOf, stream, write } from "../ledger/history.ts";
@@ -31,6 +31,7 @@ const Seen = Schema.Struct({
 /** What one turn is known to have cost. Null says nobody knows. */
 const Paid = Schema.Struct({ cost: Schema.NullOr(Cost), seen: Schema.optionalKey(Seen) });
 export type Paid = typeof Paid.Type;
+export const paidOf = ({ cost, seen }: Paid): Paid => ({ cost, ...(seen ? { seen } : {}) });
 
 const Ready = Schema.Struct({
   reference: Uuid,
@@ -288,53 +289,52 @@ export const store = (book: Ledger["Service"], now: number) => {
         put(tx, stream(session), id, entry.type, entry.body);
     });
   });
-  const spend = (tx: Transaction, parent: EntryId, body: typeof Spent.Type) => {
-    const id = child(EntryName.make("cost-" + body.count), parent);
-    if (!has(tx, costs, id)) put(tx, costs, id, "cost", body);
-  };
-  const spendingId = (parent: EntryId, count: number) =>
-    child(EntryName.make("spending-" + count), parent);
-  /** Save what a running turn cost so far, for a worker that never sees its end. */
-  const running = Effect.fnUntraced(function* (body: typeof Spent.Type) {
-    const id = spendingId(yield* idOf(body.session, body.turn), body.count);
-    yield* step((tx) => {
-      if (!has(tx, spending, id)) put(tx, spending, id, "spending", Spent.make(body));
-    });
-  });
-  const lastSpending = (tx: Transaction, parent: EntryId) => {
+  /** The rows of one turn in one list, oldest first, and the newest cost a reader can use. */
+  const paidIn = (tx: Transaction, list: typeof costs | typeof spending, parent: EntryId) => {
     let paid: Paid = { cost: null };
     for (let count = 0; ; count++) {
-      const row = tx.get(spending, spendingId(parent, count));
-      if (Option.isNone(row)) return paid;
+      const id = child(EntryName.make("cost-" + count), parent);
+      const row = tx.get(list, id);
+      if (Option.isNone(row)) return { paid, count, id };
       // One nobody can read takes nothing from the ones before it.
       const body = Schema.decodeUnknownOption(Spent)(row.value.body);
-      if (Option.isSome(body)) paid = body.value;
+      if (Option.isSome(body)) paid = paidOf(body.value);
     }
   };
+  /** Save what a turn is known to have cost by now. The turn may be over by the time this is
+   * written, whoever ended it, and then this is a later cost of it. `now` is asked inside the
+   * write, so an older amount never lands on a newer one. */
+  const spend = Effect.fnUntraced(function* (session: SessionId, turn: TurnId, now: () => Paid) {
+    const rows = yield* rowsOf(turn);
+    const parent = yield* idOf(session, turn);
+    yield* step((tx) => {
+      const list = rows.over.some((o) => has(tx, stream(session), o)) ? costs : spending;
+      const last = paidIn(tx, list, parent);
+      const paid = now();
+      if (Equal.equals(paid, last.paid)) return;
+      const body = Spent.make({ session, turn, ...paid, count: last.count });
+      put(tx, list, last.id, list === costs ? "cost" : "spending", body);
+    });
+  });
   /** Save how a turn ended, with its cost. The first ending is the one that counts. A cost of
    * "saved" takes the last one a worker saved while the turn ran. */
   const end = Effect.fnUntraced(function* (
     session: SessionId,
     body: Ended | Over,
-    paid: Paid | "saved" | undefined,
+    now: (() => Paid) | "saved" | undefined,
   ) {
     const { turn } = body;
     const rows = yield* rowsOf(turn);
-    const spent = yield* idOf(session, turn);
+    const parent = yield* idOf(session, turn);
     const { id, entry } = rows.end(body);
     yield* step((tx) => {
       if (rows.over.some((o) => has(tx, stream(session), o))) return;
       put(tx, stream(session), id, entry.type, entry.body);
-      if (!paid) return;
-      const { cost, seen } = paid === "saved" ? lastSpending(tx, spent) : paid;
-      const body = { session, turn, cost, ...(seen ? { seen } : {}), count: 0 };
-      spend(tx, spent, Spent.make(body));
+      if (!now) return;
+      const paid = now === "saved" ? paidIn(tx, spending, parent).paid : now();
+      const { id: first } = paidIn(tx, costs, parent);
+      put(tx, costs, first, "cost", Spent.make({ session, turn, ...paid, count: 0 }));
     });
-  });
-  /** A better cost for a turn that already has one. */
-  const again = Effect.fnUntraced(function* (body: typeof Spent.Type) {
-    const spent = yield* idOf(body.session, body.turn);
-    yield* step((tx) => spend(tx, spent, Spent.make(body)));
   });
 
   const tell = (attempt: string, what: typeof Told.Type.what, count = 0) =>
@@ -454,9 +454,8 @@ export const store = (book: Ledger["Service"], now: number) => {
     cancel,
     stop,
     update,
-    running,
+    spend,
     end,
-    again,
     tell,
     view,
   };

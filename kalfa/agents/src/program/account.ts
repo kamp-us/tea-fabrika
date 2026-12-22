@@ -1,4 +1,4 @@
-import { Equal, Option, Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import type { TurnId } from "../values.ts";
 import { Cost, type Paid } from "./attempts.ts";
@@ -10,14 +10,7 @@ export interface Spent extends Paid {
   after?: Cost;
   cost: Cost | null;
   seen?: NonNullable<Paid["seen"]>;
-  /** What was last saved while the turn ran. */
-  sofar?: Paid & { readonly count: number };
-  /** What was last saved for this turn's end. Absent until its ending is saved. */
-  saved?: Paid & { readonly count: number };
 }
-
-export const paidOf = ({ cost, seen }: Paid): Paid => ({ cost, ...(seen ? { seen } : {}) });
-export const samePaid = (a: Paid, b: Paid) => Equal.equals(paidOf(a), paidOf(b));
 
 /** Take one total. A known cost only grows. What cannot be used is kept beside it as it was said. */
 const take = (spent: Spent, total: Cost) => {
