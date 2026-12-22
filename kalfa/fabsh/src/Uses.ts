@@ -1,7 +1,8 @@
 import type { Program } from "@kalfa/program";
-import { Result, Schema } from "effect";
+import { Result, Schema, SchemaAST } from "effect";
 
 import type { Selected } from "./Check.ts";
+import type { Field } from "./internal/fields.ts";
 import { fault } from "./internal/location.ts";
 import { described, once } from "./internal/programs.ts";
 import { fits } from "./internal/routes.ts";
@@ -61,7 +62,52 @@ export type OperationUse = Use & {
 };
 export type Traced =
   | OperationUse
-  | (Use & { readonly requirement: Extract<Use["requirement"], { readonly _tag: "actor" }> });
+  | (Use & {
+      readonly requirement: Extract<Use["requirement"], { readonly _tag: "actor" }>;
+      /** What the script asks this role for when a start leaves an argument out. */
+      readonly defaults?: ReadonlyArray<Default>;
+      /** Nothing uses the role but defaults, so the script needs it only until they are read. */
+      readonly once?: true;
+    });
+
+/** One argument a script asks an actor for when a start leaves it out. */
+export interface Default {
+  readonly arg: string;
+  readonly role: string;
+  readonly operation: string;
+  /** The version of the role's program the script was checked with. */
+  readonly version: string;
+  /** The argument's own type, which the answer fits. */
+  readonly answer: Field;
+}
+
+/** An operation that takes nothing: a default asks with no input. */
+const takesNothing = ({ ast }: Field) =>
+  SchemaAST.isVoid(ast) ||
+  (SchemaAST.isObjects(ast) &&
+    ast.propertySignatures.length === 0 &&
+    ast.indexSignatures.length === 0 &&
+    !ast.checks);
+
+/** Why this program cannot answer a default, or none when it can. `by` is the name a person knows it by. */
+export function cannotAnswer(
+  { arg, operation, answer }: Pick<Default, "arg" | "operation" | "answer">,
+  by: string,
+  declaration: Program.Declaration | undefined,
+  work: Purse = uncounted(),
+): string | undefined {
+  const offers = (declaration?.provides ?? []).filter((o) => o.operation === operation);
+  const [offer] = offers;
+  if (!offer) return `@${by} does not answer ${operation}, so --${arg} cannot ask for it.`;
+  if (offers.length > 1)
+    return `@${by} answers ${operation} in more than one version, so --${arg} cannot choose one.`;
+  if (!takesNothing(offer.input))
+    return `${operation} of @${by} needs an input, and --${arg} asks with none.`;
+  if (Object.keys(offer.events).length > 0)
+    return `${operation} of @${by} also sends events, and --${arg} takes one answer.`;
+  if (!fits(offer.answer, answer, work))
+    return `The answer of @${by} to ${operation} does not fit --${arg}.`;
+}
 
 export const outstanding = { _tag: "outstanding" } as const;
 const plain = Schema.decodeUnknownSync(Schema.Json);
@@ -212,6 +258,17 @@ export function usesOf(
         if (Result.isFailure(served))
           return refuse(value.range, unserved(use, value.text, served.failure), served.failure);
       }
+      for (const use of open)
+        for (const asked of ("defaults" in use && use.defaults) || []) {
+          const { arg, operation } = asked;
+          if (earlier)
+            return refuse(
+              value.range,
+              `@${value.text} is a step of this script, so --${arg} cannot ask it for the project's ${operation}.`,
+            );
+          const why = provider && cannotAnswer(asked, value.text, provider.declaration, work);
+          if (why) return refuse(value.range, why);
+        }
       const step = { choice: { _tag: "step", at: [], step: value.text } } as const;
       const chosen = earlier ? step : { role: value.text };
       decided.set(field.text, (use) => ({ ...decidedBy(use, provider), ...chosen }));

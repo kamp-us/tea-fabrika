@@ -4,7 +4,6 @@ import { Line, Value } from "../Syntax.ts";
 import type {
   Arg,
   Argument,
-  ArgSource,
   Cap,
   Entry,
   Fault,
@@ -495,15 +494,14 @@ function declaration(cursor: Cursor, kind: "args" | "inputs" | "outputs", start:
   if (kind === "args") {
     const args = items<Arg>(() => {
       const name = cursor.name("--", { expected: "argument name" });
-      let source: ArgSource | undefined;
-      if (cursor.eat("=")) {
-        const { owner: actor, field, range } = qualified(cursor, true);
-        source = { _tag: "default", actor, field, range };
-      } else if (!cursor.lineEnd() && !cursor.flag()) {
-        const { owner: program, field, range } = qualified(cursor, false);
-        source = { _tag: "type", program, field, range };
-      }
-      return { name, ...(source === undefined ? {} : { source }) };
+      const typed = !cursor.at("=") && !cursor.lineEnd() && !cursor.flag();
+      const type = typed ? qualified(cursor, false) : undefined;
+      const asked = cursor.eat("=") ? qualified(cursor, true) : undefined;
+      return {
+        name,
+        ...(type && { type: { program: type.owner, field: type.field, range: type.range } }),
+        ...(asked && { default: { actor: asked.owner, field: asked.field, range: asked.range } }),
+      };
     });
     return { _tag: "args", items: args, range: cursor.span(start) };
   }
