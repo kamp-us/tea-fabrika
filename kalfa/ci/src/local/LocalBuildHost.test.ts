@@ -16,6 +16,7 @@ import {
   Layer,
   Option,
   Schema,
+  Scope,
   Stream,
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
@@ -168,12 +169,12 @@ const scene = Effect.fnUntraced(function* ({
     return {
       connection,
       host: Context.get(context, BuildHost),
-      read: Context.get(context, Local.Builds).read,
+      ...Context.get(context, Local.Builds),
     };
   });
-  const { host, read } = yield* reopen;
+  const { host, read, ofCommit } = yield* reopen;
   const saved = (id: BuildId = build) => Effect.map(read(id), Option.getOrThrow);
-  return { build, next, commit, other, jobs, code, db, reopen, host, read, saved };
+  return { build, next, commit, other, jobs, code, db, reopen, host, read, ofCommit, saved };
 });
 
 it.effect.prop(
@@ -772,6 +773,151 @@ it.effect.prop(
         build,
       ]);
       expect(yield* rejected(read(build))).toBe("HostError");
+    }),
+  check,
+);
+
+it.effect.prop(
+  "LB1 the builds of a commit are exactly those started under it, however each one stands",
+  {
+    ...draw,
+    builds: Arbitrary.array(
+      Arbitrary.all({ at: between(0, 2), standing: pick(["running", "ended", "canceled"]) }),
+      { minLength: 0, maxLength: 8 },
+    ),
+  },
+  (input) =>
+    Effect.gen(function* () {
+      const { jobs, db, host, saved, ofCommit } = yield* scene(input);
+      const commits = commitsFrom(input.pool, 3);
+      const started = input.builds.map(({ at, standing }, i) => ({
+        id: asBuildId(buildText(input.id + ".of" + i)),
+        commit: Arr.getUnsafe(commits, at),
+        standing,
+      }));
+      const start = (standing: string) =>
+        Effect.forEach(
+          started.filter((build) => build.standing === standing),
+          ({ id, commit }) => Effect.as(host.start(id, commit, jobs), id),
+        );
+      for (const id of yield* start("canceled")) yield* host.cancel((yield* saved(id)).state);
+      yield* start("ended");
+      const machine = platform({ job: () => ({ status: Effect.succeed(exited(0)) }) });
+      const server = yield* machine.serve(db, jobs);
+      yield* tick;
+      yield* Fiber.interrupt(server);
+      yield* start("running");
+      for (const { id, standing } of started)
+        expect((yield* saved(id)).state._tag.toLowerCase()).toBe("host" + standing);
+      for (const commit of commits)
+        expect((yield* ofCommit(commit)).toSorted()).toEqual(
+          started
+            .filter((build) => build.commit === commit)
+            .map((build) => build.id)
+            .toSorted(),
+        );
+    }),
+  check,
+);
+
+/** What a damaged build is of: its own commit, and also the one its damage names, or every commit. */
+type Of = "its own" | "its own and the other" | "every one" | "unreadable";
+const change = (table: "builds" | "changes", set: string) =>
+  "UPDATE " + table + " SET " + set + " WHERE id=$build";
+const drop = (table: "builds" | "changes") => "DELETE FROM " + table + " WHERE id=$build";
+const moved = "evidence=json_set(evidence,'$.request.commit',$other)";
+for (const [damage, of, ...statements] of [
+  ["its row is lost", "its own", drop("builds")],
+  ["its history is lost", "its own", drop("changes")],
+  ["its row is not JSON", "every one", change("builds", "evidence='{'")],
+  [
+    "neither its row nor its history is JSON",
+    "every one",
+    change("builds", "evidence='{'"),
+    change("changes", "evidence='{'"),
+  ],
+  [
+    "its row names another build",
+    "every one",
+    change("builds", "evidence=json_set(evidence,'$.request.build','another')"),
+  ],
+  [
+    "its commit is not a string",
+    "every one",
+    change("builds", "evidence=json_set(evidence,'$.request.commit',5)"),
+  ],
+  ["its row has another commit", "its own and the other", change("builds", moved)],
+  [
+    "its row and history have another commit",
+    "its own and the other",
+    change("builds", moved),
+    change("changes", moved),
+  ],
+  [
+    "its row has another commit and its history is lost",
+    "its own and the other",
+    change("builds", moved),
+    drop("changes"),
+  ],
+  [
+    "a job is gone from its row",
+    "its own",
+    change("builds", "evidence=json_remove(evidence,'$.request.jobs[0]')"),
+  ],
+  ["its row is unclaimed though it ended", "its own", change("builds", "claimed=0")],
+  ["its id is no build id", "unreadable", change("builds", "id='no build id'")],
+] as const satisfies readonly (readonly [string, Of, ...string[]])[])
+  it.effect.prop(
+    "LB2 a damaged build is named for every commit it may be of, and changes no other build's answer (" +
+      damage +
+      ")",
+    draw,
+    (input) =>
+      Effect.gen(function* () {
+        const { build, next, commit, other, jobs, db, host, reopen } = yield* scene(input);
+        const third = Arr.getUnsafe(commitsFrom(input.pool, 3), 2);
+        yield* host.start(build, commit, jobs);
+        yield* host.start(next, other, jobs);
+        const machine = platform({ job: () => ({ status: Effect.succeed(exited(0)) }) });
+        yield* machine.serve(db, jobs);
+        yield* tick;
+        for (const statement of statements)
+          db.run(
+            statement.replaceAll(/\$(?:build|other)\b/g, "?"),
+            [...statement.matchAll(/\$(?:build|other)\b/g)].map(([name]) =>
+              name === "$build" ? build : other,
+            ),
+          );
+        const fresh = yield* reopen;
+        expect(yield* rejected(fresh.read(build)), "the damage shows").toBe("HostError");
+        if (of === "unreadable") {
+          for (const asked of [commit, other, third])
+            expect(yield* rejected(fresh.ofCommit(asked))).toBe("HostError");
+          return;
+        }
+        const named = (ids: readonly BuildId[]) => ids.toSorted();
+        expect(named(yield* fresh.ofCommit(commit)), "its own commit").toEqual([build]);
+        expect(named(yield* fresh.ofCommit(other)), "the other commit").toEqual(
+          named(of === "its own" ? [next] : [build, next]),
+        );
+        expect(named(yield* fresh.ofCommit(third)), "a commit nothing names").toEqual(
+          of === "every one" ? [build] : [],
+        );
+      }),
+    check,
+  );
+
+it.effect.prop(
+  "LB3 a host whose storage fails says so, and never that it holds no build of a commit",
+  draw,
+  (input) =>
+    Effect.gen(function* () {
+      const { commit, reopen } = yield* scene(input);
+      const scope = yield* Scope.make();
+      const { ofCommit } = yield* reopen.pipe(Scope.provide(scope));
+      expect(yield* ofCommit(commit)).toEqual([]);
+      yield* Scope.close(scope, Exit.void);
+      expect(yield* rejected(ofCommit(commit))).toBe("HostError");
     }),
   check,
 );
