@@ -2550,7 +2550,7 @@ const team = (f: Scene, ledger: Ledgered) => {
         alias,
       ).pipe(Effect.provideService(SendDoor, f.door)),
     close: change(f, ledger, Tree.stream, "changed", { _tag: "restricted", room: "team" }),
-    reopen: Effect.forEach(["owner", "reader", "user"], (relation) =>
+    reopen: Effect.forEach(["reader", "user", "owner"], (relation) =>
       change(f, ledger, Permissions.STREAM, relation === "owner" ? "First" : "Write", {
         object: "room:team",
         relation,
@@ -3836,6 +3836,34 @@ it.effect.prop(
         expect(log.whys("observe")).toEqual([coming([asker, "at work"])]);
         yield* work.fail;
         expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+      }),
+    ),
+  whole,
+);
+
+it.effect.prop(
+  "AC12 a check saved under other jobs holds no observe, however long it stands at the project's door",
+  { commit: CommitId, uncounted: Schema.Literals(jobs) },
+  ({ commit, uncounted }) =>
+    hosted((log) =>
+      Effect.gen(function* () {
+        const f = yield* scene(commit, quick);
+        yield* savedOnly(f, commit);
+        const arrived = yield* Deferred.make<void>();
+        // The check never leaves the door, so no look of the observe can fall between two of its tries.
+        const app = yield* f.openProject(false, uncounted, false, (host) => ({
+          ...host,
+          bind: (name, version, id, message) =>
+            Predicate.isTagged(message, "check")
+              ? Effect.andThen(Deferred.succeed(arrived, undefined), Effect.never)
+              : host.bind(name, version, id, message),
+        }));
+        yield* Deferred.await(arrived);
+        const watcher = yield* app.begin("watcher");
+        yield* ask(f, app, watcher, "observe", commit);
+        expect(yield* answersOf(app, watcher, 1)).toEqual(only(f, "unchecked", commit));
+        expect(log.whys("observe"), "it never waits").toEqual([]);
+        expect(f.starts, "nothing is built").toEqual([]);
       }),
     ),
   whole,

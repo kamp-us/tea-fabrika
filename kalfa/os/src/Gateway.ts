@@ -10,7 +10,7 @@ import { Context, Effect, Equal, Option, Result, Schedule, Schema, Stream } from
 import { Operation as Passkeys } from "./ApprovalWire.ts";
 import { controls } from "./Control.ts";
 import type { ControlAuthority } from "./ControlAdmission.ts";
-import { Request, type Fabsh } from "./Fabsh.ts";
+import { lackingOf, Request, type Fabsh } from "./Fabsh.ts";
 import { oversize } from "./MessageSize.ts";
 import { memoryContent } from "./PostContent.ts";
 import { postedIn } from "./PostLedger.ts";
@@ -492,6 +492,9 @@ export const projectHost = Effect.fnUntraced(function* (
           const { start, end } = range;
           const why = { code, explanation, range: { start, end }, ...(hint ? { hint } : {}) };
           if (jobs) return { _tag: "lineRefused", ...why };
+          const lacking = lackingOf(result.fault);
+          if (op.reasons && Option.isSome(lacking))
+            return { _tag: "launchRefused", lacking: lacking.value };
           return yield* failure("invalid");
         }
         if (result._tag !== "dispatch") {
