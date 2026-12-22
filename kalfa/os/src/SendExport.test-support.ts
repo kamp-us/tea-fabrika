@@ -55,10 +55,10 @@ export function check(
 }
 
 /** The same saved history as a reader saw it once `through` was written, and nothing after. */
-export const until = (ledger: Ledger["Service"], cut: () => number) =>
+export const until = (ledger: Ledger["Service"], cut: () => number, whole?: string) =>
   wrap(ledger, (tx) => {
     const through = cut();
-    const seen = (row: Entry) => row.position <= through;
+    const seen = (row: Entry) => row.position <= through || row.stream === whole;
     const head = (name: string) => {
       let last: Entry | undefined;
       for (let after = Option.some(Revision.make(0)); Option.isSome(after);) {
@@ -172,7 +172,22 @@ export const rig = Effect.fnUntraced(function* (draw: Draw) {
           posts.exportRoom(pin, { format, includeMine }),
         );
       }).pipe(run);
-    return { posts, run, files };
+    /** What `ps` answers this reader. */
+    const jobs = Effect.gen(function* () {
+      const read = yield* posts.open(f.path);
+      const { inspect } = commands(
+        runner,
+        home,
+        chain,
+        [worker, relay],
+        id(),
+        undefined,
+        undefined,
+        () => worker,
+      );
+      return (yield* inspect({ read })).jobs;
+    }).pipe(run);
+    return { posts, run, files, jobs };
   });
   /** A send as another issuer. It can repeat a label that the main prompt already used. */
   const sender = Effect.fnUntraced(function* (chain: Chain, issuer = id()) {

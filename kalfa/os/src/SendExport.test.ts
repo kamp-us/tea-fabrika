@@ -345,6 +345,42 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "S7 ps never asks for input to a held job",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const to = yield* f.begin(f.room, nameOf("worker"), "root");
+      const { send } = yield* f.sender([f.guest]);
+      const stream = "processes/" + to.name;
+      const ready = (yield* read(f.ledger, stream)).find((r) => r.type === "started")!;
+      yield* send(to, "taken", "crash");
+      yield* Effect.repeat(Effect.andThen(Effect.yieldNow, read(f.ledger, stream)), {
+        until: (all) => all.some((r) => r.type === "ended"),
+        times: 5000,
+      });
+      // This registry starts jobs without a version, and ps lists only jobs that have one.
+      const versioned = (row: Entry) =>
+        row.type === "starting" ? { ...row, body: { ...json(row.body), version: "v" } } : row;
+      const next = Effect.fnUntraced(function* (source = f.ledger) {
+        const view = wrap(source, edit(stream, versioned));
+        const [job, ...others] = yield* (yield* f.reader([f.guest], view)).jobs;
+        expect(others).toEqual([]);
+        expect(job?.id).toBe(to.id);
+        return job?.next;
+      });
+      expect(yield* next()).toBe("wait");
+      // A job can also break outside an input. This is the same real failure, with every row that
+      // the input saved hidden, so that nothing is taken or waiting.
+      const quiet = until(f.ledger, () => ready.position, stream);
+      expect(yield* next(quiet)).toBe("wait");
+      const live = until(f.ledger, () => ready.position);
+      expect(yield* next(live)).toBe("send input");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "E3 E4 each result reaches its own sender in its own room and no other file changes",
   draws,
   (draw) =>
