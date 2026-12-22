@@ -33,7 +33,7 @@ import { projectPosts } from "./Posts.ts";
 import { builds, decisions, setup as jobs, Told } from "./RoomFlow.test-support.ts";
 import { shared, stepDecision, type Rooms } from "./RoomFlow.ts";
 import { network, wire } from "./Routing.test-support.ts";
-import { type Outcome } from "./RoutingLedger.ts";
+import { type JobQuery, type Outcome } from "./RoutingLedger.ts";
 import { id, lab, read, wrap } from "./Send.test-support.ts";
 import { digest, type SendFailed } from "./Send.ts";
 import { depth } from "./Tree.test-support.ts";
@@ -1456,6 +1456,21 @@ const spoken = (kind: (typeof Told.Type)["kind"], text: string) => {
       return undefined;
   }
 };
+/** Keeps what the host logs while an effect runs. */
+const recorder = () => {
+  const logged: unknown[] = [];
+  const logger = Logger.make((entry) => {
+    logged.push({
+      level: entry.logLevel,
+      message: entry.message,
+      ...entry.fiber.getRef(References.CurrentLogAnnotations),
+    });
+  });
+  return {
+    logged,
+    record: Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+  };
+};
 /** One job tells these events between two posts. Gives its rows in both files, and what the export logged. The sender's own receipts are left out. */
 const tell = Effect.fnUntraced(function* (
   draw: Parameters<typeof lab>[0],
@@ -1477,17 +1492,8 @@ const tell = Effect.fnUntraced(function* (
     }),
     { until: (rows) => rows.length > 0 },
   );
-  const logged: unknown[] = [];
-  const logger = Logger.make((entry) => {
-    logged.push({
-      level: entry.logLevel,
-      message: entry.message,
-      ...entry.fiber.getRef(References.CurrentLogAnnotations),
-    });
-  });
-  const saves = yield* f.member
-    .files()
-    .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+  const { logged, record } = recorder();
+  const saves = yield* record(f.member.files());
   const bodies = saves.map((file) => Result.getOrThrow(file).body);
   const all = saves.map((file, i) => shared(file).slice(before[i]!.length));
   expect(all.map((rows) => rows.at(-1)?.text)).toEqual(["job-is-done", "job-is-done"]);
@@ -1536,6 +1542,49 @@ it.effect.prop(
       for (const line of logged)
         expect(line).toMatchObject({ program: "/public/vault/ci", event: "told" });
       expect(JSON.stringify(logged)).not.toContain("sentinel");
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plant: log nothing for the prompt; log all of a job's broken words again each time it has news.
+it.effect.prop(
+  "W2 a joined prompt that keeps asking logs each event with broken words once, by name and without its data",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const broken = (["throws", "blank", "unknown kind", "extra key"] as const).map((kind) => ({
+        kind,
+        text: "broken-sentinel" + draw.text,
+      }));
+      const { f } = yield* tell(draw, broken);
+      const { logged, record } = recorder();
+      const read = yield* f.member.run(f.member.client().open(f.path));
+      const texts: string[] = [];
+      let after: JobQuery["after"];
+      const poll = Effect.gen(function* () {
+        const query = { read, follow: delivery("prompt"), history: true } as const;
+        const reply = yield* f.member.run(
+          f.member.client().followJobs({ ...query, ...(after ? { after } : {}) }),
+        );
+        after = reply.after;
+        texts.push(...reply.rows.map((row) => row.text));
+      }).pipe(record);
+      const line = (event: string) =>
+        expect.objectContaining({ program: "/public/vault/ci", event });
+      yield* poll;
+      yield* poll;
+      expect(logged).toEqual(broken.map(() => line("told")));
+      // The job goes on, so its whole history is read again. Only what is new is logged.
+      for (const [i, events] of [[], broken.slice(0, 1)].entries()) {
+        f.telling.splice(0, Infinity, ...events, { kind: "notice", text: "more " + i });
+        expect((yield* f.member.exec("@after check --commit tell"))._tag).toBe("accepted");
+        yield* Effect.repeat(poll, { until: () => texts.includes("more " + i) });
+        yield* poll;
+        expect(logged).toHaveLength(broken.length + i);
+      }
+      expect(logged.at(-1)).toEqual(line("told"));
+      expect(texts.filter((text) => text === "told")).toHaveLength(broken.length + 1);
+      expect(JSON.stringify([logged, texts])).not.toContain("sentinel");
     }).pipe(Effect.scoped),
   depth,
 );
