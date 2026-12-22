@@ -332,6 +332,13 @@ export const projectHost = Effect.fnUntraced(function* (
           .pipe(Effect.provideService(SendDoor, door));
         return { _tag: "sendResult", ...(result ? { result } : {}) };
       }
+      if (op._tag === "inspect") {
+        const { read, job } = op;
+        const snapshot = yield* command(root)
+          .inspect({ read, ...(job ? { job } : {}) })
+          .pipe(Effect.provideService(SendDoor, door));
+        return { _tag: "requests", snapshot };
+      }
       if (op._tag === "prepare") {
         if (!installed) return yield* failure("denied");
         const { line, path, prompt } = op;
@@ -361,11 +368,11 @@ export const projectHost = Effect.fnUntraced(function* (
             return yield* failure("invalid");
           return result;
         }
-        const checked = yield* Schema.decodeUnknownEffect(
+        const { source, ...checked } = yield* Schema.decodeUnknownEffect(
           Request,
           strict,
         )(result.request).pipe(Effect.mapError(storageFailure));
-        if (!checked.shared) return yield* failure("denied");
+        if (source !== line.source || !checked.shared) return yield* failure("denied");
         const send = {
           issuer: Process.Id.make(crypto.randomUUID()),
           local: line.id,
@@ -378,6 +385,7 @@ export const projectHost = Effect.fnUntraced(function* (
           to: checked.to,
           message: checked.message,
           checked,
+          ...(op.keep ? { sourceHash: fingerprint(source) } : {}),
         };
         const prepared = yield* mail(runner).put("prepared", { call, prompt });
         return { _tag: "prepared", call: prepared };
@@ -390,10 +398,15 @@ export const projectHost = Effect.fnUntraced(function* (
           !Equal.equals(original.call.origin, origin) ||
           !Equal.equals(original.call.send, op.send) ||
           !Equal.equals(original.call.senders, chain) ||
+          (op.source === undefined ? undefined : fingerprint(op.source)) !==
+            original.call.sourceHash ||
           op.fingerprint !== fingerprint(original.call)
         )
           return yield* failure("denied");
-        call = original.call;
+        call =
+          op.source !== undefined && original.call.checked
+            ? { ...original.call, checked: { ...original.call.checked, source: op.source } }
+            : original.call;
       } else {
         const { local, to, message } = op.request;
         call = { origin, owner: op.owner, send: { issuer, local }, senders: chain, to, message };

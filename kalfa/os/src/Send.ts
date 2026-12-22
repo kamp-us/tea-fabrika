@@ -35,6 +35,7 @@ import { Boundary } from "./FollowLedger.ts";
 import { waiting as held, pauses } from "./Pause.ts";
 import type { PostClient } from "./Posts.ts";
 import { type Read, access, proof, reader } from "./Read.ts";
+import { inspection } from "./Requests.ts";
 import type { Rooms } from "./RoomFlow.ts";
 import { ScriptHost } from "./ScriptRunner.ts";
 import { type Notice, outcomeOf, type SendResult } from "./SendResult.ts";
@@ -76,12 +77,27 @@ const Claim = Schema.Struct({
   requester: Reader,
   senders: Schema.NonEmptyArray(Reader),
   to: Destination,
+  sourceHash: Schema.optionalKey(Schema.String),
   post: Schema.optionalKey(Schema.String),
   fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
 });
 type Claim = typeof Claim.Type;
-const Saved = Schema.Struct({ ...Claim.fields, decision: Decision });
+const Saved = Schema.Struct({
+  ...Claim.fields,
+  decision: Decision,
+  source: Schema.optionalKey(Schema.String),
+});
 type Saved = typeof Saved.Type;
+export const permitted = (
+  tx: Transaction,
+  { saved, message }: Evidence,
+  requester: Saved["requester"],
+) =>
+  saved.post === undefined &&
+  !isMention(message) &&
+  Option.isNone(tx.get("os/post-mentions", keyOf(saved.send))) &&
+  (Equal.equals(saved.requester, requester) ||
+    (saved.decision._tag === "refused" && saved.senders.some((s) => Equal.equals(s, requester))));
 type Visible = Pick<Saved, "send" | "to" | "decision"> & { readonly outcome?: SendResult };
 const readSaved = Schema.decodeUnknownSync(Saved, strict);
 const readClaim = Schema.decodeUnknownSync(Claim, strict);
@@ -170,7 +186,9 @@ type Evidence = ReturnType<typeof evidence>;
 // Read both entries together. WebCrypto can then check that snapshot outside the synchronous Ledger step.
 export const verify = Effect.fnUntraced(function* ({ saved, message }: Evidence) {
   if (message !== undefined) {
-    const { decision: _decision, fingerprint, ...request } = saved;
+    const { decision: _decision, fingerprint, source, ...request } = saved;
+    if ((source === undefined ? undefined : yield* digest(source)) !== request.sourceHash)
+      return yield* unavailable(new Error("stored source does not match its receipt"));
     if ((yield* digest({ ...request, message })) !== fingerprint)
       return yield* unavailable(new Error("stored message does not match its receipt"));
   }
@@ -228,6 +246,7 @@ function decide(
   rooms: Rooms | undefined,
   mode: Mode,
   check?: (tx: Transaction, program: string, version?: string) => boolean,
+  source?: string,
 ) {
   const { send } = claim;
   const key = keyOf(send);
@@ -247,7 +266,11 @@ function decide(
     if (!Equal.equals(readClaim(original.body), claim)) return Result.fail(failure("conflict"));
   }
   const save = (decision: Decision) => {
-    append(tx, stream, key, "decision", { ...claim, decision });
+    append(tx, stream, key, "decision", {
+      ...claim,
+      decision,
+      ...(decision._tag === "accepted" && source !== undefined ? { source } : {}),
+    });
     return Result.succeed(decision);
   };
   const refuse = (reason: typeof Decision.cases.refused.Type.reason) =>
@@ -450,7 +473,15 @@ export function commands(
               computer: chosen.place,
             });
           });
-      const request = { send, project, home, requester: readers[0], senders: readers, to };
+      const request = {
+        send,
+        project,
+        home,
+        requester: readers[0],
+        senders: readers,
+        to,
+        ...(checked?.source !== undefined ? { sourceHash: yield* digest(checked.source) } : {}),
+      };
       const fingerprint = yield* digest({ ...request, message });
       const claim = { ...request, fingerprint };
       const guard = checked
@@ -500,6 +531,7 @@ export function commands(
               rooms,
               mode,
               guard,
+              checked?.source,
             );
           });
           if (typeof answer === "number") {
@@ -510,7 +542,7 @@ export function commands(
             continue;
           }
           if (!("saved" in answer)) return answer;
-          const { decision, ...first } = yield* verify(answer);
+          const { decision, source: _source, ...first } = yield* verify(answer);
           if (
             !Equal.equals(claim, first) ||
             (decision._tag === "accepted" && !Equal.equals(answer.message, message))
@@ -652,17 +684,11 @@ export function commands(
             for (const row of all) {
               const record = evidence(tx, row);
               const { saved } = record;
-              const mine =
-                Equal.equals(saved.requester, requester) ||
-                (saved.decision._tag === "refused" &&
-                  saved.senders.some((s) => Equal.equals(s, requester)));
+              const mine = permitted(tx, record, requester);
               // A failed first lookup has no room. Only the verified project senders may see it.
               // Never borrow the read permission of a later registration.
               const original = saved.to.room;
               if (
-                saved.post !== undefined ||
-                isMention(record.message) ||
-                Option.isSome(tx.get("os/post-mentions", row.id)) ||
                 saved.project !== project ||
                 !mine ||
                 (recipient && recipient !== saved.send.issuer) ||
@@ -797,6 +823,7 @@ export function commands(
     yield* original.resume(pin).pipe(Effect.mapError(() => failure("denied")));
     return output;
   });
+  const inspect = inspection(ledger, computer, senders, executable);
   const shell = (options: Fabsh) =>
     fabsh(options, reader(ledger, project, home, senders), {
       notices,
@@ -808,6 +835,7 @@ export function commands(
               (installed) => installed.bind(ledger, issuer, root, input),
             )
         : undefined,
+      inspect,
       control: rooms
         ? (issuer, line, mode, ask) =>
             Effect.flatMap(
@@ -1003,6 +1031,7 @@ export function commands(
     sendFrom,
     find,
     result,
+    inspect,
     lookup,
     step,
     follow,

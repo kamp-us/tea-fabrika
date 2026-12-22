@@ -9,6 +9,7 @@ import { Effect, Equal, Result, Schema } from "effect";
 
 import { Request } from "./Fabsh.ts";
 import { Read } from "./Read.ts";
+import { Query, Snapshot } from "./Requests.ts";
 import { canonical, Decision, failure, keyOf, receipt } from "./Send.ts";
 import { Notice, SendResult } from "./SendResult.ts";
 import { operations, Reply as ShareReply } from "./Share.ts";
@@ -43,6 +44,7 @@ export const Call = Schema.Struct({
   to: ProcessLedger.Addressed.fields.to,
   message: Schema.Json,
   checked: Schema.optionalKey(Request),
+  sourceHash: Schema.optionalKey(Schema.String),
 });
 export type Call = typeof Call.Type;
 export const Reply = Schema.Union([
@@ -197,12 +199,14 @@ export const Operation = Schema.TaggedUnion({
   readControl: { reference: EntryId, agent },
   readResult: { send: Send, agent },
   readNotices: { pin: Read, agent },
+  inspect: { ...Query.fields, agent },
   ...operations,
   submit: { request: Submission },
   route: { owner: Owner, request: Submission },
   receive: {},
   complete: { call: Call, decision: Decision },
   prepare: {
+    keep: Schema.optionalKey(Schema.Literal(true)),
     agent: Submission.fields.agent,
     prompt: Process.Id,
     path: Schema.NonEmptyString,
@@ -216,6 +220,7 @@ export const Operation = Schema.TaggedUnion({
     }),
   },
   commit: {
+    source: Schema.optionalKey(Schema.String),
     send: Call.fields.send,
     fingerprint: Schema.NonEmptyString,
     agent: Submission.fields.agent,
@@ -223,6 +228,7 @@ export const Operation = Schema.TaggedUnion({
 });
 export type Operation = typeof Operation.Type;
 export const Outcome = Schema.Union([
+  Schema.TaggedStruct("requests", { snapshot: Snapshot }),
   ShareReply,
   RoomOutcome,
   Schema.TaggedStruct("controlPrepared", { reference: EntryId }),
@@ -241,6 +247,7 @@ export const fingerprint = (data: Schema.Json) =>
 
 const Row = Schema.Struct({
   call: Call,
+  source: Schema.optionalKey(Schema.String),
   decision: Schema.optionalKey(Decision),
   prompt: Schema.optionalKey(Process.Id),
   fingerprint: Schema.String,
@@ -269,6 +276,12 @@ function history(tx: Transaction, stream: Stream) {
       !Equal.equals(row.metadata.writer, { _tag: "runner" }) ||
       !Equal.equals(row.metadata.identity, identity) ||
       fingerprint(item) !== hash ||
+      (item.source !== undefined &&
+        ((stream !== "outgoing" && stream !== "dispatched") ||
+          fingerprint(item.source) !== call.sourceHash)) ||
+      (call.sourceHash !== undefined &&
+        (stream === "outgoing" || stream === "dispatched") &&
+        item.source === undefined) ||
       owner.project !== origin.project ||
       owner.root !== origin.root ||
       (Owner.guards.personal(origin) && !Equal.equals(senders.at(-1), origin.sender)) ||

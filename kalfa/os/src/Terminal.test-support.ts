@@ -26,6 +26,7 @@ export const screen = Effect.fnUntraced(function* (
   const updates = yield* Queue.unbounded<Update>();
   const frames = yield* Queue.unbounded<string>();
   const log: string[] = [];
+  const output: string[] = [];
   yield* Queue.offer(sizes, { columns: 100, rows });
   const terminal = Terminal.make({
     rows: Effect.succeed(rows),
@@ -35,6 +36,7 @@ export const screen = Effect.fnUntraced(function* (
     readLine: Effect.die("line"),
     display: (frame) =>
       Effect.gen(function* () {
+        output.push(frame);
         last = frame;
         log.push(...frame.split(/\r?\n/u).slice(0, -1));
         yield* Queue.offer(frames, frame);
@@ -63,6 +65,7 @@ export const screen = Effect.fnUntraced(function* (
   if (interactive) yield* see("> ");
   return {
     log,
+    output,
     resize: (columns: number, height = rows) => Queue.offer(sizes, { columns, rows: height }),
     latest: Effect.repeat(Effect.yieldNow, { times: 300 }).pipe(Effect.map(() => last)),
     end: Queue.end(keys),

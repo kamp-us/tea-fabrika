@@ -3,6 +3,7 @@ import { CliOutput } from "effect/cli";
 
 import type { Preferences } from "./Completion.ts";
 import { type Edit, graphemes } from "./Editor.ts";
+import { lookBack, type Selection } from "./LookBack.ts";
 import { safe, stuck, style } from "./Rows.ts";
 
 const width = CliOutput.displayWidth;
@@ -40,13 +41,19 @@ function prompt(
   { text, cursor, columns }: Edit,
   failed: boolean,
   pending: boolean,
+  warning?: string,
 ) {
   if (columns < 3) return blank;
   const suffix = pending && columns > 14 ? " pending" : "";
   // A long label can take at most half the space left for the label and edit.
   const space = Math.floor((columns - 3 - width(suffix)) / 2);
   const room = destination ? pin(destination, space) : fit(graphemes(safe(label)), space);
-  const prefix = room + "> ";
+  const prefix =
+    (warning
+      ? fit(graphemes(warning + " "), Math.max(0, columns - width(room + suffix) - 4))
+      : "") +
+    room +
+    "> ";
   const available = columns - 1 - width(prefix + suffix);
   const parts = graphemes(text).map(safe);
   const left = fit(parts.slice(0, cursor).reverse(), available - width(parts[cursor] ?? ""), true);
@@ -84,7 +91,9 @@ function erase({ caret, under, above }: typeof blank, columns: number, held: rea
 const leave = "\x1b[?1049l";
 const enter = "\x1b[?1049h";
 export function screen(label: string, interactive: boolean, color: boolean, destination = "") {
-  const log: { id: string; text: string; transient: boolean; question: boolean }[] = [];
+  const log: { display: string; transient: boolean; question: boolean; selection?: Selection }[] =
+    [];
+  const look = lookBack(log);
   let held: readonly string[] = [];
   const deferred: typeof log = [];
   let shown = 0;
@@ -99,7 +108,10 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
         ? "Posting in " + pin(destination, columns - width("Posting in "))
         : pin(destination, columns),
       fit(graphemes(joined ? "Joined for updates   l Leave" : "j Join for updates"), columns),
-      fit(graphemes("h Read history   Esc Return"), columns),
+      fit(
+        graphemes("m My requests  h Read history  Esc Return  ⇧←→ select  c copy  r reuse"),
+        columns,
+      ),
     ].slice(0, Math.max(0, rows - 1));
   }
   let adopted: string | undefined;
@@ -124,12 +136,13 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     joined?: boolean,
     retain = false,
     detail?: string | undefined,
+    warning?: string,
   ) {
     adopted = undefined;
     if (!interactive) {
       const out = log
         .splice(0)
-        .map((r) => r.text + "\n")
+        .map((r) => r.display + "\n")
         .join("");
       return out;
     }
@@ -143,25 +156,22 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
       return bytes + "\x1b[H\x1b[J" + detail;
     }
     if ("offset" in edit.focus) {
-      const from = Math.max(0, shown - 1 - edit.focus.offset);
-      const controls = header(edit, joined);
-      const lines = log
-        .slice(0, Math.min(shown, from + 1))
-        .filter((r) => r.text)
-        .slice(-Math.max(1, edit.rows - controls.length));
+      if (!history) look.open(shown);
       bytes += history ? "" : enter;
       history = true;
-      return bytes + "\x1b[H\x1b[J" + [...controls, ...lines.map((r) => r.text)].join("\r\n");
+      return bytes + "\x1b[H\x1b[J" + look.view(edit, header(edit, joined));
     }
     if (history) bytes += leave;
     history = false;
     bytes += erase(last, columns, retain ? [] : held);
     const over = place === "over" && list && !closing;
-    if (!over) for (const row of deferred.splice(0)) if (row.text) bytes += row.text + "\r\n";
-    for (const row of log.slice(shown)) {
-      if (over && row.question) deferred.push(row);
-      else if (row.text) bytes += row.text + "\r\n";
-      if (row.transient) row.text = "";
+    if (!over) for (const row of deferred.splice(0)) if (row.display) bytes += row.display + "\r\n";
+    for (const row of log.splice(shown)) {
+      if (over && row.question) {
+        if (!row.transient) deferred.push(row);
+      } else if (row.display) bytes += row.display + "\r\n";
+      // A private result leaves neither text nor a selection for look-back.
+      if (!row.transient) log.push(row);
     }
     shown = log.length;
     if (closing) {
@@ -170,7 +180,7 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
     }
     held = questions;
     if (!retain) for (const line of held) bytes += line + "\r\n";
-    last = prompt(label, destination, edit, color && failed, pending);
+    last = prompt(label, destination, edit, color && failed, pending, warning);
     let space = edit.columns - 1 - width(last.text);
     const after = (value: string) => {
       last.text += value;
@@ -200,12 +210,17 @@ export function screen(label: string, interactive: boolean, color: boolean, dest
   return {
     paint,
     retains,
+    look,
+    append: (selection: Selection, display: string, question = false, transient = false) =>
+      log.push({ selection, display, question, transient }),
     historyRows: (edit: Edit, joined?: boolean) => edit.rows - header(edit, joined).length,
     shownGuess: () => adopted,
-    append: (id: string, text: string, question = false, transient = false) =>
-      log.push({ id, text, question, transient }),
     remove: (id: string) => {
-      for (const row of log) if (row.id === id) row.text = "";
+      for (const row of log)
+        if (row.selection?.id === id) {
+          row.display = "";
+          delete row.selection;
+        }
     },
     close: () =>
       started ? (history ? leave : "") + erase(last, columns, held) + "\x1b[?2004l" : "",

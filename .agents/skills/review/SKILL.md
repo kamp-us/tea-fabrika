@@ -5,79 +5,51 @@ description: Do the one review of a ticket's whole diff, read-only, against its 
 
 # The one review
 
-You are a fresh reviewer who wrote none of the code. You read every commit since `origin/main` and judge the change
-against the plan and the decided notes it builds. Nobody signed the plan, so you are also its first reader from
-outside: if the plan itself misses a case or contradicts a decision, that is a finding. You change no file in the branch. Your answer is what lets
-the lead merge.
+Review only work you did not write. Work read-only in the named worktree, with no subagents. Keep experiments
+in scratch and follow [local test limits](../../../AGENTS.md#checks). Leave readiness and merge to the lead.
 
-The brief gives the ticket, its version, the worktree, pull request, reviewed head, the plan's comment links, decided
-notes and what to look hardest at.
+## Establish what you are judging
 
-## Steps
+Match the checkout to the current pull request head and brief. Resolve any mismatch before judging.
+Read `AGENTS.md`, the ticket and [current plan](../../../.kalfa/issue-tracker.md#plans-and-reviews) in order.
+Check each active part for edits, including on recheck. An edited part blocks with `answer: send plan`.
+Read the whole diff from the merge base with the target branch and every commit body, including plant evidence.
 
-1. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the entire plan following
-   [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews), the decided notes it builds, and the test
-   for [departures](../plan/SKILL.md#departures). Check that `HEAD` is the brief's reviewed head. Check the current plan
-   for edits and handle replacements as the tracker directs. An edited part still in use blocks review with
-   `answer: send plan`.
-2. Read the whole diff, `git diff $(git merge-base origin/main HEAD)..HEAD`, and the commit bodies,
-   `git log --format=%B origin/main..HEAD`, where the plants are.
-3. Check, sweeping every case, not sampling:
-   - **The plan and its sources.** The change does what the plan and the notes' decided parts say, with nothing added.
-     Compare the diff and each changed public call with the governing decision and the original caller yourself: a plan
-     can carry a departure. Judge each open choice the plan or the builder settled, with your own percentage. Search
-     `.kalfa/decisions/` and the wayfinder tickets (**Search answers** in
-     [Wayfinding operations](../../../.kalfa/issue-tracker.md#wayfinding-operations)) for the words the diff touches and
-     say whether it walks any back. A change that makes a decision file out of date edits or deletes that file in the
-     same pull request.
-   - **Ownership.** Each part sits with the package that owns it
-     ([2563](../../../.kalfa/decisions/2563-each-package-owns-its-own-parts.md)): a central file kept, created or grown
-     where a package should own its part is a blocker, even when behavior is identical.
-   - **The laws reach every way in.** For each law in the plan, list each public call, cut point and saved state, and
-     check each. For each changed public call, the original consumer compiles and runs unchanged, as applicable: values
-     supplied separately, inferred types, and the runtime path through the installed package. A law goes red on each
-     break. Each class the plan names is drawn by a generator, not a few examples. A fixed test is fine only under its
-     label (`vector:`, `format:`, `pinned:`, `scenario:`, `type:`) and when it is that kind.
-   - **The laws can fail.** Each new law has a recorded plant. Plant a break yourself in at least three laws, and
-     delete one guarding check (a scope, a re-read, a schema), in a scratch copy of the tree, never in the branch. A
-     check whose deletion turns no law red is a finding.
-   - **No law loosened.** Read every changed or removed test line. A law that now checks less is a finding unless the
-     plan says why.
-   - **Data.** Name any fact the change loses forever (who, when, what was seen, why something was refused).
-   - **Secrets.** If secrets must stay out of records, URLs or spans, a law generates flows and checks every output,
-     encoded forms included.
-   - **Existing tools first.** Each helper the diff adds duplicates nothing in the repo, its packages or npm. Search
-     for each one yourself.
-   - **Names.** Each new name is the industry's word or a short everyday one and matches its context's `GLOSSARY.md`
-     (`kalfa records` names the kind that lists every context's `GLOSSARY.md`). Each new domain word has a glossary entry with an
-     `_Avoid_:` line. Say where the code is hard to read and why.
-   - **Finished.** No stub, dead button or "(not yet)".
-   - Each point under "Look hardest at", answered: holds or not, and why.
-4. Write the answer below and post it following [Plans and reviews](../../../.kalfa/issue-tracker.md#plans-and-reviews).
+## Challenge the change
+
+- **Behavior.** Find the governing decisions and wayfinder answers yourself. Compare the plan and patch with
+  them and the original caller. Apply [Departures](../plan/SKILL.md#departures) to both. A sketch leaves the
+  method open. Check for missing or extra behavior against the agreed scope. Test each choice against a caller
+  or source. Try the case that distinguishes the promised result from a plausible wrong one.
+- **Callers.** Check every changed public call. Compile and run the original consumer unchanged where applicable,
+  including separately supplied values, inferred types and installed runtime behavior. Follow each path through
+  cut points and saved states to the actual result. Identify lost data. Where secrets must stay private, verify
+  generated flows cover every output including encoded forms.
+- **Laws.** Check every planned class reaches the right guard and asserts an independent result. Check fixed
+  examples fit their [labels](../laws-and-build/SKILL.md#see-the-failure). Read every changed or removed test
+  line for lost coverage. Verify the original failures and each recorded plant. In scratch, independently break the code
+  guarded by at least three laws or all if fewer. Separately remove a guard where present. Flag any missed break.
+- **Standards.** Check [package ownership](../../../.kalfa/decisions/2563-each-package-owns-its-own-parts.md),
+  tool reuse in the repo, installed packages and npm, current decisions, names and glossary entries with
+  `_Avoid_` words. Verify affected decisions were updated. Answer each concern in the brief. Flag unfinished work.
 
 ## The answer
 
-Start with `merge-ready; findings: <m>` or `changes: <n>; findings: <m>`, where n counts blocking classes. Then give
-each departure and its disposition, supported or what to restore, or write `Departures: none`. Block only on a broken
-decision or `AGENTS.md` rule, an unsupported departure, lost data, a broken law, or an edited plan comment. Each blocker
-gives `file:line`, its source, the missed case and what a fix must do. Every other finding comes with proof: run it, or
-show the two lines that disagree. With no proof, write nothing, and give no style nits. Group findings by class, most
-serious first, each class with every case. When the brief says the owner decides, end with "For the owner": two or three
-things, each with your lean and percentage.
+[Post the review](../../../.kalfa/issue-tracker.md#plans-and-reviews) on the pull request, through the lead
+if the client is read-only. Identify the reviewed head and plan. Start with
+`merge-ready; findings: <m>` or `changes: <n>; findings: <m>` for n blocking classes.
+Give each departure and its disposition or `Departures: none`. Show what you tried and what failed or remains unknown.
 
-The last line is exactly one of `answer: done <why>`, `answer: send build <why>` (a law fault too, since one agent
-writes both) or `answer: send plan <why>`.
+Block on a broken requirement, decision or repo rule, unsupported departure, missing required evidence, lost data,
+broken law or invalid plan. Group by cause, most serious first. Give every case with `path:line`, source, input
+and expected result. Separate proved optional improvements from blockers. A preferred implementation has no veto.
+When the owner must decide, give only unresolved calls under "For the owner", with costs, your lean and confidence.
+
+End with `answer: done <why>` only when clear, `answer: send build <why>` for code or law faults, or
+`answer: send plan <why>` for the plan itself.
 
 ## Recheck
 
-The lead resumes you after a fix round with the new head and the faults you named. Read each line the fix changed and
-what calls it, redo the departures for the new head, and plant a break to see that its new law reaches the fix. Withdraw
-a finding of yours that was wrong, and say why. A new fault outside the fix sends the work back only if it breaks the
-slice's main job. End with the same answer line.
-
-## Ground rules
-
-- Start every git command in the worktree. Start no subagents, and leave CI, the ready flag and the merge to the lead.
-- Run tests one file at a time, by path. Skip `turbo run typecheck`: the build ran it on this head. Judge a test that sends
-  a real signal or starts Electron by reading it.
-- Never print a key or the npm, pnpm or environment settings.
+Read the prior findings and all changes since review, including affected callers and dependencies. Revisit departures
+and the plan on this head. Plant a fault to check the fix. Resolve or withdraw each finding with evidence and apply
+the same standard to new blockers. Post a fresh answer.

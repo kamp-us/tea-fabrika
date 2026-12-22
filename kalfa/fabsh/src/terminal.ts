@@ -1,9 +1,10 @@
 import type { Program } from "@kalfa/program";
-import { Clock, Deferred, Effect, Equal, Match, Queue, Stream, Terminal } from "effect";
+import { Clock, Deferred, Effect, Equal, Match, Queue, Schema, Stream, Terminal } from "effect";
 import { CliOutput, TerminalCapabilities } from "effect/cli";
 
 import { complete, Preferences, type Visible } from "./internal/Completion.ts";
 import { Action, Change, graphemes, initial, keyboard, openEditor } from "./internal/Editor.ts";
+import type { Selection } from "./internal/LookBack.ts";
 import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { answerLine, parse, read } from "./internal/read.ts";
 import { safe, format, Row, type Spoken } from "./internal/Rows.ts";
@@ -46,6 +47,8 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   ) => Effect.Effect<void>;
   readonly reader: string;
   readonly submit: Submit;
+  readonly inspect?: (job?: string) => Effect.Effect<readonly Selection[], E, R>;
+  readonly readPosts?: Effect.Effect<readonly Row[], E, R>;
   readonly questions?: Questions | undefined;
   readonly refresh?: Submit;
   readonly readNotices?: Effect.Effect<Checked | undefined, E, R>;
@@ -72,6 +75,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   const output = screen(label, canPrompt, canColor, options.destination);
   let membership = options.membership;
   let deferred = false;
+  const { look } = output;
   const { render, actor } = format(canPrompt && canColor);
   // Reads run alongside the keyboard. A completed write can have held the
   // writer while a private result sat in the queue.
@@ -136,7 +140,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
     output.remove(id);
     for (const text of [...offer.details, offer.line])
       output.append(
-        id,
+        { id, text },
         render({ project, room, id, at, senders, _tag: "question", text }),
         true,
         true,
@@ -205,6 +209,8 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       ...choices.filter((line) => CliOutput.displayWidth(line) < edit.columns),
     ];
   };
+  let warning: string | undefined;
+  let reused: Selection | undefined;
   let visible: Visible | undefined;
   let generation = 0;
   let imports = 0;
@@ -307,7 +313,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       // A new state or narrower view supersedes the old text in look-back.
       if (previous !== undefined) output.remove(row.id);
       mentions.set(row.id, row.text);
-      output.append(row.id, render(row));
+      output.append({ id: row.id, text: row.text, post: true }, render(row));
       return true;
     }
     if (Row.guards.removed(row)) {
@@ -342,12 +348,54 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
       receipts.delete(row.id);
       if ("senders" in row) speakers.set(row.id, { senders: row.senders, at: row.at });
       if (Row.guards.line(row)) history.set(row.id, row);
-      output.append(row.id, render(row), Row.guards.question(row), transient);
+      const text = Row.guards.talk(row) ? "#" + row.text : row.text;
+      output.append(
+        {
+          id: row.id,
+          text,
+          ...(Row.guards.talk(row)
+            ? { source: text, post: true }
+            : Row.guards.line(row)
+              ? { source: text }
+              : {}),
+        },
+        render(row),
+        Row.guards.question(row),
+        transient,
+      );
       if (Row.guards.refusal(row)) failed = true;
       if ("offset" in edit.focus) return false;
     }
     return true;
   };
+  // Only the post read may revalidate post content. A final read releases pending events.
+  const recheckSelection = Effect.fnUntraced(function* (item: Selection) {
+    if (item.local) return item;
+    if (item.post) {
+      if (!options.readPosts) return item;
+      const posts = yield* options.readPosts;
+      if (
+        posts.some(
+          (row) =>
+            row.id === item.id &&
+            (Row.guards.talk(row)
+              ? "#" + row.text === item.text
+              : Row.guards.mention(row) && row.text === item.text),
+        )
+      )
+        return item;
+      output.remove(item.id);
+      return;
+    }
+    if (!options.inspect) return options.readPosts ? undefined : item;
+    const fresh = yield* options.inspect();
+    return fresh.find(
+      (entry) =>
+        entry.source === item.source &&
+        entry.text === item.text &&
+        (entry.id === item.id || entry.occurrences?.includes(item.id)),
+    );
+  });
   // Only the writer may change the offers. A wake starts a read alongside
   // the keyboard. Discard a late result after a newer wake, reply or answer.
   let version = 0;
@@ -517,6 +565,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
         membership?.joined,
         retain,
         "detail" in privateView ? privateView.detail : undefined,
+        warning,
       ),
     );
     const written =
@@ -701,8 +750,14 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
           }
           if (why) {
             const fields = { room, project, id, at };
-            output.append(id, render({ ...fields, _tag: "line", senders, text: source }));
-            output.append(id, render({ ...fields, _tag: "refusal", text: why, reader }));
+            output.append(
+              { id, text: source, source, local: true },
+              render({ ...fields, _tag: "line", senders, text: source }),
+            );
+            output.append(
+              { id, text: why, local: true },
+              render({ ...fields, _tag: "refusal", text: why, reader }),
+            );
             failed = latest === id;
             if (
               !ended &&
@@ -748,7 +803,13 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
               }
             }
           }
-          if ("offset" in edit.focus && options.roomAction && membership) {
+          if (
+            "offset" in edit.focus &&
+            options.roomAction &&
+            membership &&
+            !look.filtering() &&
+            !look.inspecting()
+          ) {
             if (Change.guards.insert(event) && !event.pasted) {
               const { joined, revision } = membership;
               if (event.text === "h") {
@@ -756,11 +817,62 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                 yield* options.roomAction("history", revision);
                 edit = (yield* change({ _tag: "escape" })).edit;
                 yield* paint(false);
+                return true;
               }
-              if (event.text === (joined ? "l" : "j"))
+              if (event.text === (joined ? "l" : "j")) {
                 yield* options.roomAction(joined ? "leave" : "join", revision);
+                return true;
+              }
+            }
+          }
+          if (
+            canPrompt &&
+            "offset" in edit.focus &&
+            !["escape", "resize", "close", "clear", "eof"].includes(event._tag)
+          ) {
+            const action = look.move(event, output.historyRows(edit, membership?.joined));
+            if (action === "inspect")
+              look.show(
+                options.inspect
+                  ? yield* options.inspect(look.job())
+                  : [{ id: "unavailable", text: "Request history unavailable" }],
+              );
+            else if (action === "copy" || action === "reuse") {
+              let item = look.selected();
+              if (look.inspecting() && options.inspect)
+                item = look.show(yield* options.inspect(look.job()), true);
+              else if (item) item = yield* recheckSelection(item);
+              if (item && action === "copy" && look.copy())
+                yield* display(
+                  "\x1b]52;c;" + Schema.encodeSync(Schema.StringFromBase64)(look.copy()) + "\x07",
+                );
+              if (item?.source !== undefined && action === "reuse") {
+                edit = (yield* change({
+                  _tag: "reuse",
+                  revision: edit.revision,
+                  text: item.source,
+                })).edit;
+                warning = item.warning;
+                reused = item;
+                yield* resume();
+              }
+            }
+            yield* paint(false);
+            return true;
+          }
+          if (event._tag === "enter" && reused) {
+            const old = reused;
+            const fresh = yield* recheckSelection(old);
+            if (!fresh || fresh.binding !== old.binding) {
+              if (fresh) reused = fresh;
+              warning = fresh ? "name changed" : "unavailable";
+              yield* paint(false);
               return true;
             }
+          }
+          if (event._tag === "clear" || event._tag === "enter") {
+            warning = undefined;
+            reused = undefined;
           }
           if (event._tag !== "tab" && event._tag !== "resize") cycling = false;
           let input: Change = event;
