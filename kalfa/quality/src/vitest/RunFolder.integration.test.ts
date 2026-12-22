@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -137,7 +137,9 @@ it("RF2: a process that ran the real setup ends, each way main Vitest ends, with
           const remade: Array<string> = [];
 
           for (const [index, { folder, homes }] of printed.entries()) {
-            expect(dirname(folder), `${folder} is in the child's TMPDIR`).toBe(temp);
+            expect(dirname(folder), `${folder} is in the child's TMPDIR`).toBe(
+              realpathSync.native(temp),
+            );
             expect(homes.length).toBe(setups[index]?.homes);
 
             for (const home of homes) {
@@ -229,7 +231,7 @@ it("scenario: RF3: a real Vitest run through the base leaves no run folder and n
     for (const home of homes) {
       expect(basename(home).startsWith("hh-")).toBe(true);
       expect(basename(dirname(home)).startsWith("vr-")).toBe(true);
-      expect(dirname(dirname(home))).toBe(temp);
+      expect(dirname(dirname(home))).toBe(realpathSync.native(temp));
       expect(existsSync(home), `${home} is gone`).toBe(false);
     }
 
@@ -268,7 +270,7 @@ it("scenario: RF4: SIGTERM to a real main Vitest while a test waits removes that
       child.kill("SIGTERM");
       await ended;
 
-      expect(dirname(dirname(home))).toBe(temp);
+      expect(dirname(dirname(home))).toBe(realpathSync.native(temp));
       expect(existsSync(home), `${home} is gone`).toBe(false);
       expect(existsSync(dirname(home)), `${dirname(home)} is gone`).toBe(false);
       expect(leftUnder(temp)).toEqual([]);

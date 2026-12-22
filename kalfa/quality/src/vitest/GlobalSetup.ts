@@ -5,7 +5,7 @@
  * teardown, so an `exit` listener removes every run folder still there. Since Vitest 5.1.1 a worker is killed once
  * main is gone, so main, the process that outlives the workers, owns the removal.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -47,7 +47,9 @@ const running = (): Set<string> => {
  * @category setup
  */
 export const setup = (project: Pick<TestProject, "provide">): (() => void) => {
-  const folder = mkdtempSync(join(tmpdir(), "vr-"));
+  // Real, so a home in it is its own real path even where the temp folder is behind a link, as on a Mac. Native, because
+  // plain `realpathSync` can keep a letter case the disk does not have, and `node:fs/promises` would then disagree.
+  const folder = mkdtempSync(join(realpathSync.native(tmpdir()), "vr-"));
   running().add(folder);
   project.provide("runFolder", folder);
 

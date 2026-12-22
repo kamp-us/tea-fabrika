@@ -85,7 +85,7 @@ it("RF1: each setup provides a new empty folder in the temp folder, and its tear
         expect(new Set(folders).size).toBe(folders.length);
 
         for (const folder of folders) {
-          expect(dirname(folder)).toBe(tmpdir());
+          expect(dirname(folder)).toBe(realpathSync.native(tmpdir()));
           expect(readdirSync(folder)).toEqual([]);
         }
 
