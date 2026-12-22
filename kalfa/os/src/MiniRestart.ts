@@ -6,6 +6,7 @@ import { Console, Effect } from "effect";
 import { restart as words } from "./ApprovalWords.ts";
 import { profile } from "./MiniHome.ts";
 import { prompting, refused } from "./MiniPasskey.ts";
+import { macTrust } from "./MiniTrust.ts";
 import type { Prepared } from "./Preparation.ts";
 import { access } from "./ProjectFile.ts";
 import { restartLine, restartPrompt } from "./RestartPrompt.ts";
@@ -16,7 +17,7 @@ export const restartLines = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   prepared: Prepared,
 ) {
-  const options = yield* prompting(ledger, prepared);
+  const options = yield* prompting(ledger, prepared, macTrust(ledger));
   const run = restartPrompt(options);
   const scope = yield* Effect.scope;
   return {
@@ -37,6 +38,10 @@ export const restartCommand = Effect.fnUntraced(function* (name: typeof Process.
     yield* Console.log(words.notHere);
     return yield* access();
   }
-  const { ask, address, open, say } = yield* prompting(ledger, { project, human, issuer });
+  const { ask, address, open, say } = yield* prompting(
+    ledger,
+    { project, human, issuer },
+    macTrust(ledger),
+  );
   yield* restartPrompt({ ask, address, open })(name, undefined, say);
 });

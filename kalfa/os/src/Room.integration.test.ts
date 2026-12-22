@@ -100,7 +100,9 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const ask = async (line: string) => {
       if (line) child.stdin.write(line + "\n");
-      const answer = await lines.next();
+      let answer = await lines.next();
+      // What setup still needs is a plain sentence, and no answer to a line.
+      while (!answer.done && !answer.value.startsWith("{")) answer = await lines.next();
       if (answer.done) return "exit " + (await ended);
       const found = /"state":"([a-z]+)"/u.exec(answer.value);
       return found?.[1] ?? answer.value;

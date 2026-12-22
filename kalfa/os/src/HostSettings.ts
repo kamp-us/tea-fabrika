@@ -33,7 +33,7 @@ const group = SettingGroup.make(
     Setting.files(["user"]),
   ),
   Setting.make("project.authority-life", Setting.DurationText).pipe(
-    Setting.withDefault("520 weeks"),
+    Setting.withDefault("104 weeks"),
     Setting.withDescription("How long a new project authority lasts."),
     Setting.files(["user"]),
   ),
@@ -69,7 +69,9 @@ const group = SettingGroup.make(
   ),
   Setting.make("approval.address", Schema.String).pipe(
     Setting.withDefault(""),
-    Setting.withDescription("The https address of this project's approval page. Empty: no page."),
+    Setting.withDescription(
+      "The https address of the approval page. Empty: the name and port the project listens on.",
+    ),
     Setting.files(["user"]),
   ),
   Setting.make("approval.wait", Setting.DurationText).pipe(
@@ -148,8 +150,9 @@ export const settings = Effect.gen(function* () {
     messageBytes: values.messageBytes,
     restartAfter: values.restartAfter.map((wait) => Duration.toMillis(read(wait))),
     recoverAfter: values.recoverAfter.map((wait) => read(wait)),
-    /** Nothing without an address: then no page is served and nothing offers an approval. */
-    page: policy ? { policy, wait, grace, bytes: values.bodyBytes } : undefined,
+    /** The approval page's address, if one is set. Without it the page is where the project listens. */
+    policy,
+    page: { wait, grace, bytes: values.bodyBytes },
   };
 }).pipe(
   Effect.provide(

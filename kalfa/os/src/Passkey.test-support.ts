@@ -148,7 +148,8 @@ export const house = Effect.fnUntraced(function* (
   const session = (
     from: Computer,
     how: {
-      readonly trusted?: Effect.Effect<boolean>;
+      /** Yes, unless a law says more. Nothing where kalfa can't tell. */
+      readonly trusted?: Effect.Effect<boolean> | undefined;
       readonly fault?: (n: number) => Fault | undefined;
       /** Runs with each line, as it is said. */
       readonly heard?: (line: string) => Effect.Effect<unknown>;
@@ -191,7 +192,7 @@ export const house = Effect.fnUntraced(function* (
       address: Effect.succeed(how.address ?? policy.origin.replace("https:", "wss:") + "/"),
       device: from.device,
       ledger: from.ledger,
-      ...(how.trusted ? { trusted: how.trusted } : {}),
+      trusted: "trusted" in how ? how.trusted : Effect.succeed(true),
     });
     return { prompt, said, opened, asked };
   };

@@ -25,8 +25,8 @@ export interface Prompting {
   readonly device: Device["Service"];
   /** This computer's own Ledger. It keeps a signed grant until the project answers. */
   readonly ledger: Ledger["Service"];
-  /** Whether this computer's browser trusts the page, where that can be told. */
-  readonly trusted?: Effect.Effect<boolean>;
+  /** Whether this computer's browser trusts the page. Nothing where kalfa can't tell, and then the browser decides. */
+  readonly trusted: Effect.Effect<boolean> | undefined;
 }
 interface PasskeyPrompt {
   /** Says what setup still needs, or that it is finished. Silent where there is no page. */
@@ -110,6 +110,13 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
     return yield* open(link);
   });
   const distrusted = Effect.map(options.trusted ?? Effect.succeed(true), (trusted) => !trusted);
+  let warned = options.trusted !== undefined;
+  /** Where kalfa can't look, the person is told so once, before their browser opens the page. */
+  const warn = Effect.suspend(() => {
+    if (warned) return Effect.void;
+    warned = true;
+    return say(terminal.cannotTell);
+  });
 
   /** Set while setup lacks something, so a person who leaves is told. */
   let unfinished = false;
@@ -163,7 +170,9 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
     // Nothing here can finish setup, so nothing is asked for at every start.
     if (mine.may._tag === "no") return yield* cannot({ ...mine, may: mine.may });
     unfinished = true;
-    yield* say((yield* distrusted) ? terminal.nextTrust : terminal.nextPasskey);
+    if (yield* distrusted) return yield* say(terminal.nextTrust);
+    yield* warn;
+    yield* say(terminal.nextPasskey);
   });
   const add = Effect.gen(function* () {
     unsure = false;
@@ -180,6 +189,7 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
     if (page._tag === "addPage") {
       const good = yield* checked(page);
       if (!good) return void (adding = undefined);
+      yield* warn;
       return yield* say(
         (yield* show(good.link)) ? terminal.addOpening(good.link) : terminal.addOpen(good.link),
       );
@@ -251,6 +261,7 @@ export const passkeyPrompt = (options: Prompting): PasskeyPrompt => {
     );
 
   const check = Effect.gen(function* () {
+    if (yield* distrusted) return yield* say(terminal.nextTrust);
     const open = (yield* notes).find(([, note]) => note._tag === "unsure");
     const request = open?.[1]._tag === "unsure" ? open[1].request : yield* fresh;
     const started = yield* Clock.currentTimeMillis;

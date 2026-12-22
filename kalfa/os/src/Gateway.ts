@@ -47,7 +47,12 @@ const told = ({ reason }: SendFailed) => (reason === "too-large" ? "invalid" : r
 
 export const projectHost = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
-  computer: { project: ProjectId; place: typeof Process.Place.Type; messageBytes?: number },
+  computer: {
+    project: ProjectId;
+    place: typeof Process.Place.Type;
+    messageBytes?: number;
+    pageRows?: number;
+  },
   root: typeof Process.Id.Type,
   programs: readonly Program.Any[],
   installed?: {
@@ -385,6 +390,7 @@ export const projectHost = Effect.fnUntraced(function* (
           installed?.options,
           installed?.rooms,
           computer.messageBytes,
+          computer.pageRows,
         )
           .exchange(op)
           .pipe(Effect.provideService(SendDoor, door));
