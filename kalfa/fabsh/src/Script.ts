@@ -33,12 +33,14 @@ export interface ScriptFile {
   readonly name: string;
   readonly source: string;
   readonly handle: SourceHandle;
+  readonly home?: string;
   readonly programs: ReadonlyMap<string, Choice>;
   readonly actors: ReadonlyMap<string, Choice>;
 }
 
 /** Resolve relative imports against the file's own room, even when launched elsewhere. */
-export function importPath(handle: SourceHandle, path: string) {
+export function importPath(handle: SourceHandle, path: string, home?: string) {
+  if (home && (path === "~" || path.startsWith("~/"))) path = home + path.slice(1);
   const segments = path.startsWith("/") ? [] : handle.path.split("/").slice(1, -1);
   for (const part of (path.startsWith("/") ? path.slice(1) : path).split("/")) {
     if (part === ".") continue;
@@ -99,7 +101,7 @@ export function inspectScript(file: ScriptFile) {
     yield* unique(imports.flatMap((i) => i.names));
     const programs = new Map<string, Choice>();
     for (const { room, names } of imports) {
-      const path = importPath(file.handle, room.text);
+      const path = importPath(file.handle, room.text, file.home);
       for (const name of names) {
         const choice = file.programs.get(name.text);
         if (

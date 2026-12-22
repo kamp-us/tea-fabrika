@@ -43,7 +43,7 @@ it("T1 type: every row and action has a renderer and the writer needs a terminal
     Effect.Services<ReturnType<typeof run<never, never>>>
   >().toEqualTypeOf<Terminal.Terminal>();
   expectTypeOf<Row["_tag"]>().toEqualTypeOf<
-    "line" | "talk" | "notice" | "question" | "step" | "refusal" | "pending" | "removed"
+    "line" | "talk" | "notice" | "question" | "step" | "refusal" | "mention" | "pending" | "removed"
   >();
   expectTypeOf<Action["_tag"]>().toEqualTypeOf<"paint" | "entered" | "closed">();
 });
@@ -683,6 +683,59 @@ it.effect.prop(
       yield* Fiber.join(s.fiber);
       expect(copies(s.output)).toEqual(["d"]);
       expect(sent).toEqual([source]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "M8 private mention updates replace only their own history and leave the edit alone",
+  { name: identifier },
+  ({ name }) =>
+    Effect.gen(function* () {
+      for (const canPrompt of [true, false]) {
+        const s = yield* open(undefined, { reader: "a", canPrompt, canColor: true });
+        const row = {
+          ...room,
+          at: 0,
+          id: "first",
+          reader: "a",
+          _tag: "mention",
+          text: "@" + name + " waiting",
+        } as const;
+        const received = { ...row, text: "@" + name + " received" };
+        const hidden = { ...row, text: "Mention 1 received" };
+        yield* s.send(type("draft"), key("left"));
+        if (canPrompt) yield* s.until("draft");
+        yield* s.show(
+          { ...row, reader: "b", text: "forbidden" },
+          row,
+          row,
+          { ...row, id: "second" },
+          received,
+          received,
+          hidden,
+          hidden,
+          notice("barrier"),
+        );
+        const frame = yield* s.until("barrier");
+        const bytes = strip(s.output.join(""));
+        expect(bytes).not.toContain("forbidden");
+        expect(bytes.split(row.text)).toHaveLength(3);
+        expect(bytes.split(received.text)).toHaveLength(2);
+        expect(bytes.split(hidden.text)).toHaveLength(2);
+        if (canPrompt) {
+          expect(cells(frame, 36)).toMatchObject({ line: "land-7> draft", cursor: 12 });
+          yield* s.send(back);
+          const history = strip(yield* s.until("barrier"));
+          expect(history).not.toContain(received.text);
+          expect(history.split(row.text)).toHaveLength(2);
+          expect(history).toContain(hidden.text);
+          yield* s.show({ ...row, id: "second", text: "Mention 2 refused" });
+          yield* s.send(escape);
+          expect(yield* s.until("draft")).toContain("draft");
+        }
+        yield* Fiber.interrupt(s.fiber);
+      }
     }).pipe(Effect.scoped),
   depth,
 );

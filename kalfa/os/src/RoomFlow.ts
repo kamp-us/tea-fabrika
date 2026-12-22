@@ -15,6 +15,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { guardFor, standaloneDoors } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
+import type { mentionInstaller } from "./MentionAccess.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
@@ -97,10 +98,75 @@ type Choice = {
 class Permission extends Context.Service<Permission, Choice>()("@kalfa/os/RoomPermission") {}
 
 /** The registry supplies the expected revision. Compare it and recheck use on the same draft. */
-function protectedLedger(ledger: Ledger["Service"]) {
+function protectedLedger(
+  ledger: Ledger["Service"],
+  mentions: Installation<readonly Program.Any[]>["mentions"],
+  computer: Installation<readonly Program.Any[]>["computer"],
+  installed: Pick<ReturnType<typeof installation>, "executable">,
+  root: typeof Process.Id.Type,
+) {
   return RemoteLedger.of({
     ...ledger,
     append: (stream, id, entry, options) => {
+      // The initial claim and its installer designation are indivisible. An
+      // unbound process cannot run in the gap between two writes.
+      if (
+        entry.type === "starting" &&
+        mentions &&
+        mentions.targets.some((t) => ProcessLedger.streamOf(t.name) === stream)
+      ) {
+        const { targets, fingerprint, registerTarget } = mentions;
+        const start = Schema.decodeUnknownSync(
+          Schema.Struct({
+            process: Process.Name,
+            id: Process.Id,
+            room: Schema.String,
+            program: Schema.String,
+          }),
+        )(entry.body);
+        const matching = targets.filter(
+          (t) =>
+            t.name === start.process &&
+            t.room === start.room &&
+            Program.binding(t.program).name === start.program,
+        );
+        if (matching.length) {
+          return ledger
+            .transaction<Result.Result<Placed, Refusal>>((tx) => {
+              const expected = options?.expectedRevision;
+              const actual = tx.head(stream).revision;
+              if (expected === undefined || matching.length !== 1)
+                throw new Error("ambiguous mention target");
+              if (expected !== actual)
+                return Result.fail(new RevisionConflict({ expected, actual }));
+              const { scope, program } = matching[0]!;
+              const placed = tx.append(stream, id, {
+                ...entry,
+                metadata: { ...entry.metadata, mention: fingerprint(scope) },
+              });
+              if (Result.isFailure(placed)) return placed;
+              const { holder } = Result.getOrThrow(ProcessLedger.registration(tx, start.process));
+              if (
+                !holder ||
+                holder.parent?.id !== root ||
+                holder.parent.process !== "root" ||
+                installed.executable(holder) !== program
+              )
+                throw new Error("wrong mention target");
+              Result.getOrThrow(
+                registerTarget(
+                  tx,
+                  computer,
+                  installed,
+                  { name: start.process, id: start.id, computer: computer.place, room: start.room },
+                  scope,
+                ),
+              );
+              return placed;
+            })
+            .pipe(Effect.flatMap(Effect.fromResult));
+        }
+      }
       if (entry.type !== "starting" || !stream.startsWith("processes/rooms/"))
         return ledger.append(stream, id, entry, options);
       return Effect.gen(function* () {
@@ -128,6 +194,7 @@ function protectedLedger(ledger: Ledger["Service"]) {
 
 interface Installation<P extends readonly Program.Any[]> {
   readonly programs: P;
+  readonly mentions?: ReturnType<typeof mentionInstaller>;
   readonly deployment?: string;
   readonly versions?: ReadonlyMap<Program.Any, string>;
   readonly computer: { readonly place: typeof Process.Place.Type; readonly project: ProjectId };
@@ -340,22 +407,25 @@ export function roomHost<P extends readonly Program.Any[]>(
     scripts: ScriptHost["Service"],
   ) {
     yield* installed.load(ledger);
-    const registry = yield* ProcessLedger.recoverOn(protectedLedger(ledger), {
-      place,
-      programs,
-      versions,
-      root,
-      guard: guardFor(
-        ledger,
-        options.computer,
+    const registry = yield* ProcessLedger.recoverOn(
+      protectedLedger(ledger, options.mentions, options.computer, installed, root),
+      {
+        place,
+        programs,
+        versions,
         root,
-        Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
-        doors,
-      ),
-      sendFrom,
-      installation: installed,
-      holdOnExhaustion: (name) => name.startsWith("rooms/"),
-    }).pipe(Effect.provideService(FlowSteps, steps(scripts)));
+        guard: guardFor(
+          ledger,
+          options.computer,
+          root,
+          Option.getOrUndefined(yield* Effect.serviceOption(SendDoor)),
+          doors,
+        ),
+        sendFrom,
+        installation: installed,
+        holdOnExhaustion: (name) => name.startsWith("rooms/"),
+      },
+    ).pipe(Effect.provideService(FlowSteps, steps(scripts)));
     const caller = { name: "root", pid: Process.Pid.make(SecureRandom.uuidV4Unsafe()) };
     launch = (room) =>
       registry
