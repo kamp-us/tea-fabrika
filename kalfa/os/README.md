@@ -77,7 +77,7 @@ Ctrl-C clears the line. Ctrl-D closes the prompt and drops unfinished words. The
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Open a room with no receiver running   | A line that says so and names `kalfa up`. Exit status 1.                                                 |
 | Stop the receiver under an open prompt | The same line. The tab goes back to the shell.                                                           |
-| Open a room while the project is away  | `Waiting for mini.` The prompt opens when the project returns.                                           |
+| Open a room while the project is away  | `Waiting for project.` The prompt opens when the project returns.                                        |
 | Press Enter while the project is away  | `Offline · nothing sent`. The line stays. Press Enter again after the return, and the post appears once. |
 | Post after this laptop's access ended  | The prompt closes and says to check this laptop’s access. Nobody sees the post.                          |
 

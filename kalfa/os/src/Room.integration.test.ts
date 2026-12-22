@@ -149,17 +149,17 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     free.close();
     await once(free, "close");
     // The documented setup, step by step.
-    await step(mini, "mini init mini.local 127.0.0.1 " + address.port);
+    await step(mini, "project init mini.local 127.0.0.1 " + address.port);
     for (const home of [a, b]) await transfer(mini, home, "project");
-    await step(b, "mini candidate project.json");
+    await step(b, "project candidate project.json");
     await transfer(b, a, "candidate");
-    await step(a, "mini invite project.json candidate.json");
+    await step(a, "project invite project.json candidate.json");
     for (const home of [mini, b]) await transfer(a, home, "invitation");
-    await step(b, "mini accept invitation.json");
+    await step(b, "project accept invitation.json");
     for (const home of [mini, a]) await transfer(b, home, "answer");
-    await step(a, "mini finish answer.json");
+    await step(a, "project finish answer.json");
     await transfer(a, mini, "members");
-    let project = await service(mini, "mini serve invitation.json answer.json members.json");
+    let project = await service(mini, "project serve invitation.json answer.json members.json");
     for (const home of [a, b]) await transfer(mini, home, "connection");
 
     // No receiver yet, then one that is ready.
@@ -223,10 +223,10 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     again.type("#away");
     await again.see("Offline · nothing sent");
     const early = prompt(a);
-    await early.see("Waiting for mini.");
-    project = await service(mini, "mini serve");
+    await early.see("Waiting for project.");
+    project = await service(mini, "project serve");
     await early.see("#  from b");
-    expect(early.count("Waiting for mini.")).toBe(1);
+    expect(early.count("Waiting for project.")).toBe(1);
     expect(await early.close()).not.toContain("#  away");
     await left.until("sync", "synced");
     // The line is still there, so Enter alone sends it.
@@ -249,10 +249,10 @@ it("RP1 scenario: the installed command opens room prompts through the running r
     last.type("");
     const [code, text] = await last.ended();
     expect(code, text).toBe(1);
-    expect(text).toContain("Check this laptop’s access on the mini. [os.access]\n");
+    expect(text).toContain("Check this laptop’s access on the project computer. [os.access]\n");
     expect(await prompt(a).ended()).toEqual([
       1,
-      "Check this laptop’s access on the mini. [os.access]\n",
+      "Check this laptop’s access on the project computer. [os.access]\n",
     ]);
     expect(await history(b)).not.toContain("too late");
 
