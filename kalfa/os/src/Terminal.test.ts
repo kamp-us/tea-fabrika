@@ -28,6 +28,7 @@ import { history, inputs, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
 import { storage } from "./ProjectFile.ts";
 import { missingReply } from "./Requests.test-support.ts";
+import { decisions } from "./RoomFlow.test-support.ts";
 import { network, place, wire } from "./Routing.test-support.ts";
 import { routing } from "./Routing.ts";
 import { read } from "./Send.test-support.ts";
@@ -446,6 +447,35 @@ it.effect.prop(
       ).toEqual([]);
       expect(f.starts).toEqual([draw.id, draw.id + 1]);
       expect(f.inputs).toEqual([]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "Reusing by old id warns about a renamed target and checks again on Enter",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const { f, source, local, again } = yield* missingReply(draw);
+      const { child, recorded, remote } = yield* again;
+      const s = yield* screen(local, local.p.fabsh({ remote }), f.path);
+      yield* s.send(key("pageup"), type("/"), type(child.to.id), enter, type("r"));
+      expect(yield* s.see("> " + source)).toContain("changed");
+      expect((yield* local.exec("@after finish"))._tag).toBe("accepted");
+      yield* Effect.repeat(local.registry.whereis(child.to.name), { until: Option.isNone });
+      expect((yield* local.exec(f.line(draw.id + 2)))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 3);
+      yield* s.send(enter);
+      yield* s.end;
+      yield* Fiber.join(s.fiber);
+      expect(
+        s.output.filter((frame) => frame.includes("changed") && frame.includes("> " + source))
+          .length,
+      ).toBeGreaterThanOrEqual(2);
+      expect(
+        recorded.sent.filter((op) => ["prepare", "commit", "route", "receive"].includes(op._tag)),
+      ).toEqual([]);
+      expect(f.starts).toEqual([draw.id, draw.id + 1, draw.id + 2]);
     }).pipe(Effect.scoped),
   depth,
 );
