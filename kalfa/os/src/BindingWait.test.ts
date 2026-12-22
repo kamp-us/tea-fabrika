@@ -1046,3 +1046,38 @@ it.effect.prop(
     ),
   times,
 );
+
+// I16. Plant: look for events alone, and an input held back is answered only when something else comes.
+it.effect.prop(
+  "I16 property: inputs still held after a wait, because the turn for the oldest could not read, are answered once and in order by the next looks, though nothing else comes",
+  { ...draws, count: Arbitrary.schema(Schema.Literals([1, 2, 3])) },
+  ({ count, ...draw }) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, { wait, recheck });
+      const leaf = draw.order ? ("i1" as const) : ("i2" as const);
+      const { job } = yield* waiting(f, leaf, true);
+      for (let n = 2; n <= count; n++) {
+        yield* job.submit({ _tag: inputs[leaf], data: { n } });
+        yield* f.blocked(job.to, n);
+      }
+      yield* f.start("svc");
+      // The recheck reads twice and ends the wait. The script's next turn, for the oldest input, cannot read.
+      yield* f.fail(job.to.id, 2);
+      yield* TestClock.adjust(recheck);
+      yield* f.failed(job.to);
+      yield* f.quiet(job.to);
+      const after = (yield* f.states(job.to))["binding-wait"] as {
+        readonly waiting: boolean;
+        readonly held: readonly unknown[];
+      };
+      expect({ waits: after.waiting, held: after.held.length }).toEqual({
+        waits: false,
+        held: count,
+      });
+      expect(f.calls).toEqual([]);
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* answered(f, count)).toBe("answered");
+      expect(f.calls.map((c) => c.n)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+    }).pipe(Effect.scoped),
+  times,
+);

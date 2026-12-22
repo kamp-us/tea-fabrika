@@ -431,7 +431,7 @@ it.effect.prop(
   depth,
 );
 
-// I12. Plant: leave out the read of the registration, and a stopped job is still sent a wake-up.
+// I12. Plant: leave out the read of the registration and that of the closing job beside the pause. Either alone holds this, and W5 the first.
 it.effect.prop(
   "I12 a job that was stopped or killed gets no wake-up for an event it had not handled, and nothing is saved for it any more",
   { ...draws, action: Arbitrary.schema(Schema.Literals(["stop", "kill"])) },
@@ -440,13 +440,14 @@ it.effect.prop(
       const f = yield* talk(draw);
       yield* f.says(0, "late");
       expect((yield* f.act(jobOf(f.on.to, action, "end")))._tag).toBe("ending");
+      const told = yield* wakeUps(f.ledger, f.on.to);
       yield* Effect.raceFirst(f.released(f.on.to.name), Effect.forever(round));
       yield* rounds(3);
       const before = yield* sizes(f.ledger);
-      const { mail } = yield* wakeUps(f.ledger, f.on.to);
       yield* rounds(30);
       expect(yield* sizes(f.ledger)).toEqual(before);
-      expect((yield* wakeUps(f.ledger, f.on.to)).mail).toEqual(mail);
+      // Not even a refused one.
+      expect(yield* wakeUps(f.ledger, f.on.to)).toEqual(told);
       expect((yield* f.rows(f.on.to.name)).at(-1)?.type).toBe("released");
     }).pipe(Effect.scoped),
   depth,
