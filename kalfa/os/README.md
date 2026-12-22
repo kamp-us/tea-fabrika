@@ -63,15 +63,18 @@ An accepted receipt proves admission. Zero actions means the journal has yet to 
 
 ## Open a room
 
-Keep the receiver running in its own Terminal tab. On either laptop open a second tab, go to the same test home, set `PATH` and `HOME` as in [Build once](#build-once), and run
+Keep the receiver running in its own Terminal tab. On either laptop open a second tab and use the same installation and the same test home. Do not repeat the block in [Build once](#build-once): it makes a new, empty home. `echo "$HOME"` in the first tab, before `kalfa up`, prints the test home.
 
 ```sh
+export PATH="/path/to/the/installation:$PATH"
+cd /path/to/the/test/home
+export HOME="$PWD"
 kalfa program fabsh --room /public
 ```
 
-Type `# hello` and press Enter to post. `/public` is the only room a new project has. The other laptop shows earlier posts when it opens the room. To get new ones, press Page Up, then `j` to join. They can take about ten seconds to appear.
+Type `# hello` and press Enter to post. `/public` is the only room a new project has. The other laptop shows earlier posts when it opens the room. To get new ones, press Page Up, then `j` to join. They can take about ten seconds to appear. A post that someone else made after you opened the room and before you joined does not appear. Open the room again to see it.
 
-Ctrl-C clears the line. Ctrl-D closes the prompt and drops unfinished words. The receiver keeps running, and you can open several prompts in separate tabs. Each keeps its own line.
+A post is one line, so pasted lines become one. Ctrl-C clears the line. Ctrl-D closes the prompt when the line is empty. The receiver keeps running, and you can open several prompts in separate tabs. Each keeps its own line.
 
 | What you do                            | Expected result                                                                                          |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
