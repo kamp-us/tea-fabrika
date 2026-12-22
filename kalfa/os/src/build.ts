@@ -259,8 +259,13 @@ interface Options {
 export const versioned = Effect.fnUntraced(function* (options: Options, resolutions?: Resolutions) {
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
+  const fs = yield* FileSystem.FileSystem;
   const entry = path.resolve(options.entry);
-  const directory = path.dirname(entry);
+  // esbuild reports input paths relative to the physical working directory.
+  // Keep the selected filename for both re-exports beside the entry.
+  const directory = yield* fs
+    .realPath(path.dirname(entry))
+    .pipe(Effect.mapError((cause) => failure("build", cause)));
   const filename = path.basename(entry);
   const hostEntry = reexportFrom(`./${filename}`);
   const nodeEntry = reexportFrom(`./${encodeURIComponent(filename)}`);
