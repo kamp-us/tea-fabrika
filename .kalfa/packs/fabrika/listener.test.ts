@@ -1,14 +1,24 @@
-// LW4's shell half, LW8, LW9 and LW10: the real listener, bound as the start file summons it, on one memory journal and Effect's
+// RQ2, LW4's shell half, LW8, LW9 and LW10: the real listener, bound as the start file summons it, on one memory journal and Effect's
 // TestClock, with a recording stand-in Reader. A life is one run of a finite input on the same opened journal; the next run is the
 // restart. The memory journal keeps a step's events out of a law's sight, so LW8's events are held in listener.watches.test.ts.
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Context, Duration, Effect, Layer, Result, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as listener from "./listener.fab.ts";
-import { at, between, MINUTE, pick, REPO, SEED, subjectIn } from "./listener.test-support.ts";
+import {
+  at,
+  between,
+  everies,
+  MINUTE,
+  pick,
+  REPO,
+  requestOf,
+  SEED,
+  subjectIn,
+} from "./listener.test-support.ts";
 import pack from "./package.json" with { type: "json" };
 
 const check = (fast: number, full: number) => ({
@@ -131,6 +141,44 @@ it.effect(
       yield* run.pipe(Effect.provideService(listener.Reader, good));
       expect(calls.length, "the good Reader is asked once").toBe(1);
     }).pipe(Effect.scoped),
+);
+
+// RQ2. Plant: keep `subject` beside `request` in the read's parameters, and the message has a fourth key.
+it("RQ2 type: a read message is exactly `read`, `request` and `token`, and `request` is a whole watch request", () => {
+  expectTypeOf<keyof Call>().toEqualTypeOf<"read" | "request" | "token">();
+  expectTypeOf<Call["request"]>().toEqualTypeOf<listener.WatchRequest>();
+  expect(Object.keys(listener.read.input.fields).toSorted()).toEqual(["read", "request", "token"]);
+});
+
+// RQ2. Plant: send the shell's read without `every`.
+it.effect.prop(
+  "RQ2 property: the shell sends the Reader exactly `read`, `request` and `token`, and the request that opened the watch comes back whole, from the request and from a timer after a restart",
+  { subject: subjectIn(REPO), every: everies },
+  ({ subject, every }) =>
+    Effect.gen(function* () {
+      const { calls, life } = yield* lab(argsOf(Duration.seconds(10), Duration.minutes(5)));
+      const request = requestOf(subject, every);
+      yield* life([watchOf("w", request)]);
+      const first = calls.splice(0);
+      yield* life([replyOf(first[0]!, null)]);
+      calls.splice(0);
+      yield* TestClock.adjust(Duration.minutes(11));
+      yield* life([]);
+      const late = calls.splice(0);
+      for (const [by, asked] of [
+        ["the request", first],
+        ["a timer", late],
+      ] as const) {
+        expect(asked.length, `reads asked by ${by}`).toBe(1);
+        expect(Object.keys(asked[0]!).toSorted(), `the message ${by} sent`).toEqual([
+          "read",
+          "request",
+          "token",
+        ]);
+        expect(asked[0]!.request, `the request ${by} sent`).toEqual(request);
+      }
+    }).pipe(Effect.scoped),
+  check(10, 60),
 );
 
 // LW4, the shell half. Plant: take the minimum from a fixed 10 seconds, or from `catch-up-every`, and a drawn minimum is not held.

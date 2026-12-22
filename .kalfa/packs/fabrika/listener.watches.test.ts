@@ -1,4 +1,4 @@
-// LW1 to LW7, LW11 and the domain half of LW8: the watch bookkeeping, run through `step` with recording ports, so every timer, read
+// RQ1, LW1 to LW7, LW11 and the domain half of LW8: the watch bookkeeping, run through `step` with recording ports, so every timer, read
 // and event it asks for is seen. The shell's laws, which run the real program on a memory journal, are in listener.test.ts.
 import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
@@ -25,6 +25,7 @@ import {
   between,
   type Call,
   canonical,
+  everies,
   everyOf,
   Interval,
   limits,
@@ -35,6 +36,7 @@ import {
   recording,
   REPO,
   reordered,
+  requestOf,
   SECOND,
   SEED,
   subjectIn,
@@ -67,7 +69,7 @@ const watchMsg = (
 ): Msg => ({
   _tag: "Watch",
   id: watch,
-  request: every === undefined ? { subject } : { subject, every },
+  request: requestOf(subject, every),
   now: at(now),
 });
 
@@ -87,6 +89,8 @@ const readOf = (stepId: string, watch: WatchId): ReadId => ({
   step: Program.DeliveryId.make(stepId),
   watch,
 });
+
+const everyWatchOf = (model: Listening) => Object.keys(model.watches).map(id);
 
 const emitted = (calls: ReadonlyArray<Call>) => only(calls, "emit").map((call) => call.event);
 
@@ -285,7 +289,7 @@ it.effect.prop(
       const reason = elsewhere ? "repository" : interval === "below" ? "interval" : undefined;
       if (reason === undefined) {
         expect(only(calls, "read"), "one read").toEqual([
-          { _tag: "read", read: readOf("w", w), subject: here },
+          { _tag: "read", read: readOf("w", w), request: requestOf(here, every) },
         ]);
         expect(emitted(calls)).toEqual([]);
         expect(Object.keys(listener.model().watches)).toEqual([w]);
@@ -297,6 +301,75 @@ it.effect.prop(
       }
     }),
   check(60, 400),
+);
+
+// RQ1. Plant: rebuild the request as `{ subject }` alone, and a read started by an early watch's timer loses its `every`.
+it.effect.prop(
+  "RQ1 property: every read asked, by the watch request, a deadline, the catch-up timer or the `catch_up` input, after a success or a failure, carries a request equal to the one that opened its watch, `every` included",
+  {
+    bounds: limits,
+    watches: Arbitrary.array(Arbitrary.all({ subject: subjectIn(REPO), every: everies }), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+    rounds: Arbitrary.array(
+      Arbitrary.all({
+        by: pick(["deadline", "catch-up timer", "catch_up"] as const),
+        which: between(0, 2),
+        success: Arbitrary.schema(Schema.Boolean),
+        gap: between(1, MINUTE),
+      }),
+      { minLength: 1, maxLength: 4 },
+    ),
+    value: answers,
+  },
+  ({ bounds, watches, rounds, value }) =>
+    Effect.gen(function* () {
+      const listener = yield* started(bounds);
+      const opened = new Map(
+        watches.map(({ subject, every }, n) => [id(`w${n}`), requestOf(subject, every)] as const),
+      );
+      let now = 0;
+      for (const [watch, request] of opened)
+        yield* listener.send({ _tag: "Watch", id: watch, request, now: at(now) });
+      const check = (by: string) => {
+        const reads = only(listener.take(), "read");
+        for (const { read, request } of reads)
+          expect(request, `the read ${by} asked for ${read.watch}`).toEqual(opened.get(read.watch));
+        return reads.map(({ read }) => read);
+      };
+      let reading = check("the watch request");
+      expect(reading.length, "each request asks one read").toBe(opened.size);
+      for (const [n, { by, which, success, gap }] of rounds.entries()) {
+        for (const read of reading)
+          yield* listener.send(
+            success
+              ? answer(read, value)
+              : { _tag: "Failed", read, reason: "unavailable", now: at(now) },
+          );
+        now += gap;
+        const model = listener.model();
+        const early = everyWatchOf(model).flatMap((watch) => {
+          const pace = model.watches[watch]!.pace;
+          return pace._tag === "early" && pace.deadline._tag === "set" ? [pace.deadline.timer] : [];
+        });
+        const step = `s${n}`;
+        const ref =
+          by === "deadline" && early.length > 0
+            ? early[which % early.length]
+            : by === "catch-up timer" && model.catchUp._tag === "armed"
+              ? model.catchUp.timer
+              : undefined;
+        yield* listener.send(
+          ref === undefined
+            ? catchUp(step, now)
+            : { _tag: "Timeout", ref, step: Program.DeliveryId.make(step), now: at(now) },
+        );
+        reading = check(by);
+        expect(reading.length, `${by} asks a read`).toBeGreaterThan(0);
+      }
+    }),
+  check(40, 300),
 );
 
 /** The arm calls at a point, in millis. */
