@@ -50,10 +50,10 @@ the transfer. Only the named receiver can resume the transferred work. Keep othe
 
 **The whole set, before its first new ticket starts.** Do this once for a set of tickets, also for one you inherit already cut. Read what its source promises and ask:
 
-1. If every ticket shipped exactly as written, could a person accomplish every promised outcome from the supported starting point? Follow one actual action from there to the result that person sees. For each step name the production caller, or the ticket that will provide it.
+1. If every ticket shipped exactly as written, could a person accomplish every promised outcome from the supported starting point? For each outcome, follow one actual action from there to the result that person sees. For each step name the production caller, or the ticket that will provide it.
 2. What does the test harness do for that person that the shipped system still needs to do? Look at what tests set up, connect and recover. A final proof that assumes the setup exists cannot supply that setup.
 
-A step with no production caller and no ticket is **missing work**. Say which action stops and for whom. Reuse the open ticket that covers it or open one, with one owner, and link it as a blocker of the work that needs it. Keep unrelated tickets moving. These are not missing work: a proof nobody has run yet, a manual step with written instructions and someone authorized to do it, and a test substitute for an outside service that production calls itself.
+A step with no production caller and no linked ticket is **missing work**. Say which action stops and for whom. Reuse the open ticket that covers it, or open one labeled `ready-for-agent` and name the chief responsible in it. Link it as a blocker of the work that needs it. Keep unrelated tickets moving. These are not missing work: a proof nobody has run yet, a manual step with written instructions and someone authorized to do it, and a test substitute for an outside service that production calls itself.
 
 **One writer.** Before dispatch, recheck scope, claims and blockers. For fresh work [claim the unassigned ticket](#conventions) and record the responsible lane there. For a transfer, use the handover above. Reread before writing. Two sessions can share a GitHub account. If claims overlap, only the first active claim comment may proceed. Stop on unclear ownership.
 
