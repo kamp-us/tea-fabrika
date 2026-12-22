@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, EntryId, Ledger, Position, Revision, type Transaction } from "@kalfa/ledger";
 import * as Permissions from "@kalfa/permissions/ledger";
-import { Program } from "@kalfa/program";
+import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
 import { Context, Effect, Option, Schedule, Schema } from "effect";
 
@@ -13,8 +13,9 @@ import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { Input } from "./programs/Flow.ts";
 import { setup as rooms } from "./RoomFlow.test-support.ts";
-import { id, read } from "./Send.test-support.ts";
+import { id, read, wrap } from "./Send.test-support.ts";
 import {
+  answer,
   type Chain,
   check,
   formats,
@@ -147,55 +148,198 @@ for (const [how, format] of ends.flatMap((how) => formats.map((format) => [how, 
     depth,
   );
 
+type Change = (tx: Transaction) => Transaction;
+/** Change saved rows on every read path alike, so only the link itself can give the fault away. */
+const edit =
+  (stream: string, change: (row: Entry) => Entry | undefined): Change =>
+  (tx) => ({
+    ...tx,
+    get: (name, key) =>
+      name === stream
+        ? Option.flatMap(tx.get(name, key), (row) => Option.fromUndefinedOr(change(row)))
+        : tx.get(name, key),
+    read: (name, after, options) => {
+      const page = tx.read(name, after, options);
+      if (name !== stream) return page;
+      return { ...page, entries: page.entries.flatMap((row) => change(row) ?? []) };
+    },
+  });
+const json = Schema.decodeUnknownSync(Schema.JsonObject);
+
+/** A room whose shared flow answers with `receive`, and the files its first sender reads. */
+const shared = Effect.fnUntraced(function* (
+  draw: Parameters<typeof rooms>[0],
+  receive: () => Effect.Effect<void>,
+) {
+  const flow = {
+    version: version(7),
+    program: Program.supervise(
+      Program.make("/bin/flow").pipe(Program.inputs(Input, () => Effect.suspend(receive))),
+      { restart: Schedule.recurs(1) },
+    ),
+  };
+  const f = yield* rooms(draw, Effect.void, flow);
+  type Host = Effect.Success<ReturnType<typeof f.memory>>;
+  const files = Effect.fnUntraced(function* (host: Host, source = f.ledger) {
+    const { runner } = yield* stamped(Context.make(Ledger, source), f.chain);
+    const origin = { _tag: "project", project: f.project, root: f.root } as const;
+    const { client } = projectPosts(
+      runner,
+      f.computer,
+      origin,
+      f.chain,
+      memoryContent(),
+      f.options,
+      host.rooms,
+    );
+    const pin = yield* host.run(client.open(f.path));
+    return yield* Effect.forEach(formats, (format) =>
+      host.run(client.exportRoom(pin, { format, includeMine: true })),
+    );
+  });
+  const send = Effect.fnUntraced(function* (host: Host) {
+    expect((yield* (yield* host.prompt()).line(f.first))._tag).toBe("accepted");
+    const [receipt] = yield* host.run(host.p.find());
+    const { send, to } = receipt!;
+    if (!to.id) return yield* Effect.die("missing job");
+    return {
+      local: send.local,
+      to: { ...to, id: to.id },
+      stream: ProcessLedger.streamOf(to.name),
+    };
+  });
+  // The notices a prompt shows use the same decision as the file.
+  const outcomes = (host: Host) =>
+    Effect.map(host.run(host.p.find()), (rows) => rows.map((row) => row.outcome?._tag));
+  const facts = (stream: string, type: string) =>
+    Effect.repeat(read(f.ledger, stream), {
+      until: (rows) => rows.some((r) => r.type === type),
+    });
+  return { ...f, files, send, outcomes, facts };
+});
+
 it.effect.prop(
-  "F10 a room job held after its restarts run out exports one unknown result across reopen",
+  "F10 a held room job has no final result until a stop ends it, across reopen",
   draws,
   (draw) =>
     Effect.gen(function* () {
-      const flow = {
-        version: version(7),
-        program: Program.supervise(
-          Program.make("/bin/flow").pipe(
-            Program.inputs(Input, () => Effect.die("receiver failed")),
-          ),
-          { restart: Schedule.recurs(1) },
-        ),
-      };
-      const f = yield* rooms(draw, Effect.void, flow);
-      const files = Effect.fnUntraced(function* (
-        host: Effect.Success<ReturnType<typeof f.memory>>,
-      ) {
-        const { runner } = yield* stamped(Context.make(Ledger, f.ledger), f.chain);
-        const { client } = projectPosts(
-          runner,
-          f.computer,
-          { _tag: "project", project: f.project, root: f.root },
-          f.chain,
-          memoryContent(),
-          f.options,
-          host.rooms,
-        );
-        const pin = yield* host.run(client.open(f.path));
-        return yield* Effect.forEach(formats, (format) =>
-          host.run(client.exportRoom(pin, { format, includeMine: true })),
-        );
-      });
-      const items = yield* Effect.scoped(
+      const f = yield* shared(draw, () => Effect.die("receiver failed"));
+      const { local, to, stream } = yield* Effect.scoped(
         Effect.gen(function* () {
           const host = yield* f.memory();
-          expect((yield* (yield* host.prompt()).line(f.first))._tag).toBe("accepted");
-          const [receipt] = yield* host.run(host.p.find());
-          const facts = yield* Effect.repeat(
-            read(f.ledger, ProcessLedger.streamOf(receipt!.to.name)),
-            { until: (rows) => rows.some((r) => r.type === "ended") },
-          );
-          const { position, arrivedAt: at } = facts.find((r) => r.type === "ended")!;
-          const items = [{ text: interrupted(receipt!.send.local), position, at, accepted: 1 }];
-          check(yield* files(host), items);
-          return items;
+          const sent = yield* f.send(host);
+          yield* f.facts(sent.stream, "ended");
+          check(yield* f.files(host), []);
+          expect(yield* f.outcomes(host)).toEqual([undefined]);
+          return sent;
         }),
       );
-      check(yield* files(yield* f.memory()), items);
+      const host = yield* f.memory();
+      check(yield* f.files(host), []);
+      expect(yield* f.outcomes(host)).toEqual([undefined]);
+      const caller = { name: "root", pid: Process.Pid.make("root") };
+      yield* host.registry.terminateChild(to.name, { root: f.root, id: "stop", caller });
+      const rows = yield* f.facts(stream, "released");
+      const held = rows.findIndex((r) => r.type === "ended");
+      const last = rows.slice(held).find((r) => r.type === "closing" || r.type === "released")!;
+      const item = { text: interrupted(local), accepted: 1 };
+      check(yield* f.files(host), [{ ...item, position: last.position, at: last.arrivedAt }]);
+      expect(yield* f.outcomes(host)).toEqual(["interrupted"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F10 a held room job that resumes and answers exports that one answer",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      let lives = 0;
+      const f = yield* shared(draw, () => (lives++ ? Effect.void : Effect.die("receiver failed")));
+      const host = yield* f.memory();
+      const { local, to, stream } = yield* f.send(host);
+      const saved = yield* answer(f.ledger, to, "step_ok", local);
+      const owed = (yield* read(f.ledger, stream)).find((r) => r.type === "owed")!;
+      // No public call resumes a held job yet. This is a real crash, restart and answer. Only the
+      // fact between the two lives is changed, from an owed restart to a held job.
+      const held = (row: Entry) =>
+        row.type === "owed"
+          ? { ...row, type: "ended", body: { ...json(row.body), _tag: "ended" } }
+          : row;
+      const history = wrap(f.ledger, edit(stream, held));
+      check(
+        yield* f.files(
+          host,
+          until(history, () => owed.position),
+        ),
+        [],
+      );
+      const item = { text: "Your input " + local + " was answered.", accepted: 1 };
+      check(yield* f.files(host, history), [
+        { ...item, position: saved!.position, at: saved!.arrivedAt },
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F10 an ordinary job that runs out of restarts has ended, so its results are final at once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const to = yield* f.begin();
+      const { send } = yield* f.sender([f.guest]);
+      yield* f.operator.control(to, "pause");
+      const taken = yield* send(to, "taken", "crash");
+      const waiting = yield* send(to, "waiting");
+      yield* f.operator.control(to, "resume");
+      const rows = yield* Effect.repeat(read(f.ledger, "processes/" + to.name), {
+        until: (all) => all.some((r) => r.type === "released"),
+      });
+      const ended = rows.find((r) => r.type === "ended")!;
+      const items = [
+        f.place(interrupted("taken"), taken, ended),
+        f.place(untouched("waiting"), waiting, ended),
+      ];
+      let cut = ended.position - 1;
+      const reader = yield* f.reader(
+        [f.guest],
+        until(f.ledger, () => cut),
+      );
+      check(yield* reader.files(), []);
+      for (cut of [ended.position, Infinity]) check(yield* reader.files(), items);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F10 a held project service has no final result until a stop ends it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* rig(draw);
+      const to = yield* f.begin(f.room, nameOf("worker"), "root");
+      const { send } = yield* f.sender([f.guest]);
+      yield* f.operator.control(to, "pause");
+      const taken = yield* send(to, "taken", "crash");
+      const waiting = yield* send(to, "waiting");
+      yield* f.operator.control(to, "resume");
+      const stream = "processes/" + to.name;
+      yield* Effect.repeat(Effect.andThen(Effect.yieldNow, read(f.ledger, stream)), {
+        until: (all) => all.some((r) => r.type === "ended"),
+        times: 5000,
+      });
+      const reader = yield* f.reader();
+      check(yield* reader.files(), []);
+      yield* f.end(to, draw.order ? "stop" : "kill");
+      const rows = yield* read(f.ledger, stream);
+      const held = rows.findIndex((r) => r.type === "ended");
+      const last = rows.slice(held).find((r) => r.type === "closing" || r.type === "released");
+      check(yield* reader.files(), [
+        f.place(interrupted("taken"), taken, last),
+        f.place(untouched("waiting"), waiting, last),
+      ]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -418,24 +562,6 @@ for (const format of formats)
       }).pipe(Effect.scoped),
     depth,
   );
-
-type Change = (tx: Transaction) => Transaction;
-/** Change saved rows on every read path alike, so only the link itself can give the fault away. */
-const edit =
-  (stream: string, change: (row: Entry) => Entry | undefined): Change =>
-  (tx) => ({
-    ...tx,
-    get: (name, key) =>
-      name === stream
-        ? Option.flatMap(tx.get(name, key), (row) => Option.fromUndefinedOr(change(row)))
-        : tx.get(name, key),
-    read: (name, after, options) => {
-      const page = tx.read(name, after, options);
-      if (name !== stream) return page;
-      return { ...page, entries: page.entries.flatMap((row) => change(row) ?? []) };
-    },
-  });
-const json = Schema.decodeUnknownSync(Schema.JsonObject);
 
 const links = {
   "receipt or inbox": /^(receipt|inbox)/u,

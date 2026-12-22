@@ -89,7 +89,7 @@ const Answer = Schema.Struct({
   }),
 });
 /** The saved end of a step: of this delivery, or of any. */
-const answer = Effect.fnUntraced(function* (
+export const answer = Effect.fnUntraced(function* (
   ledger: Ledger["Service"],
   job: Pick<To, "name" | "id">,
   type: "step_ok" | "step_err",
@@ -109,7 +109,7 @@ const answer = Effect.fnUntraced(function* (
 });
 
 const Input = Schema.Struct({
-  act: Schema.Literals(["ok", "fail", "die", "block", "finish"]),
+  act: Schema.Literals(["ok", "fail", "die", "crash", "block", "finish"]),
   note: Schema.String,
 });
 export const secret = "body-sentinel";
@@ -123,6 +123,7 @@ export const rig = Effect.fnUntraced(function* (draw: Draw) {
       Program.inputs(Input, function* ({ act }) {
         if (act === "fail") return yield* Effect.fail("typed refusal");
         if (act === "die" && deaths++ % 2 === 0) return yield* Effect.die("restart");
+        if (act === "crash") return yield* Effect.die("crash");
         if (act === "finish") yield* Process.finish;
         if (act === "block") {
           yield* Deferred.succeed(busy, undefined);
@@ -206,14 +207,15 @@ export const rig = Effect.fnUntraced(function* (draw: Draw) {
     return place("Your input " + key + words, accepted, row);
   });
   // A new request for each start. The same one would answer with the job it started before.
-  const begin = Effect.fnUntraced(function* (room = f.room, name = target) {
+  const begin = Effect.fnUntraced(function* (
+    room = f.room,
+    name = target,
+    role: "flow" | "root" = "flow",
+  ) {
     const program = name === target ? worker : relay;
     const caller = { name: "root", pid: Process.Pid.make("root") };
     const { id: job } = started(
-      yield* registry.start(
-        { program, name, room, role: "flow" },
-        { id: id(), caller, root: f.root },
-      ),
+      yield* registry.start({ program, name, room, role }, { id: id(), caller, root: f.root }),
     );
     return { name, id: job, room, computer: f.computer };
   });
