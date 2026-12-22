@@ -179,7 +179,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
   if (shared === book) return yield* new NoSession();
   const agents = yield* Agents;
   const log = store(book);
-  const own = Attempts.store(book);
+  const own = Attempts.store(book, yield* Clock.currentTimeMillis);
   const waits = {
     cancel: Duration.fromInputUnsafe(host.waits?.cancel ?? "30 seconds"),
     cost: Duration.fromInputUnsafe(host.waits?.cost ?? "1 minute"),

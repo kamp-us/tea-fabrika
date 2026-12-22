@@ -39,6 +39,8 @@ const Told = Schema.Struct({
   what: Schema.Literals(["end", "unknown", "cost"]),
   count: Schema.Natural,
 });
+/** When the worker was made, in milliseconds. */
+const Life = Schema.Struct({ made: Schema.Finite });
 const Closed = Schema.Struct({ reference: Uuid });
 const Stopped = Schema.Struct({ start: Process.Id });
 
@@ -60,9 +62,9 @@ const put = (tx: Transaction, name: string, id: EntryId, type: string, body: Ent
   const placed = tx.append(name, id, { type, body });
   if (Result.isFailure(placed)) throw placed.failure;
 };
-const every = (tx: Transaction, name: string) => {
+const every = (tx: Transaction, name: string, from = zero) => {
   const rows: Entry[] = [];
-  for (let after = Option.some(zero); Option.isSome(after);) {
+  for (let after = Option.some(from); Option.isSome(after);) {
     const page = tx.read(name, after.value);
     rows.push(...page.entries);
     after = page.next;
@@ -85,6 +87,10 @@ const open = (tx: Transaction) => {
 const retire = (tx: Transaction, attempt: string) =>
   put(tx, attempts, retiredId(attempt), "retired", Retired.make({ attempt }));
 
+let last = 0;
+/** The time, but never the same twice in one process, and never one that runs backwards there. */
+const stamp = (now: number) => (last = Math.max(last + 1, now));
+
 type Rows = Effect.Success<ReturnType<typeof rowsOf>>;
 export interface Attempt {
   readonly id: string;
@@ -94,37 +100,44 @@ export interface Attempt {
 }
 
 /** The Mac's own rows about attempts. Each step below reads and writes in one Ledger transaction. */
-export const store = (book: Ledger["Service"]) => {
+export const store = (book: Ledger["Service"], now: number) => {
   const life = SecureRandom.uuidV4Unsafe();
-  let born: Revision | undefined;
-  /** The newest life when this worker was made. A later one means this worker came too late. */
+  const made = stamp(now);
+  let born = false;
+  /** Every life up to here began before this worker was made. Absent when storage was away then. */
   let before: Revision | undefined;
   let passed = false;
   const step = <A>(run: Step<A>) => write(book.transaction(run));
   const cancelId = (origin: Origin, turn: TurnId) => idOf(key(origin), turn);
-  const newest = (tx: Transaction) => born !== undefined && tx.head(lives).revision === born;
+  /** Whether a worker made after this one has begun. When one began says nothing: a worker made
+   * earlier can begin later. */
+  const newer = (tx: Transaction) =>
+    every(tx, lives, before).some((row) => {
+      const other = Schema.decodeUnknownSync(Life)(row.body).made;
+      return other > made || (other === made && row.id > life);
+    });
+  const newest = (tx: Transaction) => born && !newer(tx);
 
+  /** Read once, as the worker is made. It writes nothing yet: a worker without a turn leaves no row. */
   const look = Effect.gen(function* () {
     const at = yield* step((tx) => ({
       life: tx.head(lives).revision,
       cost: tx.head(costs).revision,
     }));
-    before ??= at.life;
+    before = at.life;
     return at.cost;
   });
   /** Become the newest life and take back what an older one was still asking for. A worker does this
    * before its first turn, not when it is made: until then the older one still answers. */
   const begin = Effect.gen(function* () {
-    if (born !== undefined || passed) return;
-    if (before === undefined) yield* look;
-    const now = yield* step((tx) => {
-      if (tx.head(lives).revision !== before) return undefined;
-      put(tx, lives, EntryId.make(life), "life", {});
+    if (born || passed) return;
+    passed = yield* step((tx) => {
+      if (newer(tx)) return true;
+      put(tx, lives, EntryId.make(life), "life", Life.make({ made }));
       for (const attempt of open(tx)) retire(tx, attempt.id);
-      return tx.head(lives).revision;
+      return false;
     });
-    if (now === undefined) passed = true;
-    else born = now;
+    born = !passed;
   });
 
   /** One ready attempt per turn, and only from the newest life. */
@@ -331,7 +344,7 @@ export const store = (book: Ledger["Service"]) => {
     look,
     begin,
     /** Whether this worker has begun, or never will. */
-    begun: () => born !== undefined || passed,
+    begun: () => born || passed,
     save,
     claim,
     close,

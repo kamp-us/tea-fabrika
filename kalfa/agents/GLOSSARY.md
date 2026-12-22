@@ -36,8 +36,9 @@ turn starts it. An attempt that was never used started nothing.
 _Avoid_: retry, request id, ticket
 
 **Life**:
-One run of the worker service on a Mac, from its first turn request until it ends. Only the newest life starts turns
-and reports them. An older one may still save how its own turn went.
+One run of the worker service on a Mac, from its first turn request until it ends. The newest life is the one whose
+worker was made last, whichever began last. Only that one starts turns and reports them. An older one may still save
+how its own turn went.
 _Avoid_: generation, epoch, process (Program's), session
 
 **Malformed**:
