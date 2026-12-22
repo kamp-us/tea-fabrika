@@ -1,7 +1,6 @@
 // What the laws of one build's lookup and proof read (GL1 to GL12): a project that closes and opens again over one stand-in GitHub and one Ledger, and
 // the calls the laws make of the host and of CI.
 import * as GitHub from "@kalfa/github";
-import * as MemoryLedger from "@kalfa/ledger/memory";
 import {
   type Array as Arr,
   Context,
@@ -15,10 +14,10 @@ import {
   Scope,
 } from "effect";
 
-import { BuildRequest, type BuildId, type JobName, type RequestId } from "../Build.ts";
+import { BuildRequest, type BuildId, type JobName } from "../Build.ts";
 import { toCommit, toJob } from "../BuildHost.test-support.ts";
 import { BuildHost } from "../BuildHost.ts";
-import { toRepository } from "../CI.test-support.ts";
+import { memoryLedger, toRepository } from "../CI.test-support.ts";
 import * as CI from "../CI.ts";
 import { Read } from "../Read.ts";
 import { startedValues } from "../Settings.test-support.ts";
@@ -81,7 +80,7 @@ export const project = Effect.fnUntraced(function* ({ held = [], ...options }: P
   const settings = hostSettings(
     options.pageSize === undefined ? {} : { pageSize: options.pageSize },
   );
-  const ledger = () => Layer.build(MemoryLedger.layer());
+  const ledger = () => Layer.build(memoryLedger());
   let kept = yield* ledger();
 
   const open = Effect.gen(function* () {
@@ -112,14 +111,11 @@ export const project = Effect.fnUntraced(function* ({ held = [], ...options }: P
 
 type Service = CI.CI["Service"];
 
-/** The request id of a word. */
-export const requestOf = (word: string): RequestId => toRequest(word);
-
 /** CI's ask for a build of a commit. */
 export const ask = (ci: Service, commit: string, request: string) =>
   ci.request(
     new BuildRequest({ commit: toCommit(commit), class: toClass("land") }),
-    requestOf(request),
+    toRequest(request),
   );
 
 /** Where a build stands: its tag. */
