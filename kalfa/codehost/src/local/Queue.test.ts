@@ -4,7 +4,7 @@
 // `../RefRule.test.ts`.
 import { describe, expect, it } from "@effect/vitest";
 import * as Ref from "@kalfa/git/Ref";
-import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Effect, Layer, Option, Result, Schema } from "effect";
 
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { SEED, withMost } from "../CodeHost.test-support.ts";
@@ -708,7 +708,7 @@ describe("the local host's queue: its rows", () => {
     "Q8 format: a file with the three old tables opens, gains the new ones, keeps its rows and can queue; one that holds only one of the new tables, with or without the old, is unreadable; an app's own table named `rules` is no part of it",
     () =>
       Effect.gen(function* () {
-        const { world, ada, rule, terms } = fixed;
+        const { world, rule, terms } = fixed;
 
         // Rows as an old host left them, made by this one and copied into the old tables.
         yield* Effect.gen(function* () {
