@@ -1,0 +1,224 @@
+import { Duration, Effect, Exit, Schedule, Schema, Scope, Semaphore } from "effect";
+import { ChildProcessSpawner } from "effect/process";
+
+import * as Answers from "./internal/answers.ts";
+import type { Computer } from "./internal/computer.ts";
+import { asAgent, asRoot, guest, prove } from "./internal/guest.ts";
+import { runner } from "./internal/tool.ts";
+import {
+  type Containers,
+  type Found,
+  HOME,
+  Refused,
+  type Settings,
+  SETUP,
+  Spec,
+} from "./values.ts";
+
+/** The three things that have one name, with the command that lists them all. */
+const LISTS = {
+  container: ["list", "--all"],
+  volume: ["volume", "list"],
+  network: ["network", "list"],
+};
+type Kind = keyof typeof LISTS;
+
+/**
+ * One lock for each name, for every caller in this process. A name stays here for good: a few bytes for each container
+ * this process ever used.
+ */
+const locks = new Map<string, Semaphore.Semaphore>();
+const lock = (name: string) => {
+  const held = locks.get(name) ?? Semaphore.makeUnsafe(1);
+  locks.set(name, held);
+  return held;
+};
+
+/** Everything a container is created with but its labels. It names no path of this computer. */
+const setup = ({ name, cpus, memory }: Spec) => [
+  "--init",
+  "--read-only",
+  // Never `/run`: `setpriv` and `chown` ask a socket there who user 1000 is, and whoever may write there could answer.
+  "--tmpfs",
+  "/tmp",
+  "--cap-drop",
+  "ALL",
+  ...["NET_ADMIN", "SETUID", "SETGID", "SETPCAP", "CHOWN"].flatMap((cap) => ["--cap-add", cap]),
+  "--cpus",
+  String(cpus),
+  "--memory",
+  memory,
+  "--volume",
+  `${name}:${HOME}`,
+  "--network",
+  name,
+];
+
+const has = (one: Found, labels: Spec["labels"]) =>
+  Object.entries(labels).every(([key, text]) => one.labels[key] === text);
+
+const defaults: Settings = {
+  tool: "container",
+  time: Duration.seconds(30),
+  bytes: 4 * 1024 * 1024,
+};
+
+/** `make`, with the computer the start test listens on given by the caller. */
+export const makeWith = (
+  computer: Computer,
+  settings: Partial<Settings> = {},
+): Effect.Effect<Containers, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const { tool, time, bytes } = { ...defaults, ...settings };
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const run = runner(spawner, tool, { time, bytes });
+    const no = (reason: Refused["reason"], detail: string) => new Refused({ reason, detail });
+
+    const ran = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+      const { code, stdout, stderr } = yield* run(args);
+      if (code !== 0) return yield* no("failed", `${args[0]} ended with ${code}: ${stderr}`);
+      return stdout;
+    });
+
+    const list = (kind: Kind) =>
+      ran([...LISTS[kind], "--format", "json"]).pipe(Effect.flatMap(Answers.things));
+
+    /** What has this name, if anything does. What is not ours is refused before anything touches it. */
+    const look = Effect.fnUntraced(function* (kind: Kind, { name, labels }: Spec) {
+      const found = (yield* list(kind)).find((one) => one.name === name);
+      if (found && !has(found, labels)) return yield* no("foreign", `a ${kind} without our labels`);
+      return found;
+    });
+
+    /**
+     * Makes what is missing, or a new container for an old one. A container keeps the network it was made on for life, so
+     * the old one goes before anything new is made. A crash after any step then leaves what the next call goes on from.
+     */
+    const prepare = Effect.fnUntraced(function* (
+      spec: Spec,
+      { newVolume = false, newContainer = false }: { newVolume?: boolean; newContainer?: boolean },
+    ) {
+      const { name, image, size } = spec;
+      const container = yield* look("container", spec);
+      const files = yield* look("volume", spec);
+      const network = yield* look("network", spec);
+      const labels = Object.entries(spec.labels).flatMap(([key, text]) => [
+        "--label",
+        `${key}=${text}`,
+      ]);
+      if (!files && (container || !newVolume)) return yield* no("lost", "no volume has this name");
+      const made = [...setup(spec), image].join(" ");
+      if (!newContainer && network && container?.labels[SETUP] === made) return;
+      // The tool takes no digest, and asks a registry for a name it does not have. So look first, then use the name.
+      const [local = "", digest] = image.split("@");
+      const { code, stdout } = yield* run(["image", "inspect", local]);
+      if (code !== 0 || (yield* Answers.digest(stdout)) !== digest)
+        return yield* no("image", image);
+      // The root is read-only and the other folders are in memory, so a new container on the same volume loses nothing.
+      if (container) yield* ran(["delete", "--force", name]);
+      if (!network) yield* ran(["network", "create", ...labels, name]);
+      if (!files) yield* ran(["volume", "create", ...labels, "-s", size, name]);
+      yield* ran([
+        "create",
+        "--name",
+        name,
+        ...labels,
+        "--label",
+        `${SETUP}=${made}`,
+        ...setup(spec),
+        local,
+        "/usr/bin/sleep",
+        "infinity",
+      ]);
+      // `--volume` makes a missing volume without a word. One made that way has no label of ours.
+      if (!(yield* look("volume", spec))) return yield* no("lost", "no volume has this name");
+    });
+
+    const inspect = (name: string) =>
+      ran(["inspect", name]).pipe(Effect.flatMap(Answers.container));
+
+    /** From a container in any state to a tested one. Nothing an earlier start did or proved counts. */
+    const start = Effect.fnUntraced(function* (spec: Spec) {
+      const { name } = spec;
+      // A stopped container stops again without an error.
+      yield* ran(["stop", name]);
+      if ((yield* inspect(name)).state !== "stopped") return yield* no("failed", "did not stop");
+      // One that cannot start, as on a network that is gone, is made again.
+      if ((yield* run(["start", name])).code !== 0) {
+        yield* prepare(spec, { newContainer: true });
+        yield* ran(["start", name]);
+      }
+      const { state, mounts, networks } = yield* inspect(name);
+      const [network, ...more] = networks;
+      if (state !== "running") return yield* no("failed", "did not start");
+      if (
+        !network ||
+        more.length > 0 ||
+        network.network !== name ||
+        mounts.filter((mount) => mount.volume !== undefined).length !== 1 ||
+        !mounts.every(
+          ({ volume, tmpfs, destination }) => tmpfs || (volume === name && destination === HOME),
+        )
+      )
+        return yield* no("mounted", "what the container was created with");
+      // The first program may come before the container is ready for one. All its tries share one limit of time.
+      yield* ran(asRoot(name, ["/usr/bin/chown", "--no-dereference", "1000:1000", HOME])).pipe(
+        Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 20 }),
+        Effect.timeoutOrElse({
+          duration: time,
+          orElse: () => no("failed", "the container's first program took too long"),
+        }),
+      );
+      // A program may have closed its home, and that stays on the volume. Only the owner may open it, which root is not.
+      // The mode of the folder itself does not matter for that: only the way to it has to be open, and that is `/`.
+      yield* ran(asRoot(name, asAgent("/", ["/usr/bin/chmod", "u+rwx", HOME])));
+      return yield* prove(name, network.ipv4Gateway, run, computer);
+    });
+
+    const checked = (spec: Spec) =>
+      Schema.is(Spec)(spec)
+        ? Effect.succeed(spec)
+        : no("failed", "the spec does not fit its schema");
+
+    return {
+      find: (labels) =>
+        list("container").pipe(
+          Effect.map((all) => all.filter((one) => has(one, labels))),
+          Effect.withSpan("container.find"),
+        ),
+      make: Effect.fn("container.make")(function* (input) {
+        const spec = yield* checked(input);
+        yield* prepare(spec, { newVolume: true }).pipe(Semaphore.withPermit(lock(spec.name)));
+      }),
+      open: Effect.fn("container.open")(function* (input) {
+        const spec = yield* checked(input);
+        // Its own scope, so a refused open stops the container and gives the name back at once.
+        const scope = yield* Scope.fork(yield* Effect.scope);
+        return yield* Effect.gen(function* () {
+          yield* Semaphore.takeScoped(lock(spec.name), 1);
+          yield* prepare(spec, {});
+          // Ending `exec` leaves its program running inside, so only a stop ends them all.
+          yield* Effect.addFinalizer(() =>
+            ran(["stop", spec.name]).pipe(Effect.ignore({ log: "Warn" })),
+          );
+          const table = yield* start(spec);
+          return guest(spec.name, table, tool, spawner, run, () => scope.state._tag === "Closed");
+        }).pipe(
+          Scope.provide(scope),
+          Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void)),
+        );
+      }),
+      remove: Effect.fn("container.remove")(function* (input) {
+        const spec = yield* checked(input);
+        const { name } = spec;
+        yield* Effect.gen(function* () {
+          const container = yield* look("container", spec);
+          const volume = yield* look("volume", spec);
+          const network = yield* look("network", spec);
+          if (container) yield* ran(["delete", "--force", name]);
+          if (volume) yield* ran(["volume", "delete", name]);
+          if (network) yield* ran(["network", "delete", name]);
+        }).pipe(Semaphore.withPermit(lock(name)));
+      }),
+    };
+  });

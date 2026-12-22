@@ -1,4 +1,4 @@
-// TS1 and TS2: a person types a ticket program's line in a room, and it does its work. No law here sends it a message.
+// TS1 to TS3: a person types a ticket program's line in a room, and it does its work. No law here sends it a message.
 import { createRequire } from "node:module";
 
 import { NodeServices } from "@effect/platform-node";
@@ -24,15 +24,17 @@ beforeAll(async () => {
 
 const FILE = "/packs/fabrika/tickets/file_ticket";
 const PICKUP = "/packs/fabrika/work/pickup";
+const READ = "/packs/fabrika/tickets/read_ticket";
 const line = `file_ticket --title "Help link" --body "Link to support" --criteria "[\\"Keyboard access\\"]" as filing`;
 const lab = <A, E>(
   law: (
     f: Effect.Success<ReturnType<typeof scene>>,
   ) => Effect.Effect<A, E, import("effect").Scope.Scope>,
+  refusal?: Parameters<typeof scene>[2],
 ) =>
   Effect.gen(function* () {
     const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-    return yield* law(yield* scene(dir + "/project.db", pack));
+    return yield* law(yield* scene(dir + "/project.db", pack, refusal));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), TestClock.withLive);
 
 it.effect(
@@ -77,5 +79,41 @@ it.effect(
         });
         expect(yield* f.filed).toBe(1);
       }),
+    ),
+);
+
+// Plants: leave the process open after a refused step, and the job says nothing. Put the reason in the event, and the ends differ.
+it.effect.each([
+  ["denied", "read_ticket was refused: you may not do this here."],
+  ["invalid", "read_ticket was refused: the project could not use the values it was given."],
+  [
+    "unavailable",
+    "read_ticket gave up: the project's record could not be reached for 1 second. Start it again later.",
+  ],
+] as const)(
+  "TS3 scenario: a refused read ticket (%s) ends the job and its step, and only its starter reads why",
+  ([reason, words]) =>
+    lab(
+      (f) =>
+        Effect.gen(function* () {
+          const bare = [{ _tag: "ended", reason: { _tag: "defect", class: "Refused" } }];
+          const target = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const host = yield* f.open;
+              const { target } = yield* host.type(PICKUP, "pickup --ticket 1 as job", "one");
+              expect((yield* host.look(PICKUP, target)).events).toEqual(bare);
+              expect((yield* host.stepOf(READ, target)).events).toEqual(bare);
+              return target;
+            }),
+          );
+          // The project host starts again: the end stands, and the starter still reads why, once.
+          const host = yield* f.open;
+          expect((yield* host.look(PICKUP, target)).events).toEqual(bare);
+          const told = yield* host.told;
+          expect(told.filter((text) => text.includes("read_ticket"))).toEqual([words]);
+          expect(told.join()).not.toContain("was refused.");
+          expect(yield* f.filed).toBe(0);
+        }),
+      reason,
     ),
 );
