@@ -19,6 +19,7 @@ export const Change = Schema.TaggedUnion({
   backspace: {},
   clear: {},
   escape: {},
+  tab: { back: Schema.Boolean },
   history: {},
   up: {},
   down: {},
@@ -79,6 +80,7 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
     history: () => paint({ focus: history(looking ? offset + Math.max(1, edit.rows - 1) : 0) }),
     up: () => (looking ? paint({ focus: history(offset + 1) }) : paint()),
     down: () => (looking ? paint({ focus: history(Math.max(0, offset - 1)) }) : paint()),
+    tab: () => paint(),
     escape: () => paint({ focus: line }),
     clear: () => paint({ ...empty, revision: revision + 1 }),
     eof: () => (text ? paint() : close()),
@@ -140,6 +142,8 @@ export function keyboard() {
     if (meta) return;
     if (ctrl) return name === "c" ? { _tag: "clear" } : name === "d" ? { _tag: "eof" } : undefined;
     switch (name) {
+      case "tab":
+        return { _tag: "tab", back: key.shift };
       case "return":
       case "enter":
         return { _tag: "enter" };

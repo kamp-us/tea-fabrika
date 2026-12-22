@@ -86,7 +86,6 @@
     "@cloudflare/workers-types": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@kalfa/agents": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",

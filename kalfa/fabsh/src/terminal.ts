@@ -3,11 +3,13 @@ import { Clock, Effect, Match, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
 import { Action, type Change, initial, keyboard, openEditor } from "./internal/Editor.ts";
+import { privateChoice, type Questions } from "./internal/Questions.ts";
 import { format, Row, type Spoken } from "./internal/Rows.ts";
 import { screen } from "./internal/Screen.ts";
 import type { Reply } from "./Prompt.ts";
 
 export { Row };
+export type { Question, Questions } from "./internal/Questions.ts";
 export type Action = typeof Action.Type;
 /** A post reply carries the occurrence id of its authorized echo. */
 export type Submit = (
@@ -18,6 +20,7 @@ interface Options<E, R> extends Pick<Spoken, "project" | "room" | "senders"> {
   readonly label: string;
   readonly reader: string;
   readonly submit: Submit;
+  readonly questions?: Questions | undefined;
   /** After input ends, read once more behind the last reply. */
   readonly finalRead?: Effect.Effect<readonly Row[], E, R>;
 }
@@ -55,9 +58,17 @@ export const run = Effect.fnUntraced(function* <E, R>(
       Stream.map(({ columns, rows }): Change => ({ _tag: "resize", columns, rows })),
     ),
   );
+  const questions = canPrompt ? options.questions : undefined;
+  const choice = privateChoice();
+  const updates = questions
+    ? Stream.succeed(undefined).pipe(
+        Stream.concat(questions.changes),
+        Stream.mapEffect(() => questions.read.pipe(Effect.map((items) => ({ items })))),
+      )
+    : Stream.empty;
   const events = Stream.merge(
-    Stream.merge(changes, replies),
-    rows.pipe(Stream.map((row) => ({ row }))),
+    updates,
+    Stream.merge(Stream.merge(changes, replies), rows.pipe(Stream.map((row) => ({ row })))),
   );
   const seen = new Set<string>();
   const mentions = new Map<string, string>();
@@ -102,7 +113,9 @@ export const run = Effect.fnUntraced(function* <E, R>(
   yield* events.pipe(
     Stream.runForEachWhile((event) =>
       Effect.gen(function* () {
-        if ("row" in event) {
+        if ("items" in event) {
+          choice.refresh(event.items);
+        } else if ("row" in event) {
           if (!show(event.row)) return true;
         } else if ("reply" in event) {
           waiting--;
@@ -135,6 +148,12 @@ export const run = Effect.fnUntraced(function* <E, R>(
           }
         } else {
           if (ended) return true;
+          if (questions && choice.key(event, edit)) {
+            const answer = choice.answer();
+            if (answer) choice.done(yield* questions.answer(answer.offer, answer.action));
+            yield* display(output.paint(edit, failed, pending.size > 0, false, choice.view(edit)));
+            return true;
+          }
           const frame = yield* change(event);
           edit = frame.edit;
           if (Action.guards.closed(frame.action)) ended = true;
@@ -152,7 +171,7 @@ export const run = Effect.fnUntraced(function* <E, R>(
         const drained = ended && waiting === 0;
         if (ended && !drained) return true;
         if (drained && options.finalRead) for (const row of yield* options.finalRead) show(row);
-        yield* display(output.paint(edit, failed, pending.size > 0, drained));
+        yield* display(output.paint(edit, failed, pending.size > 0, drained, choice.view(edit)));
         return !drained;
       }),
     ),

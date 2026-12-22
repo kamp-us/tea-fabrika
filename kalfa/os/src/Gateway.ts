@@ -366,6 +366,7 @@ export const projectHost = Effect.fnUntraced(function* (
   );
   return {
     bindShares: shares.bindShares,
+    installShares: shares.installShares,
     watchShares: shares.watch,
     root,
     project,

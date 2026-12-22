@@ -98,8 +98,12 @@ const strict = { onExcessProperty: "error" } as const;
 
 /** Private to the installer. No capability here enters the runner or a program's context. */
 export interface ProjectHost {
+  readonly agentLedger?: Ledger["Service"];
   readonly contribution:
     | Effect.Success<ReturnType<typeof installFiles>>["contribution"]
+    | undefined;
+  readonly installShares:
+    | Effect.Success<ReturnType<typeof projectHost>>["installShares"]
     | undefined;
   readonly bindShares: Effect.Success<ReturnType<typeof projectHost>>["bindShares"] | undefined;
   readonly ledger: Ledger["Service"];
@@ -246,7 +250,9 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
       yield* provide({
         ledger,
         bind,
+        ...(host ? { agentLedger: runner } : {}),
         bindShares: host?.bindShares,
+        installShares: host?.installShares,
         contribution: personal?.contribution,
       }).pipe(
         Effect.provideService(ScriptHost, scripts),
@@ -338,8 +344,11 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     );
     const saved = yield* home.saved;
     if (saved.key !== binding.sender.key || saved.grant !== binding.grant) return yield* access();
-    return connection(home, routing({ ...route, binding, inputs, mounts }), (link) =>
-      personal.shares(link, binding),
+    return connection(
+      home,
+      routing({ ...route, binding, inputs, mounts }),
+      (link) => personal.shares(link, binding),
+      (link, room) => personal.questions(link, binding, room),
     );
   });
   const calls = host ? routing({ ...route, host }) : undefined;

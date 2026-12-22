@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import { NoSession } from "@kalfa/agents";
 import * as Mac from "@kalfa/agents/mac";
 import * as Agent from "@kalfa/agents/program";
+import { client, handshake, hold, peer } from "@kalfa/agents/test/peer";
 import {
   AgentId,
   AgentName,
@@ -22,6 +23,8 @@ import {
 import * as Identity from "@kalfa/identity/ledger";
 import { Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
+import type { ProjectHost, TerminalUpdate } from "@kalfa/os/node";
+import manifest from "@kalfa/os/package.json" with { type: "json" };
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
 import {
@@ -41,12 +44,7 @@ import {
 } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 import { vi } from "vitest";
-
-import { handshake, hold, peer } from "../../agents/src/Peer.test-support.ts";
-import { client } from "../../agents/src/ProgramTurn.test-support.ts";
-import manifest from "../package.json" with { type: "json" };
-import type { ProjectHost, TerminalUpdate } from "./node.ts";
-import { stamped } from "./Writers.ts";
+import { WebSocket } from "ws";
 
 const folder = (n: number) => ({ device: "1", inode: String(n), path: "/worker-" + n });
 const fire = (name: string, input?: string, shift = false): Terminal.UserInput => ({
@@ -54,18 +52,22 @@ const fire = (name: string, input?: string, shift = false): Terminal.UserInput =
   key: { name, shift, ctrl: false, meta: false },
 });
 const program = Agent.supervise(Schedule.spaced("1 second"));
-const consumer = Effect.promise(
-  async (): Promise<typeof import("./node.ts")> =>
-    import(
-      new URL(manifest.publishConfig.exports["./node"].default, new URL("../", import.meta.url))
-        .href
-    ),
+// CI runs against source without racing the OS integration build. After a
+// package build, run with vitest --mode production to exercise both shipped
+// entries. Never import both copies of the OS permissions into one process.
+const published = (subpath: "." | "./node") =>
+  new URL(
+    manifest.publishConfig.exports[subpath].default,
+    import.meta.resolve("@kalfa/os/package.json"),
+  ).href;
+const installed =
+  "env" in import.meta &&
+  Schema.is(Schema.Struct({ MODE: Schema.Literal("production") }))(import.meta.env);
+const consumer = Effect.promise(async (): Promise<typeof import("@kalfa/os/node")> =>
+  installed ? import(published("./node")) : import("@kalfa/os/node"),
 );
-const api = Effect.promise(
-  async (): Promise<typeof import("./index.ts")> =>
-    import(
-      new URL(manifest.publishConfig.exports["."].default, new URL("../", import.meta.url)).href
-    ),
+const api = Effect.promise(async (): Promise<typeof import("@kalfa/os")> =>
+  installed ? import(published(".")) : import("@kalfa/os"),
 );
 const n = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 99 }));
 const draws = { id: n, word: n, order: Schema.Boolean };
@@ -172,7 +174,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
     programs: [],
   });
   const attach = yield* laptop.attach(binding, []);
-  const onLaptop = <A, E, R>(e: Effect.Effect<A, E, R | import("./index.ts").SendDoor>) =>
+  const onLaptop = <A, E, R>(e: Effect.Effect<A, E, R | import("@kalfa/os").SendDoor>) =>
     Effect.provideService(e, SendDoor, laptop.fileDoor!);
   const files = laptop.files!;
   const initial = yield* onLaptop(
@@ -192,10 +194,11 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
       text,
     }),
   );
-  const { runner } = yield* stamped(Context.make(Ledger, ledger), [f.host]);
+  const runner = installer!.agentLedger!;
 
   const book = yield* Ledger.pipe(Effect.provide(Memory.layer()));
-  const workers = ["scout", "forge"].map((name, i) => {
+  const names = draw.order ? ["scout", "forge"] : ["forge", "scout"];
+  const workers = names.map((name, i) => {
     const n = 10 + i * 10;
     const agent = Sender.cases.agent.make({
       id: AgentId.make(name + draw.id),
@@ -342,7 +345,12 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
       { _tag: "prompt", data },
       { id: data.reference },
     );
-    const wire = yield* (again ? workers[index]!.second : workers[index]!.first).wire;
+    const wire = yield* (again ? workers[index]!.second : workers[index]!.first).wire.pipe(
+      Effect.timeoutOrElse({
+        duration: "3 seconds",
+        orElse: () => Effect.die("no worker prompt " + index),
+      }),
+    );
     return { ...data, wire };
   });
   const take = (i: number) =>
@@ -357,7 +365,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
     const frames = yield* Queue.unbounded<string>();
     const updates = yield* Queue.unbounded<TerminalUpdate>();
     const size = (columns: number, rows: number) => Queue.offer(sizes, { columns, rows });
-    yield* size(120, 28);
+    yield* size(80, 24);
     const terminal = Terminal.make({
       rows: Effect.succeed(28),
       columns: Effect.succeed(120),
@@ -386,6 +394,11 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
           }
         }),
         Fiber.join(fiber).pipe(Effect.andThen(Effect.die("terminal closed"))),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: "3 seconds",
+          orElse: () => Effect.die("missing frame " + needle),
+        }),
       );
     yield* see("> ");
     return {
@@ -398,7 +411,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
   });
   const a = yield* open();
   yield* a.send(fire("", "# Change two fixes to four"), fire("return"));
-  expect(yield* a.see("#  Change two fixes to four")).not.toContain("private");
+  expect(yield* a.see("#   Change two fixes to four")).not.toContain("private");
   expect(clients.size).toBe(0);
   const first = yield* ask(0);
   expect(yield* take(0)).toMatchObject({ available: false });
@@ -411,7 +424,7 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
     "land.fab",
     saved.revision,
     first.reference,
-    "scout",
+    names[0]!,
     "fixes 2",
     f.member,
     "Session",
@@ -431,14 +444,64 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
   yield* a.see("Tab");
   yield* a.send(fire("tab"));
   yield* a.see("fixes 2");
-  yield* ask(1);
+  const other = yield* ask(1);
   yield* a.wake;
   yield* a.send(fire("right"), fire("return"), fire("return"));
-  yield* a.see("In inbox");
+  yield* a.see("Placed in inbox");
   expect(yield* take(1)).toMatchObject({ available: false });
   const copy = yield* take(0);
   expect(copy).toMatchObject({ available: true, name: "land", text, receipt: expect.any(String) });
   expect(yield* take(0)).toMatchObject({ available: false });
+  yield* a.close;
+  // Interrupt only the signed acknowledgement. The project already placed
+  // the second worker's copy. Reconnection must never transfer it again.
+  const b = yield* open();
+  yield* b.wake;
+  yield* b.see("Tab");
+  yield* b.send(fire("tab"));
+  expect(yield* b.see("fixes 2")).toContain(other.reference);
+  const send = WebSocket.prototype.send;
+  let dropped = 0,
+    transfers = 0;
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      vi.spyOn(WebSocket.prototype, "send").mockImplementation(function (
+        this: WebSocket,
+        frame,
+        ...args
+      ) {
+        const text =
+          typeof frame === "string"
+            ? frame
+            : frame instanceof Uint8Array
+              ? new TextDecoder().decode(frame)
+              : "";
+        if (text.includes('"transferShare"')) transfers++;
+        if (!dropped && text.includes('"answerCall"') && text.includes('"delivered"')) {
+          dropped++;
+          return this.close(1000);
+        }
+        Reflect.apply(send, this, [frame, ...args]);
+      }),
+    ),
+    (spy) => Effect.sync(() => spy.mockRestore()),
+  );
+  yield* b.send(fire("right"), fire("return"));
+  yield* b.see("Waiting");
+  expect(dropped).toBe(1);
+  yield* b.close;
+  yield* members.submit(
+    yield* Signed.make(
+      Change.Left.make({ project: f.project, agent: workers[1]!.agent.id }),
+      device,
+    ),
+  );
+  const c = yield* open();
+  yield* c.wake;
+  yield* c.see("Placed in inbox · @" + f.owner + "/" + names[1]);
+  expect(transfers).toBe(1);
+  expect(yield* take(1)).toMatchObject({ available: false });
+  yield* c.close;
   expect(
     workers.map(({ p }) => p.calls.filter((c) => c.method === "session/prompt").length),
   ).toEqual([2, 1]);
@@ -448,7 +511,8 @@ const story = Effect.fnUntraced(function* (draw: { id: number; word: number; ord
     ).not.toContain("# private");
 });
 it.live.prop(
-  "S13 installed Share once delivers to the selected worker",
+  "S13 Share once delivers to the selected worker via " +
+    (installed ? "dist/host/node.js" : "@kalfa/os/node"),
   draws,
   (draw) => story(draw).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   { arbitrary: { runs: 2 } },

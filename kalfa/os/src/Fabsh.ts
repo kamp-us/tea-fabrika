@@ -29,6 +29,11 @@ type Submission = Parameters<LineHost["Service"]["prepare"]>[0];
 /** These bindings are installed by the signed-in host. Only public actors have a binding. */
 export interface Fabsh {
   readonly remote?: {
+    readonly questions?: (
+      room: string,
+    ) => ReturnType<
+      Effect.Success<ReturnType<typeof import("./Files.ts").installFiles>>["questions"]
+    >;
     readonly posts: PostClient<never>;
     prepare: (
       prompt: typeof Process.Id.Type,
@@ -190,9 +195,19 @@ export function fabsh(options: Fabsh, tree: Tree["Service"], admission: Admissio
       if (pinned._tag === "Failure") return yield* pinned.failure;
       const pin = pinned.success;
       const read = admission.open.pipe(Effect.andThen(posts.read(pin.room)));
+      const privateView = options.remote?.questions?.(pin.room);
       return {
         pin,
         read,
+        ...(privateView
+          ? {
+              questions: {
+                read: privateView.read.pipe(Effect.provideContext(proof)),
+                answer: (offer: string, action: "cancel" | "share") =>
+                  privateView.answer(offer, action).pipe(Effect.provideContext(proof)),
+              },
+            }
+          : {}),
         issuer: posts.issuer,
         answered: (issuer: string, id: Program.DeliveryId) =>
           issuer === posts.issuer && replies.has(id),

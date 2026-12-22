@@ -70,6 +70,10 @@ export function connection(
   local: Personal,
   calls: ReturnType<typeof routing>,
   shares: (link: Link) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["shares"]>,
+  questions: (
+    link: Link,
+    room: string,
+  ) => ReturnType<Effect.Success<ReturnType<typeof installFiles>>["questions"]>,
 ) {
   const connect = Effect.fnUntraced(function* (input?: string) {
     const config = yield* settings;
@@ -86,7 +90,7 @@ export function connection(
       serve,
       shares: shares(link),
       sync: calls.sync(link),
-      remote,
+      remote: { ...remote, questions: (room: string) => questions(link, room) },
       posts: remote.posts,
     };
   });

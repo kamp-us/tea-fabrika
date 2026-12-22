@@ -610,3 +610,32 @@ it.effect.prop(
   },
   runs,
 );
+
+it.effect.prop(
+  "A session operation cannot replace a declaration or take caller input",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const { caller } = host(draw);
+      const declaration = review(draw.name);
+      let count = 0;
+      const tool = {
+        name: "pickup",
+        description: "Receive a private answer.",
+        run: Effect.sync(() => ({ accepted: ++count })),
+      };
+      for (const name of ["note", "read"])
+        expect(
+          yield* Effect.flip(ProgramMcp.server(declaration, caller, { ...tool, name })),
+        ).toMatchObject({ reason: "name_clash" });
+      const client = yield* connect(yield* ProgramMcp.server(declaration, caller, tool));
+      expect(
+        (yield* client.callTool({ name: "pickup", arguments: { reference: draw.text } }))
+          .structuredContent,
+      ).toMatchObject(refused("bad_input"));
+      expect((yield* client.callTool({ name: "pickup", arguments: {} })).structuredContent).toEqual(
+        { accepted: 1 },
+      );
+    }).pipe(Effect.scoped),
+  runs,
+);

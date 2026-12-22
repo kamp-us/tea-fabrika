@@ -59,8 +59,15 @@ export function screen(label: string, interactive: boolean, color: boolean) {
   let last = blank;
   let columns = 0;
   let history = false;
+  let note = false;
   let started = false;
-  function paint(edit: Edit, failed: boolean, pending: boolean, closing: boolean) {
+  function paint(
+    edit: Edit,
+    failed: boolean,
+    pending: boolean,
+    closing: boolean,
+    privateView?: { detail?: string; note?: string },
+  ) {
     if (!interactive) {
       const out = log
         .splice(0)
@@ -72,6 +79,11 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     columns = edit.columns;
     let bytes = started ? "" : "\x1b[?2004h";
     started = true;
+    if (privateView?.detail && !closing) {
+      bytes += history ? "" : enter;
+      history = true;
+      return bytes + "\x1b[H\x1b[J" + privateView.detail;
+    }
     if ("offset" in edit.focus) {
       const from = Math.max(0, shown - 1 - edit.focus.offset);
       const lines = log
@@ -84,12 +96,17 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     }
     if (history) bytes += leave;
     history = false;
-    bytes += erase(last, columns);
+    bytes += erase(last, columns) + (note ? "\x1b[A\r\x1b[J" : "");
+    note = false;
     for (const row of log.slice(shown)) if (row.text) bytes += row.text + "\r\n";
     shown = log.length;
     if (closing) {
       started = false;
       return bytes + "\x1b[?2004l";
+    }
+    if (privateView?.note && edit.rows > 1) {
+      bytes += fit(graphemes(privateView.note), columns - 1) + "\r\n";
+      note = true;
     }
     last = prompt(label, edit, color && failed, pending);
     return bytes + last.text + last.move;
@@ -100,6 +117,12 @@ export function screen(label: string, interactive: boolean, color: boolean) {
     remove: (id: string) => {
       for (const row of log) if (row.id === id) row.text = "";
     },
-    close: () => (started ? (history ? leave : "") + erase(last, columns) + "\x1b[?2004l" : ""),
+    close: () =>
+      started
+        ? (history ? leave : "") +
+          erase(last, columns) +
+          (note ? "\x1b[A\r\x1b[J" : "") +
+          "\x1b[?2004l"
+        : "",
   };
 }

@@ -28,6 +28,7 @@ export const Outcome = Schema.TaggedUnion({ waiting: {}, ended: {}, delivered: {
 export type Outcome = typeof Outcome.Type;
 const check = { offer: word, comparison: word };
 export const operations = {
+  pendingShares: { room: RoomId },
   openShare: { reference: word },
   verifyShare: check,
   transferShare: { ...check, file: Schema.Json, text: Schema.String },
@@ -36,6 +37,7 @@ export const operations = {
 export const Operation = Schema.TaggedUnion(operations);
 export type Operation = typeof Operation.Type;
 export const Reply = Schema.TaggedUnion({
+  pendingShares: { requests: Schema.Array(Recipient) },
   shareOffer: Offer.fields,
   shareResult: { result: Outcome },
   verifiedShare: {},

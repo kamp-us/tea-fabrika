@@ -699,12 +699,38 @@ it.effect.prop(
       const again = yield* s.open();
       const records = yield* run(again.questions(link, binding, original.room).read);
       expect(records).toContainEqual(
-        expect.objectContaining({ offer: last!.offer, status: "In inbox" }),
+        expect.objectContaining({ offer: last!.offer, status: "Placed in inbox" }),
       );
       expect(s.sent.filter((op) => op._tag === "transferShare")).toHaveLength(1);
       expect(yield* s.take(s.reference, "second", original.turn)).toMatchObject({
         text: draw.text + " changed",
       });
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "S11 redraw records known local withdrawal while the worker is unavailable",
+  inputs,
+  (draw) =>
+    Effect.gen(function* () {
+      const s = yield* setup(draw);
+      const ui = s.session.questions(s.link, s.binding, s.original.room);
+      const [question] = yield* s.run(ui.read);
+      expect(question?.text).toBe(draw.text);
+      const gate = SendDoor.of(() =>
+        Result.succeed({
+          project: s.f.project,
+          computer: s.computer.place,
+          senders: s.senders,
+          gate: { check: () => Result.fail(new TreeRefused({ reason: "denied" })) },
+        }),
+      );
+      s.state.current = undefined;
+      expect(yield* s.run(ui.read, gate)).toEqual([]);
+      s.state.current = s.original;
+      expect(yield* s.run(ui.read)).toEqual([]);
+      expect(yield* s.choose(question!.offer)).toEqual(ended);
     }).pipe(Effect.scoped),
   depth,
 );

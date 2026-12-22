@@ -95,8 +95,9 @@ export const inTerminal = Effect.fnUntraced(function* (
   updates: Stream.Stream<Update>,
 ) {
   const prompt = yield* shell.prompt(path);
-  const { pin, read, answered, issuer } = yield* prompt.display;
+  const { pin, read, answered, issuer, questions } = yield* prompt.display;
   const refresh = yield* Queue.unbounded<void>();
+  const changes = yield* Queue.sliding<void>(1);
   // A contributor can see a later refusal without seeing a waiting row.
   // Keep checking the authorized view even if the last read failed.
   const retry = Stream.tick(recheck).pipe(Stream.drop(1));
@@ -111,7 +112,9 @@ export const inTerminal = Effect.fnUntraced(function* (
   const delayed: Update[] = [];
   const refreshRows = Effect.fnUntraced(function* (update: Update) {
     if (update && Equal.equals(update.read, pin)) delayed.push(update);
-    const visible = yield* permitted;
+    const visible = yield* permitted.pipe(
+      Effect.ensuring(questions ? Queue.offer(changes, undefined) : Effect.void),
+    );
     return [...visible, ...delayed.splice(0).flatMap((item) => occurrences(pin, item))];
   });
   const rows = wakes.pipe(
@@ -134,6 +137,7 @@ export const inTerminal = Effect.fnUntraced(function* (
   );
   yield* run(
     {
+      ...(questions ? { questions: { ...questions, changes: Stream.fromQueue(changes) } } : {}),
       project: pin.project,
       room: pin.room,
       label: path.split("/").at(-1) || "/",
@@ -158,6 +162,7 @@ export const terminal = Effect.fnUntraced(function* (
   path: string,
   updates: Stream.Stream<Update>,
 ) {
-  const service = yield* NodeTerminal.make(() => false);
-  yield* inTerminal(shell, path, updates).pipe(Effect.provideService(Terminal.Terminal, service));
+  const service = yield* Effect.serviceOption(Terminal.Terminal);
+  const current = service._tag === "Some" ? service.value : yield* NodeTerminal.make(() => false);
+  yield* inTerminal(shell, path, updates).pipe(Effect.provideService(Terminal.Terminal, current));
 }, Effect.scoped);

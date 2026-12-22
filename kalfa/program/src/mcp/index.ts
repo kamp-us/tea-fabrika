@@ -102,14 +102,24 @@ const entry = Effect.fnUntraced(function* <S>(
   return { tool, handler };
 });
 
+// A private, no-argument operation owned by this transport session.
+// It never becomes an ordinary input or a published program output.
+interface SessionTool {
+  readonly name: string;
+  readonly description: string;
+  readonly run: Effect.Effect<Schema.JsonObject>;
+}
+
 /** Build every registration before the session opens. The host checks current authority on the bound target at each call. */
 export function server<const D extends Program.Declaration, S>(
   declaration: D,
   caller: Caller<NoInfer<D>, S>,
+  session?: SessionTool,
 ): Effect.Effect<Server, NotListable | Program.InvalidProgram>;
 export function server<S>(
   declaration: Program.Declaration,
   caller: Caller<Program.Declaration, S>,
+  session?: SessionTool,
 ): Effect.Effect<Server, NotListable | Program.InvalidProgram> {
   return Effect.gen(function* () {
     const checked = Program.inspect(declaration);
@@ -128,6 +138,22 @@ export function server<S>(
       if (Object.hasOwn(inputs, "read"))
         return yield* new NotListable({ tag: "read", reason: "name_clash" });
       entries.push(yield* entry(name, "read", undefined, caller, outputs));
+    }
+    if (session) {
+      const { name: tag, description, run } = session;
+      if (!valid.test(tag) || `mcp__${name}__${tag}`.length > 64)
+        return yield* new NotListable({ tag, reason: "bad_name" });
+      if (!description.trim()) return yield* new NotListable({ tag, reason: "no_description" });
+      if (entries.some(({ tool }) => tool.name === tag))
+        return yield* new NotListable({ tag, reason: "name_clash" });
+      const { json, decode } = yield* parameters(tag);
+      const tool = Tool.dynamic(tag, { description, parameters: json, success: Schema.JsonObject });
+      const handler = Effect.fnUntraced(function* (input: unknown) {
+        if (!(yield* Effect.isSuccess(decode(input))))
+          return { _tag: "refused", reason: "bad_input" };
+        return yield* run;
+      }, Effect.withTracerEnabled(false));
+      entries.push({ tool, handler });
     }
     const kit = Toolkit.make(...entries.map((item) => item.tool));
     const handlers = Object.fromEntries(entries.map(({ tool, handler }) => [tool.name, handler]));

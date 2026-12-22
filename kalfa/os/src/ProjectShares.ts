@@ -131,7 +131,9 @@ export function projectShares(
 ) {
   const writer = (binding: Binding) =>
     Effect.scoped(stamped(Context.make(Ledger, ledger), [binding.sender], host));
-  let installed: { provider: Provider; targets: readonly Target[] } | undefined;
+  let installed:
+    | { provider: Provider; targets: readonly Target[]; pending: () => readonly string[] }
+    | undefined;
   const locate = Effect.fnUntraced(function* (reference: string) {
     if (!installed) return;
     const live = yield* installed.provider(reference);
@@ -179,6 +181,26 @@ export function projectShares(
     op: Operation,
   ): Effect.fn.Return<Reply, SendFailed> {
     const { runner } = yield* writer(binding);
+    if (op._tag === "pendingShares") {
+      const live: Live[] = [];
+      for (const reference of installed?.pending() ?? []) {
+        const found = yield* locate(reference);
+        if (found && found.value.room === op.room && check(binding, found.value)) live.push(found);
+      }
+      return yield* transaction(runner, (tx) => {
+        const requests = live.flatMap(({ active, value: r }) => {
+          const targets = installed?.targets.filter(
+            (t) => t.start === r.start && Equal.equals(t.agent, r.agent),
+          );
+          return active() &&
+            targets?.length === 1 &&
+            verify(tx, r, targets[0]!, Infinity) === "allowed"
+            ? [r]
+            : [];
+        });
+        return Result.succeed({ _tag: "pendingShares", requests } as const);
+      });
+    }
     const open = op._tag === "openShare";
     const prior = open
       ? undefined
@@ -327,10 +349,15 @@ export function projectShares(
     Effect.forever,
     Effect.withTracerEnabled(false),
   );
-  const bindShares = (provider: Provider, targets: readonly Target[]) => {
+  const bindShares = (
+    provider: Provider,
+    targets: readonly Target[],
+    pending: () => readonly string[] = () => [],
+  ) => {
     if (installed) throw new Error("receiver already installed");
     installed = {
       provider,
+      pending,
       targets: Schema.decodeUnknownSync(Schema.Array(Target), strict)(targets),
     };
     return Effect.fnUntraced(function* (reference: string, session: string, turn: string) {
@@ -349,5 +376,24 @@ export function projectShares(
       if (match) return yield* collect(match, live);
     }, Effect.withTracerEnabled(false));
   };
-  return { bindShares, exchange, watch };
+  type Copy = Effect.Success<ReturnType<ReturnType<typeof bindShares>>>;
+  type Worker = {
+    readonly pending: () => readonly string[];
+    readonly recipient: Provider;
+    readonly bindPickup: (receive: (reference: string) => Effect.Effect<Copy>) => void;
+    readonly take: (
+      reference: string,
+      inbox: ReturnType<typeof bindShares>,
+    ) => Effect.Effect<Copy, SendFailed>;
+  };
+  const installShares = (worker: Worker, targets: readonly Target[]) => {
+    const inbox = bindShares(worker.recipient, targets, worker.pending);
+    worker.bindPickup((reference) =>
+      worker.take(reference, inbox).pipe(
+        Effect.catchTag("SendFailed", () => Effect.succeed(undefined)),
+        Effect.withTracerEnabled(false),
+      ),
+    );
+  };
+  return { bindShares, exchange, watch, installShares };
 }

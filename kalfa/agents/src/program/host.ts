@@ -70,6 +70,7 @@ interface Live {
   session?: SessionId;
   turn?: TurnId;
   receiving?: TurnId;
+  request?: string;
   closed: boolean;
 }
 const same = Schema.toEquivalence(Work);
@@ -343,12 +344,37 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       live.closed = true;
       return Scope.close(live.scope, Exit.failCause(cause));
     };
+  type Copy = { readonly text: string; readonly name: string; readonly receipt: string };
+  type Pickup = (reference: string) => Effect.Effect<Copy | undefined>;
+  let pickup: Pickup | undefined;
+  const bindPickup = (receive: Pickup) => {
+    if (pickup) throw new Error("worker pickup already installed");
+    pickup = receive;
+  };
+  const pending = () =>
+    Array.from(starts.values()).flatMap(({ workers }) =>
+      Array.from(workers.values()).flatMap((w) => (!w.closed && w.request ? [w.request] : [])),
+    );
+  // This server belongs to exactly one worker. A tool call never names a
+  // file or a recipient. Each prompt supplies its own short-lived reference.
   const tools = Effect.fnUntraced(function* (
     { declaration, caller }: ReturnType<typeof host.open>,
-    scope: Scope.Closeable,
+    live: Live,
   ) {
-    const server = yield* ProgramMcp.server(declaration, caller);
-    return yield* host.transport(server).pipe(Scope.provide(scope));
+    const receive = pickup;
+    const server = yield* ProgramMcp.server(
+      declaration,
+      caller,
+      receive && {
+        name: "take_shared_script",
+        description: "Take the one script shared privately for this edit, if available.",
+        run: Effect.gen(function* (): Effect.fn.Return<Schema.JsonObject> {
+          const copy = live.request ? yield* receive(live.request) : undefined;
+          return copy ? { ...copy, available: true } : { available: false };
+        }).pipe(hidden),
+      },
+    );
+    return yield* host.transport(server).pipe(Scope.provide(live.scope));
   });
   const open = Effect.fnUntraced(function* (
     b: Binding,
@@ -358,7 +384,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const args = yield* checked(b);
     const options = host.open(b);
     const { folder, permissions } = options;
-    const servers = yield* tools(options, live.scope);
+    const servers = yield* tools(options, live);
     const h = yield* history(b, live.scope);
     const session = yield* Effect.acquireRelease(
       h.open({
@@ -432,7 +458,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     const live: Live = { scope, questions: new Set(), closed: false };
     state.workers.set(name, live);
     return yield* Effect.gen(function* () {
-      const servers = yield* tools(options, scope);
+      const servers = yield* tools(options, live);
       const h = yield* history(b, scope);
       yield* Effect.acquireRelease(
         h.reopen(id, { servers }),
@@ -464,6 +490,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     // Withdraw the recipient at the source, before either of those waits.
     const stop = () => {
       delete live.receiving;
+      delete live.request;
     };
     const h = yield* history(
       b,
@@ -482,6 +509,7 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
     );
     live.turn = b.turn;
     live.receiving = b.turn;
+    if (b.request._tag === "prompt" && b.request.script) live.request = b.reference;
     yield* h.turn(id, { id: b.turn, text }).pipe(
       Stream.runForEach((item) =>
         Effect.sync(() => {
@@ -677,5 +705,15 @@ export const makeTurns = Effect.fnUntraced(function* <D extends Program.Declarat
       );
     }),
   });
-  return { provider, state, recipient, take, reopen, deliver, issue: log.issue };
+  return {
+    provider,
+    state,
+    recipient,
+    take,
+    reopen,
+    deliver,
+    issue: log.issue,
+    bindPickup,
+    pending,
+  };
 });
