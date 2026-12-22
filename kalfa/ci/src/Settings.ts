@@ -137,6 +137,9 @@ export const slots = Setting.make("ci.slots", SlotCount).pipe(
  * @category settings
  */
 export const jobs = Setting.make("ci.jobs", Jobs).pipe(
+  // The jobs that count are what a merge requires, so a personal file or a variable never changes them.
+  Setting.files(["repo"]),
+  Setting.fileOnly,
   Setting.withDescription(
     "The jobs a build runs, as a table from each job's name to { counts }: a build passes when every job that counts passed. At least one job counts.",
   ),

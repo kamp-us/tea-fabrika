@@ -73,6 +73,12 @@ const flag = Schema.decodeUnknownSync(Schema.Literals([0, 1]));
 const parseRequest = Schema.decodeUnknownSync(Request);
 const same = Schema.toEquivalence(Request);
 
+/** Each job the host can run, with its program and arguments. */
+export const Commands = Schema.Record(JobName, Schema.NonEmptyArray(Schema.NonEmptyString));
+const commandsJson = Schema.fromJsonString(Commands);
+const encodeCommands = Schema.encodeSync(commandsJson);
+const decodeCommands = Schema.decodeUnknownSync(commandsJson, { onExcessProperty: "error" });
+
 export const failure = (reason: string) =>
   Effect.andThen(Effect.annotateCurrentSpan("error.type", reason), Effect.fail(new HostError()));
 
@@ -92,6 +98,12 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
   const { run, transaction } = database;
   yield* sql(() =>
     transaction(() => {
+      // One row. A file from before the host saved its commands gains the table here.
+      const addHost = () =>
+        run(
+          "CREATE TABLE IF NOT EXISTS host(id INTEGER PRIMARY KEY CHECK(id=1), commands TEXT NOT NULL) STRICT",
+          [],
+        );
       // SQLite increments schema_version on every schema change, even a DROP.
       // Only an untouched file can be initialized as an empty host database.
       if (run("PRAGMA schema_version", [])[0]?.["schema_version"] !== 0) {
@@ -100,6 +112,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
           [],
         );
         if (tables.length !== 2) throw new HostError();
+        addHost();
         return;
       }
       run(
@@ -111,6 +124,7 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
         [],
       );
       run("CREATE INDEX changes_by_build ON changes(id)", []);
+      addHost();
     }),
   );
 
@@ -270,11 +284,22 @@ export const open = Effect.fn("ci.local.open")(function* (database: Database) {
       sql(() =>
         run("SELECT position,id,evidence FROM changes WHERE position>? ORDER BY position", [
           cursor,
-        ]).map((row) => ({
-          position: position(row["position"]),
-          state: checked(readId(row["id"]), row["evidence"]).state,
-        })),
+        ]).map((row) => {
+          const { request, state } = checked(readId(row["id"]), row["evidence"]);
+          return { position: position(row["position"]), request, state };
+        }),
       ),
+    saveCommands: (commands: typeof Commands.Type) =>
+      sql(() =>
+        transaction(() =>
+          run("INSERT OR REPLACE INTO host VALUES(1,?)", [encodeCommands(commands)]),
+        ),
+      ),
+    commands: sql(() =>
+      Option.map(Option.fromUndefinedOr(run("SELECT commands FROM host", [])[0]), (row) =>
+        decodeCommands(row["commands"]),
+      ),
+    ),
   };
 });
 export type Store = Effect.Success<ReturnType<typeof open>>;

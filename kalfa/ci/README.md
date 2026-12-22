@@ -285,6 +285,26 @@ An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `
 
 `@kalfa/github`'s `github.call` and `github.pages` spans are their children.
 
+## The local host
+
+`@kalfa/ci/local` runs builds on one computer, in a process of its own (`serve`). A project reaches it through one
+SQLite file (`layer`). `history({ database })` is for a third process that acts on finished builds. It has two reads
+and starts, cancels and writes no build:
+
+| Read              | What it gives                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `after(position)` | every state a build was told in past that position, in order, each with its position and the build's id, commit and jobs. From 0, all of them. |
+| `commands`        | what the build host runs for each job, as it said when it last started. None: it never started.                                                |
+
+A row that cannot be read is `HostError`, never left out.
+
+`ci.local.commands` holds each job's program and arguments. It is required, and only the project's own file may set it:
+
+```toml
+[ci.local.commands]
+lint = ["pnpm", "lint"]
+```
+
 ## The values
 
 - A **request id** is the asker's own Ledger entry id, with no format of its own. A **build id** is
@@ -377,6 +397,8 @@ the reason first: a retry never helps after `BadRow`.
 lint = { counts = true }
 e2e = { counts = false }
 ```
+
+Only the project's own file may set `ci.jobs`. A personal file or a variable that names it stops the start.
 
 An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take, with the jobs
 as a list of `{ name, counts }`. Each of these settings has an exact JSON Schema form, so the editor takes what the start
