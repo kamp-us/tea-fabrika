@@ -159,7 +159,7 @@ it.effect.prop(
             const { job, ends } = yield* waiting(f, leaf, active);
             // An active script's own timer fires here once, so only the wait's recheck is left to resume the job.
             yield* TestClock.adjust(Duration.seconds(12));
-            yield* f.handled(job.to, active ? 2 : 1);
+            yield* f.handled(job.to, 1);
             yield* f.fail(job.to.id, after);
             yield* TestClock.adjust(recheck);
             yield* Effect.raceFirst(f.failed(job.to), pause());

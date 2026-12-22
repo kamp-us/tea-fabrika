@@ -339,6 +339,8 @@ export const lab = Effect.fnUntraced(function* (
             verify: () => Effect.succeed(true),
             setAside: () => Effect.void,
             wasSetAside: () => false,
+            watch: () => Effect.void,
+            unwatch: () => Effect.void,
             dispatch: (_, action) =>
               Effect.sync(() => {
                 calls.push(action.to.name);

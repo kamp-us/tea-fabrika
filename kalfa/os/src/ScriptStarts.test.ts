@@ -8,6 +8,7 @@ import { expectTypeOf } from "vitest";
 import { connect, type Link } from "./Connection.ts";
 import { projectHost } from "./Gateway.ts";
 import type { Fabsh, SendDoor, SendFailed } from "./index.ts";
+import { delivery } from "./node.test-support.ts";
 import { type Runner, terminal } from "./node.ts";
 import { history, interrupt } from "./Posts.test-support.ts";
 import { laptop } from "./Project.test-support.ts";
@@ -108,13 +109,23 @@ it.effect.prop(
       expect(question).not.toContain("Admitted work");
       const endings = read(f.ledger, "os/endings");
       expect(yield* endings).toEqual([]);
-      // A person takes a while to read. The script looks at its step several times meanwhile.
+      // A person takes a while to read. The host looks at the script's step several times meanwhile, and wakes the script once.
       const looks = Effect.map(
         read(f.ledger, "journal/" + job.name + "#" + job.id),
         (rows) => rows.length,
       );
       const before = yield* looks;
       for (let round = 0; round < 6; round++) {
+        yield* TestClock.adjust("10 seconds");
+        yield* tab.latest;
+      }
+      expect(yield* looks).toBe(before);
+      const [start] = yield* read(f.ledger, "inbox/" + job.name);
+      yield* f.p.scripts.watch(job, start!.metadata, {
+        streams: Effect.succeed([]),
+        look: Effect.succeed({ id: delivery("news") }),
+      });
+      for (let round = 0; round < 2; round++) {
         yield* TestClock.adjust("10 seconds");
         yield* tab.latest;
       }
@@ -130,6 +141,8 @@ it.effect.prop(
       yield* close(tab);
       expect(yield* told).toHaveLength(1);
       expect(startLines(tab.log)).toEqual([known(name, f.count)]);
+      // The wake-up went out in the person's name, and they hear nothing of it.
+      expect(tab.log.join("\n")).not.toContain("news");
     }).pipe(Effect.scoped),
   slow,
 );
