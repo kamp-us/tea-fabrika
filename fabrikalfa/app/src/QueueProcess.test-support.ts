@@ -227,7 +227,8 @@ export const world = Effect.gen(function* () {
     store = Result.getOrThrow(Git.point(store, Ref.toRef(name), id));
   const git = Context.get(yield* Layer.build(Git.layer(store, gitSettings)), Repository);
   const buildFile = yield* open;
-  const history = yield* Builds.history({ database: fromNodeSqlite(buildFile) });
+  const builds = fromNodeSqlite(buildFile);
+  const history = yield* Builds.history({ database: builds });
   const changeFile = yield* open;
   const local = yield* Layer.build(
     Local.layer({
@@ -438,6 +439,8 @@ export const world = Effect.gen(function* () {
     base,
     commits,
     git,
+    /** The build host's file. */
+    builds,
     rules,
     told,
     tell,

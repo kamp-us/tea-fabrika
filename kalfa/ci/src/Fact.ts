@@ -26,6 +26,8 @@ const requested = {
   request: RequestId,
   commit: CommitId,
   class: PriorityClass,
+  /** Its place among the builds the host heard of, from a host that gives one. */
+  place: Schema.optionalKey(Schema.Int),
   jobs: Schema.NonEmptyArray(Job).check(
     Schema.makeFilter(
       (jobs: ReadonlyArray<Job>) =>
@@ -41,7 +43,7 @@ const ended = { build: BuildId, jobs: Report };
 const canceled = { build: BuildId, canceler: Canceler };
 
 /**
- * A build request came: its request id, commit, class, and each job it runs with whether it counts, one at least that counts.
+ * A build request came: its request id, commit, class, its place when the host gives one, and each job it runs with whether it counts, one at least that counts.
  *
  * @category models
  */
