@@ -145,7 +145,7 @@ it("I3 vector: the rule stops at the build files, their tests and test support s
     "InterpreterBuild.ts",
     "build.test.ts",
     "build-x.test.ts",
-    "build.test-support.ts",
+    "build-x.test-support.ts",
   ];
   // One ordinary file with the same text proves that the rule ran.
   check([
