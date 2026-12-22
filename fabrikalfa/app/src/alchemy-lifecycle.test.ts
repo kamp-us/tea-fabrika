@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Array as Arr, Effect, Layer, pipe } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";

@@ -21,10 +21,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { describe, expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Schema } from "effect";
 
-const ROOT = resolve(import.meta.dirname, "../../../../..");
+const ROOT = resolve(import.meta.dirname, "../..");
 
 const bin = resolve(ROOT, "node_modules", ".bin", "code-graph");
 
