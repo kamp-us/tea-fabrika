@@ -187,24 +187,29 @@ export function jobRows(
       // New jobs first, since there is an end to them. Then the jobs that had to wait for the last reply, so a busy
       // job never holds back the others.
       const known = new Map(query.after?.jobs.map((job) => [job.target, job.after]));
-      const turn = new Map([...known.keys()].map((target, i) => [target, i]));
-      started.sort((a, b) => (turn.get(a.to.id) ?? -1) - (turn.get(b.to.id) ?? -1));
+      const steps = new Map(started.map((step) => [step.to.id, step]));
+      const turns = [
+        ...started.map((step) => step.to.id).filter((target) => !known.has(target)),
+        ...known.keys(),
+      ];
       let through = query.after?.through ?? Position.make(0);
       let told = 0;
       const found: JobRow[] = [];
       const jobs: { target: Id; after?: Program.DeliveryId }[] = [];
       const waiting: typeof jobs = [];
-      for (const step of started) {
-        const { to, position } = step;
-        const starter = readersOf([step.starter])[0];
-        const { id: target, name } = to;
+      for (const target of turns) {
         const isNew = !known.has(target);
         const after = known.get(target);
-        if (isNew && position <= through) continue;
+        // Before anything is looked up. A place with no job behind it must wait like any other.
         if (told === jobsPerReply) {
           if (!isNew) waiting.push({ target, ...(after ? { after } : {}) });
           continue;
         }
+        const step = steps.get(target);
+        if (!step || (isNew && step.position <= through)) continue;
+        const { name } = step.to;
+        const { position } = step;
+        const starter = readersOf([step.starter])[0];
         const mine = Equal.equals(starter, read.readers[0]);
         const show = (label: string, lines: readonly Line[]) => {
           for (const line of lines)
