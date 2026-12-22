@@ -9,7 +9,7 @@
 //   (`"a.b" = 1` is `["a.b"]`, `a.b = 1` is `["a", "b"]`) and `line` counts from 1.
 // - Broken TOML fails with `TomlError`, carrying the parser's `line` and its `cause`.
 import { describe, expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Exit, Schema } from "effect";
 import * as Str from "effect/String";
 import * as fc from "fast-check";

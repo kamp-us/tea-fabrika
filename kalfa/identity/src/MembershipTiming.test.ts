@@ -5,6 +5,7 @@ import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
+import { vi } from "vitest";
 
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
@@ -12,6 +13,7 @@ import { Kept } from "./Kept.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog } from "./MembershipLog.ts";
 import * as MemoryLog from "./MemoryLog.ts";
+import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
 
 /** The line, in milliseconds, on the CI runner: far above what checking each change once costs, so it catches a rebuild from 0 on each submit. */
@@ -94,7 +96,8 @@ const history = (): ReadonlyArray<Signed.Signed> => {
   return entries;
 };
 
-// T3. Plant: rebuild the project from 0 on each submit (about 20 s; here it is red when the line is lowered to the measured number times five).
+// T3. Plant: rebuild the project from 0 on each submit. The count is what turns red on any machine: a signature is checked once per process, so a rebuild
+// no longer costs the curve again and can come in near the line.
 it.effect(
   "T3 scenario: a cold view over 100 kept changes, then 100 submits, take under 3,000 ms, and both numbers are recorded with annotate",
   ({ annotate }) =>
@@ -108,6 +111,9 @@ it.effect(
       }
 
       const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));
+
+      const applied = vi.spyOn(Project.prototype, "apply");
+      yield* Effect.addFinalizer(() => Effect.sync(() => applied.mockRestore()));
 
       const coldStart = performance.now();
       const viewed = yield* membership.view;
@@ -136,8 +142,11 @@ it.effect(
         Option.map(after, (held) => held.revision),
         "and every submit was kept",
       ).toEqual(Option.some(ENTRIES));
+      expect(applied, "each change after the created is applied once").toHaveBeenCalledTimes(
+        ENTRIES - 1,
+      );
       expect(cold + submits, "the cold view and the 100 submits, in milliseconds").toBeLessThan(
         LINE,
       );
-    }),
+    }).pipe(Effect.scoped),
 );

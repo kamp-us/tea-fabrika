@@ -1,5 +1,4 @@
-# The root workspace: kalfa/, fabrika/, fabrikalfa/ and the tooling. Today's version is frozen/, its own workspace (ADR-3519).
-# fabrika/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
+# The root workspace: kalfa/, fabrika/, fabrikalfa/, project packs and tooling.
 packages:
   - kalfa/*
   - .github/ci
@@ -18,8 +17,7 @@ packages:
   - fabrika/packages/*
   - fabrika/programs/*
   - fabrika/apps/*
-  # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 2626).
+  # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare (decision 2626).
   - fabrikalfa/*
   # Project packages supply the reviewed rooms under /packs.
   - .kalfa/packs/*
@@ -69,8 +67,8 @@ catalog:
   rolldown: 1.2.13
   # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
   lightningcss: 1.33.0
-  # Radix Colors, MIT: the steps the token build reads (fabrika/packages/fabrika-design/src/build/tokens.ts).
-  # Only that build imports it. Held exact: a new version changes the steps.
+  # Radix Colors, MIT: the steps the token build reads (kalfa/design/src/build/tokens.ts).
+  # Only that build and its tests import it. Held exact: a new version changes the steps.
   "@radix-ui/colors": 3.0.0
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
   "@types/better-sqlite3": 9.6.0
@@ -202,7 +200,7 @@ patchedDependencies:
   # tea-fabrika#2758: a dead tsgo server is one line with its signal, not an EPIPE stack.
   # tea-fabrika#2780: once Node has reaped it, no request is sent, since its fd numbers may
   # belong to another file.
-  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
+  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml is another workspace, so
   # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
   # kamp-us/demlik#1045: configFiles and configImports, a package's config files may import what
   # its src/ may not (lint:boundaries).

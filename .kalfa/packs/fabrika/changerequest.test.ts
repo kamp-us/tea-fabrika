@@ -1,4 +1,4 @@
-// C1 to C8: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
+// C1 to C11: the change request writer. The rules run through `step` on recording ports, so every publish and event is seen. C1 and C2's
 // second law run the real program, bound as its host binds it, on one memory journal.
 import { expect, it } from "@effect/vitest";
 import { Journal, Program, Tool } from "@kalfa/program";
@@ -23,6 +23,7 @@ import {
   pick,
   type Played,
   propose,
+  recording,
   SEED,
   requestOn,
   spoiled,
@@ -57,6 +58,9 @@ const inputOf = (msg: writer.Msg, tokens: ReadonlyMap<string, Call["token"]>) =>
     : { _tag: "@published" as const, data: Tool.succeed(token, { request, answer }) };
 };
 
+/** A host where no request has ended yet. C11 has one where some have. */
+const none = writer.Outcome.of({ contract: writer.outcome, call: () => Effect.succeed(null) });
+
 /** One memory journal, a recording host, and lives run on both. */
 const lab = Effect.gen(function* () {
   const opened = yield* Journal.use((journal) => journal.open("changerequest")).pipe(
@@ -78,6 +82,7 @@ const lab = Effect.gen(function* () {
       Stream.runCollect,
       Effect.provide(journal),
       Effect.provideService(writer.Publish, host),
+      Effect.provideService(writer.Outcome, none),
       Effect.map((outputs) => outputs.at(-1)),
     );
   return { calls, host, life };
@@ -87,7 +92,7 @@ const J1 = { job: "J1", turn: "t1" };
 
 // C1. Plant: import `@kalfa/codehost` in the pack file.
 it.effect(
-  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and one need the plan names, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
+  "C1 scenario: the pack file imports only `@kalfa/program`; the declaration has the args, inputs, events, outputs and two needs the plans name, no caller may send `@published`, and the pack exports it; a missing or wrong host fails `service` before any publish",
   () =>
     Effect.gen(function* () {
       const imported = [...file.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"([^"]+)"/gu)];
@@ -111,13 +116,19 @@ it.effect(
       ]);
       expect(description.needs.map((need) => [need.role, need.operation])).toEqual([
         ["codehost", "publish"],
+        ["codehost", "outcome"],
       ]);
       expect(pack.exports["./changerequest"]).toBe("./changerequest.fab.ts");
 
       const { calls, host } = yield* lab;
       const run = Stream.make(
         Program.deliver(propose(J1, BASE, goodCommits(1, "a")), { id: id("d1") }),
-      ).pipe(program(args), Stream.runDrain, Effect.provide(Journal.layerMemory));
+      ).pipe(
+        program(args),
+        Stream.runDrain,
+        Effect.provide(Journal.layerMemory),
+        Effect.provideService(writer.Outcome, none),
+      );
       for (const provider of [
         undefined,
         { ...host, contract: { ...host.contract } },
@@ -193,28 +204,26 @@ const refusedWith = ({ asks, events, before, after }: Played) => {
 
 // C3. Plant: check only the first commit.
 it.effect.prop(
-  "C3 property: an edit that needs an executable bit or a symlink, or a path one commit names twice, at any place in any commit, is refused with no publish and nothing saved; the same request without it is published",
+  "C3 property: an edit that needs an executable bit or a symlink, at any place in any commit, is refused with no publish and nothing saved; the same request without it is published",
   {
     from: pick(Standing),
     count: between(1, 4),
     at: between(0, 3),
     last: Arbitrary.schema(Schema.Boolean),
-    fault: pick(["executable", "symlink", "written twice", "written and removed"] as const),
+    needs: pick(["executable", "symlink"] as const),
     inside: pick(["first", "last"] as const),
   },
-  ({ from, count, at, last, fault, inside }) =>
+  ({ from, count, at, last, needs, inside }) =>
     Effect.gen(function* () {
       const { send, writer: saved } = yield* standing(from);
       const good = goodCommits(count, "e");
-      const bad = spoiled(good, last ? count - 1 : at % count, fault, inside);
+      const bad = spoiled(good, last ? count - 1 : at % count, needs, inside);
       const refused = yield* send({
         _tag: "Asked",
         request: id("bad"),
         message: requestOn(saved(), J1, bad),
       });
-      expect(refusedWith(refused)).toBe(
-        fault === "executable" || fault === "symlink" ? "mode" : "repeated",
-      );
+      expect(refusedWith(refused)).toBe("mode");
       const taken = yield* send({
         _tag: "Asked",
         request: id("good"),
@@ -225,10 +234,10 @@ it.effect.prop(
   check(80, 400),
 );
 
-// C3, the declared inputs. Plants: let `push` carry an empty list of commits; let a commit carry an empty list of edits; drop the
-// base64 check. Each turns it red.
+// C3, the declared inputs. Plants: let `push` carry an empty list of commits; let an edit name no path; drop the base64
+// check; check a path by the key schema alone, which drops a blank one. Each turns it red.
 it.prop(
-  "C3 property: the declared inputs refuse a `push` with no commits, and, at any place in a `push` or a `propose`, a commit with no edits or bytes that are not base64; the same request without the fault is taken",
+  "C3 property: the declared inputs refuse a `push` with no commits, and, at any place in a `push` or a `propose`, an edit with no path, a blank path, bytes that are not base64, or a need of another kind; the same request without the fault is taken",
   {
     kind: pick(["propose", "push"] as const),
     count: between(1, 4),
@@ -254,8 +263,9 @@ it.prop(
     expect(takes(malformed(good, -1, "none")), "no fault").toBe(true);
     // A `propose` with no commits only opens the change request, so the schema takes it and C4 holds when it may.
     expect(takes([]), "no commits").toBe(kind === "propose");
-    expect(takes(malformed(good, at % count, "none")), "no edits").toBe(false);
-    expect(takes(malformed(good, at % count, { base64 })), "not base64").toBe(false);
+    expect(takes(malformed(good, at % count, "none")), "no path").toBe(false);
+    for (const wrong of [{ odd: base64 }, { "": "" }, { " ": "" }, { odd: { needs: "both" } }])
+      expect(takes(malformed(good, at % count, wrong)), JSON.stringify(wrong)).toBe(false);
   },
   check(80, 400),
 );
@@ -412,4 +422,179 @@ it.effect.prop(
       expect(next.asks.map((ask) => ask.message)).toEqual([on("landed")]);
     }),
   check(60, 300),
+);
+
+// C9. https://github.com/kamp-us/tea-fabrika/issues/3481#issuecomment-7473966737 gives the shape in prose, not as code:
+// `propose(base, commits)`, each commit "a message and an edit (path to new bytes, or `"absent"`)". Bytes travel as base64 text, since the
+// message is JSON. https://github.com/kamp-us/tea-fabrika/issues/3512#issuecomment-7729177149 adds `push { commits }`.
+// Neither names a title or a description, so both may be left out. No list here is given a type, since no caller needs one.
+// Plants: the `{ path, content }[]` edit; an edit of base64 text alone, which knows no `"absent"`; a push that wants a non-empty list by
+// its type; a title, and a description, that must be there.
+it.effect(
+  "C9 scenario: the request the decision describes, written inline, from lists made first or from lists a function returned, with a title and a description or without, is taken and reaches `Publish` as it was sent",
+  () =>
+    Effect.gen(function* () {
+      const inline = yield* lab;
+      yield* inline.life([
+        Program.deliver(
+          {
+            _tag: "propose",
+            data: {
+              ...J1,
+              base: BASE,
+              title: "Brew tea",
+              description: "",
+              commits: [
+                { message: "Swap the leaves", edit: { "src/tea.ts": "dGVh", "old.ts": "absent" } },
+                { message: "Pour", edit: { "src/pour.ts": "cG91cg==" } },
+              ],
+            },
+          },
+          { id: id("d1") },
+        ),
+      ]);
+
+      const apart = yield* lab;
+      const edit = { "src/tea.ts": "dGVh", "old.ts": "absent" };
+      const first = { message: "Swap the leaves", edit };
+      const second = { message: "Pour", edit: { "src/pour.ts": "cG91cg==" } };
+      const commits = [first, second];
+      const data = { ...J1, base: BASE, title: "Brew tea", description: "", commits };
+      yield* apart.life([Program.deliver({ _tag: "propose", data }, { id: id("d1") })]);
+
+      const returned = yield* lab;
+      const chosen = () => [first, second];
+      const decided = { ...J1, base: BASE, commits: chosen() };
+      yield* returned.life([Program.deliver({ _tag: "propose", data: decided }, { id: id("d1") })]);
+
+      for (const [{ calls, life }, sent] of [
+        [inline, data],
+        [apart, data],
+        [returned, decided],
+      ] as const) {
+        const handed = calls.splice(0);
+        expect(handed.map(({ message }) => message)).toStrictEqual([
+          { _tag: "propose", data: sent },
+        ]);
+        const settled = {
+          request: id("d1"),
+          answer: {
+            _tag: "pushed",
+            change: CHANGE,
+            patchSet: 1,
+            commit: "c1",
+            account: "fabrika-bot",
+          },
+        } as const;
+        yield* life(
+          handed.map(({ token }) => ({ _tag: "@published", data: Tool.succeed(token, settled) })),
+        );
+        // A wake hands an unanswered publish over again, and this one is answered now.
+        calls.splice(0);
+      }
+
+      yield* inline.life([
+        Program.deliver(
+          {
+            _tag: "push",
+            data: {
+              ...J1,
+              parent: "c1",
+              commits: [
+                { message: "Swap the leaves", edit: { "src/tea.ts": "dGVh", "old.ts": "absent" } },
+                { message: "Pour", edit: { "src/pour.ts": "cG91cg==" } },
+              ],
+            },
+          },
+          { id: id("d2") },
+        ),
+      ]);
+      const more = { ...J1, parent: "c1" };
+      yield* apart.life([
+        Program.deliver({ _tag: "push", data: { ...more, commits } }, { id: id("d2") }),
+      ]);
+      yield* returned.life([
+        Program.deliver({ _tag: "push", data: { ...more, commits: chosen() } }, { id: id("d2") }),
+      ]);
+      for (const { calls } of [inline, apart, returned])
+        expect(calls.map(({ message }) => message)).toStrictEqual([
+          { _tag: "push", data: { ...more, commits } },
+        ]);
+    }).pipe(Effect.scoped),
+);
+
+// C10. Plant: rebuild the edit with a plain assignment, which drops `__proto__`.
+it.effect.prop(
+  "C10 property: every path of an edit reaches `Publish` with its own value, a path that is a special object key too",
+  {
+    path: pick(["__proto__", "constructor", "toString", "hasOwnProperty", "absent"]),
+    file: pick(["dGVh", "", "absent"]),
+  },
+  ({ path, file }) =>
+    Effect.gen(function* () {
+      const { calls, life } = yield* lab;
+      const edit = { "a.ts": "dGVh", [path]: file };
+      const message = propose(J1, BASE, [{ message: "Swap", edit }]);
+      yield* life([Program.deliver(message, { id: id("d1") })]);
+      const sent = calls.flatMap((call) => call.message.data.commits);
+      expect(sent.map((commit) => Object.entries(commit.edit))).toEqual([Object.entries(edit)]);
+    }).pipe(Effect.scoped),
+  check(20, 60),
+);
+
+// C11. https://github.com/kamp-us/tea-fabrika/issues/4057: an asker that lost access cannot be given its answer, and the next one goes on.
+// Plants: emit the first request's event at once; forget it; settle without asking the host.
+it.effect.prop(
+  "C11 property: a request that waits is settled by the next one when the host says how it ended; the next is judged as if the answer had come first and is told nothing of it, and the answer itself, when it comes, tells its own asker once and changes nothing",
+  {
+    run: moves,
+    asker: pick([J1, { job: "J9", turn: "t9" }]),
+    fits: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ run, asker, fits }) =>
+    Effect.gen(function* () {
+      const played = yield* started().play(run);
+      for (const one of played) {
+        const { msg, before } = one;
+        if (msg._tag !== "Answered" || !counts(one)) continue;
+        const { request, answer } = msg;
+        const settled = one.after;
+        const on = fits ? settled : { ...settled, head: "elsewhere" };
+        const next = {
+          _tag: "Asked",
+          request: id("next"),
+          message: requestOn(on, asker, goodCommits(1, "n")),
+        } as const;
+        const wanted = recording();
+        const after = yield* writer.step(wanted.ports, args, settled, next);
+
+        const { ports, take } = recording();
+        const asked: Array<string> = [];
+        const host = (known: typeof answer | null) => ({
+          ...ports,
+          outcome: (of: typeof request) =>
+            Effect.sync(() => {
+              asked.push(of);
+              return known;
+            }),
+        });
+        const waits = { writer: before, kept: [] };
+        // Nobody can say yet how it ended, so the next one is refused and nothing is lost.
+        const still = yield* writer.turn(host(null), args, waits, next);
+        expect(still).toEqual(waits);
+        expect(take().events).toMatchObject([{ _tag: "refused", ...asker, request: "next" }]);
+
+        const taken = yield* writer.turn(host(answer), args, waits, next);
+        expect(asked).toEqual([request, request]);
+        expect(taken.writer).toEqual(after);
+        expect(take()).toEqual(wanted.take());
+
+        const late = yield* writer.turn(host(null), args, taken, msg);
+        expect(late.writer).toEqual(after);
+        expect(take()).toEqual({ asks: [], events: one.events });
+        expect(yield* writer.turn(host(null), args, late, msg)).toEqual(late);
+        expect(take()).toEqual({ asks: [], events: [] });
+      }
+    }),
+  check(200, 1000),
 );

@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
 import { Ledger, RemoteLedger } from "@kalfa/ledger";
 import * as Memory from "@kalfa/ledger/memory";
-import { runsFor } from "@kampus/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Context, DateTime, Effect, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 

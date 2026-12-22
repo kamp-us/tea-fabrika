@@ -50,7 +50,7 @@ export const depth = { arbitrary: { seed: 3828, runs: runsFor({ fast: 3, full: 6
 export const attempts = "os/branch-writes";
 export const outcomes = "os/branch-outcomes";
 
-const slot = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }));
+const slot = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 }));
 const touched = Schema.Struct({ slot, remove: Schema.Boolean });
 /** `(k)`: 1 to 4 commits. `chain` turns each into edits that surely change something. */
 export const draws = {
@@ -89,8 +89,8 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 const base64 = (text: string) => Base64.encode(bytes(text));
 
 type Files = ReadonlyMap<string, { readonly mode: Mode; readonly text: string }>;
-/** The slots a chain edits, then files no chain touches: a folder, a link and a plain file. */
-const paths = ["run.sh", "a", "dir/b", "dir/new"] as const;
+/** The slots a chain edits, a special object key among them, then files no chain touches: a folder, a link and a plain file. */
+const paths = ["run.sh", "a", "dir/b", "dir/new", "__proto__"] as const;
 const seed: Files = new Map([
   ["run.sh", { mode: "100755", text: "run" }],
   ["a", { mode: "100644", text: "a" }],
@@ -100,19 +100,14 @@ const seed: Files = new Map([
   ["link", { mode: "120000", text: "plain" }],
 ]);
 
-type FileEdit =
-  | { readonly _tag: "write"; readonly path: string; readonly base64: string }
-  | { readonly _tag: "remove"; readonly path: string };
+/** Each path's new bytes as base64 text, or `"absent"`. */
+type FileEdit = Readonly<Record<string, string>>;
 export interface NewCommit {
   readonly message: string;
-  readonly edits: readonly FileEdit[];
+  readonly edit: FileEdit;
 }
-export const write = (path: string, text: string): FileEdit => ({
-  _tag: "write",
-  path,
-  base64: base64(text),
-});
-export const remove = (path: string): FileEdit => ({ _tag: "remove", path });
+export const write = (path: string, text: string): FileEdit => ({ [path]: base64(text) });
+export const remove = (path: string): FileEdit => ({ [path]: "absent" });
 
 type Name =
   | "head"
@@ -388,31 +383,31 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     let files = from;
     for (const [index, step] of steps.entries()) {
       const next = new Map(files);
-      const edits = new Map<string, FileEdit>();
+      let edit: FileEdit = {};
       for (const { slot: at, remove: gone } of step) {
         const path = paths[at]!;
-        if (edits.has(path)) continue;
+        if (Object.hasOwn(edit, path)) continue;
         const held = next.get(path);
         if (gone && held) {
           next.delete(path);
-          edits.set(path, remove(path));
+          edit = { ...edit, ...remove(path) };
           continue;
         }
         const text = path + ++texts;
         next.set(path, { mode: held?.mode ?? "100644", text });
-        edits.set(path, write(path, text));
+        edit = { ...edit, ...write(path, text) };
       }
       files = next;
       after.push(files);
-      commits.push({ message: `commit ${index + 1}\n\nof ${++texts}`, edits: [...edits.values()] });
+      commits.push({ message: `commit ${index + 1}\n\nof ${++texts}`, edit });
     }
     return { commits, after };
   };
   /** A file one commit removes and the next adds back is a new file: it is not executable any more. */
   const back: ReturnType<typeof chain> = {
     commits: [
-      { message: "gone", edits: [remove("run.sh")] },
-      { message: "back", edits: [write("run.sh", "again")] },
+      { message: "gone", edit: remove("run.sh") },
+      { message: "back", edit: write("run.sh", "again") },
     ],
     after: [
       new Map([...seed].filter(([path]) => path !== "run.sh")),
@@ -455,13 +450,13 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
   /** A commit someone else made. */
   const foreign = Effect.fnUntraced(function* (
     parents: readonly [CommitId, ...CommitId[]],
-    edits: readonly FileEdit[],
+    edit: FileEdit,
     message: string,
   ) {
     const changed: Edit = new Map(
-      edits.map((edit) => [
-        Path.make(edit.path),
-        edit._tag === "remove" ? "absent" : Result.getOrThrow(Base64.decode(edit.base64)),
+      Object.entries(edit).map(([path, file]) => [
+        Path.make(path),
+        file === "absent" ? file : Result.getOrThrow(Base64.decode(file)),
       ]),
     );
     const tree = yield* git.editTree(parents[0], changed);
@@ -558,7 +553,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     ...f,
     root: root.id,
     /** Another commit the repository holds, for a second parent. */
-    other: yield* foreign([root.id], [write("made", "other")], "other"),
+    other: yield* foreign([root.id], write("made", "other"), "other"),
     main,
     openBy,
     causeOf,
@@ -586,6 +581,7 @@ export const world = Effect.fnUntraced(function* (draw: Draw) {
     headOf,
     point,
     foreign,
+    history,
     holds,
     movesOf,
     changesOf,
