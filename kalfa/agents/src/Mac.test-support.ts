@@ -12,7 +12,14 @@ import { memory, normal } from "./Ledger.test-support.ts";
 import * as Mac from "./mac.ts";
 import { type Disk, inspectWith } from "./mac/worker.ts";
 import { handshake, options, peer } from "./Peer.test-support.ts";
-import { first, type inputs, second, setup, view } from "./Program.test-support.ts";
+import {
+  first,
+  type inputs,
+  project as paidBy,
+  second,
+  setup,
+  view,
+} from "./Program.test-support.ts";
 import {
   type makeTurns,
   type Reply,
@@ -168,6 +175,7 @@ export const fixture = Effect.fnUntraced(function* (
     answer: true,
     permissions: { _tag: "reject" } as Permissions,
   };
+  const paid = paidBy();
   const locate = (origin: Origin) =>
     jobs.find((j) => Schema.toEquivalence(MacWork)(j.work, origin.work)) ?? job;
   const callbacks: Parameters<typeof makeTurns<ReturnType<typeof target>, string>>[1] = {
@@ -210,6 +218,7 @@ export const fixture = Effect.fnUntraced(function* (
       Effect.sync(() => {
         errors.push(cause);
       }),
+    project: paid.host,
   };
   const inbox = new Map([
     [other, [] as string[]],
@@ -288,6 +297,7 @@ export const fixture = Effect.fnUntraced(function* (
     place,
     p,
     prompt,
+    paid,
     host,
     connect,
     send,

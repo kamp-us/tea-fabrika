@@ -1,7 +1,9 @@
 import { ProjectId, Sender, SignIn, type Signer } from "@kalfa/identity";
 import * as Identity from "@kalfa/identity/ledger";
+import { RoomId } from "@kalfa/kernel";
 import { ConnectWait, Format, Transport } from "@kalfa/transport";
 import {
+  Context,
   Deferred,
   type Duration,
   Effect,
@@ -12,6 +14,7 @@ import {
   Queue,
   Schema,
   Semaphore,
+  Stream,
 } from "effect";
 import { Socket } from "effect/socket";
 
@@ -21,9 +24,15 @@ import { access, ConnectionFailed, failed, strict, trust } from "./ProjectFile.t
 import { fingerprint, Operation, Outcome, Reply } from "./RoutingLedger.ts";
 import { Operation as Share } from "./Share.ts";
 
+/** Told of each room a wake names. A laptop with nobody to tell leaves this out, and asks for no wakes. */
+export const Woken = Context.Reference<((room: string) => void) | undefined>("@kalfa/os/Woken", {
+  defaultValue: () => undefined,
+});
 const Challenge = Schema.Struct({ project: ProjectId, challenge: SignIn.Challenge });
 const Answer = Schema.TaggedUnion({ SignedIn: { binding: Binding }, Refused: {} });
 const versions = [1];
+/** The one frame the project sends unasked. It says a room has a new post, and nothing about the post. */
+const wakes = { feature: "wakes", method: "wake", schema: Schema.Struct({ room: RoomId }) };
 const text = (frame: string | Uint8Array) =>
   typeof frame === "string" ? frame : new TextDecoder().decode(frame);
 const Exchange = Schema.Struct({ ref: Schema.NonEmptyString, op: Operation });
@@ -36,16 +45,25 @@ const evidence = (op: Operation) =>
   op._tag === "post" || Schema.is(Share)(op) ? fingerprint(op) : op;
 const encode = (format: Format["Service"], method: string, value: Schema.Json) =>
   format.write({ method, value, trace: Option.none() });
-const decode = Effect.fnUntraced(function* <A>(
+type Raw = Effect.Success<ReturnType<Format["Service"]["read"]>>;
+const valued = Effect.fnUntraced(function* <A>(
+  raw: Raw,
+  method: string,
+  schema: Schema.Codec<A, unknown>,
+) {
+  if (raw.method !== method) return yield* trust();
+  return yield* Schema.decodeUnknownEffect(schema, strict)(raw.value).pipe(Effect.mapError(trust));
+});
+const decode = <A>(
   format: Format["Service"],
   method: string,
   schema: Schema.Codec<A, unknown>,
   frame: string,
-) {
-  const raw = yield* format.read(frame).pipe(Effect.mapError(trust));
-  if (raw.method !== method) return yield* trust();
-  return yield* Schema.decodeUnknownEffect(schema, strict)(raw.value).pipe(Effect.mapError(trust));
-});
+) =>
+  format.read(frame).pipe(
+    Effect.mapError(trust),
+    Effect.flatMap((raw) => valued(raw, method, schema)),
+  );
 const temporary = failed("temporary");
 const transient = new Set([
   "ECONNREFUSED",
@@ -136,7 +154,12 @@ export const gateway = Effect.fnUntraced(
         );
       }
     });
-    return yield* Effect.raceFirst(read, respond);
+    const wake = hello.features.includes(wakes.feature)
+      ? Stream.runForEach(host.wakes(answer.binding), (room) =>
+          Effect.flatMap(encode(format, wakes.method, { room }), (frame) => writer.write(frame)),
+        )
+      : Effect.never;
+    return yield* Effect.raceAllFirst([read, respond, wake]);
   },
   Effect.mapError(classify),
   Effect.provide(Format.layerJsonRpc),
@@ -145,9 +168,10 @@ export const gateway = Effect.fnUntraced(
 export const connect = Effect.fnUntraced(
   function* (socket: Socket.Socket, p: Prepared, signer: Signer<ConnectionFailed, never>) {
     if (signer.key !== p.key) return yield* access();
+    const woken = yield* Woken;
     const link = yield* Transport.connect({
       versions,
-      features: [],
+      features: woken ? [wakes.feature] : [],
       challenge: Challenge,
       answer: Answer,
       hello: {
@@ -176,13 +200,20 @@ export const connect = Effect.fnUntraced(
     const pump = Effect.gen(function* () {
       for (;;)
         for (const frame of yield* reader.pull) {
-          const reply = yield* decode(format, "answerCall", Response, text(frame));
+          const raw = yield* format.read(text(frame)).pipe(Effect.mapError(trust));
+          if (woken && raw.method === wakes.method) {
+            woken((yield* valued(raw, wakes.method, wakes.schema)).room);
+            continue;
+          }
+          const reply = yield* valued(raw, "answerCall", Response);
           yield* Queue.offer(replies, reply);
         }
     }).pipe(
       Effect.mapError(classify),
       Effect.raceFirst(Deferred.await(cut)),
       Effect.tapError((error) => Queue.fail(replies, error)),
+      // The receiver closed it. Whoever waits for a reply hears that now, not at their own limit.
+      Effect.onInterrupt(() => Queue.fail(replies, temporary())),
     );
     const running = yield* Effect.forkScoped(pump);
     const permit = yield* Semaphore.make(1);

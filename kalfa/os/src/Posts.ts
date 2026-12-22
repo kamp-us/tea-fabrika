@@ -7,6 +7,7 @@ import { Clock, Effect, Equal, Result, Schema } from "effect";
 import { door, readersOf } from "./Access.ts";
 import type { Fabsh } from "./Fabsh.ts";
 import { jobRows } from "./JobRows.ts";
+import { membership } from "./Membership.ts";
 import { address, scopeOf } from "./MentionAccess.ts";
 import { projectMentions } from "./Mentions.ts";
 import { oversize } from "./MessageSize.ts";
@@ -30,6 +31,7 @@ import {
   type ExportChoice,
   fingerprint,
   type JobQuery,
+  Membership,
   type Owner,
   type PostAttempt,
   type PostDecision,
@@ -39,7 +41,7 @@ import {
 } from "./RoutingLedger.ts";
 import { authenticate, current, failure, keyOf, type SendFailed, tooLarge } from "./Send.ts";
 import { SendDoor } from "./Tree.ts";
-import { strict } from "./TreeLedger.ts";
+import { rows, strict } from "./TreeLedger.ts";
 import { unread } from "./Unread.ts";
 
 type Chain = PostAttempt["senders"];
@@ -393,9 +395,22 @@ export function projectPosts(
       }),
     );
   });
+  /** May these senders be told that the room has a new post? Only while they may read it and have joined. */
+  const joined = (room: string) =>
+    check((tx, gate) =>
+      Result.gen(function* () {
+        const stream = yield* Result.mapError(
+          roomAt(room, gate).read((name) => name),
+          treeError,
+        );
+        const entries = Result.getOrThrow(rows(tx, stream));
+        return Membership.guards.joined(membership(tx, origin, stream, entries).current(senders));
+      }),
+    );
   return {
     exchange,
     decide,
+    joined,
     client: postClient(ledger, origin, senders, exchange, undefined, limit),
   };
 }
