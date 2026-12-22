@@ -52,6 +52,8 @@ type Id = typeof Process.Id.Type;
 type Guard = ReturnType<ProcessLedger.InstallationGuard["forJob"]>;
 type Job = Guard["owner"];
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+/** The longest wait between two runs of a step whose result cannot be saved. */
+const longest = Duration.hours(1);
 const refusal = "os/refusals";
 const handoffs = "os/handoffs";
 const lives = "os/lives";
@@ -406,7 +408,7 @@ export function guardFor(
       const bad = reasons(cause).some(Schema.is(BadRow));
       if (!patient || !(bad || outage(cause))) return "failed";
       yield* bad ? unreadable(Cause.squash(cause)) : storageOut(cause);
-      yield* Effect.sleep(Duration.times(recheck, 2 ** repeats));
+      yield* Effect.sleep(Duration.min(Duration.times(recheck, 2 ** repeats), longest));
       return "again";
     });
     return { owner: job, begin, unsaved, timer, input, reply, handoff, retry, parked };
