@@ -91,6 +91,13 @@ else. Each open prompt there reads the room again, with its **access** checked t
 prompt's own look every ten seconds, or at once when the computer's connection comes back.
 _Avoid_: notification, push, event, ping
 
+**Watch**:
+What a computer keeps in memory for a script job that waits: it looks every ten seconds whether a step said something the
+job has not handled. A look only reads, so it saves nothing. When there is news, the computer sends the job one more
+**start message**, its wake-up, in the name of the person behind the job. A pause holds the wake-up back, and the job's
+end ends the watch.
+_Avoid_: poll, monitor, heartbeat; wake (the hint about a post)
+
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
 _Avoid_: deployment policy, external installer

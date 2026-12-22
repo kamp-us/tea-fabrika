@@ -65,6 +65,8 @@ const probe = { probe: Schema.String.annotate({ actions: [] }) };
 const go = { go: Schema.Struct({ n: Schema.Int }).annotate({ actions: [] }) };
 
 export const room = "public";
+/** Whether this runs in a look of the host, beside the job's turns. */
+const Looking = Context.Reference("bindings-test/looking", { defaultValue: () => false });
 const wake = { _tag: "@wake" } as const;
 
 /**
@@ -95,7 +97,7 @@ interface Options {
   readonly recheck?: Duration.Duration;
   /** Runs before a runner sends an action, with the target's name and the message. */
   readonly beforeDispatch?: (name: string, message: Schema.Json) => Effect.Effect<void>;
-  /** Runs after a runner checked a sender's access to this room. */
+  /** Runs after a turn of a runner checked a sender's access to this room. A look of the host, which checks it too, runs nothing. */
   readonly afterVerify?: (room: string) => Effect.Effect<void>;
   /** Runs once a runner has put a message it set aside on record. */
   readonly afterAside?: Effect.Effect<void>;
@@ -112,6 +114,12 @@ interface Options {
     readonly files: Readonly<Record<string, string>>;
     readonly actors?: Readonly<Record<string, "step" | "project" | "older" | number>>;
   };
+  /** More native programs in the job's pack. */
+  readonly natives?: ReadonlyArray<ReturnType<typeof native>>;
+  /** Runs before the installed guard decides on a message a process takes. */
+  readonly beforeInput?: (process: string, id: string) => Effect.Effect<void>;
+  /** Runs once the guard has decided on it, before the process saves it. */
+  readonly afterInput?: (process: string, id: string) => Effect.Effect<void>;
   /** The runners' access check. Absent, or when it answers undefined, the host's own check decides. */
   readonly verify?: (metadata: Program.Metadata, room: string) => boolean | undefined;
   /** While it answers a reason, the script sources refuse the runners' reads with it. */
@@ -179,6 +187,7 @@ export const world = Effect.fnUntraced(function* (
   } = options.scripts ?? { root: "outer", files: { outer, inner } };
   const { pack, ...source } = yield* install(draw, [
     ...Object.entries(files).map(([name, text]) => script(name, text)),
+    ...(options.natives ?? []),
     native("listener", {
       declaration: listener,
       // A probe that says so ends its process.
@@ -326,6 +335,14 @@ export const world = Effect.fnUntraced(function* (
               const job = guard.forJob(...given);
               return {
                 ...job,
+                input: (...asked: Parameters<typeof job.input>) =>
+                  Effect.andThen(
+                    options.beforeInput?.(job.owner.name, asked[0].id) ?? Effect.void,
+                    Effect.tap(
+                      job.input(...asked),
+                      () => options.afterInput?.(job.owner.name, asked[0].id) ?? Effect.void,
+                    ),
+                  ),
                 handoff: (...work: Parameters<typeof job.handoff>) =>
                   Effect.tap(
                     job.handoff(...work),
@@ -359,9 +376,18 @@ export const world = Effect.fnUntraced(function* (
           const answer = options.verify?.(metadata, at);
           return Effect.tap(
             answer === undefined ? p.scripts.verify(metadata, at) : Effect.succeed(answer),
-            () => options.afterVerify?.(at) ?? Effect.void,
+            () =>
+              Effect.flatMap(Looking, (looking) =>
+                looking ? Effect.void : (options.afterVerify?.(at) ?? Effect.void),
+              ),
           );
         },
+        watch: (to, metadata, wait) =>
+          p.scripts.watch(
+            to,
+            metadata,
+            wait && { ...wait, look: Effect.provideService(wait.look, Looking, true) },
+          ),
         setAside: (to, id) =>
           Effect.andThen(p.scripts.setAside(to, id), options.afterAside ?? Effect.void),
         dispatch: (issuer, action) =>
@@ -620,7 +646,9 @@ export const world = Effect.fnUntraced(function* (
     /** Every state a process has saved, as its journal keeps them now. */
     states: (to: { readonly name: string; readonly id: string }) =>
       Effect.map(records(to), (all) => {
-        const { state } = all.at(-1) as { state: { states: Record<string, Schema.Json> } };
+        const { state } = all.findLast((r) => "state" in (r as object)) as {
+          state: { states: Record<string, Schema.Json> };
+        };
         return state.states;
       }),
     stop,
