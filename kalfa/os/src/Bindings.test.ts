@@ -511,21 +511,30 @@ it.effect.prop(
   depth,
 );
 
-// O34. Plant: read a launch's borrowed list only in the shape this build writes, and the job never opens.
+// O34. Plants: read a launch's borrowed list only in the shape this build writes, or only with a role; or save an entry that had no
+// role with one, and the job never opens.
 it.effect.prop(
-  "O34 property: a launch saved before a step could be an entry opens again, and its entry is the process its role chose",
+  "O34 property: a launch saved before a step could be an entry opens again, and its entry is the process its role chose, with the process's name as the role when it was saved with none",
   draws,
   (draw) =>
-    Effect.gen(function* () {
-      const f = yield* world(draw);
-      const svc = yield* f.start(draw.order ? "svc" : "changes");
-      const job = yield* f.launchSaved([{ ...svc, role: "changes" }]);
-      yield* settled(f, job);
-      yield* job.submit({ _tag: inputs.i1, data: { n: draw.word } });
-      expect(yield* Effect.raceFirst(f.called(1), f.released(f.job))).toEqual([
-        { to: svc.name, id: svc.id, n: draw.word },
-      ]);
-    }).pipe(Effect.scoped),
+    Effect.forEach(
+      [true, false],
+      (named) =>
+        Effect.gen(function* () {
+          const f = yield* world(draw);
+          const svc = yield* f.start(named && draw.order ? "svc" : "changes");
+          const job = yield* f.launchSaved([named ? { ...svc, role: "changes" } : svc]);
+          yield* settled(f, job);
+          for (const [n, leaf] of (["i1", "i2"] as const).entries()) {
+            yield* job.submit({ _tag: inputs[leaf], data: { n } });
+            const calls = yield* Effect.raceFirst(f.called(n + 1), f.released(f.job));
+            expect(calls, String(named)).toHaveLength(n + 1);
+            expect(f.calls.at(-1)).toEqual({ to: svc.name, id: svc.id, n });
+            yield* f.restart;
+          }
+        }).pipe(Effect.scoped),
+      { discard: true },
+    ),
   depth,
 );
 

@@ -249,11 +249,7 @@ task --ticket $ticket as job
   const listener = yield* start("room", probe);
   const link = yield* start("peer", peer);
   const chosen = mode === "missing" ? { ...service, id: sibling.id } : service;
-  const accepted = Result.getOrThrow(
-    plan.spec(target, room, { ticket: draw.id }, [
-      { _tag: "process", role: "service", to: chosen },
-    ]),
-  );
+  const accepted = Result.getOrThrow(plan.spec(target, room, { ticket: draw.id }, [chosen]));
   const spec =
     mode === "stale" ? { ...accepted, args: { ...accepted.args, selections: [] } } : accepted;
   const { id } = started(yield* registry.start(spec, { id: "launch" }));
