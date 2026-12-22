@@ -45,8 +45,8 @@ and sends a new design call to the owner. The plan carries no approval line.
 
 A **departure** changes behavior or an API that a decision settled, or breaks callers of a public call when the ticket
 does not ask for it. A choice the decision leaves open is yours, even when an earlier example made it another way: name
-the line that leaves it open. A later ruling that names the same choice is the governing decision, and following it is
-no departure. A departure stands only with all four:
+the line that leaves it open. A later ruling that changes the same choice, with the authority point 4 asks for, is the
+governing decision, and following it is no departure. A departure stands only with all four:
 
 1. **Failure.** The settled way failing on a concrete input, run or shown in the code.
 2. **Smaller ways.** Each smaller compatible change, and the input it fails on.
