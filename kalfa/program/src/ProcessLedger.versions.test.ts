@@ -12,14 +12,17 @@ import { on, place, ready } from "./ProcessLedger.recover.test-support.ts";
 const positive = Schema.makeFilter((value: { readonly count: number }) => value.count > 0);
 const plain = () => Schema.Struct({ count: Schema.Int });
 /** The words function is new at each call, as it is at each load of a program. */
-const said = <S extends Schema.Top>(event: S, text = "told") =>
+const said = <S extends Schema.Codec<unknown, unknown>>(event: S, text = "told") =>
   Program.say(event, () => ({ _tag: "notice", text }));
 
 /** Starts a service on the first version, then asks to move it to the second, as the host does between two messages. */
-const move = Effect.fnUntraced(function* (from: Schema.Top, to: Schema.Top) {
-  const load = (told: Schema.Top) => {
+const move = Effect.fnUntraced(function* (
+  from: Schema.Codec<unknown, unknown>,
+  to: Schema.Codec<unknown, unknown>,
+) {
+  const load = (told: Schema.Codec<unknown, unknown>) => {
     const declaration = Program.make("listener", {
-      args: {},
+      args: { seed: Schema.Int },
       inputs: {},
       outputs: {},
       events: { told },
@@ -57,7 +60,7 @@ const move = Effect.fnUntraced(function* (from: Schema.Top, to: Schema.Top) {
       });
       const { id } = ready(
         yield* service.startChild(
-          { name, program: first, role: "root", version: "1" },
+          { name, program: first, role: "root", version: "1", args: { seed: 1 } },
           { id: "start" },
         ),
       );
@@ -94,7 +97,7 @@ it.effect("C2 a version that changes only its words is selected", () =>
     expect(yield* move(said(plain()), said(plain(), "said otherwise"))).toBe("selected");
     expect(yield* move(plain(), said(plain()))).toBe("selected");
     expect(yield* move(said(plain()), plain())).toBe("selected");
-    const nested = (event: Schema.Top) => Schema.Struct({ inner: event });
+    const nested = (event: Schema.Codec<unknown, unknown>) => Schema.Struct({ inner: event });
     expect(yield* move(nested(said(plain())), nested(said(plain())))).toBe("selected");
   }),
 );
