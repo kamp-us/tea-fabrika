@@ -662,7 +662,7 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "R5 only a removed receiver refuses a call: any other wrong receiver, a removed sender or a failed read keeps its answer",
+  "R5 only a removed receiver refuses a call: any other wrong receiver, a sender without the right, a removed sender or a failed read keeps its answer",
   draws,
   (draw) =>
     Effect.gen(function* () {
@@ -677,10 +677,28 @@ it.effect.prop(
       yield* f.add("public", closed, closed, "own");
       for (const relation of ["reader", "user"]) yield* f.grant(closed, relation);
       yield* f.seal(closed);
-      const kept = { ...input(two.to, delivery("kept")), to: { ...two.to, room: closed } };
-      expect(yield* x.exchange({ _tag: "route", owner: last, request: kept })).toEqual({
-        _tag: "failed",
-        reason: "denied",
+      // Here the receiver may use the room, and the sender may only read it.
+      const barred = "barred";
+      yield* f.add("public", barred, barred, "own");
+      yield* f.setup(barred);
+      yield* f.grant(barred, "reader");
+      const large = "x".repeat(200_000);
+      const kept = (room: string, message: Schema.Json) =>
+        ({
+          _tag: "route",
+          owner: last,
+          request: { ...input(two.to, delivery("kept")), to: { ...two.to, room }, message },
+        }) as const;
+      // Nobody without the right is told about the size.
+      for (const room of [barred, closed])
+        for (const message of ["small", large])
+          expect(yield* x.exchange(kept(room, message)), room + " " + message.length).toEqual({
+            _tag: "failed",
+            reason: "denied",
+          });
+      expect(yield* x.exchange(kept(two.to.room, large))).toEqual({
+        _tag: "refused",
+        reason: "invalid",
       });
       // A computer key that never registered is no receiver, in or out.
       yield* f.members.submit(yield* grantOf(p));

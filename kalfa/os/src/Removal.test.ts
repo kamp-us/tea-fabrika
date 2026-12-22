@@ -727,6 +727,9 @@ it.effect.prop(
         }),
       );
       yield* Effect.repeat(rows, { until: (now) => now.filter((r) => r.connected).length === 1 });
+      // Its connection stays open and says nothing through the removal, and the list shows it as removed only.
+      yield* w.enter(w.host, b1);
+      expect(yield* rows).toEqual(w.computers.map((c) => row(c, c === a || c === b1)));
       yield* TestClock.adjust(day);
       expect(yield* removes(w, link, a, b1.number)).toBe("removed");
       yield* TestClock.adjust(day);
