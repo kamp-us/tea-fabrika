@@ -60,7 +60,8 @@ export const keyOf = ({
   request,
 }: Pick<Claim, "issuer"> & { request: Pick<ControlRequest, "local"> }) =>
   child(EntryName.make(issuer), EntryId.make(request.local));
-export const signalId = (claim: Claim) => child(EntryName.make("control"), keyOf(claim));
+export const signalId = (claim: Parameters<typeof keyOf>[0]) =>
+  child(EntryName.make("control"), keyOf(claim));
 export const writer = { _tag: "runner" };
 const runnerBuild = Schema.decodeUnknownSync(
   Schema.Struct({
