@@ -263,8 +263,18 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
             Deferred.doneUnsafe(attached, Effect.succeed("offline"));
           },
           connected: (value) => {
-            sync = value;
-            if (value) Deferred.doneUnsafe(attached, Effect.succeed("ready"));
+            // A person's own sync may hear a refusal first. Keep it, even if they leave at once.
+            sync = value?.pipe(
+              Effect.tapError(({ reason }) =>
+                Effect.sync(() => {
+                  if (reason === "access") blocked = true;
+                }),
+              ),
+            );
+            if (!value) return;
+            // The project has accepted this sign-in, so an earlier end no longer counts.
+            blocked = false;
+            Deferred.doneUnsafe(attached, Effect.succeed("ready"));
           },
         }),
         Effect.tapError(() =>
@@ -344,7 +354,10 @@ const up = Effect.fnUntraced(function* (initial: boolean) {
       const message = yield* Schema.decodeUnknownEffect(Process.Name)(name);
       if (op === "send") {
         if (!peer || blocked) return yield* access();
-        if (sync) yield* sync;
+        // Only a refusal stops a send. On a link that stopped answering, save it and let it wait.
+        // The receiver may hear the refusal while this sync still queues, so look after it.
+        if (sync) yield* Effect.ignore(sync);
+        if (blocked) return yield* access();
       }
       const dest = op === "edit" ? self : peer;
       if (!dest) return yield* access();
