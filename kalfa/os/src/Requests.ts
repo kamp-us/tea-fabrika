@@ -7,6 +7,7 @@ import { type Array as Arrays, Effect, Equal, Option, Result, Schema, Stream } f
 import { readersOf } from "./Access.ts";
 import { capture, frozen, Revoked, type Source } from "./FollowLedger.ts";
 import { project } from "./FollowSteps.ts";
+import { declaration as Launch } from "./InterpreterBuild.ts";
 import { publicName, registration, waiting } from "./Pause.ts";
 import { Input } from "./programs/Flow.ts";
 import { access, proof, Read } from "./Read.ts";
@@ -34,6 +35,7 @@ const Item = Schema.Struct({
   send,
   source: Schema.optionalKey(Schema.String),
   job: Schema.optionalKey(Process.Id),
+  current: Schema.optionalKey(Process.Id),
   name: Schema.String,
   operation: Schema.String,
   receipt: Schema.TaggedUnion({
@@ -110,7 +112,7 @@ export function localItem({ read, job }: Query, call: Call, source?: string): It
   ];
 }
 
-type Target = { sources: Source[]; paused: boolean; starter?: string };
+type Target = { sources: Source[]; paused: boolean; starter?: string; args?: Schema.Json };
 const unavailable = (cause: unknown) =>
   Schema.is(SendFailed)(cause) ? cause : failure("unavailable", cause);
 
@@ -155,6 +157,7 @@ function collect(
     visible: boolean;
   }[] = [];
   const hidden = new Set<Id>();
+  const denied = new Set<string>();
   const add = (job: typeof to.Type, room?: typeof to.Type) => {
     if (targets.has(job.id) || hidden.has(job.id)) return;
     const { original, holder } = registration(tx, job);
@@ -178,7 +181,21 @@ function collect(
         : undefined;
       const paused =
         holder?.id === job.id && typeof waiting(tx, job, { project, computer: place }) === "number";
-      targets.set(job.id, { sources, paused, ...(starter ? { starter } : {}) });
+      let args = original.args;
+      if (scriptStart(sources[0]!.program)) {
+        // The launch also holds program text, read proofs and borrowed identities.
+        const launch = Schema.decodeUnknownSync(Launch, strict)(args);
+        args =
+          !launch.borrowed.length && launch.selections.every((s) => allowed(s.room))
+            ? launch.args
+            : undefined;
+      }
+      targets.set(job.id, {
+        sources,
+        paused,
+        ...(starter ? { starter } : {}),
+        ...(args === undefined ? {} : { args }),
+      });
     } catch (cause) {
       if (!(cause instanceof Revoked)) throw cause;
       hidden.add(job.id);
@@ -203,6 +220,21 @@ function collect(
     if (!Equal.equals(mail.metadata.identity, row.metadata.identity)) throw failure("unavailable");
     const target = Schema.decodeUnknownSync(to, strict)(destination);
     if (target.computer !== place) throw failure("unavailable");
+    const refused = Option.getOrUndefined(tx.get("os/refusals", row.id));
+    if (refused) {
+      const { entry, revision } = decision;
+      if (
+        found ||
+        refused.type !== "refused" ||
+        refused.stream !== "os/refusals" ||
+        refused.id !== row.id ||
+        refused.position <= row.position ||
+        !Equal.equals(refused.metadata.writer, { _tag: "runner" }) ||
+        !Equal.equals(refused.body, { send, to: target, entry, revision, reason: "denied" })
+      )
+        throw failure("unavailable");
+      denied.add(row.id);
+    }
     const start = target.name.startsWith("rooms/")
       ? Option.getOrUndefined(flowStart(message))
       : undefined;
@@ -267,11 +299,15 @@ function collect(
       continue;
     add({ name, id: holder.id, room: read.room, computer: place });
   }
-  return { records, targets, hidden };
+  return { records, targets, hidden, denied };
 }
 
 type Picture = Effect.Success<ReturnType<typeof project>>;
-function details({ sources, paused, starter }: Target, picture: Picture): Job {
+function details(
+  { sources, paused, starter, args }: Target,
+  picture: Picture,
+  denied: ReadonlySet<string>,
+): Job {
   const source = sources[0]!;
   const { start, facts } = source;
   const { id, process: name, program, version } = start;
@@ -307,6 +343,7 @@ function details({ sources, paused, starter }: Target, picture: Picture): Job {
       pending +=
         Array.from(source.inbox.keys()).filter(
           (key) =>
+            !denied.has(key) &&
             !taken.has(key) &&
             !view.inputs.some((input) => input.input.id === String(source.inbox.get(key)!.row.id)),
         ).length + view.busy.size;
@@ -366,7 +403,7 @@ function details({ sources, paused, starter }: Target, picture: Picture): Job {
         : { last: pid }
       : {}),
     ...(restart?._tag === "restart" ? { restart: restart.due } : {}),
-    ...(!scriptStart(source.program) && start.args !== undefined ? { args: start.args } : {}),
+    ...(args !== undefined ? { args } : {}),
   };
 }
 
@@ -398,10 +435,12 @@ export function inspection(
       const jobs: Job[] = [];
       const pictures = new Map<Id, Picture>();
       const team: Item[] = [];
+      const current = new Map<string, Id>();
       for (const [id, target] of snapshot.targets) {
         const picture = yield* project(target.sources, computer, undefined, "history");
         pictures.set(id, picture);
-        const detail = details(target, picture);
+        const detail = details(target, picture, snapshot.denied);
+        if (detail.state !== "ended") current.set(detail.name, id);
         if (
           matches(job, detail.name, id) &&
           (detail.state !== "ended" ||
@@ -425,6 +464,9 @@ export function inspection(
         const name = step?.name ?? start?.alias ?? start?.start.program.name ?? to.name;
         if (!matches(job, name, id)) continue;
         const taken = id && picture?.all.get(id)?.taken.get(keyOf(send));
+        const denied = snapshot.denied.has(keyOf(send));
+        if (denied && taken) return yield* failure("unavailable");
+        const holder = current.get(name);
         const outcome =
           result?._tag === "started"
             ? step?.ending
@@ -438,13 +480,15 @@ export function inspection(
           name,
           operation,
           ...(id ? { job: id } : {}),
+          ...(holder ? { current: holder } : {}),
           ...(source !== undefined ? { source } : {}),
           receipt: decision._tag === "accepted" ? { ...decision, _tag: "placed" } : decision,
-          work:
-            result ??
-            (taken && decision._tag === "accepted"
-              ? { _tag: "taken", entry: decision.entry }
-              : { _tag: "unknown" }),
+          work: denied
+            ? { _tag: "refused", reason: "denied" }
+            : (result ??
+              (taken && decision._tag === "accepted"
+                ? { _tag: "taken", entry: decision.entry }
+                : { _tag: "unknown" })),
           ...(outcome ? { outcome } : {}),
         });
       }

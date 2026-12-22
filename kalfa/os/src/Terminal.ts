@@ -124,8 +124,8 @@ function requests({ local, team, jobs, available }: Snapshot) {
         ? "ended " + outcome.reason._tag
         : outcome.name + " " + JSON.stringify(outcome.data)
       : "result unknown";
-    const current = jobs.find((j) => j.name === name && j.state !== "ended");
-    const changed = job && current && current.id !== job;
+    const current = item.current;
+    const changed = job && current && current !== job;
     return {
       id: where + keyOf(send),
       text: source ?? operation + " " + name,
@@ -133,9 +133,10 @@ function requests({ local, team, jobs, available }: Snapshot) {
         where + " · " + placed + " · " + progress,
         result,
         ...(job ? ["id " + job] : []),
-        ...(changed ? ["Name changed to " + current.id] : []),
+        ...(changed ? ["Name changed to " + current] : []),
       ],
       ...(source !== undefined ? { source } : {}),
+      ...(current ? { binding: current } : {}),
       ...(changed ? { warning: "name changed" } : {}),
     };
   };

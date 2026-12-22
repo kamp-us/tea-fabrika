@@ -93,6 +93,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
   let edit = initial;
   let failed = false;
   let warning: string | undefined;
+  let reused: Selection | undefined;
   let visible: Visible | undefined;
   let generation = 0;
   let imports = 0;
@@ -333,6 +334,7 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
                   text: item.source,
                 })).edit;
                 warning = item.warning;
+                reused = look.inspecting() ? item : undefined;
               }
             }
             yield* display(
@@ -340,7 +342,24 @@ export const runWithCompletion = Effect.fnUntraced(function* <E, R>(
             );
             return true;
           }
-          if (event._tag === "clear" || event._tag === "enter") warning = undefined;
+          if (event._tag === "enter" && reused && options.inspect) {
+            const old = reused;
+            const fresh = (yield* options.inspect()).find(
+              (item) => item.id === old.id && item.source === old.source,
+            );
+            if (!fresh || fresh.binding !== old.binding) {
+              if (fresh) reused = fresh;
+              warning = fresh ? "name changed" : "unavailable";
+              yield* display(
+                output.paint(edit, failed, pending.size > 0, false, place, "", undefined, warning),
+              );
+              return true;
+            }
+          }
+          if (event._tag === "clear" || event._tag === "enter") {
+            warning = undefined;
+            reused = undefined;
+          }
           const frame = yield* change(next(event));
           edit = frame.edit;
           if (Action.guards.closed(frame.action)) ended = true;

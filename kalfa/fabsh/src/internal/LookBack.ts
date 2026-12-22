@@ -10,6 +10,7 @@ export interface Selection {
   readonly source?: string;
   readonly detail?: readonly string[];
   readonly warning?: string;
+  readonly binding?: string;
   readonly post?: boolean;
 }
 type Printed = { display: string; selection?: Selection };
