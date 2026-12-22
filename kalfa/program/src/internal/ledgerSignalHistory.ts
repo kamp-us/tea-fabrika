@@ -1,4 +1,4 @@
-import { type Entry, type RemoteLedger, Revision } from "@kalfa/ledger";
+import { type Entry, type EntryId, type RemoteLedger, Revision } from "@kalfa/ledger";
 import { Cause, Effect, ErrorReporter, Option, Schema, Stream } from "effect";
 
 import * as facts from "./facts.ts";
@@ -102,26 +102,36 @@ type Fact = {
   readonly fact: facts.RegisteredFact | facts.Registration;
 };
 export type Event = Fact | Signal;
-type Watch = { readonly process: Name; readonly pid: Pid };
+/** `operation` is the saved row that began the watch. */
+type Watch = { readonly process: Name; readonly pid: Pid; readonly operation: EntryId };
+/** `own`: this process made the link itself. */
+type Link = { readonly process: Name; readonly operation: EntryId; readonly own: boolean };
 export type Notice =
-  | { readonly _tag: "down"; readonly message: Down; readonly source: Entry }
+  | {
+      readonly _tag: "down";
+      readonly message: Down;
+      readonly source: Entry;
+      readonly operation: EntryId;
+    }
   | {
       readonly _tag: "link";
       readonly from: Pid;
       readonly reason: facts.Ended;
       readonly source: Entry;
+      readonly operation: EntryId;
     }
   | {
       readonly _tag: "exit";
       readonly from: Pid | undefined;
       readonly signal: ExitSignal;
       readonly source: Entry;
+      readonly operation: EntryId;
     };
 
 /** One side of each unordered pair. A life reads both directions. A watch belongs to the whole start. */
 export class History {
   readonly watches = new Map<Ref, Watch>();
-  readonly links = new Map<Pid, Name>();
+  readonly links = new Map<Pid, Link>();
   readonly lives = new Map<Name, facts.Life>();
   readonly self: SignalRecipient;
   readonly hosted: boolean;
@@ -132,7 +142,7 @@ export class History {
 
   peers(signals: readonly Signal[]) {
     const names = new Set([
-      ...this.links.values(),
+      ...Array.from(this.links.values(), (l) => l.process),
       ...Array.from(this.watches.values(), (w) => w.process),
     ]);
     for (const { sender, body } of signals) {
@@ -163,9 +173,11 @@ export class History {
         this.lives.set(process, facts.advance(this.lives.get(process) ?? facts.empty, fact));
         if (fact._tag !== "exited") continue;
         const { pid, reason } = fact;
-        if (this.links.get(pid) === process) {
+        const link = this.links.get(pid);
+        if (link?.process === process) {
           this.links.delete(pid);
-          notices.push({ _tag: "link", from: pid, reason, source });
+          const { operation } = link;
+          notices.push({ _tag: "link", from: pid, reason, source, operation });
         }
         for (const [ref, watch] of this.watches) {
           if (watch.pid !== pid || watch.process !== process) continue;
@@ -183,6 +195,7 @@ export class History {
                 : {}),
             },
             source,
+            operation: watch.operation,
           });
         }
         continue;
@@ -203,6 +216,7 @@ export class History {
             signal: body.signal,
             from: sender._tag === "app" ? undefined : sender.pid,
             source,
+            operation: source.id,
           });
         }
         continue;
@@ -216,12 +230,13 @@ export class History {
           const process = nameOf(target);
           const fate = this.lives.get(process)?.fate;
           if (fate?._tag === "live" && (typeof target === "string" || target.pid === fate.pid))
-            this.watches.set(ref, { process, pid: fate.pid });
+            this.watches.set(ref, { process, pid: fate.pid, operation: source.id });
           else
             notices.push({
               _tag: "down",
               message: { _tag: "down", process, ref, reason: { _tag: "noproc" } },
               source,
+              operation: source.id,
             });
           break;
         }
@@ -231,9 +246,16 @@ export class History {
         case "link": {
           const fate = this.lives.get(body.process)?.fate;
           if (fate?._tag !== "live" || sender.pid === fate.pid) break;
-          if (sender.pid === pid && sender.name === name) this.links.set(fate.pid, body.process);
-          if (fate.pid === pid && body.process === name && isName(sender.name))
-            this.links.set(sender.pid, sender.name);
+          // A linked pair has one link. The first operation from this process's own side stands for it, else the first from the other side.
+          if (sender.pid === pid && sender.name === name && !this.links.get(fate.pid)?.own)
+            this.links.set(fate.pid, { process: body.process, operation: source.id, own: true });
+          if (
+            fate.pid === pid &&
+            body.process === name &&
+            isName(sender.name) &&
+            !this.links.has(sender.pid)
+          )
+            this.links.set(sender.pid, { process: sender.name, operation: source.id, own: false });
           break;
         }
         case "unlink":

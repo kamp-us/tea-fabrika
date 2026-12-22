@@ -718,6 +718,57 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "F8 a join shows only what another person's job says after it",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.save(f.to, [f.host]);
+      const guest = yield* f.reader();
+      const { after } = yield* guest.ask({});
+      yield* f.publish(0, "away", "a");
+      yield* guest.join;
+      yield* f.publish(1, "joined", "b");
+      const { rows } = yield* guest.ask({ after });
+      expect(rows.map((row) => row.text)).toEqual(["right: running", "right: passed"]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F4 a request that loses the store at any point fails, and the next one tells every line once",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.save(f.to, [f.host]);
+      let left = 0;
+      const guest = yield* f.reader([f.guest], { lose: () => --left === 0 });
+      yield* guest.join;
+      let { after } = yield* guest.ask({});
+      let cut = 1;
+      for (; ; cut++) {
+        yield* f.publish(0, "cut" + cut, "a");
+        left = cut;
+        const during = yield* Effect.result(guest.ask({ after }));
+        const lost = left <= 0;
+        left = 0;
+        if (lost) expect({ cut, during: during._tag }).toEqual({ cut, during: "Failure" });
+        if (during._tag === "Failure") expect(during.failure.reason).toBe("unavailable");
+        const reply = during._tag === "Success" ? during.success : yield* guest.ask({ after });
+        // The job says that it runs only the first time.
+        expect(reply.rows.map((row) => row.text)).toEqual(
+          cut === 1 ? ["left: running", "left: passed"] : ["left: passed"],
+        );
+        after = reply.after;
+        if (!lost) break;
+      }
+      expect(cut).toBeGreaterThan(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
   "F9 a room with more jobs than one reply opens is read whole",
   draws,
   (draw) =>
