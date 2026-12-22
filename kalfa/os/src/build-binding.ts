@@ -1,28 +1,26 @@
-import { dirname } from "node:path";
-
-import { Effect } from "effect";
+import { Effect, Path } from "effect";
 import type { Plugin } from "esbuild";
 
 import { externalInputs } from "./build-external.ts";
 import { installed, inventory } from "./Installed.ts";
 
-// The mini bundles its program dependencies. The split package shares them with
-// its caller and must check their bytes at the new installation path.
-export async function binding(mode: "mini" | "package") {
-  const versions = await Effect.runPromise(installed);
-  const value = "Effect.succeed(Object.freeze(" + JSON.stringify(versions) + "))";
+// The mini owns its dependencies. A split package shares them with its caller.
+export const binding = Effect.fnUntraced(function* (mode: "mini" | "package") {
+  const path = yield* Path.Path;
+  const versions = yield* installed;
+  const define: Record<string, string> =
+    mode === "package"
+      ? {
+          __KALFA_OS_INSTALLED__: JSON.stringify({
+            versions,
+            proof: yield* externalInputs(path.dirname(import.meta.dirname), yield* inventory),
+          }),
+        }
+      : {};
   const contents =
     mode === "mini"
-      ? 'import {Effect} from "effect"; export const installed = ' + value + ";"
-      : `import {Effect} from "effect";
-     import {join} from "node:path";
-     import {matches} from "./build-external.ts";
-     import {failure} from "./BuildError.ts";
-     const checked=Effect.try({
-       try:()=>matches(join(import.meta.dirname,"../.."),${JSON.stringify(externalInputs(dirname(import.meta.dirname), inventory))},import.meta.filename,"loaded"),
-       catch:cause=>failure("input",cause)
-     });
-     export const installed=Effect.runSync(Effect.cached(Effect.flatMap(checked,ok=>ok?${value}:Effect.fail(failure("input",new Error("Changed installed dependencies"))))));`;
+      ? `import {Effect} from "effect"; export const installed=Effect.succeed(Object.freeze(${JSON.stringify(versions)}));`
+      : 'export { installed } from "./build-injection.ts";';
   const plugin: Plugin = {
     name: "installed-versions",
     setup(plugin) {
@@ -32,5 +30,5 @@ export async function binding(mode: "mini" | "package") {
       }));
     },
   };
-  return { plugin, versions };
-}
+  return { plugin, versions, define };
+});

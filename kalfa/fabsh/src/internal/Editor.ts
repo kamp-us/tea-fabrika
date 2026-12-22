@@ -2,6 +2,8 @@ import { Journal, Program, State } from "@kalfa/program";
 import { Effect, Fiber, Option, Queue, Schema, Stream, type Terminal } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { Range } from "../Syntax.ts";
+
 const Focus = Schema.TaggedUnion({ line: {}, history: { offset: Schema.Natural } });
 const size = { columns: Schema.Natural, rows: Schema.Natural };
 const Edit = Schema.Struct({
@@ -13,20 +15,26 @@ const Edit = Schema.Struct({
 });
 export type Edit = typeof Edit.Type;
 export const Change = Schema.TaggedUnion({
-  insert: { text: Schema.String },
+  insert: { text: Schema.String, pasted: Schema.optionalKey(Schema.Literal(true)) },
   left: {},
   right: {},
+  replace: { revision: Schema.Natural, cursor: Schema.Natural, range: Range, text: Schema.String },
   backspace: {},
   clear: {},
   escape: {},
-  history: {},
+  tab: { back: Schema.Boolean },
+  history: { rows: Schema.optionalKey(Schema.Natural) },
   up: {},
   down: {},
   eof: {},
   close: {},
   enter: {},
   resize: size,
-  restore: { revision: Schema.Natural, text: Schema.String },
+  restore: {
+    revision: Schema.Natural,
+    text: Schema.String,
+    cursor: Schema.optionalKey(Schema.Natural),
+  },
 });
 export type Change = typeof Change.Type;
 export const Action = Schema.TaggedUnion({
@@ -67,6 +75,15 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
   return Change.match(change, {
     insert: ({ text }) => (looking ? paint() : alter(0, text)),
     left: () => paint({ cursor: looking ? cursor : Math.max(0, cursor - 1) }),
+    replace: (newer) => {
+      if (looking || newer.revision !== revision || newer.cursor !== cursor) return paint();
+      const prefix = text.slice(0, newer.range.start) + newer.text;
+      return paint({
+        text: prefix + text.slice(newer.range.end),
+        cursor: graphemes(prefix).length,
+        revision: revision + 1,
+      });
+    },
     right: () => paint({ cursor: looking ? cursor : Math.min(pieces.length, cursor + 1) }),
     backspace: () => (!looking && cursor > 0 ? alter(1, "") : paint()),
     enter: () =>
@@ -76,9 +93,11 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
             edit: { ...edit, ...empty, revision: revision + 1 },
             action: { _tag: "entered", id, source: text },
           } satisfies Frame),
-    history: () => paint({ focus: history(looking ? offset + Math.max(1, edit.rows - 1) : 0) }),
+    history: ({ rows = edit.rows }) =>
+      paint({ focus: history(looking ? offset + Math.max(1, rows - 1) : 0) }),
     up: () => (looking ? paint({ focus: history(offset + 1) }) : paint()),
     down: () => (looking ? paint({ focus: history(Math.max(0, offset - 1)) }) : paint()),
+    tab: () => paint(),
     escape: () => paint({ focus: line }),
     clear: () => paint({ ...empty, revision: revision + 1 }),
     eof: () => (text ? paint() : close()),
@@ -86,7 +105,11 @@ function step(edit: Edit, change: Change, id: Program.DeliveryId): Frame {
     resize: ({ columns, rows }) => paint({ columns, rows }),
     restore: (old) =>
       old.revision === revision
-        ? paint({ text: old.text, cursor: graphemes(old.text).length, revision: revision + 1 })
+        ? paint({
+            text: old.text,
+            cursor: old.cursor ?? graphemes(old.text).length,
+            revision: revision + 1,
+          })
         : paint(),
   });
 }
@@ -136,10 +159,16 @@ export function keyboard() {
       return;
     }
     const text = Option.getOrElse(input, () => "");
-    if (paste) return text ? { _tag: "insert", text: text.replaceAll(/[\r\n]/gu, " ") } : undefined;
-    if (meta) return;
+    if (paste)
+      return text
+        ? { _tag: "insert", pasted: true, text: text.replaceAll(/[\r\n]/gu, " ") }
+        : undefined;
+    // Node readline sets meta even for a standalone Escape.
+    if (meta && (name !== "escape" || key.shift)) return;
     if (ctrl) return name === "c" ? { _tag: "clear" } : name === "d" ? { _tag: "eof" } : undefined;
     switch (name) {
+      case "tab":
+        return { _tag: "tab", back: key.shift };
       case "return":
       case "enter":
         return { _tag: "enter" };

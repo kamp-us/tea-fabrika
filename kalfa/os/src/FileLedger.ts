@@ -8,6 +8,7 @@ import type { Content, PrivateRows } from "./PostContent.ts";
 import { Choice, previous, projection, refresh } from "./Profile.ts";
 import { fingerprint } from "./RoutingLedger.ts";
 import { failure } from "./Send.ts";
+import { Offer, Outcome } from "./Share.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 const Id = Schema.NonEmptyString.pipe(Schema.brand("FileId"));
@@ -38,7 +39,22 @@ const Receipt = Schema.Union([
   Schema.Struct({ ...request, saved: Saved }),
   Schema.Struct({ ...request, refused: Schema.Literals(["conflict", "denied"]) }),
 ]);
+export const LocalOffer = Schema.Struct({
+  ...Offer.fields,
+  openedAt: Schema.optionalKey(Schema.Int),
+  settled: Schema.optionalKey(Schema.Literal(true)),
+  file: Saved,
+  owner: Schema.NonEmptyString,
+  comparison: Schema.NonEmptyString,
+  status: Schema.Union([
+    Schema.Literals(["open", "accepted", "sending"]),
+    Outcome.cases.ended,
+    Outcome.cases.delivered,
+  ]),
+});
+export type LocalOffer = typeof LocalOffer.Type;
 const State = Schema.Struct({
+  shares: Schema.optionalKey(Schema.Array(LocalOffer)),
   scope: Schema.NonEmptyString,
   files: Schema.Array(
     Schema.Struct({ ...Saved.fields, kind: Schema.Literal("file"), proof: Schema.String }),
@@ -54,7 +70,7 @@ const decode = Schema.decodeUnknownSync(
 const live = (file: Saved) => JSON.stringify([file.id, file.revision]);
 const same = (at: At) => (item: Saved) => at.room === item.room && at.name === item.name;
 const stream = "os/files";
-type Action = "created" | "saved" | "removed" | "accepted" | "declined" | "refused";
+type Action = "created" | "saved" | "removed" | "accepted" | "declined" | "refused" | "share";
 const Fact = Schema.Struct({ sentAt: Schema.Int });
 const validFact = Schema.decodeUnknownSync(Fact, strict);
 
@@ -72,6 +88,7 @@ export function load(
   if (
     !facts.length ||
     scope !== state.scope ||
+    new Set(state.shares?.map((s) => s.offer)).size !== (state.shares?.length ?? 0) ||
     keys.length !== state.files.length + 1 ||
     new Set(state.choices.map((choice) => previous(choice).name)).size !== state.choices.length ||
     new Set(state.receipts.map((r) => r.key)).size !== state.receipts.length ||
@@ -86,6 +103,12 @@ export function load(
     )
       throw new Error("wrong file writer");
   }
+  return state;
+}
+
+// A sealed decision can be recovered without opening today's files.
+// Before disclosure, check the current rows and their content proofs too.
+export function verifyFiles(state: State, content: Content) {
   const names = new Set<string>();
   for (const { kind, proof, ...file } of state.files) {
     const name = JSON.stringify([file.room, file.name]);
@@ -100,7 +123,6 @@ export function load(
       throw new Error("invalid current file");
     names.add(name);
   }
-  return state;
 }
 
 export const current = (state: State, content: Content, at: At): File | undefined => {

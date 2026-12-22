@@ -10,7 +10,7 @@ export interface Waiting {
 }
 
 /** The saved timer that woke the process, and the process's saved states then. */
-export interface Due {
+interface Due {
   readonly ref: string;
   readonly states: Readonly<Record<string, Schema.Json>>;
 }

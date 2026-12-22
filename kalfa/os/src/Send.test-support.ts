@@ -80,7 +80,7 @@ export const lab = Effect.fnUntraced(function* (
       type: body._tag,
       body,
     });
-  const start = Effect.fnUntraced(function* (room = "public", program = "text") {
+  const start = Effect.fnUntraced(function* (room = "public", program = "text", version?: string) {
     const registration = id();
     const pid = Process.Pid.make(crypto.randomUUID());
     const life = {
@@ -92,6 +92,7 @@ export const lab = Effect.fnUntraced(function* (
     };
     yield* fact({
       ...life,
+      ...(version === undefined ? {} : { version }),
       _tag: "starting",
       room,
       shutdown: 5,
@@ -103,6 +104,7 @@ export const lab = Effect.fnUntraced(function* (
   return {
     ...f,
     ...built,
+    postContent: content,
     programs,
     root,
     install,

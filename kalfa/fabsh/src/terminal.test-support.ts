@@ -2,7 +2,7 @@ import { expect } from "@effect/vitest";
 import { type Cause, Effect, Fiber, Option, PlatformError, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
 
-import { run, type Row, type Submit } from "./terminal.ts";
+import { runWithCompletion, type Submit } from "./terminal.ts";
 
 export const room = { project: "p", room: "r" };
 export const person = { id: "first", name: "Ada", starter: "first" };
@@ -61,11 +61,21 @@ export function cells(bytes: string, columns: number) {
 
 export const open = Effect.fnUntraced(function* (
   submit: Submit = () => Effect.succeed({ _tag: "local" }),
-  { label = "land-7", reader = "a", canPrompt = true, canColor = false, size = small } = {},
+  {
+    label = "land-7",
+    destination = "",
+    reader = "a",
+    canPrompt = true,
+    canColor = false,
+    size = small,
+  } = {},
+  preferences: Parameters<typeof runWithCompletion>[0]["preferences"] = {},
+  questions?: import("./terminal.ts").Questions,
 ) {
   const keys = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
   const sizes = yield* Queue.unbounded<Terminal.Size, Cause.Done>();
-  const rows = yield* Queue.unbounded<Row>();
+  const rows =
+    yield* Queue.unbounded<Stream.Success<Parameters<typeof runWithCompletion<never, never>>[1]>>();
   const frames = yield* Queue.unbounded<string>();
   const output: string[] = [];
   const ended: string[] = [];
@@ -89,8 +99,18 @@ export const open = Effect.fnUntraced(function* (
         yield* Queue.offer(frames, frame);
       }),
   });
-  const fiber = yield* run(
-    { ...room, label, reader, senders: [person], submit },
+  const fiber = yield* runWithCompletion(
+    {
+      ...room,
+      label,
+      reader,
+      senders: [person],
+      submit,
+      preferences,
+      questions,
+      destination,
+      ...(destination ? { membership: { joined: false, revision: 0 } } : {}),
+    },
     Stream.fromQueue(rows).pipe(Stream.ensuring(done("rows"))),
   ).pipe(
     Effect.provideService(Terminal.Terminal, terminal),
@@ -125,7 +145,8 @@ export const open = Effect.fnUntraced(function* (
         current = size;
         return Queue.offer(sizes, size);
       }),
-    show: (...items: Row[]) => Queue.offerAll(rows, items),
+    show: (...items: Stream.Success<Parameters<typeof runWithCompletion<never, never>>[1]>[]) =>
+      Queue.offerAll(rows, items),
     end: Queue.end(keys),
     fail: Effect.sync(() => {
       broken = true;
