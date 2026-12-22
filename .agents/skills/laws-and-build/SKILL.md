@@ -84,5 +84,5 @@ head, then fix. Law and fix are separate commits.
 ## Report
 
 For a reader who saw none of the work, the answer first: every law green, yes or no. Then each law's title, file and
-plant result; each call you took with its percentage; any gap in the plan; what could not run here and why; each
-check's result; and the new head. End with one line: `answer: done <why>` or `answer: send plan <why>`.
+plant result; each call you took, its check and how sure you are; any gap in the plan; what could not run here and why;
+each check's result; and the new head. End with one line: `answer: done <why>` or `answer: send plan <why>`.
