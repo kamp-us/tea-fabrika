@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Process, Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
 import { Deferred, Effect, Option, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -8,6 +9,7 @@ import { signals } from "./Control.test-support.ts";
 import { SendDoor } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
 import { lab, nameOf } from "./Pause.test-support.ts";
+import { reader } from "./Read.ts";
 import { facts } from "./RoomFlow.test-support.ts";
 import { id, read } from "./Send.test-support.ts";
 import { commands } from "./Send.ts";
@@ -130,6 +132,7 @@ it.effect.prop(
             pid: id(),
           });
         expect((yield* Effect.result(retry()))._tag).toBe("Failure");
+        if (draw.order) yield* fact({ _tag: "closing", process: to.name, id: to.id });
         const other = yield* f.connect([f.host]);
         yield* Effect.scoped(other.open);
         const end = yield* read(f.ledger, stream);
@@ -195,6 +198,18 @@ it.effect.prop(
           sender.result({ issuer, local }).pipe(Effect.provideService(SendDoor, mine)),
         )).reason,
       ).toBe("denied");
+      const pin = yield* reader(f.runner, f.project, f.computer, [f.guest]).open("/public");
+      const notices = yield* sender.notices(pin.read).pipe(Effect.provideService(SendDoor, mine));
+      expect(notices).toMatchObject([
+        { text: "Your input quiet was answered." },
+        { text: "Your input same was interrupted. Its result is unknown." },
+        { actor: f.guest.actsFor, text: "Ended @test. The name is free." },
+      ]);
+      const wrong = peer.result({ issuer, local }).pipe(
+        Effect.provideService(ProcessLedger.Recipient, f.root),
+        Effect.provideService(SendDoor, theirs),
+      );
+      expect((yield* Effect.flip(wrong)).reason).toBe("denied");
       expect(yield* read(f.ledger)).toHaveLength(3);
     }).pipe(Effect.scoped),
   depth,
