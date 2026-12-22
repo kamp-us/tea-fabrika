@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import type { Ledger } from "@kalfa/ledger";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Arbitrary, Effect, Exit, Schema, Scope } from "effect";
+import { Arbitrary, Effect, Exit, Schema, Scope, Stream } from "effect";
 
 import { actions, job as jobOf, line as control } from "./Confirmation.test-support.ts";
 import { depth, lab, nameOf, needs, statuses } from "./ProjectStart.test-support.ts";
@@ -332,6 +332,20 @@ it.live.prop(
       const deploy = (request: string) =>
         Effect.scoped(Effect.flatMap(f.open, (p) => p.deploy(file(request, text))));
       f.denied.add("/packs/fabrika/listener");
+      // Opens alone let nothing of it through: no call, and no row but the list of what is installed.
+      const called = f.calls.length;
+      const rows = Effect.gen(function* () {
+        const streams = yield* Stream.runCollect(f.ledger.streams(""));
+        return yield* Effect.forEach(
+          streams.filter((stream) => stream !== "os/code"),
+          (stream) => read(f.ledger, stream),
+        );
+      });
+      const saved = yield* rows;
+      yield* Effect.scoped(f.open);
+      yield* Effect.scoped(f.open);
+      expect(yield* rows).toEqual(saved);
+      expect(f.calls).toHaveLength(called);
       for (const status of ["started", "running"]) {
         expect(yield* deploy("denied" + status)).toMatchObject([
           { name: "changes", reason: "The project may not start this program here." },
