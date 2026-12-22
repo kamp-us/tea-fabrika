@@ -1,4 +1,4 @@
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, Path } from "effect";
 import { parseSync, Visitor } from "oxc-parser";
 
 import { unchanged } from "./build-external.ts";
@@ -161,8 +161,12 @@ export const bindings = Effect.fnUntraced(function* (
   inputs: ReadonlyMap<string, string>,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // The compiler keys inputs under the physical checkout. Keep the selected filename.
+  const directory = yield* fs.realPath(path.dirname(entry)).pipe(Effect.mapError(input));
+  const key = path.join(directory, path.basename(entry));
   const bytes = yield* fs.readFile(entry).pipe(Effect.mapError(input));
-  if ((yield* hash(bytes)) !== inputs.get(entry)) return;
+  if ((yield* hash(bytes)) !== inputs.get(key)) return;
   const names = yield* Effect.try({
     try: () => scan(entry, new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
     catch: input,
