@@ -52,6 +52,8 @@ const mac = Effect.fnUntraced(function* (options: {
   readonly name?: string;
   readonly keychain?: Keychain;
   readonly place?: Parameters<typeof pageTrust>[0]["place"];
+  /** What this Mac says when a person has no trust settings. */
+  readonly none?: string;
 }) {
   const ledger = yield* Ledger.pipe(Effect.provide(Memory.layer()));
   const keychain: Keychain = options.keychain ?? { certificates: [], settings: {} };
@@ -66,7 +68,7 @@ const mac = Effect.fnUntraced(function* (options: {
   };
   const world: {
     fault: (n: number) => Fault | undefined;
-    blind: (n: number) => Blind | undefined;
+    blind: (args: readonly string[]) => Blind | undefined;
   } = { fault: () => undefined, blind: () => undefined };
   /** Each command, and the rows that were saved when it ran. */
   const calls: { readonly args: readonly string[]; readonly rows: readonly unknown[] }[] = [];
@@ -77,8 +79,8 @@ const mac = Effect.fnUntraced(function* (options: {
       calls.push({ args, rows: (yield* rows).map(({ body }) => body) });
       const text = typeof given === "object" ? given.text : undefined;
       if (!changes(args)) {
-        const blind = world.blind(same);
-        const seen = security(keychain, path, args);
+        const blind = world.blind(args);
+        const seen = security(keychain, path, args, undefined, "all", options.none);
         if (blind === undefined) return seen;
         if (blind === "did not run") return { code: undefined, out: "", error: "" };
         if (blind === "another error")
@@ -425,16 +427,17 @@ it.effect.prop(
   few,
 );
 
-// Plants: take an answer kalfa can't read for a missing item; take it for a trust.
+// Plants: take an answer kalfa can't read for a missing item; take it for a trust; stop before the question because the
+// trust settings alone can't be read; leave the certificate of such a run.
 it.effect.prop(
-  "A8 an answer that kalfa can't read is no trust and no reason to change anything, and kalfa says where to look",
+  "A8 an answer that kalfa can't read is no trust: with no list of certificates nothing changes, and with no trust settings a run leaves no certificate behind",
   {
     blind: oneOf("did not run", "another error", "cut short", "nothing at all"),
-    which: int(0, 1),
+    unread: oneOf("certificates", "settings"),
     does: oneOf("trust", "answer", "stop"),
     trusted: Arbitrary.schema(Schema.Boolean),
   },
-  ({ blind, which, does, trusted }) =>
+  ({ blind, unread, does, trusted }) =>
     Effect.gen(function* () {
       const ca = yield* Effect.promise(() => made("mini.local"));
       const other = yield* Effect.promise(() => made("mini.local"));
@@ -451,19 +454,72 @@ it.effect.prop(
       if (does === "answer" && !trusted) yield* k.trust;
       const before = structuredClone(m.keychain);
       const changed = acted(m.calls).length;
-      const from = m.calls.length - changed;
-      m.world.blind = (n) => ((n - from) % 2 === which ? blind : undefined);
+      m.world.blind = (args) =>
+        (args[0] === "find-certificate") === (unread === "certificates") ? blind : undefined;
       expect(yield* k.trusted).toBe(false);
       if (does === "answer" && trusted) return;
-      if (does === "trust") yield* k.trust;
-      else if (does === "stop") yield* k.stop;
+      const cannot = `can't tell what this Mac trusts · look in Keychain Access for "Kalfa project ${project}"`;
+      if (does === "trust") {
+        yield* k.trust;
+        if (unread === "settings") {
+          expect(k.said.at(-1)).toBe("Type yes to go on. Anything else changes nothing.");
+          expect(k.said).not.toContain(cannot);
+          expect(k.asking()).toBe(true);
+          expect(acted(m.calls)).toHaveLength(changed);
+          return;
+        }
+      } else if (does === "stop") yield* k.stop;
       else expect(yield* k.answer("yes")).toBe(false);
-      expect(k.said.at(-1)).toBe(
-        `can't tell what this Mac trusts · look in Keychain Access for "Kalfa project ${project}"`,
-      );
+      expect(k.said.at(-1)).toBe(cannot);
       expect(k.asking()).toBe(false);
-      expect(acted(m.calls)).toHaveLength(changed);
-      expect(m.keychain).toEqual(before);
+      if (unread === "certificates") {
+        expect(acted(m.calls)).toHaveLength(changed);
+        expect(m.keychain).toEqual(before);
+      } else {
+        expect(m.real(ca).certificate).toBe(false);
+        expect(m.real(other)).toEqual({ certificate: true, setting: true, trusted: true });
+      }
+    }),
+  many,
+);
+
+// Plants: say before the question that the settings can't be read; believe the exit code; say `nothing changed` of what
+// kalfa could not look at; say it again at every start.
+it.effect.prop(
+  "A8 on a Mac in another language, whose answer for no trust settings kalfa can't read, a yes is trusted and a cancel leaves no certificate",
+  {
+    reach: oneOf("all", "certificate only", "none"),
+    says: oneOf("the truth", "done", "refused"),
+    others: Arbitrary.schema(Schema.Boolean),
+  },
+  ({ reach, says, others }) =>
+    Effect.gen(function* () {
+      const ca = yield* Effect.promise(() => made("mini.local"));
+      const other = yield* Effect.promise(() => made("mini.local"));
+      const keychain: Keychain = others
+        ? { certificates: [other], settings: { [sha1(other)]: yes } }
+        : { certificates: [], settings: {} };
+      const before = structuredClone(keychain);
+      const m = yield* mac({ ca, keychain, none: "Güven Ayarı bulunamadı." });
+      m.world.fault = (n) => (n === 0 ? { reach, says, stops: "no" } : undefined);
+      const k = m.start();
+      yield* k.trust;
+      expect(k.said).toHaveLength(5);
+      const trusts = reach === "all";
+      expect(yield* k.answer("yes")).toBe(trusts);
+      const cannot = words.cannotTell("Kalfa project " + project);
+      expect(k.said.at(-1)).toBe(
+        trusts ? words.trusts("tea-fabrika") : others ? "nothing changed" : cannot,
+      );
+      expect(m.real(ca).trusted).toBe(trusts);
+      if (!trusts) expect(keychain).toEqual(before);
+      yield* k.stop;
+      expect(keychain).toEqual(before);
+      if (trusts) expect(k.said.at(-1)).toBe(others ? words.stopped("tea-fabrika") : cannot);
+      // No certificate is left, so the next start has nothing to tell.
+      const next = m.start();
+      yield* next.report;
+      expect(next.said).toEqual([]);
     }),
   many,
 );

@@ -2,6 +2,8 @@
 // few commands kalfa may use, each written exactly so, and throws on every other: `-d`, `sudo` or another keychain is a
 // failed law. What it prints follows Apple's source and published examples, not a run on a Mac.
 import { X509Certificate } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 /** One person's keychain and trust settings. It is plain JSON, so a stand-in program can keep it in a file. */
 export interface Keychain {
@@ -111,6 +113,7 @@ export const security = (
   args: readonly string[],
   text?: string,
   reach: Reach = "all",
+  none = "No Trust Settings were found.",
 ): Answer => {
   const { certificates, settings } = keychain;
   const canceled = answer(1, "security: The authorization was canceled by the user.\n");
@@ -120,10 +123,7 @@ export const security = (
     case "trust-settings-export":
       return Object.keys(settings).length
         ? { ...answer(0), file: plist(settings) }
-        : answer(
-            1,
-            "SecTrustSettingsCreateExternalRepresentation: No Trust Settings were found.\n",
-          );
+        : answer(1, `SecTrustSettingsCreateExternalRepresentation: ${none}\n`);
     case `add-trusted-cert -r trustRoot -p ssl -k ${path}`: {
       if (reach === "none" || text === undefined) return canceled;
       const pem = new X509Certificate(text).toString();
@@ -154,3 +154,42 @@ export const security = (
     }
   }
 };
+
+/**
+ * The same as a program, for the installed command. `KEYCHAIN` is a folder of the law's own: `keychain.json`, `calls`
+ * with each command and the home it was given, and `wait`: while that file is there, a change waits for the password.
+ */
+if (import.meta.main) {
+  const folder = process.env["KEYCHAIN"]!;
+  const file = join(folder, "keychain.json");
+  const args = process.argv.slice(2);
+  const home = process.env["HOME"]!;
+  const keychain = JSON.parse(readFileSync(file, "utf8")) as Keychain;
+  const takesFile = ["add-trusted-cert", "remove-trusted-cert", "trust-settings-export"];
+  const path = takesFile.includes(args[0]!) ? args.pop()! : undefined;
+  appendFileSync(join(folder, "calls"), JSON.stringify({ args, home, pid: process.pid }) + "\n");
+  const text = path && changes(args) ? readFileSync(path, "utf8") : undefined;
+  const run = (reach: Reach) => {
+    const said = security(
+      keychain,
+      `${home}/Library/Keychains/login.keychain-db`,
+      args,
+      text,
+      reach,
+    );
+    writeFileSync(file, JSON.stringify(keychain));
+    return said;
+  };
+  if (changes(args) && existsSync(join(folder, "wait"))) {
+    // macOS saves a new certificate first, and asks for the password before it sets the trust.
+    if (args[0] === "add-trusted-cert") run("certificate only");
+    writeFileSync(join(folder, "waiting"), String(process.pid));
+    setInterval(() => {}, 1000);
+  } else {
+    const said = run("all");
+    if (said.file !== undefined) writeFileSync(path!, said.file);
+    process.stdout.write(said.out);
+    process.stderr.write(said.error);
+    process.exitCode = said.code ?? 1;
+  }
+}

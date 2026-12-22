@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import dns from "node:dns";
 import { once } from "node:events";
 import fs, { chmod, link, lstat, readdir, readFile, realpath, unlink } from "node:fs/promises";
@@ -460,7 +461,7 @@ const paged = (port: number) =>
     ConfigProvider.fromEnv({ env: { KALFA_APPROVAL_ADDRESS: `https://mini.local:${port}` } }),
   );
 /** What a browser that trusts this authority gets from the page's address, or nothing after a moment. */
-const visited = (ca: string, port: number) =>
+const visited = (ca: string, port: number, name = "mini.local") =>
   Effect.callback<string | undefined>((resume) => {
     const asked = get(
       {
@@ -469,7 +470,7 @@ const visited = (ca: string, port: number) =>
         path: "/approve",
         ca,
         servername: "mini.local",
-        headers: { host: `mini.local:${port}` },
+        headers: { host: `${name}:${port}` },
       },
       (response) => {
         let body = "";
@@ -518,7 +519,11 @@ it.live(
   () =>
     Effect.gen(function* () {
       yield* loopback;
-      for (const old of [true, false]) {
+      for (const [old, address] of [
+        [true, true],
+        [true, false],
+        [false, true],
+      ] as const) {
         const { f, host } = yield* room({ id: 32, word: 14, order: old });
         const home = yield* temporary;
         const folder = yield* temporary;
@@ -539,13 +544,14 @@ it.live(
         expect(first.ca === made.cert).toBe(old);
         const before = yield* contents(folder);
         yield* Effect.gen(function* () {
-          const file = yield* service.listen({ ...options, port }).pipe(paged(port));
+          const again = service.listen({ ...options, port });
+          const file = yield* address ? paged(port)(again) : again;
           expect(file).toEqual(first);
           const { binding } = yield* Effect.scoped(connectProject(JSON.stringify(file), home));
           expect(binding.sender.actsFor).toBe(f.member);
           const seen = yield* visited(file.ca, port);
           if (old) expect(seen).toBeUndefined();
-          else expect(seen).toContain("/approve.js");
+          else expect(seen ?? "nothing").toContain("/approve.js");
         }).pipe(Effect.scoped);
         expect(yield* contents(folder)).toEqual(before);
         expect(yield* read(f.ledger, "os/authority")).toHaveLength(1);
@@ -600,4 +606,63 @@ it.live("A5 the authority's private key is only in its own private file", () =>
     for (const secret of secretsOf(key))
       expect(text.includes(secret), "the private key").toBe(false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plants: make the page's address before the port is known; keep the old 520 weeks; leave the page out without an address.
+it.live(
+  "P10 a new project has its page with no setting, at the name and port it really listens on, and an authority of 104 weeks",
+  () =>
+    Effect.gen(function* () {
+      const { f, host } = yield* room({ id: 34, word: 16, order: true });
+      const service = projectService(host, f.runner, yield* temporary);
+      const file = yield* service.setup({ ...options, hostname: "MINI.local" });
+      const { port } = new URL(file.address);
+      expect(Number(port)).toBeGreaterThan(0);
+      expect((yield* visited(file.ca, Number(port))) ?? "nothing").toContain("/approve.js");
+      const { validFromDate, validToDate } = new X509Certificate(file.ca);
+      const weeks = (validToDate.getTime() - validFromDate.getTime()) / 604_800_000;
+      expect(weeks).toBeCloseTo(104, 3);
+      // Another name at the same port is not the page's.
+      expect(yield* visited(file.ca, Number(port), "other.local")).not.toContain("/approve.js");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Plants: mount the page only once it is ready, and nothing before; answer each early request with nothing.
+it.live(
+  "P10 a request that comes after the port opened and before the page is ready waits, and then gets the page",
+  () =>
+    Effect.gen(function* () {
+      const { f, host } = yield* room({ id: 35, word: 17, order: true });
+      const bound = yield* Deferred.make<void>();
+      const goOn = yield* Deferred.make<void>();
+      // The certificate is saved after the bind, so this stops right between the two.
+      const ledger = {
+        ...f.runner,
+        append: ((...args) =>
+          args[0] === "os/authority"
+            ? Deferred.succeed(bound, undefined).pipe(
+                Effect.andThen(Deferred.await(goOn)),
+                Effect.andThen(f.runner.append(...args)),
+              )
+            : f.runner.append(...args)) as typeof f.runner.append,
+      };
+      const folder = yield* temporary;
+      const service = projectService(host, ledger, folder);
+      const port = yield* Effect.promise(freePort);
+      const started = yield* Effect.forkScoped(service.setup({ ...options, port }));
+      yield* Deferred.await(bound);
+      const saved = yield* Effect.promise(() =>
+        readFile(join(folder, host.root + "-1.json"), "utf8"),
+      );
+      const { cert } = JSON.parse(saved) as { cert: string };
+      const early = yield* Effect.forkScoped(
+        Effect.all([visited(cert, port), visited(cert, port)], { concurrency: 2 }),
+      );
+      yield* Effect.sleep("200 millis");
+      expect(early.pollUnsafe()).toBeUndefined();
+      yield* Deferred.succeed(goOn, undefined);
+      yield* Fiber.join(started);
+      for (const seen of yield* Fiber.join(early))
+        expect(seen ?? "nothing").toContain("/approve.js");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
