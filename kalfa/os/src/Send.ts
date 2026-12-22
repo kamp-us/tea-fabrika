@@ -28,7 +28,7 @@ import {
 import { Digest } from "effect/crypto";
 
 import { Reader, readersOf } from "./Access.ts";
-import { arrival, mayAnswer, plain, type Verdict } from "./Answer.ts";
+import { arrival, plain, type Verdict } from "./Answer.ts";
 import { lend } from "./Bindings.ts";
 import { ConnectionFailed } from "./ConnectionFailed.ts";
 import { controls } from "./Control.ts";
@@ -965,11 +965,10 @@ export function commands(
         ),
       }))
       .pipe(Effect.mapError(unavailable));
-    const tab = mayAnswer(senders) ? " Press Tab to answer it." : "";
     for (const [i, { send, outcome, decision, held }] of history.entries()) {
       const id = "send:" + keyOf(send);
       const line = lines[i];
-      if (line) show(id, actor, line + " waits for an answer." + tab + " Nothing was sent.");
+      if (line) show(id, actor, line + " waits for an answer. Nothing was sent.");
       else if (outcome) show(id, actor, sentence(send, outcome._tag), outcome.risks);
       else if (held && decision._tag === "refused" && decision.reason === "NoProcess")
         show(id, actor, held.step + " ended. Not sent: " + held.words + ".");
