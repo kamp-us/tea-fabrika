@@ -1,5 +1,5 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer, Result, Schema, Stream } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Layer, Result, Schema, Stream } from "effect";
 
 import {
   draws,
@@ -539,5 +539,48 @@ it.prop(
         typeof value === "string" && /\S/u.test(value),
       );
   },
+  check,
+);
+
+// D10. Plants: leave out the check of a member's contract; leave the members out of what inspection shows.
+it.effect.prop(
+  "D10 property: each optional member is checked and shown as a contract, and the author's own contract is kept",
+  { draw: draws, name: Arbitrary.schema(Schema.String.check(Schema.isPattern(/^[a-z]{1,6}$/u))) },
+  ({ draw, name: drawn }) =>
+    Effect.sync(() => {
+      const name = "x" + drawn;
+      const made = (optional: unknown) =>
+        Program.make(draw.name, {
+          ...blank,
+          args: { age: Schema.Duration },
+          needs: [{ service: Reads, contract: read, optional }],
+        } as never);
+      const other = { ...read, operation: "other" };
+      const declaration = made({ [name]: other, last: read });
+      const [need] = (declaration as Program.Declaration).needs;
+      expect(need?.optional?.[name]).toBe(other);
+      const [shown] = success(Program.inspect(declaration)).needs;
+      const { optional, ...plain } = shown!;
+      expect(optional).toEqual({ [name]: { ...plain, operation: "other" }, last: plain });
+      expect(success(Program.inspect(made(undefined))).needs).toEqual([plain]);
+      expect(success(Program.inspect(made({}))).needs).toEqual([plain]);
+
+      for (const [change, field] of [
+        [{ role: "" }, "role"],
+        [{ path: "x" }, "path"],
+        [{ operation: undefined }, "operation"],
+        [{ version: 1 }, "version"],
+        [{ input: {} }, "input"],
+        [{ answer: undefined }, "answer"],
+        [{ events: [] }, "events"],
+      ] as const)
+        invalid(
+          Program.inspect(made({ last: read, [name]: { ...read, ...change } })),
+          "declaration",
+          ["needs", "0", "optional", name, field],
+        );
+      for (const wrong of [null, 1, [], new Map(), { contract: read }, { call: read }])
+        invalid(Program.inspect(made(wrong)), "declaration", ["needs", "0", "optional"]);
+    }),
   check,
 );
