@@ -598,7 +598,6 @@ export const openStartup = Effect.fnUntraced(function* (build: {
       // What is missing may come back, and then the same start goes on.
       const over =
         !!entryOf(host, choice) &&
-        hasSteps(host, choice) &&
         (choice.bindings.some((b) => isOver(tx, b)) ||
           (permits(tx, host, choice) && !!unfit(host, choice)));
       if (!over) {
