@@ -17,6 +17,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
   Redacted,
   Schema,
 } from "effect";
@@ -73,13 +74,15 @@ const TAKEN = [
 ] as const;
 const OTHERS = ["push", "issues", "ping", "check_suite", "installation"] as const;
 
-type Fault = "none" | "outage" | "limited" | "hangs" | "refused";
+type Fault = "none" | "outage" | "limited" | "hangs" | "refused" | "login";
 
 /** A scripted GitHub: its list, every request it was sent, and what goes wrong with the next ones. */
 const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => {
   const rows = [...attempts];
   const lists: Array<string | undefined> = [];
   const asked: Array<{ readonly id: string; readonly at: number }> = [];
+  /** Every id GitHub was sent a request for, answered or not. */
+  const tried: Array<string> = [];
   /** What happens to the request, by its route and how many of that route came before it. */
   const faults = {
     list: (_n: number): Fault => "none",
@@ -110,7 +113,9 @@ const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => 
         ? { status: 429, headers: {}, body: '{"message":"slow down"}' }
         : fault === "refused"
           ? { status: 422, headers: {}, body: '{"message":"no such delivery"}' }
-          : undefined;
+          : fault === "login"
+            ? { status: 401, headers: {}, body: '{"message":"Bad credentials"}' }
+            : undefined;
   const answers: ReadonlyArray<GitHubTest.Answer> = [
     {
       route: LIST,
@@ -166,6 +171,7 @@ const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => 
         send: (request) =>
           Effect.gen(function* () {
             now = yield* Clock.currentTimeMillis;
+            if (request.route === ATTEMPT) tried.push(String(request.params["delivery_id"]));
             const fault =
               request.route === LIST
                 ? faults.list(lists.length)
@@ -176,7 +182,7 @@ const scripted = (attempts: ReadonlyArray<Attempt>, page: number, delay = 0) => 
       });
     }),
   ).pipe(Layer.provide(GitHubTest.layer(answers, { longestWait: "0 seconds" })));
-  return { rows, lists, asked, faults, layer, next };
+  return { rows, lists, asked, tried, faults, layer, next };
 };
 
 /** Runs an effect to its end while the test's clock goes on second by second. */
@@ -354,15 +360,15 @@ it.effect.prop(
   check(60),
 );
 
-// RD3. Plants: move the mark before the pass ends, and the rest is never asked for; stop at a delivery GitHub refuses, and the ones after it wait
-// for as long as it does.
+// RD3. Plants: move the mark before the pass ends, and the rest is never asked for; fail the pass on a delivery GitHub refuses, and it is asked
+// for again by every later pass; take a refused login for a refused delivery, and what was left is never asked for.
 it.effect.prop(
-  "RD3 property: a page or a request that GitHub does not answer, or answers with an outage or a rate limit, ends the pass with its error and nothing more is asked in it; one delivery GitHub refuses does not hold up the others, and that pass fails too; the next pass asks for all that was left, once each",
+  "RD3 property: a page or a request that GitHub does not answer, answers with an outage or a rate limit, or answers by refusing the login, ends the pass with its error, nothing more is asked in it, and the next pass asks for all that was left, once each; one delivery GitHub refuses to send holds up no other, the pass ends well with a warning that names only the reason, and no later pass asks for it",
   {
     failures: between(1, 6),
     page: between(1, 3),
     at: pick(["list", "ask"] as const),
-    fault: pick(["outage", "limited", "hangs", "refused"] as const),
+    fault: pick(["outage", "limited", "hangs", "refused", "login"] as const),
     n: between(0, 20),
     warm: flip,
   },
@@ -373,6 +379,11 @@ it.effect.prop(
       );
       // (warm: a pass that ended well came before, so the broken one starts from its mark)
       const host = scripted(warm ? [] : rows, page);
+      const warnings: Array<string> = [];
+      // (the structured form, so that an id in an annotation shows too)
+      const logger = Logger.map(Logger.formatStructured, ({ level, message, annotations }) => {
+        if (level.toUpperCase() === "WARN") warnings.push(JSON.stringify({ message, annotations }));
+      });
       yield* Effect.gen(function* () {
         const { pass } = yield* passing();
         if (warm) {
@@ -384,32 +395,57 @@ it.effect.prop(
         const from = host.lists.length;
         const pages = Math.ceil(failures / page);
         const broken = at === "list" ? from + (n % pages) : n % failures;
+        /** One delivery GitHub refuses to send: that is its answer, and it stays so. */
+        const settled = at === "ask" && fault === "refused";
+        let bad: string | undefined;
         if (at === "list") host.faults.list = (k) => (k === broken ? fault : "none");
-        else {
-          let bad: string | undefined;
+        else
           host.faults.ask = (id, k) => {
             if (k === broken) bad ??= id;
             return id === bad ? fault : "none";
           };
-        }
         const exit = yield* running(pass);
-        expect(Exit.isFailure(exit), "the pass fails").toBe(true);
-        const tag = fault === "refused" ? "HostRefused" : "HostUnavailable";
-        expect(Exit.isFailure(exit) && String(exit.cause), "with the host's error").toContain(tag);
-        expect(host.asked.length, "asked for in the broken pass").toBe(
-          at === "list" ? 0 : fault === "refused" ? failures - 1 : broken,
-        );
+        const inBroken = host.asked.length;
+        const triedInBroken = host.tried.length;
         host.faults.list = () => "none";
-        host.faults.ask = () => "none";
+        if (!settled) host.faults.ask = () => "none";
         yield* TestClock.adjust(Duration.minutes(5));
-        const left = failures - host.asked.length;
-        expect(yield* running(pass), "the next pass asks for what was left").toEqual(
-          Exit.succeed({ requested: left }),
+        const before = host.lists.length;
+        const later = yield* running(pass);
+        const all = rows.map(({ id }) => id).toSorted();
+
+        if (settled) {
+          expect(
+            host.tried.filter((id) => id === bad),
+            "the refused delivery is asked for once, over both passes",
+          ).toHaveLength(1);
+          expect(exit, "the pass ends well and counts what was accepted").toEqual(
+            Exit.succeed({ requested: failures - 1 }),
+          );
+          expect(host.tried.slice(0, triedInBroken).toSorted(), "each asked for once").toEqual(all);
+          expect(host.asked.map(({ id }) => id).toSorted(), "the others accepted").toEqual(
+            all.filter((id) => id !== bad),
+          );
+          expect(later, "nothing is left").toEqual(Exit.succeed({ requested: 0 }));
+          // (the mark moved: the later pass stops at the page that holds the newest original, past the new attempts)
+          expect(host.lists.length - before, "it reads only the new pages").toBe(
+            Math.floor((failures - 1) / page) + 1,
+          );
+          expect(warnings, "one warning").toHaveLength(1);
+          expect(warnings[0], "with the reason").toContain("denied");
+          expect(warnings[0], "and no id or guid").not.toMatch(/guid-|10\d\d/);
+          return;
+        }
+        expect(Exit.isFailure(exit), "the pass fails").toBe(true);
+        const tag = fault === "refused" || fault === "login" ? "HostRefused" : "HostUnavailable";
+        expect(Exit.isFailure(exit) && String(exit.cause), "with the host's error").toContain(tag);
+        expect(inBroken, "asked for in the broken pass").toBe(at === "list" ? 0 : broken);
+        expect(triedInBroken, "and nothing more").toBe(at === "list" ? 0 : broken + 1);
+        expect(later, "the next pass asks for what was left").toEqual(
+          Exit.succeed({ requested: failures - inBroken }),
         );
-        expect(host.asked.map(({ id }) => id).toSorted(), "once each").toEqual(
-          rows.map(({ id }) => id).toSorted(),
-        );
-      }).pipe(Effect.provide(host.layer));
+        expect(host.asked.map(({ id }) => id).toSorted(), "once each").toEqual(all);
+      }).pipe(Effect.provide(host.layer), Effect.provide(Logger.layer([logger])));
     }),
   check(100),
 );
