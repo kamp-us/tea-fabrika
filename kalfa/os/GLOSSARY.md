@@ -46,6 +46,10 @@ The project's file of `summon` lines that the **root program** reads at each dep
 never stops, replaces or brings back a process.
 _Avoid_: init table, boot script, unit file, supervisor spec; profile (a person's own `profile.fab`)
 
+**Project programs**:
+The packs and the hosts they need, given to a project as one value.
+_Avoid_: registry, plugin list, catalog
+
 **Deployment program**:
 The **program** a **flow** calls to see what a deployment would affect and to request **activation**.
 _Avoid_: deployment policy, external installer

@@ -70,4 +70,38 @@ An accepted receipt proves admission. Zero actions means the journal has yet to 
 5. On A enter `revoke-self`. Give `remove.json` to the mini. With both laptops still connected enter `apply remove.json` on the mini. Expect `revoked`.
 6. On A enter `send r43 refused`. Expect `refused`. On the mini `forward a r43` must report `absent`. On B `sync` still reports `synced` on its original connection. Stop A and try `kalfa up` again. Expect refusal. Stop B and the mini. Revocation ends this disposable exercise.
 
+## Start a project's programs
+
+The build above holds no programs. An app builds its own `kalfa` with a pack in it. This project's app does
+
+```sh
+pnpm --dir fabrikalfa/app run build:command
+(cd fabrikalfa/app/dist/kalfa && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
+```
+
+Copy `fabrikalfa/app/dist/kalfa` and check its digest as above. It needs no checkout, and one copy serves any number of projects. The project computer also needs Git 2.38 or newer.
+
+Prepare the members first, with this same copy. Then put two files in the project computer's home folder, mode 600: `start.fab`, with the lines to start, and `kalfa.toml`, with the repository and the settings the programs need. For the pack's `ci`:
+
+```text
+from /packs/fabrika use ci
+summon ci as ci
+```
+
+```toml
+[access]
+repository = "OWNER/NAME"
+
+[ci.jobs]
+lint = { counts = true }
+```
+
+1. Run `kalfa project configure start.fab kalfa.toml`. Expect `saved` and the repository's name. It copies both files and makes an empty Git repository in the project's private folder. A setup that was cut short is finished by running it again.
+2. Run `kalfa mini serve`. It prints one line with state `program` for each line of the start file, then `ready`. A started program shows `started` and its process id.
+3. Kill the `kalfa` process, then run `kalfa mini serve` again. Expect the same id, now `running`.
+
+A project keeps its repository for good. The start file may change: stop `kalfa`, run step 1 again, and the next `serve` starts each new name once. A refused line shows its reason and does not stop `serve`. A missing setting, such as `ci.jobs`, stops it before anything starts.
+
+How long a program that dies waits before each new start is the setting `project.restart-after`.
+
 [The installed test](./src/Mini.integration.test.ts) uses loopback and a test preload to drop the first completion before restarting all three. It reads the names in B's saved journal and verifies that replay returns the first receipt without repeating the action. The test cannot verify real network discovery, device permissions or the full [hardware rehearsal](https://github.com/kamp-us/tea-fabrika/issues/3859).
