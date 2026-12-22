@@ -22,7 +22,15 @@ import {
 } from "./Connections.ts";
 import type { Edge } from "./ConnectionWords.ts";
 import { registration } from "./Pause.ts";
-import { Current, local, type Occurrence, pick, Saved, ScriptAction } from "./ScriptDecision.ts";
+import {
+  Current,
+  local,
+  type Occurrence,
+  oldestUnhandled,
+  pick,
+  Saved,
+  ScriptAction,
+} from "./ScriptDecision.ts";
 import type { ScriptHost } from "./ScriptRunner.ts";
 import { current, stamp } from "./Send.ts";
 import { rows, stream as tree } from "./TreeLedger.ts";
@@ -176,14 +184,15 @@ export const oldest = Effect.fnUntraced(function* (
     heard(edge).every(({ id }) => views.has(id));
   const ready = live.filter(whole);
   const held = live.filter((item) => !ready.includes(item));
-  let next: Occurrence | undefined;
-  for (const event of [...views.values()].flat())
-    if (
-      event.position < until &&
-      (!next || before(event, next)) &&
-      ready.some((item) => takes(item, wordOf(event)))
-    )
-      next = event;
+  // What is past a connection's own place is worked out above, so no source has one here.
+  const next = oldestUnhandled(
+    [...views.values()]
+      .flat()
+      .filter(
+        (event) => event.position < until && ready.some((item) => takes(item, wordOf(event))),
+      ),
+    [],
+  );
   const rest = yield* room.ledger.transaction((tx) => ({
     owed: state.actions.map((action) => ({ to: action.to.id, ready: settles(tx, room, action) })),
     asked: state.reviews.map(({ step }) =>
