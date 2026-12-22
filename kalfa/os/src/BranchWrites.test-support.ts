@@ -126,6 +126,10 @@ export const lab = Effect.fnUntraced(function* (
   const start = Effect.fnUntraced(function* (
     name = Process.Name.make("worker" + draw.word),
     selected = entry,
+    owner: { readonly name: string; readonly id: typeof Process.Id.Type } = {
+      name: "root",
+      id: issuer,
+    },
   ) {
     const registration = id();
     const life = {
@@ -133,7 +137,7 @@ export const lab = Effect.fnUntraced(function* (
       id: registration,
       place: computer,
       program: selected.name,
-      parent: { process: "root", id: issuer, pid: Process.Pid.make("root") },
+      parent: { process: owner.name, id: owner.id, pid: Process.Pid.make("root") },
       journal: name + "#" + registration,
     };
     const fact = (body: Schema.Json & { _tag: string }) =>
@@ -147,7 +151,10 @@ export const lab = Effect.fnUntraced(function* (
       room,
       version: selected.version,
       shutdown: 5,
-      request: JSON.stringify([JSON.stringify(["root", issuer]), registration]),
+      request: JSON.stringify([
+        owner.id === issuer ? JSON.stringify(["root", issuer]) : owner.id,
+        registration,
+      ]),
     });
     yield* fact({ ...life, _tag: "started", pid: Process.Pid.make(crypto.randomUUID()) });
     return {
