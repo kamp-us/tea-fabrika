@@ -454,7 +454,8 @@ for (const at of ["a later try", "the first use"] as const)
 const installed = (program: Program.Any) =>
   ProcessLedger.recover({ place, programs: [program], versions: new Map([[program, "v"]]) });
 
-// DE11. Plants: save the end whoever is at fault; or forget the program's fault when the host's trouble comes last.
+// DE11. Plants: save the end whoever is at fault; forget the program's fault when the host's trouble comes last; or start it
+// again in the same open once its restarts ran out.
 it.effect.prop(
   "DE11 property: a program with a restart policy ends once its restarts run out only if one of its deaths was its own fault; when each was the host's trouble it is saved no end and goes on at a later open",
   {
@@ -518,6 +519,12 @@ it.effect.prop(
         on(ledger, Effect.andThen(root ? installed(program) : recover(program), settle(500))),
       );
       expect(yield* ended).toBe(own);
+      const again = died - deaths.length;
+      expect(
+        again,
+        "trouble that stays meets no more lives than the policy gives one open",
+      ).toBeLessThanOrEqual(own ? 0 : deaths.length);
+      expect(again > 0, "it is tried again, unless it ended").toBe(!own);
       opens = 3;
       yield* on(
         ledger,
