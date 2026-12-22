@@ -618,10 +618,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
           ...processes,
           // Nothing of whoever summons reaches the agent: it runs with what it gets when the project takes it back.
           startChild: (child, call) =>
-            Effect.updateContext(processes.startChild(child, call), () =>
-              // Only an installed program starts, and the installer gave each of those what it needs.
-              Context.makeUnsafe(Context.add(running, Process, processes).mapUnsafe),
-            ),
+            // Only an installed program starts, and the installer gave each of those what it needs.
+            processes
+              .startChild(child, call)
+              .pipe(ProcessLedger.callWith(Context.add(running, Process, processes))),
         }),
       ),
     });
