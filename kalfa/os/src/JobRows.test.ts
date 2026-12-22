@@ -8,7 +8,7 @@ import { delivery } from "./node.test-support.ts";
 import { memoryContent } from "./PostContent.ts";
 import { projectPosts } from "./Posts.ts";
 import { builds, decisions, setup as jobs } from "./RoomFlow.test-support.ts";
-import { type Rooms, shared } from "./RoomFlow.ts";
+import { type Rooms, shared, stepDecision } from "./RoomFlow.ts";
 import type { JobQuery } from "./RoutingLedger.ts";
 import { review, send, stream } from "./ScriptOrder.test-support.ts";
 import { id, read, wrap } from "./Send.test-support.ts";
@@ -280,11 +280,12 @@ it.effect.prop(
         expect((yield* holed.ask(query)).rows.map((row) => row.text)).toEqual([missing]);
       const room = (yield* (yield* f.browser()).open("/packs/sample")).read.room;
       yield* f.change({ _tag: "restricted", room });
-      expect(yield* holed.ask(query)).toMatchObject({
-        rows: [],
-        after: { jobs: [] },
-        more: false,
-      });
+      // Whatever part of the place is sent, and none of it.
+      const { through } = after!;
+      for (const place of [after!, undefined, { through, jobs: [{ target: f.to.id }] }])
+        expect(
+          yield* holed.ask({ follow, history: true, ...(place ? { after: place } : {}) }),
+        ).toMatchObject({ rows: [], after: { jobs: [] }, more: false });
     }).pipe(Effect.scoped),
   depth,
 );
@@ -360,6 +361,45 @@ it.effect.prop(
           after = reply.value.after;
         }
         expect(rows, "lost call " + at).toEqual(whole);
+      }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F4 records that cannot be read for one request cost a job no rows",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.save(f.to);
+      yield* f.publish(0, "one", "a");
+      const records = ["processes/" + f.to.name, "inbox/" + f.children[0]!.name];
+      const lines = ["left: running", "left: passed"];
+      const text = (rows: readonly { readonly text: string }[]) => rows.map((row) => row.text);
+      // At the opening, a step's records. The job itself is known to be allowed by then.
+      const opening = yield* f.reader([f.guest], { alter: spoiled(records[1]!) });
+      const fresh = { follow: opening.follow, history: true } as const;
+      const unread = yield* opening.ask(fresh);
+      expect(unread.rows).toEqual([]);
+      const guest = yield* f.reader();
+      expect(text((yield* guest.ask({ ...fresh, after: unread.after })).rows)).toEqual(lines);
+      // Later, any of them.
+      for (const [i, name] of records.entries()) {
+        const query = { follow: delivery("later" + i), history: true } as const;
+        const first = yield* guest.ask(query);
+        yield* f.publish(0, "more" + i, "b");
+        const broken = yield* f.reader([f.guest], { alter: spoiled(name) });
+        const between = yield* broken.ask({ ...query, after: first.after });
+        expect(between).toEqual({ rows: [], after: first.after, more: false });
+        expect(text((yield* guest.ask({ ...query, after: between.after })).rows)).toEqual([
+          "left: passed",
+        ]);
+        // A hole at the very start of a shown job's records is still a proven hole.
+        const holed = yield* f.reader([f.guest], {
+          alter: without("processes/" + f.to.name, (row) => row.revision === 1),
+        });
+        expect(text((yield* holed.ask({ ...query, after: first.after })).rows)).toEqual([missing]);
       }
     }).pipe(Effect.scoped),
   depth,
@@ -675,7 +715,17 @@ const world = Effect.fnUntraced(function* (draw: Parameters<typeof jobs>[0], nam
     );
   const told = (reply: Effect.Success<ReturnType<typeof ask>>) =>
     reply.rows.map(({ text, result, job }) => ({ text, result, name: job.name }));
-  return { ...f, memory, owner, tos, runner, ask, told, hosts: builds(f, memory, tos[0]!.id) };
+  return {
+    ...f,
+    memory,
+    owner,
+    prompt,
+    tos,
+    runner,
+    ask,
+    told,
+    hosts: builds(f, memory, tos[0]!.id),
+  };
 });
 
 it.effect.prop(
@@ -711,6 +761,8 @@ it.effect.prop(
           after: { jobs: [] },
           more: false,
         });
+      const own = wrap(f.runner, spoiled("processes/" + to.name));
+      expect((yield* f.ask(f.hosts.installed, undefined, own)).after.jobs).toEqual([]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -735,6 +787,14 @@ it.effect.prop(
       const waits = yield* f.ask(held);
       expect(f.told(waits)).toEqual(words("next"));
       expect(f.told(yield* f.ask(f.hosts.installed, waits.after))).toEqual(words("after"));
+      // The job's own records cannot be read at its opening. Only who may read all of its launch keeps a place.
+      const own = "processes/" + f.tos[0]!.name;
+      const blind = [spoiled(own), without(own, (row) => row.revision === 1)];
+      for (const alter of blind) {
+        const opened = yield* f.ask(f.hosts.installed, undefined, wrap(f.runner, alter));
+        expect(f.told(opened)).toEqual(words("next"));
+        expect(f.told(yield* f.ask(f.hosts.installed, opened.after))).toEqual(words("after"));
+      }
       // A missing version and a damaged inbox at once. Only that job says nothing.
       const inbox = "inbox/" + f.tos[0]!.name;
       for (const damage of [{ body: "spoiled" }, { metadata: {} }]) {
@@ -742,6 +802,24 @@ it.effect.prop(
         const damaged = yield* f.ask(f.hosts.missing, undefined, broken);
         expect(f.told(damaged)).toEqual([{ text: lost, name: "next" }]);
       }
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F7 a job with no name of its own keeps its program's name when its first record is gone",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw, ["after"]);
+      expect((yield* f.prompt.line(f.line(draw.id + 9, "")))._tag).toBe("accepted");
+      yield* decisions(f.ledger, 2);
+      const { result } = stepDecision((yield* read(f.ledger, "os/steps")).at(-1)!);
+      if (result._tag !== "started") throw new Error("not started");
+      const { after } = yield* f.ask(undefined);
+      const alter = without("processes/" + result.to.name, (row) => row.revision === 1);
+      const holed = yield* f.ask(undefined, after, wrap(f.runner, alter));
+      expect(f.told(holed)).toEqual([{ text: missing, name: "ci" }]);
     }).pipe(Effect.scoped),
   depth,
 );
@@ -763,6 +841,29 @@ it.effect.prop(
         { text: "noted" },
         { text: "Proceed?", question: true },
         { text: last },
+      ]);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+it.effect.prop(
+  "F9 a room with many quiet jobs asks some of them each time, and all in turn",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* setup(draw, [send]);
+      yield* f.grant("secret", "reader");
+      const extra = 1 + (draw.id % 3);
+      for (let i = 0; i < 64 + extra; i++) yield* f.save(yield* f.native("q" + i));
+      const guest = yield* f.reader();
+      const { after } = yield* guest.all();
+      const order = after!.jobs.map((job) => job.target);
+      expect(order).toHaveLength(64 + extra);
+      const reply = yield* guest.ask({ history: true, after: after! });
+      expect(reply).toMatchObject({ rows: [], more: false });
+      expect(reply.after.jobs.map((job) => job.target)).toEqual([
+        ...order.slice(64),
+        ...order.slice(0, 64),
       ]);
     }).pipe(Effect.scoped),
   depth,
