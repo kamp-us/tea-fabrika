@@ -1,50 +1,273 @@
-import { Program } from "@kalfa/program";
-import { Effect, Schema } from "effect";
+import { stripVTControlCharacters } from "node:util";
 
-import { type Fabsh, Script, Tree } from "./index.ts";
-import { native, root, script } from "./Pack.test-support.ts";
-import { fixture } from "./Tree.test-support.ts";
+import { ProgramSelection } from "@kalfa/fabsh";
+import { Ledger, RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { type Process, Program } from "@kalfa/program";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Context, Effect, Exit, Layer, Option, Redacted, Result, Schema, Scope } from "effect";
 import { Digest } from "effect/crypto";
-import { assemble } from "./build-pack.ts";
+import { TestClock } from "effect/testing";
 
+import { assemble } from "./build-pack.ts";
+import { type Fabsh, Script, Tree } from "./index.ts";
+import { native, root, script, version } from "./Pack.test-support.ts";
+import { projectPosts } from "./Posts.ts";
+import { roomHost, shared } from "./RoomFlow.ts";
+import { observeOn } from "./ScriptOrder.test-support.ts";
+import { lab, read, wrap } from "./Send.test-support.ts";
+import { commands, ScriptHost } from "./Send.ts";
+import { fixture } from "./Tree.test-support.ts";
+
+type Draw = Parameters<typeof fixture>[0];
+type Runtime = {
+  readonly prepare: typeof Script.prepare;
+  readonly assemble: typeof assemble;
+  readonly Program: typeof Program;
+};
+
+/** Every script here has a count the test can work out without the product's own checker. */
 export const startsPack = Effect.fnUntraced(function* (
-  draw: Parameters<typeof fixture>[0],
-  runtime = { prepare:Script.prepare, assemble, Program },
+  draw: Draw,
+  runtime: Runtime = { prepare: Script.prepare, assemble, Program },
+  installed?: Pick<Effect.Success<ReturnType<typeof fixture>>, "change" | "browser">,
 ) {
-  const count = 2 + draw.word % 5;
+  const count = 2 + (draw.word % 5);
+  const own = 1 + (draw.id % 3);
   const calls: string[] = [];
+  const empty = Schema.Struct({});
+  const input = empty.annotate({ actions: [] });
   const declaration = runtime.Program.make("worker", {
     args: {},
-    inputs: { retry: Schema.Struct({}).annotate({ actions: [] }) },
-    events: { failed: Schema.Struct({}), fresh: Schema.Struct({}) },
-    outputs: {}, startup: { actions: [] }, needs: [],
+    inputs: { retry: input, fail: input, stop: input },
+    events: { failed: empty, fresh: empty, done: empty },
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
   });
   const implementation = runtime.Program.implement(declaration, {
-    inputs: { retry: () => Effect.sync(() => { calls.push("retry"); }) },
+    inputs: {
+      retry: () =>
+        Effect.sync(() => {
+          calls.push("retry");
+        }),
+      fail: () => runtime.Program.emit(declaration, "failed", {}),
+      stop: () => runtime.Program.emit(declaration, "done", {}),
+    },
   });
-  const task = (limit?: number, refill = false) => [
-    "from /packs/sample/private use worker",
-    "worker as left",
-    ...(refill ? ["worker as right", "@right: failed -> failed", "@right: fresh -> fresh"] : []),
-    "@left: fresh -> fresh",
-    "@left: failed -> " + (limit ? "@left.retry max " + limit + (refill ? " per @right: fresh" : "") + " then -> failed" : "failed"),
+  const events = (name: string, failed: string) => [
+    `@${name}: failed -> ${failed}`,
+    `@${name}: fresh -> fresh`,
+    `@${name}: done -> stopped!`,
+  ];
+  const task = (limit = 0, refill = "") =>
+    [
+      "from /packs/sample/private use worker",
+      "inputs fail left.fail",
+      "       stop left.stop",
+      "outputs stopped {}",
+      "worker as left",
+      ...(refill ? ["worker as right", ...events("right", "failed")] : []),
+      ...events("left", limit ? `@left.retry max ${limit}${refill} then -> failed` : "failed"),
+    ].join("\n");
+  const nested = (name: string, failed: string) => [
+    `@${name}: failed -> ${failed}`,
+    `@${name}: fresh -> fresh`,
+    `@${name}: stopped -> stopped!`,
+  ];
+  const repeat = [
+    "from . use task",
+    "inputs stop a.stop",
+    "outputs stopped {}",
+    "task as a",
+    "task as b",
+    ...nested("a", `@b.fail max ${own} then -> failed`),
+    ...nested("b", "failed"),
   ].join("\n");
   const names = "once, task, repeat, unlimited, plain";
-  const pack = yield* runtime.assemble("sample", [
-    native("private/worker", { declaration, implementation }),
-    script("once", task(1)),
-    script("task", task(count)),
-    script("repeat", "from . use task\ntask as a\ntask as b\n@a: failed -> failed\n@a: fresh -> fresh\n@b: failed -> failed\n@b: fresh -> fresh"),
-    script("unlimited", task(count, true)),
-    script("plain", task()),
-    script("catalog", "from . use " + names),
-  ]).pipe(Effect.provide(Digest.layerWebCrypto));
-  const view = yield* fixture(draw);
+  const pack = yield* runtime
+    .assemble("sample", [
+      native("private/worker", { declaration, implementation }),
+      script("once", task(1)),
+      script("task", task(count)),
+      script("repeat", repeat),
+      script("unlimited", task(count, " per @right: fresh")),
+      script("plain", task()),
+      script("catalog", "from . use " + names),
+    ])
+    .pipe(Effect.provide(Digest.layerWebCrypto));
+  // The plan saves which rooms its reader opened, so it is prepared for the caller that starts it.
+  const view = installed ?? (yield* fixture(draw));
   for (const change of pack.changes) yield* view.change(change);
-  const plan = yield* runtime.prepare(pack, root, "catalog").pipe(Effect.provideService(Tree, yield* view.browser()));
+  const plan = yield* runtime
+    .prepare(pack, root, "catalog")
+    .pipe(Effect.provideService(Tree, yield* view.browser()));
   const options: Fabsh = {
     packs: new Map([["sample", pack]]),
-    script: ({name}) => Effect.succeed(plan.imports.get(root + "/" + name)!.declaration),
+    script: ({ name }) => Effect.succeed(plan.imports.get(root + "/" + name)!.declaration),
   };
-  return { plan, pack, options, count, calls, use: "from /packs/sample use " + names };
+  return {
+    plan,
+    pack,
+    options,
+    count,
+    own,
+    /** The root's own cap, and one whole cap for each of its two tasks. */
+    repeated: own + 2 * count,
+    calls,
+    use: "from /packs/sample use " + names,
+  };
+});
+
+/** Only the start lines, without their clock and column padding. */
+export const startLines = (log: readonly string[]) =>
+  log
+    .filter((line) => line.includes("worst case"))
+    .map((line) => {
+      const [, text] = /^\d\d:\d\d {2}(\S.*)$/u.exec(stripVTControlCharacters(line).trim()) ?? [];
+      if (!text) throw new Error("not a start line: " + JSON.stringify(line));
+      return text.replace(/\s+/gu, " ");
+    });
+export const known = (name: string, rounds: number) =>
+  `${name} · worst case ${rounds} automatic round${rounds === 1 ? "" : "s"}`;
+export const unknown = (name: string) => `${name} · worst case unknown`;
+
+/** One project host in memory. The prompt reads through a ledger the test can hold or break. */
+export const startsHost = Effect.fnUntraced(function* (draw: Draw) {
+  const sample = yield* startsPack(draw);
+  const { plan, pack } = sample;
+  // A checked literal carries the script's name to a native program. It starts no script.
+  const later = Program.make("later", {
+    args: { job: ProgramSelection },
+    inputs: {},
+    events: {},
+    outputs: {},
+    startup: { actions: [] },
+    needs: [],
+  });
+  const release = version(9);
+  const program = Result.getOrThrow(
+    Program.bind(
+      { declaration: later, implementation: Program.implement(later, { inputs: {} }) },
+      { name: "/bin/later" },
+    ),
+  );
+  const f = yield* lab(draw, [...plan.programs, program, shared.program]);
+  for (const change of pack.changes) yield* f.change(change);
+  yield* f.change({
+    _tag: "added",
+    parent: "bin",
+    entry: { kind: "program", id: release, name: "later" },
+  });
+  const controls = { hidden: false, lose: false };
+  const lossy = (ledger: Ledger["Service"]) =>
+    Ledger.of({
+      ...ledger,
+      transaction: (step) =>
+        Effect.gen(function* () {
+          let wrote = false;
+          const result = yield* ledger.transaction((tx) =>
+            step({
+              ...tx,
+              append: (name, id, row, ...rest) => {
+                if (name === "os/sends") wrote = true;
+                return tx.append(name, id, row, ...rest);
+              },
+              get: (name, id) =>
+                controls.hidden && name === "os/steps" ? Option.none() : tx.get(name, id),
+            }),
+          );
+          // The start is saved. Only its receipt is lost.
+          if (!wrote || !controls.lose) return result;
+          controls.lose = false;
+          return yield* Effect.fail(new StorageFailed({ cause: Redacted.make("lost reply") }));
+        }),
+    });
+  const raw = Context.make(Ledger, f.ledger);
+  const computer = { project: f.project, place: f.computer };
+  const rooms = roomHost(
+    {
+      programs: [...plan.programs, program],
+      versions: new Map([...plan.versions, [program, release]]),
+      computer,
+    },
+    f.runner,
+    f.root,
+    raw,
+  );
+  const p = commands(
+    lossy(f.runner),
+    computer,
+    [f.guest],
+    rooms.programs,
+    f.root,
+    raw,
+    rooms,
+    rooms.executable,
+    (options) =>
+      projectPosts(
+        f.runner,
+        f.computer,
+        { _tag: "project", project: f.project, root: f.root },
+        [f.guest],
+        f.postContent,
+        options,
+        rooms,
+      ).client,
+  );
+  const open = rooms
+    .recover(p.sendFrom, p.scripts)
+    .pipe(
+      Effect.provideService(ScriptHost, p.scripts),
+      Effect.provideService(Tree, yield* f.browser()),
+      Effect.provide(Layer.merge(JournalLedger.layer(), SupervisorLedger.layer)),
+      Effect.provideService(RemoteLedger, f.runner),
+    );
+  const scope = yield* Scope.fork(yield* Effect.scope);
+  yield* open.pipe(Scope.provide(scope));
+  const observe = observeOn(f.ledger);
+  const steps = read(f.ledger, "os/steps");
+  /** Wait for the room's saved answers, never for the prompt. */
+  const decided = (count: number) => observe("os/steps", steps, (rows) => rows.length >= count);
+  const job = (alias: string) =>
+    rooms
+      .local("public", alias)
+      .pipe(
+        Effect.flatMap((found) =>
+          found ? Effect.succeed(found.to) : Effect.die("no job named " + alias),
+        ),
+      );
+  // A script reads its children's events on the recheck clock.
+  const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
+  const settle = Effect.fnUntraced(function* (done: Effect.Effect<boolean>) {
+    for (let turn = 0; turn < 50; turn++) {
+      if (yield* done) return;
+      yield* TestClock.adjust(recheck);
+      yield* Effect.repeat(Effect.yieldNow, { times: 300 });
+    }
+    return yield* Effect.die("the work never settled");
+  });
+  const retried = (count: number) => settle(Effect.sync(() => sample.calls.length >= count));
+  const released = ({ name }: { readonly name: typeof Process.Name.Type }) =>
+    settle(
+      read(f.ledger, ProcessLedger.streamOf(name)).pipe(
+        Effect.map((rows) => rows.some((row) => row.type === "released")),
+        Effect.orDie,
+      ),
+    );
+  return {
+    ...f,
+    ...sample,
+    options: {
+      ...sample.options,
+      direct: new Map([["/bin/later", { room: "bin", version: release, declaration: later }]]),
+    } satisfies Fabsh,
+    rooms,
+    p,
+    controls,
+    decided,
+    job,
+    retried,
+    released,
+    reopen: Effect.andThen(Scope.close(scope, Exit.void), open),
+  };
 });

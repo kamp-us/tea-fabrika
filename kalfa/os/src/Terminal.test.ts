@@ -2,15 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { ActorName } from "@kalfa/fabsh";
 import { ProjectId } from "@kalfa/identity";
 import { Revision } from "@kalfa/ledger";
-import {
-  Deferred,
-  Effect,
-  Fiber,
-  Option,
-  type PlatformError,
-  Schema,
-  Stream,
-} from "effect";
+import { Deferred, Effect, Fiber, Option, type PlatformError, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 

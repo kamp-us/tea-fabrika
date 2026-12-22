@@ -1,5 +1,6 @@
 import { type Cause, Effect, Fiber, Option, Queue, Stream, Terminal } from "effect";
 import { TerminalCapabilities } from "effect/cli";
+
 import type { network } from "./Routing.test-support.ts";
 import { inTerminal, type Update } from "./Terminal.ts";
 
@@ -73,4 +74,3 @@ export const screen = Effect.fnUntraced(function* (
     send: (...keysIn: Terminal.UserInput[]) => Queue.offerAll(keys, keysIn),
   };
 });
-
