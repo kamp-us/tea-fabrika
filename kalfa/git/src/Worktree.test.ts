@@ -3,7 +3,17 @@
 import { inspect } from "node:util";
 
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Deferred, Duration, Effect, Fiber, Ref as Cell, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Ref as Cell,
+  Result,
+  Schema,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 
@@ -186,9 +196,11 @@ it.effect(
           ),
       };
 
-      const first = yield* Effect.forkChild(Effect.result(check(repository, parent, tip, hangs)));
-      const second = yield* Effect.forkChild(Effect.result(check(repository, parent, tip, hangs)));
-      const third = yield* Effect.forkChild(Effect.result(check(repository, parent, tip)));
+      const first = yield* Effect.forkScoped(Effect.result(check(repository, parent, tip, hangs)));
+      const second = yield* Effect.forkScoped(Effect.result(check(repository, parent, tip, hangs)));
+      const third = yield* Effect.forkScoped(Effect.result(check(repository, parent, tip)));
+      // It runs before the fibers above are ended, so a red law ends too.
+      yield* Effect.addFinalizer(() => Deferred.succeed(ending, undefined));
       yield* TestClock.adjust(LIMIT.time);
       expect(yield* Cell.get(asked), "the second waits while the first one's git stops").toEqual([
         true,
@@ -196,7 +208,8 @@ it.effect(
       yield* Deferred.succeed(ending, undefined);
 
       const late = Result.fail(new Repository.TimedOut({ after: LIMIT.time }));
-      expect(yield* Fiber.join(first)).toEqual(late);
+      yield* TestClock.adjust(Duration.zero);
+      expect(first.pollUnsafe(), "the first has ended").toEqual(Exit.succeed(late));
       yield* TestClock.adjust(Duration.subtract(LIMIT.time, Duration.seconds(1)));
       expect(second.pollUnsafe(), "the second's own time is not up").toBeUndefined();
       yield* TestClock.adjust(Duration.seconds(1));

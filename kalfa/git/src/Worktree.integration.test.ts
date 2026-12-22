@@ -238,18 +238,17 @@ it.live(
 
         for (const [name, where] of Object.entries(WHERE)) {
           const at = yield* opened(from);
-          yield* judge(
-            from,
-            [
-              name,
-              `${ATTRIBUTES} ${TWO} ${planting(where)} ${PROGRAMS.map(([, plant]) => plant).join("\n")}
+          yield* agent(
+            at.folder,
+            `${ATTRIBUTES} ${TWO} ${planting(where)} ${PROGRAMS.map(([, plant]) => plant).join("\n")}
 git config core.untrackedCache true
-touch a.txt b.txt p.p`,
-              "2",
-            ],
-            at,
+touch a.txt b.txt p.p
+rm -rf "$ROOT/ran"; mkdir "$ROOT/ran"`,
+            { ROOT: at.outside },
           );
+          const { result } = yield* judged(from, at);
           expect(yield* fs.readDirectory(`${at.outside}/ran`), `${name}: nothing ran`).toEqual([]);
+          expect(yield* verdict(from, result), name).toBe("2");
         }
       }),
     ),
@@ -548,16 +547,22 @@ it.live(
         for (const [label, script] of [
           [
             "a replace ref",
-            "git update-ref refs/replace/$(git rev-parse HEAD) $(git commit-tree HEAD~2^{tree} -p HEAD~1 -m fake)",
+            "git update-ref refs/replace/$(git rev-parse HEAD) $(git commit-tree $(git ls-tree HEAD | grep -v kept.log | git mktree --missing) -p HEAD~2 -m fake)",
           ],
           ["a graft", "mkdir -p .git/info; git rev-parse HEAD > .git/info/grafts"],
           ["a shallow file", "git rev-parse HEAD > .git/shallow"],
         ] as const) {
           const at = yield* opened(from);
-          yield* agent(at.folder, TWO);
-          const honest = yield* judge(from, [label, ":", "2"], at);
-          const after = yield* judge(from, [label, script, "2"], at);
-          expect(after.result, label).toEqual(honest.result);
+          // Commits of this arm alone, so none is in our store before its bundle comes.
+          yield* agent(at.folder, `echo "${label}" > own; ${TWO}`);
+          const ids = yield* agent(at.folder, `git rev-list --reverse ${from.base}..HEAD`);
+          const { result } = yield* judge(from, [label, script, "2"], at);
+          expect(
+            Result.isSuccess(result)
+              ? result.success.commits.map(({ id }) => `${id}\n`).join("")
+              : "",
+            label,
+          ).toBe(ids);
         }
       }),
     ),
@@ -629,6 +634,12 @@ git update-ref refs/heads/work "$(git commit-tree "$T" -p "$C" -m files)"
 git bundle create -q "$ROOT/entry" ${from.base}..work`,
           { ROOT: at.outside },
         );
+        const held = idFrom(yield* agent(at.folder, "git rev-parse other~3"));
+        expect(
+          yield* verdict(from, yield* Effect.result(checked(from, good, { parent: held }))),
+          "a bundle on another commit than the parent, both ours",
+        ).toBe("refused parent");
+
         const fs = yield* FileSystem.FileSystem;
         const refs = yield* git(from.dir, ["for-each-ref"]);
 
