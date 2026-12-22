@@ -66,6 +66,10 @@ const lab = Effect.fnUntraced(function* (draw: Parameters<typeof fixture>[0]) {
   /** Who really may do what in each room, by a member's own reads. */
   const seen = Effect.fnUntraced(function* (plan: Plan) {
     const rows: string[] = [];
+    // The project's own person may read every room, so a path that does not open is no room of that name.
+    const mine = yield* f.browser(chains.a);
+    for (const [at, { id }] of plan.rooms.entries())
+      expect((yield* mine.open(pathOf(plan, at))).read.room).toBe(id);
     for (const [who, chain] of Object.entries(chains)) {
       const tree = yield* f.browser(chain);
       for (const [at, { id }] of plan.rooms.entries())
@@ -170,7 +174,9 @@ it.effect.prop(
       yield* f.apply(textOf(right("worker")));
 
       // What other hands left there before.
-      const clean = yield* f.held;
+      yield* f.fact("room:bin", "reader", f.them);
+      yield* refused("a right that no row can name", rows, undefined, [lines.notNamed("/bin")]);
+      yield* f.fact("room:bin", "reader", f.them, "Delete");
       yield* f.add("public", "stray", "stray", "own");
       yield* refused("a room the file does not name", rows, undefined, ["/public/stray"]);
       const other = rows.concat(
@@ -181,7 +187,6 @@ it.effect.prop(
       );
       yield* f.fact("room:stray", "owner", f.them, "First");
       yield* refused("another person's room", other, "x", ["/public/stray", "another person"]);
-      expect((yield* f.held).length).toBeGreaterThan(clean.length);
     }),
   depth,
 );
@@ -273,7 +278,12 @@ it.effect.prop(
       let n = 1;
       yield* f.apply(textOf(rowsOf(plan, f.people)), { n });
       expect(yield* f.seen(plan)).toEqual(modeled(plan));
-      const ids = new Map(plan.rooms.map((room) => [room.id, room]));
+      // A role that no file names has its owner and nobody else.
+      const roles = yield* f.held;
+      const last = roles
+        .filter(({ body }) => JSON.stringify(body)?.includes('"object":"role:old"'))
+        .at(-1);
+      expect(last).toMatchObject({ type: "Delete", body: { object: "role:old", subject: f.them } });
       for (const step of [
         ...steps,
         // Every history has these, whatever it drew.
@@ -298,7 +308,6 @@ it.effect.prop(
           expect(yield* f.held).toEqual(before);
         } else {
           plan = good(plan, step);
-          for (const room of plan.rooms) if (!ids.has(room.id)) ids.set(room.id, room);
           const text = textOf(rowsOf(plan, f.people));
           const applied = yield* f.apply(text, { n: ++n });
           expect(applied.revision).toBe(approve(text, n).revision);

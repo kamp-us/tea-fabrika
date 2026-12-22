@@ -95,18 +95,17 @@ it.effect.prop(
   ({ world, ...drawn }) =>
     Effect.gen(function* () {
       const f = yield* lab(drawn);
-      // One room always has lists that name both, or a draw could show nobody who may.
+      // Two rooms always show an allow and a deny that count, by name and through a role. The rest is drawn.
+      const [first] = world.rooms;
+      const both = ["b", "helper"] as const;
+      const open = { ...first!, follows: false, read: both, use: both };
       const plan = planOf({
         ...world,
+        roles: [["b"], world.roles[1]],
         rooms: [
-          {
-            ...world.rooms[0]!,
-            follows: false,
-            read: ["b", "helper"],
-            use: ["b", "helper"],
-            on: "kill",
-          },
-          ...world.rooms.slice(1, 3),
+          { ...open, on: "kill", rule: { everyone: "deny", allow: ["b"], deny: ["r0"] } },
+          { ...open, on: "pause", rule: { everyone: "allow", allow: [], deny: ["r0"] } },
+          ...world.rooms.slice(1, 2),
         ],
       });
       const access = yield* f.set(textOf(rowsOf(plan, f.people)));

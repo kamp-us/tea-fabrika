@@ -309,12 +309,14 @@ it("the words a person types and reads about a setup", () => {
     listedRoom:
       "/public/work · read: human:b, agent:scout · write: human:b · use: only the project's own person",
     leftOut:
-      "kalfa.toml leaves out the room /public/hall. A room cannot be removed: keep its row and empty its lists.",
+      "kalfa.toml leaves out the room /public/hall. A room cannot be removed: keep its row and empty its lists. Then run: " +
+      run,
     notNamed:
-      "Somebody was given a right on /bin, which kalfa.toml cannot name. Nothing was changed.",
+      "Somebody was given a right on /bin, which kalfa.toml cannot name. Nothing was changed. Take that right away with the kalfa that gave it, then run: kalfa project serve",
     noPlace:
-      "The project has another entry at /packs/a/b, so the program cannot be saved there. Nothing was changed.",
-    noKey: "This computer's key may not set up the project.",
+      "The project has another entry at /packs/a/b, so this kalfa's program cannot be saved there. Nothing was changed. Go back to the kalfa you had before.",
+    noKey:
+      "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
     noGit:
       "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
     notSaved: "The project's setup could not be saved. Run it again: " + run,
@@ -357,6 +359,12 @@ it.effect.prop(
       expect(revision).toBe(approved.revision);
       yield* f.ledger.append("os/setup", EntryId.make("old"), { type: "setup", body: old });
       expect((yield* Effect.flip(f.get)).reason).toBe(lines.unfinished);
+      // It still says which repository the project has.
+      yield* f.put({ ...rows, owner: files.owner + "x" });
+      expect(reasonOf(yield* Effect.result(f.set))).toBe(
+        lines.otherRepository(files.owner + "/" + files.name, files.owner + "x/" + files.name),
+      );
+      yield* f.put(rows);
       yield* f.set;
       expect((yield* f.get)?.approved).toEqual(approve(approved.text));
     },

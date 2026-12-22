@@ -32,12 +32,13 @@ export const lines = {
       ),
     ].join(" · "),
   leftOut: (path: string) =>
-    `${files.settings} leaves out the room ${path}. A room cannot be removed: keep its row and empty its lists.`,
+    `${files.settings} leaves out the room ${path}. A room cannot be removed: keep its row and empty its lists. Then run: ${usage}`,
   notNamed: (path: string) =>
-    `Somebody was given a right on ${path}, which ${files.settings} cannot name. Nothing was changed.`,
+    `Somebody was given a right on ${path}, which ${files.settings} cannot name. Nothing was changed. Take that right away with the kalfa that gave it, then run: kalfa ${computer} serve`,
   noPlace: (path: string) =>
-    `The project has another entry at ${path}, so the program cannot be saved there. Nothing was changed.`,
-  noKey: "This computer's key may not set up the project.",
+    `The project has another entry at ${path}, so this kalfa's program cannot be saved there. Nothing was changed. Go back to the kalfa you had before.`,
+  noKey:
+    "This computer's key may not set up the project. It is not a member's key, or it was removed. Run this on the project computer with the home folder it was set up in.",
   noGit:
     "The project's Git folder could not be made. Install Git 2.38 or newer and run this again.",
   notSaved: `The project's setup could not be saved. Run it again: ${usage}`,

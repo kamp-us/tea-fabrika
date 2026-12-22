@@ -127,6 +127,7 @@ const prepared = Effect.fnUntraced(function* (
   for (const room of access.changed) yield* say("room", { ...room });
   if (access.waiting.length) yield* say("waiting", { people: access.waiting });
   for (const row of access.idle) yield* say("idle", { ...row });
+  if (access.changed.length && access.others) yield* say("untouched", { rooms: access.others });
   for (const program of access.outdated) yield* say("outdated", { program });
   return {
     place: { ...place, project: computer.project, computer: computer.place },
