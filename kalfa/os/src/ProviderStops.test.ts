@@ -1,14 +1,18 @@
 import { expect, it } from "@effect/vitest";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Option } from "effect";
+import { TestClock } from "effect/testing";
 
+import { endedAs, inputs, nested, slots } from "./Bindings.test-support.ts";
 import { actions, job as jobOf } from "./Confirmation.test-support.ts";
+import { Script } from "./index.ts";
 import {
   cross,
   each,
   ends,
   every,
   limit,
+  reopen,
   type Scene,
   scene,
   still,
@@ -205,6 +209,160 @@ it.effect.prop(
             why,
           ).toBe("closed");
         }),
+    ),
+  times,
+);
+
+/** A job with a step that only runs beside the leaf, in the slot before it. */
+const beside = {
+  root: "top",
+  files: { top: "from . use push, listener\ninputs go p.go\nlistener as a\npush as p" },
+};
+/** A host that saves so many rows of a process's end, and then no more until it is down. */
+const cutter = () => {
+  let left: number | undefined;
+  let saved = 0;
+  return {
+    /** Rows of an end that were saved since `after`, and of what type the last one was. */
+    count: () => saved,
+    last: "none",
+    after(this: { last: string }, rows: number | undefined) {
+      left = rows;
+      saved = 0;
+      this.last = "none";
+    },
+    writing(this: { last: string }, stream: string, type: string): Effect.Effect<void> {
+      return Effect.suspend(() => {
+        if (left === undefined || !stream.startsWith("processes/")) return Effect.void;
+        if (saved >= left) return Effect.die(new Error("the host is gone"));
+        saved++;
+        this.last = type;
+        return Effect.void;
+      });
+    },
+  };
+};
+
+/** Time for one look of each call, and for a script and its step to end one after the other. */
+const pass = Effect.forEach(
+  [0, every, grace, grace],
+  (wait) => Effect.andThen(TestClock.adjust(wait), still),
+  { discard: true },
+);
+
+// B36. Plants: end the steps of a start file's job only when a person stopped it; or ask whether a step may work before asking whether its script
+// is over.
+it.effect.prop(
+  "B36 property: a host that stops after any row a job's end saves opens again, and then nothing of the job is alive: it is released once, with its first reason, and no call goes out",
+  draws,
+  (draw) =>
+    each(
+      [
+        ["root", "init", "a call"],
+        ["flow", "init", "a call"],
+        ["flow", "call", "a call"],
+        ["root", "init", "a stop"],
+        ["flow", "init", "a stop"],
+        ["flow", "call", "a stop"],
+      ] as const,
+      ([role, way, end]) =>
+        Effect.gen(function* () {
+          for (let rows = 0, more = true; more; rows++)
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const cut = cutter();
+                const s: Scene = yield* scene(draw, way, {
+                  ...(role === "root" && { role }),
+                  scripts: beside,
+                  slot: 1,
+                  onCall: () => Effect.never,
+                  writing: (stream, type) => cut.writing(stream, type),
+                });
+                const { f } = s;
+                yield* s.ask();
+                yield* still;
+                expect(f.calls).toHaveLength(1);
+                if (end === "a call") {
+                  yield* s.leave;
+                  yield* s.come();
+                }
+                cut.after(rows);
+                if (end === "a stop")
+                  expect((yield* f.act(jobOf(s.job().to, "stop", "end")))._tag).toBe("ending");
+                yield* pass;
+                more = cut.count() === rows;
+                const why = JSON.stringify({ role, way, end, rows, last: cut.last });
+                yield* f.down;
+                cut.after(undefined);
+                for (const _ of [1, 2]) {
+                  expect(yield* reopen(f), why).toBe("open");
+                  yield* pass;
+                }
+                for (const slot of [0, 1])
+                  expect((yield* ends(f, s.leaf(slot))).at(-1), why + slot).toBe("released");
+                const [reason, ...rest] = yield* ends(f, f.job);
+                expect(end === "a call" ? ["BindingLost"] : Object.values(names), why).toContain(
+                  reason,
+                );
+                expect(rest, why).toEqual(["released"]);
+                expect(f.calls, why).toHaveLength(1);
+                expect(yield* f.registry().whereis(f.job), why).toEqual(Option.none());
+              }),
+            ).pipe(Effect.provide(TestClock.layer(), { local: true }));
+        }),
+    ),
+  // Every case is in each run, and each saved row takes a world of its own.
+  { ...times, arbitrary: { runs: 1 } },
+);
+
+// B37. Plant: name the life of the last opening in a script's exit, though a new one is saved.
+it.effect.prop(
+  "B37 property: a script that a call ends in a second opening of its host tells the script around it why, also when it only just saved that it is ready",
+  draws,
+  (draw) =>
+    each([false, true], (early) =>
+      Effect.gen(function* () {
+        const told = yield* Deferred.make<void>();
+        let held: string | undefined;
+        const s = yield* scene(draw, "call", {
+          scripts: nested,
+          onCall: () => Effect.never,
+          afterFact: (name, type) =>
+            Effect.suspend(() =>
+              name === held && type === "started" ? Deferred.await(told) : Effect.void,
+            ),
+        });
+        yield* Effect.addFinalizer(() => Deferred.succeed(told, undefined));
+        const { f } = s;
+        const job = s.job();
+        const at = draw.order ? ("i1" as const) : ("i2" as const);
+        const name = job.step(slots[at]);
+        const inner = yield* f.child(name);
+        yield* f.child(Script.childName(inner.id!, 0));
+        yield* job.submit({ _tag: inputs[at], data: { n: 1 } });
+        yield* f.called(1);
+        if (early) {
+          yield* s.leave;
+          yield* s.come();
+          yield* f.down;
+          held = name;
+        } else yield* f.down;
+        const opening = yield* Effect.forkScoped(f.up);
+        yield* still;
+        if (!early) {
+          yield* s.leave;
+          yield* s.come();
+        }
+        yield* until(every + 1000);
+        yield* Deferred.succeed(told, undefined);
+        yield* Fiber.join(opening);
+        yield* job.submit({ _tag: "@wake" });
+        yield* until(2 * every + 2000);
+        const why = early ? "early" : "ready";
+        expect(yield* ends(f, name), why).toEqual(["BindingLost", "released"]);
+        expect(yield* endedAs(f, job.to, "BindingLost"), why).toBe(true);
+        expect(yield* endedAs(f, job.to, "shutdown"), why).toBe(false);
+      }),
     ),
   times,
 );

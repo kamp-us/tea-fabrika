@@ -344,7 +344,7 @@ const unread = {
 } as const;
 
 // B29. Plants, one for each row: ask the host's own service for a shape or a launch that cannot be read, for a need that the script has no use
-// for, or for a step whose runner is gone; and know a script by its flow role alone, and one from the start file is none.
+// for, or for a step whose runner is gone; ask whether that step may work first, and it dies; and know a script by its flow role alone, and one from the start file is none.
 it.effect.prop(
   "B29 property: a step whose script the host cannot read, or that has no use for its need, never reaches the host's own service: the job ends with BindingRefused, or is over when its runner is gone, for a script a room started and one from the start file",
   draws,
@@ -404,6 +404,8 @@ it.effect.prop(
             calls: [],
             reasons: unread[what],
           });
+          // It waits for its own end, which a runner that is gone cannot bring. It did not die of the look.
+          expect([...s.f.over], why).toEqual(what === "runner" ? [s.leaf()] : []);
         }),
     ),
   times,

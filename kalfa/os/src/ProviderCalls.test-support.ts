@@ -133,9 +133,16 @@ export const scene = Effect.fnUntraced(function* (
     far = false,
     two = false,
     chosen = true,
+    slot = kind === "own" ? 1 : 0,
     service,
     ...options
-  }: Options & { far?: boolean; two?: boolean; chosen?: boolean; service?: Program.Any } = {},
+  }: Options & {
+    far?: boolean;
+    two?: boolean;
+    chosen?: boolean;
+    slot?: number;
+    service?: Program.Any;
+  } = {},
 ) {
   /** Run what the world does from the test, not from inside the body that asks: what a body starts is that body's own. */
   const test = yield* Effect.context();
@@ -179,7 +186,6 @@ export const scene = Effect.fnUntraced(function* (
     job = yield* launch;
     return job;
   });
-  const slot = kind === "own" ? 1 : 0;
   let provider: { readonly name: typeof Process.Name.Type; readonly id: string } | undefined = svc;
   if (kind !== "init") {
     const made = yield* started;

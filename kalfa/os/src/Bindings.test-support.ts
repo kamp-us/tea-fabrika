@@ -31,6 +31,7 @@ import { boundCalls } from "./Capabilities.ts";
 import { line } from "./Confirmation.test-support.ts";
 import { approvals } from "./Control.test-support.ts";
 import { controls } from "./Control.ts";
+import { reopened } from "./Ending.ts";
 import { guardFor } from "./Execution.ts";
 import { Script, Tree } from "./index.ts";
 import { delivery, started } from "./node.test-support.ts";
@@ -125,6 +126,8 @@ interface Options {
   /** The wait to provide. Absent, the runners read `BindingWait` from the caller's context. */
   readonly wait?: Duration.Duration;
   readonly recheck?: Duration.Duration;
+  /** The role the job starts with: a start file's job is `root`, and a room's job, the default, is `flow`. */
+  readonly role?: "root";
   /** Runs before a runner sends an action, with the target's name and the message. */
   readonly beforeDispatch?: (name: string, message: Schema.Json) => Effect.Effect<void>;
   /** Runs after a runner checked a sender's access to this room. */
@@ -191,6 +194,8 @@ export const world = Effect.fnUntraced(function* (
   const denied = yield* Queue.unbounded<true>();
   /** Each time a step's call asked to end its job: which step, why, and when. */
   const asked: Array<{ readonly step: string; readonly reason: string; readonly at: number }> = [];
+  /** Each step whose call found its job over already. */
+  const over = new Set<string>();
   /** What each call answered its leaf, in order: the number of the call that reached a provider. */
   const answers: unknown[] = [];
   const { way = "call", before = () => Effect.void, twice, around } = options.asks ?? {};
@@ -403,7 +408,9 @@ export const world = Effect.fnUntraced(function* (
       ),
   };
   const home = { project, place: computer };
-  const guard = guardFor(runner, home, f.root);
+  /** The saved stops and kills, which a host reads as it opens. */
+  const operations = new Map<string, "stop" | "kill">();
+  const guard = guardFor(runner, home, f.root, undefined, undefined, operations);
   // An installed host's top processes name its root, which the guard follows them to.
   const installed = {
     call: { root: f.root, caller: { name: "root", pid: Process.Pid.make("root") } },
@@ -463,6 +470,7 @@ export const world = Effect.fnUntraced(function* (
       const me = yield* ProcessLedger.acting;
       const at = yield* Clock.currentTimeMillis;
       if (reason) asked.push({ step: me!.job.name, reason: reason.class, at });
+      else over.add(me!.job.name);
       return yield* ProcessLedger.endFlow(reason);
     }),
   });
@@ -473,7 +481,14 @@ export const world = Effect.fnUntraced(function* (
   );
   const sources = yield* f.browser([opener.sender]);
   const length = options.wait ?? (yield* BindingWait);
-  const open = (installs: ReadonlyArray<Program.Any>, at: typeof versions) =>
+  const open = Effect.fnUntraced(function* (
+    installs: ReadonlyArray<Program.Any>,
+    at: typeof versions,
+  ) {
+    for (const [key, action] of yield* reopened(runner)) operations.set(key, action);
+    return yield* recovered(installs, at);
+  });
+  const recovered = (installs: ReadonlyArray<Program.Any>, at: typeof versions) =>
     ProcessLedger.recover({
       programs: installs,
       place: computer,
@@ -587,6 +602,9 @@ export const world = Effect.fnUntraced(function* (
   /** Send a process one input, as whoever opened the host. */
   const tell = (to: Parameters<typeof p.submit>[0], message: Schema.Json) =>
     opener.run(p.submit(to, delivery("tell-" + count++), message));
+  /** Send a process one input, as the guest. */
+  const asGuest = (to: Parameters<typeof p.submit>[0], message: Schema.Json) =>
+    f.run((owned ? f.p : p).submit(to, delivery("guest-" + count++), message));
   const observe = <A, E>(stream: string, check: Effect.Effect<A, E>, ready: (a: A) => boolean) =>
     Effect.gen(function* () {
       for (;;) {
@@ -620,7 +638,8 @@ export const world = Effect.fnUntraced(function* (
   /** Start the job, and send it nothing yet. */
   const register = Effect.fnUntraced(function* (borrowed: readonly Borrowed[], at = room) {
     const spec = Result.getOrThrow(plan.spec(job, at, {}, borrowed));
-    const { id } = started(yield* registry.start(spec, { ...installed.call, id: "launch" }));
+    const child = { ...spec, ...(options.role && { role: options.role }) };
+    const { id } = started(yield* registry.start(child, { ...installed.call, id: "launch" }));
     const to = { name: job, id: id!, room: at, computer };
     const submit = (message: Schema.Json, by: "guest" | "owner" = "guest") => {
       const local = delivery("send-" + sent++);
@@ -751,6 +770,7 @@ export const world = Effect.fnUntraced(function* (
     calls,
     called,
     asked,
+    over,
     answers,
     access,
     /** Takes how one failed provider call ended for its leaf. */
@@ -760,6 +780,7 @@ export const world = Effect.fnUntraced(function* (
     start,
     run,
     tell,
+    asGuest,
     versions,
     /** What a caller outside the host adds to a call of the registry, so the host takes it as its root's. */
     installed: installed.call,

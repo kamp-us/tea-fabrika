@@ -69,6 +69,7 @@ export const world = Effect.fnUntraced(function* <const P extends readonly Progr
   guarded = true,
   admits: (delivery: string) => boolean = () => true,
   again: (sender: Program.Metadata) => boolean = () => true,
+  versions: ReadonlyMap<Program.Any, string> = new Map(),
 ) {
   const ledger = yield* RemoteLedger;
   let finish: Finish | undefined;
@@ -78,9 +79,10 @@ export const world = Effect.fnUntraced(function* <const P extends readonly Progr
     const p = yield* ProcessLedger.recover({
       place,
       programs,
+      versions,
       ...(guarded && { guard: hosting(ledger, admits, again, (found) => (finish = found)) }),
     }).pipe(Scope.provide(scope));
-    return { p, close: Scope.close(scope, Exit.void) };
+    return { p, close: Effect.asVoid(Scope.close(scope, Exit.void)) };
   });
   const tell = (name: Name, id: string, body: Schema.Json) =>
     ledger.append(InboxLedger.streamOf(name), EntryId.make(id), {
@@ -104,7 +106,7 @@ export const world = Effect.fnUntraced(function* <const P extends readonly Progr
     });
     return { carry: (action: "stop" | "kill") => finish!(start, "asked", action) };
   });
-  return { open, tell, journal, facts, decide };
+  return { ledger, open, tell, journal, facts, decide };
 });
 
 /** Run a law on a ledger in memory. */
