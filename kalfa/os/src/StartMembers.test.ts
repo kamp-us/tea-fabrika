@@ -1,0 +1,246 @@
+// The optional members of a provider, as a program started from the start file gets them (ticket 4269).
+import { expect, it } from "@effect/vitest";
+import { Process, type Program } from "@kalfa/program";
+import { ProcessLedger } from "@kalfa/program/ledger";
+import { Arbitrary, Context, Effect, Exit, Option, Schema } from "effect";
+
+import { id as newId } from "./Send.test-support.ts";
+import type { Choice } from "./Start.ts";
+import {
+  contract,
+  file,
+  key as request,
+  lab,
+  name,
+  parts,
+  stop,
+  Watch,
+} from "./Startup.test-support.ts";
+import { openStartup, StartupHost } from "./startup.ts";
+import { depth, draws } from "./Tree.test-support.ts";
+
+type Part = keyof typeof parts;
+type Provider = Program.Provider<Program.Operation>;
+const all = Object.keys(parts) as ReadonlyArray<Part>;
+const between = (minimum: number, maximum: number) =>
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
+/** Any of the members, none and all among them, and a turn that picks one. */
+const some = { ...draws, bits: between(0, 7), turn: between(0, 5) };
+const chosen = (bits: number) => all.filter((_, i) => bits & (1 << i));
+const lines = (words: string) =>
+  [
+    "from . use config",
+    "from /packs/fabrika use sync_tickets, mirror",
+    "summon config as first",
+    "summon config as second",
+    words,
+  ].join("\n");
+const both = lines(
+  "summon sync_tickets with { provider: @first } as tracker\nsummon mirror with { provider: @second } as copy",
+);
+
+/** A project whose host offers `offered`, and supplies each process with what `supplying` makes of a good provider. */
+const project = Effect.fnUntraced(function* (
+  n: number,
+  offered: Readonly<Record<string, unknown>>,
+) {
+  const made = yield* lab(n, 0, "shared");
+  const { host } = made;
+  const seen: Array<readonly [who: string, by: string | undefined, input: number]> = [];
+  const state = {
+    supplying: (good: Provider & Record<string, unknown>, _choice: Choice): unknown => good,
+  };
+  let services: Context.Context<never> | undefined;
+  const open = openStartup.pipe(
+    Effect.provideService(
+      StartupHost,
+      StartupHost.of({
+        ...host,
+        offers: new Map([[Watch.key, offered as Record<string, Program.Operation>]]),
+        registry: (given) => {
+          services = given.services;
+          return host.registry(given);
+        },
+        supply: (choice, need) => {
+          if (choice.bindings.length === 0) return undefined;
+          const by = choice.bindings[0]!.id;
+          const one = (who: string, contract: Program.Operation, add: number) => ({
+            contract,
+            call: (input: unknown) =>
+              Effect.sync(() => {
+                seen.push([who, by, input as number]);
+                return (input as number) + add;
+              }),
+          });
+          const good = Object.assign(
+            one("call", need, 0),
+            Object.fromEntries(
+              Object.entries(offered).map(([key, contract], i) => [
+                key,
+                one(key, contract as Program.Operation, 100 * (i + 1)),
+              ]),
+            ),
+          );
+          return state.supplying(good, choice) as Provider;
+        },
+      }),
+    ),
+  );
+  /** The service as a step of this process reads it. */
+  const watch = () =>
+    Context.get(services as Context.Context<never> as Context.Context<Watch>, Watch);
+  const as = <A, E>(who: typeof Process.Id.Type | undefined, call: Effect.Effect<A, E>) =>
+    Effect.exit(Effect.provideService(call, ProcessLedger.Recipient, who));
+  return { ...made, open, seen, state, watch, as };
+});
+
+// SO1. Plants: leave the members out; give every process the member of the first one's provider; swap a member for `call`.
+it.effect.prop(
+  "SO1 property: a process gets each member its host offers, from the provider its own line chose, and none its host does not offer",
+  some,
+  ({ id, bits, turn }) =>
+    Effect.gen(function* () {
+      const offered = chosen(bits);
+      const p = yield* project(id, Object.fromEntries(offered.map((key) => [key, parts[key]])));
+      const started = yield* p.open;
+      const reports = yield* started.deploy(file("one", both));
+      expect(reports.map((r) => r.status)).toEqual(["started", "started", "started", "started"]);
+      const [first, second, tracker, copy] = reports.map((r) => r.actual!.id);
+      const service = p.watch();
+      expect(service.contract).toBe(contract);
+      for (const key of all)
+        expect(service[key]?.contract, key).toBe(offered.includes(key) ? parts[key] : undefined);
+
+      p.seen.length = 0;
+      const pairs = [
+        [tracker, first],
+        [copy, second],
+      ] as const;
+      const uses = offered.flatMap((key, i) =>
+        pairs.map(([who, by]) => ({ key, i, who, by, input: turn + i })),
+      );
+      const turned = uses.map((_, i) => uses[(i + turn) % uses.length]!);
+      for (const { key, i, who, input } of turned)
+        expect(yield* p.as(who, service[key]!.call(input))).toEqual(
+          Exit.succeed(input + 100 * (i + 1)),
+        );
+      expect(p.seen).toEqual(turned.map(({ key, by, input }) => [key, by, input]));
+    }),
+  depth,
+);
+
+const losses = [
+  "stopped",
+  "no grant",
+  "no provider",
+  "less",
+  "stranger",
+  "nobody",
+  "needless",
+] as const;
+// SO2. Plants: pass the provider's own member on as it is; look only once, at the open; leave out the check of the grants.
+it.effect.prop(
+  "SO2 property: a process that lost its name, its grants or its provider, or never had them, is answered by no member and by no call",
+  { ...some, how: Arbitrary.schema(Schema.Literals(losses)) },
+  ({ id, turn, how }) =>
+    Effect.gen(function* () {
+      const p = yield* project(id, parts);
+      const started = yield* p.open;
+      const reports = yield* started.deploy(file("one", both));
+      const [first, , tracker] = reports.map((r) => r.actual!);
+      const service = p.watch();
+      const uses = [service, ...all.map((key) => service[key]!)];
+      for (const use of uses)
+        expect(Exit.isSuccess(yield* p.as(tracker!.id, use.call(1)))).toBe(true);
+
+      let who: typeof Process.Id.Type | undefined = tracker!.id;
+      if (how === "stopped") yield* stop(started, p.root, tracker!);
+      if (how === "no grant") p.denied.add(tracker!.program);
+      if (how === "no provider") p.state.supplying = () => undefined;
+      if (how === "less") p.state.supplying = ({ [all[turn % all.length]!]: _, ...rest }) => rest;
+      if (how === "stranger") who = newId();
+      if (how === "nobody") who = undefined;
+      if (how === "needless") who = first!.id;
+      p.seen.length = 0;
+      for (const use of uses) expect(Exit.isFailure(yield* p.as(who, use.call(1)))).toBe(true);
+      expect(p.seen).toEqual([]);
+    }),
+  depth,
+);
+
+type Good = Provider & Record<string, unknown>;
+/** The same provider with this member put in place of the one it has, if any. */
+const put = (good: Good, key: string, value: unknown) => ({ ...good, [key]: value });
+const without = (good: Good, key: string) =>
+  Object.fromEntries(Object.entries(good).filter(([each]) => each !== key));
+/** What can be wrong with one member of a provider, each alone, with the member the reason names. The other members are good. */
+const faults = {
+  unlisted: (good: Good, key: Part) => [put(good, "my_" + key, good[key]), "my_" + key],
+  plain: (good: Good, key: Part) => [put(good, "my_" + key, 1), "my_" + key],
+  method: (good: Good, key: Part) => {
+    const kind = { ["my_" + key]: () => Effect.void };
+    return [Object.assign(Object.create(kind), good), "my_" + key];
+  },
+  "other contract": (good: Good, key: Part) => [
+    put(good, key, { ...(good[key] as Provider), contract: { ...parts[key] } }),
+    key,
+  ],
+  "no call": (good: Good, key: Part) => [put(good, key, { contract: parts[key] }), key],
+  "more inside": (good: Good, key: Part) => [
+    put(good, key, { ...(good[key] as Provider), more: 1 }),
+    key,
+  ],
+  missing: (good: Good, key: Part) => [without(good, key), key],
+  undefined: (good: Good, key: Part) => [put(good, key, undefined), key],
+} as const;
+const offers = {
+  /** The provider has it and the program lists it, but the host did not say so. */
+  unoffered: (key: Part) => without(parts as never, key),
+  /** The host and its provider agree on a member, with a contract that is not the one the program lists. */
+  "offered other": (key: Part) => ({ ...parts, [key]: { ...parts[key] } }),
+  /** The host and its provider agree on a member the program does not know. */
+  "offered unknown": (key: Part) => ({ ...parts, ["my_" + key]: parts[key] }),
+};
+const wrong = [
+  ...(Object.keys(faults) as ReadonlyArray<keyof typeof faults>),
+  ...(Object.keys(offers) as ReadonlyArray<keyof typeof offers>),
+];
+
+// SO3. Plants: each guard of the check left out, one at a time.
+it.effect.prop(
+  "SO3 property: a provider with a member that cannot be passed on, or without one its host offers, is refused at the start by the member's name, and its program never runs",
+  { ...some, how: Arbitrary.schema(Schema.Literals(wrong)) },
+  ({ id, turn, how }) =>
+    Effect.gen(function* () {
+      const key = all[turn % all.length]!;
+      const p = yield* project(id, how in offers ? offers[how as keyof typeof offers](key) : parts);
+      let named: string = how === "offered unknown" ? "my_" + key : key;
+      p.state.supplying = (good, choice) => {
+        if (choice.program.endsWith("/mirror") && how in faults) return good;
+        if (how === "unoffered")
+          return put(good as Good, key, { contract: parts[key], call: () => Effect.succeed(1) });
+        if (!(how in faults)) return good;
+        const [bad, name] = faults[how as keyof typeof faults](good as Good, key);
+        named = name as string;
+        return bad;
+      };
+      const started = yield* p.open;
+      const reports = yield* started.deploy(file("one", both));
+      const [, , tracker, copy] = reports;
+      expect(tracker).toMatchObject({ status: "refused" });
+      expect(tracker!.reason).toContain('"provider"');
+      expect(tracker!.reason).toContain(JSON.stringify(named));
+      expect(tracker!.reason).toContain(
+        how === "missing" || how === "undefined" ? "is missing" : "cannot be passed on",
+      );
+      // The other line's provider is good, unless the host's offer itself is wrong.
+      expect(copy!.status).toBe(how in faults ? "started" : "refused");
+      expect(p.seen.map(([, by]) => by)).toEqual(how in faults ? [reports[1]!.actual!.id] : []);
+      expect(Option.isNone(yield* started.registry.whereis(name("tracker")))).toBe(true);
+      expect(yield* started.use(request("work"), [name("tracker")])).toMatchObject({
+        _tag: "refused",
+        reason: tracker!.reason,
+      });
+    }),
+  depth,
+);

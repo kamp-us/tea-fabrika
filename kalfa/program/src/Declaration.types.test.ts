@@ -210,3 +210,63 @@ it("D9 type: a provider's call has no failure, so a typed helper and a tool with
   });
   expectTypeOf<Effect.Error<ReturnType<typeof tool>>>().toEqualTypeOf<never>();
 });
+
+const other = { ...read, operation: "other" } as const;
+class Wide extends Context.Service<
+  Wide,
+  Program.Provider<typeof read> & {
+    readonly more?: Program.Provider<typeof watch>;
+    readonly last?: Program.Provider<typeof other>;
+  }
+>()("declaration-test/wide") {}
+
+it("D11 type: a need lists exactly the optional members of its service, each with its own contract", () => {
+  const blank = { args: {}, inputs: {}, events: {}, outputs: {}, startup: { actions: [] } };
+  const args = { age: Schema.Duration };
+  const wide = { service: Wide, contract: read } as const;
+  const good = Program.make("good", {
+    ...blank,
+    args,
+    needs: [{ ...wide, optional: { more: watch, last: other } }],
+  });
+  expectTypeOf(good.name).toEqualTypeOf<"good">();
+
+  const negative = () => {
+    // @ts-expect-error A member no need lists would be dropped.
+    Program.make("none", { ...blank, args, needs: [wide] });
+    // @ts-expect-error Every member has to be listed.
+    Program.make("some", { ...blank, args, needs: [{ ...wide, optional: { more: watch } }] });
+    Program.make("swapped", {
+      ...blank,
+      args,
+      // @ts-expect-error Each member has its own contract.
+      needs: [{ ...wide, optional: { more: other, last: watch } }],
+    });
+    Program.make("extra", {
+      ...blank,
+      args,
+      // @ts-expect-error The service has no such member.
+      needs: [{ ...wide, optional: { more: watch, last: other, none: other } }],
+    });
+    // @ts-expect-error A service with no optional member lists none.
+    Program.make("plain", {
+      ...blank,
+      args,
+      needs: [{ service: Reads, contract: read, optional: { more: watch } }],
+    });
+  };
+  expectTypeOf(negative).toEqualTypeOf<() => void>();
+
+  class Required extends Context.Service<
+    Required,
+    Program.Provider<typeof read> & { readonly more: Program.Provider<typeof watch> }
+  >()("declaration-test/required") {}
+  const required = () =>
+    Program.make("required", {
+      ...blank,
+      args,
+      // @ts-expect-error A host may leave out every member but `call`, so a program cannot count on one.
+      needs: [{ service: Required, contract: read, optional: { more: watch } }],
+    });
+  expectTypeOf(required).toBeFunction();
+});
