@@ -9,6 +9,7 @@ import { SecureRandom } from "effect/crypto";
 import { type Declarations, KnownPrograms, lend } from "./Bindings.ts";
 import { reopened } from "./Ending.ts";
 import { guardFor, type Starts } from "./Execution.ts";
+import { lackingIn, type Provider, serving, suppliedIn } from "./Needs.ts";
 import { type Absent, down, lost } from "./ProjectLines.ts";
 import { onlyStarts } from "./ScriptRunner.ts";
 import { changeService } from "./ServiceChange.ts";
@@ -41,21 +42,7 @@ type Book = ReturnType<typeof book>;
 const readOnly = ({ get, head, read }: Transaction) => ({ get, head, read });
 const refused = (name: Name, reason: string) => ({ _tag: "refused", name, reason }) as const;
 type Need = Program.Declaration["needs"][number];
-type Provider = Program.Provider<Program.Operation>;
-/** A declaration keeps its own copy of each contract, so an author's object is the same operation by its fields. */
-const serving = (value: unknown, { contract }: Need): value is Provider =>
-  Predicate.hasProperty(value, "call") &&
-  typeof value.call === "function" &&
-  Predicate.hasProperty(value, "contract") &&
-  Object.entries(contract).every(
-    ([field, wanted]) =>
-      Predicate.hasProperty(value.contract, field) && Equal.equals(value.contract[field], wanted),
-  );
-/** The project's own service for a need. */
-const supplied = ({ services }: Host, need: Need) => {
-  const own = services && Context.getOrUndefined(services, need.service);
-  return serving(own, need) ? own : undefined;
-};
+const supplied = ({ services }: Host, need: Need) => suppliedIn(services, need);
 /** Who answers a need: the process the line chose, or the project. One never stands in for the other. */
 const providerOf = (host: Host, choice: Choice, need: Need) => {
   const { role } = need.contract;
@@ -77,6 +64,17 @@ const entryOf = (host: Host, c: { readonly program: string; readonly version?: s
 /** Whether every program inside a saved script start is here in the version it was saved with. */
 const hasSteps = (host: Host, { program, version, launch }: Choice) =>
   !launch || !!host.catalog?.select(program, version, choiceOf(launch));
+/** The first program in a saved start, itself or a step of its script, with a role that nobody fills: neither the line's `with` nor the project. */
+const unfilled = (host: Host, { program, version, launch, bindings }: Choice) =>
+  host.catalog?.unserved(
+    { program, version },
+    launch && choiceOf(launch),
+    ({ needs }) =>
+      needs.find(({ contract, service }) => {
+        const bound = bindings.some(({ role }) => role === contract.role);
+        return !bound && !supplied(host, { contract, service });
+      })?.contract.role,
+  );
 /** Whether the start file starts this version, and not a replacement that only a change may take. */
 const isInstalled = (host: Host, entry: ReturnType<typeof entriesOf>[number]) =>
   host.installation.entries.get(entry.source.registration) === entry;
@@ -188,7 +186,7 @@ function status(tx: Transaction, host: Host, start: Start) {
   if (holder?.id !== start.id || life.closing) return "stopped";
   return life.fate._tag === "live" && !isHeld(host, start.id) ? "running" : "waiting";
 }
-/** Why the process or the cut start behind a name does not run, when this kalfa lacks the very program it was saved with. */
+/** Why the process or the cut start behind a name does not run, when this kalfa lacks the very program it was saved with, or a host of it. */
 function lacks(tx: Transaction, host: Host, saved: Book, name: Name): Absent | undefined {
   const start = saved.actual.get(name);
   const claim = saved.pending.get(name)?.choice;
@@ -196,7 +194,7 @@ function lacks(tx: Transaction, host: Host, saved: Book, name: Name): Absent | u
   if (!choice) return undefined;
   if (!entryOf(host, choice))
     return host.installation.entries.has(choice.program) ? "version" : "gone";
-  return hasSteps(host, choice) ? undefined : "part";
+  return hasSteps(host, choice) ? unfilled(host, choice) : "part";
 }
 /** Why a saved start is not allowed now: the project lost the right to it, or what it was started with is not there. */
 function barred(tx: Transaction, host: Host, saved: Book, name: Name, choice: Choice) {
@@ -587,10 +585,12 @@ export const openStartup = Effect.fnUntraced(function* (build: {
   const confirmed = yield* run((tx) => {
     const saved = recover(tx, host);
     const held = new Set<typeof Process.Id.Type>();
+    const own = new Set(Array.from(saved.starts.values(), ({ id }) => id));
     // A start that was cut in its init runs only as it was accepted. One that cannot now stops its own line alone, which says so when it is
     // asked for again. This is settled here, before the registry could run it.
     for (const { choice, position } of saved.pending.values()) {
       const { holder, life } = registration(tx, choice.name);
+      if (holder) own.add(holder.id);
       if (!holder || life.closing || allowed(tx, host, choice)) continue;
       if (evidence(tx, host, choice, position) !== "starting") continue;
       const { process, id } = holder;
@@ -609,12 +609,20 @@ export const openStartup = Effect.fnUntraced(function* (build: {
         tx.append(ProcessLedger.streamOf(process), EntryId.make("closing:" + id), row),
       );
     }
-    return { names: new Set(saved.actual.keys()), held };
+    // A running one whose host is gone waits too. The next open that has the host goes on with it.
+    for (const start of saved.actual.values())
+      if (status(tx, host, start) !== "stopped" && unfilled(host, start)) held.add(start.id);
+    return { names: new Set(saved.actual.keys()), held, own };
   });
   const starts: Starts = (tx, job) => started(tx, host, job);
   // The startup history checks every selection on each confirmed name. A lost
   // startup stream must not let recovery accept an otherwise orphaned selection.
-  const changed = yield* catalog.load(ledger, confirmed.held).pipe(Effect.mapError(history));
+  const changed = yield* catalog
+    .load(ledger, {
+      ...confirmed,
+      lacks: (declaration) => lackingIn(host.services, declaration),
+    })
+    .pipe(Effect.mapError(history));
   for (const name of changed) if (!confirmed.names.has(name)) return yield* history();
   const { services, providers } = capabilities(host);
   const configured = { ...catalog, providers };

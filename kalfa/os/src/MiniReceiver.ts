@@ -111,7 +111,7 @@ export const host = Effect.fnUntraced(function* (
   let ledger: Ledger["Service"] | undefined;
   let refused: ProjectRefused | undefined;
   const { messageBytes } = yield* settings;
-  const { gateway, startup } = yield* openWith(
+  const { gateway, startup, waiting } = yield* openWith(
     {
       computer,
       file: join(folder, "history.db"),
@@ -138,7 +138,7 @@ export const host = Effect.fnUntraced(function* (
     },
   ).pipe(Effect.mapError((error) => refused ?? error));
   if (!ledger || !gateway) return yield* storage();
-  return { gateway, ledger, startup };
+  return { gateway, ledger, startup, waiting };
 });
 const mount = (binding: Binding) => ({
   binding,

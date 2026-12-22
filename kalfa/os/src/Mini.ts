@@ -53,6 +53,7 @@ import {
 import { passkeyCommand, passkeyLines } from "./MiniPasskey.ts";
 import { dispatch, host, inspect, receiver, recipient } from "./MiniReceiver.ts";
 import { bin, setUp } from "./node.ts";
+import { givenName } from "./Pause.ts";
 import { attachPersonal, localHome } from "./Personal.ts";
 import { prepare as prepareProject, type ProjectPrograms, ProjectRefused } from "./Project.ts";
 import { up as connect } from "./ProjectConnection.ts";
@@ -154,7 +155,7 @@ const serve = Effect.fnUntraced(function* (
 ) {
   const { sender, computer, first, second, options, setup } = yield* bootstrap(importing);
   const start = setup && (yield* prepared(setup, sender, computer, programs));
-  const { gateway, ledger, startup } = yield* host(computer, sender, folder, start);
+  const { gateway, ledger, startup, waiting } = yield* host(computer, sender, folder, start);
   if (setup && startup)
     for (const { actual, name, ...report } of yield* startup.deploySource(setup.source))
       yield* say("program", {
@@ -162,6 +163,11 @@ const serve = Effect.fnUntraced(function* (
         ...report,
         ...(actual ? { program: actual.program, version: actual.version, id: actual.id } : {}),
       });
+  for (const { start, reason } of waiting) {
+    const { process, program, version, id } = start;
+    const about = { name: givenName(process), program, ...(version && { version }), id };
+    yield* say("program", { ...about, status: "waiting", reason });
+  }
   const members = yield* membership(ledger);
   const old = yield* saved(ledger, "bindings");
   const earlier = Option.isSome(old)

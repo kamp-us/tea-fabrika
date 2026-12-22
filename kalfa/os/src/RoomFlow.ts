@@ -29,6 +29,7 @@ import { reopened } from "./Ending.ts";
 import { guardFor, standaloneDoors, type Starts } from "./Execution.ts";
 import type { Fabsh, Request } from "./Fabsh.ts";
 import type { mentionInstaller } from "./MentionAccess.ts";
+import { lackingIn } from "./Needs.ts";
 import { publicName, roomName, stepName } from "./Pause.ts";
 import { Changes, decide, FlowSteps, Input, Outcome } from "./programs/Flow.ts";
 import { StartRoom, installedRoot } from "./programs/Root.ts";
@@ -470,7 +471,12 @@ export function roomHost<P extends readonly Program.Any[]>(
     },
   ) {
     const saved = yield* reopened(ledger).pipe(Effect.orDie);
-    if (!startup) yield* installed.load(ledger);
+    if (!startup) {
+      const services = yield* Effect.context<never>();
+      yield* installed.load(ledger, {
+        lacks: (declaration) => lackingIn(services, declaration),
+      });
+    }
     const guarded = (writer: Ledger["Service"]) =>
       protectedLedger(writer, options.mentions, options.computer, installed, root);
     const own = guarded(ledger);

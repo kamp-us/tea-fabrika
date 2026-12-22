@@ -814,6 +814,7 @@ export const makeRegistry = (
             return next === "ended" ? yield* halt(pid) : true;
           }),
           stopping: () => detaching || entry.closed || (saved !== undefined && !ready),
+          reopened: () => saved !== undefined && first !== undefined && !owed && !ready,
           resume: exclusive
             ? (revision) => {
                 cursor = revision;

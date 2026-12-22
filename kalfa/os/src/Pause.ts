@@ -138,6 +138,7 @@ export function waiting(tx: Transaction, job: Job, scope: Scope, root?: Id) {
   return status.own || status.inherited ? tx.head(pauses).revision : undefined;
 }
 const hex = Schema.encodeSync(Schema.StringFromHex);
+const text = Schema.decodeUnknownOption(Schema.StringFromHex);
 // Keep the original UTF-8 names. JSON escapes lone surrogates, and "j" cannot begin a hex encoding.
 export const roomName = (room: string) =>
   Process.Name.make(
@@ -149,6 +150,11 @@ export const roomName = (room: string) =>
   );
 export const stepName = (owner: Id, alias: string) =>
   Process.Name.make("steps/" + owner + "/" + hex(alias));
+/** The name a person gave a room's job, or the process's own name. */
+export const givenName = (process: string) => {
+  const [, given] = /^steps\/[^/]+\/(.+)$/u.exec(process) ?? [];
+  return Option.getOrElse(given === undefined ? Option.none() : text(given), () => process);
+};
 export const publicName = (name: string, owner: Id | undefined, root: Id) => {
   if (/^(?:steps|unnamed|rooms)\//u.test(name)) return false;
   const slot = Number(name.split("/").at(-1));

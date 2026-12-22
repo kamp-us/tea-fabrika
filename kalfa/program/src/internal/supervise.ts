@@ -184,6 +184,7 @@ export const runSupervised = (
                 self: { name: hooks.name, pid },
                 ready,
                 resume: hooks.resume,
+                reopened: hooks.reopened,
                 checkOwner: local !== undefined,
                 link: hooks.link,
                 // A version change cannot refill the allowance of an unsettled retry.

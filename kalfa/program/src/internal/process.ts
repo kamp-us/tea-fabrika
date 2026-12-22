@@ -101,6 +101,8 @@ interface LifeOf {
   readonly spentRetry?: () => boolean;
   readonly self: Self;
   readonly ready: Effect.Effect<void>;
+  /** Whether a host opened this job again and it was ready before: then it is ready again before a cut step runs. */
+  readonly reopened?: (() => boolean) | undefined;
   /** Only a hosted replacement needs to reconstruct this step's output after confirmation. */
   readonly replay?: {
     readonly id: DeliveryId;
@@ -201,6 +203,7 @@ export const runProcess = (
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
         resume: hooks.resume,
+        reopened: hooks.reopened,
         link: hooks.link,
       });
     }),
@@ -291,6 +294,15 @@ export const bootLife = (
     // Set when the run reports a failure of its own, a save that failed among them, and not a step's.
     let runFailed = false;
     let recovered = 0;
+    let told = false;
+    const ready = Effect.suspend(() => {
+      if (told) return Effect.void;
+      told = true;
+      return lived.ready;
+    });
+    // A cut step can take as long as the outside world likes, and the open of a host waits for no step. Such a job is
+    // ready with that step at work, as it was before the cut. One that was never ready only lets the open go on.
+    const freed = Effect.suspend(() => (lived.reopened?.() ? ready : (guard?.parked ?? Effect.void)));
 
     const keep = (cause: Cause.Cause<unknown>) => {
       ended ??= { _tag: "died", cause };
@@ -371,7 +383,7 @@ export const bootLife = (
       const again = booting;
       const replay = again && lived.replay?.id === delivery.id ? lived.replay : undefined;
 
-      return usesFor(cmd.id, ctx).pipe(
+      return Effect.andThen(again ? freed : Effect.void, usesFor(cmd.id, ctx)).pipe(
         Effect.flatMap((uses) =>
           runStep(
             names,
@@ -792,7 +804,7 @@ export const bootLife = (
       }),
     );
     lived.resume?.(cursorOf(live.getState()));
-    yield* lived.ready;
+    yield* ready;
     if (recovered === 0) yield* committed;
 
     // A step run again at boot shows its end once, the first time it is asked.

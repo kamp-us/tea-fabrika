@@ -21,6 +21,16 @@ const Required = Schema.Struct({
   path: Schema.Array(Schema.Natural),
 });
 type Required = typeof Required.Type;
+type Lacks = (declaration: Pick<Program.Declaration, "needs">) => string | undefined;
+/** What the host of an open knows of its jobs before it reads them. */
+interface Known {
+  /** The jobs that wait now, each with its children. */
+  readonly held?: ReadonlySet<typeof Process.Id.Type>;
+  /** The jobs whose host is somebody else's to settle, each with its children. */
+  readonly own?: ReadonlySet<typeof Process.Id.Type>;
+  /** The role that a program needs and nobody here fills. */
+  readonly lacks?: Lacks;
+}
 const Availability = Schema.TaggedUnion({
   ready: { required: Schema.Array(Required) },
   waiting: { required: Schema.Array(Required), missing: Schema.NonEmptyArray(Required) },
@@ -68,6 +78,11 @@ export function installation(
   const byName = new Map<string, Entry[]>();
   const builds = new Map<object, typeof Build.Type>();
   const waiting = new Set<typeof Process.Id.Type>();
+  /** The jobs that wait for a host, with the program that needs it. */
+  const hostless = new Map<
+    typeof Process.Id.Type,
+    { start: Start; program: string; role: string }
+  >();
   const where = deployment === undefined ? {} : { deployment };
   const candidates = (name: string, version?: string) => byName.get(key(name, version)) ?? [];
   for (const item of entries) {
@@ -134,14 +149,36 @@ export function installation(
   const executable = (start: Start, options?: { readonly waiting: true }) =>
     !options?.waiting && waiting.has(start.id) ? undefined : resolve(start);
   const build = (program: object | undefined) => (program ? builds.get(program) : undefined);
+  /** The first program of a job with a need that nobody fills: its own, or a step's when it is a script. */
+  const unserved = (
+    { program, version }: { readonly program: string; readonly version?: string | undefined },
+    launch: typeof Choice.Type | undefined,
+    lacks: Lacks,
+  ) => {
+    // A script hands its needs to its steps, and theirs are looked at one by one.
+    const parts = launch
+      ? launch.owned.filter((item) => !item.interpreter)
+      : [{ registration: program, version }];
+    for (const { registration, version } of parts) {
+      const declaration = select(registration, version)?.declaration;
+      const role = declaration && lacks(declaration);
+      if (role !== undefined) return { program: declaration!.name, role };
+    }
+    return undefined;
+  };
   const inspect = Effect.fnUntraced(
-    function* (ledger: Ledger["Service"], held: ReadonlySet<typeof Process.Id.Type> = new Set()) {
+    function* (ledger: Ledger["Service"], { held, own, lacks }: Known = {}) {
       const histories = yield* ProcessLedger.registrationsOn(ledger);
       const foreign = owner && ProcessLedger.foreignStarts(histories, owner);
       const required: Required[] = [];
       const missing: Required[] = [];
       const blocked = new Set(held);
       const owners = new Map<typeof Process.Id.Type, Start>();
+      const settled = new Set(own);
+      const without = new Map<
+        typeof Process.Id.Type,
+        { start: Start; program: string; role: string }
+      >();
       const changed = new Set<typeof Process.Name.Type>();
       for (const { holder: start, life, selections } of histories) {
         for (const { fact } of selections.values()) changed.add(fact.process);
@@ -164,7 +201,16 @@ export function installation(
           if (expected && owners.has(expected) && parent?.id !== expected)
             return yield* Effect.die("wrong slot owner");
         }
+        if (parent?.id && settled.has(parent.id)) settled.add(id);
         if (parent?.id && blocked.has(parent.id)) blocked.add(id);
+        else if (lacks && !settled.has(id)) {
+          const launched = readChoice(start);
+          const found = unserved(start, launched && choiceOf(launched), lacks);
+          if (found) {
+            blocked.add(id);
+            without.set(id, { start, ...found });
+          }
+        }
         const ancestor = owner && readChoice(owner);
         if (ancestor) {
           const slot = ancestor.owned.find(
@@ -303,7 +349,7 @@ export function installation(
               required,
               missing: [missing[0]!, ...missing.slice(1)],
             });
-      return { report, blocked, changed };
+      return { report, blocked, changed, without };
     },
     Effect.mapError(failed("storage")),
     Effect.catchDefect((cause) => Effect.fail(failed("history")(cause))),
@@ -346,14 +392,12 @@ export function installation(
       }
     }
   });
-  /** Reads every saved job once, at the open. A job in `held` waits with its children, as one does whose version is missing. */
-  const load = Effect.fnUntraced(function* (
-    ledger: Ledger["Service"],
-    held?: ReadonlySet<typeof Process.Id.Type>,
-  ) {
+  /** Reads every saved job once, at the open. A job waits with its children when a version or a host of it is missing. */
+  const load = Effect.fnUntraced(function* (ledger: Ledger["Service"], known?: Known) {
     yield* announce(ledger);
-    const { report, blocked, changed } = yield* inspect(ledger, held);
+    const { report, blocked, changed, without } = yield* inspect(ledger, known);
     for (const id of blocked) waiting.add(id);
+    for (const [id, found] of without) hostless.set(id, found);
     if (Availability.guards.waiting(report))
       for (const item of report.missing)
         yield* record(ledger, { _tag: "code.refused", ...item, reason: "not installed" });
@@ -365,6 +409,8 @@ export function installation(
     resolveChild,
     build,
     waiting,
+    hostless,
+    unserved,
     accepts,
     select,
     candidates,

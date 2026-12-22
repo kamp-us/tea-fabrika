@@ -43,6 +43,7 @@ import { projectPosts } from "./Posts.ts";
 import { start as startProject, type StartHost } from "./Project.ts";
 import { connection } from "./ProjectConnection.ts";
 import { access, type ConnectionFailed } from "./ProjectFile.ts";
+import { unserved } from "./ProjectLines.ts";
 import { projectService } from "./ProjectTLS.ts";
 import { Publications } from "./Publications.ts";
 import { shared } from "./RoomFlow.ts";
@@ -132,6 +133,8 @@ export interface Runner<P extends Programs> extends Omit<
     mounts?: readonly { path: string; binding: Binding }[],
   ) => Effect.Effect<ReturnType<typeof connection>, ConnectionFailed, Scope.Scope>;
   readonly whereis: Process["Service"]["whereis"];
+  /** The jobs beside the start file's that this open leaves waiting, each with why. */
+  readonly waiting: readonly { readonly start: ProcessLedger.Starting; readonly reason: string }[];
   readonly startup: Effect.Success<ReturnType<typeof startProject>> | undefined;
   readonly start: <A extends P[number]>(
     target: typeof Target.Type,
@@ -687,6 +690,10 @@ const install = Effect.fnUntraced(function* <P extends Programs, R>(
     control: bound.forRunner(runner, root),
     whereis: processes.whereis,
     startup: started,
+    waiting: [...rooms.installed.hostless.values()].map(({ start, ...why }) => ({
+      start,
+      reason: unserved(why),
+    })),
   };
 });
 

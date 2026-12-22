@@ -60,6 +60,8 @@ export interface Hooks {
   readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly resume?: ((revision: number) => void) | undefined;
+  /** Whether this life is of a job that was ready before its host opened again, and is not ready yet. */
+  readonly reopened?: (() => boolean) | undefined;
   readonly feed?: (feed: Feed) => void;
   readonly stopping?: () => boolean;
   /** Whether a life that failed before it was ready met an outage, now waited out, and boots again under its own pid. `ran` says that a
