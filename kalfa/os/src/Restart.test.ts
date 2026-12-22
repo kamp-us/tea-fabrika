@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId, Ledger } from "@kalfa/ledger";
 import { Process, Program } from "@kalfa/program";
 import { ProcessLedger } from "@kalfa/program/ledger";
-import { Effect, Exit, Schedule, Scope } from "effect";
+import { Context, Effect, Exit, Schedule, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { guardFor } from "./Execution.ts";
@@ -13,6 +13,7 @@ import { decisions, setup } from "./RoomFlow.test-support.ts";
 import { read } from "./Send.test-support.ts";
 import { quiet, until } from "./StartActs.test-support.ts";
 import { depth, draws } from "./Tree.test-support.ts";
+import { stamped } from "./Writers.ts";
 
 type Draw = Parameters<typeof setup>[0];
 type Fields = { readonly [key: string]: string };
@@ -49,9 +50,21 @@ const world = Effect.fnUntraced(function* (draw: Draw, loses = false) {
         return Effect.never;
       }),
   });
+  const runnerOf = (version: string) =>
+    Effect.map(
+      stamped(Context.make(Ledger, f.ledger), f.chain, { registration: "/bin/runner", version }),
+      ({ runner }) => runner,
+    );
   /** Opens the project with one build of the runner. */
   const open = Effect.fnUntraced(function* (version: string) {
     const scope = yield* Scope.fork(outer);
+    // What a real open writes: the command's own build, and the start file's.
+    const runner = yield* runnerOf(version);
+    for (const loaded of [version, "start-" + version])
+      yield* runner.append("os/code", EntryId.make(crypto.randomUUID()), {
+        type: "code.loaded",
+        body: { _tag: "code.loaded", registration: "/bin/runner", version: loaded },
+      });
     const host = yield* f.memory(undefined, ledger, undefined, version).pipe(Scope.provide(scope));
     return { ...host, close: Scope.close(scope, Exit.void) };
   });
@@ -74,7 +87,7 @@ const world = Effect.fnUntraced(function* (draw: Draw, loses = false) {
   const reaches = (type: string, count: number) =>
     until(Effect.map(pidsOf(type), (all) => all.length >= count));
   yield* loses ? until(Effect.sync(() => state.lost > 0)) : reaches("ended", 1);
-  return { ...f, state, host, open, name, id, facts, pidsOf, rows, reaches, draw };
+  return { ...f, state, host, open, runnerOf, name, id, facts, pidsOf, rows, reaches, draw };
 });
 
 // Plants: look only when the project opens; leave the flow for a member to bring back.
@@ -149,6 +162,48 @@ it.effect.prop(
       yield* host.close;
       host = yield* f.open(build(1));
       yield* spend(3);
+    }).pipe(Effect.scoped),
+  depth,
+);
+
+// Plants: count an approval for the build that saved it alone; give a build that comes back no lives.
+it.effect.prop(
+  "M13 a life that one build approved and the next one began is the first of the next one's three",
+  draws,
+  (draw) =>
+    Effect.gen(function* () {
+      const f = yield* world(draw);
+      const lives = (yield* f.pidsOf("started")).length;
+      yield* until(Effect.map(f.rows, (all) => all.length === 1));
+      yield* f.host.close;
+      const [row] = yield* f.rows;
+      const failed = row!["failed"]!;
+      // The first build stops between the approval and the life.
+      yield* (yield* f.runnerOf(build(0))).append(
+        ProcessLedger.streamOf(f.name),
+        EntryId.make("owed:" + failed),
+        {
+          type: "owed",
+          body: {
+            _tag: "owed",
+            pid: failed,
+            approval: { id: f.id, request: "row", next: row!["next"]! },
+          },
+        },
+      );
+      let given = 0;
+      // The last build is the first one again.
+      for (const n of [1, 0]) {
+        const host = yield* f.open(build(n));
+        for (let left = 4; left > 0; left--) {
+          yield* TestClock.adjust("5 minutes");
+          yield* quiet;
+          yield* quiet;
+        }
+        given += 3;
+        expect(yield* f.pidsOf("started")).toHaveLength(lives + given);
+        yield* host.close;
+      }
     }).pipe(Effect.scoped),
   depth,
 );

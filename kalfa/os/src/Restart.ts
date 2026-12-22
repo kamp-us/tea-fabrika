@@ -25,6 +25,7 @@ import { registration } from "./Pause.ts";
 import { rows, strict } from "./TreeLedger.ts";
 
 const restarts = "os/restarts";
+const lives = "os/lives";
 /** How long to wait before a look that failed is made again. */
 const { recheck } = Schema.decodeUnknownSync(ProcessLedger.Settings)(ProcessLedger.defaults);
 
@@ -56,25 +57,48 @@ const heldOn = (tx: Transaction, start: Start) => {
   return life.holder?.id === start.id && ProcessLedger.isHeld(life) ? life.started?.pid : undefined;
 };
 
-const Approved = Schema.Struct({ approval: Schema.Struct({ id: Process.Id }) });
-const approved = Schema.decodeUnknownOption(Approved);
-const Stamped = Schema.Struct({ build: Schema.Struct({ version: Schema.String }) });
-const stampOf = Schema.decodeUnknownOption(Stamped);
+const approved = Schema.decodeUnknownOption(
+  Schema.Struct({ approval: Schema.Struct({ id: Process.Id, next: Process.Pid }) }),
+);
+const stampOf = Schema.decodeUnknownOption(
+  Schema.Struct({ build: Schema.Struct({ version: Schema.String }) }),
+);
+const Loaded = Schema.Struct({
+  registration: Schema.Literal("/bin/runner"),
+  version: Schema.String,
+});
+const loaded = Schema.decodeUnknownOption(Loaded);
+const Admitted = Schema.decodeUnknownSync(Schema.Struct({ pid: Process.Pid }));
 
 /**
  * How many lives the project gave this flow since it last got something done, or since the runner's build changed. The
- * build that saved an approval is in the row's own stamp, so opening the same build again changes nothing.
+ * build that saved an approval is in the row's own stamp, so opening the same build again changes nothing. An approval
+ * that one build saved and the next one began is the first life of the next one.
  */
 const spent = (tx: Transaction, start: Start, settled: number, build: string | undefined) => {
-  const given = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(start.process))).filter(
-    ({ type, body, position }) =>
-      type === "owed" &&
-      position > settled &&
-      Option.exists(approved(body), ({ approval }) => approval.id === start.id),
+  const given = Result.getOrThrow(rows(tx, ProcessLedger.streamOf(start.process))).flatMap(
+    ({ type, body, position, metadata }) => {
+      const approval = Option.getOrUndefined(approved(body))?.approval;
+      if (type !== "owed" || position <= settled || approval?.id !== start.id) return [];
+      const by = Option.getOrUndefined(stampOf(metadata))?.build.version;
+      return [{ next: approval.next, position, by }];
+    },
   );
-  const other = given.findLastIndex(
-    ({ metadata }) => Option.getOrUndefined(stampOf(metadata))?.build.version !== build,
+  if (build === undefined || given.every(({ by }) => by === build)) return given.length;
+  const opens = Result.getOrThrow(rows(tx, "os/code")).flatMap(({ type, body, position }) =>
+    type === "code.loaded" && Option.exists(loaded(body), ({ version }) => version === build)
+      ? [position]
+      : [],
   );
+  const began = new Map(
+    Result.getOrThrow(rows(tx, lives)).map(
+      ({ body, position }) => [Admitted(body).pid, position] as const,
+    ),
+  );
+  const other = given.findLastIndex(({ next, position, by }) => {
+    const life = began.get(next) ?? 0;
+    return by !== build && !opens.some((open) => open > position && open < life);
+  });
   return given.length - 1 - other;
 };
 
