@@ -170,7 +170,7 @@ export const receiver = Effect.fnUntraced(function* (file: string, p: Laptop, bi
     : undefined;
   const calls = yield* runner.attach(binding, [to], peer ? [mount(peer.binding)] : []);
   const owner = peer ? yield* calls.mount(mount(peer.binding).path) : undefined;
-  return { ledger, calls, self, peer, owner };
+  return { ledger, calls, self, peer, owner, shell: runner.fabsh };
 });
 export const dispatch = (
   calls: Pick<ReturnType<typeof routing>, "send">,

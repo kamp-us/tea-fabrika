@@ -12,6 +12,9 @@ if (import.meta.main) {
   ) {
     const { runMini } = await import("./Mini.ts");
     runMini(process.argv.slice(2));
+  } else if (process.argv[2] === "program" && process.argv[3] === "fabsh") {
+    const { runRoom } = await import("./RoomCommand.ts");
+    runRoom(process.argv.slice(3), join(homedir(), ".kalfa-mini"));
   } else if (process.argv[2] === "up") {
     const { up } = await import("./ProjectConnection.ts");
     up(process.argv.slice(3));
