@@ -1,9 +1,11 @@
 ---
-where: "fabrika/"
+where: "Long Effect bodies"
 when: "Writing or growing a long Effect body or a layer's `Effect.gen`"
 ---
 
 # A long Effect body is a shelf of small named pieces
+
+[Program's ledger runner names and calls the preparation and append steps](../../kalfa/program/src/ProcessLedger.ts). The Fabrika examples and audit findings below describe the [retired sources](https://github.com/kamp-us/tea-fabrika/tree/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/).
 
 ```mermaid
 flowchart TD
@@ -65,10 +67,10 @@ Rules:
 
 ## Where it applies
 
-Every long Effect body in `fabrika/`: a function like `build`, and a layer's `Effect.gen` body. Stops
+Every long Effect body: a function like `build`, and a layer's `Effect.gen` body. Stops
 at a tea machine's `update`, which shapes.
 
-## Not yet
+## Gaps in the retired tree
 
 - `fabrika/packages/libfabrika/src/runtime/Runner.ts:211-1733` is one `Layer.effect` closure with one
   banner (`:1086`, `// --- Cmds ---`) and nine `let`s shared by every piece (`:215-239`). 0043's

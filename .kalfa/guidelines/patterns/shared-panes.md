@@ -7,9 +7,7 @@ summary: A pane a person shares with the agents they summon, who acts in it, how
 A pane a person shares with the agents they summon: who acts in it, how a person sees who is there and where an agent
 is writing, and what happens when an agent's link drops. The summon and `@` lines are on [fabsh](../programs/fabsh.md), the
 agent's 12px mark in the title bar is on [window and chassis](../components/window-and-chassis.md), and an agent's color is on
-[themes and design language](../foundations/themes-and-design-language.md). This page does not repeat them. Each rule says
-**Built** when `fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet. `fabrika/` has no shared pane
-yet.
+[themes and design language](../foundations/themes-and-design-language.md). This page does not repeat them. Shared panes await implementation.
 
 ```text
 one sitting, traced (designed; ticket and names made up)

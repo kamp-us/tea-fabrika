@@ -1,7 +1,7 @@
 # kalfa OS
 
 The operating system project: the one tree a project is shown as, the kinds of thing on it, and who may read, write
-and use them. What a program and a process are is Program's, a room as a talk with members is Rooms', and who a human
+and use them. What a program and a process are is Program's, a room as a talk with members is [Rooms'](../kernel/GLOSSARY.md), and who a human
 is belongs to Identity.
 
 ## Language
@@ -96,6 +96,8 @@ _Avoid_: folder, directory (Unix's words, fine in talk about Unix), category, ch
 A dependency the project chooses that supplies a **room** of programs. Its room holds the direct program names,
 and its child rooms hold their own names, under ordinary room **access**.
 _Avoid_: plugin, extension, pack settings group
+
+The [pack loader glossary](./packs/GLOSSARY.md) gives the words for listing, pinning, locking and caching packs.
 
 **Fabrika pack**:
 The **pack** that supplies the default Fabrika workflow and its supporting programs, in `/packs/fabrika`.

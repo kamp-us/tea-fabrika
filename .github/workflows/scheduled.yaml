@@ -57,8 +57,6 @@ jobs:
       matrix:
         shard: [test, integration]
     env:
-      # Two names for one depth: fabrika/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (the shared Vitest base).
-      FABRIKA_TEST_DEPTH: full
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
       # Turborepo's remote cache, as check.yaml's plan, tests and checks jobs read it (kalfa/turbo-cache).
@@ -89,7 +87,7 @@ jobs:
           # Only full pushes can reuse a comparison. Hand runs, the daily check and any incomplete
           # observation keep the original fresh graph. Hash host tools outside the frozen install.
           if [[ $TASKS == test:integration && $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
-                $FABRIKA_TEST_DEPTH == full && $KALFA_QUALITY_VITEST_DEPTH == full && -d $RUNNER_TEMP ]] &&
+                $KALFA_QUALITY_VITEST_DEPTH == full && -d $RUNNER_TEMP ]] &&
              kernel=$(uname -srvm) &&
              node_version=$(node --version) &&
              pnpm_version=$(pnpm --version) &&
@@ -132,8 +130,7 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --user 1001 --ipc=host --init
     env:
-      # As the tests job's: the depth under both names, and Turborepo's remote cache.
-      FABRIKA_TEST_DEPTH: full
+      # As the tests job's: full depth, and Turborepo's remote cache.
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev

@@ -128,7 +128,7 @@ avoids it.
   reading: that rule is about what Fabrika's jobs may do, not about where the rhythm lives. Its "own object's alarm"
   is now Program's Timer, since the Runner owns the one alarm
   (ADR 0044 put programs in the brain when this was written; [ADR 3652](https://github.com/kamp-us/tea-fabrika/issues/3641#issuecomment-7797751616) replaced it).
-- **`ScheduledJob`** ([`next/packages/libfabrika/src/schedules/ScheduledJob.ts`](../../fabrika/packages/libfabrika/src/schedules/ScheduledJob.ts))
+- **`ScheduledJob`** ([`next/packages/libfabrika/src/schedules/ScheduledJob.ts`](https://github.com/kamp-us/tea-fabrika/blob/dc2143ffa8e2481efa8d882e0d82360c844724e2/fabrika/packages/libfabrika/src/schedules/ScheduledJob.ts))
   is a tea machine: `idle` with the next due time, `running` while its Cmd is out. A timer while running does
   nothing (overlap: skip). The next time is the settle time plus the period, so it is fixed delay like
   `apply_repeatedly`, not a calendar. Nothing imports it. Its comment says "the runner owns the alarm", from before
