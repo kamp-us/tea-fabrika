@@ -168,9 +168,8 @@ export const fromReceiver = ({
 }: Pick<ProjectHost, "root" | "ledger">): Program.Provider<typeof listener.origin> => ({
   contract: listener.origin,
   call: Effect.fnUntraced(function* () {
-    const id = yield* ProcessLedger.Recipient;
     const delivery = yield* ProcessLedger.currentDelivery;
-    if (!id || !delivery) return yield* Effect.die(new Error("No step's own delivery to check"));
+    if (!delivery) return yield* Effect.die(new Error("No step's own delivery to check"));
     // (by the step's own id: a message that took the receiver's id first moved the real one to another)
     const entry = yield* ledger
       .transaction((tx) =>
@@ -178,8 +177,9 @@ export const fromReceiver = ({
       )
       .pipe(Effect.orDie);
     if (entry.type !== "addressed") return false;
-    const { to, send } = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict)(entry.body);
-    return to.id === id && send.issuer === root && send.local.startsWith(RECEIVED);
+    const { send } = Schema.decodeUnknownSync(ProcessLedger.Addressed, strict)(entry.body);
+    // (whom it is for needs no look: a process only ever reads the sends addressed to its own id)
+    return send.issuer === root && send.local.startsWith(RECEIVED);
   }),
 });
 

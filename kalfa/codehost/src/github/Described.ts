@@ -26,7 +26,7 @@ export interface Described {
     | { readonly _tag: "repository"; readonly repository: RepositoryPath };
   /** Who GitHub says made the change. No key when GitHub names nobody this can read. */
   readonly account?: Author.Author;
-  /** Fields some object inside `Subject.read`'s answer holds once the answer shows this change. No key when it cannot be told. */
+  /** Fields some object inside `Subject.read`'s answer holds once the answer shows this change. No key when the delivery's action changed no such field, or it cannot be told. */
   readonly shows?: Schema.JsonObject;
 }
 
@@ -40,8 +40,31 @@ interface Placed {
   ) => Effect.Effect<Schema.JsonObject, HostUnreadable | Schema.SchemaError>;
 }
 
-const PullBody = Schema.Struct({ pull_request: Pull });
+/**
+ * GitHub sends the whole object with every action, so each body below also names the actions that change a field its delivery shows. Any other
+ * action, or none, does not decode: a label must not claim the title someone else just wrote.
+ */
+const PullBody = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literals([
+      "opened",
+      "synchronize",
+      "closed",
+      "reopened",
+      "converted_to_draft",
+      "ready_for_review",
+    ]),
+    pull_request: Pull,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("edited"),
+    // An edit names what it changed: the title, the description or the target branch.
+    changes: Schema.Struct({ title: Schema.Unknown }),
+    pull_request: Pull,
+  }),
+]);
 const ReviewBody = Schema.Struct({
+  action: Schema.Literal("submitted"),
   review: Schema.Struct({
     state: Schema.String,
     user: Schema.Struct({ id: Schema.Unknown, login: Schema.Unknown }),
@@ -49,12 +72,14 @@ const ReviewBody = Schema.Struct({
   }),
 });
 const CheckRunBody = Schema.Struct({
+  action: Schema.Literals(["created", "completed"]),
   check_run: Schema.Struct({
     name: Schema.String,
     status: Schema.String,
     conclusion: Schema.Unknown,
   }),
 });
+/** A status has no action: each one is a new state of its context. */
 const StatusBody = Schema.Struct({
   context: Schema.String,
   state: Schema.Literals(["pending", "success", "failure", "error"]),
